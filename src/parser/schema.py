@@ -32,55 +32,27 @@ class ParserError(Exception):
         return f"ParserError: {self.message}{type_info}{value_info}{location}"
 
 
-@dataclass(frozen=True, slots=True)
-class ASTTypeValue:
-    name: str
-    value: Any
-
-
-@dataclass
-class ASTFunctionDeclaration:
-    name: str
-    params: list[ASTTypeValue]
-    return_type: str | None
-
-
-@dataclass
-class ASTDeclaration:
-    name: str
-    var_type: str | None
-
-
-@dataclass
-class ASTClassAttribute:
-    name: str
-    attr_type: str | None
-    is_static: bool
-    is_pub: bool
-    is_const: bool
-
-
-@dataclass
-class ASTClassMethod:
-    fn: ASTFunctionDeclaration
-    is_static: bool
-    is_pub: bool
-
-
 class ASTType(StrEnum):
     PROGRAM = "Program"
     BINARY_EXPRESSION = "BinaryExpression"
     LOGICAL_EXPRESSION = "LogicalExpression"
     UNARY_EXPRESSION = "UnaryExpression"
-    CALL_EXPRESSION = "CallExpression"
     IDENTIFIER = "Identifier"
+    VARIABLE_DECLARATION = "VariableDeclaration"
+    CONSTANT_DECLARATION = "ConstantDeclaration"
     BOOLEAN_LITERAL = "BooleanLiteral"
+    BYTE_LITERAL = "ByteLiteral"
     NUMBER_LITERAL = "NumberLiteral"
+    INTEGER_LITERAL = "IntegerLiteral"
+    FLOAT_LITERAL = "FloatLiteral"
     COMPLEX_LITERAL = "ComplexLiteral"
     STRING_LITERAL = "StringLiteral"
     ELLIPSIS_LITERAL = "EllipsisLiteral"
     NONE_LITERAL = "NoneLiteral"
+    CALLABLE_LITERAL = "CallableLiteral"
+    OBJECT_LITERAL = "ObjectLiteral"
     STRING_TEMPLATE = "StringTemplate"
+    CONDITIONAL_STATEMENT = "ConditionalStatement"
     IF_STATEMENT = "IfStatement"
     ELSE_IF_STATEMENT = "ElseIfStatement"
     ELSE_STATEMENT = "ElseStatement"
@@ -90,8 +62,8 @@ class ASTType(StrEnum):
     MATCH_STATEMENT = "MatchStatement"
     LOOP_STATEMENT = "LoopStatement"
     FOR_STATEMENT = "ForStatement"
+    CALL_EXPRESSION = "CallExpression"
     MAIN_DECLARATION = "MainDeclaration"
-    VARIABLE_DECLARATION = "VariableDeclaration"
     FUNCTION_DECLARATION = "FunctionDeclaration"
     CLASS_DECLARATION = "ClassDeclaration"
     CLASS_ATTRIBUTE = "ClassAttribute"
@@ -99,14 +71,53 @@ class ASTType(StrEnum):
     CLASS_MEMBER_ACCESS = "ClassMemberAccess"
     LAMBDA_EXPRESSION = "LambdaExpression"
     RETURN_STATEMENT = "ReturnStatement"
+    BREAK_STATEMENT = "BreakStatement"
+    CONTINUE_STATEMENT = "ContinueStatement"
+    IMPORT_STATEMENT = "ImportStatement"
     NEWLINE = "NewLine"
     EOF = "EOF"
     INDENT = "Indent"
     DEDENT = "Dedent"
 
 
-@dataclass
+@dataclass(frozen=True, slots=True)
+class ASTTypeValue:
+    name: str
+    value: Any
+
+
+@dataclass(slots=True)
+class ASTFunctionDeclaration:
+    name: str
+    params: list[ASTTypeValue]
+    return_type: str | None
+
+
+@dataclass(slots=True)
+class ASTDeclaration:
+    name: str
+    var_type: str | None
+
+
+@dataclass(slots=True)
+class ASTClassAttribute:
+    name: str
+    attr_type: str | None
+    is_static: bool
+    is_pub: bool
+    is_const: bool
+
+
+@dataclass(slots=True)
+class ASTClassMethod:
+    fn: ASTFunctionDeclaration
+    is_static: bool
+    is_pub: bool
+
+
+@dataclass(slots=True)
 class ASTNode:
     type: str
     value: Any = None
     children: list[Any] = field(default_factory=list)
+    token: Any = None

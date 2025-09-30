@@ -1,0 +1,311 @@
+from textwrap import dedent
+
+import pytest
+
+from src.analyzer import SemanticAnalyzer
+from src.lexer import Lexer, TokenAnnotationTypes
+from src.parser import Parser
+
+
+def test_simple_analyzer_var_declaration():
+    code = dedent(
+        """\
+        fn main() -> none:
+            let a: int32 = 3
+        """
+    )
+
+    lexer = Lexer(filename="simple_analyzer_var_declaration.sigil", lines=code.splitlines())
+    tokens = lexer.tokenize()
+
+    parser = Parser(tokens=tokens)
+    ast = parser.parse()
+
+    analyzer = SemanticAnalyzer(ast=ast)
+    analyzer.analyze()
+
+    scope = analyzer.scopes[0]
+    assert scope.lookup("a").name == "a"
+    assert scope.lookup("a").type == TokenAnnotationTypes.INT32
+    assert scope.lookup("a").value == "3"
+    assert scope.lookup("a").is_mutable is True
+    assert scope.lookup("a").is_initialized is True
+
+
+def test_simple_analyzer_const_declaration():
+    code = dedent(
+        """\
+        fn main() -> none:
+            const a: int32 = 3
+        """
+    )
+
+    lexer = Lexer(filename="simple_analyzer_var_declaration.sigil", lines=code.splitlines())
+    tokens = lexer.tokenize()
+
+    parser = Parser(tokens=tokens)
+    ast = parser.parse()
+
+    analyzer = SemanticAnalyzer(ast=ast)
+    analyzer.analyze()
+
+    scope = analyzer.scopes[0]
+    assert scope.lookup("a").name == "a"
+    assert scope.lookup("a").type == TokenAnnotationTypes.INT32
+    assert scope.lookup("a").value == "3"
+    assert scope.lookup("a").is_mutable is False
+    assert scope.lookup("a").is_initialized is True
+
+
+def test_simple_analyzer_const_declaration_no_initialization():
+    code = dedent(
+        """\
+        fn main() -> none:
+            const a: int32
+        """
+    )
+
+    lexer = Lexer(filename="simple_analyzer_var_declaration.sigil", lines=code.splitlines())
+    tokens = lexer.tokenize()
+
+    parser = Parser(tokens=tokens)
+    ast = parser.parse()
+
+    analyzer = SemanticAnalyzer(ast=ast)
+    analyzer.analyze()
+
+    scope = analyzer.scopes[0]
+    assert scope.lookup("a").name == "a"
+    assert scope.lookup("a").type == TokenAnnotationTypes.INT32
+    assert scope.lookup("a").value == "0"
+    assert scope.lookup("a").is_mutable is False
+    assert scope.lookup("a").is_initialized is True
+
+
+def test_simple_analyzer_const_declaration_no_type():
+    code = dedent(
+        """\
+        fn main() -> none:
+            const a = 3
+        """
+    )
+
+    lexer = Lexer(filename="simple_analyzer_var_declaration.sigil", lines=code.splitlines())
+    tokens = lexer.tokenize()
+
+    parser = Parser(tokens=tokens)
+    ast = parser.parse()
+
+    analyzer = SemanticAnalyzer(ast=ast)
+    analyzer.analyze()
+
+    scope = analyzer.scopes[0]
+    assert scope.lookup("a").name == "a"
+    assert scope.lookup("a").type == TokenAnnotationTypes.INT32
+    assert scope.lookup("a").value == "3"
+    assert scope.lookup("a").is_mutable is False
+    assert scope.lookup("a").is_initialized is True
+
+
+@pytest.mark.parametrize(
+    "code, error_message",
+    [
+        (
+            dedent(
+                """\
+            fn main() -> none:
+                let a: int8 = 300
+            """
+            ),
+            "SemanticError: Value 300 out of range for int8 at line 2, column 8",
+        ),
+        (
+            dedent(
+                """\
+            fn main() -> none:
+                let a: int32 = 3000000000
+            """
+            ),
+            "SemanticError: Value 3000000000 out of range for int32 at line 2, column 8",
+        ),
+        (
+            dedent(
+                """\
+            fn main() -> none:
+                let a: int64 = 10000000000000000000
+            """
+            ),
+            "SemanticError: Value 10000000000000000000 out of range for int64 at line 2, column 8",
+        ),
+        (
+            dedent(
+                """\
+            fn main() -> none:
+                let a: int32 = 3.5
+            """
+            ),
+            "TypeMismatchError: Cannot assign float32 to int32 at line 2, column 8",
+        ),
+    ],
+)
+def test_simple_analyzer_var_declaration_check_types(code, error_message):
+    lexer = Lexer(filename="simple_analyzer_var_declaration.sigil", lines=code.splitlines())
+    tokens = lexer.tokenize()
+
+    parser = Parser(tokens=tokens)
+    ast = parser.parse()
+
+    analyzer = SemanticAnalyzer(ast=ast)
+    with pytest.raises(Exception) as excinfo:
+        analyzer.analyze()
+
+    assert str(excinfo.value) == error_message
+
+
+@pytest.mark.parametrize(
+    "code, error_message",
+    [
+        (
+            dedent(
+                """\
+            fn main() -> none:
+                let a: int32 = 3.5
+            """
+            ),
+            "TypeMismatchError: Cannot assign float32 to int32 at line 2, column 8",
+        ),
+        (
+            dedent(
+                """\
+            fn main() -> none:
+                let a: int8 = 3.5
+            """
+            ),
+            "TypeMismatchError: Cannot assign float32 to int8 at line 2, column 8",
+        ),
+        (
+            dedent(
+                """\
+            fn main() -> none:
+                let a: float64 = 1.8e309
+            """
+            ),
+            "SemanticError: Value 1.8e309 out of range for float64 at line 2, column 8",
+        ),
+        (
+            dedent(
+                """\
+            fn main() -> none:
+                let a: float32 = 3
+            """
+            ),
+            "TypeMismatchError: Cannot assign int32 to float32 at line 2, column 8",
+        ),
+        (
+            dedent(
+                """\
+            fn main() -> none:
+                let a: float32 = 3.5e39
+            """
+            ),
+            "SemanticError: Value 3.5e39 out of range for float32 at line 2, column 8",
+        ),
+    ],
+)
+def test_simple_analyzer_var_declaration_float_types(code, error_message):
+    lexer = Lexer(filename="simple_analyzer_var_declaration.sigil", lines=code.splitlines())
+    tokens = lexer.tokenize()
+
+    parser = Parser(tokens=tokens)
+    ast = parser.parse()
+
+    analyzer = SemanticAnalyzer(ast=ast)
+    with pytest.raises(Exception) as excinfo:
+        analyzer.analyze()
+
+    assert str(excinfo.value) == error_message
+
+
+def test_simple_analyzer_var_declaration_more_then_one():
+    code = dedent(
+        """\
+        fn main() -> none:
+            let a: int32 = 3
+            let b: float64 = 3.5
+            const c: int8 = 100
+        """
+    )
+
+    lexer = Lexer(filename="simple_analyzer_var_declaration.sigil", lines=code.splitlines())
+    tokens = lexer.tokenize()
+
+    parser = Parser(tokens=tokens)
+    ast = parser.parse()
+
+    analyzer = SemanticAnalyzer(ast=ast)
+    analyzer.analyze()
+
+    scope = analyzer.scopes[0]
+    assert scope.lookup("a").name == "a"
+    assert scope.lookup("a").type == TokenAnnotationTypes.INT32
+    assert scope.lookup("a").value == "3"
+    assert scope.lookup("a").is_mutable is True
+    assert scope.lookup("a").is_initialized is True
+
+    assert scope.lookup("b").name == "b"
+    assert scope.lookup("b").type == TokenAnnotationTypes.FLOAT64
+    assert scope.lookup("b").value == "3.5"
+    assert scope.lookup("b").is_mutable is True
+    assert scope.lookup("b").is_initialized is True
+
+    assert scope.lookup("c").name == "c"
+    assert scope.lookup("c").type == TokenAnnotationTypes.INT8
+    assert scope.lookup("c").value == "100"
+    assert scope.lookup("c").is_mutable is False
+    assert scope.lookup("c").is_initialized is True
+
+
+def test_simple_analyzer_var_declaration_sample_var_more_than_one_error():
+    code = dedent(
+        """\
+        fn main() -> none:
+            let a: int32 = 3
+            let a: float64 = 3.5
+        """
+    )
+
+    lexer = Lexer(filename="simple_analyzer_var_declaration.sigil", lines=code.splitlines())
+    tokens = lexer.tokenize()
+
+    parser = Parser(tokens=tokens)
+    ast = parser.parse()
+
+    analyzer = SemanticAnalyzer(ast=ast)
+    with pytest.raises(Exception) as excinfo:
+        analyzer.analyze()
+
+    assert str(excinfo.value) == "SemanticError: Variable 'a' already declared in this scope at line 3, column 8"
+
+
+def test_simple_analyzer_const_declaration_assign_after_declaration_error():
+    code = dedent(
+        """\
+        fn main() -> none:
+            const a: int32 = 3
+            a = 5
+        """
+    )
+
+    lexer = Lexer(
+        filename="simple_analyzer_const_declaration_assign_after_declaration_error.sigil", lines=code.splitlines()
+    )
+    tokens = lexer.tokenize()
+
+    parser = Parser(tokens=tokens)
+    ast = parser.parse()
+
+    analyzer = SemanticAnalyzer(ast=ast)
+    with pytest.raises(Exception) as excinfo:
+        analyzer.analyze()
+
+    assert str(excinfo.value) == "SemanticError: Cannot assign to constant variable 'a' at line 3, column 4"

@@ -1,6 +1,14 @@
 from textwrap import dedent
 
-from src.lexer import Lexer, TokenAnnotationTypes, TokenKeyword
+from src.lexer import (
+    Lexer,
+    Token,
+    TokenAnnotationTypes,
+    TokenIdentifier,
+    TokenIndentation,
+    TokenKeyword,
+    TokenLiteral,
+)
 from src.parser import ASTDeclaration, ASTFunctionDeclaration, ASTNode, ASTType, Parser
 
 
@@ -21,7 +29,10 @@ def test_parser_simple_strings():
     expected_ast = {
         "type": ASTType.PROGRAM,
         "body": [
-            ASTNode(type=ASTType.NEWLINE),
+            ASTNode(
+                type=ASTType.NEWLINE,
+                token=Token("simple_strings.sigil", 1, 1, TokenIndentation.NEWLINE, "\n"),
+            ),
             ASTNode(
                 type=ASTType.MAIN_DECLARATION,
                 value=ASTFunctionDeclaration(
@@ -30,20 +41,41 @@ def test_parser_simple_strings():
                     return_type=TokenAnnotationTypes.NONE,
                 ),
                 children=[
-                    ASTNode(type=ASTType.NEWLINE),
-                    ASTNode(type=ASTType.INDENT),
+                    ASTNode(
+                        type=ASTType.NEWLINE,
+                        token=Token("simple_strings.sigil", 2, 17, TokenIndentation.NEWLINE, "\n"),
+                    ),
+                    ASTNode(
+                        type=ASTType.INDENT,
+                        token=Token("simple_strings.sigil", 3, 1, TokenIndentation.INDENT, "    "),
+                    ),
                     ASTNode(
                         type=ASTType.VARIABLE_DECLARATION,
                         value=ASTDeclaration(name="greeting", var_type=TokenAnnotationTypes.STRING),
                         children=[
-                            ASTNode(type=ASTType.STRING_LITERAL, value="Hello, World!"),
+                            ASTNode(
+                                type=ASTType.STRING_LITERAL,
+                                value="Hello, World!",
+                                token=Token("simple_strings.sigil", 3, 27, TokenLiteral.STRING, "Hello, World!"),
+                            ),
                         ],
+                        token=Token("simple_strings.sigil", 3, 8, TokenIdentifier.IDENTIFIER, "greeting"),
                     ),
-                    ASTNode(type=ASTType.NEWLINE),
-                    ASTNode(type=ASTType.DEDENT),
+                    ASTNode(
+                        type=ASTType.NEWLINE,
+                        token=Token("simple_strings.sigil", 3, 41, TokenIndentation.NEWLINE, "\n"),
+                    ),
+                    ASTNode(
+                        type=ASTType.DEDENT,
+                        token=Token("simple_strings.sigil", 3, 1, TokenIndentation.DEDENT, ""),
+                    ),
                 ],
+                token=Token("simple_strings.sigil", 2, 0, TokenKeyword.FN, "fn"),
             ),
-            ASTNode(type=ASTType.EOF),
+            ASTNode(
+                type=ASTType.EOF,
+                token=Token("simple_strings.sigil", 3, 1, TokenIndentation.EOF, ""),
+            ),
         ],
     }
     assert ast == expected_ast
@@ -67,7 +99,10 @@ def test_parser_empty_string():
     expected_ast = {
         "type": ASTType.PROGRAM,
         "body": [
-            ASTNode(type=ASTType.NEWLINE),
+            ASTNode(
+                type=ASTType.NEWLINE,
+                token=Token("empty_string.sigil", 1, 1, TokenIndentation.NEWLINE, "\n"),
+            ),
             ASTNode(
                 type=ASTType.MAIN_DECLARATION,
                 value=ASTFunctionDeclaration(
@@ -76,28 +111,57 @@ def test_parser_empty_string():
                     return_type=TokenAnnotationTypes.STRING,
                 ),
                 children=[
-                    ASTNode(type=ASTType.NEWLINE),
-                    ASTNode(type=ASTType.INDENT),
+                    ASTNode(
+                        type=ASTType.NEWLINE,
+                        token=Token("empty_string.sigil", 2, 19, TokenIndentation.NEWLINE, "\n"),
+                    ),
+                    ASTNode(
+                        type=ASTType.INDENT,
+                        token=Token("empty_string.sigil", 3, 1, TokenIndentation.INDENT, "    "),
+                    ),
                     ASTNode(
                         type=ASTType.VARIABLE_DECLARATION,
                         value=ASTDeclaration(name="empty", var_type=TokenAnnotationTypes.STRING),
                         children=[
-                            ASTNode(type=ASTType.STRING_LITERAL, value=""),
+                            ASTNode(
+                                type=ASTType.STRING_LITERAL,
+                                value="",
+                                token=Token("empty_string.sigil", 3, 24, TokenLiteral.STRING, ""),
+                            ),
                         ],
+                        token=Token("empty_string.sigil", 3, 8, TokenIdentifier.IDENTIFIER, "empty"),
                     ),
-                    ASTNode(type=ASTType.NEWLINE),
+                    ASTNode(
+                        type=ASTType.NEWLINE,
+                        token=Token("empty_string.sigil", 3, 25, TokenIndentation.NEWLINE, "\n"),
+                    ),
                     ASTNode(
                         type=ASTType.RETURN_STATEMENT,
                         value=TokenKeyword.RETURN,
                         children=[
-                            ASTNode(type=ASTType.IDENTIFIER, value="empty"),
+                            ASTNode(
+                                type=ASTType.IDENTIFIER,
+                                value="empty",
+                                token=Token("empty_string.sigil", 4, 11, TokenIdentifier.IDENTIFIER, "empty"),
+                            ),
                         ],
+                        token=Token("empty_string.sigil", 4, 4, TokenKeyword.RETURN, "return"),
                     ),
-                    ASTNode(type=ASTType.NEWLINE),
-                    ASTNode(type=ASTType.DEDENT),
+                    ASTNode(
+                        type=ASTType.NEWLINE,
+                        token=Token("empty_string.sigil", 4, 15, TokenIndentation.NEWLINE, "\n"),
+                    ),
+                    ASTNode(
+                        type=ASTType.DEDENT,
+                        token=Token("empty_string.sigil", 4, 1, TokenIndentation.DEDENT, ""),
+                    ),
                 ],
+                token=Token("empty_string.sigil", 2, 0, TokenKeyword.FN, "fn"),
             ),
-            ASTNode(type=ASTType.EOF),
+            ASTNode(
+                type=ASTType.EOF,
+                token=Token("empty_string.sigil", 4, 1, TokenIndentation.EOF, ""),
+            ),
         ],
     }
     assert ast == expected_ast
@@ -120,7 +184,10 @@ def test_parser_return_string_literal():
     expected_ast = {
         "type": ASTType.PROGRAM,
         "body": [
-            ASTNode(type=ASTType.NEWLINE),
+            ASTNode(
+                type=ASTType.NEWLINE,
+                token=Token("return_literal.sigil", 1, 1, TokenIndentation.NEWLINE, "\n"),
+            ),
             ASTNode(
                 type=ASTType.MAIN_DECLARATION,
                 value=ASTFunctionDeclaration(
@@ -129,20 +196,41 @@ def test_parser_return_string_literal():
                     return_type=TokenAnnotationTypes.STRING,
                 ),
                 children=[
-                    ASTNode(type=ASTType.NEWLINE),
-                    ASTNode(type=ASTType.INDENT),
+                    ASTNode(
+                        type=ASTType.NEWLINE,
+                        token=Token("return_literal.sigil", 2, 19, TokenIndentation.NEWLINE, "\n"),
+                    ),
+                    ASTNode(
+                        type=ASTType.INDENT,
+                        token=Token("return_literal.sigil", 3, 1, TokenIndentation.INDENT, "    "),
+                    ),
                     ASTNode(
                         type=ASTType.RETURN_STATEMENT,
                         value=TokenKeyword.RETURN,
                         children=[
-                            ASTNode(type=ASTType.STRING_LITERAL, value="Direct return"),
+                            ASTNode(
+                                type=ASTType.STRING_LITERAL,
+                                value="Direct return",
+                                token=Token("return_literal.sigil", 3, 11, TokenLiteral.STRING, "Direct return"),
+                            ),
                         ],
+                        token=Token("return_literal.sigil", 3, 4, TokenKeyword.RETURN, "return"),
                     ),
-                    ASTNode(type=ASTType.NEWLINE),
-                    ASTNode(type=ASTType.DEDENT),
+                    ASTNode(
+                        type=ASTType.NEWLINE,
+                        token=Token("return_literal.sigil", 3, 25, TokenIndentation.NEWLINE, "\n"),
+                    ),
+                    ASTNode(
+                        type=ASTType.DEDENT,
+                        token=Token("return_literal.sigil", 3, 1, TokenIndentation.DEDENT, ""),
+                    ),
                 ],
+                token=Token("return_literal.sigil", 2, 0, TokenKeyword.FN, "fn"),
             ),
-            ASTNode(type=ASTType.EOF),
+            ASTNode(
+                type=ASTType.EOF,
+                token=Token("return_literal.sigil", 3, 1, TokenIndentation.EOF, ""),
+            ),
         ],
     }
     assert ast == expected_ast
