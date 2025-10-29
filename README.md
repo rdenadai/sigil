@@ -1,7 +1,7 @@
 # Sigil
 
 <p align="center">
-    <img src="https://github.com/rdenadai/sigil/blob/main/static/flogo.png?raw=true" alt="Sigil programming language logo" width="200"/>
+    <img src="https://git.rdenadai.dev/rdenadai/sigil/raw/branch/main/static/flogo.png" alt="Sigil programming language logo" width="200"/>
 </p>
 
 <p align="center">

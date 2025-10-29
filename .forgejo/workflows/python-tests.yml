@@ -1,0 +1,36 @@
+name: Sigil
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+
+jobs:
+  ping:
+    runs-on: ubuntu
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install uv
+        run: |
+          pip install uv==0.8.17
+      - name: Install the project
+        run: |
+          uv sync --locked --all-extras --dev
+      - name: Run Ruff lint
+        run: |
+          pip install ruff
+          ruff format --check --diff ./src
+      - name: Run tests with pytest
+        run: |
+          pip install pytest
+          uv run pytest tests
