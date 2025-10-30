@@ -22,45 +22,19 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v5
 
-      - name: Install system dependencies
-        run: |
-          apt-get update -y
-          apt-get install -y git curl build-essential \
-              libssl-dev zlib1g-dev libbz2-dev libreadline-dev \
-              libsqlite3-dev wget llvm libncurses5-dev \
-              libffi-dev liblzma-dev tk-dev xz-utils bash
-
-      - name: Install asdf and Python
-        run: |
-          if [ ! -d "$HOME/.asdf" ]; then
-            git clone https://github.com/asdf-vm/asdf.git ~/.asdf --branch v0.14.0
-          fi
-          . "$HOME/.asdf/asdf.sh"
-          if ! asdf plugin-list | grep -q python; then
-            asdf plugin-add python https://github.com/danhper/asdf-python.git
-          fi
-          asdf plugin-update python
-          asdf install python ${{ matrix.python-version }} --skip-existing
-          asdf global python ${{ matrix.python-version }}
-          python --version
-          pip install --upgrade pip
-
-      - name: Install dependencies (uv, ruff, pytest)
-        run: |
-          . "$HOME/.asdf/asdf.sh"
-          pip install uv==0.8.17 ruff pytest
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: {}
 
       - name: Install project
         run: |
-          . "$HOME/.asdf/asdf.sh"
           uv sync --locked --all-extras --dev
 
       - name: Lint with Ruff
         run: |
-          . "$HOME/.asdf/asdf.sh"
           ruff format --check --diff ./src
 
       - name: Run tests
         run: |
-          . "$HOME/.asdf/asdf.sh"
           uv run pytest tests
