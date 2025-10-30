@@ -12,25 +12,56 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.11", "3.12", "3.13"]
+        python-version: ["3.11.9", "3.12.3", "3.13.0"]
+
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v5
-      - name: Set up Python
-        uses: actions/setup-python@v6
-        with:
-          python-version: ${{ matrix.python-version }}
+        uses: code.forgejo.org/actions/checkout@v4
+
+      - name: Install system dependencies
+        run: |
+          apk add --no-cache bash git curl build-base \
+            libffi-dev openssl-dev bzip2-dev zlib-dev \
+            readline-dev sqlite-dev xz-dev tk-dev linux-headers \
+            ncurses-dev lzma-dev
+
+      - name: Install asdf and Python ${{ matrix.python-version }}
+        run: |
+          # Instala o asdf
+          git clone https://github.com/asdf-vm/asdf.git ~/.asdf --branch v0.14.0
+          . "$HOME/.asdf/asdf.sh"
+
+          # Adiciona plugin Python se não existir
+          if ! asdf plugin-list | grep -q python; then
+            asdf plugin-add python https://github.com/danhper/asdf-python.git
+          fi
+
+          # Atualiza plugin e instala Python
+          asdf plugin-update python
+          echo "Instalando Python ${{ matrix.python-version }}..."
+          asdf install python ${{ matrix.python-version }} || true
+          asdf global python ${{ matrix.python-version }}
+          python --version
+          pip install --upgrade pip
+
       - name: Install uv
         run: |
+          . "$HOME/.asdf/asdf.sh"
           pip install uv==0.8.17
+
       - name: Install the project
         run: |
+          . "$HOME/.asdf/asdf.sh"
           uv sync --locked --all-extras --dev
+
       - name: Run Ruff lint
         run: |
+          . "$HOME/.asdf/asdf.sh"
           pip install ruff
           ruff format --check --diff ./src
+
       - name: Run tests with pytest
         run: |
+          . "$HOME/.asdf/asdf.sh"
           pip install pytest
           uv run pytest tests
