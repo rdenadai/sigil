@@ -7,7 +7,7 @@ on:
     branches: ["main"]
 
 jobs:
-  ping:
+  run-tests:
     runs-on: ubuntu
     strategy:
       fail-fast: false
@@ -16,7 +16,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: code.forgejo.org/actions/checkout@v4
+        uses: actions/checkout@v4
 
       - name: Install system dependencies
         run: |
