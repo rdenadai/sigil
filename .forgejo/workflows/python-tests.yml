@@ -1,14 +1,3 @@
-name: Sigil
-on:
-  push:
-    branches: ["main"]
-  pull_request:
-    branches: ["main"]
-
-defaults:
-  run:
-    shell: bash -l {0}
-
 jobs:
   test:
     runs-on: ubuntu
@@ -18,9 +7,16 @@ jobs:
         python-version: ["3.11.9", "3.12.3", "3.13.0"]
 
     container:
-      image: ghcr.io/actions/actions-runner:ubuntu-22.04
+      image: ubuntu:22.04
 
     steps:
+      - name: Install Node.js (required for JS-based actions)
+        run: |
+          apt-get update -y
+          apt-get install -y curl ca-certificates gnupg
+          curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
+          apt-get install -y nodejs
+
       - name: Checkout repository
         uses: actions/checkout@v5
 
