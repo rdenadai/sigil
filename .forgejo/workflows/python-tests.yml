@@ -1,5 +1,4 @@
 name: Sigil
-
 on:
   push:
     branches: ["main"]
@@ -18,12 +17,15 @@ jobs:
       matrix:
         python-version: ["3.11.9", "3.12.3", "3.13.0"]
 
+    container:
+      image: ubuntu:22.04  # changed from node:22-bookworm
+
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v3
+        uses: actions/checkout@v5
 
       - name: Set up Python
-        uses: actions/setup-python@v4
+        uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
 
