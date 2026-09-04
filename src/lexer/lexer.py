@@ -1,3 +1,10 @@
+"""Lexer for the Sigil programming language.
+
+Converts raw source lines into a flat token stream, generating layout tokens
+(INDENT/DEDENT/NEWLINE/EOF) and collecting all errors before raising an
+``ExceptionGroup``.
+"""
+
 from src.lexer.token import (
     Token,
     TokenAnnotationTypes,
@@ -77,7 +84,11 @@ KEYWORD_SPECIAL_MAP: dict[str, TokenKeywordSpecial] = {
 
 
 class Lexer:
-    """A simple lexer for the Sigil programming language."""
+    """Tokenizes Sigil source lines into a list of ``Token`` objects.
+
+    Tracks indentation to emit INDENT/DEDENT pairs. Collects all lexing errors
+    and raises ``ExceptionGroup`` at the end if any were found.
+    """
 
     def __init__(self, filename: str, lines: list[str]):
         self._lines = lines
@@ -116,18 +127,25 @@ class Lexer:
         )
 
     def _is_ident_start(self, ch: str) -> bool:
+        """Returns True if ch can start an identifier (alpha, underscore, non-ASCII)."""
         return ch.isalpha() or ch == "_" or ord(ch) > 127
 
     def _is_ident_part(self, ch: str) -> bool:
+        """Returns True if ch can continue an identifier (alnum, underscore, non-ASCII)."""
         return ch.isalnum() or ch == "_" or ord(ch) > 127
 
     def _is_operator_start(self, ch: str) -> bool:
+        """Returns True if ch is the first character of any known operator."""
         return ch in self._op_first_chars
 
     def _match_regular_keyword(
         self, lexeme: str
     ) -> TokenKeyword | TokenKeywordSpecial | TokenIdentifier | TokenAnnotationTypes:
-        """Records regular keywords and identifiers."""
+        """Classifies a lexeme as keyword, annotation, special keyword, or identifier.
+
+        Keywords and annotations are matched case-insensitively; special
+        keywords (e.g. ``λ``) are matched exactly.
+        """
         w = lexeme.upper()
         if w in self._regular_keywords:
             return TokenKeyword[w]
@@ -147,7 +165,7 @@ class Lexer:
         return None
 
     def _match_special_literal(self, lexeme: str) -> TokenLiteral | None:
-        """Records special literals like booleans, None."""
+        """Returns BOOLEAN for ``true``/``false``, NONE for ``none``, else None."""
         if lexeme in {"true", "false"}:
             return TokenLiteral.BOOLEAN
         elif lexeme == "none":
@@ -155,37 +173,67 @@ class Lexer:
         return None
 
     def _match_integer_literal(self, lexeme: str) -> TokenLiteral | None:
-        """Records integer literals, allowing underscores for readability."""
+        """Returns INTEGER if lexeme is a valid integer, else None.
+
+        Accepts decimal and prefixed forms (``0x``/``0o``/``0b``), with
+        single underscores between digits. Rejects leading/trailing/double
+        underscores.
+        """
+        if "__" in lexeme or lexeme.startswith("_") or lexeme.endswith("_"):
+            return None
         number = lexeme.replace("_", "")
         if number.isdigit():
             return TokenLiteral.INTEGER
+        if len(number) > 2 and number[0] == "0" and number[1] in "xX" and all(
+            ch in "0123456789abcdefABCDEF" for ch in number[2:]
+        ):
+            return TokenLiteral.INTEGER
+        if len(number) > 2 and number[0] == "0" and number[1] in "oO" and all(ch in "01234567" for ch in number[2:]):
+            return TokenLiteral.INTEGER
+        if len(number) > 2 and number[0] == "0" and number[1] in "bB" and all(ch in "01" for ch in number[2:]):
+            return TokenLiteral.INTEGER
         return None
 
+    @staticmethod
+    def _valid_exponent(exponent: str) -> bool:
+        """Returns True if exponent is non-empty digits with optional +/- sign."""
+        return exponent != "" and exponent.lstrip("+-").isdigit()
+
     def _match_float_literal(self, lexeme: str) -> TokenLiteral | None:
-        """Records float literals, allowing underscores for readability."""
+        """Returns FLOAT if lexeme is a valid float, else None.
+
+        Accepts forms with a decimal point (``1.0``, ``.5``) or an exponent
+        (``1e3``, ``1.0e+3``), with single underscores between digits.
+        """
+        if "__" in lexeme or lexeme.startswith("_") or lexeme.endswith("_"):
+            return None
+
         number = "".join(lexeme.split("_"))
         if "." in number:
-            parts = number.split(".")
-            n_parts = len(parts)
-            if n_parts > 2:
+            whole, dot, fraction = number.partition(".")
+            if not dot or "." in fraction:
                 return None
-            if all(part.isdigit() for part in parts if part):
+
+            if "e" in fraction.lower():
+                mantissa, _, exponent = fraction.lower().partition("e")
+                if not (whole.isdigit() or mantissa.isdigit()):
+                    return None
+                return TokenLiteral.FLOAT if self._valid_exponent(exponent) else None
+
+            if whole.isdigit() or fraction.isdigit():
                 return TokenLiteral.FLOAT
-            elif "e" in parts[-1].lower() or "E" in parts[-1].lower():
-                e_parts = parts[-1].lower().split("e")
-                if len(e_parts) == 2 and all(part.isdigit() or "+" in part or "-" in part for part in e_parts if part):
-                    return TokenLiteral.FLOAT
             return None
-        elif "e" in number.lower():
+
+        if "e" in number.lower():
             base, _, exponent = number.lower().partition("e")
-            if (base == "" or base.replace(".", "", 1).isdigit()) and (
-                exponent == "" or exponent.lstrip("+-").isdigit()
-            ):
+            if base.isdigit() and self._valid_exponent(exponent):
                 return TokenLiteral.FLOAT
+            return None
+
         return None
 
     def _match_complex_literal(self, lexeme: str) -> TokenLiteral | None:
-        """Records complex literals, which end with 'i'."""
+        """Returns COMPLEX if lexeme ends in ``i`` with a valid numeric body, else None."""
         if lexeme.endswith("i"):
             number = lexeme[:-1]
             if self._match_integer_literal(number) is not None or self._match_float_literal(number) is not None:
@@ -193,23 +241,37 @@ class Lexer:
         return None
 
     def _match_numeric_literal(self, i: int, line: str) -> tuple[TokenLiteral, str, int] | None:
-        """
-        Records numeric literals (integer, float, complex) in a single pass.
-        The order of checks is important to avoid misclassification.
-        Order: Complex -> Float -> Integer
+        """Scans a numeric literal starting at position ``i``, returns (type, lexeme, end).
+
+        Handles prefixed integers (``0x``/``0o``/``0b``) and classifies the
+        result in order: complex, float, integer. Raises ``SyntaxError`` if the
+        scanned text is not a valid numeric literal.
         """
         start = i
         L = len(line)
         has_dot, has_e = False, False
 
+        if line.startswith("...", i):
+            return None
+
+        # Consume prefixed integers (0x/0o/0b) as a single candidate so that
+        # `0x1F` classifies as one INTEGER and `0xZZ` errors as one token.
+        if i + 1 < L and line[i] == "0" and line[i + 1] in "xXoObB":
+            i += 2
+            while i < L and (line[i].isalnum() or line[i] == "_"):
+                i += 1
+            lexeme = line[start:i]
+            if (token_type := self._match_integer_literal(lexeme)) is not None:
+                return (token_type, lexeme, i)
+            raise SyntaxError(
+                f"Invalid numeric literal: '{lexeme}' at {self._filename}:{self._line_number}:{start + 1}"
+            )
+
         while i < L:
             ch = line[i]
             if ch.isdigit() or ch == "_":
                 i += 1
-            elif ch == "." and not has_dot and not has_e:
-                # Avoid matching '...' operator
-                if line.startswith("...", i):
-                    break
+            elif ch == "." and not has_dot and not has_e and not line.startswith("...", i):
                 has_dot = True
                 i += 1
             elif ch in "eE" and not has_e:
@@ -220,15 +282,15 @@ class Lexer:
             elif ch == "i" and i > start:
                 i += 1
                 break
+            elif ch.isalpha() or ch == "_":
+                while i < L and self._is_ident_part(line[i]):
+                    i += 1
+                break
             else:
                 break
 
         lexeme = line[start:i]
         if not lexeme or lexeme == ".":
-            return None
-
-        # Check if we have double underscores or leading/trailing underscores
-        if "__" in lexeme or lexeme.startswith("_") or lexeme.endswith("_"):
             return None
 
         # The order of checks is important to avoid misclassification.
@@ -241,7 +303,10 @@ class Lexer:
             return (token_type, lexeme, i)
         if (token_type := self._match_integer_literal(lexeme)) is not None:
             return (token_type, lexeme, i)
-        return None
+
+        raise SyntaxError(
+            f"Invalid identifier starting with a digit: '{lexeme}' at {self._filename}:{self._line_number}:{start + 1}"
+        )
 
     def _match_string_literal(
         self,
@@ -283,7 +348,11 @@ class Lexer:
         return None
 
     def _match_string_interpolation_internals(self, lexeme: str) -> list[tuple[str, int, bool]]:
-        # Handle cases like: Hello, {name}! => STRING, COMMA, IDENTIFIER, STRING
+        """Splits a template body into (text, column, is_string) segments.
+
+        Interpolations ``{expr}`` become ``is_string=False`` segments; the rest
+        is raw string text. An unclosed ``{`` is treated as literal text.
+        """
         column, i, L = 0, 0, len(lexeme)
         lbrace_start, rbrace_start, open_bracket = 0, 0, False
         identifiers: list[tuple[str, int, bool]] = []
@@ -368,7 +437,12 @@ class Lexer:
 
             # Numeric Literals
             if ch.isdigit() or (ch == "." and i + 1 < L and line[i + 1].isdigit()):
-                num_result = self._match_numeric_literal(i, line)
+                try:
+                    num_result = self._match_numeric_literal(i, line)
+                except SyntaxError as exc:
+                    self._errors.append(exc)
+                    i = L  # skip rest of malformed line; tokenize() raises ExceptionGroup
+                    continue
                 if num_result:
                     token_type, lexeme, new_i = num_result
                     self._add_token(token_type, lexeme, leading_spaces + i)
@@ -415,8 +489,16 @@ class Lexer:
             )
             i += 1
 
-    def tokenize(self):
-        """Tokenizes the input lines into a list of tokens."""
+    def tokenize(self) -> list[Token]:
+        """Tokenizes all input lines into a flat list of tokens.
+
+        Emits INDENT/DEDENT pairs from the indentation stack, NEWLINE after
+        each content line, and a final EOF. Raises ``ExceptionGroup`` if any
+        lexing errors were collected.
+
+        Returns:
+            The complete token stream.
+        """
         for line_number, raw_line in enumerate(self._lines, 1):
             self._line_number = line_number
             line = raw_line
