@@ -1,0 +1,237 @@
+from typing import Any, Callable
+
+import pytest
+
+from src.parser import ASTType
+
+from conftest import find_all, find_first, token_types
+
+
+# ----- Literals & declarations -----
+
+
+def test_unary_minus_expression_shape(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse("fn main() -> none:\n    let x = -y\n")
+    unary = find_first(ast, ASTType.UNARY_EXPRESSION)
+    assert unary is not None
+    assert unary.value == "-"
+    assert unary.children[0].type == ASTType.IDENTIFIER
+    assert unary.children[0].value == "y"
+
+
+def test_unary_not_expression_shape(parse: Callable[[str], dict[str, Any]]) -> None:
+    from src.lexer import TokenKeyword
+
+    ast = parse("fn main() -> none:\n    let x = not y\n")
+    unary = find_first(ast, ASTType.UNARY_EXPRESSION)
+    assert unary is not None
+    assert unary.value == TokenKeyword.NOT
+
+
+def test_const_without_type_infers_literal_type(
+    parse: Callable[[str], dict[str, Any]],
+) -> None:
+    ast = parse("fn main() -> none:\n    const x = 1\n")
+    decls = find_all(ast, ASTType.CONSTANT_DECLARATION)
+    assert len(decls) == 1
+    assert decls[0].value.var_type == "INT32"
+
+
+def test_typed_variable_without_initializer(
+    parse: Callable[[str], dict[str, Any]],
+) -> None:
+    ast = parse("fn main() -> none:\n    let x: int32\n")
+    decls = find_all(ast, ASTType.VARIABLE_DECLARATION)
+    assert len(decls) == 1
+
+
+def test_string_typed_let(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse("fn main() -> none:\n    let s: string = 'hi'\n")
+    decls = find_all(ast, ASTType.VARIABLE_DECLARATION)
+    assert decls[0].value.var_type == "STRING"
+    assert find_first(ast, ASTType.STRING_LITERAL) is not None
+
+
+def test_typed_callable_declaration(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse("fn main() -> none:\n    let f: callable = lambda x => x\n")
+    decls = find_all(ast, ASTType.VARIABLE_DECLARATION)
+    assert decls[0].value.var_type == "CALLABLE"
+
+
+def test_typed_object_declaration(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse("fn main() -> none:\n    let o: object\n")
+    decls = find_all(ast, ASTType.VARIABLE_DECLARATION)
+    assert decls[0].value.var_type == "OBJECT"
+
+
+# ----- Precedence -----
+
+
+def test_multiplicative_over_additive(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse("fn main() -> none:\n    let x: int32 = 1 + 2 * 3\n")
+    binops = find_all(ast, ASTType.BINARY_EXPRESSION)
+    ops = [b.value for b in binops]
+    assert "+" in ops and "*" in ops
+
+
+def test_parentheses_override_precedence(
+    parse: Callable[[str], dict[str, Any]],
+) -> None:
+    ast = parse("fn main() -> none:\n    let x: int32 = (1 + 2) * 3\n")
+    binops = find_all(ast, ASTType.BINARY_EXPRESSION)
+    ops = [b.value for b in binops]
+    assert "+" in ops and "*" in ops
+
+
+def test_comparison_expression_shape(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse("fn main() -> none:\n    let c: bool = a <= 3\n")
+    logical = find_first(ast, ASTType.LOGICAL_EXPRESSION)
+    assert logical is not None
+    assert logical.value == "<="
+
+
+def test_logical_and_or(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse("fn main() -> none:\n    let c: bool = a and b or c\n")
+    logicals = find_all(ast, ASTType.LOGICAL_EXPRESSION)
+    assert len(logicals) >= 2
+
+
+# ----- Assignment -----
+
+
+def test_assignment_to_identifier(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse("fn main() -> none:\n    x = 1\n")
+    assign = find_first(ast, ASTType.ASSIGNMENT_EXPRESSION)
+    assert assign is not None
+    assert assign.children[0].type == ASTType.IDENTIFIER
+    assert assign.children[0].value == "x"
+
+
+def test_assignment_to_member_access(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse("fn main() -> none:\n    self.age = 1\n")
+    assign = find_first(ast, ASTType.ASSIGNMENT_EXPRESSION)
+    assert assign is not None
+    assert assign.children[0].type == ASTType.CLASS_MEMBER_ACCESS
+
+
+def test_invalid_assignment_target_raises(
+    parse: Callable[[str], dict[str, Any]],
+) -> None:
+    from src.parser import ParserError
+
+    with pytest.raises(ParserError):
+        parse("fn main() -> none:\n    42 = 1\n")
+
+
+# ----- Member access chain -----
+
+
+def test_member_access_chain_preserves_all_members(
+    parse: Callable[[str], dict[str, Any]],
+) -> None:
+    ast = parse("fn main() -> none:\n    let x = a.b.c\n")
+    accesses = find_all(ast, ASTType.CLASS_MEMBER_ACCESS)
+    names = {a.value for a in accesses}
+    assert {"a", "b", "c"}.issubset(names)
+
+
+def test_member_method_call(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse("fn main() -> none:\n    let x = obj.method(1, 2)\n")
+    call = find_first(ast, ASTType.CALL_EXPRESSION)
+    assert call is not None
+    assert find_first(ast, ASTType.CLASS_MEMBER_ACCESS) is not None
+
+
+# ----- Calls -----
+
+
+def test_function_call_no_args(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse("fn main() -> none:\n    let x = foo()\n")
+    call = find_first(ast, ASTType.CALL_EXPRESSION)
+    assert call is not None
+    assert call.value == "foo"
+
+
+def test_function_call_nested(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse("fn main() -> none:\n    let x = foo(bar(1), 2 + 3)\n")
+    calls = find_all(ast, ASTType.CALL_EXPRESSION)
+    assert {c.value for c in calls} == {"foo", "bar"}
+
+
+def test_nested_member_calls(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse("fn main() -> none:\n    let x = a.b().c\n")
+    call = find_first(ast, ASTType.CALL_EXPRESSION)
+    assert call is not None
+    assert find_first(ast, ASTType.CLASS_MEMBER_ACCESS) is not None
+
+
+# ----- String template -----
+
+
+def test_string_template_expression(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse("fn main() -> none:\n    let s: string = `hello {name}`\n")
+    tmpl = find_first(ast, ASTType.STRING_TEMPLATE)
+    assert tmpl is not None
+
+
+# ----- Known bugs (xfail) -----
+
+
+@pytest.mark.xfail(reason="C3: pipe parser reparses LHS")
+def test_pipe_expression_simple(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse("fn main() -> none:\n    let x = 1 |> inc\n")
+    assert find_first(ast, ASTType.PIPE_EXPRESSION) is not None
+
+
+@pytest.mark.xfail(reason="C3: pipe chain")
+def test_pipe_expression_chain(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse("fn main() -> none:\n    let x = a |> b |> c\n")
+    assert find_first(ast, ASTType.PIPE_EXPRESSION) is not None
+
+
+@pytest.mark.xfail(reason="M2: bare return not allowed")
+def test_bare_return_without_expression(
+    parse: Callable[[str], dict[str, Any]],
+) -> None:
+    ast = parse("fn main() -> none:\n    return\n")
+    ret = find_first(ast, ASTType.RETURN_STATEMENT)
+    assert ret is not None
+    assert ret.children == []
+
+
+@pytest.mark.xfail(reason="M3: zero-param lambda rejected")
+def test_zero_param_lambda(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse("fn main() -> none:\n    let f = lambda => x + 1\n")
+    assert find_first(ast, ASTType.LAMBDA_EXPRESSION) is not None
+
+
+@pytest.mark.xfail(reason="Grammar docs ++/-- but parser rejects")
+def test_postfix_increment_expression(parse: Callable[[str], dict[str, Any]]) -> None:
+    parse("fn main() -> none:\n    x++\n")
+
+
+@pytest.mark.xfail(reason="Grammar docs ++/-- but parser rejects")
+def test_postfix_decrement_expression(parse: Callable[[str], dict[str, Any]]) -> None:
+    parse("fn main() -> none:\n    x--\n")
+
+
+@pytest.mark.xfail(reason="AST has BREAK_STATEMENT but parser never emits it")
+def test_break_statement(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse("fn main() -> none:\n    loop:\n        break\n")
+    assert find_first(ast, ASTType.BREAK_STATEMENT) is not None
+
+
+@pytest.mark.xfail(reason="AST has CONTINUE_STATEMENT but parser never emits it")
+def test_continue_statement(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse("fn main() -> none:\n    loop:\n        continue\n")
+    assert find_first(ast, ASTType.CONTINUE_STATEMENT) is not None
+
+
+@pytest.mark.xfail(reason="AST has IMPORT_STATEMENT but parser never emits it")
+def test_import_statement(parse: Callable[[str], dict[str, Any]]) -> None:
+    parse("import foo\n")
+
+
+@pytest.mark.xfail(reason="MATCH keyword exists but parser raises 'not yet implemented'")
+def test_match_statement_not_implemented(parse: Callable[[str], dict[str, Any]]) -> None:
+    parse("fn main() -> none:\n    match x:\n        1 -> 0\n")

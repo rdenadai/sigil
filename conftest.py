@@ -1,0 +1,90 @@
+from typing import Any, Callable
+
+import pytest
+
+from src.lexer import Lexer
+from src.parser import ASTNode, ASTType, Parser
+
+
+@pytest.fixture
+def lex() -> Callable[[str], list[Any]]:
+    def _lex(source: str) -> list[Any]:
+        return Lexer(filename="test.sl", lines=source.splitlines()).tokenize()
+
+    return _lex
+
+
+@pytest.fixture
+def parse(lex: Callable[[str], list[Any]]) -> Callable[[str], dict[str, Any]]:
+    def _parse(source: str) -> dict[str, Any]:
+        return Parser(lex(source)).parse()
+
+    return _parse
+
+
+def token_types(tokens: list[Any]) -> list[Any]:
+    return [token.type for token in tokens]
+
+
+def find_first(node: Any, target: ASTType) -> ASTNode | None:
+    if node is None:
+        return None
+    if hasattr(node, "type"):
+        if node.type == target:
+            return node
+        children = getattr(node, "children", None) or []
+        for child in children:
+            found = find_first(child, target)
+            if found is not None:
+                return found
+        body = getattr(node, "body", None)
+        if isinstance(body, list):
+            for child in body:
+                found = find_first(child, target)
+                if found is not None:
+                    return found
+        return None
+    if isinstance(node, dict):
+        if node.get("type") == target:
+            return node
+        for child in node.get("children", []) or []:
+            found = find_first(child, target)
+            if found is not None:
+                return found
+        body = node.get("body")
+        if isinstance(body, list):
+            for child in body:
+                found = find_first(child, target)
+                if found is not None:
+                    return found
+    return None
+
+
+def find_all(node: Any, target: ASTType) -> list[ASTNode]:
+    results: list[ASTNode] = []
+
+    def walk(n: Any) -> None:
+        if n is None:
+            return
+        if hasattr(n, "type"):
+            if n.type == target:
+                results.append(n)
+            for child in getattr(n, "children", None) or []:
+                walk(child)
+            body = getattr(n, "body", None)
+            if isinstance(body, list):
+                for child in body:
+                    walk(child)
+            return
+        if isinstance(n, dict):
+            if n.get("type") == target:
+                results.append(n)
+            for child in n.get("children", []) or []:
+                walk(child)
+            body = n.get("body")
+            if isinstance(body, list):
+                for child in body:
+                    walk(child)
+
+    walk(node)
+    return results

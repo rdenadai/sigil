@@ -1,0 +1,318 @@
+from typing import Any, Callable
+
+import pytest
+
+from src.lexer import (
+    TokenDelimiter,
+    TokenIndentation,
+    TokenKeyword,
+    TokenKeywordSpecial,
+    TokenLiteral,
+    TokenOperator,
+)
+
+from conftest import token_types
+
+
+# ----- Operator matching -----
+
+
+@pytest.mark.parametrize(
+    "source, expected_op",
+    [
+        ("let x = a **= b", TokenOperator.POWER_EQUAL),
+        ("let x = a //= b", TokenOperator.FLOOR_DIV_EQUAL),
+        ("let x = a >>= b", TokenOperator.SHIFT_RIGHT_EQUAL),
+        ("let x = a <<= b", TokenOperator.SHIFT_LEFT_EQUAL),
+        ("let x = a -> b", TokenOperator.ARROW),
+        ("let x = a => b", TokenOperator.DOUBLE_ARROW),
+        ("let x = a |> b", TokenOperator.PIPE),
+        ("let x = a == b", TokenOperator.EQUAL_EQUAL),
+        ("let x = a != b", TokenOperator.NOT_EQUAL),
+        ("let x = a <= b", TokenOperator.LESS_EQUAL),
+        ("let x = a >= b", TokenOperator.GREATER_EQUAL),
+    ],
+)
+def test_longest_operator_match_wins(
+    lex: Callable[[str], list[Any]],
+    source: str,
+    expected_op: Any,
+) -> None:
+    types = token_types(lex(source))
+    assert expected_op in types
+
+
+def test_ellipsis_tokenizes_as_single_literal(
+    lex: Callable[[str], list[Any]],
+) -> None:
+    types = token_types(lex("let x = a ... b"))
+    assert TokenLiteral.ELLIPSIS in types
+    assert types.count(TokenDelimiter.DOT) == 0
+
+
+@pytest.mark.parametrize(
+    "op_token",
+    [
+        TokenOperator.PLUS,
+        TokenOperator.MINUS,
+        TokenOperator.MULTIPLY,
+        TokenOperator.DIVIDE,
+        TokenOperator.MOD,
+        TokenOperator.EQUAL,
+        TokenOperator.LESS,
+        TokenOperator.GREATER,
+        TokenOperator.QUESTION,
+        TokenOperator.AT,
+        TokenOperator.AMPERSAND,
+        TokenOperator.BAR,
+        TokenOperator.CARET,
+        TokenOperator.TILDE,
+    ],
+)
+def test_single_character_operators(
+    lex: Callable[[str], list[Any]],
+    op_token: Any,
+) -> None:
+    types = token_types(lex(f"let x = a {op_token.value} b"))
+    assert op_token in types
+
+
+# ----- Keyword / annotation case sensitivity -----
+
+
+@pytest.mark.parametrize("kw", ["lambda", "LAMBDA"])
+def test_lambda_keyword_case(kw: str, lex: Callable[[str], list[Any]]) -> None:
+    types = token_types(lex(f"let f = {kw} x: int32 => x + 1"))
+    assert TokenKeyword.LAMBDA in types
+
+
+@pytest.mark.parametrize("sym", ["λ", "Λ"])
+def test_lambda_special_symbols(sym: str, lex: Callable[[str], list[Any]]) -> None:
+    types = token_types(lex(f"let f = {sym} x => x"))
+    assert any(t.name == "LAMBDA_SPECIAL" for t in types) or TokenKeyword.LAMBDA in types
+
+
+# ----- Comments -----
+
+
+def test_hash_inside_string_is_not_comment(lex: Callable[[str], list[Any]]) -> None:
+    toks = lex("let s = 'a # b not comment'")
+    str_token = next(t for t in toks if t.type == TokenLiteral.STRING)
+    assert "# b not comment" in str_token.value
+    assert TokenIndentation.NEWLINE in token_types(toks)
+
+
+def test_pipe_inside_string_is_not_operator(lex: Callable[[str], list[Any]]) -> None:
+    toks = lex("let s = 'a |> b'")
+    assert TokenOperator.PIPE not in token_types(toks)
+    str_token = next(t for t in toks if t.type == TokenLiteral.STRING)
+    assert "|> b" in str_token.value
+
+
+def test_comment_after_code_stops_tokenization(lex: Callable[[str], list[Any]]) -> None:
+    types = token_types(lex("let x = 1 # trailing comment\n"))
+    assert TokenLiteral.INTEGER in types
+    assert types[-2] == TokenIndentation.NEWLINE
+
+
+# ----- Indentation & errors -----
+
+
+def test_tabs_are_rejected(lex: Callable[[str], list[Any]]) -> None:
+    from src.lexer.lexer import Lexer
+
+    with pytest.raises(ExceptionGroup) as excinfo:
+        Lexer(filename="tabs.sl", lines=["\tlet x = 1"]).tokenize()
+    assert any("Tabs are not allowed" in str(e) for e in excinfo.value.exceptions)
+
+
+def test_unknown_character_raises_syntax_error() -> None:
+    from src.lexer.lexer import Lexer
+
+    with pytest.raises(ExceptionGroup) as excinfo:
+        Lexer(filename="bad.sl", lines=["let x = \\"]).tokenize()
+    assert any("Unknown character" in str(e) for e in excinfo.value.exceptions)
+
+
+def test_indent_dedent_for_nested_block(lex: Callable[[str], list[Any]]) -> None:
+    types = token_types(
+        lex("fn main() -> none:\n    if true:\n        let x = 1\n")
+    )
+    assert TokenIndentation.INDENT in types
+    assert types.count(TokenIndentation.INDENT) == 2
+    assert types.count(TokenIndentation.DEDENT) == 2
+
+
+def test_blank_lines_preserve_newline_without_indent_noise(
+    lex: Callable[[str], list[Any]],
+) -> None:
+    types = token_types(lex("\n\nlet x = 1\n\n"))
+    newlines = [i for i, t in enumerate(types) if t == TokenIndentation.NEWLINE]
+    assert len(newlines) >= 2
+    assert types[-1] == TokenIndentation.EOF
+
+
+# ----- Numeric literals -----
+
+
+@pytest.mark.parametrize(
+    "int_value",
+    ["0", "123", "456789", "2147483647", "1_000_000", "1_2_3"],
+)
+def test_integer_literals(int_value: str, lex: Callable[[str], list[Any]]) -> None:
+    toks = lex(f"let x = {int_value}")
+    int_token = next(t for t in toks if t.type == TokenLiteral.INTEGER)
+    assert int_token.value == int_value
+
+
+@pytest.mark.parametrize("bad", ["1000_", "1__00", "1_0_"])
+def test_invalid_underscore_integer_rejected(
+    bad: str, lex: Callable[[str], list[Any]]
+) -> None:
+    from src.lexer.lexer import Lexer
+
+    lexer = Lexer(filename="bad.sl", lines=[f"let x = {bad}"])
+    with pytest.raises(ExceptionGroup) as excinfo:
+        lexer.tokenize()
+    assert any("Invalid" in str(e) for e in excinfo.value.exceptions)
+
+
+@pytest.mark.parametrize(
+    "float_value", ["1.0", "0.5", ".5", "1e3", "1e-3", "1.0e+3"]
+)
+def test_float_forms_currently_supported(
+    float_value: str, lex: Callable[[str], list[Any]]
+) -> None:
+    types = token_types(lex(f"let x = {float_value}"))
+    assert TokenLiteral.FLOAT in types
+
+
+@pytest.mark.parametrize("complex_value", ["1+2i", "1-2i", "3i"])
+def test_complex_literal_form(
+    complex_value: str, lex: Callable[[str], list[Any]]
+) -> None:
+    types = token_types(lex(f"let c = {complex_value}"))
+    assert TokenLiteral.COMPLEX in types
+
+
+# ----- String / template -----
+
+
+def test_empty_string_literal(lex: Callable[[str], list[Any]]) -> None:
+    toks = lex("let s = ''")
+    str_token = next(t for t in toks if t.type == TokenLiteral.STRING)
+    assert str_token.value == ""
+
+
+def test_escaped_quote_in_string(lex: Callable[[str], list[Any]]) -> None:
+    toks = lex(r"let s = 'a\'b'")
+    str_token = next(t for t in toks if t.type == TokenLiteral.STRING)
+    assert r"\'" in str_token.value or "'" in str_token.value
+
+
+def test_string_template_simple_text_only(lex: Callable[[str], list[Any]]) -> None:
+    types = token_types(lex("let s = `hello`"))
+    assert any(t.name == "STRING_TEMPLATE" for t in types) or TokenLiteral.STRING_TEMPLATE in [
+        getattr(t, "value", None) for t in types
+    ]
+
+
+def test_string_template_identifier_interpolation(
+    lex: Callable[[str], list[Any]],
+) -> None:
+    types = token_types(lex("let s = `hello {name}`"))
+    assert TokenDelimiter.BACKSTICK in types
+
+
+def test_string_template_escaped_braces_are_text(
+    lex: Callable[[str], list[Any]],
+) -> None:
+    toks = lex(r"let s = `\{name\}`")
+    str_token = next((t for t in toks if t.type.name == "STRING_TEMPLATE"), None)
+    assert str_token is not None
+    assert r"\{name\}" in str_token.value
+
+
+# ----- Known bugs (xfail) -----
+
+
+@pytest.mark.xfail(reason="H6: empty float exponent currently accepted")
+@pytest.mark.parametrize("bad", ["1e", "1.5e", ".5e", "1.e"])
+def test_empty_float_exponent_rejected(bad: str) -> None:
+    from src.lexer.lexer import Lexer
+
+    lexer = Lexer(filename="bad.sl", lines=[f"let x = {bad}"])
+    lexer.tokenize()
+    assert any("exponent" in str(e).lower() for e in lexer._errors) or any(
+        "Invalid" in str(e) for e in lexer._errors
+    )
+
+
+@pytest.mark.xfail(reason="M25: malformed float reports identifier error, not numeric")
+def test_malformed_float_exponent_has_numeric_error() -> None:
+    from src.lexer.lexer import Lexer
+
+    lexer = Lexer(filename="bad.sl", lines=["let x = 1e+5e"])
+    lexer.tokenize()
+    assert any("number" in str(e).lower() or "numeric" in str(e).lower() for e in lexer._errors)
+
+
+@pytest.mark.xfail(reason="M23: hex literals silently split into 0 + identifier")
+def test_hex_literal_not_split() -> None:
+    from src.lexer.lexer import Lexer
+
+    toks = Lexer(filename="bad.sl", lines=["let x = 0x1F"]).tokenize()
+    integer_tokens = [t for t in toks if t.type == TokenLiteral.INTEGER]
+    assert len(integer_tokens) == 1
+    assert integer_tokens[0].value == "0x1F"
+
+
+@pytest.mark.xfail(reason="M23: binary literals silently split into 0 + identifier")
+def test_binary_literal_not_split() -> None:
+    from src.lexer.lexer import Lexer
+
+    toks = Lexer(filename="bad.sl", lines=["let x = 0b101"]).tokenize()
+    integer_tokens = [t for t in toks if t.type == TokenLiteral.INTEGER]
+    assert len(integer_tokens) == 1
+    assert integer_tokens[0].value == "0b101"
+
+
+@pytest.mark.xfail(reason="M23: octal literals silently split into 0 + identifier")
+def test_octal_literal_not_split() -> None:
+    from src.lexer.lexer import Lexer
+
+    toks = Lexer(filename="bad.sl", lines=["let x = 0o77"]).tokenize()
+    integer_tokens = [t for t in toks if t.type == TokenLiteral.INTEGER]
+    assert len(integer_tokens) == 1
+    assert integer_tokens[0].value == "0o77"
+
+
+@pytest.mark.xfail(reason="H7: nested interpolation drops outer expression")
+def test_nested_interpolation_preserves_outer_expression() -> None:
+    from src.lexer.lexer import Lexer
+
+    src = "let s = `a {b {c}} d`"
+    lexer = Lexer(filename="nested.sl", lines=[src])
+    toks = lexer.tokenize()
+    ident_tokens = [t for t in toks if t.type.name == "IDENTIFIER"]
+    assert {t.value for t in ident_tokens} >= {"b", "c"}
+
+
+@pytest.mark.xfail(reason="H8: backtick inside interpolation closes outer template")
+def test_backtick_inside_interpolation_does_not_close_template() -> None:
+    from src.lexer.lexer import Lexer
+
+    src = "let s = `outer { `inner {a}` }`"
+    lexer = Lexer(filename="bt.sl", lines=[src])
+    toks = lexer.tokenize()
+    backticks = [t for t in toks if t.type == TokenDelimiter.BACKTICK]
+    assert len(backticks) == 2
+
+
+@pytest.mark.xfail(reason="M24: unterminated string may produce duplicate errors")
+def test_unterminated_string_reports_single_error() -> None:
+    from src.lexer.lexer import Lexer
+
+    lexer = Lexer(filename="bad.sl", lines=["let x = 'hello"])
+    lexer.tokenize()
+    assert len(lexer._errors) == 1
