@@ -49,6 +49,10 @@ build/
 *_tokens.txt
 *_ast.txt
 
+# --- Code review working notes ---
+# Per-developer domain-by-domain split of CODE_REVIEW_PLAN.md. Not committed.
+.code_review/
+
 # --- Misc ---
 *.log
 *.bak

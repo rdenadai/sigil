@@ -20,7 +20,7 @@ To build and run Sigil, you need the following dependencies installed on your sy
 - **Python 3.13+**: Can be installed using [pyenv](https://github.com/pyenv/pyenv) or [asdf](https://github.com/asdf-vm/asdf).
 - **[uv](https://docs.astral.sh/uv/)**: A fast Python package installer from Astral.
 - **[LLVM](https://releases.llvm.org/)**: The compiler infrastructure.
-- **GCC**: The GNU Compiler Collection.
+- **C compiler**: `cc` on Linux/BSD, `clang` on macOS, or `cl.exe` on Windows.
 
 ## Architecture
 
@@ -84,7 +84,7 @@ The Sigil compiler is built with a modular architecture, following a classic mul
 5.  **Backend Compilation**: The generated LLVM IR is then passed to the LLVM toolchain:
     - **`opt`**: An optional step to optimize the LLVM IR.
     - **`llc`**: Compiles the IR into a native object file (`.o`).
-    - **`gcc`**: Links the object file to produce a final executable.
+    - **C compiler**: Links the object file to produce a final executable.
 
 ## How to Run
 
@@ -109,8 +109,8 @@ uv run python src/main.py examples/simple.sl --run
 
 **Compile with Optimizations:**
 
-To enable LLVM optimizations at the `-O3` level, use the `--optm` flag. This flag is experimental and currently only effective once code generation produces real LLVM IR; other optimization levels are not available.
+To enable LLVM optimizations at the `-O3` level, use the `--optimize` flag. This flag is experimental and currently only effective once code generation produces real LLVM IR; other optimization levels are not available. `--optm` is kept as a temporary alias.
 
 ```sh
-uv run python src/main.py examples/simple.sl --optm --run
+uv run python src/main.py examples/simple.sl --optimize --run
 ```

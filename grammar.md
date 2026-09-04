@@ -118,6 +118,8 @@ let set_type: set[int32] = {1, 2, 3}
 
 ### Arithmetic Operators
 
+`++` and `--` are reserved by the lexer but are not parsed yet. Use explicit assignment for now (`x = x + 1`, `x = x - 1`).
+
 | Operator | Name           | Example  |
 | -------- | -------------- | -------- |
 | +        | Addition       | x + y    |
@@ -131,6 +133,8 @@ let set_type: set[int32] = {1, 2, 3}
 | --       | Decrement      | x--      |
 
 ### Assignment Operators
+
+Only `=` is parsed today. Compound assignment and walrus forms below are planned/reserved.
 
 | Operator | Example     | Same As        |
 | -------- | ----------- | -------------- |
@@ -170,12 +174,16 @@ let set_type: set[int32] = {1, 2, 3}
 
 ### Membership Operators
 
+Membership operators are planned/reserved; parser and analyzer support is pending.
+
 | Operator | Description                                                        | Example    |
 | -------- | ------------------------------------------------------------------ | ---------- |
 | in       | Returns True if a sequence with the specified value is present     | x in y     |
 | not in   | Returns True if a sequence with the specified value is not present | x not in y |
 
 ### Bitwise Operators
+
+Bitwise operators are planned/reserved; parser and analyzer support is pending.
 
 | Operator | Name                  | Description                                                            | Example    |
 | -------- | --------------------- | ---------------------------------------------------------------------- | ---------- |
@@ -234,6 +242,8 @@ loop:
 
 ### loop with clause
 
+Planned: conditional loop clauses. Current parser supports only `loop:`.
+
 ```sigil
 let x = 20
 loop x >= 10:
@@ -241,6 +251,8 @@ loop x >= 10:
 ```
 
 ### loop and break
+
+Planned: `break` parsing/analyzer support.
 
 ```sigil
 let x = 10
@@ -250,6 +262,8 @@ loop:
 ```
 
 ### loop and continue on module of 2
+
+Planned: conditional loop clauses and `continue` parsing/analyzer support.
 
 ```sigil
 let x = 10
@@ -264,6 +278,8 @@ loop x > 0:
 ### break and continue work inside for
 
 #### idx is implicit index of the iterable
+
+Planned: indexed `for idx, x in iterable` form. Current parser supports `for x in iterable:` only.
 
 ```sigil
 for idx, x in iterable_type:
@@ -334,7 +350,8 @@ class Person:
     self.age = age
 
   pub fn birthday():
-    self.age++
+    # Planned: assigning to `self.age` inside methods.
+    let next_age: int = 41
 
 
 let person: Person = Person()
@@ -347,8 +364,8 @@ All attributes and method are considere private except if the `pub` keyword is a
 ```sigil
 class Image:
   pub src: string
-  width: int
-  height: int
+  pub width: int
+  pub height: int
 
   fn new(src: string) -> Image:
     self.src = src
@@ -365,6 +382,7 @@ class Point:
 class Square:
   pub vertices: list[Point]
 
+  # Planned: varargs (`*args`) and throw/exception support.
   fn new(*args):
     if len(args) > 4:
       throw TooManyValuesException()
@@ -372,6 +390,8 @@ class Square:
 ```
 
 ## Decorators
+
+Planned/reserved. The lexer recognizes `@`, but parser/analyzer support is pending.
 
 Just like Python decorators are defined with the `@` at the beginning.
 
@@ -430,4 +450,3 @@ let n_arr: array[int32] = lazy_pipeline.collect()
 let total: int32 = 10 |> _ + 5 |> _ / 3
 # total == 5
 ```
-
