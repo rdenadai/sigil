@@ -1,3 +1,5 @@
+"""Lexer package: token types and the Sigil lexer."""
+
 from src.lexer.lexer import (
     Lexer,
     Token,

@@ -1,3 +1,5 @@
+"""Error types and symbol schema for the Sigil semantic analyzer."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -5,6 +7,14 @@ from typing import Any
 
 
 class SemanticError(Exception):
+    """Raised for any semantic analysis failure.
+
+    Attributes:
+        message: Human-readable description of the error.
+        line: 1-based line number, if available.
+        column: 1-based column number, if available.
+    """
+
     message: str
     line: int | None
     column: int | None
@@ -26,6 +36,8 @@ class SemanticError(Exception):
 
 
 class TypeMismatchError(SemanticError):
+    """Raised when a value's type is incompatible with its declared context."""
+
     def __str__(self) -> str:
         location = f" at line {self.line}, column {self.column}" if self.line and self.column else ""
         return f"TypeMismatchError: {self.message}{location}"
@@ -37,6 +49,16 @@ class Symbol: ...
 
 @dataclass(frozen=True, slots=True)
 class SymbolVar(Symbol):
+    """A variable or constant entry in the symbol table.
+
+    Attributes:
+        name: Identifier as written in source.
+        type: ``TokenAnnotationTypes`` member.
+        value: Assigned value, if known at analysis time.
+        is_mutable: ``False`` for ``const`` declarations.
+        is_initialized: Whether a value has been assigned.
+    """
+
     name: str
     type: str
     value: Any = None

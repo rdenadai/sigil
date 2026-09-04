@@ -1,3 +1,11 @@
+"""Recursive-descent parser for the Sigil programming language.
+
+Consumes the flat token stream produced by the lexer and builds an AST of
+``ASTNode`` objects. Precedence is handled by layered expression methods
+(factor -> unary -> term -> additive -> comparison -> and -> or -> ternary
+-> assignment, with pipe applied at the top of ``_expression``).
+"""
+
 from collections.abc import Iterable
 from typing import Any
 
@@ -25,6 +33,13 @@ from src.parser.schema import (
 
 
 class Parser:
+    """Parses a token list into an AST of ``ASTNode`` objects.
+
+    Uses recursive descent with a cursor-based token stream. Layout tokens
+    (NEWLINE/INDENT/DEDENT) are preserved as AST nodes so that downstream
+    consumers can reconstruct source formatting.
+    """
+
     def __init__(self, tokens: list[Token]):
         self.tokens = tokens
         self.pos = 0
@@ -78,23 +93,29 @@ class Parser:
 
     @property
     def ast(self) -> dict[str, Any]:
+        """The root AST node (Program) built by ``parse()``, available after parsing."""
         return self._ast
 
     def _current_token(self) -> Token | None:
+        """Returns the token at the cursor, or None past the end."""
         if self.pos < len(self.tokens):
             return self.tokens[self.pos]
         return None
 
     def _previous_token(self) -> Token | None:
+        """Returns the token before the cursor, or None at the start."""
         return self.tokens[self.pos - 1] if self.pos - 1 >= 0 else None
 
     def _next_token(self) -> Token | None:
+        """Returns the token after the cursor, or None past the end."""
         return self.tokens[self.pos + 1] if self.pos + 1 < len(self.tokens) else None
 
     def _advance(self):
+        """Moves the cursor forward by one token."""
         self.pos += 1
 
     def _rewind(self):
+        """Moves the cursor back by one token (clamped to zero)."""
         self.pos -= 1
         self.pos = max(self.pos, 0)
 
@@ -113,6 +134,7 @@ class Parser:
         )
 
     def _accept(self, expected_types: Iterable[Any]) -> Token | None:
+        """Consumes and returns the current token if its type matches, else None."""
         token = self._current_token()
         if token and token.type in expected_types:
             self._advance()
@@ -435,7 +457,7 @@ class Parser:
         return node
 
     def _expression(self) -> ASTNode:
-        """Parses addition, subtraction, and other lowest-precedence operators."""
+        """Parses a full expression, including assignment and pipe chains."""
 
         # Try ternary first (lowest precedence)
         node = self._assignment_expression()
@@ -528,6 +550,11 @@ class Parser:
         return body
 
     def _get_wrapped_params(self) -> list[ASTTypeValue]:
+        """Parses a comma-separated parameter list (name[: type]).
+
+        Assumes at least one parameter; callers check for an empty parameter
+        list before calling.
+        """
         params: list[ASTTypeValue] = []
         while True:
             param_name = self._match({TokenIdentifier.IDENTIFIER})
@@ -789,7 +816,11 @@ class Parser:
         return self._expression()
 
     def parse(self) -> dict[str, Any]:
-        """Parse the list of tokens and return the AST."""
+        """Parses the token stream and returns the root Program AST node.
+
+        Returns:
+            A dict with ``type`` (ASTType.PROGRAM) and ``body`` (top-level nodes).
+        """
         while self._current_token():
             if stmt := self._statement():
                 self._ast["body"].append(stmt)

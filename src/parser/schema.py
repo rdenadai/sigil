@@ -1,9 +1,21 @@
+"""AST node types and schema dataclasses for the Sigil parser."""
+
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
 
 
 class ParserError(Exception):
+    """Raised when the parser encounters an unexpected token or structure.
+
+    Attributes:
+        message: Human-readable description of the error.
+        type: Token type that caused the error, if available.
+        value: Token value that caused the error, if available.
+        line: 1-based line number, if available.
+        column: 1-based column number, if available.
+    """
+
     message: str
     type: str | None
     value: Any | None
@@ -33,6 +45,12 @@ class ParserError(Exception):
 
 
 class ASTType(StrEnum):
+    """All node types produced by the parser.
+
+    Each member maps to a ``_visit_<name>`` method in the semantic analyzer
+    (e.g. ``BINARY_EXPRESSION`` -> ``_visit_BinaryExpression``).
+    """
+
     PROGRAM = "Program"
     BINARY_EXPRESSION = "BinaryExpression"
     LOGICAL_EXPRESSION = "LogicalExpression"
@@ -82,12 +100,27 @@ class ASTType(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class ASTTypeValue:
+    """A named typed value, used for function/lambda parameters.
+
+    Attributes:
+        name: Parameter name.
+        value: ``TokenAnnotationTypes`` member, or ``NONE`` when untyped.
+    """
+
     name: str
     value: Any
 
 
 @dataclass(slots=True)
 class ASTFunctionDeclaration:
+    """Signature and body metadata for a function or lambda.
+
+    Attributes:
+        name: Function name (``"<lambda>"`` for lambdas, ``MAIN`` for main).
+        params: Typed parameters as ``ASTTypeValue`` list.
+        return_type: ``TokenAnnotationTypes`` member, or ``NONE``.
+    """
+
     name: str
     params: list[ASTTypeValue]
     return_type: str | None
@@ -95,12 +128,29 @@ class ASTFunctionDeclaration:
 
 @dataclass(slots=True)
 class ASTDeclaration:
+    """Variable or constant declaration (the ``value`` of a declaration node).
+
+    Attributes:
+        name: Declared identifier.
+        var_type: Declared type, inferred type, or ``NONE``.
+    """
+
     name: str
     var_type: str | None
 
 
 @dataclass(slots=True)
 class ASTClassAttribute:
+    """Class attribute metadata (the ``value`` of a ``CLASS_ATTRIBUTE`` node).
+
+    Attributes:
+        name: Attribute name.
+        attr_type: Declared type or ``NONE``.
+        is_static: Whether declared with ``static``.
+        is_pub: Whether declared with ``pub``.
+        is_const: Whether declared with ``const``.
+    """
+
     name: str
     attr_type: str | None
     is_static: bool
@@ -110,6 +160,14 @@ class ASTClassAttribute:
 
 @dataclass(slots=True)
 class ASTClassMethod:
+    """Class method metadata (the ``value`` of a ``CLASS_METHOD`` node).
+
+    Attributes:
+        fn: Underlying ``ASTFunctionDeclaration``.
+        is_static: Whether declared with ``static``.
+        is_pub: Whether declared with ``pub``.
+    """
+
     fn: ASTFunctionDeclaration
     is_static: bool
     is_pub: bool
@@ -117,6 +175,15 @@ class ASTClassMethod:
 
 @dataclass(slots=True)
 class ASTNode:
+    """Generic AST node.
+
+    Attributes:
+        type: ``ASTType`` member identifying the node kind.
+        value: Node payload (literal text, declaration, operator, etc.).
+        children: Child nodes.
+        token: Source token for error reporting, may be ``None``.
+    """
+
     type: str
     value: Any = None
     children: list[Any] = field(default_factory=list)
