@@ -56,7 +56,7 @@ if_statement
     = if, expression, colon, indentation, { statement }, dedent;
 
 else_if_statement
-    = else_if, expression, colon, indentation, { statement }, dedent;
+    = else, if, expression, colon, indentation, { statement }, dedent;
 
 else_statement
     = else, colon, indentation, { statement }, dedent;
