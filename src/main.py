@@ -58,7 +58,7 @@ def main():
     # Read the file content
     try:
         source_code = input_file.read_text()
-    except IOError as e:
+    except OSError as e:
         print(f"Error reading file '{input_file}': {e}")
         return 1
 
@@ -128,10 +128,10 @@ def main():
     if args.run:
         print(f"\nRunning {name}:")
         print("-" * 20)
-        run_command([f"./{exec_path.relative_to(Path.cwd().parent)}"])
+        run_command([f"./{exec_path}"])
 
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemError(main())
+    sys.exit(main())

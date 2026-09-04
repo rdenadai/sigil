@@ -204,9 +204,7 @@ class Lexer:
 
         while i < L:
             ch = line[i]
-            if ch.isdigit():
-                i += 1
-            elif ch == "_":
+            if ch.isdigit() or ch == "_":
                 i += 1
             elif ch == "." and not has_dot and not has_e:
                 # Avoid matching '...' operator
@@ -263,8 +261,7 @@ class Lexer:
                     return line[start : i - 1], i
                 else:
                     i += 1
-            else:
-                self._errors.append(SyntaxError("Unterminated string literal"))
+            self._errors.append(SyntaxError("Unterminated string literal"))
         return None
 
     def _match_string_interpolation(self, i: int, line: str) -> tuple[str, int] | None:
@@ -282,8 +279,7 @@ class Lexer:
                     return line[start:i], i + 1  # Include closing `
                 else:
                     i += 1
-            else:
-                self._errors.append(SyntaxError("Unterminated string interpolation"))
+            self._errors.append(SyntaxError("Unterminated string interpolation"))
         return None
 
     def _match_string_interpolation_internals(self, lexeme: str) -> list[tuple[str, int, bool]]:

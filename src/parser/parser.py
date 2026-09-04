@@ -96,8 +96,7 @@ class Parser:
 
     def _rewind(self):
         self.pos -= 1
-        if self.pos < 0:
-            self.pos = 0
+        self.pos = max(self.pos, 0)
 
     def _match(self, expected_types: set[str]) -> Token:
         """Consume token if it matches expected_type, else raise SyntaxError."""
@@ -190,7 +189,7 @@ class Parser:
             node = ASTNode(type=ASTType.IDENTIFIER, value=token.value, token=token)
             # Chain member access (a.b.c)
             nodes = []
-            while dot := self._accept({TokenDelimiter.DOT}):
+            while _ := self._accept({TokenDelimiter.DOT}):
                 member = self._match({TokenIdentifier.IDENTIFIER})
                 if (token_n := self._current_token()) and token_n.type == TokenDelimiter.LPAREN:
                     # Function call on member
@@ -225,10 +224,11 @@ class Parser:
                     node_tree.children = [n]
                     node_tree = n
 
+                first = nodes[0]
                 return ASTNode(
                     type=ASTType.CLASS_MEMBER_ACCESS,
                     value=node.value,
-                    children=[node_tree],
+                    children=[first],
                     token=node.token,
                 )
             return node
