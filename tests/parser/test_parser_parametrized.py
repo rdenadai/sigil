@@ -157,6 +157,64 @@ def test_literal_parses(
     assert find_first(ast, value_type) is not None
 
 
+@pytest.mark.parametrize(
+    "int_value",
+    ["0", "1", "42", "100", "1_000", "1_2_3_4", "123456789"],
+)
+def test_integer_literal_forms_parse(
+    parse: Callable[[str], dict[str, Any]],
+    int_value: str,
+) -> None:
+    ast = parse(f"fn main() -> none:\n    let x = {int_value}\n")
+    literal = find_first(ast, ASTType.INTEGER_LITERAL)
+    assert literal is not None
+    assert literal.value == int_value
+
+
+@pytest.mark.parametrize(
+    "float_value",
+    ["1.0", "0.5", ".5", "1.5", "1e3", "1e-3", "1.0e+3", "1.5e0"],
+)
+def test_float_literal_forms_parse(
+    parse: Callable[[str], dict[str, Any]],
+    float_value: str,
+) -> None:
+    ast = parse(f"fn main() -> none:\n    let x = {float_value}\n")
+    literal = find_first(ast, ASTType.FLOAT_LITERAL)
+    assert literal is not None
+    assert literal.value == float_value
+
+
+@pytest.mark.parametrize(
+    "complex_value",
+    ["1i", "1+2i", "1-2i", "10i", "0+0i"],
+)
+def test_complex_literal_forms_parse(
+    parse: Callable[[str], dict[str, Any]],
+    complex_value: str,
+) -> None:
+    ast = parse(f"fn main() -> none:\n    let x = {complex_value}\n")
+    assert find_first(ast, ASTType.COMPLEX_LITERAL) is not None
+
+
+@pytest.mark.parametrize(
+    "literal, child_type",
+    [
+        ("-123", ASTType.INTEGER_LITERAL),
+        ("-3.14", ASTType.FLOAT_LITERAL),
+    ],
+)
+def test_negative_literal_forms_parse_as_unary_expression(
+    parse: Callable[[str], dict[str, Any]],
+    literal: str,
+    child_type: ASTType,
+) -> None:
+    ast = parse(f"fn main() -> none:\n    let x = {literal}\n")
+    unary = find_first(ast, ASTType.UNARY_EXPRESSION)
+    assert unary is not None
+    assert unary.children[0].type == child_type
+
+
 # ----- Type annotations -----
 
 
@@ -250,6 +308,44 @@ def test_string_template_parses(
 ) -> None:
     ast = parse(f"fn main() -> none:\n    let s: string = {template}\n")
     assert (find_first(ast, ASTType.STRING_TEMPLATE) is not None) == expected_template
+
+
+@pytest.mark.parametrize("kw", ["lambda", "LAMBDA", "λ", "Λ"])
+def test_lambda_keyword_forms_parse(
+    parse: Callable[[str], dict[str, Any]],
+    kw: str,
+) -> None:
+    ast = parse(f"fn main() -> none:\n    let f: callable = {kw} x => x\n")
+    assert find_first(ast, ASTType.LAMBDA_EXPRESSION) is not None
+
+
+@pytest.mark.xfail(reason="lambda typed parameter syntax differs from lexer-covered syntax")
+def test_lambda_typed_parameter_form_parse(
+    parse: Callable[[str], dict[str, Any]],
+) -> None:
+    ast = parse("fn main() -> none:\n    let add: callable = lambda a: int32, b: int32 -> int32: a + b\n")
+    assert find_first(ast, ASTType.LAMBDA_EXPRESSION) is not None
+
+
+@pytest.mark.xfail(reason="lexer emits operator but parser does not implement this grammar yet")
+@pytest.mark.parametrize(
+    "op",
+    ["+=", "-=", "*=", "/=", "//=", "**=", "%=", "&=", "|=", "^=", "<<=", ">>=", ":="],
+)
+def test_reserved_assignment_operator_parse_gap(
+    parse: Callable[[str], dict[str, Any]],
+    op: str,
+) -> None:
+    parse(f"fn main() -> none:\n    x {op} y\n")
+
+
+@pytest.mark.xfail(reason="lexer emits operator but parser does not implement this grammar yet")
+@pytest.mark.parametrize("op", ["&", "|", "^", "~", "@"])
+def test_reserved_expression_operator_parse_gap(
+    parse: Callable[[str], dict[str, Any]],
+    op: str,
+) -> None:
+    parse(f"fn main() -> none:\n    let x = a {op} b\n")
 
 
 # ----- Numeric edge cases -----

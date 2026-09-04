@@ -1,3 +1,6 @@
+from typing import Any, Callable
+
+import pytest
 from textwrap import dedent
 
 from src.lexer import (
@@ -10,6 +13,8 @@ from src.lexer import (
     TokenLiteral,
 )
 from src.parser import ASTDeclaration, ASTFunctionDeclaration, ASTNode, ASTType, Parser
+
+from conftest import find_all, find_first
 
 
 def test_parser_simple_strings():
@@ -309,3 +314,80 @@ def test_parser_return_string_literal():
 #         ],
 #     }
 #     assert ast == expected_ast
+
+
+# ----- String parity with lexer coverage -----
+
+
+def test_parser_string_with_hash_is_literal_text(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse("fn main() -> none:\n    let s: string = 'a # b not comment'\n")
+    string = find_first(ast, ASTType.STRING_LITERAL)
+    assert string is not None
+    assert "# b not comment" in string.value
+
+
+def test_parser_string_with_pipe_is_literal_text(parse: Callable[[str], dict[str, Any]]) -> None:
+    from src.parser import ASTType
+
+    ast = parse("fn main() -> none:\n    let s: string = 'a |> b'\n")
+    string = find_first(ast, ASTType.STRING_LITERAL)
+    assert string is not None
+    assert "|> b" in string.value
+    assert find_first(ast, ASTType.PIPE_EXPRESSION) is None
+
+
+def test_parser_escaped_quote_in_string(parse: Callable[[str], dict[str, Any]]) -> None:
+    string = find_first(parse("fn main() -> none:\n    let s: string = 'a\\'b'\n"), ASTType.STRING_LITERAL)
+    assert string is not None
+    assert "\\'" in string.value or "'" in string.value
+
+
+# ----- String template parity with lexer coverage -----
+
+
+@pytest.mark.parametrize(
+    "template, expected_idents",
+    [
+        ("`hello`", []),
+        ("`hello {name}`", ["name"]),
+        ("`{var1}{var2}{var3}`", ["var1", "var2", "var3"]),
+        ("`Value1: -{val1}, Value2: |{val2}, End.`", ["val1", "val2"]),
+        (r"`This is a brace: \{ and this is another: \}`", []),
+        ("`{}`", []),
+    ],
+)
+def test_parser_string_template_variants(
+    parse: Callable[[str], dict[str, Any]],
+    template: str,
+    expected_idents: list[str],
+) -> None:
+    ast = parse(f"fn main() -> none:\n    let s: string = {template}\n")
+    assert find_first(ast, ASTType.STRING_TEMPLATE) is not None
+    idents = [n.value for n in find_all(ast, ASTType.IDENTIFIER) if n.value in {"name", "var1", "var2", "var3", "val1", "val2"}]
+    assert set(idents) == set(expected_idents)
+
+
+@pytest.mark.xfail(reason="H7: nested interpolation drops outer expression")
+def test_parser_nested_interpolation_preserves_outer_expression(
+    parse: Callable[[str], dict[str, Any]],
+) -> None:
+    ast = parse("fn main() -> none:\n    let s: string = `a {b {c}} d`\n")
+    template = find_first(ast, ASTType.STRING_TEMPLATE)
+    assert template is not None
+    idents = [n.value for n in find_all(template, ASTType.IDENTIFIER)]
+    assert {"b", "c"}.issubset(set(idents))
+
+
+@pytest.mark.xfail(reason="H8: backtick inside interpolation closes outer template")
+def test_parser_backtick_inside_interpolation_does_not_close_template(
+    parse: Callable[[str], dict[str, Any]],
+) -> None:
+    ast = parse("fn main() -> none:\n    let s: string = `outer { `inner {a}` }`\n")
+    assert find_first(ast, ASTType.STRING_TEMPLATE) is not None
+
+
+def test_parser_unterminated_string_interpolation(
+    parse: Callable[[str], dict[str, Any]],
+) -> None:
+    ast = parse("fn main() -> none:\n    let s: string = `This is an unclosed string with {identifier`\n")
+    assert find_first(ast, ASTType.STRING_TEMPLATE) is not None

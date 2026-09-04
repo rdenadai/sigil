@@ -252,3 +252,213 @@ def test_complex_literal_emitted(
 ) -> None:
     types = token_types(lex(f"let x = {complex_value}"))
     assert TokenLiteral.COMPLEX in types
+
+
+# ----- Function declarations -----
+
+
+def test_function_declaration_tokens(lex: Callable[[str], list[Any]]) -> None:
+    types = token_types(lex("fn sum(x, y: int32) -> int32:\n    return x + y\n"))
+    for expected in [
+        TokenKeyword.FN,
+        TokenDelimiter.LPAREN,
+        TokenDelimiter.COMMA,
+        TokenDelimiter.COLON,
+        TokenAnnotationTypes.INT32,
+        TokenDelimiter.RPAREN,
+        TokenOperator.ARROW,
+        TokenKeyword.RETURN,
+    ]:
+        assert expected in types
+
+
+def test_function_without_params_tokens(lex: Callable[[str], list[Any]]) -> None:
+    types = token_types(lex("fn get_five() -> int32:\n    return 5\n"))
+    assert TokenDelimiter.LPAREN in types
+    assert TokenDelimiter.RPAREN in types
+    assert TokenOperator.ARROW in types
+    assert TokenAnnotationTypes.INT32 in types
+    assert TokenKeyword.RETURN in types
+    assert TokenLiteral.INTEGER in types
+
+
+def test_main_return_type_tokens(lex: Callable[[str], list[Any]]) -> None:
+    types = token_types(lex("fn main() -> none:\n    let x = 1\n"))
+    assert TokenKeyword.MAIN in types
+    assert TokenOperator.ARROW in types
+    assert TokenAnnotationTypes.NONE in types
+
+
+# ----- Call expressions -----
+
+
+@pytest.mark.parametrize(
+    "call, commas, has_dot",
+    [
+        ("foo()", 0, False),
+        ("foo(1)", 0, False),
+        ("foo(1, 2, 3)", 2, False),
+        ("foo(bar(1), 2 + 3)", 1, False),
+        ("obj.method(1, 2)", 1, True),
+    ],
+)
+def test_call_expression_token_forms(
+    lex: Callable[[str], list[Any]],
+    call: str,
+    commas: int,
+    has_dot: bool,
+) -> None:
+    types = token_types(lex(f"fn main() -> none:\n    let x = {call}\n"))
+    assert TokenDelimiter.LPAREN in types
+    assert TokenDelimiter.RPAREN in types
+    assert types.count(TokenDelimiter.COMMA) == commas
+    assert (TokenDelimiter.DOT in types) == has_dot
+
+
+# ----- Assignment & member access -----
+
+
+def test_assignment_tokens(lex: Callable[[str], list[Any]]) -> None:
+    types = token_types(lex("fn main() -> none:\n    x = 1\n"))
+    assert TokenIdentifier.IDENTIFIER in types
+    assert TokenOperator.EQUAL in types
+    assert TokenLiteral.INTEGER in types
+
+
+def test_member_assignment_tokens(lex: Callable[[str], list[Any]]) -> None:
+    types = token_types(lex("fn main() -> none:\n    self.age = 1\n"))
+    assert TokenKeyword.SELF in types
+    assert TokenDelimiter.DOT in types
+    assert TokenOperator.EQUAL in types
+
+
+def test_member_access_chain_tokens(lex: Callable[[str], list[Any]]) -> None:
+    toks = lex("let x = a.b.c")
+    idents = [t for t in toks if t.type == TokenIdentifier.IDENTIFIER]
+    assert [t.value for t in idents] == ["x", "a", "b", "c"]
+    assert token_types(toks).count(TokenDelimiter.DOT) == 2
+
+
+def test_nested_member_call_tokens(lex: Callable[[str], list[Any]]) -> None:
+    types = token_types(lex("let x = a.b().c"))
+    assert TokenDelimiter.DOT in types
+    assert TokenDelimiter.LPAREN in types
+    assert TokenDelimiter.RPAREN in types
+
+
+# ----- Control flow -----
+
+
+def test_else_if_tokens(lex: Callable[[str], list[Any]]) -> None:
+    src = "fn main() -> none:\n    if a:\n        let x = 1\n    else if b:\n        let y = 2\n"
+    types = token_types(lex(src))
+    assert TokenKeyword.IF in types
+    assert TokenKeyword.ELSE in types
+    assert types.count(TokenIndentation.INDENT) == 3
+    assert types.count(TokenIndentation.DEDENT) == 3
+
+
+def test_for_in_tokens(lex: Callable[[str], list[Any]]) -> None:
+    types = token_types(lex("fn main() -> none:\n    for x in items:\n        let z = 1\n"))
+    assert TokenKeyword.FOR in types
+    assert TokenKeyword.IN in types
+    assert TokenDelimiter.COLON in types
+
+
+def test_loop_tokens(lex: Callable[[str], list[Any]]) -> None:
+    types = token_types(lex("fn main() -> none:\n    loop:\n        let x = 1\n"))
+    assert TokenKeyword.LOOP in types
+    assert TokenDelimiter.COLON in types
+
+
+def test_loop_with_condition_tokens(lex: Callable[[str], list[Any]]) -> None:
+    types = token_types(lex("fn main() -> none:\n    loop x > 0:\n        let x = 1\n"))
+    assert TokenKeyword.LOOP in types
+    assert TokenOperator.GREATER in types
+    assert TokenLiteral.INTEGER in types
+
+
+@pytest.mark.parametrize(
+    "source, questions, colons",
+    [
+        ("let z = a ? 1 : 2", 1, 1),
+        ("let z = a ? b ? 1 : 2 : 3", 2, 2),
+    ],
+)
+def test_ternary_tokens(
+    lex: Callable[[str], list[Any]],
+    source: str,
+    questions: int,
+    colons: int,
+) -> None:
+    types = token_types(lex(source))
+    assert types.count(TokenOperator.QUESTION) == questions
+    assert types.count(TokenDelimiter.COLON) == colons
+
+
+# ----- Classes -----
+
+
+def test_class_attribute_tokens(lex: Callable[[str], list[Any]]) -> None:
+    types = token_types(lex("class Person:\n    pub name: string = 'Bob'\n"))
+    assert TokenKeyword.CLASS in types
+    assert TokenKeyword.PUB in types
+    assert TokenAnnotationTypes.STRING in types
+    assert TokenLiteral.STRING in types
+
+
+def test_static_const_class_attribute_tokens(lex: Callable[[str], list[Any]]) -> None:
+    types = token_types(lex("class Config:\n    static const PI: float32 = 3.14\n"))
+    assert TokenKeyword.STATIC in types
+    assert TokenKeyword.CONST in types
+    assert TokenAnnotationTypes.FLOAT32 in types
+    assert TokenLiteral.FLOAT in types
+
+
+def test_class_method_tokens(lex: Callable[[str], list[Any]]) -> None:
+    types = token_types(lex("class Person:\n    pub fn birthday():\n        let age: int32 = 1\n"))
+    assert TokenKeyword.CLASS in types
+    assert TokenKeyword.PUB in types
+    assert TokenKeyword.FN in types
+    assert types.count(TokenIndentation.INDENT) == 2
+
+
+def test_typed_custom_class_variable_tokens(lex: Callable[[str], list[Any]]) -> None:
+    src = "class Person:\n    pub name: string = 'Bob'\n\nfn main() -> none:\n    let p: Person = Person()\n"
+    toks = lex(src)
+    idents = [t.value for t in toks if t.type == TokenIdentifier.IDENTIFIER]
+    assert "Person" in idents
+
+
+def test_self_assignment_tokens(lex: Callable[[str], list[Any]]) -> None:
+    types = token_types(lex("class Person:\n    pub age: int32 = 0\n    fn birthday():\n        self.age = self.age + 1\n"))
+    assert TokenKeyword.SELF in types
+    assert TokenDelimiter.DOT in types
+    assert TokenOperator.EQUAL in types
+    assert TokenOperator.PLUS in types
+
+
+# ----- Keywords with parser gaps (lexer emits tokens even when parser cannot) -----
+
+
+def test_import_tokens(lex: Callable[[str], list[Any]]) -> None:
+    toks = lex("import foo\n")
+    assert TokenKeyword.IMPORT in token_types(toks)
+    assert any(t.value == "foo" for t in toks if t.type == TokenIdentifier.IDENTIFIER)
+
+
+def test_match_tokens(lex: Callable[[str], list[Any]]) -> None:
+    types = token_types(lex("match x:\n    1 -> 0\n"))
+    assert TokenKeyword.MATCH in types
+    assert TokenOperator.ARROW in types
+
+
+def test_bare_return_tokens(lex: Callable[[str], list[Any]]) -> None:
+    types = token_types(lex("fn main() -> none:\n    return\n"))
+    assert TokenKeyword.RETURN in types
+
+
+@pytest.mark.parametrize("kw", [TokenKeyword.BREAK, TokenKeyword.CONTINUE])
+def test_break_continue_tokens(lex: Callable[[str], list[Any]], kw: Any) -> None:
+    types = token_types(lex(f"fn main() -> none:\n    loop:\n        {kw.name.lower()}\n"))
+    assert kw in types

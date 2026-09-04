@@ -257,7 +257,6 @@ def test_malformed_float_exponent_has_numeric_error() -> None:
     assert any("number" in str(e).lower() or "numeric" in str(e).lower() for e in lexer._errors)
 
 
-@pytest.mark.xfail(reason="M23: hex literals silently split into 0 + identifier")
 def test_hex_literal_not_split() -> None:
     from src.lexer.lexer import Lexer
 
@@ -267,7 +266,6 @@ def test_hex_literal_not_split() -> None:
     assert integer_tokens[0].value == "0x1F"
 
 
-@pytest.mark.xfail(reason="M23: binary literals silently split into 0 + identifier")
 def test_binary_literal_not_split() -> None:
     from src.lexer.lexer import Lexer
 
@@ -277,7 +275,6 @@ def test_binary_literal_not_split() -> None:
     assert integer_tokens[0].value == "0b101"
 
 
-@pytest.mark.xfail(reason="M23: octal literals silently split into 0 + identifier")
 def test_octal_literal_not_split() -> None:
     from src.lexer.lexer import Lexer
 
