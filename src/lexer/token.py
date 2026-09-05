@@ -33,6 +33,11 @@ class TokenAnnotationTypes(TokenType):
     CALLABLE = "CALLABLE"
     OBJECT = "OBJECT"
     NONE = "NONE"
+    ARRAY = "ARRAY"
+    LIST = "LIST"
+    TUPLE = "TUPLE"
+    SET = "SET"
+    MAP = "MAP"
 
 
 class TokenKeyword(TokenType):

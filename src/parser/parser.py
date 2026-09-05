@@ -262,7 +262,10 @@ class Parser:
             return_type_token = TokenAnnotationTypes.NONE
             if self._accept({TokenOperator.ARROW}):
                 rt = self._match(self._ast_type_annotations)
-                return_type_token = TokenAnnotationTypes[rt.value.upper()]
+                if isinstance(rt.type, TokenAnnotationTypes):
+                    return_type_token = rt.type
+                else:
+                    return_type_token = TokenAnnotationTypes[rt.value.upper()]
             self._match({TokenOperator.DOUBLE_ARROW})
 
             if (token_n := self._next_token()) and token_n.type == TokenIndentation.INDENT:
@@ -687,12 +690,18 @@ class Parser:
         return ASTNode(type=ASTType.RETURN_STATEMENT, value=TokenKeyword.RETURN, children=[expr], token=token)
 
     def _define_attribute_type(self) -> TokenAnnotationTypes:
-        """Parse optional type annotation for variables and attributes."""
+        """Parse optional type annotation for variables and attributes.
+
+        The lexer canonicalizes aliases (``int`` -> ``INT32``), so the token
+        type itself is the canonical ``TokenAnnotationTypes`` member.
+        """
         attr_type = TokenAnnotationTypes.NONE
         type_token = self._accept({TokenIdentifier.IDENTIFIER} | self._ast_type_annotations)
         if type_token:
             if type_token.type == TokenIdentifier.IDENTIFIER:
                 attr_type = TokenAnnotationTypes.OBJECT  # Custom types default to OBJECT
+            elif isinstance(type_token.type, TokenAnnotationTypes):
+                attr_type = type_token.type
             else:
                 attr_type = TokenAnnotationTypes[type_token.value.upper()]
         return attr_type

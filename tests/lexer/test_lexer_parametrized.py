@@ -462,3 +462,66 @@ def test_bare_return_tokens(lex: Callable[[str], list[Any]]) -> None:
 def test_break_continue_tokens(lex: Callable[[str], list[Any]], kw: Any) -> None:
     types = token_types(lex(f"fn main() -> none:\n    loop:\n        {kw.name.lower()}\n"))
     assert kw in types
+
+
+# ----- Function keyword aliases (§12.2) -----
+
+
+@pytest.mark.parametrize("spelling", ["fn", "FN", "Fn", "function", "FUNCTION", "Function"])
+def test_function_keyword_spelling_emits_fn_token(
+    lex: Callable[[str], list[Any]],
+    spelling: str,
+) -> None:
+    types = token_types(lex(f"{spelling} main() -> none:\n    return\n"))
+    assert TokenKeyword.FN in types
+
+
+# ----- int alias (§12.5) -----
+
+
+@pytest.mark.parametrize("annotation", ["int", "Int", "INT", "int32", "Int32", "INT32"])
+def test_int_annotation_aliases_emit_int32(
+    lex: Callable[[str], list[Any]],
+    annotation: str,
+) -> None:
+    types = token_types(lex(f"let x: {annotation} = 1"))
+    assert TokenAnnotationTypes.INT32 in types
+
+
+# ----- float alias (§12.5) -----
+
+
+@pytest.mark.parametrize("annotation", ["float", "Float", "FLOAT", "float32", "Float32", "FLOAT32"])
+def test_float_annotation_aliases_emit_float32(
+    lex: Callable[[str], list[Any]],
+    annotation: str,
+) -> None:
+    types = token_types(lex(f"let x: {annotation} = 1.0"))
+    assert TokenAnnotationTypes.FLOAT32 in types
+
+
+# ----- Collection annotations (§12.6) -----
+
+
+@pytest.mark.parametrize(
+    "annotation, expected",
+    [
+        ("array", TokenAnnotationTypes.ARRAY),
+        ("list", TokenAnnotationTypes.LIST),
+        ("tuple", TokenAnnotationTypes.TUPLE),
+        ("set", TokenAnnotationTypes.SET),
+        ("map", TokenAnnotationTypes.MAP),
+        ("Array", TokenAnnotationTypes.ARRAY),
+        ("LIST", TokenAnnotationTypes.LIST),
+        ("Tuple", TokenAnnotationTypes.TUPLE),
+        ("SET", TokenAnnotationTypes.SET),
+        ("Map", TokenAnnotationTypes.MAP),
+    ],
+)
+def test_collection_annotation_emitted(
+    lex: Callable[[str], list[Any]],
+    annotation: str,
+    expected: Any,
+) -> None:
+    types = token_types(lex(f"let x: {annotation} = none"))
+    assert expected in types

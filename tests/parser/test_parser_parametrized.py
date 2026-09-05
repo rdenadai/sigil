@@ -10,6 +10,7 @@ from typing import Any, Callable
 import pytest
 
 from src.parser import ASTType
+from src.lexer import TokenAnnotationTypes
 
 from conftest import find_all, find_first
 
@@ -391,3 +392,43 @@ def test_float_literal_value(
     literal = find_first(ast, ASTType.FLOAT_LITERAL)
     assert literal is not None
     assert literal.value == float_value
+
+
+# ----- Function keyword aliases (§12.2) -----
+
+
+@pytest.mark.parametrize("spelling", ["fn", "FN", "function", "FUNCTION"])
+def test_function_keyword_spelling_parses(
+    parse: Callable[[str], dict[str, Any]],
+    spelling: str,
+) -> None:
+    ast = parse(f"{spelling} main() -> none:\n    let x: int32 = 1\n")
+    assert find_first(ast, ASTType.MAIN_DECLARATION) is not None
+
+
+# ----- int alias resolves to int32 (§12.5) -----
+
+
+@pytest.mark.parametrize("annotation", ["int", "Int", "INT", "int32", "Int32", "INT32"])
+def test_int_alias_resolves_to_int32(
+    parse: Callable[[str], dict[str, Any]],
+    annotation: str,
+) -> None:
+    ast = parse(f"fn main() -> none:\n    let x: {annotation} = 1\n")
+    decls = find_all(ast, ASTType.VARIABLE_DECLARATION)
+    assert len(decls) == 1
+    assert decls[0].value.var_type == TokenAnnotationTypes.INT32
+
+
+# ----- float alias resolves to float32 (§12.5) -----
+
+
+@pytest.mark.parametrize("annotation", ["float", "Float", "FLOAT", "float32"])
+def test_float_alias_resolves_to_float32(
+    parse: Callable[[str], dict[str, Any]],
+    annotation: str,
+) -> None:
+    ast = parse(f"fn main() -> none:\n    let x: {annotation} = 1.0\n")
+    decls = find_all(ast, ASTType.VARIABLE_DECLARATION)
+    assert len(decls) == 1
+    assert decls[0].value.var_type == TokenAnnotationTypes.FLOAT32

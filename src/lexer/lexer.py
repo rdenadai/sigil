@@ -76,6 +76,16 @@ OP_MAP: dict[str, TokenOperator | TokenDelimiter | TokenLiteral] = {
 }
 
 
+KEYWORD_LEXEMES: dict[str, TokenKeyword] = {kw.name.lower(): kw for kw in TokenKeyword.__members__.values()}
+KEYWORD_LEXEMES["fn"] = TokenKeyword.FN
+KEYWORD_LEXEMES["function"] = TokenKeyword.FUNCTION
+
+TYPE_LEXEMES: dict[str, TokenAnnotationTypes] = {
+    annotation.name.lower(): annotation for annotation in TokenAnnotationTypes
+}
+TYPE_LEXEMES["int"] = TokenAnnotationTypes.INT32
+TYPE_LEXEMES["float"] = TokenAnnotationTypes.FLOAT32
+
 # Map special keywords (non-ASCII) to TokenKeywordSpecial
 KEYWORD_SPECIAL_MAP: dict[str, TokenKeywordSpecial] = {
     "λ": TokenKeywordSpecial.LAMBDA_SPECIAL,
@@ -111,8 +121,8 @@ class Lexer:
         self._keywords_special = list(KEYWORD_SPECIAL_MAP.keys())
         self._keywords_special.sort(key=len, reverse=True)
         # Create a set for O(1) lookup
-        self._regular_keywords = {kw.name for kw in TokenKeyword}
-        self._annotation_types = {at.name for at in TokenAnnotationTypes}
+        self._regular_keywords = KEYWORD_LEXEMES
+        self._annotation_types = TYPE_LEXEMES
 
     def _add_token(self, token_type: TokenType, value: str, column: int):
         """Helper to create and append a token."""
@@ -143,14 +153,14 @@ class Lexer:
     ) -> TokenKeyword | TokenKeywordSpecial | TokenIdentifier | TokenAnnotationTypes:
         """Classifies a lexeme as keyword, annotation, special keyword, or identifier.
 
-        Keywords and annotations are matched case-insensitively; special
-        keywords (e.g. ``λ``) are matched exactly.
+        Keywords and annotations are matched case-insensitively via lowercase
+        keys; special keywords (e.g. ``λ``) are matched exactly.
         """
-        w = lexeme.upper()
-        if w in self._regular_keywords:
-            return TokenKeyword[w]
-        elif w in self._annotation_types:
-            return TokenAnnotationTypes[w]
+        key = lexeme.lower()
+        if key in self._regular_keywords:
+            return self._regular_keywords[key]
+        elif key in self._annotation_types:
+            return self._annotation_types[key]
         elif lexeme in self._keywords_special:
             return KEYWORD_SPECIAL_MAP[lexeme]
         return TokenIdentifier.IDENTIFIER
@@ -184,8 +194,11 @@ class Lexer:
         number = lexeme.replace("_", "")
         if number.isdigit():
             return TokenLiteral.INTEGER
-        if len(number) > 2 and number[0] == "0" and number[1] in "xX" and all(
-            ch in "0123456789abcdefABCDEF" for ch in number[2:]
+        if (
+            len(number) > 2
+            and number[0] == "0"
+            and number[1] in "xX"
+            and all(ch in "0123456789abcdefABCDEF" for ch in number[2:])
         ):
             return TokenLiteral.INTEGER
         if len(number) > 2 and number[0] == "0" and number[1] in "oO" and all(ch in "01234567" for ch in number[2:]):
