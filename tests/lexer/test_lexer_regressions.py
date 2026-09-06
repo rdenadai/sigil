@@ -307,13 +307,91 @@ def test_backtick_inside_interpolation_does_not_close_template() -> None:
     assert len(backticks) == 2
 
 
-@pytest.mark.xfail(reason="M24: unterminated string may produce duplicate errors")
 def test_unterminated_string_reports_single_error() -> None:
     from src.lexer.lexer import Lexer
 
-    lexer = Lexer(filename="bad.sl", lines=["let x = 'hello"])
-    lexer.tokenize()
-    assert len(lexer._errors) == 1
+    with pytest.raises(ExceptionGroup) as excinfo:
+        Lexer(filename="bad.sl", lines=["let x = 'hello"]).tokenize()
+    assert len(excinfo.value.exceptions) == 1
+    assert "Unterminated string literal" in str(excinfo.value.exceptions[0])
+
+
+def test_empty_unterminated_string_reports_single_error() -> None:
+    """``let x = '`` (single quote then end of line) reports exactly one error."""
+    from src.lexer.lexer import Lexer
+
+    with pytest.raises(ExceptionGroup) as excinfo:
+        Lexer(filename="bad.sl", lines=["let x = '"]).tokenize()
+    assert len(excinfo.value.exceptions) == 1
+    assert "Unterminated string literal" in str(excinfo.value.exceptions[0])
+
+
+def test_unterminated_string_does_not_shadow_following_lines() -> None:
+    """The error stays scoped to its line; the rest of the file is still parsed."""
+    from src.lexer.lexer import Lexer
+
+    with pytest.raises(ExceptionGroup) as excinfo:
+        Lexer(
+            filename="bad.sl",
+            lines=["let x = 'unterminated", "let y = 1"],
+        ).tokenize()
+    assert len(excinfo.value.exceptions) == 1
+    assert "Unterminated string literal" in str(excinfo.value.exceptions[0])
+
+
+def test_unterminated_string_with_trailing_escape() -> None:
+    """A trailing ``\\`` before EOF still reports one unterminated-string error."""
+    from src.lexer.lexer import Lexer
+
+    with pytest.raises(ExceptionGroup) as excinfo:
+        Lexer(filename="bad.sl", lines=[r"let x = 'abc\\"]).tokenize()
+    assert len(excinfo.value.exceptions) == 1
+    assert "Unterminated string literal" in str(excinfo.value.exceptions[0])
+
+
+def test_unterminated_string_at_column_zero() -> None:
+    """``'hello`` with no surrounding expression still reports exactly one error."""
+    from src.lexer.lexer import Lexer
+
+    with pytest.raises(ExceptionGroup) as excinfo:
+        Lexer(filename="bad.sl", lines=["'hello"]).tokenize()
+    assert len(excinfo.value.exceptions) == 1
+    assert "Unterminated string literal" in str(excinfo.value.exceptions[0])
+
+
+def test_multiple_unterminated_strings_each_reported_once() -> None:
+    """Each unterminated string on a distinct line produces exactly one error."""
+    from src.lexer.lexer import Lexer
+
+    with pytest.raises(ExceptionGroup) as excinfo:
+        Lexer(
+            filename="bad.sl",
+            lines=[
+                "let a = 'one",
+                "let b = 'two",
+                "let c = 'three",
+            ],
+        ).tokenize()
+    assert len(excinfo.value.exceptions) == 3
+    assert all("Unterminated string literal" in str(e) for e in excinfo.value.exceptions)
+
+
+def test_terminated_string_still_parses_cleanly(lex: Callable[[str], list[Any]]) -> None:
+    """Regression guard: a well-formed single-quoted string still tokenizes."""
+    from src.lexer import TokenLiteral
+
+    toks = lex("let s = 'hello world'")
+    strings = [t.value for t in toks if t.type == TokenLiteral.STRING]
+    assert strings == ["hello world"]
+
+
+def test_terminated_string_with_escaped_quote(lex: Callable[[str], list[Any]]) -> None:
+    """Regression guard: ``\\'`` is a literal quote inside the string."""
+    from src.lexer import TokenLiteral
+
+    toks = lex(r"let s = 'abc\' def'")
+    strings = [t.value for t in toks if t.type == TokenLiteral.STRING]
+    assert strings == [r"abc\' def"]
 
 
 # ----- H7+H8: string interpolation grammar -----

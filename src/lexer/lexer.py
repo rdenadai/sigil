@@ -333,22 +333,31 @@ class Lexer:
         self,
         i: int,
         line: str,
-    ) -> tuple[str, int] | None:
-        """Records string literals, handling escape sequences."""
-        if line[i] == "'":
-            start = i + 1  # Skip opening quote
-            i += 1
-            L = len(line)
-            while i < L:
-                if line[i] == "\\" and i + 1 < L:
-                    i += 2  # Skip escaped character
-                elif line[i] == "'":
-                    i += 1  # Include closing quote
-                    return line[start : i - 1], i
-                else:
-                    i += 1
-            self._errors.append(SyntaxError("Unterminated string literal"))
-        return None
+    ) -> tuple[str, int]:
+        """Match a single-quoted string literal starting at line[i].
+
+        Returns ``(lexeme, new_i)`` on success or raises ``SyntaxError`` on an
+        unterminated literal. Raising instead of appending to ``self._errors``
+        keeps the caller from falling through to the unknown-character branch
+        and emitting a second duplicate error.
+        """
+        if line[i] != "'":
+            raise AssertionError("`_match_string_literal` called with non-quote")
+        quote = line[i]
+        start = i + 1
+        j = start
+        L = len(line)
+        while j < L:
+            ch = line[j]
+            if ch == "\\" and j + 1 < L:
+                j += 2  # keep the escaped pair in the value
+                continue
+            if ch == quote:
+                return line[start:j], j + 1
+            j += 1
+        raise SyntaxError(
+            f"Unterminated string literal starting at column {i + 1}"
+        )
 
     def _match_string_interpolation(self, i: int, line: str) -> tuple[str, int] | None:
         """Match a backtick template starting at line[i] (must be `` ` ``).
@@ -516,10 +525,16 @@ class Lexer:
                 i = new_i
                 continue
 
-            # String Literals
-            string_literal_result = self._match_string_literal(i, line)
-            if string_literal_result is not None:
-                lexeme, new_i = string_literal_result
+            # String Literals. _match_string_literal returns a tuple or raises;
+            # on raise we record the error and skip the rest of the line so the
+            # caller does not fall through to the unknown-character branch.
+            if ch == "'":
+                try:
+                    lexeme, new_i = self._match_string_literal(i, line)
+                except SyntaxError as exc:
+                    self._errors.append(exc)
+                    i = L
+                    continue
                 self._add_token(TokenLiteral.STRING, lexeme, leading_spaces + i)
                 i = new_i
                 continue
