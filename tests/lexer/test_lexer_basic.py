@@ -221,7 +221,7 @@ def test_lexer_integer_literal_failed_trailing_underscores(int_value: str):
     assert any(isinstance(e, SyntaxError) for e in excinfo.value.exceptions)
     assert str(excinfo.value).startswith("Lexing errors occurred")
     assert any(
-        f"Invalid identifier starting with a digit: '{int_value}' at integer_literal_failed_trailing_underscores.sl:1:9"
+        f"Invalid numeric literal: '{int_value}' at integer_literal_failed_trailing_underscores.sl:1:9"
         in str(e)
         for e in excinfo.value.exceptions
     )

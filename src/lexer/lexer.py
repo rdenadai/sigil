@@ -326,7 +326,7 @@ class Lexer:
             return (token_type, lexeme, i)
 
         raise SyntaxError(
-            f"Invalid identifier starting with a digit: '{lexeme}' at {self._filename}:{self._line_number}:{start + 1}"
+            f"Invalid numeric literal: '{lexeme}' at {self._filename}:{self._line_number}:{start + 1}"
         )
 
     def _match_string_literal(

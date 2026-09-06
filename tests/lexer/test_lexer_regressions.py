@@ -249,13 +249,16 @@ def test_empty_float_exponent_rejected(bad: str) -> None:
     )
 
 
-@pytest.mark.xfail(reason="M25: malformed float reports identifier error, not numeric")
-def test_malformed_float_exponent_has_numeric_error() -> None:
+@pytest.mark.parametrize(
+    "bad",
+    ["1e+", "1.5e+", "1e+5e", "1abc", "2_", "0o9", "0b102", "0xZZ"],
+)
+def test_malformed_numeric_literal_reports_numeric_error(bad: str) -> None:
     from src.lexer.lexer import Lexer
 
-    lexer = Lexer(filename="bad.sl", lines=["let x = 1e+5e"])
-    lexer.tokenize()
-    assert any("number" in str(e).lower() or "numeric" in str(e).lower() for e in lexer._errors)
+    with pytest.raises(ExceptionGroup) as excinfo:
+        Lexer(filename="bad.sl", lines=[f"let x = {bad}"]).tokenize()
+    assert any("Invalid numeric literal" in str(e) for e in excinfo.value.exceptions)
 
 
 def test_hex_literal_not_split() -> None:
