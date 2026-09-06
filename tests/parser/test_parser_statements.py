@@ -20,13 +20,7 @@ def test_main_declaration_shape(parse: Callable[[str], dict[str, Any]]) -> None:
 def test_function_params_with_and_without_types(
     parse: Callable[[str], dict[str, Any]],
 ) -> None:
-    src = (
-        "fn sum(x, y: int32) -> int32:\n"
-        "    return x + y\n"
-        "\n"
-        "fn main() -> none:\n"
-        "    let z: int32 = sum(1, 2)\n"
-    )
+    src = "fn sum(x, y: int32) -> int32:\n    return x + y\n\nfn main() -> none:\n    let z: int32 = sum(1, 2)\n"
     ast = parse(src)
     funcs = find_all(ast, ASTType.FUNCTION_DECLARATION)
     assert funcs[0].value.name == "sum"
@@ -45,13 +39,7 @@ def test_return_with_expression(parse: Callable[[str], dict[str, Any]]) -> None:
 
 
 def test_if_else_shape(parse: Callable[[str], dict[str, Any]]) -> None:
-    ast = parse(
-        "fn main() -> none:\n"
-        "    if a:\n"
-        "        let x: int32 = 1\n"
-        "    else:\n"
-        "        let y: int32 = 2\n"
-    )
+    ast = parse("fn main() -> none:\n    if a:\n        let x: int32 = 1\n    else:\n        let y: int32 = 2\n")
     conds = find_all(ast, ASTType.CONDITIONAL_STATEMENT)
     ifs = find_all(ast, ASTType.IF_STATEMENT)
     elses = find_all(ast, ASTType.ELSE_STATEMENT)
@@ -61,13 +49,7 @@ def test_if_else_shape(parse: Callable[[str], dict[str, Any]]) -> None:
 
 
 def test_else_if_statement_shape(parse: Callable[[str], dict[str, Any]]) -> None:
-    ast = parse(
-        "fn main() -> none:\n"
-        "    if a:\n"
-        "        let x: int32 = 1\n"
-        "    else if b:\n"
-        "        let y: int32 = 2\n"
-    )
+    ast = parse("fn main() -> none:\n    if a:\n        let x: int32 = 1\n    else if b:\n        let y: int32 = 2\n")
     else_ifs = find_all(ast, ASTType.ELSE_IF_STATEMENT)
     assert len(else_ifs) == 1
 
@@ -100,19 +82,13 @@ def test_class_attribute_shape(parse: Callable[[str], dict[str, Any]]) -> None:
 def test_static_const_class_attribute(
     parse: Callable[[str], dict[str, Any]],
 ) -> None:
-    ast = parse(
-        "class Config:\n    static const PI: float32 = 3.14\n"
-    )
+    ast = parse("class Config:\n    static const PI: float32 = 3.14\n")
     decls = find_all(ast, ASTType.CLASS_DECLARATION)
     assert len(decls) == 1
 
 
 def test_class_method_shape(parse: Callable[[str], dict[str, Any]]) -> None:
-    ast = parse(
-        "class Person:\n"
-        "    pub fn birthday():\n"
-        "        let age: int32 = 1\n"
-    )
+    ast = parse("class Person:\n    pub fn birthday():\n        let age: int32 = 1\n")
     methods = find_all(ast, ASTType.CLASS_METHOD)
     assert len(methods) == 1
 
@@ -142,12 +118,7 @@ def test_empty_class(parse: Callable[[str], dict[str, Any]]) -> None:
 def test_typed_custom_class_variable(
     parse: Callable[[str], dict[str, Any]],
 ) -> None:
-    ast = parse(
-        "class Person:\n    pub name: string = 'Bob'\n"
-        "\n"
-        "fn main() -> none:\n"
-        "    let p: Person = Person()\n"
-    )
+    ast = parse("class Person:\n    pub name: string = 'Bob'\n\nfn main() -> none:\n    let p: Person = Person()\n")
     decls = find_all(ast, ASTType.VARIABLE_DECLARATION)
     assert any(d.value.var_type == "OBJECT" for d in decls)
 
@@ -171,12 +142,7 @@ def test_ternary_nested(parse: Callable[[str], dict[str, Any]]) -> None:
 def test_class_attribute_with_self_assignment(
     parse: Callable[[str], dict[str, Any]],
 ) -> None:
-    ast = parse(
-        "class Person:\n"
-        "    pub age: int32 = 0\n"
-        "    fn birthday():\n"
-        "        self.age = self.age + 1\n"
-    )
+    ast = parse("class Person:\n    pub age: int32 = 0\n    fn birthday():\n        self.age = self.age + 1\n")
     assigns = find_all(ast, ASTType.ASSIGNMENT_EXPRESSION)
     assert len(assigns) >= 2
 

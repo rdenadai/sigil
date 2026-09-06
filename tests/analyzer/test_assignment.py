@@ -4,7 +4,6 @@ import pytest
 
 from src.analyzer import SemanticAnalyzer
 from src.lexer import Lexer, TokenAnnotationTypes
-from src.lexer.token import TokenAnnotationTypes
 from src.parser import Parser
 
 # def test_simple_analyzer_var_declaration():

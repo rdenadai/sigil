@@ -329,9 +329,7 @@ class Lexer:
         if (token_type := self._match_integer_literal(lexeme)) is not None:
             return (token_type, lexeme, i)
 
-        raise SyntaxError(
-            f"Invalid numeric literal: '{lexeme}' at {self._filename}:{self._line_number}:{start + 1}"
-        )
+        raise SyntaxError(f"Invalid numeric literal: '{lexeme}' at {self._filename}:{self._line_number}:{start + 1}")
 
     def _match_string_literal(
         self,
@@ -359,9 +357,7 @@ class Lexer:
             if ch == quote:
                 return line[start:j], j + 1
             j += 1
-        raise SyntaxError(
-            f"Unterminated string literal starting at column {i + 1}"
-        )
+        raise SyntaxError(f"Unterminated string literal starting at column {i + 1}")
 
     def _match_string_interpolation(self, i: int, line: str) -> tuple[str, int] | None:
         """Match a backtick template starting at line[i] (must be `` ` ``).
@@ -400,9 +396,7 @@ class Lexer:
 
             if ch == "`":
                 if depth == 1:
-                    raise SyntaxError(
-                        f"Backtick not allowed inside interpolation body at column {j}"
-                    )
+                    raise SyntaxError(f"Backtick not allowed inside interpolation body at column {j}")
                 return line[body_start:j], j + 1
 
             if ch == "{":

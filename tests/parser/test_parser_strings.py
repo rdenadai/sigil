@@ -362,7 +362,11 @@ def test_parser_string_template_variants(
 ) -> None:
     ast = parse(f"fn main() -> none:\n    let s: string = {template}\n")
     assert find_first(ast, ASTType.STRING_TEMPLATE) is not None
-    idents = [n.value for n in find_all(ast, ASTType.IDENTIFIER) if n.value in {"name", "var1", "var2", "var3", "val1", "val2"}]
+    idents = [
+        n.value
+        for n in find_all(ast, ASTType.IDENTIFIER)
+        if n.value in {"name", "var1", "var2", "var3", "val1", "val2"}
+    ]
     assert set(idents) == set(expected_idents)
 
 
@@ -389,8 +393,5 @@ def test_parser_unterminated_string_interpolation_raises(
 ) -> None:
     """A template whose outer backtick is never closed is rejected at lex time."""
     with pytest.raises(ExceptionGroup) as excinfo:
-        parse(
-            "fn main() -> none:\n"
-            "    let s: string = `This is an unclosed string with {identifier\n"
-        )
+        parse("fn main() -> none:\n    let s: string = `This is an unclosed string with {identifier\n")
     assert any("Unterminated string interpolation" in str(e) for e in excinfo.value.exceptions)

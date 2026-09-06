@@ -182,7 +182,9 @@ class Parser:
             and self._next_token()
             and getattr(self._next_token(), "type", None) == TokenDelimiter.LPAREN
         ):
-            identifier_token = self._match({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER, TokenAnnotationTypes.COMPLEX})
+            identifier_token = self._match(
+                {TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER, TokenAnnotationTypes.COMPLEX}
+            )
             self._match({TokenDelimiter.LPAREN})
             args = []
             if (token_i := self._current_token()) and token_i.type != TokenDelimiter.RPAREN:
@@ -696,7 +698,9 @@ class Parser:
         type itself is the canonical ``TokenAnnotationTypes`` member.
         """
         attr_type = TokenAnnotationTypes.NONE
-        type_token = self._accept({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER} | self._ast_type_annotations)
+        type_token = self._accept(
+            {TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER} | self._ast_type_annotations
+        )
         if type_token:
             if type_token.type == TokenIdentifier.IDENTIFIER:
                 attr_type = TokenAnnotationTypes.OBJECT  # Custom types default to OBJECT

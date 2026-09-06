@@ -45,6 +45,7 @@ def test_parse_simple_class_example():
     # Structural assertions (H7+H8 fixes re-tokenize interpolation with member
     # access; exact column/token positions are not part of the contract here).
     from conftest import find_first
+
     cls = find_first(ast, ASTType.CLASS_DECLARATION)
     assert cls is not None and cls.value == "Point"
     methods = [c for c in cls.children if hasattr(c, "type") and c.type == ASTType.CLASS_METHOD]
@@ -55,10 +56,7 @@ def test_parse_simple_class_example():
     assert call is not None and call.value == "print"
     template = find_first(call, ASTType.STRING_TEMPLATE)
     assert template is not None
-    top_level_members = [
-        c for c in template.children
-        if hasattr(c, "type") and c.type == ASTType.CLASS_MEMBER_ACCESS
-    ]
+    top_level_members = [c for c in template.children if hasattr(c, "type") and c.type == ASTType.CLASS_MEMBER_ACCESS]
     member_pairs = {(m.value, m.children[-1].value) for m in top_level_members}
     assert ("self", "x") in member_pairs
     assert ("self", "y") in member_pairs

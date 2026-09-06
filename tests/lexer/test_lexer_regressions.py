@@ -7,7 +7,6 @@ from src.lexer import (
     TokenIdentifier,
     TokenIndentation,
     TokenKeyword,
-    TokenKeywordSpecial,
     TokenLiteral,
     TokenOperator,
 )
@@ -136,9 +135,7 @@ def test_unknown_character_raises_syntax_error() -> None:
 
 
 def test_indent_dedent_for_nested_block(lex: Callable[[str], list[Any]]) -> None:
-    types = token_types(
-        lex("fn main() -> none:\n    if true:\n        let x = 1\n")
-    )
+    types = token_types(lex("fn main() -> none:\n    if true:\n        let x = 1\n"))
     assert TokenIndentation.INDENT in types
     assert types.count(TokenIndentation.INDENT) == 2
     assert types.count(TokenIndentation.DEDENT) == 2
@@ -167,9 +164,7 @@ def test_integer_literals(int_value: str, lex: Callable[[str], list[Any]]) -> No
 
 
 @pytest.mark.parametrize("bad", ["1000_", "1__00", "1_0_"])
-def test_invalid_underscore_integer_rejected(
-    bad: str, lex: Callable[[str], list[Any]]
-) -> None:
+def test_invalid_underscore_integer_rejected(bad: str, lex: Callable[[str], list[Any]]) -> None:
     from src.lexer.lexer import Lexer
 
     lexer = Lexer(filename="bad.sl", lines=[f"let x = {bad}"])
@@ -178,20 +173,14 @@ def test_invalid_underscore_integer_rejected(
     assert any("Invalid" in str(e) for e in excinfo.value.exceptions)
 
 
-@pytest.mark.parametrize(
-    "float_value", ["1.0", "0.5", ".5", "1e3", "1e-3", "1.0e+3"]
-)
-def test_float_forms_currently_supported(
-    float_value: str, lex: Callable[[str], list[Any]]
-) -> None:
+@pytest.mark.parametrize("float_value", ["1.0", "0.5", ".5", "1e3", "1e-3", "1.0e+3"])
+def test_float_forms_currently_supported(float_value: str, lex: Callable[[str], list[Any]]) -> None:
     types = token_types(lex(f"let x = {float_value}"))
     assert TokenLiteral.FLOAT in types
 
 
 @pytest.mark.parametrize("complex_value", ["1+2i", "1-2i", "3i"])
-def test_complex_literal_form(
-    complex_value: str, lex: Callable[[str], list[Any]]
-) -> None:
+def test_complex_literal_form(complex_value: str, lex: Callable[[str], list[Any]]) -> None:
     types = token_types(lex(f"let c = {complex_value}"))
     assert TokenLiteral.COMPLEX in types
 
@@ -244,9 +233,7 @@ def test_empty_float_exponent_rejected(bad: str) -> None:
 
     lexer = Lexer(filename="bad.sl", lines=[f"let x = {bad}"])
     lexer.tokenize()
-    assert any("exponent" in str(e).lower() for e in lexer._errors) or any(
-        "Invalid" in str(e) for e in lexer._errors
-    )
+    assert any("exponent" in str(e).lower() for e in lexer._errors) or any("Invalid" in str(e) for e in lexer._errors)
 
 
 @pytest.mark.parametrize(
@@ -440,9 +427,7 @@ def test_escaped_braces_produce_literal_string(lex) -> None:
     toks = lex(r"let s = `\{name\}`")
     strings = [t.value for t in toks if t.type == TokenLiteral.STRING]
     assert any(s == "{name}" for s in strings)
-    assert not any(
-        t.type == TokenIdentifier.IDENTIFIER and t.value == "name" for t in toks
-    )
+    assert not any(t.type == TokenIdentifier.IDENTIFIER and t.value == "name" for t in toks)
 
 
 def test_escaped_outer_braces_around_interpolation(lex) -> None:
@@ -450,9 +435,7 @@ def test_escaped_outer_braces_around_interpolation(lex) -> None:
     toks = lex(r"let s = `\{{name}\}`")
     strings = [t.value for t in toks if t.type == TokenLiteral.STRING]
     assert strings == ["{", "}"]
-    assert any(
-        t.value == "name" for t in toks if t.type == TokenIdentifier.IDENTIFIER
-    )
+    assert any(t.value == "name" for t in toks if t.type == TokenIdentifier.IDENTIFIER)
 
 
 def test_interpolation_body_is_expression(lex) -> None:
@@ -472,9 +455,7 @@ def test_bare_underscore_lexes_as_placeholder(lex: Callable[[str], list[Any]]) -
     placeholders = [t for t in toks if t.type == TokenIdentifier.PLACEHOLDER]
     assert len(placeholders) == 1
     assert placeholders[0].value == "_"
-    assert not any(
-        t.type == TokenIdentifier.IDENTIFIER and t.value == "_" for t in toks
-    )
+    assert not any(t.type == TokenIdentifier.IDENTIFIER and t.value == "_" for t in toks)
 
 
 def test_bare_underscore_as_value_lexes_as_placeholder(lex: Callable[[str], list[Any]]) -> None:
@@ -501,9 +482,7 @@ def test_underscore_forms_stay_identifier(lex: Callable[[str], list[Any]], name:
     """Identifiers that merely contain `_` are not placeholders."""
     toks = lex(f"let {name} = 1")
     assert not any(t.type == TokenIdentifier.PLACEHOLDER for t in toks)
-    assert any(
-        t.type == TokenIdentifier.IDENTIFIER and t.value == name for t in toks
-    )
+    assert any(t.type == TokenIdentifier.IDENTIFIER and t.value == name for t in toks)
 
 
 def test_mixed_underscore_usage_in_function(lex: Callable[[str], list[Any]]) -> None:

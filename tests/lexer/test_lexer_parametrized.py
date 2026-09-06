@@ -10,7 +10,6 @@ from src.lexer import (
     TokenIdentifier,
     TokenIndentation,
     TokenKeyword,
-    TokenKeywordSpecial,
     TokenLiteral,
     TokenOperator,
 )
@@ -435,7 +434,9 @@ def test_typed_custom_class_variable_tokens(lex: Callable[[str], list[Any]]) -> 
 
 
 def test_self_assignment_tokens(lex: Callable[[str], list[Any]]) -> None:
-    types = token_types(lex("class Person:\n    pub age: int32 = 0\n    fn birthday():\n        self.age = self.age + 1\n"))
+    types = token_types(
+        lex("class Person:\n    pub age: int32 = 0\n    fn birthday():\n        self.age = self.age + 1\n")
+    )
     assert TokenKeyword.SELF in types
     assert TokenDelimiter.DOT in types
     assert TokenOperator.EQUAL in types

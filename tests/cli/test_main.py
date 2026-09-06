@@ -29,7 +29,9 @@ def patch_toolchain(monkeypatch: pytest.MonkeyPatch, calls: list[list[str]] | No
     monkeypatch.setattr(main_module, "run_command", fake_run_command)
 
 
-def test_missing_file_returns_error_on_stderr(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+def test_missing_file_returns_error_on_stderr(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     assert run_main(monkeypatch, "missing.sl") == 1
     captured = capsys.readouterr()
     assert "not found" in captured.err.lower()
@@ -222,9 +224,7 @@ def test_format_json_without_check_is_rejected(
     assert "--check" in capsys.readouterr().err
 
 
-def test_check_does_not_write_build_artifacts(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_check_does_not_write_build_artifacts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     patch_toolchain(monkeypatch)
     source = write_program(tmp_path / "main.sl")
     build_dir = tmp_path / "build"
@@ -241,9 +241,7 @@ def test_check_does_not_write_build_artifacts(
     assert not (build_dir / "main_tokens.txt").exists()
 
 
-def test_check_does_not_create_build_dir(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_check_does_not_create_build_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """--check must not create the build directory on the user's filesystem."""
     patch_toolchain(monkeypatch)
     source = write_program(tmp_path / "main.sl")

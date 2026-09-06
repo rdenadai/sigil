@@ -140,4 +140,3 @@ def emit(
     target.write(json.dumps(payload, indent=2))
     target.write("\n")
     target.flush()
-

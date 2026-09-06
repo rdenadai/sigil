@@ -4,7 +4,7 @@ import pytest
 
 from src.parser import ASTType
 
-from conftest import find_all, find_first, token_types
+from conftest import find_all, find_first
 
 
 # ----- Literals & declarations -----

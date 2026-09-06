@@ -72,14 +72,7 @@ def test_parser_full_program_with_placeholders(
     parse: Callable[[str], dict[str, Any]],
 ) -> None:
     """Mixed program: bare `_` declarations and `_foo` identifiers coexist."""
-    source = (
-        "fn discard(_: int32) -> none:\n"
-        "    let _ = 42\n"
-        "\n"
-        "fn main() -> none:\n"
-        "    let _ = 1\n"
-        "    let _other = 2\n"
-    )
+    source = "fn discard(_: int32) -> none:\n    let _ = 42\n\nfn main() -> none:\n    let _ = 1\n    let _other = 2\n"
     ast = parse(source)
 
     decls = find_all(ast, ASTType.VARIABLE_DECLARATION)

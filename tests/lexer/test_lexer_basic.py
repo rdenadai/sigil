@@ -4,6 +4,7 @@ import pytest
 
 from src.lexer import (
     Lexer,
+    Token,
     TokenAnnotationTypes,
     TokenDelimiter,
     TokenIdentifier,
@@ -221,8 +222,7 @@ def test_lexer_integer_literal_failed_trailing_underscores(int_value: str):
     assert any(isinstance(e, SyntaxError) for e in excinfo.value.exceptions)
     assert str(excinfo.value).startswith("Lexing errors occurred")
     assert any(
-        f"Invalid numeric literal: '{int_value}' at integer_literal_failed_trailing_underscores.sl:1:9"
-        in str(e)
+        f"Invalid numeric literal: '{int_value}' at integer_literal_failed_trailing_underscores.sl:1:9" in str(e)
         for e in excinfo.value.exceptions
     )
 
@@ -667,10 +667,7 @@ def test_lexer_string_interpolation_unclosed_brace_raises():
     lexer = Lexer(filename="string_interpolation_unclosed.sl", lines=[code])  # type: ignore
     with pytest.raises(ExceptionGroup) as excinfo:
         lexer.tokenize()
-    assert any(
-        "Backtick not allowed" in str(e) or "Nested braces" in str(e)
-        for e in excinfo.value.exceptions
-    )
+    assert any("Backtick not allowed" in str(e) or "Nested braces" in str(e) for e in excinfo.value.exceptions)
 
 
 def test_lexer_string_interpolation_unterminated_template_raises():
