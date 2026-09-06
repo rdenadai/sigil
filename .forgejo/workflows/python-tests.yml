@@ -21,6 +21,14 @@ jobs:
       image: ubuntu:22.04
 
     steps:
+      - name: Install Node.js (required for JS-based actions)
+        run: |
+          apt-get update -y
+          apt-get install -y --no-install-recommends curl ca-certificates gnupg
+          curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
+          apt-get install -y --no-install-recommends nodejs
+          rm -rf /var/lib/apt/lists/*
+
       - name: Checkout repository
         uses: actions/checkout@v4
 
