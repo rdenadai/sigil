@@ -73,13 +73,6 @@ def test_lexer_single_line():
     "none_keyword, none_case",
     [
         ("none", "none"),
-        ("None", "None"),
-        ("NONE", "NONE"),
-        ("nOnE", "nOnE"),
-        ("NONE", "none"),
-        ("none", "None"),
-        ("None", "NONE"),
-        ("nOnE", "nOnE"),
     ],
 )
 def test_lexer_none_literal(none_keyword: str, none_case: str):
@@ -105,11 +98,6 @@ def test_lexer_none_literal(none_keyword: str, none_case: str):
 @pytest.mark.parametrize(
     "ellipsis_keyword, ellipsis_case",
     [
-        ("ellipsis", "..."),
-        ("ELLIPSIS", "..."),
-        ("Ellipsis", "..."),
-        ("eLlIpSiS", "..."),
-        ("ELLIPSIS", "..."),
         ("ellipsis", "..."),
     ],
 )
@@ -445,7 +433,7 @@ def test_lexer_math_constants(constant: str):
     assert tokens[3].value == constant
 
 
-@pytest.mark.parametrize("lambda_keyword", ["lambda", "LAMBDA", "λ", "Λ"])
+@pytest.mark.parametrize("lambda_keyword", ["lambda", "λ", "Λ"])
 def test_lexer_simple_lambda(lambda_keyword: str):
     code = f"const square = {lambda_keyword} x: x * x"
 

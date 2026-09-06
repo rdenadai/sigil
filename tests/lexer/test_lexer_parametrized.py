@@ -171,7 +171,7 @@ def test_delimiter_emitted(lex: Callable[[str], list[Any]], delim_token: Any) ->
 # ----- Lambda keyword forms -----
 
 
-@pytest.mark.parametrize("kw", ["lambda", "LAMBDA"])
+@pytest.mark.parametrize("kw", ["lambda"])
 def test_lambda_keyword(kw: str, lex: Callable[[str], list[Any]]) -> None:
     types = token_types(lex(f"let f = {kw} x => x"))
     assert TokenKeyword.LAMBDA in types
@@ -467,7 +467,7 @@ def test_break_continue_tokens(lex: Callable[[str], list[Any]], kw: Any) -> None
 # ----- Function keyword aliases (§12.2) -----
 
 
-@pytest.mark.parametrize("spelling", ["fn", "FN", "Fn", "function", "FUNCTION", "Function"])
+@pytest.mark.parametrize("spelling", ["fn", "function"])
 def test_function_keyword_spelling_emits_fn_token(
     lex: Callable[[str], list[Any]],
     spelling: str,
@@ -476,10 +476,20 @@ def test_function_keyword_spelling_emits_fn_token(
     assert TokenKeyword.FN in types
 
 
+@pytest.mark.parametrize("spelling", ["FN", "Fn", "FUNCTION", "Function"])
+def test_function_keyword_wrong_case_rejected(
+    lex: Callable[[str], list[Any]],
+    spelling: str,
+) -> None:
+    with pytest.raises(ExceptionGroup) as excinfo:
+        lex(f"{spelling} main() -> none:\n    return\n")
+    assert any("Invalid casing for reserved word" in str(e) for e in excinfo.value.exceptions)
+
+
 # ----- int alias (§12.5) -----
 
 
-@pytest.mark.parametrize("annotation", ["int", "Int", "INT", "int32", "Int32", "INT32"])
+@pytest.mark.parametrize("annotation", ["int", "int32"])
 def test_int_annotation_aliases_emit_int32(
     lex: Callable[[str], list[Any]],
     annotation: str,
@@ -488,16 +498,36 @@ def test_int_annotation_aliases_emit_int32(
     assert TokenAnnotationTypes.INT32 in types
 
 
+@pytest.mark.parametrize("annotation", ["Int", "INT", "INt", "Int32", "INT32"])
+def test_int_annotation_wrong_case_rejected(
+    lex: Callable[[str], list[Any]],
+    annotation: str,
+) -> None:
+    with pytest.raises(ExceptionGroup) as excinfo:
+        lex(f"let x: {annotation} = 1")
+    assert any("Invalid casing for reserved word" in str(e) for e in excinfo.value.exceptions)
+
+
 # ----- float alias (§12.5) -----
 
 
-@pytest.mark.parametrize("annotation", ["float", "Float", "FLOAT", "float32", "Float32", "FLOAT32"])
+@pytest.mark.parametrize("annotation", ["float", "float32"])
 def test_float_annotation_aliases_emit_float32(
     lex: Callable[[str], list[Any]],
     annotation: str,
 ) -> None:
     types = token_types(lex(f"let x: {annotation} = 1.0"))
     assert TokenAnnotationTypes.FLOAT32 in types
+
+
+@pytest.mark.parametrize("annotation", ["Float", "FLOAT", "Float32", "FLOAT32"])
+def test_float_annotation_wrong_case_rejected(
+    lex: Callable[[str], list[Any]],
+    annotation: str,
+) -> None:
+    with pytest.raises(ExceptionGroup) as excinfo:
+        lex(f"let x: {annotation} = 1.0")
+    assert any("Invalid casing for reserved word" in str(e) for e in excinfo.value.exceptions)
 
 
 # ----- Collection annotations (§12.6) -----
@@ -511,11 +541,6 @@ def test_float_annotation_aliases_emit_float32(
         ("tuple", TokenAnnotationTypes.TUPLE),
         ("set", TokenAnnotationTypes.SET),
         ("map", TokenAnnotationTypes.MAP),
-        ("Array", TokenAnnotationTypes.ARRAY),
-        ("LIST", TokenAnnotationTypes.LIST),
-        ("Tuple", TokenAnnotationTypes.TUPLE),
-        ("SET", TokenAnnotationTypes.SET),
-        ("Map", TokenAnnotationTypes.MAP),
     ],
 )
 def test_collection_annotation_emitted(
@@ -523,5 +548,18 @@ def test_collection_annotation_emitted(
     annotation: str,
     expected: Any,
 ) -> None:
-    types = token_types(lex(f"let x: {annotation} = none"))
+    types = token_types(lex(f"let x: {annotation}[int] = none"))
     assert expected in types
+
+
+@pytest.mark.parametrize(
+    "annotation",
+    ["Array", "ARRAY", "List", "LIST", "Tuple", "TUPLE", "Set", "SET", "Map", "MAP"],
+)
+def test_collection_annotation_wrong_case_rejected(
+    lex: Callable[[str], list[Any]],
+    annotation: str,
+) -> None:
+    with pytest.raises(ExceptionGroup) as excinfo:
+        lex(f"let x: {annotation}[int] = none")
+    assert any("Invalid casing for reserved word" in str(e) for e in excinfo.value.exceptions)

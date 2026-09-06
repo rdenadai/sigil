@@ -149,19 +149,27 @@ class Lexer:
         return ch in self._op_first_chars
 
     def _match_regular_keyword(
-        self, lexeme: str
+        self, lexeme: str, column: int
     ) -> TokenKeyword | TokenKeywordSpecial | TokenIdentifier | TokenAnnotationTypes:
         """Classifies a lexeme as keyword, annotation, special keyword, or identifier.
 
-        Keywords and annotations are matched case-insensitively via lowercase
-        keys; special keywords (e.g. ``λ``) are matched exactly.
+        Keywords and annotations are lowercase-only: ``fn``, ``function``, ``int``
+        are valid, but ``FN``, ``Function``, ``Int`` are lex errors (M26), not
+        identifiers. Special keywords (e.g. ``λ``) are matched exactly.
         """
-        key = lexeme.lower()
-        if key in self._regular_keywords:
-            return self._regular_keywords[key]
-        elif key in self._annotation_types:
-            return self._annotation_types[key]
-        elif lexeme in self._keywords_special:
+        if lexeme in self._regular_keywords:
+            return self._regular_keywords[lexeme]
+        if lexeme in self._annotation_types:
+            return self._annotation_types[lexeme]
+        lowered = lexeme.lower()
+        if lowered in self._regular_keywords or lowered in self._annotation_types:
+            self._errors.append(
+                SyntaxError(
+                    f"Invalid casing for reserved word '{lexeme}' at {self._filename}:{self._line_number}:{column + 1}"
+                )
+            )
+            return TokenIdentifier.IDENTIFIER
+        if lexeme in self._keywords_special:
             return KEYWORD_SPECIAL_MAP[lexeme]
         return TokenIdentifier.IDENTIFIER
 
@@ -482,7 +490,7 @@ class Lexer:
                             f"Invalid identifier starting with a digit: '{lexeme}' at {self._filename}:{self._line_number}:{column + 1}"
                         )
                     )
-                token_type = self._match_regular_keyword(lexeme)
+                token_type = self._match_regular_keyword(lexeme, column)
                 self._add_token(token_type, lexeme, column)
                 continue
 

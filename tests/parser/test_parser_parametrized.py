@@ -311,7 +311,7 @@ def test_string_template_parses(
     assert (find_first(ast, ASTType.STRING_TEMPLATE) is not None) == expected_template
 
 
-@pytest.mark.parametrize("kw", ["lambda", "LAMBDA", "λ", "Λ"])
+@pytest.mark.parametrize("kw", ["lambda", "λ", "Λ"])
 def test_lambda_keyword_forms_parse(
     parse: Callable[[str], dict[str, Any]],
     kw: str,
@@ -397,7 +397,7 @@ def test_float_literal_value(
 # ----- Function keyword aliases (§12.2) -----
 
 
-@pytest.mark.parametrize("spelling", ["fn", "FN", "function", "FUNCTION"])
+@pytest.mark.parametrize("spelling", ["fn", "function"])
 def test_function_keyword_spelling_parses(
     parse: Callable[[str], dict[str, Any]],
     spelling: str,
@@ -409,7 +409,7 @@ def test_function_keyword_spelling_parses(
 # ----- int alias resolves to int32 (§12.5) -----
 
 
-@pytest.mark.parametrize("annotation", ["int", "Int", "INT", "int32", "Int32", "INT32"])
+@pytest.mark.parametrize("annotation", ["int", "int32"])
 def test_int_alias_resolves_to_int32(
     parse: Callable[[str], dict[str, Any]],
     annotation: str,
@@ -423,7 +423,7 @@ def test_int_alias_resolves_to_int32(
 # ----- float alias resolves to float32 (§12.5) -----
 
 
-@pytest.mark.parametrize("annotation", ["float", "Float", "FLOAT", "float32"])
+@pytest.mark.parametrize("annotation", ["float", "float32"])
 def test_float_alias_resolves_to_float32(
     parse: Callable[[str], dict[str, Any]],
     annotation: str,

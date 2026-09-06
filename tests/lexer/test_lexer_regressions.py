@@ -80,7 +80,7 @@ def test_single_character_operators(
 # ----- Keyword / annotation case sensitivity -----
 
 
-@pytest.mark.parametrize("kw", ["lambda", "LAMBDA"])
+@pytest.mark.parametrize("kw", ["lambda"])
 def test_lambda_keyword_case(kw: str, lex: Callable[[str], list[Any]]) -> None:
     types = token_types(lex(f"let f = {kw} x: int32 => x + 1"))
     assert TokenKeyword.LAMBDA in types
