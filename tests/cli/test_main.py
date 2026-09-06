@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -149,3 +150,137 @@ def test_run_command_uses_safe_defaults(monkeypatch: pytest.MonkeyPatch) -> None
     assert captured["capture_output"] is True
     assert captured["timeout"] == 60
     assert captured["check"] is True
+
+
+def test_check_does_not_invoke_toolchain(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[list[str]] = []
+    patch_toolchain(monkeypatch, calls)
+    source = write_program(tmp_path / "main.sl")
+
+    rc = run_main(monkeypatch, str(source), "--build-dir", str(tmp_path / "build"), "--check")
+
+    assert rc == 0
+    assert calls == []
+    assert not (tmp_path / "build" / "main.ll").exists()
+
+
+def test_check_json_returns_envelope_for_clean_program(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    patch_toolchain(monkeypatch)
+    source = write_program(tmp_path / "main.sl")
+
+    rc = run_main(monkeypatch, str(source), "--build-dir", str(tmp_path / "build"), "--check", "--format=json")
+
+    assert rc == 0
+    out = capsys.readouterr().out
+    payload = json.loads(out)
+    assert payload["schema"] == "sigilc.diagnostics/1"
+    assert payload["file"] == "main.sl"
+    assert payload["diagnostics"] == []
+
+
+def test_check_json_includes_parser_errors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    patch_toolchain(monkeypatch)
+    source = tmp_path / "bad.sl"
+    source.write_text("fn main() -> none:\n    let = 5\n")
+
+    rc = run_main(monkeypatch, str(source), "--build-dir", str(tmp_path / "build"), "--check", "--format=json")
+
+    assert rc == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["diagnostics"]
+    assert any(d["stage"] == "parser" and d["line"] is not None for d in payload["diagnostics"])
+
+
+def test_check_json_includes_lexer_errors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    patch_toolchain(monkeypatch)
+    source = tmp_path / "bad.sl"
+    # ` is invalid in lexer (backtick outside string/interpolation context is OK
+    # but a control char like \x01 forces the "Unknown character" path).
+    source.write_text("fn main() -> none:\n\x01bad\n")
+
+    rc = run_main(monkeypatch, str(source), "--build-dir", str(tmp_path / "build"), "--check", "--format=json")
+
+    assert rc == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert any(d["stage"] == "lexer" for d in payload["diagnostics"])
+
+
+def test_format_json_without_check_is_rejected(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = write_program(tmp_path / "main.sl")
+
+    rc = run_main(monkeypatch, str(source), "--build-dir", str(tmp_path / "build"), "--format=json")
+
+    assert rc == 1
+    assert "--check" in capsys.readouterr().err
+
+
+def test_check_does_not_write_build_artifacts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    patch_toolchain(monkeypatch)
+    source = write_program(tmp_path / "main.sl")
+    build_dir = tmp_path / "build"
+    build_dir.mkdir()
+    foreign = build_dir / "keep.me"
+    foreign.write_text("untouched")
+
+    rc = run_main(monkeypatch, str(source), "--build-dir", str(build_dir), "--check")
+
+    assert rc == 0
+    assert foreign.read_text() == "untouched"
+    assert not (build_dir / "main.ll").exists()
+    assert not (build_dir / "main_ast.txt").exists()
+    assert not (build_dir / "main_tokens.txt").exists()
+
+
+def test_check_does_not_create_build_dir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """--check must not create the build directory on the user's filesystem."""
+    patch_toolchain(monkeypatch)
+    source = write_program(tmp_path / "main.sl")
+    build_dir = tmp_path / "fresh-build"
+
+    rc = run_main(monkeypatch, str(source), "--build-dir", str(build_dir), "--check")
+
+    assert rc == 0
+    assert not build_dir.exists()
+
+
+def test_check_text_format_prints_errors_on_stderr(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """--check with default --format=text prints human-readable errors to stderr."""
+    patch_toolchain(monkeypatch)
+    source = tmp_path / "bad.sl"
+    source.write_text("fn main() -> none:\n    let = 5\n")
+
+    rc = run_main(monkeypatch, str(source), "--build-dir", str(tmp_path / "build"), "--check")
+
+    assert rc == 0
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "Error: " in captured.err
+
+
+def test_check_text_format_clean_program_is_quiet(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """--check with default text format and a clean program emits nothing."""
+    patch_toolchain(monkeypatch)
+    source = write_program(tmp_path / "main.sl")
+
+    rc = run_main(monkeypatch, str(source), "--build-dir", str(tmp_path / "build"), "--check")
+
+    assert rc == 0
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == ""

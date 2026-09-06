@@ -3,6 +3,16 @@
 Pipeline: lex -> parse -> analyze -> codegen -> LLVM tooling (opt, llc, cc).
 Validates input (extension, symlink, size), manages build artifacts, and
 supports --run to execute the compiled binary.
+
+Two non-codegen modes are also supported:
+
+  --check         Stop after semantic analysis. Does not write build artifacts
+                  or invoke any LLVM tool. Safe to call on dirty or partial
+                  sources.
+
+  --format=json   Emit a machine-readable diagnostic envelope on stdout instead
+                  of human-readable text. Always used together with --check
+                  by the VS Code extension.
 """
 
 import subprocess
@@ -11,10 +21,13 @@ from argparse import ArgumentParser
 from pathlib import Path
 from pprint import pprint
 
+from src import diagnostics
 from src.analyzer import SemanticAnalyzer
+from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.codegen import CodeGenerator
 from src.lexer import Lexer
 from src.parser import Parser
+from src.parser.schema import ParserError
 
 # Maximum accepted input file size (10 MiB)
 MAX_INPUT_BYTES = 10 * 1024 * 1024
@@ -65,8 +78,14 @@ def main():
     executes the resulting binary. With --verbose, prints tokens, AST,
     analysis result, and IR to stdout.
 
+    --check stops after semantic analysis (no codegen, no build artifacts,
+    no LLVM tooling). With --format=json, errors are emitted as a structured
+    JSON envelope on stdout; otherwise human-readable text is printed to
+    stderr.
+
     Returns:
-        0 on success, 1 on validation or pipeline failure, 124 on timeout.
+        0 when analysis succeeds (with or without diagnostics), 1 on
+        validation/pipeline failure, 124 on timeout.
     """
     parser = ArgumentParser(prog="sigilc")
     parser.add_argument("file", type=Path, help="File to be processed")
@@ -78,9 +97,22 @@ def main():
         action="store_true",
         help="Optimize the generated LLVM IR",
     )
+    parser.add_argument("--check", action="store_true", help="Stop after semantic analysis; do not codegen")
+    parser.add_argument(
+        "--format",
+        choices=["text", "json"],
+        default="text",
+        help="Diagnostic output format. json requires --check.",
+    )
+    parser.add_argument(
+        "--verbose", action="store_true", help="Print tokens, AST, analyzer result, and LLVM IR to stdout"
+    )
     parser.add_argument("--build-dir", type=Path, default=Path("build"), help="Directory for build artifacts")
-    parser.add_argument("--verbose", action="store_true", help="Print tokens, AST, analyzer result, and LLVM IR")
     args = parser.parse_args()
+
+    if args.format == "json" and not args.check:
+        print("Error: --format=json requires --check", file=sys.stderr)
+        return 1
 
     input_file: Path = args.file
     if input_file.suffix.lower() != ".sl":
@@ -112,53 +144,94 @@ def main():
     source_dir = input_file.resolve().parent
     build_dir_arg: Path = args.build_dir
     build_dir_path = build_dir_arg if build_dir_arg.is_absolute() else source_dir / build_dir_arg
-    if build_dir_path.is_symlink():
-        print(f"Error: refusing to operate on symlinked build dir '{build_dir_path}'.", file=sys.stderr)
-        return 1
-
-    build_dir = build_dir_path.resolve(strict=False)
-    build_dir.mkdir(parents=True, exist_ok=True)
-    if build_dir.is_symlink():
-        print(f"Error: refusing to operate on symlinked build dir '{build_dir}'.", file=sys.stderr)
-        return 1
-
     name = input_file.stem
-    token_path = build_dir / f"{name}_tokens.txt"
-    ast_path = build_dir / f"{name}_ast.txt"
-    ll_path = build_dir / f"{name}.ll"
-    opt_ll_path = build_dir / f"{name}_opt.ll"
-    obj_path = build_dir / f"{name}.o"
-    exec_path = build_dir / name
+    token_path = build_dir_path / f"{name}_tokens.txt"
+    ast_path = build_dir_path / f"{name}_ast.txt"
+    ll_path = build_dir_path / f"{name}.ll"
+    opt_ll_path = build_dir_path / f"{name}_opt.ll"
+    obj_path = build_dir_path / f"{name}.o"
+    exec_path = build_dir_path / name
 
-    for artifact in (token_path, ast_path, ll_path, opt_ll_path, obj_path, exec_path):
-        if artifact.is_symlink():
-            print(f"Error: refusing to overwrite symlinked artifact '{artifact}'.", file=sys.stderr)
+    # --check mode does not touch the filesystem: no symlink probe, no
+    # build-dir creation, no artifact cleanup, no artifact writes. The VS
+    # Code extension calls --check on every keystroke and must not create
+    # directories in the user's workspace.
+    if args.check:
+        build_dir = build_dir_path
+    else:
+        if build_dir_path.is_symlink():
+            print(f"Error: refusing to operate on symlinked build dir '{build_dir_path}'.", file=sys.stderr)
             return 1
-        if artifact.exists():
-            artifact.unlink()
 
-    tokens = Lexer(filename=input_file.name, lines=source_code.splitlines()).tokenize()
-    if args.verbose:
-        print("Tokens:")
-        print("-" * 20)
-        pprint(tokens)
-    token_path.write_text("\n".join(map(str, tokens)))
+        build_dir = build_dir_path.resolve(strict=False)
+        build_dir.mkdir(parents=True, exist_ok=True)
+        if build_dir.is_symlink():
+            print(f"Error: refusing to operate on symlinked build dir '{build_dir}'.", file=sys.stderr)
+            return 1
 
-    parser = Parser(tokens)
-    parser.parse()
-    ast = parser.ast
-    if args.verbose:
-        print("\nAST:")
-        print("-" * 20)
-        pprint(ast)
-    ast_path.write_text(repr(ast))
+        for artifact in (token_path, ast_path, ll_path, opt_ll_path, obj_path, exec_path):
+            if artifact.is_symlink():
+                print(f"Error: refusing to overwrite symlinked artifact '{artifact}'.", file=sys.stderr)
+                return 1
+            if artifact.exists():
+                artifact.unlink()
 
-    analyzer = SemanticAnalyzer(ast)
-    analysis = analyzer.analyze()
-    if args.verbose:
-        print("\nSemantic Analysis:")
-        print("-" * 20)
-        pprint(analysis)
+    # Each pipeline stage collects errors into a shared list rather than
+    # bailing at the first failure. --check emits all of them in one
+    # envelope; the legacy code path prints to stderr and exits non-zero.
+    errors: list[BaseException] = []
+
+    try:
+        tokens = Lexer(filename=input_file.name, lines=source_code.splitlines()).tokenize()
+    except* SyntaxError as eg:
+        errors.extend(eg.exceptions)
+        tokens = []
+    if not args.check and not errors:
+        if args.verbose:
+            print("Tokens:")
+            print("-" * 20)
+            pprint(tokens)
+        token_path.write_text("\n".join(map(str, tokens)))
+
+    ast = None
+    if not errors:
+        try:
+            p = Parser(tokens)
+            p.parse()
+            ast = p.ast
+        except* ParserError as eg:
+            errors.extend(eg.exceptions)
+    if not args.check and ast is not None and not errors:
+        if args.verbose:
+            print("\nAST:")
+            print("-" * 20)
+            pprint(ast)
+        ast_path.write_text(repr(ast))
+
+    analysis = None
+    if not errors and ast is not None:
+        try:
+            analysis = SemanticAnalyzer(ast).analyze()
+        except* (SemanticError, TypeMismatchError) as eg:
+            errors.extend(eg.exceptions)
+    if not args.check and not errors:
+        if args.verbose:
+            print("\nSemantic Analysis:")
+            print("-" * 20)
+            pprint(analysis)
+
+    if args.check:
+        if args.format == "json":
+            diagnostics.emit(errors, file=input_file.name, out=sys.stdout)
+        else:
+            for exc in errors:
+                print(f"Error: {exc}", file=sys.stderr)
+        return 0
+
+    if errors:
+        for exc in errors:
+            print(f"Error: {exc}", file=sys.stderr)
+        return 1
 
     llvm_ir = CodeGenerator(ast).generate()
     if args.verbose:

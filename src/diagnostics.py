@@ -1,0 +1,143 @@
+"""Structured diagnostics for the Sigil compiler.
+
+Serializes lexer, parser, and analyzer errors into a stable JSON envelope for
+tooling (VS Code, etc.). The envelope is a single JSON object on stdout:
+
+    {
+        "schema": "sigilc.diagnostics/1",
+        "file": "src/main.py",
+        "diagnostics": [
+            {
+                "stage": "lexer" | "parser" | "analyzer",
+                "severity": "error" | "warning",
+                "code": "E0001" | null,
+                "message": "Unterminated string literal",
+                "line": 3,
+                "column": 5,
+                "endLine": null,
+                "endColumn": null
+            }
+        ]
+    }
+
+The schema version lets clients reject unknown versions without parsing.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import sys
+from collections.abc import Iterable
+from typing import Any, TextIO
+
+SCHEMA_VERSION = "sigilc.diagnostics/1"
+
+# Lexer errors carry file/line/column either as attributes (newer code path)
+# or embedded in the message text (older code path that still raises
+# bare SyntaxError). Capture both shapes here.
+_LEXER_LOCATION_RE = re.compile(r"at\s+(?P<file>[^:\s]+):(?P<line>\d+):(?P<column>\d+)")
+_LEXER_TAB_RE = re.compile(r"Tabs are not allowed\.\s*\(line\s+(?P<line>\d+)\)")
+_LEXER_INDENT_RE = re.compile(r"Unindent does not match any outer indentation level\.\s*\(line\s+(?P<line>\d+)\)")
+
+
+def _from_lexer_message(message: str) -> tuple[str | None, int | None, int | None]:
+    m = _LEXER_LOCATION_RE.search(message)
+    if m:
+        return m.group("file"), int(m.group("line")), int(m.group("column"))
+    m = _LEXER_TAB_RE.search(message)
+    if m:
+        return None, int(m.group("line")), None
+    m = _LEXER_INDENT_RE.search(message)
+    if m:
+        return None, int(m.group("line")), None
+    return None, None, None
+
+
+def _stage_and_code(exc: BaseException) -> tuple[str, str | None]:
+    name = type(exc).__name__
+    if name in {"LexerError", "SyntaxError"}:
+        return "lexer", None
+    if name == "ParserError":
+        return "parser", None
+    if name == "TypeMismatchError":
+        return "analyzer", "type-mismatch"
+    if name == "SemanticError":
+        return "analyzer", "semantic"
+    return "analyzer", None
+
+
+def _flatten(exc: BaseException) -> Iterable[BaseException]:
+    """Yields each exception in an ExceptionGroup, recursively."""
+    if isinstance(exc, BaseExceptionGroup):
+        for sub in exc.exceptions:
+            yield from _flatten(sub)
+    else:
+        yield exc
+
+
+def _message(exc: BaseException) -> str:
+    """Return the bare message without class prefixes or location suffixes."""
+    raw = getattr(exc, "message", None)
+    if isinstance(raw, str):
+        return raw
+    return str(exc)
+
+
+def build_diagnostic(exc: BaseException, default_file: str) -> dict[str, Any]:
+    line = getattr(exc, "line", None)
+    column = getattr(exc, "column", None)
+    file = getattr(exc, "filename", None) or default_file
+    stage, code = _stage_and_code(exc)
+
+    if line is None and stage == "lexer":
+        msg_file, msg_line, msg_column = _from_lexer_message(str(exc))
+        if msg_line is not None:
+            line = msg_line
+            column = msg_column
+        if file == default_file and msg_file is not None:
+            file = msg_file
+
+    severity = "error"
+    if isinstance(exc, Warning):
+        severity = "warning"
+
+    return {
+        "stage": stage,
+        "severity": severity,
+        "code": code,
+        "message": _message(exc),
+        "file": file,
+        "line": line,
+        "column": column,
+        "endLine": None,
+        "endColumn": None,
+    }
+
+
+def emit(
+    exceptions: list[BaseException],
+    file: str,
+    out: TextIO | None = None,
+) -> None:
+    """Serialize exceptions as the diagnostic envelope and write it to ``out``.
+
+    ``out`` resolves to the current ``sys.stdout`` when omitted. The default is
+    resolved at call time (not import time) so callers that monkey-patch
+    ``sys.stdout`` (e.g. ``capsys``) still capture the output.
+    """
+    target = sys.stdout if out is None else out
+    diagnostics: list[dict[str, Any]] = []
+    for exc in exceptions:
+        for sub in _flatten(exc):
+            diagnostics.append(build_diagnostic(sub, file))
+
+    payload = {
+        "schema": SCHEMA_VERSION,
+        "file": file,
+        "diagnostics": diagnostics,
+    }
+    target.write(json.dumps(payload, indent=2))
+    target.write("\n")
+    target.flush()
+
