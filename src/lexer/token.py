@@ -15,6 +15,7 @@ class TokenIdentifier(TokenType):
     """User-defined names: variables, functions, and custom types."""
 
     IDENTIFIER = "IDENTIFIER"
+    PLACEHOLDER = "_"  # pipe placeholder, emitted only for the bare `_` lexeme
 
 
 class TokenAnnotationTypes(TokenType):
@@ -41,7 +42,7 @@ class TokenAnnotationTypes(TokenType):
 
 
 class TokenKeyword(TokenType):
-    """Reserved words recognized by the lexer (matched case-insensitively)."""
+    """Reserved words recognized by the lexer (lowercase-only; other casing is a lex error)."""
 
     CLASS = "CLASS"
     ENUM = "ENUM"

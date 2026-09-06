@@ -25,6 +25,7 @@ ENV/
 .coverage.*
 htmlcov/
 coverage.xml
+cov_annotate/
 .tox/
 .nox/
 .dmypy.json

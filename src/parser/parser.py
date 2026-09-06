@@ -178,11 +178,11 @@ class Parser:
         # Function call
         if (
             (token_m := self._current_token())
-            and token_m.type in {TokenIdentifier.IDENTIFIER, TokenAnnotationTypes.COMPLEX}
+            and token_m.type in {TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER, TokenAnnotationTypes.COMPLEX}
             and self._next_token()
             and getattr(self._next_token(), "type", None) == TokenDelimiter.LPAREN
         ):
-            identifier_token = self._match({TokenIdentifier.IDENTIFIER, TokenAnnotationTypes.COMPLEX})
+            identifier_token = self._match({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER, TokenAnnotationTypes.COMPLEX})
             self._match({TokenDelimiter.LPAREN})
             args = []
             if (token_i := self._current_token()) and token_i.type != TokenDelimiter.RPAREN:
@@ -206,13 +206,13 @@ class Parser:
             return node
 
         # Identifier / member access
-        if token.type in {TokenIdentifier.IDENTIFIER, TokenKeyword.SELF}:
+        if token.type in {TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER, TokenKeyword.SELF}:
             self._advance()
             node = ASTNode(type=ASTType.IDENTIFIER, value=token.value, token=token)
             # Chain member access (a.b.c)
             nodes = []
             while _ := self._accept({TokenDelimiter.DOT}):
-                member = self._match({TokenIdentifier.IDENTIFIER})
+                member = self._match({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER})
                 if (token_n := self._current_token()) and token_n.type == TokenDelimiter.LPAREN:
                     # Function call on member
                     self._match({TokenDelimiter.LPAREN})
@@ -314,7 +314,7 @@ class Parser:
                 if token_s.type == TokenLiteral.STRING:
                     self._advance()
                     segments.append(ASTNode(type=ASTType.STRING_LITERAL, value=token_s.value, token=token_s))
-                elif token_s.type in {TokenIdentifier.IDENTIFIER, TokenKeyword.SELF}:
+                elif token_s.type in {TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER, TokenKeyword.SELF}:
                     segments.append(self._expression())
                 elif token_s.type == TokenLiteral.STRING_TEMPLATE:
                     # Handle raw string templates without interpolation
@@ -453,7 +453,7 @@ class Parser:
                 node = ASTNode(type=ASTType.PIPE_EXPRESSION, children=[node, func_call], token=token_s)
             else:
                 # Simple identifier
-                func_name = self._match({TokenIdentifier.IDENTIFIER})
+                func_name = self._match({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER})
                 func_node = ASTNode(type=ASTType.IDENTIFIER, value=func_name.value, token=func_name)
                 node = ASTNode(type=ASTType.PIPE_EXPRESSION, children=[node, func_node], token=token_s)
 
@@ -487,7 +487,7 @@ class Parser:
         """Parses variable declarations and assignments."""
         token_c = self._match({TokenKeyword.LET, TokenKeyword.CONST})
         is_const = token_c.type == TokenKeyword.CONST if token_c else False
-        identifier_token = self._match({TokenIdentifier.IDENTIFIER})
+        identifier_token = self._match({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER})
 
         attr_type = None
         if (token := self._current_token()) and token.type == TokenDelimiter.COLON:
@@ -560,7 +560,7 @@ class Parser:
         """
         params: list[ASTTypeValue] = []
         while True:
-            param_name = self._match({TokenIdentifier.IDENTIFIER})
+            param_name = self._match({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER})
             attr_type = TokenAnnotationTypes.NONE
             if (token_m := self._current_token()) and token_m.type == TokenDelimiter.COLON:
                 self._match({TokenDelimiter.COLON})
@@ -628,7 +628,7 @@ class Parser:
 
         if token.type == TokenKeyword.FOR:
             self._match({TokenKeyword.FOR})
-            iterator = self._match({TokenIdentifier.IDENTIFIER})
+            iterator = self._match({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER})
             self._match({TokenKeyword.IN})
             iterable = self._expression()
             self._match({TokenDelimiter.COLON})
@@ -652,7 +652,7 @@ class Parser:
             self._match({TokenKeyword.MAIN})
         else:
             # Regular function parsing
-            func_name_token = self._match({TokenIdentifier.IDENTIFIER})
+            func_name_token = self._match({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER})
 
         self._match({TokenDelimiter.LPAREN})
 
@@ -696,7 +696,7 @@ class Parser:
         type itself is the canonical ``TokenAnnotationTypes`` member.
         """
         attr_type = TokenAnnotationTypes.NONE
-        type_token = self._accept({TokenIdentifier.IDENTIFIER} | self._ast_type_annotations)
+        type_token = self._accept({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER} | self._ast_type_annotations)
         if type_token:
             if type_token.type == TokenIdentifier.IDENTIFIER:
                 attr_type = TokenAnnotationTypes.OBJECT  # Custom types default to OBJECT
@@ -708,7 +708,7 @@ class Parser:
 
     def _class_attribute_definition(self, is_static: bool, is_pub: bool, is_const: bool) -> ASTNode:
         """Parse class attribute definitions with optional visibility and const modifiers."""
-        identifier_token = self._match({TokenIdentifier.IDENTIFIER})
+        identifier_token = self._match({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER})
 
         attr_type = TokenAnnotationTypes.NONE
         if (token := self._current_token()) and token.type == TokenDelimiter.COLON:
@@ -737,14 +737,14 @@ class Parser:
     def _class_statement(self) -> ASTNode:
         """Parse class declarations with inheritance and members."""
         token_c = self._match({TokenKeyword.CLASS})
-        class_name = self._match({TokenIdentifier.IDENTIFIER})
+        class_name = self._match({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER})
 
         # Handle inheritance: class Person(Human, Animal)
         inheritance = []
         if self._accept({TokenDelimiter.LPAREN}):
-            inheritance.append(self._match({TokenIdentifier.IDENTIFIER}))
+            inheritance.append(self._match({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER}))
             while self._accept({TokenDelimiter.COMMA}):
-                inheritance.append(self._match({TokenIdentifier.IDENTIFIER}))
+                inheritance.append(self._match({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER}))
             self._match({TokenDelimiter.RPAREN})
 
         self._match({TokenDelimiter.COLON})

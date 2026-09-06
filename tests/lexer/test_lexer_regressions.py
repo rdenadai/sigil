@@ -461,3 +461,86 @@ def test_interpolation_body_is_expression(lex) -> None:
     assert any(t.type == TokenIdentifier.IDENTIFIER and t.value == "a" for t in toks)
     assert any(t.type == TokenIdentifier.IDENTIFIER and t.value == "b" for t in toks)
     assert any(t.type == TokenOperator.PLUS for t in toks)
+
+
+# ----- §11.1: pipe placeholder `_` -----
+
+
+def test_bare_underscore_lexes_as_placeholder(lex: Callable[[str], list[Any]]) -> None:
+    """Single-char `_` emits PLACEHOLDER with the lexeme as its value."""
+    toks = lex("let _ = 1")
+    placeholders = [t for t in toks if t.type == TokenIdentifier.PLACEHOLDER]
+    assert len(placeholders) == 1
+    assert placeholders[0].value == "_"
+    assert not any(
+        t.type == TokenIdentifier.IDENTIFIER and t.value == "_" for t in toks
+    )
+
+
+def test_bare_underscore_as_value_lexes_as_placeholder(lex: Callable[[str], list[Any]]) -> None:
+    """`_` on the RHS of a declaration emits PLACEHOLDER."""
+    toks = lex("let a = _")
+    assert any(t.type == TokenIdentifier.PLACEHOLDER for t in toks)
+
+
+def test_bare_underscore_in_call_args_lexes_as_placeholder(lex: Callable[[str], list[Any]]) -> None:
+    """`_` inside a call argument list emits PLACEHOLDER."""
+    toks = lex("print(_)")
+    assert any(t.type == TokenIdentifier.PLACEHOLDER for t in toks)
+
+
+def test_multiple_bare_underscores_each_emit_placeholder(lex: Callable[[str], list[Any]]) -> None:
+    """Two bare `_` on one line produce two PLACEHOLDER tokens."""
+    toks = lex("let _ = _")
+    placeholders = [t for t in toks if t.type == TokenIdentifier.PLACEHOLDER]
+    assert len(placeholders) == 2
+
+
+@pytest.mark.parametrize("name", ["_foo", "a_b", "__init__", "Foo_", "_1", "__", "a_"])
+def test_underscore_forms_stay_identifier(lex: Callable[[str], list[Any]], name: str) -> None:
+    """Identifiers that merely contain `_` are not placeholders."""
+    toks = lex(f"let {name} = 1")
+    assert not any(t.type == TokenIdentifier.PLACEHOLDER for t in toks)
+    assert any(
+        t.type == TokenIdentifier.IDENTIFIER and t.value == name for t in toks
+    )
+
+
+def test_mixed_underscore_usage_in_function(lex: Callable[[str], list[Any]]) -> None:
+    """Full function: bare `_` in param and body are PLACEHOLDER; `_foo`/`__` are IDENTIFIER."""
+    source = (
+        "fn sum_to(acc: int32, _: none) -> int32:\n"
+        "    let _ = acc\n"
+        "    let _ignored_name = acc\n"
+        "    let __ = acc\n"
+        "    return acc\n"
+    )
+    toks = lex(source)
+    placeholders = [t for t in toks if t.type == TokenIdentifier.PLACEHOLDER]
+    identifiers = {t.value for t in toks if t.type == TokenIdentifier.IDENTIFIER}
+
+    assert len(placeholders) == 2  # param `_` + `let _`
+    assert "_ignored_name" in identifiers
+    assert "__" in identifiers
+    placeholder_values = {t.value for t in placeholders}
+    assert placeholder_values == {"_"}
+    assert "_ignored_name" not in placeholder_values
+    assert "__" not in placeholder_values
+
+
+def test_pipe_followed_by_placeholder_lexes_adjacent_tokens(lex: Callable[[str], list[Any]]) -> None:
+    """`10 |> _ + 2` lexes as INTEGER PIPE PLACEHOLDER PLUS INTEGER."""
+    toks = lex("fn main() -> none:\n    let y = 10 |> _ + 2\n")
+    types = [t.type for t in toks]
+    pipe_idx = types.index(TokenOperator.PIPE)
+    assert types[pipe_idx + 1] == TokenIdentifier.PLACEHOLDER
+    assert types[pipe_idx + 2] == TokenOperator.PLUS
+
+
+def test_chained_pipe_placeholder_sequence(lex: Callable[[str], list[Any]]) -> None:
+    """`1 |> _ * 3 |> _ - 1` has two PIPE+PLACEHOLDER adjacencies."""
+    toks = lex("fn main() -> none:\n    let z = 1 |> _ * 3 |> _ - 1\n")
+    pipe_positions = [i for i, t in enumerate(toks) if t.type == TokenOperator.PIPE]
+    assert len(pipe_positions) == 2
+    for i in pipe_positions:
+        assert toks[i + 1].type == TokenIdentifier.PLACEHOLDER

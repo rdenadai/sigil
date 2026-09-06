@@ -161,6 +161,10 @@ class Lexer:
             return self._regular_keywords[lexeme]
         if lexeme in self._annotation_types:
             return self._annotation_types[lexeme]
+        # Bare `_` is the pipe placeholder (§11.1). `_foo` and `a_b` stay
+        # IDENTIFIER — the only lexeme affected is the single-character one.
+        if lexeme == "_":
+            return TokenIdentifier.PLACEHOLDER
         lowered = lexeme.lower()
         if lowered in self._regular_keywords or lowered in self._annotation_types:
             self._errors.append(
@@ -453,7 +457,7 @@ class Lexer:
             if depth == 1:
                 # Inside an interpolation body the outer matcher has already
                 # validated content; we just skip until the closing `}`.
-                if ch == "}" :
+                if ch == "}":
                     segments.append((lexeme[block_start:i], block_start, False))
                     depth = 0
                     raw_origin = i + 1
