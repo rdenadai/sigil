@@ -164,7 +164,11 @@ def test_longest_operator_wins(
     ],
 )
 def test_delimiter_emitted(lex: Callable[[str], list[Any]], delim_token: Any) -> None:
-    types = token_types(lex(f"let x = {delim_token.value}"))
+    if delim_token is TokenDelimiter.BACKSTICK:
+        source = "let x = ``"
+    else:
+        source = f"let x = {delim_token.value}"
+    types = token_types(lex(source))
     assert delim_token in types
 
 

@@ -655,60 +655,42 @@ def test_lexer_string_interpolation_escaped_braces():
     assert all(isinstance(token.value, str) for token in tokens)
     assert tokens[3].value == "`"
     assert tokens[4].value == r"This is a brace: \{ and this is another: \}"
-    assert tokens[5].value == r"This is a brace: \{ and this is another: \}"
+    assert tokens[5].value == "This is a brace: { and this is another: }"
     assert tokens[6].value == "`"
 
 
-def test_lexer_string_interpolation_unclosed():
+def test_lexer_string_interpolation_unclosed_brace_raises():
+    """Backtick inside an interpolation body (the `{identifier` never closes)
+    is rejected at lex time per H7+H8."""
     code = "let unclosed = `This is an unclosed string with {identifier`"
 
     lexer = Lexer(filename="string_interpolation_unclosed.sl", lines=[code])  # type: ignore
-    tokens = lexer.tokenize()
-
-    expected_types: list[Any] = [
-        TokenKeyword.LET,
-        TokenIdentifier.IDENTIFIER,
-        TokenOperator.EQUAL,
-        TokenDelimiter.BACKSTICK,
-        TokenLiteral.STRING_TEMPLATE,
-        TokenLiteral.STRING,
-        TokenLiteral.STRING,
-        TokenDelimiter.BACKSTICK,
-        TokenIndentation.NEWLINE,
-        TokenIndentation.EOF,
-    ]
-    assert [token.type for token in tokens] == expected_types
-    assert tokens[3].value == "`"
-    assert tokens[4].value == "This is an unclosed string with {identifier"
-    assert tokens[5].value == "This is an unclosed string with "
-    assert tokens[6].value == "{identifier"
-    assert tokens[7].value == "`"
-    assert all(isinstance(token.value, str) for token in tokens)
+    with pytest.raises(ExceptionGroup) as excinfo:
+        lexer.tokenize()
+    assert any(
+        "Backtick not allowed" in str(e) or "Nested braces" in str(e)
+        for e in excinfo.value.exceptions
+    )
 
 
-def test_lexer_string_interpolation_braces_only():
+def test_lexer_string_interpolation_unterminated_template_raises():
+    """A template whose outer backtick is never closed is a lex error."""
+    code = "let unclosed = `This is an unclosed string"
+
+    lexer = Lexer(filename="string_interpolation_unterminated.sl", lines=[code])  # type: ignore
+    with pytest.raises(ExceptionGroup) as excinfo:
+        lexer.tokenize()
+    assert any("Unterminated string interpolation" in str(e) for e in excinfo.value.exceptions)
+
+
+def test_lexer_string_interpolation_braces_only_raises():
+    """Empty interpolation body `{}` is rejected per H7."""
     code = "let braces_only = `{}`"
 
     lexer = Lexer(filename="string_interpolation_braces_only.sl", lines=[code])  # type: ignore
-    tokens = lexer.tokenize()
-
-    expected_types: list[Any] = [
-        TokenKeyword.LET,
-        TokenIdentifier.IDENTIFIER,
-        TokenOperator.EQUAL,
-        TokenDelimiter.BACKSTICK,
-        TokenLiteral.STRING_TEMPLATE,
-        TokenLiteral.STRING,
-        TokenDelimiter.BACKSTICK,
-        TokenIndentation.NEWLINE,
-        TokenIndentation.EOF,
-    ]
-    assert [token.type for token in tokens] == expected_types
-    assert all(isinstance(token.value, str) for token in tokens)
-    assert tokens[3].value == "`"
-    assert tokens[4].value == "{}"
-    assert tokens[5].value == ""
-    assert tokens[6].value == "`"
+    with pytest.raises(ExceptionGroup) as excinfo:
+        lexer.tokenize()
+    assert any("Empty interpolation" in str(e) for e in excinfo.value.exceptions)
 
 
 def test_lexer_class_string():

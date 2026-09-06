@@ -351,56 +351,121 @@ class Lexer:
         return None
 
     def _match_string_interpolation(self, i: int, line: str) -> tuple[str, int] | None:
-        """Records string interpolation segments."""
-        if line[i] == "`" and i + 1 < len(line):
-            if line[i + 1] == "`":
-                return "", i + 2  # Handle empty interpolation ``
-            start = i + 1  # Skip opening `
-            i += 2
-            L = len(line)
-            while i < L:
-                if line[i] == "\\" and i + 1 < L:
-                    i += 2  # Skip escaped character
-                elif line[i] == "`":
-                    return line[start:i], i + 1  # Include closing `
-                else:
-                    i += 1
-            self._errors.append(SyntaxError("Unterminated string interpolation"))
-        return None
+        """Match a backtick template starting at line[i] (must be `` ` ``).
+
+        Tracks `{` depth so:
+        - nested `{` raises,
+        - empty/whitespace-only body raises,
+        - `\\{` / `\\}` inside a body raise,
+        - a backtick inside `{ ... }` raises (no nested templates).
+
+        The body returned is unchanged; escapes and segments are resolved by
+        `_match_string_interpolation_internals`.
+        """
+        if line[i] != "`":
+            raise AssertionError("`_match_string_interpolation` called with non-backtick")
+        if i + 1 < len(line) and line[i + 1] == "`":
+            return "", i + 2  # `` -> empty template
+
+        body_start = i + 1
+        j = i + 1
+        L = len(line)
+        depth = 0
+        block_start = None
+        block_has_content = False
+
+        while j < L:
+            ch = line[j]
+
+            # Escape sequences are local two-char consumption; they do not
+            # toggle any state. Inside an interpolation body they raise.
+            if ch == "\\" and j + 1 < L and line[j + 1] in "{}":
+                if depth > 0:
+                    raise SyntaxError(f"Escape not allowed inside interpolation body at column {j}")
+                j += 2
+                continue
+
+            if ch == "`":
+                if depth == 1:
+                    raise SyntaxError(
+                        f"Backtick not allowed inside interpolation body at column {j}"
+                    )
+                return line[body_start:j], j + 1
+
+            if ch == "{":
+                if depth == 1:
+                    raise SyntaxError(f"Nested braces in interpolation at column {j}")
+                depth = 1
+                block_start = j + 1
+                block_has_content = False
+                j += 1
+                continue
+
+            if ch == "}" and depth == 1:
+                if not block_has_content:
+                    raise SyntaxError(f"Empty interpolation body at column {block_start - 1}")
+                depth = 0
+                block_start = None
+                j += 1
+                continue
+
+            if depth == 1 and block_start is not None and not ch.isspace():
+                block_has_content = True
+
+            j += 1
+
+        raise SyntaxError(f"Unterminated string interpolation starting at column {i}")
 
     def _match_string_interpolation_internals(self, lexeme: str) -> list[tuple[str, int, bool]]:
-        """Splits a template body into (text, column, is_string) segments.
+        """Split a template body into ordered `(text, column, is_raw_string)` segments.
 
-        Interpolations ``{expr}`` become ``is_string=False`` segments; the rest
-        is raw string text. An unclosed ``{`` is treated as literal text.
+        Outside `{ ... }` blocks, `\\{` emits literal `{` and `\\}` emits literal
+        `}` into the surrounding STRING. Inside `{ ... }` blocks, escapes are
+        invalid (rejected by the outer matcher before reaching here). The
+        interpolation body itself is returned as `is_raw_string=False` for the
+        caller to tokenize recursively.
         """
-        column, i, L = 0, 0, len(lexeme)
-        lbrace_start, rbrace_start, open_bracket = 0, 0, False
-        identifiers: list[tuple[str, int, bool]] = []
-        string: list[str] = []
+        segments: list[tuple[str, int, bool]] = []
+        i, L = 0, len(lexeme)
+        depth = 0
+        block_start = 0
+        raw_buf: list[str] = []
+        raw_origin = 0
+
+        def flush_raw(end: int) -> None:
+            nonlocal raw_buf, raw_origin
+            if raw_buf:
+                segments.append(("".join(raw_buf), raw_origin, True))
+                raw_buf = []
+                raw_origin = end
+
         while i < L:
-            w = lexeme[i]
-            if w == "{" and (i == 0 or lexeme[i - 1] != "\\"):
-                lbrace_start = i
-                open_bracket = True
-                if string:
-                    identifiers.append(("".join(string), column, True))
-                    string = []
-            elif not open_bracket:
-                string.append(w)
-            elif w == "}" and (i == 0 or lexeme[i - 1] != "\\") and open_bracket:
-                rbrace_start = i
-                token = lexeme[lbrace_start + 1 : rbrace_start].strip()
-                identifiers.append((token, column, False))
-                column = i
-                lbrace_start, rbrace_start, open_bracket = 0, 0, False
+            ch = lexeme[i]
+            if depth == 1:
+                # Inside an interpolation body the outer matcher has already
+                # validated content; we just skip until the closing `}`.
+                if ch == "}" :
+                    segments.append((lexeme[block_start:i], block_start, False))
+                    depth = 0
+                    raw_origin = i + 1
+                i += 1
+                continue
+            if ch == "\\" and i + 1 < L and lexeme[i + 1] in "{}":
+                # Local escape: emit the literal brace, drop the backslash.
+                raw_buf.append(lexeme[i + 1])
+                i += 2
+                continue
+            if ch == "{":
+                flush_raw(i)
+                depth = 1
+                block_start = i + 1
+                i += 1
+                continue
+            raw_buf.append(ch)
             i += 1
-        if string or open_bracket:
-            # Handle unclosed {
-            if open_bracket and lbrace_start > 0:
-                string.append(lexeme[lbrace_start:])
-            identifiers.append(("".join(string), column, True))
-        return identifiers
+        if raw_buf:
+            segments.append(("".join(raw_buf), raw_origin, True))
+        return segments
 
     def _tokenize_line(self, line: str, leading_spaces: int) -> None:
         """Tokenizes a single line of code."""
@@ -417,31 +482,34 @@ class Lexer:
                 i += 1
                 continue
 
-            # String Interpolation
-            string_interp_result = self._match_string_interpolation(i, line)
-            if string_interp_result is not None:
-                lexeme, new_i = string_interp_result
+            # String Interpolation. The matcher always returns or raises when called
+            # on a backtick; no None branch.
+            if ch == "`":
+                try:
+                    lexeme, new_i = self._match_string_interpolation(i, line)
+                except SyntaxError as exc:
+                    self._errors.append(exc)
+                    i = L
+                    continue
+                try:
+                    segments = self._match_string_interpolation_internals(lexeme) if lexeme else []
+                except SyntaxError as exc:
+                    self._errors.append(exc)
+                    i = L
+                    continue
                 self._add_token(TokenDelimiter.BACKSTICK, "`", leading_spaces + i)
                 self._add_token(TokenLiteral.STRING_TEMPLATE, lexeme, leading_spaces + new_i + 1)
                 if lexeme:
-                    # Find identifiers inside {}
-                    tokens = self._match_string_interpolation_internals(lexeme)
-                    if tokens:
-                        for token, space, is_raw_string in tokens:
-                            # We have something like {} in the string
-                            if not token:
-                                self._add_token(TokenLiteral.STRING, "", leading_spaces + space + 1)
+                    if segments:
+                        for body, column, is_raw_string in segments:
+                            if not body:
+                                continue
+                            if is_raw_string:
+                                self._add_token(TokenLiteral.STRING, body, leading_spaces + column + 1)
                             else:
-                                if is_raw_string:
-                                    # We have a raw string inside {}
-                                    self._add_token(TokenLiteral.STRING, token, leading_spaces + space + 1)
-                                else:
-                                    # We have an identifier or expression inside {}
-                                    self._tokenize_line(token, leading_spaces + space + 1)
-                    # We have a plain string without {}
+                                self._tokenize_line(body, leading_spaces + column + 1)
                     else:
                         self._add_token(TokenLiteral.STRING, lexeme, leading_spaces + new_i + 1)
-                # We have an empty interpolation ``
                 else:
                     self._add_token(TokenLiteral.STRING, "", leading_spaces + i + 1)
                 self._add_token(TokenDelimiter.BACKSTICK, "`", leading_spaces + new_i - 2)

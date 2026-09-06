@@ -353,7 +353,6 @@ def test_parser_escaped_quote_in_string(parse: Callable[[str], dict[str, Any]]) 
         ("`{var1}{var2}{var3}`", ["var1", "var2", "var3"]),
         ("`Value1: -{val1}, Value2: |{val2}, End.`", ["val1", "val2"]),
         (r"`This is a brace: \{ and this is another: \}`", []),
-        ("`{}`", []),
     ],
 )
 def test_parser_string_template_variants(
@@ -367,27 +366,31 @@ def test_parser_string_template_variants(
     assert set(idents) == set(expected_idents)
 
 
-@pytest.mark.xfail(reason="H7: nested interpolation drops outer expression")
-def test_parser_nested_interpolation_preserves_outer_expression(
+def test_parser_nested_interpolation_raises(
     parse: Callable[[str], dict[str, Any]],
 ) -> None:
-    ast = parse("fn main() -> none:\n    let s: string = `a {b {c}} d`\n")
-    template = find_first(ast, ASTType.STRING_TEMPLATE)
-    assert template is not None
-    idents = [n.value for n in find_all(template, ASTType.IDENTIFIER)]
-    assert {"b", "c"}.issubset(set(idents))
+    """H7: nested braces inside an interpolation body are rejected at lex time."""
+    with pytest.raises(ExceptionGroup) as excinfo:
+        parse("fn main() -> none:\n    let s: string = `a {b {c}} d`\n")
+    assert any("Nested braces" in str(e) for e in excinfo.value.exceptions)
 
 
-@pytest.mark.xfail(reason="H8: backtick inside interpolation closes outer template")
-def test_parser_backtick_inside_interpolation_does_not_close_template(
+def test_parser_backtick_inside_interpolation_raises(
     parse: Callable[[str], dict[str, Any]],
 ) -> None:
-    ast = parse("fn main() -> none:\n    let s: string = `outer { `inner {a}` }`\n")
-    assert find_first(ast, ASTType.STRING_TEMPLATE) is not None
+    """H8: a backtick inside an interpolation body is invalid."""
+    with pytest.raises(ExceptionGroup) as excinfo:
+        parse("fn main() -> none:\n    let s: string = `outer { `inner {a}` }`\n")
+    assert any("Backtick not allowed" in str(e) for e in excinfo.value.exceptions)
 
 
-def test_parser_unterminated_string_interpolation(
+def test_parser_unterminated_string_interpolation_raises(
     parse: Callable[[str], dict[str, Any]],
 ) -> None:
-    ast = parse("fn main() -> none:\n    let s: string = `This is an unclosed string with {identifier`\n")
-    assert find_first(ast, ASTType.STRING_TEMPLATE) is not None
+    """A template whose outer backtick is never closed is rejected at lex time."""
+    with pytest.raises(ExceptionGroup) as excinfo:
+        parse(
+            "fn main() -> none:\n"
+            "    let s: string = `This is an unclosed string with {identifier\n"
+        )
+    assert any("Unterminated string interpolation" in str(e) for e in excinfo.value.exceptions)

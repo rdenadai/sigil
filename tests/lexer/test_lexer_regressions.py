@@ -4,6 +4,7 @@ import pytest
 
 from src.lexer import (
     TokenDelimiter,
+    TokenIdentifier,
     TokenIndentation,
     TokenKeyword,
     TokenKeywordSpecial,
@@ -313,3 +314,69 @@ def test_unterminated_string_reports_single_error() -> None:
     lexer = Lexer(filename="bad.sl", lines=["let x = 'hello"])
     lexer.tokenize()
     assert len(lexer._errors) == 1
+
+
+# ----- H7+H8: string interpolation grammar -----
+
+
+def test_nested_interpolation_braces_raise(lex) -> None:
+    """H7: nested braces inside an interpolation body are rejected."""
+    with pytest.raises(ExceptionGroup) as excinfo:
+        lex("let s = `a {b {c}} d`")
+    assert any("Nested braces" in str(e) for e in excinfo.value.exceptions)
+
+
+def test_empty_interpolation_body_raises(lex) -> None:
+    """H7: `{}` is an empty interpolation body and is rejected."""
+    with pytest.raises(ExceptionGroup) as excinfo:
+        lex("let s = `{}`")
+    assert any("Empty interpolation" in str(e) for e in excinfo.value.exceptions)
+
+
+def test_whitespace_only_interpolation_body_raises(lex) -> None:
+    """H7: `{   }` (whitespace only) is rejected like `{}`."""
+    with pytest.raises(ExceptionGroup) as excinfo:
+        lex("let s = `{   }`")
+    assert any("Empty interpolation" in str(e) for e in excinfo.value.exceptions)
+
+
+def test_escape_inside_interpolation_body_raises(lex) -> None:
+    """H7: `\\{` / `\\}` inside an interpolation body are not allowed."""
+    with pytest.raises(ExceptionGroup) as excinfo:
+        lex(r"let s = `{x \{}`")
+    assert any("Escape not allowed" in str(e) for e in excinfo.value.exceptions)
+
+
+def test_backtick_inside_interpolation_body_raises(lex) -> None:
+    """H8: a backtick inside `{ ... }` would be a nested template and is invalid."""
+    with pytest.raises(ExceptionGroup) as excinfo:
+        lex("let s = `outer { `inner` }`")
+    assert any("Backtick not allowed" in str(e) for e in excinfo.value.exceptions)
+
+
+def test_escaped_braces_produce_literal_string(lex) -> None:
+    """`\\{name\\}` tokenizes as one raw STRING `{name}`, no interpolation."""
+    toks = lex(r"let s = `\{name\}`")
+    strings = [t.value for t in toks if t.type == TokenLiteral.STRING]
+    assert any(s == "{name}" for s in strings)
+    assert not any(
+        t.type == TokenIdentifier.IDENTIFIER and t.value == "name" for t in toks
+    )
+
+
+def test_escaped_outer_braces_around_interpolation(lex) -> None:
+    """`\\{{name}\\}` is: raw `{`, interpolate `name`, raw `}`."""
+    toks = lex(r"let s = `\{{name}\}`")
+    strings = [t.value for t in toks if t.type == TokenLiteral.STRING]
+    assert strings == ["{", "}"]
+    assert any(
+        t.value == "name" for t in toks if t.type == TokenIdentifier.IDENTIFIER
+    )
+
+
+def test_interpolation_body_is_expression(lex) -> None:
+    """`{a + b}` re-tokenizes as an expression."""
+    toks = lex("let s = `result: {a + b}`")
+    assert any(t.type == TokenIdentifier.IDENTIFIER and t.value == "a" for t in toks)
+    assert any(t.type == TokenIdentifier.IDENTIFIER and t.value == "b" for t in toks)
+    assert any(t.type == TokenOperator.PLUS for t in toks)
