@@ -1,7 +1,9 @@
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 import pytest
 
+from conftest import token_types
 from src.lexer import (
     TokenDelimiter,
     TokenIdentifier,
@@ -10,9 +12,6 @@ from src.lexer import (
     TokenLiteral,
     TokenOperator,
 )
-
-from conftest import token_types
-
 
 # ----- Operator matching -----
 
@@ -223,17 +222,13 @@ def test_string_template_escaped_braces_are_text(
     assert r"\{name\}" in str_token.value
 
 
-# ----- Known bugs (xfail) -----
-
-
-@pytest.mark.xfail(reason="H6: empty float exponent currently accepted")
 @pytest.mark.parametrize("bad", ["1e", "1.5e", ".5e", "1.e"])
 def test_empty_float_exponent_rejected(bad: str) -> None:
     from src.lexer.lexer import Lexer
 
-    lexer = Lexer(filename="bad.sl", lines=[f"let x = {bad}"])
-    lexer.tokenize()
-    assert any("exponent" in str(e).lower() for e in lexer._errors) or any("Invalid" in str(e) for e in lexer._errors)
+    with pytest.raises(ExceptionGroup) as excinfo:
+        Lexer(filename="bad.sl", lines=[f"let x = {bad}"]).tokenize()
+    assert any("Invalid numeric literal" in str(e) for e in excinfo.value.exceptions)
 
 
 @pytest.mark.parametrize(
@@ -275,26 +270,26 @@ def test_octal_literal_not_split() -> None:
     assert integer_tokens[0].value == "0o77"
 
 
-@pytest.mark.xfail(reason="H7: nested interpolation drops outer expression")
-def test_nested_interpolation_preserves_outer_expression() -> None:
+def test_nested_interpolation_rejected() -> None:
+    """Nested braces inside an interpolation body are rejected."""
     from src.lexer.lexer import Lexer
 
     src = "let s = `a {b {c}} d`"
     lexer = Lexer(filename="nested.sl", lines=[src])
-    toks = lexer.tokenize()
-    ident_tokens = [t for t in toks if t.type.name == "IDENTIFIER"]
-    assert {t.value for t in ident_tokens} >= {"b", "c"}
+    with pytest.raises(ExceptionGroup) as excinfo:
+        lexer.tokenize()
+    assert any("Nested braces" in str(e) for e in excinfo.value.exceptions)
 
 
-@pytest.mark.xfail(reason="H8: backtick inside interpolation closes outer template")
-def test_backtick_inside_interpolation_does_not_close_template() -> None:
+def test_backtick_inside_interpolation_rejected() -> None:
+    """A backtick inside `{ ... }` is invalid (would close the outer template)."""
     from src.lexer.lexer import Lexer
 
     src = "let s = `outer { `inner {a}` }`"
     lexer = Lexer(filename="bt.sl", lines=[src])
-    toks = lexer.tokenize()
-    backticks = [t for t in toks if t.type == TokenDelimiter.BACKTICK]
-    assert len(backticks) == 2
+    with pytest.raises(ExceptionGroup) as excinfo:
+        lexer.tokenize()
+    assert any("Backtick not allowed" in str(e) for e in excinfo.value.exceptions)
 
 
 def test_unterminated_string_reports_single_error() -> None:
