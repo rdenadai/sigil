@@ -31,6 +31,50 @@ from src.parser.schema import (
     ParserError,
 )
 
+COMPARISON_OPERATORS = {
+    TokenOperator.EQUAL_EQUAL,
+    TokenOperator.NOT_EQUAL,
+    TokenOperator.LESS,
+    TokenOperator.LESS_EQUAL,
+    TokenOperator.GREATER,
+    TokenOperator.GREATER_EQUAL,
+}
+TERM_OPERATORS = {
+    TokenOperator.MULTIPLY,
+    TokenOperator.DIVIDE,
+    TokenOperator.FLOOR_DIV,
+    TokenOperator.POWER,
+    TokenOperator.MOD,
+}
+TOKEN_INDENTATION_TYPES = {TokenIndentation.NEWLINE}
+TYPE_DEFAULT_FACTORIES = {
+    TokenAnnotationTypes.BOOL: lambda: ASTNode(type=ASTType.BOOLEAN_LITERAL, value="false", token=None),
+    TokenAnnotationTypes.BYTE: lambda: ASTNode(type=ASTType.BYTE_LITERAL, value="0b0", token=None),
+    TokenAnnotationTypes.INT8: lambda: ASTNode(type=ASTType.INTEGER_LITERAL, value="0", token=None),
+    TokenAnnotationTypes.INT32: lambda: ASTNode(type=ASTType.INTEGER_LITERAL, value="0", token=None),
+    TokenAnnotationTypes.INT64: lambda: ASTNode(type=ASTType.INTEGER_LITERAL, value="0", token=None),
+    TokenAnnotationTypes.FLOAT32: lambda: ASTNode(type=ASTType.FLOAT_LITERAL, value="0.0", token=None),
+    TokenAnnotationTypes.FLOAT64: lambda: ASTNode(type=ASTType.FLOAT_LITERAL, value="0.0", token=None),
+    TokenAnnotationTypes.COMPLEX: lambda: ASTNode(type=ASTType.COMPLEX_LITERAL, value="0j", token=None),
+    TokenAnnotationTypes.STRING: lambda: ASTNode(type=ASTType.STRING_LITERAL, value="", token=None),
+    TokenAnnotationTypes.NONE: lambda: ASTNode(type=ASTType.NONE_LITERAL, value=None, token=None),
+    TokenAnnotationTypes.ELLIPSIS: lambda: ASTNode(type=ASTType.ELLIPSIS_LITERAL, value="...", token=None),
+    TokenAnnotationTypes.OBJECT: lambda: ASTNode(type=ASTType.OBJECT_LITERAL, value=None, token=None),
+    TokenAnnotationTypes.CALLABLE: lambda: ASTNode(type=ASTType.CALLABLE_LITERAL, value=None, token=None),
+}
+TYPE_PARSE = {
+    ASTType.BOOLEAN_LITERAL: TokenAnnotationTypes.BOOL,
+    ASTType.BYTE_LITERAL: TokenAnnotationTypes.BYTE,
+    ASTType.INTEGER_LITERAL: TokenAnnotationTypes.INT32,
+    ASTType.FLOAT_LITERAL: TokenAnnotationTypes.FLOAT32,
+    ASTType.COMPLEX_LITERAL: TokenAnnotationTypes.COMPLEX,
+    ASTType.STRING_LITERAL: TokenAnnotationTypes.STRING,
+    ASTType.NONE_LITERAL: TokenAnnotationTypes.NONE,
+    ASTType.ELLIPSIS_LITERAL: TokenAnnotationTypes.ELLIPSIS,
+    ASTType.OBJECT_LITERAL: TokenAnnotationTypes.OBJECT,
+    ASTType.CALLABLE_LITERAL: TokenAnnotationTypes.CALLABLE,
+}
+
 
 class Parser:
     """Parses a token list into an AST of ``ASTNode`` objects.
@@ -47,49 +91,11 @@ class Parser:
 
         # Cache commonly used token type sets for performance
         self._ast_type_annotations = {kw.name for kw in TokenAnnotationTypes}
-        self._comparison_operators = {
-            TokenOperator.EQUAL_EQUAL,
-            TokenOperator.NOT_EQUAL,
-            TokenOperator.LESS,
-            TokenOperator.LESS_EQUAL,
-            TokenOperator.GREATER,
-            TokenOperator.GREATER_EQUAL,
-        }
-        self._term_operators = {
-            TokenOperator.MULTIPLY,
-            TokenOperator.DIVIDE,
-            TokenOperator.FLOOR_DIV,
-            TokenOperator.POWER,
-            TokenOperator.MOD,
-        }
-        self._token_indentation_types = {TokenIndentation.NEWLINE}
-        self.types_select = {
-            TokenAnnotationTypes.BOOL: ASTNode(type=ASTType.BOOLEAN_LITERAL, value="false", token=None),
-            TokenAnnotationTypes.BYTE: ASTNode(type=ASTType.BYTE_LITERAL, value="0b0", token=None),
-            TokenAnnotationTypes.INT8: ASTNode(type=ASTType.INTEGER_LITERAL, value="0", token=None),
-            TokenAnnotationTypes.INT32: ASTNode(type=ASTType.INTEGER_LITERAL, value="0", token=None),
-            TokenAnnotationTypes.INT64: ASTNode(type=ASTType.INTEGER_LITERAL, value="0", token=None),
-            TokenAnnotationTypes.FLOAT32: ASTNode(type=ASTType.FLOAT_LITERAL, value="0.0", token=None),
-            TokenAnnotationTypes.FLOAT64: ASTNode(type=ASTType.FLOAT_LITERAL, value="0.0", token=None),
-            TokenAnnotationTypes.COMPLEX: ASTNode(type=ASTType.COMPLEX_LITERAL, value="0j", token=None),
-            TokenAnnotationTypes.STRING: ASTNode(type=ASTType.STRING_LITERAL, value="", token=None),
-            TokenAnnotationTypes.NONE: ASTNode(type=ASTType.NONE_LITERAL, value=None, token=None),
-            TokenAnnotationTypes.ELLIPSIS: ASTNode(type=ASTType.ELLIPSIS_LITERAL, value="...", token=None),
-            TokenAnnotationTypes.OBJECT: ASTNode(type=ASTType.OBJECT_LITERAL, value=None, token=None),
-            TokenAnnotationTypes.CALLABLE: ASTNode(type=ASTType.CALLABLE_LITERAL, value=None, token=None),
-        }
-        self.type_parse = {
-            ASTType.BOOLEAN_LITERAL: TokenAnnotationTypes.BOOL,
-            ASTType.BYTE_LITERAL: TokenAnnotationTypes.BYTE,
-            ASTType.INTEGER_LITERAL: TokenAnnotationTypes.INT32,
-            ASTType.FLOAT_LITERAL: TokenAnnotationTypes.FLOAT32,
-            ASTType.COMPLEX_LITERAL: TokenAnnotationTypes.COMPLEX,
-            ASTType.STRING_LITERAL: TokenAnnotationTypes.STRING,
-            ASTType.NONE_LITERAL: TokenAnnotationTypes.NONE,
-            ASTType.ELLIPSIS_LITERAL: TokenAnnotationTypes.ELLIPSIS,
-            ASTType.OBJECT_LITERAL: TokenAnnotationTypes.OBJECT,
-            ASTType.CALLABLE_LITERAL: TokenAnnotationTypes.CALLABLE,
-        }
+        self._comparison_operators = COMPARISON_OPERATORS
+        self._term_operators = TERM_OPERATORS
+        self._token_indentation_types = TOKEN_INDENTATION_TYPES
+        self.types_select = TYPE_DEFAULT_FACTORIES
+        self.type_parse = TYPE_PARSE
 
     @property
     def ast(self) -> dict[str, Any]:
@@ -504,7 +510,7 @@ class Parser:
         elif attr_type == TokenAnnotationTypes.NONE:
             value = ASTNode(type=ASTType.NONE_LITERAL, value=None, token=None)
         else:
-            value = self.types_select.get(attr_type, ASTNode(type=ASTType.NONE_LITERAL, value=None, token=None))
+            value = self.types_select.get(attr_type, self.types_select.get(TokenAnnotationTypes.NONE))()
 
         return ASTNode(
             ASTType.CONSTANT_DECLARATION if is_const else ASTType.VARIABLE_DECLARATION,
@@ -770,9 +776,9 @@ class Parser:
                 continue
 
             # Parse attributes and methods with visibility modifiers
-            is_static = True if self._accept({TokenKeyword.STATIC}) else False
-            is_pub = True if self._accept({TokenKeyword.PUB}) else False
-            is_const = True if self._accept({TokenKeyword.CONST}) else False
+            is_static = bool(self._accept({TokenKeyword.STATIC}))
+            is_pub = bool(self._accept({TokenKeyword.PUB}))
+            is_const = bool(self._accept({TokenKeyword.CONST}))
 
             if (token_n := self._current_token()) and token_n.type in {TokenKeyword.FN, TokenKeyword.FUNCTION}:
                 # Method definition

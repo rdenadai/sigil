@@ -1,10 +1,10 @@
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 import pytest
 
-from src.parser import ASTType
-
 from conftest import find_all, find_first
+from src.parser import ASTType
 
 
 def test_main_declaration_shape(parse: Callable[[str], dict[str, Any]]) -> None:
@@ -150,3 +150,189 @@ def test_class_attribute_with_self_assignment(
 @pytest.mark.xfail(reason="AST has IMPORT_STATEMENT but parser doesn't emit")
 def test_import_statement_shape(parse: Callable[[str], dict[str, Any]]) -> None:
     parse("import foo\n")
+
+
+# ----- Regression: uninitialized declarations must not share ASTNodes -----
+
+
+_ANNOTATIONS: list[tuple[str, ASTType, Any]] = [
+    ("int32", ASTType.INTEGER_LITERAL, "0"),
+    ("int64", ASTType.INTEGER_LITERAL, "0"),
+    ("int8", ASTType.INTEGER_LITERAL, "0"),
+    ("float32", ASTType.FLOAT_LITERAL, "0.0"),
+    ("float64", ASTType.FLOAT_LITERAL, "0.0"),
+    ("bool", ASTType.BOOLEAN_LITERAL, "false"),
+    ("byte", ASTType.BYTE_LITERAL, "0b0"),
+    ("string", ASTType.STRING_LITERAL, ""),
+    ("complex", ASTType.COMPLEX_LITERAL, "0j"),
+    ("ellipsis", ASTType.ELLIPSIS_LITERAL, "..."),
+    ("object", ASTType.OBJECT_LITERAL, None),
+    ("callable", ASTType.CALLABLE_LITERAL, None),
+    ("none", ASTType.NONE_LITERAL, None),
+]
+
+
+def test_two_uninitialized_int32_declarations_have_distinct_default_nodes(
+    parse: Callable[[str], dict[str, Any]],
+) -> None:
+    ast = parse("fn main() -> none:\n    let a: int32\n    let b: int32\n")
+    decls = find_all(ast, ASTType.VARIABLE_DECLARATION)
+    assert len(decls) == 2
+    assert decls[0].children[0] is not decls[1].children[0]
+
+
+def test_three_uninitialized_int32_declarations_have_distinct_default_nodes(
+    parse: Callable[[str], dict[str, Any]],
+) -> None:
+    ast = parse("fn main() -> none:\n    let a: int32\n    let b: int32\n    let c: int32\n")
+    decls = find_all(ast, ASTType.VARIABLE_DECLARATION)
+    assert len(decls) == 3
+    assert decls[0].children[0] is not decls[1].children[0]
+    assert decls[1].children[0] is not decls[2].children[0]
+    assert decls[0].children[0] is not decls[2].children[0]
+
+
+def test_uninitialized_let_and_const_with_same_annotation_are_distinct(
+    parse: Callable[[str], dict[str, Any]],
+) -> None:
+    ast = parse("fn main() -> none:\n    let a: int32\n    const b: int32\n")
+    let_decls = find_all(ast, ASTType.VARIABLE_DECLARATION)
+    const_decls = find_all(ast, ASTType.CONSTANT_DECLARATION)
+    assert len(let_decls) == 1
+    assert len(const_decls) == 1
+    assert let_decls[0].children[0] is not const_decls[0].children[0]
+
+
+@pytest.mark.parametrize(
+    "annotation, expected_type, expected_value",
+    _ANNOTATIONS,
+    ids=[a for a, _, _ in _ANNOTATIONS],
+)
+def test_uninitialized_declaration_default_value_shape_per_annotation(
+    parse: Callable[[str], dict[str, Any]],
+    annotation: str,
+    expected_type: ASTType,
+    expected_value: Any,
+) -> None:
+    ast = parse(f"fn main() -> none:\n    let x: {annotation}\n")
+    decls = find_all(ast, ASTType.VARIABLE_DECLARATION)
+    assert len(decls) == 1
+    default = decls[0].children[0]
+    assert default.type == expected_type
+    assert default.value == expected_value
+
+
+@pytest.mark.parametrize("annotation", [a for a, _, _ in _ANNOTATIONS])
+def test_uninitialized_declaration_distinct_instances_per_annotation(
+    parse: Callable[[str], dict[str, Any]],
+    annotation: str,
+) -> None:
+    ast = parse(f"fn main() -> none:\n    let a: {annotation}\n    let b: {annotation}\n")
+    decls = find_all(ast, ASTType.VARIABLE_DECLARATION)
+    assert len(decls) == 2
+    assert decls[0].children[0] is not decls[1].children[0]
+
+
+def test_uninitialized_declaration_with_no_annotation_uses_none_literal(
+    parse: Callable[[str], dict[str, Any]],
+) -> None:
+    ast = parse("fn main() -> none:\n    let x\n")
+    decls = find_all(ast, ASTType.VARIABLE_DECLARATION)
+    assert len(decls) == 1
+    assert decls[0].children[0].type == ASTType.NONE_LITERAL
+
+
+def test_initialized_declaration_does_not_use_types_select(
+    parse: Callable[[str], dict[str, Any]],
+) -> None:
+    ast = parse("fn main() -> none:\n    let x: int32 = 5\n")
+    decls = find_all(ast, ASTType.VARIABLE_DECLARATION)
+    assert len(decls) == 1
+    assert decls[0].children[0].type == ASTType.INTEGER_LITERAL
+    assert decls[0].children[0].value == "5"
+
+
+def test_initialized_declaration_without_annotation_uses_value_not_default(
+    parse: Callable[[str], dict[str, Any]],
+) -> None:
+    ast = parse("fn main() -> none:\n    let x = 7\n")
+    decls = find_all(ast, ASTType.VARIABLE_DECLARATION)
+    assert len(decls) == 1
+    assert decls[0].children[0].value == "7"
+
+
+def test_const_with_explicit_initializer_does_not_share_with_let(
+    parse: Callable[[str], dict[str, Any]],
+) -> None:
+    ast = parse("fn main() -> none:\n    let a: int32 = 5\n    const b: int32 = 5\n")
+    let_decls = find_all(ast, ASTType.VARIABLE_DECLARATION)
+    const_decls = find_all(ast, ASTType.CONSTANT_DECLARATION)
+    assert len(let_decls) == 1
+    assert len(const_decls) == 1
+    assert let_decls[0].children[0] is not const_decls[0].children[0]
+    assert let_decls[0].children[0].value == "5"
+    assert const_decls[0].children[0].value == "5"
+
+
+def test_repeated_parse_calls_produce_independent_default_nodes(
+    parse: Callable[[str], dict[str, Any]],
+) -> None:
+    src = "fn main() -> none:\n    let a: int32\n    let b: int32\n"
+    ast_1 = parse(src)
+    ast_2 = parse(src)
+    decls_1 = find_all(ast_1, ASTType.VARIABLE_DECLARATION)
+    decls_2 = find_all(ast_2, ASTType.VARIABLE_DECLARATION)
+    assert decls_1[0].children[0] is not decls_1[1].children[0]
+    assert decls_2[0].children[0] is not decls_2[1].children[0]
+    assert decls_1[0].children[0] is not decls_2[0].children[0]
+
+
+def test_parser_instance_does_not_share_with_another_instance(
+    parse: Callable[[str], dict[str, Any]],
+) -> None:
+    from src.lexer import Lexer
+    from src.parser import Parser
+
+    src = "fn main() -> none:\n    let a: int32\n    let b: int32\n"
+    tokens_a = Lexer(filename="a.sl", lines=src.splitlines()).tokenize()
+    tokens_b = Lexer(filename="b.sl", lines=src.splitlines()).tokenize()
+
+    ast_a = Parser(tokens_a).parse()
+    ast_b = Parser(tokens_b).parse()
+
+    decls_a = find_all(ast_a, ASTType.VARIABLE_DECLARATION)
+    decls_b = find_all(ast_b, ASTType.VARIABLE_DECLARATION)
+    assert decls_a[0].children[0] is not decls_a[1].children[0]
+    assert decls_b[0].children[0] is not decls_b[1].children[0]
+    assert decls_a[0].children[0] is not decls_b[0].children[0]
+
+
+def test_default_node_value_mutation_does_not_propagate(
+    parse: Callable[[str], dict[str, Any]],
+) -> None:
+    ast = parse("fn main() -> none:\n    let a: int32\n    let b: int32\n")
+    decls = find_all(ast, ASTType.VARIABLE_DECLARATION)
+    decls[0].children[0].value = "99"
+    assert decls[1].children[0].value == "0"
+
+
+def test_default_node_type_mutation_does_not_propagate(
+    parse: Callable[[str], dict[str, Any]],
+) -> None:
+    ast = parse("fn main() -> none:\n    let a: int32\n    let b: int32\n")
+    decls = find_all(ast, ASTType.VARIABLE_DECLARATION)
+    decls[0].children[0].type = ASTType.STRING_LITERAL
+    assert decls[1].children[0].type == ASTType.INTEGER_LITERAL
+
+
+def test_default_node_token_mutation_does_not_propagate(
+    parse: Callable[[str], dict[str, Any]],
+) -> None:
+    class _Sentinel:
+        pass
+
+    sentinel = _Sentinel()
+    ast = parse("fn main() -> none:\n    let a: int32\n    let b: int32\n")
+    decls = find_all(ast, ASTType.VARIABLE_DECLARATION)
+    decls[0].children[0].token = sentinel
+    assert decls[1].children[0].token is not sentinel
