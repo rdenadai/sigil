@@ -5,13 +5,11 @@ from src.lexer import (
     Token,
     TokenAnnotationTypes,
     TokenIdentifier,
-    TokenIndentation,
     TokenKeyword,
     TokenLiteral,
     TokenOperator,
 )
 from src.parser import ASTDeclaration, ASTFunctionDeclaration, ASTNode, ASTType, ASTTypeValue, Parser
-
 
 def test_parser_simple_declaration_expression():
     code = "let x = 42".strip()
@@ -41,21 +39,10 @@ def test_parser_simple_declaration_expression():
                     filename="simple_declaration.sigil", line=1, column=4, type=TokenIdentifier.IDENTIFIER, value="x"
                 ),
             ),
-            ASTNode(
-                type=ASTType.NEWLINE,
-                token=Token(
-                    filename="simple_declaration.sigil", line=1, column=9, type=TokenIndentation.NEWLINE, value="\n"
-                ),
-            ),
-            ASTNode(
-                type=ASTType.EOF,
-                token=Token(filename="simple_declaration.sigil", line=1, column=1, type=TokenIndentation.EOF, value=""),
-            ),
         ],
     }
 
     assert ast == expected_ast
-
 
 def test_parser_multiple_statements():
     code = dedent(
@@ -100,16 +87,6 @@ def test_parser_multiple_statements():
                 ),
             ),
             ASTNode(
-                type=ASTType.NEWLINE,
-                token=Token(
-                    filename="multiple_statements.sigil",
-                    line=1,
-                    column=9,
-                    type=TokenIndentation.NEWLINE,
-                    value="\n",
-                ),
-            ),
-            ASTNode(
                 type=ASTType.VARIABLE_DECLARATION,
                 value=ASTDeclaration(name="y", var_type=TokenAnnotationTypes.INT32),
                 children=[
@@ -131,16 +108,6 @@ def test_parser_multiple_statements():
                     column=4,
                     type=TokenIdentifier.IDENTIFIER,
                     value="y",
-                ),
-            ),
-            ASTNode(
-                type=ASTType.NEWLINE,
-                token=Token(
-                    filename="multiple_statements.sigil",
-                    line=2,
-                    column=9,
-                    type=TokenIndentation.NEWLINE,
-                    value="\n",
                 ),
             ),
             ASTNode(
@@ -191,30 +158,9 @@ def test_parser_multiple_statements():
                     value="z",
                 ),
             ),
-            ASTNode(
-                type=ASTType.NEWLINE,
-                token=Token(
-                    filename="multiple_statements.sigil",
-                    line=3,
-                    column=12,
-                    type=TokenIndentation.NEWLINE,
-                    value="\n",
-                ),
-            ),
-            ASTNode(
-                type=ASTType.EOF,
-                token=Token(
-                    filename="multiple_statements.sigil",
-                    line=3,
-                    column=1,
-                    type=TokenIndentation.EOF,
-                    value="",
-                ),
-            ),
         ],
     }
     assert ast == expected_ast
-
 
 def test_parser_multiple_statements_with_parentheses():
     code = dedent(
@@ -306,16 +252,6 @@ def test_parser_multiple_statements_with_parentheses():
                 ),
             ),
             ASTNode(
-                type=ASTType.NEWLINE,
-                token=Token(
-                    filename="multiple_statements_parentheses.sigil",
-                    line=1,
-                    column=19,
-                    type=TokenIndentation.NEWLINE,
-                    value="\n",
-                ),
-            ),
-            ASTNode(
                 type=ASTType.VARIABLE_DECLARATION,
                 value=ASTDeclaration(name="y", var_type=TokenAnnotationTypes.NONE),
                 children=[
@@ -387,30 +323,9 @@ def test_parser_multiple_statements_with_parentheses():
                     value="y",
                 ),
             ),
-            ASTNode(
-                type=ASTType.NEWLINE,
-                token=Token(
-                    filename="multiple_statements_parentheses.sigil",
-                    line=2,
-                    column=16,
-                    type=TokenIndentation.NEWLINE,
-                    value="\n",
-                ),
-            ),
-            ASTNode(
-                type=ASTType.EOF,
-                token=Token(
-                    filename="multiple_statements_parentheses.sigil",
-                    line=2,
-                    column=1,
-                    type=TokenIndentation.EOF,
-                    value="",
-                ),
-            ),
         ],
     }
     assert ast == expected_ast
-
 
 def test_parser_complex_statements_with_parentheses():
     code = dedent(
@@ -550,16 +465,6 @@ def test_parser_complex_statements_with_parentheses():
                 ),
             ),
             ASTNode(
-                type=ASTType.NEWLINE,
-                token=Token(
-                    filename="complex_statements_parentheses.sigil",
-                    line=1,
-                    column=34,
-                    type=TokenIndentation.NEWLINE,
-                    value="\n",
-                ),
-            ),
-            ASTNode(
                 type=ASTType.VARIABLE_DECLARATION,
                 value=ASTDeclaration(name="final", var_type=TokenAnnotationTypes.NONE),
                 children=[
@@ -655,30 +560,9 @@ def test_parser_complex_statements_with_parentheses():
                     value="final",
                 ),
             ),
-            ASTNode(
-                type=ASTType.NEWLINE,
-                token=Token(
-                    filename="complex_statements_parentheses.sigil",
-                    line=2,
-                    column=36,
-                    type=TokenIndentation.NEWLINE,
-                    value="\n",
-                ),
-            ),
-            ASTNode(
-                type=ASTType.EOF,
-                token=Token(
-                    filename="complex_statements_parentheses.sigil",
-                    line=2,
-                    column=1,
-                    type=TokenIndentation.EOF,
-                    value="",
-                ),
-            ),
         ],
     }
     assert ast == expected_ast
-
 
 def test_parser_main_and_complex_numbers():
     code = dedent(
@@ -706,26 +590,6 @@ def test_parser_main_and_complex_numbers():
                 type=ASTType.MAIN_DECLARATION,
                 value=ASTFunctionDeclaration(name=TokenKeyword.MAIN, params=[], return_type=TokenAnnotationTypes.NONE),
                 children=[
-                    ASTNode(
-                        type=ASTType.NEWLINE,
-                        token=Token(
-                            filename="main_and_complex_numbers.sigil",
-                            line=1,
-                            column=17,
-                            type=TokenIndentation.NEWLINE,
-                            value="\n",
-                        ),
-                    ),
-                    ASTNode(
-                        type=ASTType.INDENT,
-                        token=Token(
-                            filename="main_and_complex_numbers.sigil",
-                            line=2,
-                            column=1,
-                            type=TokenIndentation.INDENT,
-                            value="    ",
-                        ),
-                    ),
                     ASTNode(
                         type=ASTType.VARIABLE_DECLARATION,
                         value=ASTDeclaration(name="x", var_type=TokenAnnotationTypes.COMPLEX),
@@ -772,16 +636,6 @@ def test_parser_main_and_complex_numbers():
                             column=8,
                             type=TokenIdentifier.IDENTIFIER,
                             value="x",
-                        ),
-                    ),
-                    ASTNode(
-                        type=ASTType.NEWLINE,
-                        token=Token(
-                            filename="main_and_complex_numbers.sigil",
-                            line=2,
-                            column=27,
-                            type=TokenIndentation.NEWLINE,
-                            value="\n",
                         ),
                     ),
                     ASTNode(
@@ -833,16 +687,6 @@ def test_parser_main_and_complex_numbers():
                         ),
                     ),
                     ASTNode(
-                        type=ASTType.NEWLINE,
-                        token=Token(
-                            filename="main_and_complex_numbers.sigil",
-                            line=3,
-                            column=26,
-                            type=TokenIndentation.NEWLINE,
-                            value="\n",
-                        ),
-                    ),
-                    ASTNode(
                         type=ASTType.VARIABLE_DECLARATION,
                         value=ASTDeclaration(name="sum", var_type=TokenAnnotationTypes.COMPLEX),
                         children=[
@@ -888,16 +732,6 @@ def test_parser_main_and_complex_numbers():
                             column=8,
                             type=TokenIdentifier.IDENTIFIER,
                             value="sum",
-                        ),
-                    ),
-                    ASTNode(
-                        type=ASTType.NEWLINE,
-                        token=Token(
-                            filename="main_and_complex_numbers.sigil",
-                            line=4,
-                            column=27,
-                            type=TokenIndentation.NEWLINE,
-                            value="\n",
                         ),
                     ),
                     ASTNode(
@@ -949,16 +783,6 @@ def test_parser_main_and_complex_numbers():
                         ),
                     ),
                     ASTNode(
-                        type=ASTType.NEWLINE,
-                        token=Token(
-                            filename="main_and_complex_numbers.sigil",
-                            line=5,
-                            column=24,
-                            type=TokenIndentation.NEWLINE,
-                            value="\n",
-                        ),
-                    ),
-                    ASTNode(
                         type=ASTType.CONDITIONAL_STATEMENT,
                         value=None,
                         children=[
@@ -1001,16 +825,6 @@ def test_parser_main_and_complex_numbers():
                                 ),
                                 children=[
                                     ASTNode(
-                                        type=ASTType.INDENT,
-                                        token=Token(
-                                            filename="main_and_complex_numbers.sigil",
-                                            line=7,
-                                            column=1,
-                                            type=TokenIndentation.INDENT,
-                                            value="        ",
-                                        ),
-                                    ),
-                                    ASTNode(
                                         type=ASTType.CALL_EXPRESSION,
                                         value="print",
                                         children=[
@@ -1034,26 +848,6 @@ def test_parser_main_and_complex_numbers():
                                             value="print",
                                         ),
                                     ),
-                                    ASTNode(
-                                        type=ASTType.NEWLINE,
-                                        token=Token(
-                                            filename="main_and_complex_numbers.sigil",
-                                            line=7,
-                                            column=21,
-                                            type=TokenIndentation.NEWLINE,
-                                            value="\n",
-                                        ),
-                                    ),
-                                    ASTNode(
-                                        type=ASTType.DEDENT,
-                                        token=Token(
-                                            filename="main_and_complex_numbers.sigil",
-                                            line=7,
-                                            column=1,
-                                            type=TokenIndentation.DEDENT,
-                                            value="",
-                                        ),
-                                    ),
                                 ],
                                 token=Token(
                                     filename="main_and_complex_numbers.sigil",
@@ -1072,31 +866,14 @@ def test_parser_main_and_complex_numbers():
                             value="if",
                         ),
                     ),
-                    ASTNode(
-                        type=ASTType.DEDENT,
-                        token=Token(
-                            filename="main_and_complex_numbers.sigil",
-                            line=7,
-                            column=1,
-                            type=TokenIndentation.DEDENT,
-                            value="",
-                        ),
-                    ),
                 ],
                 token=Token(
                     filename="main_and_complex_numbers.sigil", line=1, column=0, type=TokenKeyword.FN, value="fn"
                 ),
             ),
-            ASTNode(
-                type=ASTType.EOF,
-                token=Token(
-                    filename="main_and_complex_numbers.sigil", line=7, column=1, type=TokenIndentation.EOF, value=""
-                ),
-            ),
         ],
     }
     assert ast == expected_ast
-
 
 def test_parser_if_with_more_logical_checks():
     code = dedent(
@@ -1124,26 +901,6 @@ def test_parser_if_with_more_logical_checks():
                 value=ASTFunctionDeclaration(name=TokenKeyword.MAIN, params=[], return_type=TokenAnnotationTypes.NONE),
                 children=[
                     ASTNode(
-                        type=ASTType.NEWLINE,
-                        token=Token(
-                            filename="if_with_more_logical_checks.sigil",
-                            line=1,
-                            column=17,
-                            type=TokenIndentation.NEWLINE,
-                            value="\n",
-                        ),
-                    ),
-                    ASTNode(
-                        type=ASTType.INDENT,
-                        token=Token(
-                            filename="if_with_more_logical_checks.sigil",
-                            line=2,
-                            column=1,
-                            type=TokenIndentation.INDENT,
-                            value="    ",
-                        ),
-                    ),
-                    ASTNode(
                         type=ASTType.VARIABLE_DECLARATION,
                         value=ASTDeclaration(name="x", var_type=TokenAnnotationTypes.STRING),
                         children=[
@@ -1165,16 +922,6 @@ def test_parser_if_with_more_logical_checks():
                             column=8,
                             type=TokenIdentifier.IDENTIFIER,
                             value="x",
-                        ),
-                    ),
-                    ASTNode(
-                        type=ASTType.NEWLINE,
-                        token=Token(
-                            filename="if_with_more_logical_checks.sigil",
-                            line=2,
-                            column=22,
-                            type=TokenIndentation.NEWLINE,
-                            value="\n",
                         ),
                     ),
                     ASTNode(
@@ -1202,16 +949,6 @@ def test_parser_if_with_more_logical_checks():
                         ),
                     ),
                     ASTNode(
-                        type=ASTType.NEWLINE,
-                        token=Token(
-                            filename="if_with_more_logical_checks.sigil",
-                            line=3,
-                            column=19,
-                            type=TokenIndentation.NEWLINE,
-                            value="\n",
-                        ),
-                    ),
-                    ASTNode(
                         type=ASTType.VARIABLE_DECLARATION,
                         value=ASTDeclaration(name="z", var_type=TokenAnnotationTypes.BOOL),
                         children=[
@@ -1233,16 +970,6 @@ def test_parser_if_with_more_logical_checks():
                             column=8,
                             type=TokenIdentifier.IDENTIFIER,
                             value="z",
-                        ),
-                    ),
-                    ASTNode(
-                        type=ASTType.NEWLINE,
-                        token=Token(
-                            filename="if_with_more_logical_checks.sigil",
-                            line=4,
-                            column=21,
-                            type=TokenIndentation.NEWLINE,
-                            value="\n",
                         ),
                     ),
                     ASTNode(
@@ -1360,16 +1087,6 @@ def test_parser_if_with_more_logical_checks():
                                 ),
                                 children=[
                                     ASTNode(
-                                        type=ASTType.INDENT,
-                                        token=Token(
-                                            filename="if_with_more_logical_checks.sigil",
-                                            line=6,
-                                            column=1,
-                                            type=TokenIndentation.INDENT,
-                                            value="        ",
-                                        ),
-                                    ),
-                                    ASTNode(
                                         type=ASTType.CALL_EXPRESSION,
                                         value="print",
                                         children=[
@@ -1393,26 +1110,6 @@ def test_parser_if_with_more_logical_checks():
                                             value="print",
                                         ),
                                     ),
-                                    ASTNode(
-                                        type=ASTType.NEWLINE,
-                                        token=Token(
-                                            filename="if_with_more_logical_checks.sigil",
-                                            line=6,
-                                            column=21,
-                                            type=TokenIndentation.NEWLINE,
-                                            value="\n",
-                                        ),
-                                    ),
-                                    ASTNode(
-                                        type=ASTType.DEDENT,
-                                        token=Token(
-                                            filename="if_with_more_logical_checks.sigil",
-                                            line=6,
-                                            column=1,
-                                            type=TokenIndentation.DEDENT,
-                                            value="",
-                                        ),
-                                    ),
                                 ],
                                 token=Token(
                                     filename="if_with_more_logical_checks.sigil",
@@ -1431,35 +1128,14 @@ def test_parser_if_with_more_logical_checks():
                             value="if",
                         ),
                     ),
-                    ASTNode(
-                        type=ASTType.DEDENT,
-                        token=Token(
-                            filename="if_with_more_logical_checks.sigil",
-                            line=6,
-                            column=1,
-                            type=TokenIndentation.DEDENT,
-                            value="",
-                        ),
-                    ),
                 ],
                 token=Token(
                     filename="if_with_more_logical_checks.sigil", line=1, column=0, type=TokenKeyword.FN, value="fn"
                 ),
             ),
-            ASTNode(
-                type=ASTType.EOF,
-                token=Token(
-                    filename="if_with_more_logical_checks.sigil",
-                    line=6,
-                    column=1,
-                    type=TokenIndentation.EOF,
-                    value="",
-                ),
-            ),
         ],
     }
     assert ast == expected_ast
-
 
 def test_parser_function_call():
     code = dedent(
@@ -1483,26 +1159,6 @@ def test_parser_function_call():
                 type=ASTType.MAIN_DECLARATION,
                 value=ASTFunctionDeclaration(name=TokenKeyword.MAIN, params=[], return_type=TokenAnnotationTypes.NONE),
                 children=[
-                    ASTNode(
-                        type=ASTType.NEWLINE,
-                        token=Token(
-                            filename="function_call.sigil",
-                            line=1,
-                            column=17,
-                            type=TokenIndentation.NEWLINE,
-                            value="\n",
-                        ),
-                    ),
-                    ASTNode(
-                        type=ASTType.INDENT,
-                        token=Token(
-                            filename="function_call.sigil",
-                            line=2,
-                            column=1,
-                            type=TokenIndentation.INDENT,
-                            value="    ",
-                        ),
-                    ),
                     ASTNode(
                         type=ASTType.VARIABLE_DECLARATION,
                         value=ASTDeclaration(name="result", var_type=TokenAnnotationTypes.NONE),
@@ -1552,16 +1208,6 @@ def test_parser_function_call():
                         ),
                     ),
                     ASTNode(
-                        type=ASTType.NEWLINE,
-                        token=Token(
-                            filename="function_call.sigil",
-                            line=2,
-                            column=26,
-                            type=TokenIndentation.NEWLINE,
-                            value="\n",
-                        ),
-                    ),
-                    ASTNode(
                         type=ASTType.CALL_EXPRESSION,
                         value="print",
                         children=[
@@ -1585,26 +1231,6 @@ def test_parser_function_call():
                             value="print",
                         ),
                     ),
-                    ASTNode(
-                        type=ASTType.NEWLINE,
-                        token=Token(
-                            filename="function_call.sigil",
-                            line=3,
-                            column=16,
-                            type=TokenIndentation.NEWLINE,
-                            value="\n",
-                        ),
-                    ),
-                    ASTNode(
-                        type=ASTType.DEDENT,
-                        token=Token(
-                            filename="function_call.sigil",
-                            line=3,
-                            column=1,
-                            type=TokenIndentation.DEDENT,
-                            value="",
-                        ),
-                    ),
                 ],
                 token=Token(
                     filename="function_call.sigil",
@@ -1614,20 +1240,9 @@ def test_parser_function_call():
                     value="fn",
                 ),
             ),
-            ASTNode(
-                type=ASTType.EOF,
-                token=Token(
-                    filename="function_call.sigil",
-                    line=3,
-                    column=1,
-                    type=TokenIndentation.EOF,
-                    value="",
-                ),
-            ),
         ],
     }
     assert ast == expected_ast
-
 
 def test_parser_function_call_no_args():
     code = dedent(
@@ -1651,26 +1266,6 @@ def test_parser_function_call_no_args():
                 value=ASTFunctionDeclaration(name=TokenKeyword.MAIN, params=[], return_type=TokenAnnotationTypes.NONE),
                 children=[
                     ASTNode(
-                        type=ASTType.NEWLINE,
-                        token=Token(
-                            filename="function_call_no_args.sigil",
-                            line=1,
-                            column=17,
-                            type=TokenIndentation.NEWLINE,
-                            value="\n",
-                        ),
-                    ),
-                    ASTNode(
-                        type=ASTType.INDENT,
-                        token=Token(
-                            filename="function_call_no_args.sigil",
-                            line=2,
-                            column=1,
-                            type=TokenIndentation.INDENT,
-                            value="    ",
-                        ),
-                    ),
-                    ASTNode(
                         type=ASTType.CALL_EXPRESSION,
                         value="greet",
                         children=[],
@@ -1682,26 +1277,6 @@ def test_parser_function_call_no_args():
                             value="greet",
                         ),
                     ),
-                    ASTNode(
-                        type=ASTType.NEWLINE,
-                        token=Token(
-                            filename="function_call_no_args.sigil",
-                            line=2,
-                            column=10,
-                            type=TokenIndentation.NEWLINE,
-                            value="\n",
-                        ),
-                    ),
-                    ASTNode(
-                        type=ASTType.DEDENT,
-                        token=Token(
-                            filename="function_call_no_args.sigil",
-                            line=2,
-                            column=1,
-                            type=TokenIndentation.DEDENT,
-                            value="",
-                        ),
-                    ),
                 ],
                 token=Token(
                     filename="function_call_no_args.sigil",
@@ -1711,20 +1286,9 @@ def test_parser_function_call_no_args():
                     value="fn",
                 ),
             ),
-            ASTNode(
-                type=ASTType.EOF,
-                token=Token(
-                    filename="function_call_no_args.sigil",
-                    line=2,
-                    column=1,
-                    type=TokenIndentation.EOF,
-                    value="",
-                ),
-            ),
         ],
     }
     assert ast == expected_ast
-
 
 def test_parser_function_call_nested():
     code = dedent(
@@ -1748,26 +1312,6 @@ def test_parser_function_call_nested():
                 type=ASTType.MAIN_DECLARATION,
                 value=ASTFunctionDeclaration(name=TokenKeyword.MAIN, params=[], return_type=TokenAnnotationTypes.NONE),
                 children=[
-                    ASTNode(
-                        type=ASTType.NEWLINE,
-                        token=Token(
-                            filename="function_call_nested.sigil",
-                            line=1,
-                            column=17,
-                            type=TokenIndentation.NEWLINE,
-                            value="\n",
-                        ),
-                    ),
-                    ASTNode(
-                        type=ASTType.INDENT,
-                        token=Token(
-                            filename="function_call_nested.sigil",
-                            line=2,
-                            column=1,
-                            type=TokenIndentation.INDENT,
-                            value="    ",
-                        ),
-                    ),
                     ASTNode(
                         type=ASTType.VARIABLE_DECLARATION,
                         value=ASTDeclaration(name="result", var_type=TokenAnnotationTypes.NONE),
@@ -1841,16 +1385,6 @@ def test_parser_function_call_nested():
                         ),
                     ),
                     ASTNode(
-                        type=ASTType.NEWLINE,
-                        token=Token(
-                            filename="function_call_nested.sigil",
-                            line=2,
-                            column=38,
-                            type=TokenIndentation.NEWLINE,
-                            value="\n",
-                        ),
-                    ),
-                    ASTNode(
                         type=ASTType.CALL_EXPRESSION,
                         value="print",
                         children=[
@@ -1874,26 +1408,6 @@ def test_parser_function_call_nested():
                             value="print",
                         ),
                     ),
-                    ASTNode(
-                        type=ASTType.NEWLINE,
-                        token=Token(
-                            filename="function_call_nested.sigil",
-                            line=3,
-                            column=16,
-                            type=TokenIndentation.NEWLINE,
-                            value="\n",
-                        ),
-                    ),
-                    ASTNode(
-                        type=ASTType.DEDENT,
-                        token=Token(
-                            filename="function_call_nested.sigil",
-                            line=3,
-                            column=1,
-                            type=TokenIndentation.DEDENT,
-                            value="",
-                        ),
-                    ),
                 ],
                 token=Token(
                     filename="function_call_nested.sigil",
@@ -1903,20 +1417,9 @@ def test_parser_function_call_nested():
                     value="fn",
                 ),
             ),
-            ASTNode(
-                type=ASTType.EOF,
-                token=Token(
-                    filename="function_call_nested.sigil",
-                    line=3,
-                    column=1,
-                    type=TokenIndentation.EOF,
-                    value="",
-                ),
-            ),
         ],
     }
     assert ast == expected_ast
-
 
 def test_parser_function_call_with_expression_args():
     code = dedent(
@@ -1940,26 +1443,6 @@ def test_parser_function_call_with_expression_args():
                 type=ASTType.MAIN_DECLARATION,
                 value=ASTFunctionDeclaration(name=TokenKeyword.MAIN, params=[], return_type=TokenAnnotationTypes.NONE),
                 children=[
-                    ASTNode(
-                        type=ASTType.NEWLINE,
-                        token=Token(
-                            filename="function_call_with_expression_args.sigil",
-                            line=1,
-                            column=17,
-                            type=TokenIndentation.NEWLINE,
-                            value="\n",
-                        ),
-                    ),
-                    ASTNode(
-                        type=ASTType.INDENT,
-                        token=Token(
-                            filename="function_call_with_expression_args.sigil",
-                            line=2,
-                            column=1,
-                            type=TokenIndentation.INDENT,
-                            value="    ",
-                        ),
-                    ),
                     ASTNode(
                         type=ASTType.VARIABLE_DECLARATION,
                         value=ASTDeclaration(name="result", var_type=TokenAnnotationTypes.NONE),
@@ -2057,16 +1540,6 @@ def test_parser_function_call_with_expression_args():
                         ),
                     ),
                     ASTNode(
-                        type=ASTType.NEWLINE,
-                        token=Token(
-                            filename="function_call_with_expression_args.sigil",
-                            line=2,
-                            column=34,
-                            type=TokenIndentation.NEWLINE,
-                            value="\n",
-                        ),
-                    ),
-                    ASTNode(
                         type=ASTType.CALL_EXPRESSION,
                         value="print",
                         children=[
@@ -2090,26 +1563,6 @@ def test_parser_function_call_with_expression_args():
                             value="print",
                         ),
                     ),
-                    ASTNode(
-                        type=ASTType.NEWLINE,
-                        token=Token(
-                            filename="function_call_with_expression_args.sigil",
-                            line=3,
-                            column=16,
-                            type=TokenIndentation.NEWLINE,
-                            value="\n",
-                        ),
-                    ),
-                    ASTNode(
-                        type=ASTType.DEDENT,
-                        token=Token(
-                            filename="function_call_with_expression_args.sigil",
-                            line=3,
-                            column=1,
-                            type=TokenIndentation.DEDENT,
-                            value="",
-                        ),
-                    ),
                 ],
                 token=Token(
                     filename="function_call_with_expression_args.sigil",
@@ -2119,20 +1572,9 @@ def test_parser_function_call_with_expression_args():
                     value="fn",
                 ),
             ),
-            ASTNode(
-                type=ASTType.EOF,
-                token=Token(
-                    filename="function_call_with_expression_args.sigil",
-                    line=3,
-                    column=1,
-                    type=TokenIndentation.EOF,
-                    value="",
-                ),
-            ),
         ],
     }
     assert ast == expected_ast
-
 
 def test_parser_create_multiple_functions():
     code = dedent(
@@ -2166,26 +1608,6 @@ def test_parser_create_multiple_functions():
                     return_type=TokenAnnotationTypes.INT32,
                 ),
                 children=[
-                    ASTNode(
-                        type=ASTType.NEWLINE,
-                        token=Token(
-                            filename="create_multiple_functions.sigil",
-                            line=1,
-                            column=35,
-                            type=TokenIndentation.NEWLINE,
-                            value="\n",
-                        ),
-                    ),
-                    ASTNode(
-                        type=ASTType.INDENT,
-                        token=Token(
-                            filename="create_multiple_functions.sigil",
-                            line=2,
-                            column=1,
-                            type=TokenIndentation.INDENT,
-                            value="    ",
-                        ),
-                    ),
                     ASTNode(
                         type=ASTType.RETURN_STATEMENT,
                         value=TokenKeyword.RETURN,
@@ -2234,36 +1656,6 @@ def test_parser_create_multiple_functions():
                             value="return",
                         ),
                     ),
-                    ASTNode(
-                        type=ASTType.NEWLINE,
-                        token=Token(
-                            filename="create_multiple_functions.sigil",
-                            line=2,
-                            column=15,
-                            type=TokenIndentation.NEWLINE,
-                            value="\n",
-                        ),
-                    ),
-                    ASTNode(
-                        type=ASTType.NEWLINE,
-                        token=Token(
-                            filename="create_multiple_functions.sigil",
-                            line=3,
-                            column=1,
-                            type=TokenIndentation.NEWLINE,
-                            value="\n",
-                        ),
-                    ),
-                    ASTNode(
-                        type=ASTType.DEDENT,
-                        token=Token(
-                            filename="create_multiple_functions.sigil",
-                            line=4,
-                            column=1,
-                            type=TokenIndentation.DEDENT,
-                            value="",
-                        ),
-                    ),
                 ],
                 token=Token(
                     filename="create_multiple_functions.sigil",
@@ -2277,26 +1669,6 @@ def test_parser_create_multiple_functions():
                 type=ASTType.MAIN_DECLARATION,
                 value=ASTFunctionDeclaration(name=TokenKeyword.MAIN, params=[], return_type=TokenAnnotationTypes.NONE),
                 children=[
-                    ASTNode(
-                        type=ASTType.NEWLINE,
-                        token=Token(
-                            filename="create_multiple_functions.sigil",
-                            line=4,
-                            column=17,
-                            type=TokenIndentation.NEWLINE,
-                            value="\n",
-                        ),
-                    ),
-                    ASTNode(
-                        type=ASTType.INDENT,
-                        token=Token(
-                            filename="create_multiple_functions.sigil",
-                            line=5,
-                            column=1,
-                            type=TokenIndentation.INDENT,
-                            value="    ",
-                        ),
-                    ),
                     ASTNode(
                         type=ASTType.VARIABLE_DECLARATION,
                         value=ASTDeclaration(name="result", var_type=TokenAnnotationTypes.NONE),
@@ -2346,16 +1718,6 @@ def test_parser_create_multiple_functions():
                         ),
                     ),
                     ASTNode(
-                        type=ASTType.NEWLINE,
-                        token=Token(
-                            filename="create_multiple_functions.sigil",
-                            line=5,
-                            column=26,
-                            type=TokenIndentation.NEWLINE,
-                            value="\n",
-                        ),
-                    ),
-                    ASTNode(
                         type=ASTType.CALL_EXPRESSION,
                         value="print",
                         children=[
@@ -2379,26 +1741,6 @@ def test_parser_create_multiple_functions():
                             value="print",
                         ),
                     ),
-                    ASTNode(
-                        type=ASTType.NEWLINE,
-                        token=Token(
-                            filename="create_multiple_functions.sigil",
-                            line=6,
-                            column=16,
-                            type=TokenIndentation.NEWLINE,
-                            value="\n",
-                        ),
-                    ),
-                    ASTNode(
-                        type=ASTType.DEDENT,
-                        token=Token(
-                            filename="create_multiple_functions.sigil",
-                            line=6,
-                            column=1,
-                            type=TokenIndentation.DEDENT,
-                            value="",
-                        ),
-                    ),
                 ],
                 token=Token(
                     filename="create_multiple_functions.sigil",
@@ -2406,16 +1748,6 @@ def test_parser_create_multiple_functions():
                     column=0,
                     type=TokenKeyword.FN,
                     value="fn",
-                ),
-            ),
-            ASTNode(
-                type=ASTType.EOF,
-                token=Token(
-                    filename="create_multiple_functions.sigil",
-                    line=6,
-                    column=1,
-                    type=TokenIndentation.EOF,
-                    value="",
                 ),
             ),
         ],

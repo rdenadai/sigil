@@ -8,14 +8,12 @@ from src.lexer import (
     Token,
     TokenAnnotationTypes,
     TokenIdentifier,
-    TokenIndentation,
     TokenKeyword,
     TokenKeywordSpecial,
     TokenLiteral,
     TokenOperator,
 )
 from src.parser import ASTDeclaration, ASTFunctionDeclaration, ASTNode, ASTType, ASTTypeValue, Parser
-
 
 def test_parser_simple_inline_function():
     code = dedent(
@@ -38,10 +36,6 @@ def test_parser_simple_inline_function():
         "type": ASTType.PROGRAM,
         "body": [
             ASTNode(
-                type=ASTType.NEWLINE,
-                token=Token("simple_inline_function.sigil", 1, 1, TokenIndentation.NEWLINE, "\n"),
-            ),
-            ASTNode(
                 type=ASTType.FUNCTION_DECLARATION,
                 value=ASTFunctionDeclaration(
                     name="sum",
@@ -53,14 +47,6 @@ def test_parser_simple_inline_function():
                 ),
                 token=Token("simple_inline_function.sigil", 2, 0, TokenKeyword.FN, "fn"),
                 children=[
-                    ASTNode(
-                        type=ASTType.NEWLINE,
-                        token=Token("simple_inline_function.sigil", 2, 35, TokenIndentation.NEWLINE, "\n"),
-                    ),
-                    ASTNode(
-                        type=ASTType.INDENT,
-                        token=Token("simple_inline_function.sigil", 3, 1, TokenIndentation.INDENT, "    "),
-                    ),
                     ASTNode(
                         type=ASTType.RETURN_STATEMENT,
                         value=TokenKeyword.RETURN,
@@ -97,18 +83,6 @@ def test_parser_simple_inline_function():
                             ),
                         ],
                     ),
-                    ASTNode(
-                        type=ASTType.NEWLINE,
-                        token=Token("simple_inline_function.sigil", 3, 15, TokenIndentation.NEWLINE, "\n"),
-                    ),
-                    ASTNode(
-                        type=ASTType.NEWLINE,
-                        token=Token("simple_inline_function.sigil", 4, 1, TokenIndentation.NEWLINE, "\n"),
-                    ),
-                    ASTNode(
-                        type=ASTType.DEDENT,
-                        token=Token("simple_inline_function.sigil", 5, 1, TokenIndentation.DEDENT, ""),
-                    ),
                 ],
             ),
             ASTNode(
@@ -120,14 +94,6 @@ def test_parser_simple_inline_function():
                 ),
                 token=Token("simple_inline_function.sigil", 5, 0, TokenKeyword.FN, "fn"),
                 children=[
-                    ASTNode(
-                        type=ASTType.NEWLINE,
-                        token=Token("simple_inline_function.sigil", 5, 17, TokenIndentation.NEWLINE, "\n"),
-                    ),
-                    ASTNode(
-                        type=ASTType.INDENT,
-                        token=Token("simple_inline_function.sigil", 6, 1, TokenIndentation.INDENT, "    "),
-                    ),
                     ASTNode(
                         type=ASTType.VARIABLE_DECLARATION,
                         value=ASTDeclaration(name="total", var_type=TokenAnnotationTypes.INT32),
@@ -176,24 +142,11 @@ def test_parser_simple_inline_function():
                             ),
                         ],
                     ),
-                    ASTNode(
-                        type=ASTType.NEWLINE,
-                        token=Token("simple_inline_function.sigil", 6, 31, TokenIndentation.NEWLINE, "\n"),
-                    ),
-                    ASTNode(
-                        type=ASTType.DEDENT,
-                        token=Token("simple_inline_function.sigil", 6, 1, TokenIndentation.DEDENT, ""),
-                    ),
                 ],
-            ),
-            ASTNode(
-                type=ASTType.EOF,
-                token=Token("simple_inline_function.sigil", 6, 1, TokenIndentation.EOF, ""),
             ),
         ],
     }
     assert ast == expected_ast
-
 
 def test_parser_inline_function_no_params():
     code = dedent(
@@ -215,10 +168,6 @@ def test_parser_inline_function_no_params():
         "type": ASTType.PROGRAM,
         "body": [
             ASTNode(
-                type=ASTType.NEWLINE,
-                token=Token("inline_function_no_params.sigil", 1, 1, TokenIndentation.NEWLINE, "\n"),
-            ),
-            ASTNode(
                 type=ASTType.FUNCTION_DECLARATION,
                 value=ASTFunctionDeclaration(
                     name="get_five",
@@ -227,14 +176,6 @@ def test_parser_inline_function_no_params():
                 ),
                 token=Token("inline_function_no_params.sigil", 2, 0, TokenKeyword.FN, "fn"),
                 children=[
-                    ASTNode(
-                        type=ASTType.NEWLINE,
-                        token=Token("inline_function_no_params.sigil", 2, 22, TokenIndentation.NEWLINE, "\n"),
-                    ),
-                    ASTNode(
-                        type=ASTType.INDENT,
-                        token=Token("inline_function_no_params.sigil", 3, 1, TokenIndentation.INDENT, "    "),
-                    ),
                     ASTNode(
                         type=ASTType.RETURN_STATEMENT,
                         value=TokenKeyword.RETURN,
@@ -247,14 +188,6 @@ def test_parser_inline_function_no_params():
                             ),
                         ],
                     ),
-                    ASTNode(
-                        type=ASTType.NEWLINE,
-                        token=Token("inline_function_no_params.sigil", 3, 11, TokenIndentation.NEWLINE, "\n"),
-                    ),
-                    ASTNode(
-                        type=ASTType.DEDENT,
-                        token=Token("inline_function_no_params.sigil", 4, 1, TokenIndentation.DEDENT, ""),
-                    ),
                 ],
             ),
             ASTNode(
@@ -266,14 +199,6 @@ def test_parser_inline_function_no_params():
                 ),
                 token=Token("inline_function_no_params.sigil", 4, 0, TokenKeyword.FN, "fn"),
                 children=[
-                    ASTNode(
-                        type=ASTType.NEWLINE,
-                        token=Token("inline_function_no_params.sigil", 4, 17, TokenIndentation.NEWLINE, "\n"),
-                    ),
-                    ASTNode(
-                        type=ASTType.INDENT,
-                        token=Token("inline_function_no_params.sigil", 5, 1, TokenIndentation.INDENT, "    "),
-                    ),
                     ASTNode(
                         type=ASTType.VARIABLE_DECLARATION,
                         value=ASTDeclaration(name="value", var_type=TokenAnnotationTypes.INT32),
@@ -299,24 +224,11 @@ def test_parser_inline_function_no_params():
                             ),
                         ],
                     ),
-                    ASTNode(
-                        type=ASTType.NEWLINE,
-                        token=Token("inline_function_no_params.sigil", 5, 32, TokenIndentation.NEWLINE, "\n"),
-                    ),
-                    ASTNode(
-                        type=ASTType.DEDENT,
-                        token=Token("inline_function_no_params.sigil", 5, 1, TokenIndentation.DEDENT, ""),
-                    ),
                 ],
-            ),
-            ASTNode(
-                type=ASTType.EOF,
-                token=Token("inline_function_no_params.sigil", 5, 1, TokenIndentation.EOF, ""),
             ),
         ],
     }
     assert ast == expected_ast
-
 
 def test_parser_inline_function_complex_types():
     code = dedent(
@@ -341,10 +253,6 @@ def test_parser_inline_function_complex_types():
         "type": ASTType.PROGRAM,
         "body": [
             ASTNode(
-                type=ASTType.NEWLINE,
-                token=Token("inline_function_complex_types.sigil", 1, 1, TokenIndentation.NEWLINE, "\n"),
-            ),
-            ASTNode(
                 type=ASTType.FUNCTION_DECLARATION,
                 value=ASTFunctionDeclaration(
                     name="create_complex",
@@ -356,14 +264,6 @@ def test_parser_inline_function_complex_types():
                 ),
                 token=Token("inline_function_complex_types.sigil", 2, 0, TokenKeyword.FN, "fn"),
                 children=[
-                    ASTNode(
-                        type=ASTType.NEWLINE,
-                        token=Token("inline_function_complex_types.sigil", 2, 58, TokenIndentation.NEWLINE, "\n"),
-                    ),
-                    ASTNode(
-                        type=ASTType.INDENT,
-                        token=Token("inline_function_complex_types.sigil", 3, 1, TokenIndentation.INDENT, "    "),
-                    ),
                     ASTNode(
                         type=ASTType.RETURN_STATEMENT,
                         value=TokenKeyword.RETURN,
@@ -406,18 +306,6 @@ def test_parser_inline_function_complex_types():
                             ),
                         ],
                     ),
-                    ASTNode(
-                        type=ASTType.NEWLINE,
-                        token=Token("inline_function_complex_types.sigil", 3, 33, TokenIndentation.NEWLINE, "\n"),
-                    ),
-                    ASTNode(
-                        type=ASTType.NEWLINE,
-                        token=Token("inline_function_complex_types.sigil", 4, 1, TokenIndentation.NEWLINE, "\n"),
-                    ),
-                    ASTNode(
-                        type=ASTType.DEDENT,
-                        token=Token("inline_function_complex_types.sigil", 5, 1, TokenIndentation.DEDENT, ""),
-                    ),
                 ],
             ),
             ASTNode(
@@ -429,14 +317,6 @@ def test_parser_inline_function_complex_types():
                 ),
                 token=Token("inline_function_complex_types.sigil", 5, 0, TokenKeyword.FN, "fn"),
                 children=[
-                    ASTNode(
-                        type=ASTType.NEWLINE,
-                        token=Token("inline_function_complex_types.sigil", 5, 17, TokenIndentation.NEWLINE, "\n"),
-                    ),
-                    ASTNode(
-                        type=ASTType.INDENT,
-                        token=Token("inline_function_complex_types.sigil", 6, 1, TokenIndentation.INDENT, "    "),
-                    ),
                     ASTNode(
                         type=ASTType.VARIABLE_DECLARATION,
                         value=ASTDeclaration(name="c", var_type=TokenAnnotationTypes.COMPLEX),
@@ -470,10 +350,6 @@ def test_parser_inline_function_complex_types():
                                 ],
                             ),
                         ],
-                    ),
-                    ASTNode(
-                        type=ASTType.NEWLINE,
-                        token=Token("inline_function_complex_types.sigil", 6, 44, TokenIndentation.NEWLINE, "\n"),
                     ),
                     ASTNode(
                         type=ASTType.CONDITIONAL_STATEMENT,
@@ -588,16 +464,6 @@ def test_parser_inline_function_complex_types():
                                 token=Token("inline_function_complex_types.sigil", 7, 4, TokenKeyword.IF, "if"),
                                 children=[
                                     ASTNode(
-                                        type=ASTType.INDENT,
-                                        token=Token(
-                                            "inline_function_complex_types.sigil",
-                                            8,
-                                            1,
-                                            TokenIndentation.INDENT,
-                                            "        ",
-                                        ),
-                                    ),
-                                    ASTNode(
                                         type=ASTType.CALL_EXPRESSION,
                                         value="print",
                                         token=Token(
@@ -621,36 +487,15 @@ def test_parser_inline_function_complex_types():
                                             ),
                                         ],
                                     ),
-                                    ASTNode(
-                                        type=ASTType.NEWLINE,
-                                        token=Token(
-                                            "inline_function_complex_types.sigil", 8, 52, TokenIndentation.NEWLINE, "\n"
-                                        ),
-                                    ),
-                                    ASTNode(
-                                        type=ASTType.DEDENT,
-                                        token=Token(
-                                            "inline_function_complex_types.sigil", 8, 1, TokenIndentation.DEDENT, ""
-                                        ),
-                                    ),
                                 ],
                             ),
                         ],
                     ),
-                    ASTNode(
-                        type=ASTType.DEDENT,
-                        token=Token("inline_function_complex_types.sigil", 8, 1, TokenIndentation.DEDENT, ""),
-                    ),
                 ],
-            ),
-            ASTNode(
-                type=ASTType.EOF,
-                token=Token("inline_function_complex_types.sigil", 8, 1, TokenIndentation.EOF, ""),
             ),
         ],
     }
     assert ast == expected_ast
-
 
 @pytest.mark.parametrize("lambda_symbol", ["λ", "lambda"])
 def test_parser_simple_lambda_function(lambda_symbol: str):
@@ -675,10 +520,6 @@ def test_parser_simple_lambda_function(lambda_symbol: str):
     expected_ast: dict[str, Any] = {
         "type": ASTType.PROGRAM,
         "body": [
-            ASTNode(
-                type=ASTType.NEWLINE,
-                token=Token("simple_lambda_function.sigil", 1, 1, TokenIndentation.NEWLINE, "\n"),
-            ),
             ASTNode(
                 type=ASTType.CONSTANT_DECLARATION,
                 value=ASTDeclaration(name="sum", var_type=TokenAnnotationTypes.NONE),
@@ -732,14 +573,6 @@ def test_parser_simple_lambda_function(lambda_symbol: str):
                 ],
             ),
             ASTNode(
-                type=ASTType.NEWLINE,
-                token=Token("simple_lambda_function.sigil", 2, 26 + lambda_offset, TokenIndentation.NEWLINE, "\n"),
-            ),
-            ASTNode(
-                type=ASTType.NEWLINE,
-                token=Token("simple_lambda_function.sigil", 3, 1, TokenIndentation.NEWLINE, "\n"),
-            ),
-            ASTNode(
                 type=ASTType.MAIN_DECLARATION,
                 value=ASTFunctionDeclaration(
                     name=TokenKeyword.MAIN,
@@ -748,14 +581,6 @@ def test_parser_simple_lambda_function(lambda_symbol: str):
                 ),
                 token=Token("simple_lambda_function.sigil", 4, 0, TokenKeyword.FN, "fn"),
                 children=[
-                    ASTNode(
-                        type=ASTType.NEWLINE,
-                        token=Token("simple_lambda_function.sigil", 4, 17, TokenIndentation.NEWLINE, "\n"),
-                    ),
-                    ASTNode(
-                        type=ASTType.INDENT,
-                        token=Token("simple_lambda_function.sigil", 5, 1, TokenIndentation.INDENT, "    "),
-                    ),
                     ASTNode(
                         type=ASTType.CONSTANT_DECLARATION,
                         value=ASTDeclaration(name="total", var_type=TokenAnnotationTypes.NONE),
@@ -780,24 +605,11 @@ def test_parser_simple_lambda_function(lambda_symbol: str):
                             ),
                         ],
                     ),
-                    ASTNode(
-                        type=ASTType.NEWLINE,
-                        token=Token("simple_lambda_function.sigil", 5, 26, TokenIndentation.NEWLINE, "\n"),
-                    ),
-                    ASTNode(
-                        type=ASTType.DEDENT,
-                        token=Token("simple_lambda_function.sigil", 5, 1, TokenIndentation.DEDENT, ""),
-                    ),
                 ],
-            ),
-            ASTNode(
-                type=ASTType.EOF,
-                token=Token("simple_lambda_function.sigil", 5, 1, TokenIndentation.EOF, ""),
             ),
         ],
     }
     assert ast == expected_ast
-
 
 @pytest.mark.parametrize("lambda_symbol", ["λ", "lambda"])
 def test_parser_lambda_function(lambda_symbol: str):
@@ -824,10 +636,6 @@ def test_parser_lambda_function(lambda_symbol: str):
     expected_ast: dict[str, Any] = {  # Fixed type hint
         "type": ASTType.PROGRAM,
         "body": [
-            ASTNode(
-                type=ASTType.NEWLINE,
-                token=Token("lambda_function.sigil", 1, 1, TokenIndentation.NEWLINE, "\n"),
-            ),
             ASTNode(
                 type=ASTType.CONSTANT_DECLARATION,
                 value=ASTDeclaration(name="sum", var_type=TokenAnnotationTypes.NONE),
@@ -881,16 +689,6 @@ def test_parser_lambda_function(lambda_symbol: str):
                 ],
             ),
             ASTNode(
-                type=ASTType.NEWLINE,
-                token=Token(
-                    "lambda_function.sigil", 2, 49 + lambda_offset, TokenIndentation.NEWLINE, "\n"
-                ),  # Adjusted column
-            ),
-            ASTNode(
-                type=ASTType.NEWLINE,
-                token=Token("lambda_function.sigil", 3, 1, TokenIndentation.NEWLINE, "\n"),
-            ),
-            ASTNode(
                 type=ASTType.MAIN_DECLARATION,
                 value=ASTFunctionDeclaration(
                     name=TokenKeyword.MAIN,
@@ -899,14 +697,6 @@ def test_parser_lambda_function(lambda_symbol: str):
                 ),
                 token=Token("lambda_function.sigil", 4, 0, TokenKeyword.FN, "fn"),
                 children=[
-                    ASTNode(
-                        type=ASTType.NEWLINE,
-                        token=Token("lambda_function.sigil", 4, 17, TokenIndentation.NEWLINE, "\n"),
-                    ),
-                    ASTNode(
-                        type=ASTType.INDENT,
-                        token=Token("lambda_function.sigil", 5, 1, TokenIndentation.INDENT, "    "),
-                    ),
                     ASTNode(
                         type=ASTType.CONSTANT_DECLARATION,
                         value=ASTDeclaration(name="total", var_type=TokenAnnotationTypes.NONE),
@@ -931,19 +721,7 @@ def test_parser_lambda_function(lambda_symbol: str):
                             ),
                         ],
                     ),
-                    ASTNode(
-                        type=ASTType.NEWLINE,
-                        token=Token("lambda_function.sigil", 5, 26, TokenIndentation.NEWLINE, "\n"),
-                    ),
-                    ASTNode(
-                        type=ASTType.DEDENT,
-                        token=Token("lambda_function.sigil", 5, 1, TokenIndentation.DEDENT, ""),
-                    ),
                 ],
-            ),
-            ASTNode(
-                type=ASTType.EOF,
-                token=Token("lambda_function.sigil", 5, 1, TokenIndentation.EOF, ""),
             ),
         ],
     }

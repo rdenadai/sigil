@@ -164,7 +164,7 @@ _ANNOTATIONS: list[tuple[str, ASTType, Any]] = [
     ("bool", ASTType.BOOLEAN_LITERAL, "false"),
     ("byte", ASTType.BYTE_LITERAL, "0b0"),
     ("string", ASTType.STRING_LITERAL, ""),
-    ("complex", ASTType.COMPLEX_LITERAL, "0j"),
+    ("complex", ASTType.COMPLEX_LITERAL, "0i"),
     ("ellipsis", ASTType.ELLIPSIS_LITERAL, "..."),
     ("object", ASTType.OBJECT_LITERAL, None),
     ("callable", ASTType.CALLABLE_LITERAL, None),

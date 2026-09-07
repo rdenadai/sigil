@@ -100,19 +100,15 @@ class SymbolTable:
 class NodeVisitor:
     """Dispatches AST nodes to ``_visit_<TypeName>`` methods by node type.
 
-    Layout nodes (NewLine, Indent, Dedent, EOF) are skipped silently.
+    Layout nodes (NewLine, Indent, Dedent, EOF) are no longer produced by the
+    parser (H19, 2026-09-06), so no filtering is needed here.
     """
-
-    def __init__(self) -> None:
-        self._indentation_types = {ASTType.NEWLINE, ASTType.INDENT, ASTType.DEDENT, ASTType.EOF}
 
     def visit(self, node: ASTNode) -> Any:
         """Visits a node by dispatching to the matching ``_visit_*`` method.
 
         Falls back to ``generic_visit`` when no specific visitor exists.
         """
-        if node.type in self._indentation_types:
-            return None
         method_name = f"_visit_{node.type}"
         visitor: Callable[[ASTNode], Any] = getattr(self, method_name, self.generic_visit)
         return visitor(node)

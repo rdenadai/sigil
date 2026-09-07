@@ -2,7 +2,7 @@ from typing import Any, Callable
 
 import pytest
 
-from src.parser import ASTType
+from src.parser import ASTNode, ASTType
 
 from conftest import find_all, find_first
 
@@ -172,6 +172,51 @@ def test_string_template_expression(parse: Callable[[str], dict[str, Any]]) -> N
     ast = parse("fn main() -> none:\n    let s: string = `hello {name}`\n")
     tmpl = find_first(ast, ASTType.STRING_TEMPLATE)
     assert tmpl is not None
+
+
+# ----- H19: layout tokens must not leak into the AST -----
+
+
+def _walk_layout_nodes(node: Any) -> list[ASTNode]:
+    """Yield every ASTNode in the tree whose type is a layout type."""
+    layout = {ASTType.NEWLINE, ASTType.INDENT, ASTType.DEDENT, ASTType.EOF}
+    found: list[ASTNode] = []
+    if isinstance(node, dict):
+        t = node.get("type")
+        if t in layout:
+            found.append(t)
+        for key in ("children", "body"):
+            v = node.get(key)
+            if isinstance(v, list):
+                for c in v:
+                    found.extend(_walk_layout_nodes(c))
+            elif isinstance(v, dict):
+                found.extend(_walk_layout_nodes(v))
+        return found
+    for attr in ("children", "body"):
+        v = getattr(node, attr, None)
+        if v is None:
+            continue
+        if isinstance(v, list):
+            for c in v:
+                found.extend(_walk_layout_nodes(c))
+    return found
+
+
+def test_layout_tokens_absent_from_ast(parse: Callable[[str], dict[str, Any]]) -> None:
+    """H19: NEWLINE/INDENT/DEDENT/EOF never appear as AST nodes."""
+    ast = parse(
+        "fn main() -> none:\n    if a:\n        let x: int32 = 1\n    else:\n        let y: int32 = 2\n"
+    )
+    assert _walk_layout_nodes(ast) == []
+
+
+def test_ternary_does_not_embed_layout_nodes(parse: Callable[[str], dict[str, Any]]) -> None:
+    """H19 + M10: TERNARY_EXPRESSION children contain only the operands."""
+    ast = parse("fn main() -> none:\n    let z: int32 = a ? 1 : 2\n")
+    tern = find_first(ast, ASTType.TERNARY_EXPRESSION)
+    assert tern is not None
+    assert _walk_layout_nodes(tern) == []
 
 
 # ----- Known bugs (xfail) -----

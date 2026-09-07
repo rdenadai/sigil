@@ -8,14 +8,12 @@ from src.lexer import (
     Token,
     TokenAnnotationTypes,
     TokenIdentifier,
-    TokenIndentation,
     TokenKeyword,
     TokenLiteral,
 )
 from src.parser import ASTDeclaration, ASTFunctionDeclaration, ASTNode, ASTType, Parser
 
 from conftest import find_all, find_first
-
 
 def test_parser_simple_strings():
     code = dedent(
@@ -35,10 +33,6 @@ def test_parser_simple_strings():
         "type": ASTType.PROGRAM,
         "body": [
             ASTNode(
-                type=ASTType.NEWLINE,
-                token=Token("simple_strings.sigil", 1, 1, TokenIndentation.NEWLINE, "\n"),
-            ),
-            ASTNode(
                 type=ASTType.MAIN_DECLARATION,
                 value=ASTFunctionDeclaration(
                     name=TokenKeyword.MAIN,
@@ -46,14 +40,6 @@ def test_parser_simple_strings():
                     return_type=TokenAnnotationTypes.NONE,
                 ),
                 children=[
-                    ASTNode(
-                        type=ASTType.NEWLINE,
-                        token=Token("simple_strings.sigil", 2, 17, TokenIndentation.NEWLINE, "\n"),
-                    ),
-                    ASTNode(
-                        type=ASTType.INDENT,
-                        token=Token("simple_strings.sigil", 3, 1, TokenIndentation.INDENT, "    "),
-                    ),
                     ASTNode(
                         type=ASTType.VARIABLE_DECLARATION,
                         value=ASTDeclaration(name="greeting", var_type=TokenAnnotationTypes.STRING),
@@ -66,25 +52,12 @@ def test_parser_simple_strings():
                         ],
                         token=Token("simple_strings.sigil", 3, 8, TokenIdentifier.IDENTIFIER, "greeting"),
                     ),
-                    ASTNode(
-                        type=ASTType.NEWLINE,
-                        token=Token("simple_strings.sigil", 3, 41, TokenIndentation.NEWLINE, "\n"),
-                    ),
-                    ASTNode(
-                        type=ASTType.DEDENT,
-                        token=Token("simple_strings.sigil", 3, 1, TokenIndentation.DEDENT, ""),
-                    ),
                 ],
                 token=Token("simple_strings.sigil", 2, 0, TokenKeyword.FN, "fn"),
-            ),
-            ASTNode(
-                type=ASTType.EOF,
-                token=Token("simple_strings.sigil", 3, 1, TokenIndentation.EOF, ""),
             ),
         ],
     }
     assert ast == expected_ast
-
 
 def test_parser_empty_string():
     code = dedent(
@@ -105,10 +78,6 @@ def test_parser_empty_string():
         "type": ASTType.PROGRAM,
         "body": [
             ASTNode(
-                type=ASTType.NEWLINE,
-                token=Token("empty_string.sigil", 1, 1, TokenIndentation.NEWLINE, "\n"),
-            ),
-            ASTNode(
                 type=ASTType.MAIN_DECLARATION,
                 value=ASTFunctionDeclaration(
                     name=TokenKeyword.MAIN,
@@ -116,14 +85,6 @@ def test_parser_empty_string():
                     return_type=TokenAnnotationTypes.STRING,
                 ),
                 children=[
-                    ASTNode(
-                        type=ASTType.NEWLINE,
-                        token=Token("empty_string.sigil", 2, 19, TokenIndentation.NEWLINE, "\n"),
-                    ),
-                    ASTNode(
-                        type=ASTType.INDENT,
-                        token=Token("empty_string.sigil", 3, 1, TokenIndentation.INDENT, "    "),
-                    ),
                     ASTNode(
                         type=ASTType.VARIABLE_DECLARATION,
                         value=ASTDeclaration(name="empty", var_type=TokenAnnotationTypes.STRING),
@@ -137,10 +98,6 @@ def test_parser_empty_string():
                         token=Token("empty_string.sigil", 3, 8, TokenIdentifier.IDENTIFIER, "empty"),
                     ),
                     ASTNode(
-                        type=ASTType.NEWLINE,
-                        token=Token("empty_string.sigil", 3, 25, TokenIndentation.NEWLINE, "\n"),
-                    ),
-                    ASTNode(
                         type=ASTType.RETURN_STATEMENT,
                         value=TokenKeyword.RETURN,
                         children=[
@@ -152,25 +109,12 @@ def test_parser_empty_string():
                         ],
                         token=Token("empty_string.sigil", 4, 4, TokenKeyword.RETURN, "return"),
                     ),
-                    ASTNode(
-                        type=ASTType.NEWLINE,
-                        token=Token("empty_string.sigil", 4, 15, TokenIndentation.NEWLINE, "\n"),
-                    ),
-                    ASTNode(
-                        type=ASTType.DEDENT,
-                        token=Token("empty_string.sigil", 4, 1, TokenIndentation.DEDENT, ""),
-                    ),
                 ],
                 token=Token("empty_string.sigil", 2, 0, TokenKeyword.FN, "fn"),
-            ),
-            ASTNode(
-                type=ASTType.EOF,
-                token=Token("empty_string.sigil", 4, 1, TokenIndentation.EOF, ""),
             ),
         ],
     }
     assert ast == expected_ast
-
 
 def test_parser_return_string_literal():
     code = dedent(
@@ -190,10 +134,6 @@ def test_parser_return_string_literal():
         "type": ASTType.PROGRAM,
         "body": [
             ASTNode(
-                type=ASTType.NEWLINE,
-                token=Token("return_literal.sigil", 1, 1, TokenIndentation.NEWLINE, "\n"),
-            ),
-            ASTNode(
                 type=ASTType.MAIN_DECLARATION,
                 value=ASTFunctionDeclaration(
                     name=TokenKeyword.MAIN,
@@ -201,14 +141,6 @@ def test_parser_return_string_literal():
                     return_type=TokenAnnotationTypes.STRING,
                 ),
                 children=[
-                    ASTNode(
-                        type=ASTType.NEWLINE,
-                        token=Token("return_literal.sigil", 2, 19, TokenIndentation.NEWLINE, "\n"),
-                    ),
-                    ASTNode(
-                        type=ASTType.INDENT,
-                        token=Token("return_literal.sigil", 3, 1, TokenIndentation.INDENT, "    "),
-                    ),
                     ASTNode(
                         type=ASTType.RETURN_STATEMENT,
                         value=TokenKeyword.RETURN,
@@ -221,25 +153,12 @@ def test_parser_return_string_literal():
                         ],
                         token=Token("return_literal.sigil", 3, 4, TokenKeyword.RETURN, "return"),
                     ),
-                    ASTNode(
-                        type=ASTType.NEWLINE,
-                        token=Token("return_literal.sigil", 3, 25, TokenIndentation.NEWLINE, "\n"),
-                    ),
-                    ASTNode(
-                        type=ASTType.DEDENT,
-                        token=Token("return_literal.sigil", 3, 1, TokenIndentation.DEDENT, ""),
-                    ),
                 ],
                 token=Token("return_literal.sigil", 2, 0, TokenKeyword.FN, "fn"),
-            ),
-            ASTNode(
-                type=ASTType.EOF,
-                token=Token("return_literal.sigil", 3, 1, TokenIndentation.EOF, ""),
             ),
         ],
     }
     assert ast == expected_ast
-
 
 # def test_parser_string_interpolation():
 #     code = dedent(
@@ -315,16 +234,13 @@ def test_parser_return_string_literal():
 #     }
 #     assert ast == expected_ast
 
-
 # ----- String parity with lexer coverage -----
-
 
 def test_parser_string_with_hash_is_literal_text(parse: Callable[[str], dict[str, Any]]) -> None:
     ast = parse("fn main() -> none:\n    let s: string = 'a # b not comment'\n")
     string = find_first(ast, ASTType.STRING_LITERAL)
     assert string is not None
     assert "# b not comment" in string.value
-
 
 def test_parser_string_with_pipe_is_literal_text(parse: Callable[[str], dict[str, Any]]) -> None:
     from src.parser import ASTType
@@ -335,15 +251,12 @@ def test_parser_string_with_pipe_is_literal_text(parse: Callable[[str], dict[str
     assert "|> b" in string.value
     assert find_first(ast, ASTType.PIPE_EXPRESSION) is None
 
-
 def test_parser_escaped_quote_in_string(parse: Callable[[str], dict[str, Any]]) -> None:
     string = find_first(parse("fn main() -> none:\n    let s: string = 'a\\'b'\n"), ASTType.STRING_LITERAL)
     assert string is not None
     assert "\\'" in string.value or "'" in string.value
 
-
 # ----- String template parity with lexer coverage -----
-
 
 @pytest.mark.parametrize(
     "template, expected_idents",
@@ -369,7 +282,6 @@ def test_parser_string_template_variants(
     ]
     assert set(idents) == set(expected_idents)
 
-
 def test_parser_nested_interpolation_raises(
     parse: Callable[[str], dict[str, Any]],
 ) -> None:
@@ -378,7 +290,6 @@ def test_parser_nested_interpolation_raises(
         parse("fn main() -> none:\n    let s: string = `a {b {c}} d`\n")
     assert any("Nested braces" in str(e) for e in excinfo.value.exceptions)
 
-
 def test_parser_backtick_inside_interpolation_raises(
     parse: Callable[[str], dict[str, Any]],
 ) -> None:
@@ -386,7 +297,6 @@ def test_parser_backtick_inside_interpolation_raises(
     with pytest.raises(ExceptionGroup) as excinfo:
         parse("fn main() -> none:\n    let s: string = `outer { `inner {a}` }`\n")
     assert any("Backtick not allowed" in str(e) for e in excinfo.value.exceptions)
-
 
 def test_parser_unterminated_string_interpolation_raises(
     parse: Callable[[str], dict[str, Any]],

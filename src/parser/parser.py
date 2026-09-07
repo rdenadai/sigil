@@ -55,7 +55,7 @@ TYPE_DEFAULT_FACTORIES = {
     TokenAnnotationTypes.INT64: lambda: ASTNode(type=ASTType.INTEGER_LITERAL, value="0", token=None),
     TokenAnnotationTypes.FLOAT32: lambda: ASTNode(type=ASTType.FLOAT_LITERAL, value="0.0", token=None),
     TokenAnnotationTypes.FLOAT64: lambda: ASTNode(type=ASTType.FLOAT_LITERAL, value="0.0", token=None),
-    TokenAnnotationTypes.COMPLEX: lambda: ASTNode(type=ASTType.COMPLEX_LITERAL, value="0j", token=None),
+    TokenAnnotationTypes.COMPLEX: lambda: ASTNode(type=ASTType.COMPLEX_LITERAL, value="0i", token=None),
     TokenAnnotationTypes.STRING: lambda: ASTNode(type=ASTType.STRING_LITERAL, value="", token=None),
     TokenAnnotationTypes.NONE: lambda: ASTNode(type=ASTType.NONE_LITERAL, value=None, token=None),
     TokenAnnotationTypes.ELLIPSIS: lambda: ASTNode(type=ASTType.ELLIPSIS_LITERAL, value="...", token=None),
@@ -429,23 +429,27 @@ class Parser:
         return node
 
     def _ternary_expression(self) -> ASTNode:
-        """Parse ternary expressions: condition ? true_expr : false_expr."""
+        """Parse ternary expressions: condition ? true_expr : false_expr.
+
+        Layout tokens between `?`, `:`, and operands are consumed but not
+        emitted (H19). TERNARY_EXPRESSION.children contains only the operands
+        (no NEWLINE / INDENT siblings).
+        """
         node = self._logical_or_expression()
 
         if ternary_token := self._accept({TokenOperator.QUESTION}):
-            body = [node]
-            body.extend(self._get_blocks())
+            self._get_blocks()
             true_expr = self._expression()
-            body.append(true_expr)
-            body.extend(self._get_blocks())
+            self._get_blocks()
             self._match({TokenDelimiter.COLON})
-            body.extend(self._get_blocks())
+            self._get_blocks()
             false_expr = self._expression()
-            body.append(false_expr)
-            node = ASTNode(type=ASTType.TERNARY_EXPRESSION, token=ternary_token)
-            body.extend(self._get_blocks())
-            node.children = body
-            return node
+            self._get_blocks()
+            return ASTNode(
+                type=ASTType.TERNARY_EXPRESSION,
+                children=[node, true_expr, false_expr],
+                token=ternary_token,
+            )
 
         return node
 
@@ -523,41 +527,44 @@ class Parser:
         )
 
     def _get_blocks(self) -> list[ASTNode]:
-        """Parses multiple blocks of statements wrapped in indentation."""
-        body: list[ASTNode] = []
+        """Consume a sequence of layout tokens (NEWLINE/INDENT/DEDENT/EOF).
+
+        Layout tokens are NOT part of the AST (H19). They live only in the
+        token stream; consumers that need them (debuggers, error reporting,
+        source maps) can still inspect the token list. This method returns
+        an empty list and advances the cursor.
+        """
         while (token := self._current_token()) and token.type in {
             TokenIndentation.NEWLINE,
             TokenIndentation.INDENT,
             TokenIndentation.DEDENT,
+            TokenIndentation.EOF,
         }:
-            if token.type == TokenIndentation.NEWLINE:
-                body.append(ASTNode(type=ASTType.NEWLINE, token=token))
-            elif token.type == TokenIndentation.DEDENT:
-                body.append(ASTNode(type=ASTType.DEDENT, token=token))
-            elif token.type == TokenIndentation.INDENT:
-                body.append(ASTNode(type=ASTType.INDENT, token=token))
-            elif token.type == TokenIndentation.EOF:
-                body.append(ASTNode(type=ASTType.EOF, token=token))
             self._advance()
-        return body
+        return []
 
     def _get_wrapped_block(self) -> list[ASTNode]:
-        """Parses a block of statements wrapped in indentation."""
+        """Parse a block of statements wrapped in indentation."""
         body: list[ASTNode] = []
 
-        token = self._accept({TokenIndentation.INDENT})
-        if token is not None:
-            body.append(ASTNode(type=ASTType.INDENT, token=token))
+        # Consume leading INDENT but do not emit it.
+        self._accept({TokenIndentation.INDENT})
 
-        while (token := self._current_token()) and (token.type not in {TokenIndentation.DEDENT, TokenIndentation.EOF}):
+        while True:
+            token = self._current_token()
+            if token is None or token.type in {
+                TokenIndentation.DEDENT,
+                TokenIndentation.EOF,
+            }:
+                break
             stmt = self._statement()
             if stmt:
                 body.append(stmt)
-        token = self._match({TokenIndentation.DEDENT, TokenIndentation.EOF})
-        if token.type == TokenIndentation.DEDENT:
-            body.append(ASTNode(type=ASTType.DEDENT, token=token))
-        elif token.type == TokenIndentation.EOF:
-            self._rewind()  # Keep EOF for outer parsing
+
+        # Consume trailing DEDENT/EOF but do not emit it.
+        token = self._current_token()
+        if token is not None and token.type in {TokenIndentation.DEDENT, TokenIndentation.EOF}:
+            self._advance()
         return body
 
     def _get_wrapped_params(self) -> list[ASTTypeValue]:
@@ -677,8 +684,9 @@ class Parser:
 
         self._match({TokenDelimiter.COLON})
         token_m = self._match({TokenIndentation.NEWLINE})
-        body: list[ASTNode] = [ASTNode(type=ASTType.NEWLINE, token=token_m)]
-        body.extend(self._get_wrapped_block())
+        # Consume leading NEWLINE but do not emit it.
+        _ = token_m
+        body = self._get_wrapped_block()
 
         return ASTNode(
             type=ASTType.MAIN_DECLARATION if is_main else ASTType.FUNCTION_DECLARATION,
@@ -760,18 +768,13 @@ class Parser:
         self._match({TokenDelimiter.COLON})
         self._match({TokenIndentation.NEWLINE})
 
-        # Parse class body
-        token_i = self._match({TokenIndentation.INDENT})
-        members = [ASTNode(type=ASTType.INDENT, token=token_i)]
+        # Parse class body. Consume leading INDENT and trailing DEDENT but
+        # do not emit layout nodes (H19).
+        self._match({TokenIndentation.INDENT})
+        members: list[ASTNode] = []
         while (token := self._current_token()) and token.type != TokenIndentation.DEDENT:
             if token.type in self._token_indentation_types:
-                # Handle newlines and indentation within class body
-                if token.type == TokenIndentation.NEWLINE:
-                    members.append(ASTNode(type=ASTType.NEWLINE, token=token))
-                elif token.type == TokenIndentation.INDENT:
-                    members.append(ASTNode(type=ASTType.INDENT, token=token))
-                elif token.type == TokenIndentation.DEDENT:
-                    members.append(ASTNode(type=ASTType.DEDENT, token=token))
+                # Consume stray newlines/indents but do not emit them.
                 self._advance()
                 continue
 
@@ -799,8 +802,7 @@ class Parser:
                 attr = self._class_attribute_definition(is_static, is_pub, is_const)
                 members.append(attr)
 
-        token_d = self._match({TokenIndentation.DEDENT})
-        members.append(ASTNode(type=ASTType.DEDENT, token=token_d))
+        self._match({TokenIndentation.DEDENT})
         return ASTNode(type=ASTType.CLASS_DECLARATION, value=class_name.value, children=members, token=token_c)
 
     def _statement(self) -> ASTNode | None:
@@ -819,18 +821,16 @@ class Parser:
             return self._return_statement()
         if token.type == TokenKeyword.CLASS:
             return self._class_statement()
-        if token.type == TokenIndentation.EOF:
+
+        # Consume layout tokens silently (H19) before falling back to expression.
+        if token.type in {
+            TokenIndentation.NEWLINE,
+            TokenIndentation.INDENT,
+            TokenIndentation.DEDENT,
+            TokenIndentation.EOF,
+        }:
             self._advance()
-            return ASTNode(type=ASTType.EOF, token=token)
-        if token.type == TokenIndentation.NEWLINE:
-            self._advance()
-            return ASTNode(type=ASTType.NEWLINE, token=token)
-        if token.type == TokenIndentation.INDENT:
-            self._advance()
-            return ASTNode(type=ASTType.INDENT, token=token)
-        if token.type == TokenIndentation.DEDENT:
-            self._advance()
-            return ASTNode(type=ASTType.DEDENT, token=token)
+            return None
 
         return self._expression()
 
