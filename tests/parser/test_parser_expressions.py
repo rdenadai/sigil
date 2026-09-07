@@ -4,6 +4,7 @@ from typing import Any
 import pytest
 
 from conftest import find_all, find_first
+from src.lexer import TokenAnnotationTypes
 from src.parser import ASTNode, ASTType
 
 # ----- Literals & declarations -----
@@ -261,10 +262,44 @@ def test_return_with_expression_still_parses(
     assert len(ret.children) == 1
 
 
-@pytest.mark.xfail(reason="M3: zero-param lambda rejected")
 def test_zero_param_lambda(parse: Callable[[str], dict[str, Any]]) -> None:
+    """`lambda => body` (curried zero-param lambda) parses."""
     ast = parse("fn main() -> none:\n    let f = lambda => x + 1\n")
-    assert find_first(ast, ASTType.LAMBDA_EXPRESSION) is not None
+    lam = find_first(ast, ASTType.LAMBDA_EXPRESSION)
+    assert lam is not None
+    assert lam.value.params == []
+
+
+def test_lambda_with_params_still_works(
+    parse: Callable[[str], dict[str, Any]],
+) -> None:
+    """Curried one-param `lambda x => body` still parses after the zero-param fix."""
+    ast = parse("fn main() -> none:\n    let f = lambda x => x + 1\n")
+    lam = find_first(ast, ASTType.LAMBDA_EXPRESSION)
+    assert lam is not None
+    assert [p.name for p in lam.value.params] == ["x"]
+
+
+def test_lambda_with_multiple_params_still_works(
+    parse: Callable[[str], dict[str, Any]],
+) -> None:
+    """Curried multi-param `lambda x, y => body` still parses."""
+    ast = parse("fn main() -> none:\n    let f = lambda x, y => x + y\n")
+    lam = find_first(ast, ASTType.LAMBDA_EXPRESSION)
+    assert lam is not None
+    assert [p.name for p in lam.value.params] == ["x", "y"]
+
+
+def test_lambda_with_typed_param_still_works(
+    parse: Callable[[str], dict[str, Any]],
+) -> None:
+    """Typed curried param `lambda x: int32 => body` still parses."""
+    ast = parse("fn main() -> none:\n    let f = lambda x: int32 => x + 1\n")
+    lam = find_first(ast, ASTType.LAMBDA_EXPRESSION)
+    assert lam is not None
+    assert len(lam.value.params) == 1
+    assert lam.value.params[0].name == "x"
+    assert lam.value.params[0].value == TokenAnnotationTypes.INT32
 
 
 @pytest.mark.xfail(reason="Grammar docs ++/-- but parser rejects")

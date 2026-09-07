@@ -263,17 +263,28 @@ class Parser:
                 )
             return node
 
-        # Lambda expression
+        # Lambda expression. The curried form `lambda => body` has zero params
+        # ; the curried form `lambda x => body` has one, etc. The
+        # parenthesized form `lambda (x, y) => body` goes through
+        # `_get_wrapped_params` after a leading `(` (handled by the call
+        # dispatch above). We peek for `=>` to know which case we are in.
         if token.type in {TokenKeyword.LAMBDA, TokenKeywordSpecial.LAMBDA_SPECIAL}:
             self._match({TokenKeyword.LAMBDA, TokenKeywordSpecial.LAMBDA_SPECIAL})
-            params = self._get_wrapped_params()
-            return_type_token = TokenAnnotationTypes.NONE
-            if self._accept({TokenOperator.ARROW}):
-                rt = self._match(self._ast_type_annotations)
-                if isinstance(rt.type, TokenAnnotationTypes):
-                    return_type_token = rt.type
-                else:
-                    return_type_token = TokenAnnotationTypes[rt.value.upper()]
+
+            params: list[ASTTypeValue]
+            return_type_token: TokenAnnotationTypes = TokenAnnotationTypes.NONE
+            cur = self._current_token()
+            if cur is not None and cur.type == TokenOperator.DOUBLE_ARROW:
+                # Zero-param curried lambda: `lambda => body`
+                params = []
+            else:
+                params = self._get_wrapped_params()
+                if self._accept({TokenOperator.ARROW}):
+                    rt = self._match(self._ast_type_annotations)
+                    if isinstance(rt.type, TokenAnnotationTypes):
+                        return_type_token = rt.type
+                    else:
+                        return_type_token = TokenAnnotationTypes[rt.value.upper()]
             self._match({TokenOperator.DOUBLE_ARROW})
 
             if (token_n := self._next_token()) and token_n.type == TokenIndentation.INDENT:
