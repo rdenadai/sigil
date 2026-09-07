@@ -1,11 +1,10 @@
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 import pytest
 
-from src.parser import ASTNode, ASTType
-
 from conftest import find_all, find_first
-
+from src.parser import ASTNode, ASTType
 
 # ----- Literals & declarations -----
 
@@ -205,9 +204,7 @@ def _walk_layout_nodes(node: Any) -> list[ASTNode]:
 
 def test_layout_tokens_absent_from_ast(parse: Callable[[str], dict[str, Any]]) -> None:
     """H19: NEWLINE/INDENT/DEDENT/EOF never appear as AST nodes."""
-    ast = parse(
-        "fn main() -> none:\n    if a:\n        let x: int32 = 1\n    else:\n        let y: int32 = 2\n"
-    )
+    ast = parse("fn main() -> none:\n    if a:\n        let x: int32 = 1\n    else:\n        let y: int32 = 2\n")
     assert _walk_layout_nodes(ast) == []
 
 
@@ -234,14 +231,34 @@ def test_pipe_expression_chain(parse: Callable[[str], dict[str, Any]]) -> None:
     assert find_first(ast, ASTType.PIPE_EXPRESSION) is not None
 
 
-@pytest.mark.xfail(reason="M2: bare return not allowed")
 def test_bare_return_without_expression(
     parse: Callable[[str], dict[str, Any]],
 ) -> None:
+    """Bare `return` is allowed at end of function body."""
     ast = parse("fn main() -> none:\n    return\n")
     ret = find_first(ast, ASTType.RETURN_STATEMENT)
     assert ret is not None
     assert ret.children == []
+
+
+def test_bare_return_inside_block(
+    parse: Callable[[str], dict[str, Any]],
+) -> None:
+    """Bare `return` is allowed when followed by other statements before it."""
+    ast = parse("fn main() -> none:\n    let x: int32 = 1\n    return\n")
+    ret = find_first(ast, ASTType.RETURN_STATEMENT)
+    assert ret is not None
+    assert ret.children == []
+
+
+def test_return_with_expression_still_parses(
+    parse: Callable[[str], dict[str, Any]],
+) -> None:
+    """A return with an expression is unaffected by the optional-expression path."""
+    ast = parse("fn main() -> none:\n    return 1 + 2\n")
+    ret = find_first(ast, ASTType.RETURN_STATEMENT)
+    assert ret is not None
+    assert len(ret.children) == 1
 
 
 @pytest.mark.xfail(reason="M3: zero-param lambda rejected")

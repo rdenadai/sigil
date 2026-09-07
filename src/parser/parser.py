@@ -93,7 +93,7 @@ class Parser:
         self._ast_type_annotations = {kw.name for kw in TokenAnnotationTypes}
         self._comparison_operators = COMPARISON_OPERATORS
         self._term_operators = TERM_OPERATORS
-        self._token_indentation_types = TOKEN_INDENTATION_TYPES
+        self._indentation_types = TOKEN_INDENTATION_TYPES
         self.types_select = TYPE_DEFAULT_FACTORIES
         self.type_parse = TYPE_PARSE
 
@@ -700,10 +700,26 @@ class Parser:
         )
 
     def _return_statement(self) -> ASTNode:
-        """Parses return statements."""
+        """Parses return statements; the expression is optional."""
         token = self._match({TokenKeyword.RETURN})
-        expr = self._expression()
-        return ASTNode(type=ASTType.RETURN_STATEMENT, value=TokenKeyword.RETURN, children=[expr], token=token)
+        expr: ASTNode | None = None
+        if self._has_expression_ahead():
+            expr = self._expression()
+        return ASTNode(
+            type=ASTType.RETURN_STATEMENT,
+            value=TokenKeyword.RETURN,
+            children=[expr] if expr is not None else [],
+            token=token,
+        )
+
+    def _has_expression_ahead(self) -> bool:
+        """True if the next token can start an expression (not layout/closing)."""
+        tok = self._current_token()
+        if tok is None:
+            return False
+        if tok.type in self._indentation_types:
+            return False
+        return tok.type not in {TokenDelimiter.RPAREN, TokenDelimiter.COMMA, TokenDelimiter.COLON}
 
     def _define_attribute_type(self) -> TokenAnnotationTypes:
         """Parse optional type annotation for variables and attributes.
@@ -773,7 +789,7 @@ class Parser:
         self._match({TokenIndentation.INDENT})
         members: list[ASTNode] = []
         while (token := self._current_token()) and token.type != TokenIndentation.DEDENT:
-            if token.type in self._token_indentation_types:
+            if token.type in self._indentation_types:
                 # Consume stray newlines/indents but do not emit them.
                 self._advance()
                 continue
