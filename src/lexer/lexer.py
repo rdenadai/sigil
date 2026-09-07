@@ -93,6 +93,16 @@ KEYWORD_SPECIAL_MAP: dict[str, TokenKeywordSpecial] = {
 }
 
 
+# M9: derived lookup tables (M9) — built once at import, reused by every
+# Lexer instance. Longest-match sort matches the previous per-instance
+# behavior exactly.
+OPERATORS_SORTED: list[str] = sorted(OP_MAP.keys(), key=len, reverse=True)
+OP_FIRST_CHARS: frozenset[str] = frozenset(op[0] for op in OPERATORS_SORTED)
+KEYWORDS_SPECIAL_SORTED: list[str] = sorted(
+    KEYWORD_SPECIAL_MAP.keys(), key=len, reverse=True
+)
+
+
 class Lexer:
     """Tokenizes Sigil source lines into a list of ``Token`` objects.
 
@@ -107,22 +117,10 @@ class Lexer:
         self._tokens: list[Token] = []
         self._indent_stack = [0]  # Stack to manage indentation levels
         self._errors: list[Exception] = []
-        self._prepare_operator_tables()
-        self._prepare_keyword_tables()
-
-    def _prepare_operator_tables(self):
-        """Pre-sorts operators for maximal munch matching."""
-        self._operators = list(OP_MAP.keys())
-        self._operators.sort(key=len, reverse=True)
-        self._op_first_chars = {op[0] for op in self._operators}
-
-    def _prepare_keyword_tables(self):
-        """Prepares keyword mapping for quick lookup."""
-        self._keywords_special = list(KEYWORD_SPECIAL_MAP.keys())
-        self._keywords_special.sort(key=len, reverse=True)
-        # Create a set for O(1) lookup
-        self._regular_keywords = KEYWORD_LEXEMES
-        self._annotation_types = TYPE_LEXEMES
+        # M9: operator and keyword lookup tables are module-level constants
+        # (OPERATORS_SORTED, OP_FIRST_CHARS, KEYWORDS_SPECIAL_SORTED,
+        # KEYWORD_LEXEMES, TYPE_LEXEMES) — referenced directly, no per-instance
+        # rebuild.
 
     def _add_token(self, token_type: TokenType, value: str, column: int):
         """Helper to create and append a token."""
@@ -146,7 +144,7 @@ class Lexer:
 
     def _is_operator_start(self, ch: str) -> bool:
         """Returns True if ch is the first character of any known operator."""
-        return ch in self._op_first_chars
+        return ch in OP_FIRST_CHARS
 
     def _match_regular_keyword(
         self, lexeme: str, column: int
@@ -157,23 +155,23 @@ class Lexer:
         are valid, but ``FN``, ``Function``, ``Int`` are lex errors (M26), not
         identifiers. Special keywords (e.g. ``λ``) are matched exactly.
         """
-        if lexeme in self._regular_keywords:
-            return self._regular_keywords[lexeme]
-        if lexeme in self._annotation_types:
-            return self._annotation_types[lexeme]
+        if lexeme in KEYWORD_LEXEMES:
+            return KEYWORD_LEXEMES[lexeme]
+        if lexeme in TYPE_LEXEMES:
+            return TYPE_LEXEMES[lexeme]
         # Bare `_` is the pipe placeholder (§11.1). `_foo` and `a_b` stay
         # IDENTIFIER — the only lexeme affected is the single-character one.
         if lexeme == "_":
             return TokenIdentifier.PLACEHOLDER
         lowered = lexeme.lower()
-        if lowered in self._regular_keywords or lowered in self._annotation_types:
+        if lowered in KEYWORD_LEXEMES or lowered in TYPE_LEXEMES:
             self._errors.append(
                 SyntaxError(
                     f"Invalid casing for reserved word '{lexeme}' at {self._filename}:{self._line_number}:{column + 1}"
                 )
             )
             return TokenIdentifier.IDENTIFIER
-        if lexeme in self._keywords_special:
+        if lexeme in KEYWORD_SPECIAL_MAP:
             return KEYWORD_SPECIAL_MAP[lexeme]
         return TokenIdentifier.IDENTIFIER
 
@@ -181,7 +179,7 @@ class Lexer:
         """Finds the longest matching operator at the current position."""
         if not self._is_operator_start(line[i]):
             return None
-        for op in self._operators:
+        for op in OPERATORS_SORTED:
             if line.startswith(op, i):
                 return op, i + len(op)
         return None

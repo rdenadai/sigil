@@ -89,13 +89,14 @@ class Parser:
         self.pos = 0
         self._ast: dict[str, Any] = {"type": ASTType.PROGRAM, "body": []}
 
-        # Cache commonly used token type sets for performance
+        # M9: lookup tables are module-level constants (frozen sets / dicts).
+        # Reference them directly instead of copying per instance.
+        # _ast_type_annotations is per-instance because it is a set comprehension
+        # over the TokenAnnotationTypes enum; a module-level frozenset equivalent
+        # would require duplicating the enum iteration. The set construction is
+        # cheap (one pass over the enum) and frozen-frozenset semantics are not
+        # required (the set is read-only after construction).
         self._ast_type_annotations = {kw.name for kw in TokenAnnotationTypes}
-        self._comparison_operators = COMPARISON_OPERATORS
-        self._term_operators = TERM_OPERATORS
-        self._indentation_types = TOKEN_INDENTATION_TYPES
-        self.types_select = TYPE_DEFAULT_FACTORIES
-        self.type_parse = TYPE_PARSE
 
     @property
     def ast(self) -> dict[str, Any]:
@@ -364,7 +365,7 @@ class Parser:
         """Parses multiplication, division, and other higher-precedence operators."""
         node = self._unary()
 
-        while (token := self._current_token()) and token.type in self._term_operators:
+        while (token := self._current_token()) and token.type in TERM_OPERATORS:
             self._advance()
             right = self._unary()
             node = ASTNode(
@@ -399,7 +400,7 @@ class Parser:
         """Parses comparison operators."""
         node = self._additive_expression()
 
-        while (token := self._current_token()) and token.type in self._comparison_operators:
+        while (token := self._current_token()) and token.type in COMPARISON_OPERATORS:
             self._advance()
             right = self._additive_expression()
             node = ASTNode(
@@ -521,11 +522,11 @@ class Parser:
         if token_assign:
             value: ASTNode = self._expression()
             if attr_type is None:
-                attr_type = self.type_parse.get(value.type, TokenAnnotationTypes.NONE)
+                attr_type = TYPE_PARSE.get(value.type, TokenAnnotationTypes.NONE)
         elif attr_type == TokenAnnotationTypes.NONE:
             value = ASTNode(type=ASTType.NONE_LITERAL, value=None, token=None)
         else:
-            value = self.types_select.get(attr_type, self.types_select.get(TokenAnnotationTypes.NONE))()
+            value = TYPE_DEFAULT_FACTORIES.get(attr_type, TYPE_DEFAULT_FACTORIES.get(TokenAnnotationTypes.NONE))()
 
         return ASTNode(
             ASTType.CONSTANT_DECLARATION if is_const else ASTType.VARIABLE_DECLARATION,
@@ -728,7 +729,7 @@ class Parser:
         tok = self._current_token()
         if tok is None:
             return False
-        if tok.type in self._indentation_types:
+        if tok.type in TOKEN_INDENTATION_TYPES:
             return False
         return tok.type not in {TokenDelimiter.RPAREN, TokenDelimiter.COMMA, TokenDelimiter.COLON}
 
@@ -800,7 +801,7 @@ class Parser:
         self._match({TokenIndentation.INDENT})
         members: list[ASTNode] = []
         while (token := self._current_token()) and token.type != TokenIndentation.DEDENT:
-            if token.type in self._indentation_types:
+            if token.type in TOKEN_INDENTATION_TYPES:
                 # Consume stray newlines/indents but do not emit them.
                 self._advance()
                 continue
