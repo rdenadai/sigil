@@ -93,14 +93,11 @@ KEYWORD_SPECIAL_MAP: dict[str, TokenKeywordSpecial] = {
 }
 
 
-# M9: derived lookup tables (M9) — built once at import, reused by every
-# Lexer instance. Longest-match sort matches the previous per-instance
-# behavior exactly.
+# Derived lookup tables, built once at import and reused by every Lexer
+# instance. Longest-match sort keeps the previous per-instance behavior.
 OPERATORS_SORTED: list[str] = sorted(OP_MAP.keys(), key=len, reverse=True)
 OP_FIRST_CHARS: frozenset[str] = frozenset(op[0] for op in OPERATORS_SORTED)
-KEYWORDS_SPECIAL_SORTED: list[str] = sorted(
-    KEYWORD_SPECIAL_MAP.keys(), key=len, reverse=True
-)
+KEYWORDS_SPECIAL_SORTED: list[str] = sorted(KEYWORD_SPECIAL_MAP.keys(), key=len, reverse=True)
 
 
 class Lexer:
@@ -117,9 +114,9 @@ class Lexer:
         self._tokens: list[Token] = []
         self._indent_stack = [0]  # Stack to manage indentation levels
         self._errors: list[Exception] = []
-        # M9: operator and keyword lookup tables are module-level constants
+        # Operator and keyword lookup tables are module-level constants
         # (OPERATORS_SORTED, OP_FIRST_CHARS, KEYWORDS_SPECIAL_SORTED,
-        # KEYWORD_LEXEMES, TYPE_LEXEMES) — referenced directly, no per-instance
+        # KEYWORD_LEXEMES, TYPE_LEXEMES), referenced directly; no per-instance
         # rebuild.
 
     def _add_token(self, token_type: TokenType, value: str, column: int):
