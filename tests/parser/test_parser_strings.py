@@ -15,6 +15,7 @@ from src.parser import ASTDeclaration, ASTFunctionDeclaration, ASTNode, ASTType,
 
 from conftest import find_all, find_first
 
+
 def test_parser_simple_strings():
     code = dedent(
         """
@@ -35,7 +36,7 @@ def test_parser_simple_strings():
             ASTNode(
                 type=ASTType.MAIN_DECLARATION,
                 value=ASTFunctionDeclaration(
-                    name=TokenKeyword.MAIN,
+                    name="main",
                     params=[],
                     return_type=TokenAnnotationTypes.NONE,
                 ),
@@ -59,6 +60,7 @@ def test_parser_simple_strings():
     }
     assert ast == expected_ast
 
+
 def test_parser_empty_string():
     code = dedent(
         """
@@ -80,7 +82,7 @@ def test_parser_empty_string():
             ASTNode(
                 type=ASTType.MAIN_DECLARATION,
                 value=ASTFunctionDeclaration(
-                    name=TokenKeyword.MAIN,
+                    name="main",
                     params=[],
                     return_type=TokenAnnotationTypes.STRING,
                 ),
@@ -116,6 +118,7 @@ def test_parser_empty_string():
     }
     assert ast == expected_ast
 
+
 def test_parser_return_string_literal():
     code = dedent(
         """
@@ -136,7 +139,7 @@ def test_parser_return_string_literal():
             ASTNode(
                 type=ASTType.MAIN_DECLARATION,
                 value=ASTFunctionDeclaration(
-                    name=TokenKeyword.MAIN,
+                    name="main",
                     params=[],
                     return_type=TokenAnnotationTypes.STRING,
                 ),
@@ -159,6 +162,7 @@ def test_parser_return_string_literal():
         ],
     }
     assert ast == expected_ast
+
 
 # def test_parser_string_interpolation():
 #     code = dedent(
@@ -183,7 +187,7 @@ def test_parser_return_string_literal():
 #             ASTNode(
 #                 type=ASTType.MAIN_DECLARATION,
 #                 value=ASTFunctionDeclaration(
-#                     name=TokenKeyword.MAIN,
+#                     name="main",
 #                     params=[],
 #                     return_type=TokenAnnotationTypes.STRING,
 #                 ),
@@ -236,11 +240,13 @@ def test_parser_return_string_literal():
 
 # ----- String parity with lexer coverage -----
 
+
 def test_parser_string_with_hash_is_literal_text(parse: Callable[[str], dict[str, Any]]) -> None:
     ast = parse("fn main() -> none:\n    let s: string = 'a # b not comment'\n")
     string = find_first(ast, ASTType.STRING_LITERAL)
     assert string is not None
     assert "# b not comment" in string.value
+
 
 def test_parser_string_with_pipe_is_literal_text(parse: Callable[[str], dict[str, Any]]) -> None:
     from src.parser import ASTType
@@ -251,12 +257,15 @@ def test_parser_string_with_pipe_is_literal_text(parse: Callable[[str], dict[str
     assert "|> b" in string.value
     assert find_first(ast, ASTType.PIPE_EXPRESSION) is None
 
+
 def test_parser_escaped_quote_in_string(parse: Callable[[str], dict[str, Any]]) -> None:
     string = find_first(parse("fn main() -> none:\n    let s: string = 'a\\'b'\n"), ASTType.STRING_LITERAL)
     assert string is not None
     assert "\\'" in string.value or "'" in string.value
 
+
 # ----- String template parity with lexer coverage -----
+
 
 @pytest.mark.parametrize(
     "template, expected_idents",
@@ -282,6 +291,7 @@ def test_parser_string_template_variants(
     ]
     assert set(idents) == set(expected_idents)
 
+
 def test_parser_nested_interpolation_raises(
     parse: Callable[[str], dict[str, Any]],
 ) -> None:
@@ -290,6 +300,7 @@ def test_parser_nested_interpolation_raises(
         parse("fn main() -> none:\n    let s: string = `a {b {c}} d`\n")
     assert any("Nested braces" in str(e) for e in excinfo.value.exceptions)
 
+
 def test_parser_backtick_inside_interpolation_raises(
     parse: Callable[[str], dict[str, Any]],
 ) -> None:
@@ -297,6 +308,7 @@ def test_parser_backtick_inside_interpolation_raises(
     with pytest.raises(ExceptionGroup) as excinfo:
         parse("fn main() -> none:\n    let s: string = `outer { `inner {a}` }`\n")
     assert any("Backtick not allowed" in str(e) for e in excinfo.value.exceptions)
+
 
 def test_parser_unterminated_string_interpolation_raises(
     parse: Callable[[str], dict[str, Any]],

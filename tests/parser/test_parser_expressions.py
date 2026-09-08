@@ -4,17 +4,19 @@ from typing import Any
 import pytest
 
 from conftest import find_all, find_first
-from src.lexer import TokenAnnotationTypes
+from src.lexer import TokenAnnotationTypes, TokenKeyword, TokenOperator
 from src.parser import ASTNode, ASTType
 
 # ----- Literals & declarations -----
 
 
 def test_unary_minus_expression_shape(parse: Callable[[str], dict[str, Any]]) -> None:
+    from src.lexer import TokenOperator
+
     ast = parse("fn main() -> none:\n    let x = -y\n")
     unary = find_first(ast, ASTType.UNARY_EXPRESSION)
     assert unary is not None
-    assert unary.value == "-"
+    assert unary.value == TokenOperator.MINUS
     assert unary.children[0].type == ASTType.IDENTIFIER
     assert unary.children[0].value == "y"
 
@@ -119,8 +121,9 @@ def test_invalid_assignment_target_raises(
 ) -> None:
     from src.parser import ParserError
 
-    with pytest.raises(ParserError):
+    with pytest.raises(ExceptionGroup) as excinfo:
         parse("fn main() -> none:\n    42 = 1\n")
+    assert any(isinstance(e, ParserError) for e in excinfo.value.exceptions)
 
 
 # ----- Member access chain -----
@@ -174,7 +177,7 @@ def test_string_template_expression(parse: Callable[[str], dict[str, Any]]) -> N
     assert tmpl is not None
 
 
-# ----- H19: layout tokens must not leak into the AST -----
+# ----- Layout tokens do not leak into the AST -----
 
 
 def _walk_layout_nodes(node: Any) -> list[ASTNode]:
@@ -204,32 +207,135 @@ def _walk_layout_nodes(node: Any) -> list[ASTNode]:
 
 
 def test_layout_tokens_absent_from_ast(parse: Callable[[str], dict[str, Any]]) -> None:
-    """H19: NEWLINE/INDENT/DEDENT/EOF never appear as AST nodes."""
+    """Layout tokens (NEWLINE/INDENT/DEDENT/EOF) never appear as AST nodes."""
     ast = parse("fn main() -> none:\n    if a:\n        let x: int32 = 1\n    else:\n        let y: int32 = 2\n")
     assert _walk_layout_nodes(ast) == []
 
 
 def test_ternary_does_not_embed_layout_nodes(parse: Callable[[str], dict[str, Any]]) -> None:
-    """H19 + M10: TERNARY_EXPRESSION children contain only the operands."""
+    """TERNARY_EXPRESSION children contain only the operands."""
     ast = parse("fn main() -> none:\n    let z: int32 = a ? 1 : 2\n")
     tern = find_first(ast, ASTType.TERNARY_EXPRESSION)
     assert tern is not None
     assert _walk_layout_nodes(tern) == []
 
 
-# ----- Known bugs (xfail) -----
+# ----- Binary/logical node values are enums -----
 
 
-@pytest.mark.xfail(reason="C3: pipe parser reparses LHS")
+@pytest.mark.parametrize(
+    "source_fragment, node_type, expected",
+    [
+        ("let x = 1 + 2", ASTType.BINARY_EXPRESSION, TokenOperator.PLUS),
+        ("let x = 1 - 2", ASTType.BINARY_EXPRESSION, TokenOperator.MINUS),
+        ("let x = 1 * 2", ASTType.BINARY_EXPRESSION, TokenOperator.MULTIPLY),
+        ("let x = 1 / 2", ASTType.BINARY_EXPRESSION, TokenOperator.DIVIDE),
+        ("let x = 1 % 2", ASTType.BINARY_EXPRESSION, TokenOperator.MOD),
+        ("let x = 1 == 2", ASTType.LOGICAL_EXPRESSION, TokenOperator.EQUAL_EQUAL),
+        ("let x = 1 < 2", ASTType.LOGICAL_EXPRESSION, TokenOperator.LESS),
+        ("let x = a and b", ASTType.LOGICAL_EXPRESSION, TokenKeyword.AND),
+        ("let x = a or b", ASTType.LOGICAL_EXPRESSION, TokenKeyword.OR),
+        ("let x = -y", ASTType.UNARY_EXPRESSION, TokenOperator.MINUS),
+        ("let x = not y", ASTType.UNARY_EXPRESSION, TokenKeyword.NOT),
+    ],
+)
+def test_expression_node_value_is_enum(
+    parse: Callable[[str], dict[str, Any]],
+    source_fragment: str,
+    node_type: ASTType,
+    expected: Any,
+) -> None:
+    ast = parse(f"fn main() -> none:\n    {source_fragment}\n")
+    node = find_first(ast, node_type)
+    assert node is not None
+    assert node.value is expected
+
+
+# ----- Pipe expressions -----
+
+
 def test_pipe_expression_simple(parse: Callable[[str], dict[str, Any]]) -> None:
     ast = parse("fn main() -> none:\n    let x = 1 |> inc\n")
-    assert find_first(ast, ASTType.PIPE_EXPRESSION) is not None
+    pipe = find_first(ast, ASTType.PIPE_EXPRESSION)
+    assert pipe is not None
+    assert pipe.children[0].type == ASTType.INTEGER_LITERAL
+    assert pipe.children[1].type == ASTType.IDENTIFIER
+    assert pipe.children[1].value == "inc"
 
 
-@pytest.mark.xfail(reason="C3: pipe chain")
 def test_pipe_expression_chain(parse: Callable[[str], dict[str, Any]]) -> None:
     ast = parse("fn main() -> none:\n    let x = a |> b |> c\n")
-    assert find_first(ast, ASTType.PIPE_EXPRESSION) is not None
+    pipe = find_first(ast, ASTType.PIPE_EXPRESSION)
+    assert pipe is not None
+    # Left-nested: PIPE_EXPRESSION(PIPE_EXPRESSION(a, b), c)
+    inner = pipe.children[0]
+    assert inner.type == ASTType.PIPE_EXPRESSION
+    assert inner.children[0].value == "a"
+    assert inner.children[1].value == "b"
+    assert pipe.children[1].value == "c"
+
+
+def test_pipe_function_call_rhs(parse: Callable[[str], dict[str, Any]]) -> None:
+    """Parser keeps the RHS call shape as written; the analyzer (§11.3) is
+    responsible for prepending the piped value as the first argument."""
+    ast = parse("fn main() -> none:\n    let x = 1 |> add(5)\n")
+    pipe = find_first(ast, ASTType.PIPE_EXPRESSION)
+    assert pipe is not None
+    call = pipe.children[1]
+    assert call.type == ASTType.CALL_EXPRESSION
+    assert call.value == "add"
+    assert len(call.children) == 1
+    assert call.children[0].type == ASTType.INTEGER_LITERAL
+
+
+def test_pipe_placeholder_binary(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse("fn main() -> none:\n    let x = 10 |> _ + 5\n")
+    pipe = find_first(ast, ASTType.PIPE_EXPRESSION)
+    assert pipe is not None
+    rhs = pipe.children[1]
+    assert rhs.type == ASTType.BINARY_EXPRESSION
+    assert rhs.children[0].value == "_"
+    assert rhs.children[1].value == "5"
+
+
+def test_pipe_placeholder_chain(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse("fn main() -> none:\n    let x = 10 |> _ + 5 |> _ / 3\n")
+    pipe = find_first(ast, ASTType.PIPE_EXPRESSION)
+    assert pipe is not None
+    inner = pipe.children[0]
+    assert inner.type == ASTType.PIPE_EXPRESSION
+    assert inner.children[1].children[0].value == "_"
+    outer_rhs = pipe.children[1]
+    assert outer_rhs.type == ASTType.BINARY_EXPRESSION
+    assert outer_rhs.children[0].value == "_"
+    assert outer_rhs.children[1].value == "3"
+
+
+def test_assignment_with_pipe_rhs(parse: Callable[[str], dict[str, Any]]) -> None:
+    """`x = y |> f` parses as `x = (y |> f)`."""
+    ast = parse("fn main() -> none:\n    let x: int32 = 0\n    x = y |> f\n")
+    body = find_all(ast, ASTType.MAIN_DECLARATION)[0].children
+    outer = body[-1]
+    assert outer.type == ASTType.ASSIGNMENT_EXPRESSION
+    assert outer.children[0].value == "x"
+    assert outer.children[1].type == ASTType.PIPE_EXPRESSION
+
+
+def test_pipe_rejects_implicit_rebind(parse: Callable[[str], dict[str, Any]]) -> None:
+    from src.parser import ParserError
+
+    with pytest.raises(ExceptionGroup) as excinfo:
+        parse("fn main() -> none:\n    let y = x |> x\n")
+    rebind = [e for e in excinfo.value.exceptions if isinstance(e, ParserError)]
+    assert rebind and "Implicit rebind" in str(rebind[0])
+
+
+def test_pipe_member_access_rhs_rejected(parse: Callable[[str], dict[str, Any]]) -> None:
+    from src.parser import ParserError
+
+    with pytest.raises(ExceptionGroup) as excinfo:
+        parse("fn main() -> none:\n    let y = arr |> items.map\n")
+    assert any(isinstance(e, ParserError) for e in excinfo.value.exceptions)
 
 
 def test_bare_return_without_expression(

@@ -10,7 +10,7 @@ from typing import Any, Callable
 import pytest
 
 from src.parser import ASTType
-from src.lexer import TokenAnnotationTypes
+from src.lexer import TokenAnnotationTypes, TokenKeyword, TokenOperator
 
 from conftest import find_all, find_first
 
@@ -21,13 +21,13 @@ from conftest import find_all, find_first
 @pytest.mark.parametrize(
     "operator, source_fragment",
     [
-        ("-", "let x = -y"),
-        ("not", "let x = not y"),
+        (TokenOperator.MINUS, "let x = -y"),
+        (TokenKeyword.NOT, "let x = not y"),
     ],
 )
 def test_unary_expression_parses(
     parse: Callable[[str], dict[str, Any]],
-    operator: str,
+    operator: Any,
     source_fragment: str,
 ) -> None:
     src = f"fn main() -> none:\n    {source_fragment}\n"
@@ -35,7 +35,7 @@ def test_unary_expression_parses(
     unary = find_first(ast, ASTType.UNARY_EXPRESSION)
     assert unary is not None
     assert unary.children[0].type == ASTType.IDENTIFIER
-    assert str(unary.value).lower() == operator
+    assert unary.value is operator
 
 
 # ----- Binary arithmetic operators -----

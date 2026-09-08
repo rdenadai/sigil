@@ -15,6 +15,7 @@ from src.lexer import (
 )
 from src.parser import ASTDeclaration, ASTFunctionDeclaration, ASTNode, ASTType, ASTTypeValue, Parser
 
+
 def test_parser_simple_inline_function():
     code = dedent(
         """
@@ -54,7 +55,7 @@ def test_parser_simple_inline_function():
                         children=[
                             ASTNode(
                                 type=ASTType.BINARY_EXPRESSION,
-                                value="+",
+                                value=TokenOperator.PLUS,
                                 token=Token("simple_inline_function.sigil", 3, 13, TokenOperator.PLUS, "+"),
                                 children=[
                                     ASTNode(
@@ -88,7 +89,7 @@ def test_parser_simple_inline_function():
             ASTNode(
                 type=ASTType.MAIN_DECLARATION,
                 value=ASTFunctionDeclaration(
-                    name=TokenKeyword.MAIN,
+                    name="main",
                     params=[],
                     return_type=TokenAnnotationTypes.NONE,
                 ),
@@ -148,6 +149,7 @@ def test_parser_simple_inline_function():
     }
     assert ast == expected_ast
 
+
 def test_parser_inline_function_no_params():
     code = dedent(
         """
@@ -193,7 +195,7 @@ def test_parser_inline_function_no_params():
             ASTNode(
                 type=ASTType.MAIN_DECLARATION,
                 value=ASTFunctionDeclaration(
-                    name=TokenKeyword.MAIN,
+                    name="main",
                     params=[],
                     return_type=TokenAnnotationTypes.NONE,
                 ),
@@ -229,6 +231,7 @@ def test_parser_inline_function_no_params():
         ],
     }
     assert ast == expected_ast
+
 
 def test_parser_inline_function_complex_types():
     code = dedent(
@@ -311,7 +314,7 @@ def test_parser_inline_function_complex_types():
             ASTNode(
                 type=ASTType.MAIN_DECLARATION,
                 value=ASTFunctionDeclaration(
-                    name=TokenKeyword.MAIN,
+                    name="main",
                     params=[],
                     return_type=TokenAnnotationTypes.NONE,
                 ),
@@ -497,6 +500,7 @@ def test_parser_inline_function_complex_types():
     }
     assert ast == expected_ast
 
+
 @pytest.mark.parametrize("lambda_symbol", ["λ", "lambda"])
 def test_parser_simple_lambda_function(lambda_symbol: str):
     code = dedent(
@@ -539,7 +543,7 @@ def test_parser_simple_lambda_function(lambda_symbol: str):
                         children=[
                             ASTNode(
                                 type=ASTType.BINARY_EXPRESSION,
-                                value="+",
+                                value=TokenOperator.PLUS,
                                 token=Token(
                                     "simple_lambda_function.sigil", 2, 24 + lambda_offset, TokenOperator.PLUS, "+"
                                 ),
@@ -575,7 +579,7 @@ def test_parser_simple_lambda_function(lambda_symbol: str):
             ASTNode(
                 type=ASTType.MAIN_DECLARATION,
                 value=ASTFunctionDeclaration(
-                    name=TokenKeyword.MAIN,
+                    name="main",
                     params=[],
                     return_type=TokenAnnotationTypes.NONE,
                 ),
@@ -610,6 +614,7 @@ def test_parser_simple_lambda_function(lambda_symbol: str):
         ],
     }
     assert ast == expected_ast
+
 
 @pytest.mark.parametrize("lambda_symbol", ["λ", "lambda"])
 def test_parser_lambda_function(lambda_symbol: str):
@@ -655,7 +660,7 @@ def test_parser_lambda_function(lambda_symbol: str):
                         children=[
                             ASTNode(
                                 type=ASTType.BINARY_EXPRESSION,
-                                value="+",
+                                value=TokenOperator.PLUS,
                                 token=Token(
                                     "lambda_function.sigil", 2, 47 + lambda_offset, TokenOperator.PLUS, "+"
                                 ),  # Adjusted column
@@ -691,7 +696,7 @@ def test_parser_lambda_function(lambda_symbol: str):
             ASTNode(
                 type=ASTType.MAIN_DECLARATION,
                 value=ASTFunctionDeclaration(
-                    name=TokenKeyword.MAIN,
+                    name="main",
                     params=[],
                     return_type=TokenAnnotationTypes.NONE,
                 ),

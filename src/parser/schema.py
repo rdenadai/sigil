@@ -105,10 +105,13 @@ class ASTTypeValue:
     Attributes:
         name: Parameter name.
         value: ``TokenAnnotationTypes`` member, or ``NONE`` when untyped.
+        type_name: Declared custom type name (e.g. ``"Person"``) when
+            ``value`` is ``OBJECT``, else ``None``.
     """
 
     name: str
     value: Any
+    type_name: str | None = None
 
 
 @dataclass(slots=True)
@@ -116,14 +119,17 @@ class ASTFunctionDeclaration:
     """Signature and body metadata for a function or lambda.
 
     Attributes:
-        name: Function name (``"<lambda>"`` for lambdas, ``MAIN`` for main).
+        name: Function name (``"<lambda>"`` for lambdas, ``"main"`` for main).
         params: Typed parameters as ``ASTTypeValue`` list.
         return_type: ``TokenAnnotationTypes`` member, or ``NONE``.
+        return_type_name: Declared custom return type name when
+            ``return_type`` is ``OBJECT``, else ``None``.
     """
 
     name: str
     params: list[ASTTypeValue]
     return_type: str | None
+    return_type_name: str | None = None
 
 
 @dataclass(slots=True)
@@ -133,10 +139,13 @@ class ASTDeclaration:
     Attributes:
         name: Declared identifier.
         var_type: Declared type, inferred type, or ``NONE``.
+        type_name: Declared custom type name (e.g. ``"Person"``) when
+            ``var_type`` is ``OBJECT``, else ``None``.
     """
 
     name: str
     var_type: str | None
+    type_name: str | None = None
 
 
 @dataclass(slots=True)
@@ -149,6 +158,8 @@ class ASTClassAttribute:
         is_static: Whether declared with ``static``.
         is_pub: Whether declared with ``pub``.
         is_const: Whether declared with ``const``.
+        type_name: Declared custom type name when ``attr_type`` is
+            ``OBJECT``, else ``None``.
     """
 
     name: str
@@ -156,6 +167,7 @@ class ASTClassAttribute:
     is_static: bool
     is_pub: bool
     is_const: bool
+    type_name: str | None = None
 
 
 @dataclass(slots=True)

@@ -11,6 +11,7 @@ from src.lexer import (
 )
 from src.parser import ASTDeclaration, ASTFunctionDeclaration, ASTNode, ASTType, Parser
 
+
 def test_parse_simple_ternary():
     code = dedent(
         """
@@ -32,7 +33,7 @@ def test_parse_simple_ternary():
             ASTNode(
                 type=ASTType.MAIN_DECLARATION,
                 value=ASTFunctionDeclaration(
-                    name=TokenKeyword.MAIN,
+                    name="main",
                     params=[],
                     return_type=TokenAnnotationTypes.NONE,
                 ),
@@ -99,6 +100,7 @@ def test_parse_simple_ternary():
     }
     assert ast == expected_ast
 
+
 def test_parse_complex_ternary():
     code = dedent(
         """
@@ -123,7 +125,7 @@ def test_parse_complex_ternary():
             ASTNode(
                 type=ASTType.MAIN_DECLARATION,
                 value=ASTFunctionDeclaration(
-                    name=TokenKeyword.MAIN,
+                    name="main",
                     params=[],
                     return_type=TokenAnnotationTypes.NONE,
                 ),
@@ -263,6 +265,7 @@ def test_parse_complex_ternary():
     }
     assert ast == expected_ast
 
+
 def test_parse_multi_line_complex_ternary():
     code = dedent(
         """
@@ -289,7 +292,7 @@ def test_parse_multi_line_complex_ternary():
             ASTNode(
                 type=ASTType.MAIN_DECLARATION,
                 value=ASTFunctionDeclaration(
-                    name=TokenKeyword.MAIN,
+                    name="main",
                     params=[],
                     return_type=TokenAnnotationTypes.NONE,
                 ),

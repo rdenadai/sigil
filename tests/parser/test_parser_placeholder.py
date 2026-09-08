@@ -100,5 +100,6 @@ def test_parser_placeholder_change_does_not_mask_existing_errors(
     must not swallow ParserError for genuinely broken input."""
     from src.parser.schema import ParserError
 
-    with pytest.raises(ParserError):
+    with pytest.raises(ExceptionGroup) as excinfo:
         parse(bad_source)
+    assert any(isinstance(e, ParserError) for e in excinfo.value.exceptions)

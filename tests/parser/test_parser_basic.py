@@ -11,6 +11,7 @@ from src.lexer import (
 )
 from src.parser import ASTDeclaration, ASTFunctionDeclaration, ASTNode, ASTType, ASTTypeValue, Parser
 
+
 def test_parser_simple_declaration_expression():
     code = "let x = 42".strip()
 
@@ -43,6 +44,7 @@ def test_parser_simple_declaration_expression():
     }
 
     assert ast == expected_ast
+
 
 def test_parser_multiple_statements():
     code = dedent(
@@ -140,7 +142,7 @@ def test_parser_multiple_statements():
                                 ),
                             ),
                         ],
-                        value="+",
+                        value=TokenOperator.PLUS,
                         token=Token(
                             filename="multiple_statements.sigil",
                             line=3,
@@ -161,6 +163,7 @@ def test_parser_multiple_statements():
         ],
     }
     assert ast == expected_ast
+
 
 def test_parser_multiple_statements_with_parentheses():
     code = dedent(
@@ -185,11 +188,11 @@ def test_parser_multiple_statements_with_parentheses():
                 children=[
                     ASTNode(
                         type=ASTType.BINARY_EXPRESSION,
-                        value="*",
+                        value=TokenOperator.MULTIPLY,
                         children=[
                             ASTNode(
                                 type=ASTType.BINARY_EXPRESSION,
-                                value="+",
+                                value=TokenOperator.PLUS,
                                 children=[
                                     ASTNode(
                                         type=ASTType.INTEGER_LITERAL,
@@ -257,11 +260,11 @@ def test_parser_multiple_statements_with_parentheses():
                 children=[
                     ASTNode(
                         type=ASTType.BINARY_EXPRESSION,
-                        value="-",
+                        value=TokenOperator.MINUS,
                         children=[
                             ASTNode(
                                 type=ASTType.BINARY_EXPRESSION,
-                                value="/",
+                                value=TokenOperator.DIVIDE,
                                 children=[
                                     ASTNode(
                                         type=ASTType.IDENTIFIER,
@@ -327,6 +330,7 @@ def test_parser_multiple_statements_with_parentheses():
     }
     assert ast == expected_ast
 
+
 def test_parser_complex_statements_with_parentheses():
     code = dedent(
         """\
@@ -350,15 +354,15 @@ def test_parser_complex_statements_with_parentheses():
                 children=[
                     ASTNode(
                         type=ASTType.BINARY_EXPRESSION,
-                        value="/",
+                        value=TokenOperator.DIVIDE,
                         children=[
                             ASTNode(
                                 type=ASTType.BINARY_EXPRESSION,
-                                value="*",
+                                value=TokenOperator.MULTIPLY,
                                 children=[
                                     ASTNode(
                                         type=ASTType.BINARY_EXPRESSION,
-                                        value="+",
+                                        value=TokenOperator.PLUS,
                                         children=[
                                             ASTNode(
                                                 type=ASTType.INTEGER_LITERAL,
@@ -393,7 +397,7 @@ def test_parser_complex_statements_with_parentheses():
                                     ),
                                     ASTNode(
                                         type=ASTType.BINARY_EXPRESSION,
-                                        value="-",
+                                        value=TokenOperator.MINUS,
                                         children=[
                                             ASTNode(
                                                 type=ASTType.INTEGER_LITERAL,
@@ -470,11 +474,11 @@ def test_parser_complex_statements_with_parentheses():
                 children=[
                     ASTNode(
                         type=ASTType.BINARY_EXPRESSION,
-                        value="-",
+                        value=TokenOperator.MINUS,
                         children=[
                             ASTNode(
                                 type=ASTType.BINARY_EXPRESSION,
-                                value="+",
+                                value=TokenOperator.PLUS,
                                 children=[
                                     ASTNode(
                                         type=ASTType.IDENTIFIER,
@@ -489,7 +493,7 @@ def test_parser_complex_statements_with_parentheses():
                                     ),
                                     ASTNode(
                                         type=ASTType.BINARY_EXPRESSION,
-                                        value="*",
+                                        value=TokenOperator.MULTIPLY,
                                         children=[
                                             ASTNode(
                                                 type=ASTType.IDENTIFIER,
@@ -564,6 +568,7 @@ def test_parser_complex_statements_with_parentheses():
     }
     assert ast == expected_ast
 
+
 def test_parser_main_and_complex_numbers():
     code = dedent(
         """\
@@ -588,7 +593,7 @@ def test_parser_main_and_complex_numbers():
         "body": [
             ASTNode(
                 type=ASTType.MAIN_DECLARATION,
-                value=ASTFunctionDeclaration(name=TokenKeyword.MAIN, params=[], return_type=TokenAnnotationTypes.NONE),
+                value=ASTFunctionDeclaration(name="main", params=[], return_type=TokenAnnotationTypes.NONE),
                 children=[
                     ASTNode(
                         type=ASTType.VARIABLE_DECLARATION,
@@ -596,7 +601,7 @@ def test_parser_main_and_complex_numbers():
                         children=[
                             ASTNode(
                                 type=ASTType.BINARY_EXPRESSION,
-                                value="+",
+                                value=TokenOperator.PLUS,
                                 children=[
                                     ASTNode(
                                         type=ASTType.INTEGER_LITERAL,
@@ -644,7 +649,7 @@ def test_parser_main_and_complex_numbers():
                         children=[
                             ASTNode(
                                 type=ASTType.BINARY_EXPRESSION,
-                                value="-",
+                                value=TokenOperator.MINUS,
                                 children=[
                                     ASTNode(
                                         type=ASTType.INTEGER_LITERAL,
@@ -692,7 +697,7 @@ def test_parser_main_and_complex_numbers():
                         children=[
                             ASTNode(
                                 type=ASTType.BINARY_EXPRESSION,
-                                value="+",
+                                value=TokenOperator.PLUS,
                                 children=[
                                     ASTNode(
                                         type=ASTType.IDENTIFIER,
@@ -740,7 +745,7 @@ def test_parser_main_and_complex_numbers():
                         children=[
                             ASTNode(
                                 type=ASTType.BINARY_EXPRESSION,
-                                value="-",
+                                value=TokenOperator.MINUS,
                                 children=[
                                     ASTNode(
                                         type=ASTType.INTEGER_LITERAL,
@@ -875,6 +880,7 @@ def test_parser_main_and_complex_numbers():
     }
     assert ast == expected_ast
 
+
 def test_parser_if_with_more_logical_checks():
     code = dedent(
         """\
@@ -898,7 +904,7 @@ def test_parser_if_with_more_logical_checks():
         "body": [
             ASTNode(
                 type=ASTType.MAIN_DECLARATION,
-                value=ASTFunctionDeclaration(name=TokenKeyword.MAIN, params=[], return_type=TokenAnnotationTypes.NONE),
+                value=ASTFunctionDeclaration(name="main", params=[], return_type=TokenAnnotationTypes.NONE),
                 children=[
                     ASTNode(
                         type=ASTType.VARIABLE_DECLARATION,
@@ -1137,6 +1143,7 @@ def test_parser_if_with_more_logical_checks():
     }
     assert ast == expected_ast
 
+
 def test_parser_function_call():
     code = dedent(
         """\
@@ -1157,7 +1164,7 @@ def test_parser_function_call():
         "body": [
             ASTNode(
                 type=ASTType.MAIN_DECLARATION,
-                value=ASTFunctionDeclaration(name=TokenKeyword.MAIN, params=[], return_type=TokenAnnotationTypes.NONE),
+                value=ASTFunctionDeclaration(name="main", params=[], return_type=TokenAnnotationTypes.NONE),
                 children=[
                     ASTNode(
                         type=ASTType.VARIABLE_DECLARATION,
@@ -1244,6 +1251,7 @@ def test_parser_function_call():
     }
     assert ast == expected_ast
 
+
 def test_parser_function_call_no_args():
     code = dedent(
         """\
@@ -1263,7 +1271,7 @@ def test_parser_function_call_no_args():
         "body": [
             ASTNode(
                 type=ASTType.MAIN_DECLARATION,
-                value=ASTFunctionDeclaration(name=TokenKeyword.MAIN, params=[], return_type=TokenAnnotationTypes.NONE),
+                value=ASTFunctionDeclaration(name="main", params=[], return_type=TokenAnnotationTypes.NONE),
                 children=[
                     ASTNode(
                         type=ASTType.CALL_EXPRESSION,
@@ -1290,6 +1298,7 @@ def test_parser_function_call_no_args():
     }
     assert ast == expected_ast
 
+
 def test_parser_function_call_nested():
     code = dedent(
         """\
@@ -1310,7 +1319,7 @@ def test_parser_function_call_nested():
         "body": [
             ASTNode(
                 type=ASTType.MAIN_DECLARATION,
-                value=ASTFunctionDeclaration(name=TokenKeyword.MAIN, params=[], return_type=TokenAnnotationTypes.NONE),
+                value=ASTFunctionDeclaration(name="main", params=[], return_type=TokenAnnotationTypes.NONE),
                 children=[
                     ASTNode(
                         type=ASTType.VARIABLE_DECLARATION,
@@ -1421,6 +1430,7 @@ def test_parser_function_call_nested():
     }
     assert ast == expected_ast
 
+
 def test_parser_function_call_with_expression_args():
     code = dedent(
         """\
@@ -1441,7 +1451,7 @@ def test_parser_function_call_with_expression_args():
         "body": [
             ASTNode(
                 type=ASTType.MAIN_DECLARATION,
-                value=ASTFunctionDeclaration(name=TokenKeyword.MAIN, params=[], return_type=TokenAnnotationTypes.NONE),
+                value=ASTFunctionDeclaration(name="main", params=[], return_type=TokenAnnotationTypes.NONE),
                 children=[
                     ASTNode(
                         type=ASTType.VARIABLE_DECLARATION,
@@ -1453,7 +1463,7 @@ def test_parser_function_call_with_expression_args():
                                 children=[
                                     ASTNode(
                                         type=ASTType.BINARY_EXPRESSION,
-                                        value="*",
+                                        value=TokenOperator.MULTIPLY,
                                         children=[
                                             ASTNode(
                                                 type=ASTType.INTEGER_LITERAL,
@@ -1488,7 +1498,7 @@ def test_parser_function_call_with_expression_args():
                                     ),
                                     ASTNode(
                                         type=ASTType.BINARY_EXPRESSION,
-                                        value="-",
+                                        value=TokenOperator.MINUS,
                                         children=[
                                             ASTNode(
                                                 type=ASTType.INTEGER_LITERAL,
@@ -1576,6 +1586,7 @@ def test_parser_function_call_with_expression_args():
     }
     assert ast == expected_ast
 
+
 def test_parser_create_multiple_functions():
     code = dedent(
         """\
@@ -1614,7 +1625,7 @@ def test_parser_create_multiple_functions():
                         children=[
                             ASTNode(
                                 type=ASTType.BINARY_EXPRESSION,
-                                value="+",
+                                value=TokenOperator.PLUS,
                                 children=[
                                     ASTNode(
                                         type=ASTType.IDENTIFIER,
@@ -1667,7 +1678,7 @@ def test_parser_create_multiple_functions():
             ),
             ASTNode(
                 type=ASTType.MAIN_DECLARATION,
-                value=ASTFunctionDeclaration(name=TokenKeyword.MAIN, params=[], return_type=TokenAnnotationTypes.NONE),
+                value=ASTFunctionDeclaration(name="main", params=[], return_type=TokenAnnotationTypes.NONE),
                 children=[
                     ASTNode(
                         type=ASTType.VARIABLE_DECLARATION,

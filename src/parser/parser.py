@@ -88,14 +88,11 @@ class Parser:
         self.tokens = tokens
         self.pos = 0
         self._ast: dict[str, Any] = {"type": ASTType.PROGRAM, "body": []}
+        self._errors: list[ParserError] = []
 
-        # M9: lookup tables are module-level constants (frozen sets / dicts).
-        # Reference them directly instead of copying per instance.
-        # _ast_type_annotations is per-instance because it is a set comprehension
-        # over the TokenAnnotationTypes enum; a module-level frozenset equivalent
-        # would require duplicating the enum iteration. The set construction is
-        # cheap (one pass over the enum) and frozen-frozenset semantics are not
-        # required (the set is read-only after construction).
+        # _ast_type_annotations stays per-instance: a module-level equivalent
+        # would duplicate the enum iteration, and the one-pass set
+        # construction is cheap. The set is read-only after construction.
         self._ast_type_annotations = {kw.name for kw in TokenAnnotationTypes}
 
     @property
@@ -274,6 +271,7 @@ class Parser:
 
             params: list[ASTTypeValue]
             return_type_token: TokenAnnotationTypes = TokenAnnotationTypes.NONE
+            return_type_name = None
             cur = self._current_token()
             if cur is not None and cur.type == TokenOperator.DOUBLE_ARROW:
                 # Zero-param curried lambda: `lambda => body`
@@ -281,11 +279,7 @@ class Parser:
             else:
                 params = self._get_wrapped_params()
                 if self._accept({TokenOperator.ARROW}):
-                    rt = self._match(self._ast_type_annotations)
-                    if isinstance(rt.type, TokenAnnotationTypes):
-                        return_type_token = rt.type
-                    else:
-                        return_type_token = TokenAnnotationTypes[rt.value.upper()]
+                    return_type_token, return_type_name = self._define_attribute_type()
             self._match({TokenOperator.DOUBLE_ARROW})
 
             if (token_n := self._next_token()) and token_n.type == TokenIndentation.INDENT:
@@ -299,6 +293,7 @@ class Parser:
                     name="<lambda>",
                     params=params,
                     return_type=return_type_token,
+                    return_type_name=return_type_name,
                 ),
                 children=body,
                 token=token,
@@ -355,7 +350,7 @@ class Parser:
             right = self._unary()
             return ASTNode(
                 type=ASTType.UNARY_EXPRESSION,
-                value=TokenKeyword.NOT if token.type == TokenKeyword.NOT else token.value,
+                value=token.type,
                 children=[right],
                 token=token,
             )
@@ -370,7 +365,7 @@ class Parser:
             right = self._unary()
             node = ASTNode(
                 type=ASTType.BINARY_EXPRESSION,
-                value=token.value,
+                value=token.type,
                 children=[node, right],
                 token=token,
             )
@@ -389,7 +384,7 @@ class Parser:
             right = self._term()
             node = ASTNode(
                 type=ASTType.BINARY_EXPRESSION,
-                value=token.value,
+                value=token.type,
                 children=[node, right],
                 token=token,
             )
@@ -444,7 +439,7 @@ class Parser:
         """Parse ternary expressions: condition ? true_expr : false_expr.
 
         Layout tokens between `?`, `:`, and operands are consumed but not
-        emitted (H19). TERNARY_EXPRESSION.children contains only the operands
+        emitted. TERNARY_EXPRESSION.children contains only the operands
         (no NEWLINE / INDENT siblings).
         """
         node = self._logical_or_expression()
@@ -465,33 +460,83 @@ class Parser:
 
         return node
 
-    def _pipe_expression(self) -> ASTNode:
-        """Parse pipe expressions: expr |> func |> func."""
-        node = self._logical_or_expression()
+    def _pipe_expression(self, lhs: ASTNode) -> ASTNode:
+        """Parse pipe expressions: expr |> func |> func.
 
-        while token_s := self._accept({TokenOperator.PIPE}):
-            # Can pipe to identifier or function call
-            if (token_m := self._next_token()) and token_m.type == TokenDelimiter.LPAREN:
-                # Function call
-                func_call = self._expression()  # This will parse the function call
-                node = ASTNode(type=ASTType.PIPE_EXPRESSION, children=[node, func_call], token=token_s)
-            else:
-                # Simple identifier
-                func_name = self._match({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER})
-                func_node = ASTNode(type=ASTType.IDENTIFIER, value=func_name.value, token=func_name)
-                node = ASTNode(type=ASTType.PIPE_EXPRESSION, children=[node, func_node], token=token_s)
-
+        ``lhs`` is the already-parsed pipe value; the chain stays
+        left-nested so `a |> b |> c` is PIPE_EXPRESSION(PIPE_EXPRESSION(a, b), c).
+        """
+        node = lhs
+        while (token_s := self._accept({TokenOperator.PIPE})) is not None:
+            rhs = self._pipe_rhs(node)
+            node = ASTNode(type=ASTType.PIPE_EXPRESSION, children=[node, rhs], token=token_s)
         return node
 
-    def _expression(self) -> ASTNode:
-        """Parses a full expression, including assignment and pipe chains."""
+    def _pipe_rhs(self, lhs: ASTNode) -> ASTNode:
+        """Parse the RHS of `|>`.
 
-        # Try ternary first (lowest precedence)
+        Accepts three shapes:
+        - IDENTIFIER followed by LPAREN -> function call form `f(a, b)`
+        - IDENTIFIER                    -> simple identifier form `f`
+        - PLACEHOLDER (`_`)             -> placeholder expression form
+        Rejects anything else, and rejects the implicit-rebind form where the
+        RHS identifier shadows the LHS identifier without `_`.
+        """
+        current = self._current_token()
+        if current is None:
+            raise ParserError("Pipe RHS expected before end of input", None, None, None, None)
+
+        # `|> f(a, b)`  -> f(value, a, b). The first token is `f`, not `(`,
+        # so we must look ahead one token to disambiguate.
+        if (
+            current.type == TokenIdentifier.IDENTIFIER
+            and self._next_token() is not None
+            and self._next_token().type == TokenDelimiter.LPAREN
+        ):
+            return self._factor()  # CALL_EXPRESSION path handles `f(...)`
+
+        # `|> _ op rhs`  -> value op rhs
+        if current.type == TokenIdentifier.PLACEHOLDER:
+            return self._placeholder_expression()
+
+        # `|> f`  -> f(value)  (and reject implicit rebind)
+        if current.type == TokenIdentifier.IDENTIFIER:
+            fn_tok = self._match({TokenIdentifier.IDENTIFIER})
+            if isinstance(lhs, ASTNode) and lhs.type == ASTType.IDENTIFIER and lhs.value == fn_tok.value:
+                raise ParserError(
+                    f"Implicit rebind of '{fn_tok.value}' in pipe RHS; use '_' placeholder",
+                    current.type,
+                    current.value,
+                    current.line,
+                    current.column,
+                )
+            return ASTNode(type=ASTType.IDENTIFIER, value=fn_tok.value, token=fn_tok)
+
+        raise ParserError(
+            "Pipe RHS must be identifier, function call, or placeholder expression",
+            current.type,
+            current.value,
+            current.line,
+            current.column,
+        )
+
+    def _placeholder_expression(self) -> ASTNode:
+        """Parse the RHS of `|> _` — a binary/logical expression whose `_`
+        operand refers to the piped value.
+
+        Parses at pipe/assignment precedence so chained pipes stay
+        left-nested. The `_` stays as an IDENTIFIER node at AST level; the
+        analyzer substitutes the piped value (see 10-pipe-operator.md §11.3).
+        """
+        return self._logical_or_expression()
+
+    def _expression(self) -> ASTNode:
+        """Parses a full expression: assignment, then an optional pipe chain."""
+
         node = self._assignment_expression()
 
-        # Then try pipe expressions
         if (token := self._current_token()) and token.type == TokenOperator.PIPE:
-            return self._pipe_expression()
+            return self._pipe_expression(node)
 
         return node
 
@@ -500,7 +545,7 @@ class Parser:
         node = self._ternary_expression()
 
         if token := self._accept({TokenOperator.EQUAL}):
-            value = self._ternary_expression()
+            value = self._expression()
             if node.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
                 raise ParserError("Invalid assignment target", node.type, node.value)
             return ASTNode(type=ASTType.ASSIGNMENT_EXPRESSION, children=[node, value], token=token)
@@ -514,9 +559,10 @@ class Parser:
         identifier_token = self._match({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER})
 
         attr_type = None
+        type_name = None
         if (token := self._current_token()) and token.type == TokenDelimiter.COLON:
             self._match({TokenDelimiter.COLON})
-            attr_type = self._define_attribute_type()
+            attr_type, type_name = self._define_attribute_type()
 
         token_assign = self._accept({TokenOperator.EQUAL})
         if token_assign:
@@ -533,6 +579,7 @@ class Parser:
             value=ASTDeclaration(
                 name=identifier_token.value,
                 var_type=TokenAnnotationTypes.NONE if attr_type is None else attr_type,
+                type_name=type_name,
             ),
             children=[value],
             token=identifier_token,
@@ -541,7 +588,7 @@ class Parser:
     def _get_blocks(self) -> list[ASTNode]:
         """Consume a sequence of layout tokens (NEWLINE/INDENT/DEDENT/EOF).
 
-        Layout tokens are NOT part of the AST (H19). They live only in the
+        Layout tokens are NOT part of the AST. They live only in the
         token stream; consumers that need them (debuggers, error reporting,
         source maps) can still inspect the token list. This method returns
         an empty list and advances the cursor.
@@ -589,11 +636,12 @@ class Parser:
         while True:
             param_name = self._match({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER})
             attr_type = TokenAnnotationTypes.NONE
+            type_name = None
             if (token_m := self._current_token()) and token_m.type == TokenDelimiter.COLON:
                 self._match({TokenDelimiter.COLON})
-                attr_type = self._define_attribute_type()
+                attr_type, type_name = self._define_attribute_type()
 
-            params.append(ASTTypeValue(name=param_name.value, value=attr_type))
+            params.append(ASTTypeValue(name=param_name.value, value=attr_type, type_name=type_name))
 
             if (token_t := self._current_token()) and token_t.type == TokenDelimiter.COMMA:
                 self._match({TokenDelimiter.COMMA})
@@ -690,9 +738,10 @@ class Parser:
         self._match({TokenDelimiter.RPAREN})
 
         attr_type = TokenAnnotationTypes.NONE
+        return_type_name = None
         if (token_an := self._current_token()) and token_an.type == TokenOperator.ARROW:
             self._match({TokenOperator.ARROW})
-            attr_type = self._define_attribute_type()
+            attr_type, return_type_name = self._define_attribute_type()
 
         self._match({TokenDelimiter.COLON})
         token_m = self._match({TokenIndentation.NEWLINE})
@@ -703,9 +752,10 @@ class Parser:
         return ASTNode(
             type=ASTType.MAIN_DECLARATION if is_main else ASTType.FUNCTION_DECLARATION,
             value=ASTFunctionDeclaration(
-                name=TokenKeyword.MAIN if is_main else func_name_token.value,
+                name="main" if is_main else func_name_token.value,
                 params=params,
                 return_type=attr_type,
+                return_type_name=return_type_name,
             ),
             children=body,
             token=token_f,
@@ -733,33 +783,54 @@ class Parser:
             return False
         return tok.type not in {TokenDelimiter.RPAREN, TokenDelimiter.COMMA, TokenDelimiter.COLON}
 
-    def _define_attribute_type(self) -> TokenAnnotationTypes:
-        """Parse optional type annotation for variables and attributes.
+    def _define_attribute_type(self) -> tuple[TokenAnnotationTypes, str | None]:
+        """Parse the type annotation that follows a ``:``.
 
         The lexer canonicalizes aliases (``int`` -> ``INT32``), so the token
-        type itself is the canonical ``TokenAnnotationTypes`` member.
+        type itself is the canonical ``TokenAnnotationTypes`` member. Custom
+        types (``: Person``) map to ``OBJECT`` and the declared name is
+        returned alongside so the analyzer can resolve the class later.
+        A missing annotation after ``:`` is a syntax error. The ``_``
+        placeholder is rejected: ``let x: _ = 1`` is not a type annotation.
+
+        Returns:
+            ``(annotation, custom_name)`` — ``custom_name`` is the declared
+            identifier for custom types, else ``None``.
         """
-        attr_type = TokenAnnotationTypes.NONE
-        type_token = self._accept(
-            {TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER} | self._ast_type_annotations
-        )
-        if type_token:
-            if type_token.type == TokenIdentifier.IDENTIFIER:
-                attr_type = TokenAnnotationTypes.OBJECT  # Custom types default to OBJECT
-            elif isinstance(type_token.type, TokenAnnotationTypes):
-                attr_type = type_token.type
-            else:
-                attr_type = TokenAnnotationTypes[type_token.value.upper()]
-        return attr_type
+        type_token = self._accept({TokenIdentifier.IDENTIFIER} | self._ast_type_annotations)
+        if type_token is None:
+            token = self._current_token()
+            if token is not None and token.type == TokenIdentifier.PLACEHOLDER:
+                raise ParserError(
+                    "Placeholder '_' is not a valid type annotation",
+                    token.type,
+                    token.value,
+                    token.line,
+                    token.column,
+                )
+            raise ParserError(
+                "Expected type annotation after ':'",
+                token.type if token else None,
+                token.value if token else None,
+                token.line if token else None,
+                token.column if token else None,
+            )
+        if type_token.type == TokenIdentifier.IDENTIFIER:
+            # Custom type: OBJECT annotation, keep the declared name.
+            return TokenAnnotationTypes.OBJECT, type_token.value
+        if isinstance(type_token.type, TokenAnnotationTypes):
+            return type_token.type, None
+        return TokenAnnotationTypes[type_token.value.upper()], None
 
     def _class_attribute_definition(self, is_static: bool, is_pub: bool, is_const: bool) -> ASTNode:
         """Parse class attribute definitions with optional visibility and const modifiers."""
         identifier_token = self._match({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER})
 
         attr_type = TokenAnnotationTypes.NONE
+        type_name = None
         if (token := self._current_token()) and token.type == TokenDelimiter.COLON:
             self._match({TokenDelimiter.COLON})
-            attr_type = self._define_attribute_type()
+            attr_type, type_name = self._define_attribute_type()
 
         value = ASTNode(type=ASTType.NONE_LITERAL, value=None, token=None)
         # Optional initialization
@@ -775,6 +846,7 @@ class Parser:
                 is_static=is_static,
                 is_pub=is_pub,
                 is_const=is_const,
+                type_name=type_name,
             ),
             children=[value],
             token=identifier_token,
@@ -797,7 +869,7 @@ class Parser:
         self._match({TokenIndentation.NEWLINE})
 
         # Parse class body. Consume leading INDENT and trailing DEDENT but
-        # do not emit layout nodes (H19).
+        # do not emit layout nodes.
         self._match({TokenIndentation.INDENT})
         members: list[ASTNode] = []
         while (token := self._current_token()) and token.type != TokenIndentation.DEDENT:
@@ -850,7 +922,7 @@ class Parser:
         if token.type == TokenKeyword.CLASS:
             return self._class_statement()
 
-        # Consume layout tokens silently (H19) before falling back to expression.
+        # Consume layout tokens silently before falling back to expression.
         if token.type in {
             TokenIndentation.NEWLINE,
             TokenIndentation.INDENT,
@@ -862,13 +934,44 @@ class Parser:
 
         return self._expression()
 
+    def _synchronize(self) -> None:
+        """Skip tokens to the next statement boundary after a parse error.
+
+        Stops at NEWLINE / DEDENT / EOF without consuming the boundary; the
+        normal statement flow consumes it, so progress is always made.
+
+        Limitation: a malformed block-opening statement (e.g. ``if true``
+        missing its body opener) escapes its enclosing block and may leak
+        subsequent statements to the parent before the block's DEDENT is
+        reached. Truly indentation-aware recovery is future work.
+        """
+        while (token := self._current_token()) and token.type not in {
+            TokenIndentation.NEWLINE,
+            TokenIndentation.DEDENT,
+            TokenIndentation.EOF,
+        }:
+            self._advance()
+
     def parse(self) -> dict[str, Any]:
         """Parses the token stream and returns the root Program AST node.
 
+        Parse errors are collected and reported together as an
+        ``ExceptionGroup`` at the end (matching the lexer's contract);
+        statements after an error are still parsed when possible.
+
         Returns:
             A dict with ``type`` (ASTType.PROGRAM) and ``body`` (top-level nodes).
+
+        Raises:
+            ExceptionGroup: wrapping every ``ParserError`` found, if any.
         """
         while self._current_token():
-            if stmt := self._statement():
-                self._ast["body"].append(stmt)
+            try:
+                if stmt := self._statement():
+                    self._ast["body"].append(stmt)
+            except ParserError as error:
+                self._errors.append(error)
+                self._synchronize()
+        if self._errors:
+            raise ExceptionGroup("Parsing errors occurred", self._errors)
         return self._ast

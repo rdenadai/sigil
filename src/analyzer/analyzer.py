@@ -11,7 +11,7 @@ from collections.abc import Callable
 from typing import Any
 
 from src.analyzer.schema import SemanticError, Symbol, SymbolVar, TypeMismatchError
-from src.lexer.token import TokenAnnotationTypes
+from src.lexer.token import TokenAnnotationTypes, TokenOperator
 from src.parser.schema import ASTNode, ASTType
 
 # Range bounds for integer type checking
@@ -101,7 +101,7 @@ class NodeVisitor:
     """Dispatches AST nodes to ``_visit_<TypeName>`` methods by node type.
 
     Layout nodes (NewLine, Indent, Dedent, EOF) are no longer produced by the
-    parser (H19, 2026-09-06), so no filtering is needed here.
+    parser, so no filtering is needed here.
     """
 
     def visit(self, node: ASTNode) -> Any:
@@ -345,8 +345,9 @@ class SemanticAnalyzer(NodeVisitor):
 
         if left_type != right_type:
             if left_type not in NUMERIC_TYPES or right_type not in NUMERIC_TYPES:
+                op = node.value.value if isinstance(node.value, TokenOperator) else node.value
                 self._raise_error(
-                    f"Cannot perform operation '{node.value}' between {left_type.lower()} and {right_type.lower()}",
+                    f"Cannot perform operation '{op}' between {left_type.lower()} and {right_type.lower()}",
                     node,
                     TypeMismatchError,
                 )

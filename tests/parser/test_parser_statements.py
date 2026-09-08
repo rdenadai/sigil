@@ -4,16 +4,15 @@ from typing import Any
 import pytest
 
 from conftest import find_all, find_first
+from src.lexer import TokenAnnotationTypes
 from src.parser import ASTType
 
 
 def test_main_declaration_shape(parse: Callable[[str], dict[str, Any]]) -> None:
-    from src.lexer import TokenKeyword
-
     ast = parse("fn main() -> none:\n    let x: int32 = 1\n")
     mains = find_all(ast, ASTType.MAIN_DECLARATION)
     assert len(mains) == 1
-    assert mains[0].value.name == TokenKeyword.MAIN
+    assert mains[0].value.name == "main"
     assert mains[0].value.return_type == "NONE"
 
 
@@ -336,3 +335,52 @@ def test_default_node_token_mutation_does_not_propagate(
     decls = find_all(ast, ASTType.VARIABLE_DECLARATION)
     decls[0].children[0].token = sentinel
     assert decls[1].children[0].token is not sentinel
+
+
+# ----- Custom type names -----
+
+
+def test_custom_type_keeps_name(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse("fn main() -> none:\n    let x: Person\n")
+    decl = find_all(ast, ASTType.VARIABLE_DECLARATION)[0]
+    assert decl.value.var_type == TokenAnnotationTypes.OBJECT
+    assert decl.value.type_name == "Person"
+
+
+def test_builtin_type_has_no_custom_name(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse("fn main() -> none:\n    let x: int32 = 1\n")
+    decl = find_all(ast, ASTType.VARIABLE_DECLARATION)[0]
+    assert decl.value.type_name is None
+
+
+def test_custom_type_in_param_keeps_name(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse("fn hire(p: Person) -> none:\n    return\n")
+    func = find_all(ast, ASTType.FUNCTION_DECLARATION)[0]
+    assert func.value.params[0].value == TokenAnnotationTypes.OBJECT
+    assert func.value.params[0].type_name == "Person"
+
+
+def test_custom_type_in_function_return_keeps_name(
+    parse: Callable[[str], dict[str, Any]],
+) -> None:
+    ast = parse("fn make() -> Person:\n    return\n")
+    func = find_all(ast, ASTType.FUNCTION_DECLARATION)[0]
+    assert func.value.return_type == TokenAnnotationTypes.OBJECT
+    assert func.value.return_type_name == "Person"
+
+
+def test_custom_type_in_class_attribute_keeps_name(
+    parse: Callable[[str], dict[str, Any]],
+) -> None:
+    ast = parse("class Team:\n    pub lead: Person\n")
+    attr = find_all(ast, ASTType.CLASS_ATTRIBUTE)[0]
+    assert attr.value.attr_type == TokenAnnotationTypes.OBJECT
+    assert attr.value.type_name == "Person"
+
+
+def test_missing_annotation_after_colon_raises(parse: Callable[[str], dict[str, Any]]) -> None:
+    from src.parser import ParserError
+
+    with pytest.raises(ExceptionGroup) as excinfo:
+        parse("fn main() -> none:\n    let x: = 1\n")
+    assert any(isinstance(e, ParserError) and "Expected type annotation" in str(e) for e in excinfo.value.exceptions)

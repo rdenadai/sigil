@@ -11,6 +11,7 @@ from src.lexer import (
 )
 from src.parser import ASTDeclaration, ASTFunctionDeclaration, ASTNode, ASTType, ASTTypeValue, Parser
 
+
 def test_parse_simple_multi_line_ifs():
     code = dedent(
         """
@@ -42,7 +43,7 @@ def test_parse_simple_multi_line_ifs():
             ASTNode(
                 type=ASTType.MAIN_DECLARATION,
                 value=ASTFunctionDeclaration(
-                    name=TokenKeyword.MAIN,
+                    name="main",
                     params=[],
                     return_type=TokenAnnotationTypes.NONE,
                 ),
@@ -290,6 +291,7 @@ def test_parse_simple_multi_line_ifs():
     }
     assert ast == expected_ast
 
+
 def test_parse_simple_multi_line_ifs_with_internal_assignments():
     code = dedent(
         """
@@ -318,7 +320,7 @@ def test_parse_simple_multi_line_ifs_with_internal_assignments():
             ASTNode(
                 type=ASTType.MAIN_DECLARATION,
                 value=ASTFunctionDeclaration(
-                    name=TokenKeyword.MAIN,
+                    name="main",
                     params=[],
                     return_type=TokenAnnotationTypes.NONE,
                 ),
@@ -536,6 +538,7 @@ def test_parse_simple_multi_line_ifs_with_internal_assignments():
     }
     assert ast == expected_ast
 
+
 def test_parse_simple_multi_line_functions():
     code = dedent(
         """
@@ -576,7 +579,7 @@ def test_parse_simple_multi_line_functions():
                         children=[
                             ASTNode(
                                 type=ASTType.BINARY_EXPRESSION,
-                                value="+",
+                                value=TokenOperator.PLUS,
                                 token=Token("simple_multi_line_functions.sigil", 3, 13, TokenOperator.PLUS, "+"),
                                 children=[
                                     ASTNode(
@@ -602,7 +605,7 @@ def test_parse_simple_multi_line_functions():
             ASTNode(
                 type=ASTType.MAIN_DECLARATION,
                 value=ASTFunctionDeclaration(
-                    name=TokenKeyword.MAIN,
+                    name="main",
                     params=[],
                     return_type=TokenAnnotationTypes.NONE,
                 ),
