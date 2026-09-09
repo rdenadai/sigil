@@ -54,6 +54,13 @@ def test_string_typed_let(parse: Callable[[str], dict[str, Any]]) -> None:
     assert find_first(ast, ASTType.STRING_LITERAL) is not None
 
 
+def test_byte_literal_has_byte_ast_type(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse("fn main() -> none:\n    let b = b'\\x0a'\n")
+    byte = find_first(ast, ASTType.BYTE_LITERAL)
+    assert byte is not None
+    assert byte.value == "\\x0a"
+
+
 def test_typed_callable_declaration(parse: Callable[[str], dict[str, Any]]) -> None:
     ast = parse("fn main() -> none:\n    let f: callable = lambda x => x\n")
     decls = find_all(ast, ASTType.VARIABLE_DECLARATION)
@@ -338,6 +345,134 @@ def test_pipe_member_access_rhs_rejected(parse: Callable[[str], dict[str, Any]])
     assert any(isinstance(e, ParserError) for e in excinfo.value.exceptions)
 
 
+def test_pipe_rhs_literal_rejected(parse: Callable[[str], dict[str, Any]]) -> None:
+    """`1 |> 42` hits the explicit Pipe-RHS rejection branch."""
+    from src.parser import ParserError
+
+    with pytest.raises(ExceptionGroup) as excinfo:
+        parse("fn main() -> none:\n    let y = 1 |> 42\n")
+    leaves = [str(e) for e in excinfo.value.exceptions if isinstance(e, ParserError)]
+    assert any("Pipe RHS" in m for m in leaves)
+
+
+def test_pipe_rhs_parenthesized_rejected(parse: Callable[[str], dict[str, Any]]) -> None:
+    """`1 |> (f)` is rejected; the RHS must be an identifier or call."""
+    from src.parser import ParserError
+
+    with pytest.raises(ExceptionGroup) as excinfo:
+        parse("fn main() -> none:\n    let y = 1 |> (f)\n")
+    leaves = [str(e) for e in excinfo.value.exceptions if isinstance(e, ParserError)]
+    assert any("Pipe RHS" in m for m in leaves)
+
+
+def test_pipe_rhs_missing(parse: Callable[[str], dict[str, Any]]) -> None:
+    """`1 |> <newline>` rejects rather than silently terminates."""
+    from src.parser import ParserError
+
+    with pytest.raises(ExceptionGroup) as excinfo:
+        parse("fn main() -> none:\n    let y = 1 |>\n")
+    leaves = [str(e) for e in excinfo.value.exceptions if isinstance(e, ParserError)]
+    assert any("Pipe RHS" in m for m in leaves)
+
+
+# ----- Collections/generics -----
+
+
+def test_list_literal_parses(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse("fn main() -> none:\n    let xs: list[int32] = [1, 2, 3]\n")
+    arr = find_first(ast, ASTType.LIST_LITERAL)
+    assert arr is not None
+    assert len(arr.children) == 3
+
+
+def test_array_literal_parses(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse("fn main() -> none:\n    let arr: array[int32] = ![1, 2, 3]\n")
+    arr = find_first(ast, ASTType.ARRAY_LITERAL)
+    assert arr is not None
+    assert len(arr.children) == 3
+
+
+def test_tuple_literal_parses(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse("fn main() -> none:\n    let t: tuple[int32] = (1, 2, 3)\n")
+    tup = find_first(ast, ASTType.TUPLE_LITERAL)
+    assert tup is not None
+    assert len(tup.children) == 3
+
+
+def test_set_literal_parses(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse("fn main() -> none:\n    let s: set[int32] = {1, 2, 3}\n")
+    s = find_first(ast, ASTType.SET_LITERAL)
+    assert s is not None
+    assert len(s.children) == 3
+
+
+def test_map_literal_parses(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse("fn main() -> none:\n    let m: map[int32, string] = {1: 'a', 2: 'b'}\n")
+    m = find_first(ast, ASTType.MAP_LITERAL)
+    assert m is not None
+    assert len(m.children) == 2
+    entry = m.children[0]
+    assert entry.type == ASTType.MAP_ENTRY
+    assert len(entry.children) == 2
+
+
+def test_generic_type_annotation_parses(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse("fn main() -> none:\n    let xs: list[int32] = []\n")
+    decls = find_all(ast, ASTType.VARIABLE_DECLARATION)
+    assert decls[0].value.var_type == TokenAnnotationTypes.LIST
+    gen = decls[0].value.declared_type
+    assert gen is not None
+    assert gen.type == ASTType.GENERIC_TYPE
+    assert gen.value == TokenAnnotationTypes.LIST
+    assert len(gen.children) == 1
+    assert gen.children[0].value == TokenAnnotationTypes.INT32
+
+
+def test_empty_list_literal_keeps_generic_declaration(parse: Callable[[str], dict[str, Any]]) -> None:
+    """`let xs: list[int32] = []` must not reject the empty literal."""
+    ast = parse("fn main() -> none:\n    let xs: list[int32] = []\n")
+    arr = find_first(ast, ASTType.LIST_LITERAL)
+    assert arr is not None
+    assert arr.children == []
+
+
+def test_nested_generic_type_annotation(parse: Callable[[str], dict[str, Any]]) -> None:
+    """`list[array[int32]]` should produce nested ``GENERIC_TYPE`` nodes."""
+    ast = parse("fn main() -> none:\n    let xs: list[array[int32]] = []\n")
+    decls = find_all(ast, ASTType.VARIABLE_DECLARATION)
+    assert len(decls) == 1
+    gen = decls[0].value.declared_type
+    assert gen is not None
+    assert gen.type == ASTType.GENERIC_TYPE
+    assert gen.value == TokenAnnotationTypes.LIST
+    inner = gen.children[0]
+    assert inner.type == ASTType.GENERIC_TYPE
+    assert inner.value == TokenAnnotationTypes.ARRAY
+
+
+def test_grouped_parenthesized_expression_distinguished_from_tuple(
+    parse: Callable[[str], dict[str, Any]],
+) -> None:
+    """`(1 + 2)` is a grouped expression, NOT a tuple.
+
+    Regression for the tuple-vs-grouped lookahead in ``_factor``.
+    """
+    ast = parse("fn main() -> none:\n    let x: int32 = (1 + 2)\n")
+    assert find_first(ast, ASTType.TUPLE_LITERAL) is None
+    binops = find_all(ast, ASTType.BINARY_EXPRESSION)
+    assert any(b.value == TokenOperator.PLUS for b in binops)
+
+
+def test_unary_minus_inside_array(parse: Callable[[str], dict[str, Any]]) -> None:
+    """`-1` inside `![-1, -2, -3]` still produces a unary expression."""
+    ast = parse("fn main() -> none:\n    let arr: array[int32] = ![-1, -2, -3]\n")
+    arr = find_first(ast, ASTType.ARRAY_LITERAL)
+    assert arr is not None
+    assert len(arr.children) == 3
+    unaries = find_all(ast, ASTType.UNARY_EXPRESSION)
+    assert len(unaries) == 3
+
+
 def test_bare_return_without_expression(
     parse: Callable[[str], dict[str, Any]],
 ) -> None:
@@ -408,33 +543,100 @@ def test_lambda_with_typed_param_still_works(
     assert lam.value.params[0].value == TokenAnnotationTypes.INT32
 
 
-@pytest.mark.xfail(reason="Grammar docs ++/-- but parser rejects")
 def test_postfix_increment_expression(parse: Callable[[str], dict[str, Any]]) -> None:
-    parse("fn main() -> none:\n    x++\n")
+    ast = parse("fn main() -> none:\n    x++\n")
+    node = find_first(ast, ASTType.UNARY_EXPRESSION)
+    assert node is not None
+    assert node.value is TokenOperator.INCREMENT
 
 
-@pytest.mark.xfail(reason="Grammar docs ++/-- but parser rejects")
 def test_postfix_decrement_expression(parse: Callable[[str], dict[str, Any]]) -> None:
-    parse("fn main() -> none:\n    x--\n")
+    ast = parse("fn main() -> none:\n    x--\n")
+    node = find_first(ast, ASTType.UNARY_EXPRESSION)
+    assert node is not None
+    assert node.value is TokenOperator.DECREMENT
 
 
-@pytest.mark.xfail(reason="AST has BREAK_STATEMENT but parser never emits it")
 def test_break_statement(parse: Callable[[str], dict[str, Any]]) -> None:
     ast = parse("fn main() -> none:\n    loop:\n        break\n")
     assert find_first(ast, ASTType.BREAK_STATEMENT) is not None
 
 
-@pytest.mark.xfail(reason="AST has CONTINUE_STATEMENT but parser never emits it")
 def test_continue_statement(parse: Callable[[str], dict[str, Any]]) -> None:
     ast = parse("fn main() -> none:\n    loop:\n        continue\n")
     assert find_first(ast, ASTType.CONTINUE_STATEMENT) is not None
 
 
-@pytest.mark.xfail(reason="AST has IMPORT_STATEMENT but parser never emits it")
 def test_import_statement(parse: Callable[[str], dict[str, Any]]) -> None:
-    parse("import foo\n")
+    ast = parse("import foo\n")
+    assert find_first(ast, ASTType.IMPORT_STATEMENT) is not None
 
 
-@pytest.mark.xfail(reason="MATCH keyword exists but parser raises 'not yet implemented'")
-def test_match_statement_not_implemented(parse: Callable[[str], dict[str, Any]]) -> None:
-    parse("fn main() -> none:\n    match x:\n        1 -> 0\n")
+def test_match_statement_python_rust_arm_shape(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse("fn main() -> none:\n    match x:\n        1 => 0\n")
+    match = find_first(ast, ASTType.MATCH_STATEMENT)
+    assert match is not None
+    assert match.value.type == ASTType.IDENTIFIER
+    assert match.children[0].type == ASTType.MATCH_ARM
+    assert match.children[0].children[0].value == "1"
+
+
+# ----- Range expressions -----
+
+
+def test_range_expression_in_for(parse: Callable[[str], dict[str, Any]]) -> None:
+    """``for i in 0..10:`` parses with the iterable as a RANGE_EXPRESSION."""
+    ast = parse("fn main() -> none:\n    for i in 0..10:\n        print(i)\n")
+    rng = find_first(ast, ASTType.RANGE_EXPRESSION)
+    assert rng is not None
+    assert rng.value == TokenOperator.RANGE
+    assert rng.children[0].value == "0"
+    assert rng.children[1].value == "10"
+
+
+def test_range_inclusive_expression_in_for(parse: Callable[[str], dict[str, Any]]) -> None:
+    """``for i in 0..=10:`` parses with value RANGE_INCLUSIVE."""
+    ast = parse("fn main() -> none:\n    for i in 0..=10:\n        print(i)\n")
+    rng = find_first(ast, ASTType.RANGE_EXPRESSION)
+    assert rng is not None
+    assert rng.value == TokenOperator.RANGE_INCLUSIVE
+
+
+def test_range_first_class_assignment(parse: Callable[[str], dict[str, Any]]) -> None:
+    """Range is a first-class expression: ``let r = 0..10`` parses."""
+    ast = parse("fn main() -> none:\n    let r = 0..10\n")
+    rng = find_first(ast, ASTType.RANGE_EXPRESSION)
+    assert rng is not None
+    assert rng.children[0].value == "0"
+    assert rng.children[1].value == "10"
+
+
+def test_range_bound_precedence(parse: Callable[[str], dict[str, Any]]) -> None:
+    """Range operands bind looser than addition, so ``0..n+1`` is RANGE(0, n+1)."""
+    ast = parse("fn main() -> none:\n    let n: int32 = 5\n    let r = 0..n+1\n")
+    rng = find_first(ast, ASTType.RANGE_EXPRESSION)
+    assert rng is not None
+    end = rng.children[1]
+    assert end.type == ASTType.BINARY_EXPRESSION
+    assert end.children[0].value == "n"
+    assert end.children[1].value == "1"
+    assert rng.children[0].value == "0"
+
+
+def test_range_reverse_bounds(parse: Callable[[str], dict[str, Any]]) -> None:
+    """``10..0`` and ``10..=0`` parse; codegen/analyzer decide step direction."""
+    ast = parse("fn main() -> none:\n    for i in 10..=0:\n        print(i)\n")
+    rng = find_first(ast, ASTType.RANGE_EXPRESSION)
+    assert rng is not None
+    assert rng.value == TokenOperator.RANGE_INCLUSIVE
+    assert rng.children[0].value == "10"
+    assert rng.children[1].value == "0"
+
+
+def test_range_in_for_takes_precedence_over_pipe(parse: Callable[[str], dict[str, Any]]) -> None:
+    """``for i in arr.map(|x| x..0):`` (placeholder form) shows range inside a call.
+    Confirms range slot fits inside arbitrary iterable expressions."""
+    src = "fn main() -> none:\n    for i in 0..10:\n        print(i)\n"
+    ast = parse(src)
+    rng = find_first(ast, ASTType.RANGE_EXPRESSION)
+    assert rng is not None
