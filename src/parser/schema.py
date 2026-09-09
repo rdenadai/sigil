@@ -1,5 +1,7 @@
 """AST node types and schema dataclasses for the Sigil parser."""
 
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
@@ -77,6 +79,16 @@ class ASTType(StrEnum):
     TERNARY_EXPRESSION = "TernaryExpression"
     PIPE_EXPRESSION = "PipeExpression"
     ASSIGNMENT_EXPRESSION = "AssignmentExpression"
+    RANGE_EXPRESSION = "RangeExpression"
+    GENERIC_TYPE = "GenericType"
+    ARRAY_LITERAL = "ArrayLiteral"
+    LIST_LITERAL = "ListLiteral"
+    TUPLE_LITERAL = "TupleLiteral"
+    SET_LITERAL = "SetLiteral"
+    MAP_LITERAL = "MapLiteral"
+    MAP_ENTRY = "MapEntry"
+    MATCH_ARM = "MatchArm"
+    DECORATOR = "Decorator"
     MATCH_STATEMENT = "MatchStatement"
     LOOP_STATEMENT = "LoopStatement"
     FOR_STATEMENT = "ForStatement"
@@ -124,12 +136,15 @@ class ASTFunctionDeclaration:
         return_type: ``TokenAnnotationTypes`` member, or ``NONE``.
         return_type_name: Declared custom return type name when
             ``return_type`` is ``OBJECT``, else ``None``.
+        return_type_node: ``GENERIC_TYPE`` AST node for parameterized
+            return annotations like ``list[int32]``, else ``None``.
     """
 
     name: str
     params: list[ASTTypeValue]
     return_type: str | None
     return_type_name: str | None = None
+    return_type_node: ASTNode | None = None
 
 
 @dataclass(slots=True)
@@ -141,11 +156,14 @@ class ASTDeclaration:
         var_type: Declared type, inferred type, or ``NONE``.
         type_name: Declared custom type name (e.g. ``"Person"``) when
             ``var_type`` is ``OBJECT``, else ``None``.
+        declared_type: ``GENERIC_TYPE`` AST node for parameterized
+            declarations like ``list[int32]``, else ``None``.
     """
 
     name: str
     var_type: str | None
     type_name: str | None = None
+    declared_type: ASTNode | None = None
 
 
 @dataclass(slots=True)
@@ -160,6 +178,8 @@ class ASTClassAttribute:
         is_const: Whether declared with ``const``.
         type_name: Declared custom type name when ``attr_type`` is
             ``OBJECT``, else ``None``.
+        declared_type: ``GENERIC_TYPE`` AST node for parameterized
+            attribute annotations like ``list[int32]``, else ``None``.
     """
 
     name: str
@@ -168,6 +188,7 @@ class ASTClassAttribute:
     is_pub: bool
     is_const: bool
     type_name: str | None = None
+    declared_type: ASTNode | None = None
 
 
 @dataclass(slots=True)
