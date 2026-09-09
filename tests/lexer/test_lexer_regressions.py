@@ -5,6 +5,7 @@ import pytest
 
 from conftest import token_types
 from src.lexer import (
+    Lexer,
     TokenDelimiter,
     TokenIdentifier,
     TokenIndentation,
@@ -441,7 +442,7 @@ def test_interpolation_body_is_expression(lex) -> None:
     assert any(t.type == TokenOperator.PLUS for t in toks)
 
 
-# ----- §11.1: pipe placeholder `_` -----
+# ----- Pipe placeholder `_` -----
 
 
 def test_bare_underscore_lexes_as_placeholder(lex: Callable[[str], list[Any]]) -> None:
@@ -518,3 +519,219 @@ def test_chained_pipe_placeholder_sequence(lex: Callable[[str], list[Any]]) -> N
     assert len(pipe_positions) == 2
     for i in pipe_positions:
         assert toks[i + 1].type == TokenIdentifier.PLACEHOLDER
+
+
+# ----- Byte literal -----
+
+
+def test_byte_literal_emitted(lex: Callable[[str], list[Any]]) -> None:
+    """`b'\\x0a'` tokenizes as a single TokenLiteral.BYTE, not
+    IDENTIFIER('b') + STRING."""
+    toks = lex("let x = b'\\x0a'")
+    type_set = {t.type for t in toks}
+    assert TokenLiteral.BYTE in type_set
+    # No spurious IDENTIFIER('b') token.
+    byte_tok = next(t for t in toks if t.type == TokenLiteral.BYTE)
+    assert byte_tok.value == "\\x0a"
+
+
+@pytest.mark.parametrize(
+    "source, expected_value",
+    [
+        ("b''", ""),
+        ("b'abc'", "abc"),
+        ("b'\\x0a'", "\\x0a"),
+        ("b'\\n'", "\\n"),
+        ("b'\\\\'", "\\\\"),
+    ],
+)
+def test_byte_literal_value(lex, source, expected_value) -> None:
+    """`b'...'` tokenizes as one TokenLiteral.BYTE; the value is the
+    unescaped byte string the parser/codegen pass through."""
+    toks = lex(source)
+    byte_tok = next(t for t in toks if t.type == TokenLiteral.BYTE)
+    assert byte_tok.value == expected_value
+
+
+def test_b_alone_is_identifier_not_byte(lex: Callable[[str], list[Any]]) -> None:
+    """A bare `b` (no quote) stays IDENTIFIER so `let b = 1` keeps parsing."""
+    toks = lex("let b = 1")
+    b_idents = [t for t in toks if t.type == TokenIdentifier.IDENTIFIER and t.value == "b"]
+    assert len(b_idents) == 1
+    assert TokenLiteral.BYTE not in {t.type for t in toks}
+
+
+def test_unterminated_byte_literal_reports_one_error() -> None:
+    """`b'...` (no closing quote) records exactly one SyntaxError."""
+    from src.lexer import Lexer
+
+    lexer = Lexer(filename="bad.sl", lines=["let x = b'\\x0a"])
+    with pytest.raises(ExceptionGroup) as excinfo:
+        lexer.tokenize()
+    assert len(excinfo.value.exceptions) == 1
+    assert "Unterminated byte literal" in str(excinfo.value.exceptions[0])
+
+
+# ----- Four consecutive dots -----
+
+
+def test_four_dots_rejected(lex: Callable[[str], list[Any]]) -> None:
+    """Four dots must NOT emit the ELLIPSIS token; it should be a lex
+    error (dot discipline)."""
+    with pytest.raises(ExceptionGroup):
+        lex("let x = ....")
+
+
+# ----- Dot discipline -----
+
+
+def test_dot_before_identifier_emits_dot(lex: Callable[[str], list[Any]]) -> None:
+    """`a.b` is the canonical member access and stays unchanged."""
+    types = token_types(lex("let x = a.b"))
+    assert TokenDelimiter.DOT in types
+
+
+def test_trailing_dot_errors(lex: Callable[[str], list[Any]]) -> None:
+    """A trailing dot must require a member name after it (`a.` is invalid)."""
+    from src.lexer import Lexer
+
+    lexer = Lexer(filename="t.sl", lines=["let x = a."])
+    with pytest.raises(ExceptionGroup) as excinfo:
+        lexer.tokenize()
+    assert any("Expected member name" in str(e) for e in excinfo.value.exceptions)
+
+
+@pytest.mark.parametrize(
+    "tail",
+    ["+", ")", ",", "\n"],
+)
+def test_dot_before_non_identifier_errors(tail: str, lex: Callable[[str], list[Any]]) -> None:
+    """`.` followed by anything that isn't an identifier-start or placeholder
+    raises. Trailing whitespace doesn't count (the member name must come
+    after the dot, modulo spaces)."""
+    from src.lexer import Lexer
+
+    source = f"let x = a.{tail}"
+    lexer = Lexer(filename="t.sl", lines=[source])
+    with pytest.raises(ExceptionGroup) as excinfo:
+        lexer.tokenize()
+    assert any("Expected member name" in str(e) for e in excinfo.value.exceptions)
+
+
+def test_dot_before_string_errors(lex: Callable[[str], list[Any]]) -> None:
+    with pytest.raises(ExceptionGroup):
+        lex("x.'field'")
+
+
+def test_leading_dot_float_unchanged(lex: Callable[[str], list[Any]]) -> None:
+    """The dot-run pre-pass must not steal `.5` from the numeric branch."""
+    types = token_types(lex("let x = .5"))
+    assert TokenLiteral.FLOAT in types
+
+
+def test_three_dots_still_ellipsis(lex: Callable[[str], list[Any]]) -> None:
+    """Three dots keep producing ELLIPSIS."""
+    from collections import Counter
+
+    types = token_types(lex("let x = ..."))
+    counts = Counter(types)
+    assert counts[TokenLiteral.ELLIPSIS] == 1
+    assert counts.get(TokenDelimiter.DOT, 0) == 0
+
+
+def test_double_dot_emits_range(lex: Callable[[str], list[Any]]) -> None:
+    """Two dots emit `RANGE` (range literal syntax)."""
+    types = token_types(lex("let r = 0..10"))
+    assert TokenOperator.RANGE in types
+
+
+# ----- Range tokens -----
+
+
+@pytest.mark.parametrize(
+    "source, expected_token",
+    [
+        ("let r = 0..10", TokenOperator.RANGE),
+        ("let r = 0..=10", TokenOperator.RANGE_INCLUSIVE),
+        ("0..n", TokenOperator.RANGE),
+        ("0..=n", TokenOperator.RANGE_INCLUSIVE),
+    ],
+)
+def test_range_tokens(lex: Callable[[str], list[Any]], source: str, expected_token: Any) -> None:
+    """`..` emits `RANGE`; `..=` emits `RANGE_INCLUSIVE`; `..<` is rejected."""
+    types = token_types(lex(source))
+    assert expected_token in types
+
+
+def test_half_open_range_rejected(lex: Callable[[str], list[Any]]) -> None:
+    """`..<` is permanently rejected (no half-open token). Use `..` or `..=`."""
+    from src.lexer import Lexer
+
+    lexer = Lexer(filename="t.sl", lines=["let r = 0..<10"])
+    with pytest.raises(ExceptionGroup) as excinfo:
+        lexer.tokenize()
+    assert any("'..<'" in str(e) and "not supported" in str(e) for e in excinfo.value.exceptions)
+
+
+def test_range_numeric_branch_does_not_swallow_dots(lex: Callable[[str], list[Any]]) -> None:
+    """The numeric branch stops before `..` so a range literal isn't parsed as FLOAT `0.0`."""
+    types = token_types(lex("let r = 0..10"))
+    assert TokenLiteral.INTEGER in types
+    assert TokenOperator.RANGE in types
+    # No FLOAT token from the leading zero.
+    float_count = sum(1 for t in types if t == TokenLiteral.FLOAT)
+    assert float_count == 0
+
+
+# ----- Reserved keywords: `raise` and `comptime` -----
+
+
+@pytest.mark.parametrize("keyword", ["raise", "comptime"])
+def test_reserved_keyword_lowercase_emitted(lex: Callable[[str], list[Any]], keyword: str) -> None:
+    """`raise` and `comptime` are recognized as keywords at lex time."""
+    toks = lex(f"let x = {keyword}")
+    types = [t.type for t in toks]
+    assert TokenKeyword.RAISE in types or TokenKeyword.COMPTIME in types
+
+
+@pytest.mark.parametrize("keyword", ["raise", "comptime"])
+def test_reserved_keyword_in_expression_position(lex: Callable[[str], list[Any]], keyword: str) -> None:
+    """`raise expr` or `comptime expr` is emitted as a keyword token."""
+    toks = lex(f"let y = {keyword} x")
+    types = [t.type for t in toks]
+    assert TokenKeyword.RAISE in types or TokenKeyword.COMPTIME in types
+
+
+@pytest.mark.parametrize("keyword", ["Raise", "RAISE", "Comptime", "COMPTIME"])
+def test_reserved_keyword_wrong_case_rejected(keyword: str) -> None:
+    """Wrong-case reserved words are rejected by the casing rule."""
+    lexer = Lexer(filename="t.sl", lines=[f"let x = {keyword}"])
+    with pytest.raises(ExceptionGroup) as excinfo:
+        lexer.tokenize()
+    assert any(
+        "Invalid casing for reserved word" in str(e)
+        for e in excinfo.value.exceptions
+    )
+
+
+def test_reserved_keyword_cannot_be_identifier() -> None:
+    """`let raise = 1` and `let comptime = 1` tokenize with a keyword
+    token (not IDENTIFIER) — the parser cannot bind them as names.
+
+    The lexer is correct to emit `RAISE`/`COMPTIME` as keyword tokens;
+    the parser then rejects them in identifier position. We assert the
+    token classification here and let the parser test cover the rejection.
+    """
+    for keyword, token_type in (
+        ("raise", TokenKeyword.RAISE),
+        ("comptime", TokenKeyword.COMPTIME),
+    ):
+        toks = Lexer(filename="t.sl", lines=[f"let {keyword} = 1"]).tokenize()
+        types = [t.type for t in toks]
+        assert token_type in types, f"expected {token_type} in {types}"
+        # No IDENTIFIER token for the reserved name; the keyword takes its slot.
+        ident_for_reserved = [
+            t for t in toks
+            if t.type == TokenIdentifier.IDENTIFIER and t.value == keyword
+        ]
+        assert ident_for_reserved == []
