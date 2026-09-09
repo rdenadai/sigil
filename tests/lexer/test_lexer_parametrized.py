@@ -165,6 +165,10 @@ def test_longest_operator_wins(
 def test_delimiter_emitted(lex: Callable[[str], list[Any]], delim_token: Any) -> None:
     if delim_token is TokenDelimiter.BACKSTICK:
         source = "let x = ``"
+    elif delim_token is TokenDelimiter.DOT:
+        # DOT requires a following identifier (member access); the lexer
+        # rejects a trailing/standalone dot.
+        source = "let x = a.b"
     else:
         source = f"let x = {delim_token.value}"
     types = token_types(lex(source))
@@ -568,3 +572,26 @@ def test_collection_annotation_wrong_case_rejected(
     with pytest.raises(ExceptionGroup) as excinfo:
         lex(f"let x: {annotation}[int] = none")
     assert any("Invalid casing for reserved word" in str(e) for e in excinfo.value.exceptions)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "let x: list[array[int32]] = none\n",
+        "let x: list[map[int32, string]] = none\n",
+        "let x: tuple[array[int32], map[int32, string], list[bool]] = none\n",
+    ],
+)
+def test_generic_annotation_nested_and_multiarg(
+    lex: Callable[[str], list[Any]],
+    source: str,
+) -> None:
+    """Nested and multi-arg generic annotations tokenize as expected
+    (lexer just emits the bracket/identifier punctuation; the parser
+    binds it into a generic type)."""
+    types = token_types(lex(source))
+    assert TokenAnnotationTypes.LIST in types
+    assert TokenDelimiter.LBRACKET in types
+    assert TokenDelimiter.RBRACKET in types
+    if "[" in source and "," in source:
+        assert TokenDelimiter.COMMA in types
