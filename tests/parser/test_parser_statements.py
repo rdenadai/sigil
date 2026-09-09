@@ -59,11 +59,11 @@ def test_loop_without_condition(parse: Callable[[str], dict[str, Any]]) -> None:
     assert len(loops) == 1
 
 
-@pytest.mark.xfail(reason="loop-with-condition grammar may differ from spec")
 def test_loop_with_condition(parse: Callable[[str], dict[str, Any]]) -> None:
     ast = parse("fn main() -> none:\n    loop x > 0:\n        let x: int32 = 1\n")
     loops = find_all(ast, ASTType.LOOP_STATEMENT)
     assert len(loops) == 1
+    assert loops[0].value is not None
 
 
 def test_for_in_single_variable(parse: Callable[[str], dict[str, Any]]) -> None:
@@ -90,6 +90,19 @@ def test_class_method_shape(parse: Callable[[str], dict[str, Any]]) -> None:
     ast = parse("class Person:\n    pub fn birthday():\n        let age: int32 = 1\n")
     methods = find_all(ast, ASTType.CLASS_METHOD)
     assert len(methods) == 1
+
+
+def test_static_class_method_shape(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse(
+        "class Authentication:\n"
+        "    static fn generate_token(user_id: int32) -> string:\n"
+        "        return 'token'\n"
+    )
+    methods = find_all(ast, ASTType.CLASS_METHOD)
+    assert len(methods) == 1
+    assert methods[0].value.is_static is True
+    assert methods[0].value.fn.name == "generate_token"
+    assert methods[0].value.fn.params[0].name == "user_id"
 
 
 def test_nested_class_with_attributes_and_methods(
@@ -146,9 +159,28 @@ def test_class_attribute_with_self_assignment(
     assert len(assigns) >= 2
 
 
-@pytest.mark.xfail(reason="AST has IMPORT_STATEMENT but parser doesn't emit")
 def test_import_statement_shape(parse: Callable[[str], dict[str, Any]]) -> None:
-    parse("import foo\n")
+    ast = parse("import foo\n")
+    imports = find_all(ast, ASTType.IMPORT_STATEMENT)
+    assert len(imports) == 1
+    assert imports[0].value == "foo"
+
+
+def test_from_import_as_statement_shape(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse("from math.trig import sqrt as root, sin\n")
+    imports = find_all(ast, ASTType.IMPORT_STATEMENT)
+    assert len(imports) == 1
+    assert imports[0].value == "math.trig"
+    assert imports[0].children[0].value == ("sqrt", "root")
+    assert imports[0].children[1].value == ("sin", "sin")
+
+
+def test_decorator_attaches_to_function(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse("@trace\nfn main() -> none:\n    let x: int32 = 1\n")
+    decorator = find_first(ast, ASTType.DECORATOR)
+    assert decorator is not None
+    assert decorator.value == "trace"
+    assert decorator.children[0].type == ASTType.MAIN_DECLARATION
 
 
 # ----- Regression: uninitialized declarations must not share ASTNodes -----
@@ -384,3 +416,88 @@ def test_missing_annotation_after_colon_raises(parse: Callable[[str], dict[str, 
     with pytest.raises(ExceptionGroup) as excinfo:
         parse("fn main() -> none:\n    let x: = 1\n")
     assert any(isinstance(e, ParserError) and "Expected type annotation" in str(e) for e in excinfo.value.exceptions)
+
+
+def test_missing_annotation_after_colon_in_param(parse: Callable[[str], dict[str, Any]]) -> None:
+    from src.parser import ParserError
+
+    with pytest.raises(ExceptionGroup) as excinfo:
+        parse("fn f(x:) -> none:\n    return\n")
+    assert any(isinstance(e, ParserError) and "Expected type annotation" in str(e) for e in excinfo.value.exceptions)
+
+
+def test_missing_annotation_after_colon_in_return(parse: Callable[[str], dict[str, Any]]) -> None:
+    from src.parser import ParserError
+
+    with pytest.raises(ExceptionGroup) as excinfo:
+        parse("fn f() -> :\n    return\n")
+    assert any(isinstance(e, ParserError) and "Expected type annotation" in str(e) for e in excinfo.value.exceptions)
+
+
+def test_missing_annotation_after_colon_in_class_attr(parse: Callable[[str], dict[str, Any]]) -> None:
+    from src.parser import ParserError
+
+    with pytest.raises(ExceptionGroup) as excinfo:
+        parse("class C:\n    pub x:\n")
+    assert any(isinstance(e, ParserError) and "Expected type annotation" in str(e) for e in excinfo.value.exceptions)
+
+
+def test_lambda_custom_param_and_return(parse: Callable[[str], dict[str, Any]]) -> None:
+    """Lambda with both a custom type annotation on params and on the
+    return type preserves both names in the AST."""
+    ast = parse("fn main() -> none:\n    let f = lambda x: Person -> Person => x\n")
+    lam = find_first(ast, ASTType.LAMBDA_EXPRESSION)
+    assert lam is not None
+    assert lam.value.params[0].type_name == "Person"
+    assert lam.value.return_type == TokenAnnotationTypes.OBJECT
+    assert lam.value.return_type_name == "Person"
+
+
+def test_placeholder_rejected_as_type_annotation(parse: Callable[[str], dict[str, Any]]) -> None:
+    """`let x: _ = 1` raises a parser error naming the placeholder, not
+    a raw KeyError. The message is distinct from the missing-annotation
+    branch because `_` was actually consumed as a token first."""
+    from src.parser import ParserError
+
+    with pytest.raises(ExceptionGroup) as excinfo:
+        parse("fn main() -> none:\n    let x: _ = 1\n")
+    leaves = [e for e in excinfo.value.exceptions if isinstance(e, ParserError)]
+    assert any("Placeholder '_'" in str(e) for e in leaves)
+
+
+# ----- Reserved keywords: `raise` and `comptime` cannot be names -----
+
+
+@pytest.mark.parametrize("keyword", ["raise", "comptime"])
+def test_reserved_keyword_rejected_as_let_name(parse: Callable[[str], dict[str, Any]], keyword: str) -> None:
+    """`let raise = 1` and `let comptime = 1` fail at parse time because
+    the lexer emits `RAISE`/`COMPTIME` as a keyword token, not as an
+    IDENTIFIER the parser can bind."""
+    from src.parser import ParserError
+
+    with pytest.raises(ExceptionGroup) as excinfo:
+        parse(f"fn main() -> none:\n    let {keyword} = 1\n")
+    leaves = [e for e in excinfo.value.exceptions if isinstance(e, ParserError)]
+    assert leaves
+
+
+@pytest.mark.parametrize("keyword", ["raise", "comptime"])
+def test_reserved_keyword_rejected_as_function_name(parse: Callable[[str], dict[str, Any]], keyword: str) -> None:
+    """`fn raise() ...` and `fn comptime() ...` fail at parse time."""
+    from src.parser import ParserError
+
+    with pytest.raises(ExceptionGroup) as excinfo:
+        parse(f"fn {keyword}() -> none:\n    return\n")
+    leaves = [e for e in excinfo.value.exceptions if isinstance(e, ParserError)]
+    assert leaves
+
+
+@pytest.mark.parametrize("keyword", ["raise", "comptime"])
+def test_reserved_keyword_rejected_as_class_name(parse: Callable[[str], dict[str, Any]], keyword: str) -> None:
+    """`class raise:` and `class comptime:` fail at parse time."""
+    from src.parser import ParserError
+
+    with pytest.raises(ExceptionGroup) as excinfo:
+        parse(f"class {keyword}:\n    pub x: int32 = 1\n")
+    leaves = [e for e in excinfo.value.exceptions if isinstance(e, ParserError)]
+    assert leaves
