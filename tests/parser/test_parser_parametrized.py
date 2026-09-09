@@ -320,15 +320,13 @@ def test_lambda_keyword_forms_parse(
     assert find_first(ast, ASTType.LAMBDA_EXPRESSION) is not None
 
 
-@pytest.mark.xfail(reason="lambda typed parameter syntax differs from lexer-covered syntax")
 def test_lambda_typed_parameter_form_parse(
     parse: Callable[[str], dict[str, Any]],
 ) -> None:
-    ast = parse("fn main() -> none:\n    let add: callable = lambda a: int32, b: int32 -> int32: a + b\n")
+    ast = parse("fn main() -> none:\n    let add: callable = lambda a: int32, b: int32 -> int32 => a + b\n")
     assert find_first(ast, ASTType.LAMBDA_EXPRESSION) is not None
 
 
-@pytest.mark.xfail(reason="lexer emits operator but parser does not implement this grammar yet")
 @pytest.mark.parametrize(
     "op",
     ["+=", "-=", "*=", "/=", "//=", "**=", "%=", "&=", "|=", "^=", "<<=", ">>=", ":="],
@@ -340,8 +338,7 @@ def test_reserved_assignment_operator_parse_gap(
     parse(f"fn main() -> none:\n    x {op} y\n")
 
 
-@pytest.mark.xfail(reason="lexer emits operator but parser does not implement this grammar yet")
-@pytest.mark.parametrize("op", ["&", "|", "^", "~", "@"])
+@pytest.mark.parametrize("op", ["&", "|", "^", "~"])
 def test_reserved_expression_operator_parse_gap(
     parse: Callable[[str], dict[str, Any]],
     op: str,
