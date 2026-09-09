@@ -309,3 +309,34 @@ def test_simple_analyzer_const_declaration_assign_after_declaration_error():
         analyzer.analyze()
 
     assert str(excinfo.value) == "SemanticError: Cannot assign to constant variable 'a' at line 3, column 4"
+
+
+# ----- Range expressions (xfail until analyzer _visit_RangeExpression and
+# _visit_ForStatement land) -----
+
+
+@pytest.mark.xfail(reason="range analyzer visitor missing")
+def test_range_in_for_types_loop_var_as_int32() -> None:
+    """`for i in 0..10` types `i` as int32 (or promoted int) and the range itself."""
+    src = "fn main() -> none:\n    for i in 0..10:\n        print(i)\n"
+    ast = Parser(Lexer(filename="t.sl", lines=src.splitlines()).tokenize()).parse()
+    SemanticAnalyzer(ast).analyze()
+
+
+@pytest.mark.xfail(reason="range analyzer visitor missing")
+def test_range_with_non_integer_bound_errors() -> None:
+    """Range bounds must be integers; `0..'a'` is a type error."""
+    from src.analyzer.schema import TypeMismatchError
+
+    src = "fn main() -> none:\n    for i in 0..'a':\n        print(i)\n"
+    ast = Parser(Lexer(filename="t.sl", lines=src.splitlines()).tokenize()).parse()
+    with pytest.raises(TypeMismatchError):
+        SemanticAnalyzer(ast).analyze()
+
+
+@pytest.mark.xfail(reason="range analyzer visitor missing")
+def test_range_first_class_assignment() -> None:
+    """`let r = 0..10` is accepted (first-class expression), r is a range."""
+    src = "fn main() -> none:\n    let r = 0..10\n"
+    ast = Parser(Lexer(filename="t.sl", lines=src.splitlines()).tokenize()).parse()
+    SemanticAnalyzer(ast).analyze()
