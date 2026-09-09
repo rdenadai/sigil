@@ -34,9 +34,23 @@ let x = none
 - Defined a variable of type byte:
 
 ```sigil
-let b = b10
 let b: byte = 10
+let b: byte = b'\x0a'
 ```
+
+- Byte literals (`b'...'`): byte literals use single-quoted raw bytes
+prefixed with `b`:
+
+```sigil
+let newline: byte = b'\x0a'
+let null: byte = b'\x00'
+let ascii_a: byte = b'a'
+```
+
+The lexer keeps the body as written (escape pairs like `\x0a` are
+preserved as two characters); the analyzer/codegen decode the escapes
+when lowering. A bare `b` with no following `'` still lexes as
+`IDENTIFIER('b')`, so `let b = 1` keeps working.
 
 - Defined a variable of type integer (32 bits or 64 bits):
 
@@ -118,7 +132,7 @@ let set_type: set[int32] = {1, 2, 3}
 
 ### Arithmetic Operators
 
-`++` and `--` are reserved by the lexer but are not parsed yet. Use explicit assignment for now (`x = x + 1`, `x = x - 1`).
+`++` and `--` are reserved. Implementation is planned post-codegen (tracked as M43). Use explicit assignment (`x = x + 1`) until then.
 
 | Operator | Name           | Example  |
 | -------- | -------------- | -------- |
@@ -134,7 +148,9 @@ let set_type: set[int32] = {1, 2, 3}
 
 ### Assignment Operators
 
-Only `=` is parsed today. Compound assignment and walrus forms below are planned/reserved.
+Compound assignment operators are parsed and preserve their operator in the
+assignment AST. `:=` is the walrus form: it assigns a value while producing
+the assigned expression value for the surrounding expression.
 
 | Operator | Example     | Same As        |
 | -------- | ----------- | -------------- |
@@ -174,7 +190,8 @@ Only `=` is parsed today. Compound assignment and walrus forms below are planned
 
 ### Membership Operators
 
-Membership operators are planned/reserved; parser and analyzer support is pending.
+`in`, `not in`, `is`, and `is not` are parsed comparison expressions. Analyzer
+and codegen define their runtime semantics.
 
 | Operator | Description                                                        | Example    |
 | -------- | ------------------------------------------------------------------ | ---------- |
@@ -183,7 +200,8 @@ Membership operators are planned/reserved; parser and analyzer support is pendin
 
 ### Bitwise Operators
 
-Bitwise operators are planned/reserved; parser and analyzer support is pending.
+Bitwise and shift operators are parsed with the precedence shown below. Unary
+`~` is also parsed; analyzer and codegen define type rules.
 
 | Operator | Name                  | Description                                                            | Example    |
 | -------- | --------------------- | ---------------------------------------------------------------------- | ---------- |
@@ -211,6 +229,7 @@ Bitwise operators are planned/reserved; parser and analyzer support is pending.
 | `not`                                                            | Logical NOT                                           |
 | `and`                                                            | AND                                                   |
 | `or`                                                             | OR                                                    |
+| `\|>`                                                            | Pipe (lowest precedence; left-nested)                |
 
 # Structure types
 
@@ -231,6 +250,27 @@ else:
 let z: int32 = x == 1 ? 10 : 20
 ```
 
+## Range expressions
+
+`..` and `..=` produce a `RANGE_EXPRESSION` node that you can iterate with
+`for ... in ...:` or assign to a variable. Reverse bounds are accepted;
+the step direction is inferred when the range is iterated.
+
+```sigil
+for i in 0..3:           # visits 0, 1, 2
+  print(i)
+
+for i in 0..=3:          # visits 0, 1, 2, 3
+  print(i)
+
+for i in 3..0:           # reverse; iterates backward
+  print(i)
+
+let r: int32 = 1..10     # range as a first-class expression
+```
+
+`..<` (half-open) is rejected — use `n..` and stop before `n`.
+
 ## Loops
 
 ### loop infinitely
@@ -242,7 +282,7 @@ loop:
 
 ### loop with clause
 
-Planned: conditional loop clauses. Current parser supports only `loop:`.
+Conditional loop clauses are supported:
 
 ```sigil
 let x = 20
@@ -320,6 +360,10 @@ const sum = lambda x, y => x + y
 const sum: callable -> int32 = λ x, y => x + y
 const sum: callable -> int32 = lambda x, y => x + y
 const sum: callable -> int32 = λ x: int32, y: int32 -> int32 => x + y
+
+# Zero-arg lambdas:
+const always_true = lambda => true
+const always_true_v2 = λ => true
 ```
 
 ### fn function_name(param1: type, param2: type, ...) -> return_type:
@@ -332,6 +376,21 @@ fn sum(x: int32, y: int32) -> int32:
 ```sigil
 function sum(x: int32, y: int32) -> int32:
   return x + y
+```
+
+### Return
+
+`return` may carry a value or stand alone. A `fn` body whose last expression is non-`return` is also accepted.
+
+```sigil
+fn double(x: int32) -> int32:
+  return x * 2
+
+fn triple(x: int32) -> int32:
+  x * 3              # implicit last expression
+
+fn exit_zero() -> none:
+  return              # bare return; exits with none
 ```
 
 ## Classes
@@ -391,7 +450,8 @@ class Square:
 
 ## Decorators
 
-Planned/reserved. The lexer recognizes `@`, but parser/analyzer support is pending.
+Decorators attach to the following declaration. Analyzer/codegen behavior is
+still pending.
 
 Just like Python decorators are defined with the `@` at the beginning.
 
@@ -403,9 +463,45 @@ fn record_file(file):
   f.close()
 ```
 
+## Imports
+
+`import` loads a module namespace. `from ... import ...` selects specific
+names, and `as` aliases an imported name.
+
+```sigil
+import math
+import stdlib.math
+from math import sqrt
+from math import sqrt as root
+```
+
+## Match
+
+Match uses an indented list of Rust-style expression arms. `_` is the wildcard
+pattern. Analyzer exhaustiveness and result typing remain future work.
+
+```sigil
+match value:
+  0 => 'zero'
+  1 => 'one'
+  _ => 'other'
+```
+
+## Loop Control
+
+`break` and `continue` are valid inside loop bodies. Analyzer validation of
+loop context remains future work.
+
+```sigil
+loop:
+  if done:
+    break
+  continue
+```
+
 ## Pipe Operator
 
-The pipe operator `|>` chains function operations. The left-hand value is forwarded as the **first argument** to the function on the right. All operations are atomic: the original variable remains unchanged. Pipelines over iterables are **lazy**; you must call `.collect()` to materialize.
+The pipe operator `|>` chains function operations. The left-hand value is forwarded as the **first argument** to the function on the right. All operations are atomic: the original variable remains unchanged. **Status:** parser support shipped (2026-09-07); the `.collect()` lower-to-LazyList is still open (analyzer/codegen).
 
 ### Rules
 
@@ -446,7 +542,9 @@ let lazy_pipeline = arr |> multiply |> square
 let n_arr: array[int32] = lazy_pipeline.collect()
 # n_arr == [9, 36, 81]
 
-# Arbitrary expressions require the explicit placeholder.
-let total: int32 = 10 |> _ + 5 |> _ / 3
-# total == 5
+# Without a placeholder, RHS must be a bare identifier or call.
+let doubled: int32 = 2 |> double   # doubled == double(2)
+
+# For arbitrary RHS expressions use the `_` placeholder.
+let total: int32 = 1 |> _ * 2 |> _ + 3   # total == 5
 ```
