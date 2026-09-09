@@ -63,6 +63,7 @@ class TokenKeyword(TokenType):
     LAMBDA = "LAMBDA"
     LET = "LET"
     CONST = "CONST"
+    COMPTIME = "COMPTIME"
     MATCH = "MATCH"
     IF = "IF"
     ELSE = "ELSE"
@@ -90,6 +91,7 @@ class TokenKeyword(TokenType):
     OR = "OR"
     NOT = "NOT"
     PUB = "PUB"
+    RAISE = "RAISE"
     STATIC = "STATIC"
     ABSTRACT = "ABSTRACT"
     EXPORT = "EXPORT"
@@ -165,6 +167,8 @@ class TokenOperator(TokenType):
     XOR_EQUAL = "^="
     SHIFT_LEFT_EQUAL = "<<="
     SHIFT_RIGHT_EQUAL = ">>="
+    RANGE = ".."
+    RANGE_INCLUSIVE = "..="
 
 
 class TokenLiteral(TokenType):

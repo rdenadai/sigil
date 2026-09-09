@@ -24,6 +24,8 @@ OP_MAP: dict[str, TokenOperator | TokenDelimiter | TokenLiteral] = {
     "**=": TokenOperator.POWER_EQUAL,
     "<<=": TokenOperator.SHIFT_LEFT_EQUAL,
     ">>=": TokenOperator.SHIFT_RIGHT_EQUAL,
+    "..=": TokenOperator.RANGE_INCLUSIVE,
+    "..": TokenOperator.RANGE,
     "++": TokenOperator.INCREMENT,
     "--": TokenOperator.DECREMENT,
     "**": TokenOperator.POWER,
@@ -271,9 +273,6 @@ class Lexer:
         L = len(line)
         has_dot, has_e = False, False
 
-        if line.startswith("...", i):
-            return None
-
         # Consume prefixed integers (0x/0o/0b) as a single candidate so that
         # `0x1F` classifies as one INTEGER and `0xZZ` errors as one token.
         if i + 1 < L and line[i] == "0" and line[i + 1] in "xXoObB":
@@ -291,7 +290,7 @@ class Lexer:
             ch = line[i]
             if ch.isdigit() or ch == "_":
                 i += 1
-            elif ch == "." and not has_dot and not has_e and not line.startswith("...", i):
+            elif ch == "." and not has_dot and not has_e and not (i + 1 < L and line[i + 1] == "."):
                 has_dot = True
                 i += 1
             elif ch in "eE" and not has_e:
@@ -325,6 +324,33 @@ class Lexer:
             return (token_type, lexeme, i)
 
         raise SyntaxError(f"Invalid numeric literal: '{lexeme}' at {self._filename}:{self._line_number}:{start + 1}")
+
+    def _match_byte_literal(
+        self,
+        i: int,
+        line: str,
+    ) -> tuple[str, int]:
+        """Match a ``b'...'`` byte literal starting at ``line[i]`` (which must be ``b``).
+
+        Returns ``(lexeme, new_i)`` on success or raises ``SyntaxError`` on an
+        unterminated literal. The body follows the same escape rules as
+        string literals; the lexer holds raw bytes, integer conversion is the
+        analyzer/codegen's job.
+        """
+        if line[i] != "b" or i + 1 >= len(line) or line[i + 1] != "'":
+            raise AssertionError("_match_byte_literal called with non-byte prefix")
+        start = i + 2  # skip ``b'``
+        j = start
+        L = len(line)
+        while j < L:
+            ch = line[j]
+            if ch == "\\" and j + 1 < L:
+                j += 2  # keep the escaped pair in the value
+                continue
+            if ch == "'":
+                return line[start:j], j + 1
+            j += 1
+        raise SyntaxError(f"Unterminated byte literal starting at column {i + 1}")
 
     def _match_string_literal(
         self,
@@ -484,6 +510,57 @@ class Lexer:
                 i += 1
                 continue
 
+            # Dot runs and ranges: classify 1/2/3 dots explicitly and
+            # reject 4+. Must come before the numeric branch so `.5` is still
+            # routed there (guard: skip this pass when the next char is a digit).
+            if ch == "." and not (i + 1 < L and line[i + 1].isdigit()):
+                start = i
+                while i < L and line[i] == ".":
+                    i += 1
+                run = i - start
+                if run == 1:
+                    # DOT requires a following identifier (member access).
+                    j = i
+                    while j < L and line[j].isspace():
+                        j += 1
+                    if j >= L or not (line[j].isalpha() or line[j] == "_"):
+                        self._errors.append(
+                            SyntaxError(
+                                f"Expected member name after '.' at {self._filename}:{self._line_number}:{start + 1}"
+                            )
+                        )
+                        i = L
+                        continue
+                    self._add_token(TokenDelimiter.DOT, ".", leading_spaces + start)
+                elif run == 2:
+                    # `..=` → RANGE_INCLUSIVE; `..<` is permanently rejected;
+                    # otherwise `..` → RANGE.
+                    if i < L and line[i] == "=":
+                        i += 1
+                        self._add_token(TokenOperator.RANGE_INCLUSIVE, "..=", leading_spaces + start)
+                    elif i < L and line[i] == "<":
+                        self._errors.append(
+                            SyntaxError(
+                                f"'..<' is not supported; use '..' or '..=' at "
+                                f"{self._filename}:{self._line_number}:{start + 1}"
+                            )
+                        )
+                        i = L
+                        continue
+                    else:
+                        self._add_token(TokenOperator.RANGE, "..", leading_spaces + start)
+                elif run == 3:
+                    self._add_token(TokenLiteral.ELLIPSIS, "...", leading_spaces + start)
+                else:
+                    self._errors.append(
+                        SyntaxError(
+                            f"Invalid dot sequence '{'.' * run}' at {self._filename}:{self._line_number}:{start + 1}"
+                        )
+                    )
+                    i = L
+                    continue
+                continue
+
             # String Interpolation. The matcher always returns or raises when called
             # on a backtick; no None branch.
             if ch == "`":
@@ -529,6 +606,21 @@ class Lexer:
                     i = L
                     continue
                 self._add_token(TokenLiteral.STRING, lexeme, leading_spaces + i)
+                i = new_i
+                continue
+
+            # Byte literals: b'<bytes>'. Guard against falling through to the
+            # identifier branch (which would emit IDENTIFIER('b') then the
+            # STRING body). Bare `b` falls through to the identifier branch
+            # below, so `let b = 1` keeps parsing.
+            if ch == "b" and i + 1 < L and line[i + 1] == "'":
+                try:
+                    lexeme, new_i = self._match_byte_literal(i, line)
+                except SyntaxError as exc:
+                    self._errors.append(exc)
+                    i = L
+                    continue
+                self._add_token(TokenLiteral.BYTE, lexeme, leading_spaces + i)
                 i = new_i
                 continue
 
