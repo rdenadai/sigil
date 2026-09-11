@@ -1,0 +1,1 @@
+"""Sigil compiler package."""

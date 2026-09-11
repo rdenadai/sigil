@@ -1,168 +1,381 @@
-number_type
-    = int8
-    | int32
-    | int64
-    | float32
-    | float64
-    | complex;
+(* SIGIL language grammar.
 
-extra_type
-    = ellipsis
-    | none;
+   This file describes the complete language surface, including syntax that is
+   reserved or proposed but not implemented by the current parser. Parser and
+   analyzer status is documented separately in docs/lang/.
 
-type
-    = byte
-    | bool
-    | string
-    | extra_type
-    | number_type
-    | identifier;
+   EBNF notation:
+     { item }  zero or more
+     [ item ]  optional
+     ( a | b ) alternatives
+*)
 
-indentation
-    = newline
-    | indent
-    | dedent
-    | eof;
+(* ------------------------------------------------------------------------- *)
+(* Program structure and declarations                                        *)
+(* ------------------------------------------------------------------------- *)
 
-paren_expression
-    = lparen, expression, rparen;
+program = { source_item }, eof;
+source_item = statement | module_declaration | export_declaration;
 
-func_param_group
-    = [ param, { comma, param } ];
+statement = declaration
+          | assignment_statement
+          | expression_statement
+          | conditional_statement
+          | loop_statement
+          | for_statement
+          | match_statement
+          | try_statement
+            | effect_statement
+            | handler_statement
+            | region_statement
+          | return_statement
+          | break_statement
+          | continue_statement
+          | defer_statement
+          | errdefer_statement
+          | raise_statement
+          | throw_statement;
 
-param
-    = identifier, [ colon, type ];
+declaration = variable_declaration
+            | function_declaration
+            | class_declaration
+            | record_declaration
+            | protocol_declaration
+            | enum_declaration
+            | struct_declaration
+            | union_declaration
+            | effect_declaration
+            | macro_declaration
+            | migration_declaration
+            | import_statement
+            | decorator_statement;
 
-func_return
-    = [ arrow, type ];
+variable_declaration = variable_qualifier, identifier, [ colon, type ],
+                       equal, expression;
+variable_qualifier = "let" | "const" | "var" | "live" | "global" | "local";
+assignment_statement = assignment_target, assignment_operator, expression;
+assignment_target = identifier | member_access | destructuring_target;
+assignment_operator = equal | walrus | compound_operator;
+compound_operator = "+=" | "-=" | "*=" | "/=" | "//=" | "%=" | "**="
+                   | "&=" | "|=" | "^=" | "<<=" | ">>=";
 
-var_definition
-    = let
-    | const;
+function_declaration = [ async ], [ reloadable ], function_keyword,
+                        function_name, lparen, [ parameter_list ], rparen,
+                        [ arrow, type ], [ effect_clause ], colon, block;
+function_keyword = "fn" | "function";
+function_name = identifier | "main";
+parameter_list = parameter, { comma, parameter };
+parameter = identifier, [ colon, type ];
+method_parameter = ( "self" | identifier ), [ colon, type ];
+effect_clause = "with", effect_type, { comma, effect_type };
 
-program
-    = { statement };
+class_declaration = [ "abstract" ], "class", identifier,
+                    [ parent_list ], colon, class_block;
+parent_list = lparen, identifier, { comma, identifier }, rparen;
+(* Parent order is significant. Semantic analysis computes C3 linearization,
+   rejects duplicate/cyclic/inconsistent hierarchies, and resolves `super`
+   through the active MRO rather than a hard-coded direct parent. *)
+class_block = indent, { class_member }, dedent;
+class_member = [ "static" ], [ "pub" ], [ "const" ], identifier,
+               [ colon, type ], [ equal, expression ], newline
+             | [ "static" ], [ "pub" ], method_declaration
+             | abstract_method_signature;
+(* Class attributes and methods are private by default. `pub` explicitly opts
+   a member into the public interface; there is no `private` modifier. *)
+method_declaration = [ async ], [ reloadable ], function_keyword,
+                     identifier, lparen, [ method_parameter,
+                     { comma, method_parameter } ], rparen,
+                      [ arrow, type ], [ effect_clause ], colon, block;
+abstract_method_signature = function_keyword, identifier, lparen,
+                           [ method_parameter,
+                           { comma, method_parameter } ], rparen,
+                           [ arrow, type ], [ effect_clause ], newline;
+(* A bodyless method signature is valid only inside an abstract class. A
+   concrete subclass must implement every inherited abstract method. *)
+(* Constructors are ordinary methods named `new`; cooperative construction
+   requires explicit `super.new(...)` calls in MRO order. *)
 
-statement
-    = assignment
-    | expression
-    | conditional_statement
-    | all_loop_statement
-    | func_statement
-    | main_statement
-    | eof;
+record_declaration = "record", identifier, [ type_parameters ], colon,
+                    record_block;
+record_block = indent, { record_field }, dedent;
+record_field = identifier, [ colon, type ], [ equal, expression ], newline;
+protocol_declaration = "protocol", identifier, [ type_parameters ], colon,
+                      protocol_block;
+protocol_block = indent, { protocol_member }, dedent;
+protocol_member = method_signature | associated_type | protocol_field;
+method_signature = function_keyword, identifier, lparen,
+                   [ method_parameter, { comma, method_parameter } ], rparen,
+                   [ arrow, type ], [ effect_clause ], newline;
+associated_type = "type", identifier, newline;
+protocol_field = identifier, colon, type, newline;
+enum_declaration = "enum", identifier, colon, indented_names;
+struct_declaration = "struct", identifier, [ type_parameters ], colon,
+                    record_block;
+union_declaration = "union", identifier, [ type_parameters ], colon,
+                   union_block;
+union_block = indent, { union_variant }, dedent;
+union_variant = identifier, [ tuple_type | inline_record_type ], newline;
+inline_record_type = lbrace, [ field_pattern, { comma, field_pattern } ], rbrace;
 
-if_statement
-    = if, expression, colon, indentation, { statement }, dedent;
+import_statement = "import", module_path, [ "as", identifier ]
+                 | "from", module_path, "import", import_name,
+                   { comma, import_name };
+import_name = identifier, [ "as", identifier ];
+module_declaration = "module", module_path, newline;
+module_path = identifier, { dot, identifier };
+export_declaration = "export", ( declaration | identifier, { comma, identifier } );
+decorator_statement = "@", expression, newline, declaration;
+macro_declaration = "macro", identifier, lparen, [ macro_parameters ], rparen,
+                    colon, block;
+macro_parameters = macro_parameter, { comma, macro_parameter };
+macro_parameter = identifier | "..." identifier;
 
-else_if_statement
-    = else_if, expression, colon, indentation, { statement }, dedent;
+(* ------------------------------------------------------------------------- *)
+(* Control flow                                                               *)
+(* ------------------------------------------------------------------------- *)
 
-else_statement
-    = else, colon, indentation, { statement }, dedent;
+conditional_statement = "if", expression, colon, block,
+                        { "else", "if", expression, colon, block },
+                        [ "else", colon, block ];
+loop_statement = "loop", [ expression ], colon, block;
+for_statement = "for", binding, [ comma, binding ], "in", expression,
+                colon, block;
+binding = identifier | placeholder;
+match_statement = "match", expression, colon, match_block;
+match_expression = "match", expression, colon, match_block;
+match_block = newline, indent, match_arm, { match_arm }, dedent;
+match_arm = pattern, [ "if", expression ], double_arrow, expression, newline;
+pattern = or_pattern;
+or_pattern = pattern_atom, { "or", pattern_atom };
+pattern_atom = wildcard_pattern
+             | binding_pattern
+             | range_pattern
+             | tuple_pattern
+             | struct_pattern
+             | literal_pattern
+             | identifier_pattern
+             | parenthesized_pattern;
+wildcard_pattern = placeholder;
+binding_pattern = identifier, walrus, pattern;
+range_pattern = pattern_atom, ( range_operator ), pattern_atom;
+tuple_pattern = lparen, pattern, { comma, pattern }, [ comma ], rparen;
+struct_pattern = identifier, lbrace, [ field_pattern, { comma, field_pattern } ], rbrace;
+field_pattern = identifier, [ colon, pattern ];
+literal_pattern = literal;
+identifier_pattern = identifier;
+parenthesized_pattern = lparen, pattern, rparen;
 
-conditional_statement
-    = if_statement, { else_if_statement }, [ else_statement ];
+return_statement = "return", [ expression ];
+break_statement = "break";
+continue_statement = "continue";
+defer_statement = "defer", expression;
+errdefer_statement = "errdefer", expression;
+raise_statement = "raise", expression;
+throw_statement = "throw", expression;
+try_statement = "try", [ expression ], colon, block,
+                { catch_clause }, [ finally_clause ];
+catch_clause = "catch", [ pattern ], [ "as", identifier ], colon, block;
+finally_clause = "finally", colon, block;
 
-loop_statement
-    = loop, [ expression ], colon, indentation, { statement }, dedent;
+(* ------------------------------------------------------------------------- *)
+(* Expressions                                                                *)
+(* ------------------------------------------------------------------------- *)
 
-for_in_statement
-    = for, identifier, in, expression, colon, indentation, { statement }, dedent;
+expression = assignment_expression;
+assignment_expression = pipe_expression, [ walrus, expression ];
+pipe_expression = ternary_expression, { pipe, pipe_rhs };
+pipe_rhs = identifier | call_expression | placeholder_expression;
+ternary_expression = logical_or_expression,
+                     [ question, expression, colon, expression ];
+logical_or_expression = logical_and_expression, { "or", logical_and_expression };
+logical_and_expression = junction_expression, { "and", junction_expression };
+junction_expression = comparison_expression
+                    | ( "any" | "all" ), lparen, expression, rparen;
+comparison_expression = bitwise_or_expression,
+                        { comparison_operator, bitwise_or_expression };
+comparison_operator = "==" | "!=" | "<" | "<=" | ">" | ">="
+                    | "in" | "not" "in" | "is" | "is" "not";
+bitwise_or_expression = bitwise_xor_expression, { bar, bitwise_xor_expression };
+bitwise_xor_expression = bitwise_and_expression, { caret, bitwise_and_expression };
+bitwise_and_expression = shift_expression, { ampersand, shift_expression };
+shift_expression = additive_expression, { ( left_shift | right_shift ), additive_expression };
+additive_expression = term, { ( plus | minus ), term };
+term = power_expression, { ( multiply | divide | floor_div | mod ), power_expression };
+power_expression = unary_expression, { power, unary_expression };
+unary_expression = [ ( "not" | minus | tilde | exclamation ) ], postfix_expression;
+postfix_expression = factor, [ increment | decrement ], [ question ];
 
-all_loop_statement
-    = loop_statement
-    | for_in_statement;
+factor = literal
+       | identifier
+       | self_expression
+       | call_expression
+       | member_access
+       | lambda_expression
+       | collection_literal
+       | tuple_literal
+       | match_expression
+       | try_expression
+       | perform_expression
+       | resume_expression
+       | abort_expression
+       | allocation_expression
+       | heap_expression
+       | region_expression
+       | async_expression
+       | yield_expression
+       | until_expression
+       | quote_expression
+       | parenthesized_expression
+       | placeholder_expression;
+call_expression = ( identifier | member_access ), lparen,
+                  [ expression, { comma, expression } ], rparen;
+member_access = ( identifier | "self" | "super" ), { dot, identifier };
+self_expression = "self";
+lambda_expression = ( "lambda" | lambda_symbol ), [ parameter_list ],
+                    [ arrow, type ], double_arrow, expression;
+try_expression = "try", expression;
+quote_expression = "quote", expression | "unquote", expression;
+parenthesized_expression = lparen, expression, rparen;
+placeholder_expression = placeholder, { expression_operator, expression };
 
-main_statement
-    = func, main, lparen, rparen, colon, indentation, { statement }, [ return_statement ], dedent;
+(* ------------------------------------------------------------------------- *)
+(* Collections, types, literals, and custom numeric syntax                    *)
+(* ------------------------------------------------------------------------- *)
 
-func
-    = fn
-    | function;
+collection_literal = array_literal | list_literal | set_or_map_literal;
+array_literal = bang, lbracket, [ expression, { comma, expression } ], rbracket;
+list_literal = lbracket, [ expression, { comma, expression } ], rbracket;
+tuple_literal = lparen, expression, comma, expression,
+                { comma, expression }, [ comma ], rparen;
+set_or_map_literal = lbrace, [ map_entry_or_expression,
+                               { comma, map_entry_or_expression } ], rbrace;
+map_entry_or_expression = expression, [ colon, expression ];
 
-func_statement
-    = func, identifier, lparen, func_param_group, rparen, func_return, colon, indentation, { statement }, [ return_statement ], dedent;
+type = [ type_qualifier ], base_type;
+type_qualifier = "linear" | "affine" | "count" | "at_least";
+base_type = generic_type | function_type | primitive_type | custom_type;
+generic_type = ( "array" | "list" | "set" | "map" ), lbracket,
+               type, { comma, type }, rbracket | tuple_type;
+tuple_type = "tuple", lbracket,
+             ( type, comma, ellipsis
+             | type, { comma, type } ), rbracket;
+(* Tuple values are deeply immutable, including objects and collections
+   reachable from their elements. This is a semantic type-system rule. *)
+function_type = "callable", lbracket, [ type, { comma, type } ], rbracket,
+                arrow, type;
+primitive_type = "byte" | "int8" | "int32" | "int64"
+               | "float32" | "float64" | "complex" | "bool" | "string"
+               | "none" | "ellipsis" | "object" | "callable";
+custom_type = "Self" | identifier;
+effect_type = identifier, [ lbracket, type, { comma, type }, rbracket ];
+type_parameters = lbracket, identifier, { comma, identifier }, rbracket;
 
-return_statement
-    = return, [ expression ];
+literal = integer_literal | float_literal | complex_literal
+        | boolean_literal | string_literal | byte_literal
+        | none_literal | ellipsis_literal | string_template
+        | custom_numeric_literal;
+integer_literal = digit, { digit }, [ integer_suffix ];
+float_literal = digit, { digit }, dot, digit, { digit }, [ integer_suffix ];
+complex_literal = ( integer_literal | float_literal ), ( "i" | "j" );
+boolean_literal = "true" | "false";
+none_literal = "none";
+ellipsis_literal = "...";
+string_literal = single_quote, { character | escape }, single_quote;
+byte_literal = "b", single_quote, { character | escape }, single_quote;
+string_template = backtick, { character | interpolation }, backtick;
+interpolation = lbrace, expression, rbrace;
+custom_numeric_literal = number, identifier;
+integer_suffix = identifier;
 
-func_call
-    = identifier, lparen, [ expression, { comma, expression } ], rparen;
+(* ------------------------------------------------------------------------- *)
+(* Effects, regions, async, hot reload, and cleanup                           *)
+(* ------------------------------------------------------------------------- *)
 
-lambda
-    = lambda
-    | 'λ';
+effect_declaration = "effect", identifier, colon, effect_block;
+effect_block = indent, { effect_operation }, dedent;
+effect_operation = identifier, lparen, [ parameter_list ], rparen,
+                   [ arrow, type ], newline;
+effect_statement = "effect", identifier, colon, block;
+handler_statement = "handle", effect_type, "with", block;
+perform_expression = "perform", effect_type, lparen,
+                     [ expression, { comma, expression } ], rparen;
+resume_expression = "resume", [ expression ];
+abort_expression = "abort", [ expression ];
+until_expression = "until", lbrace, effect_type, rbrace, colon, block;
 
-lambda_statement
-    = lambda, func_param_group, func_return, double_arrow, expression;
+region_statement = "region", identifier, colon, block;
+allocation_expression = "alloc", [ "to", "region" ], expression;
+heap_expression = "to_heap", expression;
+region_expression = "to_region", expression;
 
-class_attributes_definition
-    = [ static
-    | pub ], [ const ], identifier, [ colon, type ], [ equal, expression ];
+async_expression = "await", expression;
+yield_expression = "yield", [ expression ];
+yield_from_expression = "yield", "from", expression;
 
-class_method_definition
-    = [ static
-    | pub ], func_statement;
+reload_declaration = "reloadable", function_declaration;
+migration_declaration = "migrate", identifier, colon, block;
 
-class_statement
-    = class, identifier, [ lparen, identifier, { comma, identifier }, rparen ], colon, indentation, { class_attributes_definition
-    | class_method_definition }, dedent;
+(* ------------------------------------------------------------------------- *)
+(* Layout and lexical terminals                                                *)
+(* ------------------------------------------------------------------------- *)
 
-assignment
-    = var_definition, identifier, [ colon, type ], equal, expression;
+block = newline, indent, { statement }, dedent;
+indented_names = newline, indent, identifier, { newline, identifier }, dedent;
+destructuring_target = tuple_pattern | struct_pattern;
 
-ternary_expression
-    = expression, question, expression, colon, expression;
+newline = "<NEWLINE>";
+indent = "<INDENT>";
+dedent = "<DEDENT>";
+eof = "<EOF>";
+identifier = letter, { letter | digit | underscore };
+digit = "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9";
+letter = "a" | "b" | "c" | "d" | "e" | "f" | "g" | "h" | "i" | "j"
+       | "k" | "l" | "m" | "n" | "o" | "p" | "q" | "r" | "s" | "t"
+       | "u" | "v" | "w" | "x" | "y" | "z"
+       | "A" | "B" | "C" | "D" | "E" | "F" | "G" | "H" | "I" | "J"
+       | "K" | "L" | "M" | "N" | "O" | "P" | "Q" | "R" | "S" | "T"
+       | "U" | "V" | "W" | "X" | "Y" | "Z";
+underscore = "_";
+character = ? any source character except quote, backtick, or newline ?;
+escape = "\\", ? escaped character ?;
 
-pipe_expression
-    = expression, { pipe, identifier
-    | func_call };
-
-expression
-    = logical_or_expression
-    | ternary_expression
-    | pipe_expression;
-
-logical_or_expression
-    = logical_and_expression, { or, logical_and_expression };
-
-logical_and_expression
-    = comparison_expression, { and, comparison_expression };
-
-comparison_expression
-    = additive_expression, [ ( equal_equal
-    | not_equal
-    | less_than
-    | less_equal
-    | greater_than
-    | greater_equal ), additive_expression ];
-
-additive_expression
-    = term, { ( plus
-    | minus ), term };
-
-term
-    = unary, { ( multiply
-    | divide
-    | floor_div
-    | power
-    | mod ), unary };
-
-unary
-    = [ ( not
-    | minus ) ], factor;
-
-literal
-    = number_literal
-    | string_literal
-    | boolean_literal
-    | complex_literal
-    | string_interpolation;
-
-factor
-    = literal
-    | identifier
-    | func_call
-    | lambda_statement
-    | paren_expression;
+single_quote = "'";
+backtick = "`";
+comma = ",";
+colon = ":";
+dot = ".";
+equal = "=";
+walrus = ":=";
+double_arrow = "=>";
+arrow = "->";
+question = "?";
+pipe = "|>";
+range_operator = ".." | "..=";
+left_shift = "<<";
+right_shift = ">>";
+plus = "+";
+minus = "-";
+multiply = "*";
+divide = "/";
+floor_div = "//";
+power = "**";
+mod = "%";
+tilde = "~";
+exclamation = "!";
+ampersand = "&";
+bar = "|";
+caret = "^";
+bang = "!";
+increment = "++";
+decrement = "--";
+lparen = "(";
+rparen = ")";
+lbracket = "[";
+rbracket = "]";
+lbrace = "{";
+rbrace = "}";
+placeholder = "_";
+lambda_symbol = "lambda" | "<LAMBDA_SYMBOL>";
+ellipsis = "...";
+number = integer_literal | float_literal;
+expression_operator = plus | minus | multiply | divide | mod | comparison_operator;

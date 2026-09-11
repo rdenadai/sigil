@@ -1,3 +1,10 @@
+"""Lexer for the Sigil programming language.
+
+Converts raw source lines into a flat token stream, generating layout tokens
+(INDENT/DEDENT/NEWLINE/EOF) and collecting all errors before raising an
+``ExceptionGroup``.
+"""
+
 from src.lexer.token import (
     Token,
     TokenAnnotationTypes,
@@ -17,6 +24,8 @@ OP_MAP: dict[str, TokenOperator | TokenDelimiter | TokenLiteral] = {
     "**=": TokenOperator.POWER_EQUAL,
     "<<=": TokenOperator.SHIFT_LEFT_EQUAL,
     ">>=": TokenOperator.SHIFT_RIGHT_EQUAL,
+    "..=": TokenOperator.RANGE_INCLUSIVE,
+    "..": TokenOperator.RANGE,
     "++": TokenOperator.INCREMENT,
     "--": TokenOperator.DECREMENT,
     "**": TokenOperator.POWER,
@@ -69,6 +78,19 @@ OP_MAP: dict[str, TokenOperator | TokenDelimiter | TokenLiteral] = {
 }
 
 
+KEYWORD_LEXEMES: dict[str, TokenKeyword] = {
+    kw.name.lower(): kw for kw in TokenKeyword.__members__.values() if kw != TokenKeyword.SELF_TYPE
+}
+KEYWORD_LEXEMES["fn"] = TokenKeyword.FN
+KEYWORD_LEXEMES["function"] = TokenKeyword.FUNCTION
+KEYWORD_LEXEMES["Self"] = TokenKeyword.SELF_TYPE
+
+TYPE_LEXEMES: dict[str, TokenAnnotationTypes] = {
+    annotation.name.lower(): annotation for annotation in TokenAnnotationTypes
+}
+TYPE_LEXEMES["int"] = TokenAnnotationTypes.INT32
+TYPE_LEXEMES["float"] = TokenAnnotationTypes.FLOAT32
+
 # Map special keywords (non-ASCII) to TokenKeywordSpecial
 KEYWORD_SPECIAL_MAP: dict[str, TokenKeywordSpecial] = {
     "λ": TokenKeywordSpecial.LAMBDA_SPECIAL,
@@ -76,8 +98,19 @@ KEYWORD_SPECIAL_MAP: dict[str, TokenKeywordSpecial] = {
 }
 
 
+# Derived lookup tables, built once at import and reused by every Lexer
+# instance. Longest-match sort keeps the previous per-instance behavior.
+OPERATORS_SORTED: list[str] = sorted(OP_MAP.keys(), key=len, reverse=True)
+OP_FIRST_CHARS: frozenset[str] = frozenset(op[0] for op in OPERATORS_SORTED)
+KEYWORDS_SPECIAL_SORTED: list[str] = sorted(KEYWORD_SPECIAL_MAP.keys(), key=len, reverse=True)
+
+
 class Lexer:
-    """A simple lexer for the Sigil programming language."""
+    """Tokenizes Sigil source lines into a list of ``Token`` objects.
+
+    Tracks indentation to emit INDENT/DEDENT pairs. Collects all lexing errors
+    and raises ``ExceptionGroup`` at the end if any were found.
+    """
 
     def __init__(self, filename: str, lines: list[str]):
         self._lines = lines
@@ -86,22 +119,10 @@ class Lexer:
         self._tokens: list[Token] = []
         self._indent_stack = [0]  # Stack to manage indentation levels
         self._errors: list[Exception] = []
-        self._prepare_operator_tables()
-        self._prepare_keyword_tables()
-
-    def _prepare_operator_tables(self):
-        """Pre-sorts operators for maximal munch matching."""
-        self._operators = list(OP_MAP.keys())
-        self._operators.sort(key=len, reverse=True)
-        self._op_first_chars = {op[0] for op in self._operators}
-
-    def _prepare_keyword_tables(self):
-        """Prepares keyword mapping for quick lookup."""
-        self._keywords_special = list(KEYWORD_SPECIAL_MAP.keys())
-        self._keywords_special.sort(key=len, reverse=True)
-        # Create a set for O(1) lookup
-        self._regular_keywords = {kw.name for kw in TokenKeyword}
-        self._annotation_types = {at.name for at in TokenAnnotationTypes}
+        # Operator and keyword lookup tables are module-level constants
+        # (OPERATORS_SORTED, OP_FIRST_CHARS, KEYWORDS_SPECIAL_SORTED,
+        # KEYWORD_LEXEMES, TYPE_LEXEMES), referenced directly; no per-instance
+        # rebuild.
 
     def _add_token(self, token_type: TokenType, value: str, column: int):
         """Helper to create and append a token."""
@@ -116,24 +137,43 @@ class Lexer:
         )
 
     def _is_ident_start(self, ch: str) -> bool:
+        """Returns True if ch can start an identifier (alpha, underscore, non-ASCII)."""
         return ch.isalpha() or ch == "_" or ord(ch) > 127
 
     def _is_ident_part(self, ch: str) -> bool:
+        """Returns True if ch can continue an identifier (alnum, underscore, non-ASCII)."""
         return ch.isalnum() or ch == "_" or ord(ch) > 127
 
     def _is_operator_start(self, ch: str) -> bool:
-        return ch in self._op_first_chars
+        """Returns True if ch is the first character of any known operator."""
+        return ch in OP_FIRST_CHARS
 
     def _match_regular_keyword(
-        self, lexeme: str
+        self, lexeme: str, column: int
     ) -> TokenKeyword | TokenKeywordSpecial | TokenIdentifier | TokenAnnotationTypes:
-        """Records regular keywords and identifiers."""
-        w = lexeme.upper()
-        if w in self._regular_keywords:
-            return TokenKeyword[w]
-        elif w in self._annotation_types:
-            return TokenAnnotationTypes[w]
-        elif lexeme in self._keywords_special:
+        """Classifies a lexeme as keyword, annotation, special keyword, or identifier.
+
+        Keywords and annotations are lowercase-only: ``fn``, ``function``, ``int``
+        are valid, but ``FN``, ``Function``, ``Int`` are lex errors (M26), not
+        identifiers. Special keywords (e.g. ``λ``) are matched exactly.
+        """
+        if lexeme in KEYWORD_LEXEMES:
+            return KEYWORD_LEXEMES[lexeme]
+        if lexeme in TYPE_LEXEMES:
+            return TYPE_LEXEMES[lexeme]
+        # Bare `_` is the pipe placeholder (§11.1). `_foo` and `a_b` stay
+        # IDENTIFIER — the only lexeme affected is the single-character one.
+        if lexeme == "_":
+            return TokenIdentifier.PLACEHOLDER
+        lowered = lexeme.lower()
+        if lowered in KEYWORD_LEXEMES or lowered in TYPE_LEXEMES:
+            self._errors.append(
+                SyntaxError(
+                    f"Invalid casing for reserved word '{lexeme}' at {self._filename}:{self._line_number}:{column + 1}"
+                )
+            )
+            return TokenIdentifier.IDENTIFIER
+        if lexeme in KEYWORD_SPECIAL_MAP:
             return KEYWORD_SPECIAL_MAP[lexeme]
         return TokenIdentifier.IDENTIFIER
 
@@ -141,13 +181,13 @@ class Lexer:
         """Finds the longest matching operator at the current position."""
         if not self._is_operator_start(line[i]):
             return None
-        for op in self._operators:
+        for op in OPERATORS_SORTED:
             if line.startswith(op, i):
                 return op, i + len(op)
         return None
 
     def _match_special_literal(self, lexeme: str) -> TokenLiteral | None:
-        """Records special literals like booleans, None."""
+        """Returns BOOLEAN for ``true``/``false``, NONE for ``none``, else None."""
         if lexeme in {"true", "false"}:
             return TokenLiteral.BOOLEAN
         elif lexeme == "none":
@@ -155,37 +195,70 @@ class Lexer:
         return None
 
     def _match_integer_literal(self, lexeme: str) -> TokenLiteral | None:
-        """Records integer literals, allowing underscores for readability."""
+        """Returns INTEGER if lexeme is a valid integer, else None.
+
+        Accepts decimal and prefixed forms (``0x``/``0o``/``0b``), with
+        single underscores between digits. Rejects leading/trailing/double
+        underscores.
+        """
+        if "__" in lexeme or lexeme.startswith("_") or lexeme.endswith("_"):
+            return None
         number = lexeme.replace("_", "")
         if number.isdigit():
             return TokenLiteral.INTEGER
+        if (
+            len(number) > 2
+            and number[0] == "0"
+            and number[1] in "xX"
+            and all(ch in "0123456789abcdefABCDEF" for ch in number[2:])
+        ):
+            return TokenLiteral.INTEGER
+        if len(number) > 2 and number[0] == "0" and number[1] in "oO" and all(ch in "01234567" for ch in number[2:]):
+            return TokenLiteral.INTEGER
+        if len(number) > 2 and number[0] == "0" and number[1] in "bB" and all(ch in "01" for ch in number[2:]):
+            return TokenLiteral.INTEGER
         return None
 
+    @staticmethod
+    def _valid_exponent(exponent: str) -> bool:
+        """Returns True if exponent is non-empty digits with optional +/- sign."""
+        return exponent != "" and exponent.lstrip("+-").isdigit()
+
     def _match_float_literal(self, lexeme: str) -> TokenLiteral | None:
-        """Records float literals, allowing underscores for readability."""
+        """Returns FLOAT if lexeme is a valid float, else None.
+
+        Accepts forms with a decimal point (``1.0``, ``.5``) or an exponent
+        (``1e3``, ``1.0e+3``), with single underscores between digits.
+        """
+        if "__" in lexeme or lexeme.startswith("_") or lexeme.endswith("_"):
+            return None
+
         number = "".join(lexeme.split("_"))
         if "." in number:
-            parts = number.split(".")
-            n_parts = len(parts)
-            if n_parts > 2:
+            whole, dot, fraction = number.partition(".")
+            if not dot or "." in fraction:
                 return None
-            if all(part.isdigit() for part in parts if part):
+
+            if "e" in fraction.lower():
+                mantissa, _, exponent = fraction.lower().partition("e")
+                if not (whole.isdigit() or mantissa.isdigit()):
+                    return None
+                return TokenLiteral.FLOAT if self._valid_exponent(exponent) else None
+
+            if whole.isdigit() or fraction.isdigit():
                 return TokenLiteral.FLOAT
-            elif "e" in parts[-1].lower() or "E" in parts[-1].lower():
-                e_parts = parts[-1].lower().split("e")
-                if len(e_parts) == 2 and all(part.isdigit() or "+" in part or "-" in part for part in e_parts if part):
-                    return TokenLiteral.FLOAT
             return None
-        elif "e" in number.lower():
+
+        if "e" in number.lower():
             base, _, exponent = number.lower().partition("e")
-            if (base == "" or base.replace(".", "", 1).isdigit()) and (
-                exponent == "" or exponent.lstrip("+-").isdigit()
-            ):
+            if base.isdigit() and self._valid_exponent(exponent):
                 return TokenLiteral.FLOAT
+            return None
+
         return None
 
     def _match_complex_literal(self, lexeme: str) -> TokenLiteral | None:
-        """Records complex literals, which end with 'i'."""
+        """Returns COMPLEX if lexeme ends in ``i`` with a valid numeric body, else None."""
         if lexeme.endswith("i"):
             number = lexeme[:-1]
             if self._match_integer_literal(number) is not None or self._match_float_literal(number) is not None:
@@ -193,25 +266,34 @@ class Lexer:
         return None
 
     def _match_numeric_literal(self, i: int, line: str) -> tuple[TokenLiteral, str, int] | None:
-        """
-        Records numeric literals (integer, float, complex) in a single pass.
-        The order of checks is important to avoid misclassification.
-        Order: Complex -> Float -> Integer
+        """Scans a numeric literal starting at position ``i``, returns (type, lexeme, end).
+
+        Handles prefixed integers (``0x``/``0o``/``0b``) and classifies the
+        result in order: complex, float, integer. Raises ``SyntaxError`` if the
+        scanned text is not a valid numeric literal.
         """
         start = i
         L = len(line)
         has_dot, has_e = False, False
 
+        # Consume prefixed integers (0x/0o/0b) as a single candidate so that
+        # `0x1F` classifies as one INTEGER and `0xZZ` errors as one token.
+        if i + 1 < L and line[i] == "0" and line[i + 1] in "xXoObB":
+            i += 2
+            while i < L and (line[i].isalnum() or line[i] == "_"):
+                i += 1
+            lexeme = line[start:i]
+            if (token_type := self._match_integer_literal(lexeme)) is not None:
+                return (token_type, lexeme, i)
+            raise SyntaxError(
+                f"Invalid numeric literal: '{lexeme}' at {self._filename}:{self._line_number}:{start + 1}"
+            )
+
         while i < L:
             ch = line[i]
-            if ch.isdigit():
+            if ch.isdigit() or ch == "_":
                 i += 1
-            elif ch == "_":
-                i += 1
-            elif ch == "." and not has_dot and not has_e:
-                # Avoid matching '...' operator
-                if line.startswith("...", i):
-                    break
+            elif ch == "." and not has_dot and not has_e and not (i + 1 < L and line[i + 1] == "."):
                 has_dot = True
                 i += 1
             elif ch in "eE" and not has_e:
@@ -222,15 +304,15 @@ class Lexer:
             elif ch == "i" and i > start:
                 i += 1
                 break
+            elif ch.isalpha() or ch == "_":
+                while i < L and self._is_ident_part(line[i]):
+                    i += 1
+                break
             else:
                 break
 
         lexeme = line[start:i]
         if not lexeme or lexeme == ".":
-            return None
-
-        # Check if we have double underscores or leading/trailing underscores
-        if "__" in lexeme or lexeme.startswith("_") or lexeme.endswith("_"):
             return None
 
         # The order of checks is important to avoid misclassification.
@@ -243,78 +325,178 @@ class Lexer:
             return (token_type, lexeme, i)
         if (token_type := self._match_integer_literal(lexeme)) is not None:
             return (token_type, lexeme, i)
-        return None
+
+        raise SyntaxError(f"Invalid numeric literal: '{lexeme}' at {self._filename}:{self._line_number}:{start + 1}")
+
+    def _match_byte_literal(
+        self,
+        i: int,
+        line: str,
+    ) -> tuple[str, int]:
+        """Match a ``b'...'`` byte literal starting at ``line[i]`` (which must be ``b``).
+
+        Returns ``(lexeme, new_i)`` on success or raises ``SyntaxError`` on an
+        unterminated literal. The body follows the same escape rules as
+        string literals; the lexer holds raw bytes, integer conversion is the
+        analyzer/codegen's job.
+        """
+        if line[i] != "b" or i + 1 >= len(line) or line[i + 1] != "'":
+            raise AssertionError("_match_byte_literal called with non-byte prefix")
+        start = i + 2  # skip ``b'``
+        j = start
+        L = len(line)
+        while j < L:
+            ch = line[j]
+            if ch == "\\" and j + 1 < L:
+                j += 2  # keep the escaped pair in the value
+                continue
+            if ch == "'":
+                return line[start:j], j + 1
+            j += 1
+        raise SyntaxError(f"Unterminated byte literal starting at column {i + 1}")
 
     def _match_string_literal(
         self,
         i: int,
         line: str,
-    ) -> tuple[str, int] | None:
-        """Records string literals, handling escape sequences."""
-        if line[i] == "'":
-            start = i + 1  # Skip opening quote
-            i += 1
-            L = len(line)
-            while i < L:
-                if line[i] == "\\" and i + 1 < L:
-                    i += 2  # Skip escaped character
-                elif line[i] == "'":
-                    i += 1  # Include closing quote
-                    return line[start : i - 1], i
-                else:
-                    i += 1
-            else:
-                self._errors.append(SyntaxError("Unterminated string literal"))
-        return None
+    ) -> tuple[str, int]:
+        """Match a single-quoted string literal starting at line[i].
+
+        Returns ``(lexeme, new_i)`` on success or raises ``SyntaxError`` on an
+        unterminated literal. Raising instead of appending to ``self._errors``
+        keeps the caller from falling through to the unknown-character branch
+        and emitting a second duplicate error.
+        """
+        if line[i] != "'":
+            raise AssertionError("`_match_string_literal` called with non-quote")
+        quote = line[i]
+        start = i + 1
+        j = start
+        L = len(line)
+        while j < L:
+            ch = line[j]
+            if ch == "\\" and j + 1 < L:
+                j += 2  # keep the escaped pair in the value
+                continue
+            if ch == quote:
+                return line[start:j], j + 1
+            j += 1
+        raise SyntaxError(f"Unterminated string literal starting at column {i + 1}")
 
     def _match_string_interpolation(self, i: int, line: str) -> tuple[str, int] | None:
-        """Records string interpolation segments."""
-        if line[i] == "`" and i + 1 < len(line):
-            if line[i + 1] == "`":
-                return "", i + 2  # Handle empty interpolation ``
-            start = i + 1  # Skip opening `
-            i += 2
-            L = len(line)
-            while i < L:
-                if line[i] == "\\" and i + 1 < L:
-                    i += 2  # Skip escaped character
-                elif line[i] == "`":
-                    return line[start:i], i + 1  # Include closing `
-                else:
-                    i += 1
-            else:
-                self._errors.append(SyntaxError("Unterminated string interpolation"))
-        return None
+        """Match a backtick template starting at line[i] (must be `` ` ``).
+
+        Tracks `{` depth so:
+        - nested `{` raises,
+        - empty/whitespace-only body raises,
+        - `\\{` / `\\}` inside a body raise,
+        - a backtick inside `{ ... }` raises (no nested templates).
+
+        The body returned is unchanged; escapes and segments are resolved by
+        `_match_string_interpolation_internals`.
+        """
+        if line[i] != "`":
+            raise AssertionError("`_match_string_interpolation` called with non-backtick")
+        if i + 1 < len(line) and line[i + 1] == "`":
+            return "", i + 2  # `` -> empty template
+
+        body_start = i + 1
+        j = i + 1
+        L = len(line)
+        depth = 0
+        block_start = None
+        block_has_content = False
+
+        while j < L:
+            ch = line[j]
+
+            # Escape sequences are local two-char consumption; they do not
+            # toggle any state. Inside an interpolation body they raise.
+            if ch == "\\" and j + 1 < L and line[j + 1] in "{}":
+                if depth > 0:
+                    raise SyntaxError(f"Escape not allowed inside interpolation body at column {j}")
+                j += 2
+                continue
+
+            if ch == "`":
+                if depth == 1:
+                    raise SyntaxError(f"Backtick not allowed inside interpolation body at column {j}")
+                return line[body_start:j], j + 1
+
+            if ch == "{":
+                if depth == 1:
+                    raise SyntaxError(f"Nested braces in interpolation at column {j}")
+                depth = 1
+                block_start = j + 1
+                block_has_content = False
+                j += 1
+                continue
+
+            if ch == "}" and depth == 1:
+                if not block_has_content:
+                    raise SyntaxError(f"Empty interpolation body at column {block_start - 1}")
+                depth = 0
+                block_start = None
+                j += 1
+                continue
+
+            if depth == 1 and block_start is not None and not ch.isspace():
+                block_has_content = True
+
+            j += 1
+
+        raise SyntaxError(f"Unterminated string interpolation starting at column {i}")
 
     def _match_string_interpolation_internals(self, lexeme: str) -> list[tuple[str, int, bool]]:
-        # Handle cases like: Hello, {name}! => STRING, COMMA, IDENTIFIER, STRING
-        column, i, L = 0, 0, len(lexeme)
-        lbrace_start, rbrace_start, open_bracket = 0, 0, False
-        identifiers: list[tuple[str, int, bool]] = []
-        string: list[str] = []
+        """Split a template body into ordered `(text, column, is_raw_string)` segments.
+
+        Outside `{ ... }` blocks, `\\{` emits literal `{` and `\\}` emits literal
+        `}` into the surrounding STRING. Inside `{ ... }` blocks, escapes are
+        invalid (rejected by the outer matcher before reaching here). The
+        interpolation body itself is returned as `is_raw_string=False` for the
+        caller to tokenize recursively.
+        """
+        segments: list[tuple[str, int, bool]] = []
+        i, L = 0, len(lexeme)
+        depth = 0
+        block_start = 0
+        raw_buf: list[str] = []
+        raw_origin = 0
+
+        def flush_raw(end: int) -> None:
+            nonlocal raw_buf, raw_origin
+            if raw_buf:
+                segments.append(("".join(raw_buf), raw_origin, True))
+                raw_buf = []
+                raw_origin = end
+
         while i < L:
-            w = lexeme[i]
-            if w == "{" and (i == 0 or lexeme[i - 1] != "\\"):
-                lbrace_start = i
-                open_bracket = True
-                if string:
-                    identifiers.append(("".join(string), column, True))
-                    string = []
-            elif not open_bracket:
-                string.append(w)
-            elif w == "}" and (i == 0 or lexeme[i - 1] != "\\") and open_bracket:
-                rbrace_start = i
-                token = lexeme[lbrace_start + 1 : rbrace_start].strip()
-                identifiers.append((token, column, False))
-                column = i
-                lbrace_start, rbrace_start, open_bracket = 0, 0, False
+            ch = lexeme[i]
+            if depth == 1:
+                # Inside an interpolation body the outer matcher has already
+                # validated content; we just skip until the closing `}`.
+                if ch == "}":
+                    segments.append((lexeme[block_start:i], block_start, False))
+                    depth = 0
+                    raw_origin = i + 1
+                i += 1
+                continue
+            if ch == "\\" and i + 1 < L and lexeme[i + 1] in "{}":
+                # Local escape: emit the literal brace, drop the backslash.
+                raw_buf.append(lexeme[i + 1])
+                i += 2
+                continue
+            if ch == "{":
+                flush_raw(i)
+                depth = 1
+                block_start = i + 1
+                i += 1
+                continue
+            raw_buf.append(ch)
             i += 1
-        if string or open_bracket:
-            # Handle unclosed {
-            if open_bracket and lbrace_start > 0:
-                string.append(lexeme[lbrace_start:])
-            identifiers.append(("".join(string), column, True))
-        return identifiers
+        if raw_buf:
+            segments.append(("".join(raw_buf), raw_origin, True))
+        return segments
 
     def _tokenize_line(self, line: str, leading_spaces: int) -> None:
         """Tokenizes a single line of code."""
@@ -331,48 +513,128 @@ class Lexer:
                 i += 1
                 continue
 
-            # String Interpolation
-            string_interp_result = self._match_string_interpolation(i, line)
-            if string_interp_result is not None:
-                lexeme, new_i = string_interp_result
+            # Dot runs and ranges: classify 1/2/3 dots explicitly and
+            # reject 4+. Must come before the numeric branch so `.5` is still
+            # routed there (guard: skip this pass when the next char is a digit).
+            if ch == "." and not (i + 1 < L and line[i + 1].isdigit()):
+                start = i
+                while i < L and line[i] == ".":
+                    i += 1
+                run = i - start
+                if run == 1:
+                    # DOT requires a following identifier (member access).
+                    j = i
+                    while j < L and line[j].isspace():
+                        j += 1
+                    if j >= L or not (line[j].isalpha() or line[j] == "_"):
+                        self._errors.append(
+                            SyntaxError(
+                                f"Expected member name after '.' at {self._filename}:{self._line_number}:{start + 1}"
+                            )
+                        )
+                        i = L
+                        continue
+                    self._add_token(TokenDelimiter.DOT, ".", leading_spaces + start)
+                elif run == 2:
+                    # `..=` → RANGE_INCLUSIVE; `..<` is permanently rejected;
+                    # otherwise `..` → RANGE.
+                    if i < L and line[i] == "=":
+                        i += 1
+                        self._add_token(TokenOperator.RANGE_INCLUSIVE, "..=", leading_spaces + start)
+                    elif i < L and line[i] == "<":
+                        self._errors.append(
+                            SyntaxError(
+                                f"'..<' is not supported; use '..' or '..=' at "
+                                f"{self._filename}:{self._line_number}:{start + 1}"
+                            )
+                        )
+                        i = L
+                        continue
+                    else:
+                        self._add_token(TokenOperator.RANGE, "..", leading_spaces + start)
+                elif run == 3:
+                    self._add_token(TokenLiteral.ELLIPSIS, "...", leading_spaces + start)
+                else:
+                    self._errors.append(
+                        SyntaxError(
+                            f"Invalid dot sequence '{'.' * run}' at {self._filename}:{self._line_number}:{start + 1}"
+                        )
+                    )
+                    i = L
+                    continue
+                continue
+
+            # String Interpolation. The matcher always returns or raises when called
+            # on a backtick; no None branch.
+            if ch == "`":
+                try:
+                    lexeme, new_i = self._match_string_interpolation(i, line)
+                except SyntaxError as exc:
+                    self._errors.append(exc)
+                    i = L
+                    continue
+                try:
+                    segments = self._match_string_interpolation_internals(lexeme) if lexeme else []
+                except SyntaxError as exc:
+                    self._errors.append(exc)
+                    i = L
+                    continue
                 self._add_token(TokenDelimiter.BACKSTICK, "`", leading_spaces + i)
                 self._add_token(TokenLiteral.STRING_TEMPLATE, lexeme, leading_spaces + new_i + 1)
                 if lexeme:
-                    # Find identifiers inside {}
-                    tokens = self._match_string_interpolation_internals(lexeme)
-                    if tokens:
-                        for token, space, is_raw_string in tokens:
-                            # We have something like {} in the string
-                            if not token:
-                                self._add_token(TokenLiteral.STRING, "", leading_spaces + space + 1)
+                    if segments:
+                        for body, column, is_raw_string in segments:
+                            if not body:
+                                continue
+                            if is_raw_string:
+                                self._add_token(TokenLiteral.STRING, body, leading_spaces + column + 1)
                             else:
-                                if is_raw_string:
-                                    # We have a raw string inside {}
-                                    self._add_token(TokenLiteral.STRING, token, leading_spaces + space + 1)
-                                else:
-                                    # We have an identifier or expression inside {}
-                                    self._tokenize_line(token, leading_spaces + space + 1)
-                    # We have a plain string without {}
+                                self._tokenize_line(body, leading_spaces + column + 1)
                     else:
                         self._add_token(TokenLiteral.STRING, lexeme, leading_spaces + new_i + 1)
-                # We have an empty interpolation ``
                 else:
                     self._add_token(TokenLiteral.STRING, "", leading_spaces + i + 1)
                 self._add_token(TokenDelimiter.BACKSTICK, "`", leading_spaces + new_i - 2)
                 i = new_i
                 continue
 
-            # String Literals
-            string_literal_result = self._match_string_literal(i, line)
-            if string_literal_result is not None:
-                lexeme, new_i = string_literal_result
+            # String Literals. _match_string_literal returns a tuple or raises;
+            # on raise we record the error and skip the rest of the line so the
+            # caller does not fall through to the unknown-character branch.
+            if ch == "'":
+                try:
+                    lexeme, new_i = self._match_string_literal(i, line)
+                except SyntaxError as exc:
+                    self._errors.append(exc)
+                    i = L
+                    continue
                 self._add_token(TokenLiteral.STRING, lexeme, leading_spaces + i)
+                i = new_i
+                continue
+
+            # Byte literals: b'<bytes>'. Guard against falling through to the
+            # identifier branch (which would emit IDENTIFIER('b') then the
+            # STRING body). Bare `b` falls through to the identifier branch
+            # below, so `let b = 1` keeps parsing.
+            if ch == "b" and i + 1 < L and line[i + 1] == "'":
+                try:
+                    lexeme, new_i = self._match_byte_literal(i, line)
+                except SyntaxError as exc:
+                    self._errors.append(exc)
+                    i = L
+                    continue
+                self._add_token(TokenLiteral.BYTE, lexeme, leading_spaces + i)
                 i = new_i
                 continue
 
             # Numeric Literals
             if ch.isdigit() or (ch == "." and i + 1 < L and line[i + 1].isdigit()):
-                num_result = self._match_numeric_literal(i, line)
+                try:
+                    num_result = self._match_numeric_literal(i, line)
+                except SyntaxError as exc:
+                    self._errors.append(exc)
+                    i = L  # skip rest of malformed line; tokenize() raises ExceptionGroup
+                    continue
                 if num_result:
                     token_type, lexeme, new_i = num_result
                     self._add_token(token_type, lexeme, leading_spaces + i)
@@ -399,7 +661,7 @@ class Lexer:
                             f"Invalid identifier starting with a digit: '{lexeme}' at {self._filename}:{self._line_number}:{column + 1}"
                         )
                     )
-                token_type = self._match_regular_keyword(lexeme)
+                token_type = self._match_regular_keyword(lexeme, column)
                 self._add_token(token_type, lexeme, column)
                 continue
 
@@ -419,8 +681,16 @@ class Lexer:
             )
             i += 1
 
-    def tokenize(self):
-        """Tokenizes the input lines into a list of tokens."""
+    def tokenize(self) -> list[Token]:
+        """Tokenizes all input lines into a flat list of tokens.
+
+        Emits INDENT/DEDENT pairs from the indentation stack, NEWLINE after
+        each content line, and a final EOF. Raises ``ExceptionGroup`` if any
+        lexing errors were collected.
+
+        Returns:
+            The complete token stream.
+        """
         for line_number, raw_line in enumerate(self._lines, 1):
             self._line_number = line_number
             line = raw_line

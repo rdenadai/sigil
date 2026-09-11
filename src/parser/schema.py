@@ -1,0 +1,231 @@
+"""AST node types and schema dataclasses for the Sigil parser."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from enum import StrEnum
+from typing import Any
+
+
+class ParserError(Exception):
+    """Raised when the parser encounters an unexpected token or structure.
+
+    Attributes:
+        message: Human-readable description of the error.
+        type: Token type that caused the error, if available.
+        value: Token value that caused the error, if available.
+        line: 1-based line number, if available.
+        column: 1-based column number, if available.
+    """
+
+    message: str
+    type: str | None
+    value: Any | None
+    line: int | None
+    column: int | None
+
+    def __init__(
+        self,
+        message: str,
+        type: str | None = None,
+        value: Any | None = None,
+        line: int | None = None,
+        column: int | None = None,
+    ):
+        super().__init__(message)
+        self.message = message
+        self.type = type
+        self.value = value
+        self.line = line
+        self.column = column
+
+    def __str__(self) -> str:
+        location = f" at line {self.line}, column {self.column}" if self.line and self.column else ""
+        type_info = f" [Type: {self.type}]" if self.type else ""
+        value_info = f" [Value: {self.value}]" if self.value is not None else ""
+        return f"ParserError: {self.message}{type_info}{value_info}{location}"
+
+
+class ASTType(StrEnum):
+    """All node types produced by the parser.
+
+    Each member maps to a ``_visit_<name>`` method in the semantic analyzer
+    (e.g. ``BINARY_EXPRESSION`` -> ``_visit_BinaryExpression``).
+    """
+
+    PROGRAM = "Program"
+    BINARY_EXPRESSION = "BinaryExpression"
+    LOGICAL_EXPRESSION = "LogicalExpression"
+    UNARY_EXPRESSION = "UnaryExpression"
+    IDENTIFIER = "Identifier"
+    VARIABLE_DECLARATION = "VariableDeclaration"
+    CONSTANT_DECLARATION = "ConstantDeclaration"
+    BOOLEAN_LITERAL = "BooleanLiteral"
+    BYTE_LITERAL = "ByteLiteral"
+    NUMBER_LITERAL = "NumberLiteral"
+    INTEGER_LITERAL = "IntegerLiteral"
+    FLOAT_LITERAL = "FloatLiteral"
+    COMPLEX_LITERAL = "ComplexLiteral"
+    STRING_LITERAL = "StringLiteral"
+    ELLIPSIS_LITERAL = "EllipsisLiteral"
+    NONE_LITERAL = "NoneLiteral"
+    CALLABLE_LITERAL = "CallableLiteral"
+    OBJECT_LITERAL = "ObjectLiteral"
+    STRING_TEMPLATE = "StringTemplate"
+    CONDITIONAL_STATEMENT = "ConditionalStatement"
+    IF_STATEMENT = "IfStatement"
+    ELSE_IF_STATEMENT = "ElseIfStatement"
+    ELSE_STATEMENT = "ElseStatement"
+    TERNARY_EXPRESSION = "TernaryExpression"
+    PIPE_EXPRESSION = "PipeExpression"
+    ASSIGNMENT_EXPRESSION = "AssignmentExpression"
+    RANGE_EXPRESSION = "RangeExpression"
+    GENERIC_TYPE = "GenericType"
+    ARRAY_LITERAL = "ArrayLiteral"
+    LIST_LITERAL = "ListLiteral"
+    TUPLE_LITERAL = "TupleLiteral"
+    SET_LITERAL = "SetLiteral"
+    MAP_LITERAL = "MapLiteral"
+    MAP_ENTRY = "MapEntry"
+    MATCH_ARM = "MatchArm"
+    MATCH_EXPRESSION = "MatchExpression"
+    OR_PATTERN = "OrPattern"
+    RANGE_PATTERN = "RangePattern"
+    BINDING_PATTERN = "BindingPattern"
+    TUPLE_PATTERN = "TuplePattern"
+    STRUCT_PATTERN = "StructPattern"
+    WILDCARD_PATTERN = "WildcardPattern"
+    IDENTIFIER_PATTERN = "IdentifierPattern"
+    DECORATOR = "Decorator"
+    MATCH_STATEMENT = "MatchStatement"
+    LOOP_STATEMENT = "LoopStatement"
+    FOR_STATEMENT = "ForStatement"
+    CALL_EXPRESSION = "CallExpression"
+    MAIN_DECLARATION = "MainDeclaration"
+    FUNCTION_DECLARATION = "FunctionDeclaration"
+    CLASS_DECLARATION = "ClassDeclaration"
+    CLASS_ATTRIBUTE = "ClassAttribute"
+    CLASS_METHOD = "ClassMethod"
+    CLASS_MEMBER_ACCESS = "ClassMemberAccess"
+    LAMBDA_EXPRESSION = "LambdaExpression"
+    RETURN_STATEMENT = "ReturnStatement"
+    BREAK_STATEMENT = "BreakStatement"
+    CONTINUE_STATEMENT = "ContinueStatement"
+    IMPORT_STATEMENT = "ImportStatement"
+    NEWLINE = "NewLine"
+    EOF = "EOF"
+    INDENT = "Indent"
+    DEDENT = "Dedent"
+
+
+@dataclass(frozen=True, slots=True)
+class ASTTypeValue:
+    """A named typed value, used for function/lambda parameters.
+
+    Attributes:
+        name: Parameter name.
+        value: ``TokenAnnotationTypes`` member, or ``NONE`` when untyped.
+        type_name: Declared custom type name (e.g. ``"Person"``) when
+            ``value`` is ``OBJECT``, else ``None``.
+    """
+
+    name: str
+    value: Any
+    type_name: str | None = None
+
+
+@dataclass(slots=True)
+class ASTFunctionDeclaration:
+    """Signature and body metadata for a function or lambda.
+
+    Attributes:
+        name: Function name (``"<lambda>"`` for lambdas, ``"main"`` for main).
+        params: Typed parameters as ``ASTTypeValue`` list.
+        return_type: ``TokenAnnotationTypes`` member, or ``NONE``.
+        return_type_name: Declared custom return type name when
+            ``return_type`` is ``OBJECT``, else ``None``.
+        return_type_node: ``GENERIC_TYPE`` AST node for parameterized
+            return annotations like ``list[int32]``, else ``None``.
+    """
+
+    name: str
+    params: list[ASTTypeValue]
+    return_type: str | None
+    return_type_name: str | None = None
+    return_type_node: ASTNode | None = None
+
+
+@dataclass(slots=True)
+class ASTDeclaration:
+    """Variable or constant declaration (the ``value`` of a declaration node).
+
+    Attributes:
+        name: Declared identifier.
+        var_type: Declared type, inferred type, or ``NONE``.
+        type_name: Declared custom type name (e.g. ``"Person"``) when
+            ``var_type`` is ``OBJECT``, else ``None``.
+        declared_type: ``GENERIC_TYPE`` AST node for parameterized
+            declarations like ``list[int32]``, else ``None``.
+    """
+
+    name: str
+    var_type: str | None
+    type_name: str | None = None
+    declared_type: ASTNode | None = None
+
+
+@dataclass(slots=True)
+class ASTClassAttribute:
+    """Class attribute metadata (the ``value`` of a ``CLASS_ATTRIBUTE`` node).
+
+    Attributes:
+        name: Attribute name.
+        attr_type: Declared type or ``NONE``.
+        is_static: Whether declared with ``static``.
+        is_pub: Whether declared with ``pub``.
+        is_const: Whether declared with ``const``.
+        type_name: Declared custom type name when ``attr_type`` is
+            ``OBJECT``, else ``None``.
+        declared_type: ``GENERIC_TYPE`` AST node for parameterized
+            attribute annotations like ``list[int32]``, else ``None``.
+    """
+
+    name: str
+    attr_type: str | None
+    is_static: bool
+    is_pub: bool
+    is_const: bool
+    type_name: str | None = None
+    declared_type: ASTNode | None = None
+
+
+@dataclass(slots=True)
+class ASTClassMethod:
+    """Class method metadata (the ``value`` of a ``CLASS_METHOD`` node).
+
+    Attributes:
+        fn: Underlying ``ASTFunctionDeclaration``.
+        is_static: Whether declared with ``static``.
+        is_pub: Whether declared with ``pub``.
+    """
+
+    fn: ASTFunctionDeclaration
+    is_static: bool
+    is_pub: bool
+
+
+@dataclass(slots=True)
+class ASTNode:
+    """Generic AST node.
+
+    Attributes:
+        type: ``ASTType`` member identifying the node kind.
+        value: Node payload (literal text, declaration, operator, etc.).
+        children: Child nodes.
+        token: Source token for error reporting, may be ``None``.
+    """
+
+    type: str
+    value: Any = None
+    children: list[Any] = field(default_factory=list)
+    token: Any = None

@@ -1,137 +1,263 @@
+"""Sigil compiler CLI.
+
+Pipeline: lex -> parse -> analyze -> codegen -> LLVM tooling (opt, llc, cc).
+Validates input (extension, symlink, size), manages build artifacts, and
+supports --run to execute the compiled binary.
+
+Two non-codegen modes are also supported:
+
+  --check         Stop after semantic analysis. Does not write build artifacts
+                  or invoke any LLVM tool. Safe to call on dirty or partial
+                  sources.
+
+  --format=json   Emit a machine-readable diagnostic envelope on stdout instead
+                  of human-readable text. Always used together with --check
+                  by the VS Code extension.
+"""
+
 import subprocess
 import sys
 from argparse import ArgumentParser
 from pathlib import Path
 from pprint import pprint
 
+from src import diagnostics
 from src.analyzer import SemanticAnalyzer
+from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.codegen import CodeGenerator
 from src.lexer import Lexer
 from src.parser import Parser
+from src.parser.schema import ParserError
 
-BUILD_DIR = Path("build")
+# Maximum accepted input file size (10 MiB)
+MAX_INPUT_BYTES = 10 * 1024 * 1024
 
 
-def run_command(command: list[str], capture_output: bool = False):
-    """Runs a shell command and handles errors."""
-    print(f"Running command: {' '.join(command)}")
+def c_compiler() -> str:
+    """Returns the platform-appropriate C compiler command name."""
+    if sys.platform.startswith("darwin"):
+        return "clang"
+    if sys.platform.startswith("win"):
+        return "cl.exe"
+    return "cc"
+
+
+def run_command(command: list[str], capture_output: bool = True, timeout: int = 60, check: bool = True):
+    """Run a subprocess with captured output and timeout defaults."""
     try:
         result = subprocess.run(
             command,
-            check=True,
+            check=check,
             text=True,
             capture_output=capture_output,
+            timeout=timeout,
         )
-        return result
     except FileNotFoundError:
         print(f"Command not found: {command[0]}", file=sys.stderr)
-        sys.exit(1)
-    except subprocess.CalledProcessError as e:
+        raise SystemExit(1)
+    except subprocess.TimeoutExpired as exc:
+        print(f"Error: command {' '.join(command)} timed out after {timeout}s", file=sys.stderr)
+        raise SystemExit(124) from exc
+    except subprocess.CalledProcessError as exc:
         print(f"Error executing command: {' '.join(command)}", file=sys.stderr)
-        if capture_output:
-            print("Output:", e.stdout, file=sys.stderr)
-            print("Error Output:", e.stderr, file=sys.stderr)
-        sys.exit(1)
+        if exc.stdout:
+            print("--- stdout ---", file=sys.stderr)
+            print(exc.stdout, file=sys.stderr)
+        if exc.stderr:
+            print("--- stderr ---", file=sys.stderr)
+            print(exc.stderr, file=sys.stderr)
+        raise SystemExit(exc.returncode) from exc
+    return result
 
 
 def main():
-    """Main function to handle the compilation process."""
+    """CLI entry point: compiles a .sl file to a native executable.
 
-    args = ArgumentParser()
-    args.add_argument("file", type=Path, help="File to be processed")
-    args.add_argument("--run", action="store_true", help="Run the generated executable")
-    args.add_argument("--optm", action="store_true", help="Optimize the generated LLVM IR")
-    args = args.parse_args()
+    Stages: input validation -> lex -> parse -> analyze -> LLVM IR ->
+    optional opt -O3 -> llc (object) -> C compiler (link). With --run,
+    executes the resulting binary. With --verbose, prints tokens, AST,
+    analysis result, and IR to stdout.
+
+    --check stops after semantic analysis (no codegen, no build artifacts,
+    no LLVM tooling). With --format=json, errors are emitted as a structured
+    JSON envelope on stdout; otherwise human-readable text is printed to
+    stderr.
+
+    Returns:
+        0 when analysis succeeds (with or without diagnostics), 1 on
+        validation/pipeline failure, 124 on timeout.
+    """
+    parser = ArgumentParser(prog="sigilc")
+    parser.add_argument("file", type=Path, help="File to be processed")
+    parser.add_argument("--run", action="store_true", help="Run the generated executable")
+    parser.add_argument(
+        "--optimize",
+        "--optm",
+        dest="optimize",
+        action="store_true",
+        help="Optimize the generated LLVM IR",
+    )
+    parser.add_argument("--check", action="store_true", help="Stop after semantic analysis; do not codegen")
+    parser.add_argument(
+        "--format",
+        choices=["text", "json"],
+        default="text",
+        help="Diagnostic output format. json requires --check.",
+    )
+    parser.add_argument(
+        "--verbose", action="store_true", help="Print tokens, AST, analyzer result, and LLVM IR to stdout"
+    )
+    parser.add_argument("--build-dir", type=Path, default=Path("build"), help="Directory for build artifacts")
+    args = parser.parse_args()
+
+    if args.format == "json" and not args.check:
+        print("Error: --format=json requires --check", file=sys.stderr)
+        return 1
 
     input_file: Path = args.file
+    if input_file.suffix.lower() != ".sl":
+        print("Error: Input file must have a .sl extension.", file=sys.stderr)
+        return 1
+
+    if not input_file.exists():
+        print(f"Error: File '{input_file}' not found.", file=sys.stderr)
+        return 1
+
+    if input_file.is_symlink():
+        print(f"Error: refusing to follow symlink '{input_file}'.", file=sys.stderr)
+        return 1
+
     if not input_file.is_file():
-        print(f"Error: File '{args.file}' not found.")
+        print(f"Error: File '{input_file}' is not a regular file.", file=sys.stderr)
         return 1
 
-    if input_file.suffix != ".sl":
-        print("Error: Input file must have a .sl extension.")
-        return 1
-
-    name = input_file.stem
-    print(f"Processing file: {input_file.name}\n")
-
-    # Read the file content
     try:
+        size = input_file.stat().st_size
+        if size > MAX_INPUT_BYTES:
+            print(f"Error: input file is too large ({size} bytes).", file=sys.stderr)
+            return 1
         source_code = input_file.read_text()
-    except IOError as e:
-        print(f"Error reading file '{input_file}': {e}")
+    except OSError as exc:
+        print(f"Error reading file '{input_file}': {exc}", file=sys.stderr)
         return 1
 
-    BUILD_DIR.mkdir(exist_ok=True)
-    # Clear previous build files
-    for file in BUILD_DIR.glob("*.*"):
-        file.unlink()
+    source_dir = input_file.resolve().parent
+    build_dir_arg: Path = args.build_dir
+    build_dir_path = build_dir_arg if build_dir_arg.is_absolute() else source_dir / build_dir_arg
+    name = input_file.stem
+    token_path = build_dir_path / f"{name}_tokens.txt"
+    ast_path = build_dir_path / f"{name}_ast.txt"
+    ll_path = build_dir_path / f"{name}.ll"
+    opt_ll_path = build_dir_path / f"{name}_opt.ll"
+    obj_path = build_dir_path / f"{name}.o"
+    exec_path = build_dir_path / name
 
-    # Lexical Analysis
-    lex = Lexer(filename=input_file.name, lines=source_code.splitlines())
-    tokens = lex.tokenize()
-    print("Tokens:")
-    print("-" * 20)
-    pprint(tokens)
-    (BUILD_DIR / f"{name}_tokens.txt").write_text("\n".join(map(str, tokens)))
+    # --check mode does not touch the filesystem: no symlink probe, no
+    # build-dir creation, no artifact cleanup, no artifact writes. The VS
+    # Code extension calls --check on every keystroke and must not create
+    # directories in the user's workspace.
+    if args.check:
+        build_dir = build_dir_path
+    else:
+        if build_dir_path.is_symlink():
+            print(f"Error: refusing to operate on symlinked build dir '{build_dir_path}'.", file=sys.stderr)
+            return 1
 
-    # Parsing and AST Generation
-    parser = Parser(tokens)
-    parser.parse()
-    ast = parser.ast
-    print("\nAST:")
-    print("-" * 20)
-    pprint(ast)
-    (BUILD_DIR / f"{name}_ast.txt").write_text(repr(ast))
+        build_dir = build_dir_path.resolve(strict=False)
+        build_dir.mkdir(parents=True, exist_ok=True)
+        if build_dir.is_symlink():
+            print(f"Error: refusing to operate on symlinked build dir '{build_dir}'.", file=sys.stderr)
+            return 1
 
-    # Semantic Analysis
-    analyzer = SemanticAnalyzer(ast)
-    symbol_table = analyzer.analyze()
-    print("\nSymbol Table:")
-    print("-" * 20)
-    pprint(symbol_table)
+        for artifact in (token_path, ast_path, ll_path, opt_ll_path, obj_path, exec_path):
+            if artifact.is_symlink():
+                print(f"Error: refusing to overwrite symlinked artifact '{artifact}'.", file=sys.stderr)
+                return 1
+            if artifact.exists():
+                artifact.unlink()
 
-    # Code Generation using llvmlite to generate LLVM IR
-    codegen = CodeGenerator(ast)
-    llvm_ir = codegen.generate()
-    print("\nLLVM IR:")
-    print("-" * 20)
-    pprint(llvm_ir)
+    # Each pipeline stage collects errors into a shared list rather than
+    # bailing at the first failure. --check emits all of them in one
+    # envelope; the legacy code path prints to stderr and exits non-zero.
+    errors: list[BaseException] = []
+
+    try:
+        tokens = Lexer(filename=input_file.name, lines=source_code.splitlines()).tokenize()
+    except* SyntaxError as eg:
+        errors.extend(eg.exceptions)
+        tokens = []
+    if not args.check and not errors:
+        if args.verbose:
+            print("Tokens:")
+            print("-" * 20)
+            pprint(tokens)
+        token_path.write_text("\n".join(map(str, tokens)))
+
+    ast = None
+    if not errors:
+        try:
+            p = Parser(tokens)
+            p.parse()
+            ast = p.ast
+        except* ParserError as eg:
+            errors.extend(eg.exceptions)
+    if not args.check and ast is not None and not errors:
+        if args.verbose:
+            print("\nAST:")
+            print("-" * 20)
+            pprint(ast)
+        ast_path.write_text(repr(ast))
+
+    analysis = None
+    if not errors and ast is not None:
+        try:
+            analysis = SemanticAnalyzer(ast).analyze()
+        except* (SemanticError, TypeMismatchError) as eg:
+            errors.extend(eg.exceptions)
+    if not args.check and not errors:
+        if args.verbose:
+            print("\nSemantic Analysis:")
+            print("-" * 20)
+            pprint(analysis)
+
+    if args.check:
+        if args.format == "json":
+            diagnostics.emit(errors, file=input_file.name, out=sys.stdout)
+        else:
+            for exc in errors:
+                print(f"Error: {exc}", file=sys.stderr)
+        return 0
+
+    if errors:
+        for exc in errors:
+            print(f"Error: {exc}", file=sys.stderr)
+        return 1
+
+    llvm_ir = CodeGenerator(ast).generate()
+    if args.verbose:
+        print("\nLLVM IR:")
+        print("-" * 20)
+        pprint(llvm_ir)
 
     if not llvm_ir:
-        print("Error: LLVM IR generation failed.")
+        print("Error: LLVM IR generation failed.", file=sys.stderr)
         return 1
 
-    # Save the LLVM IR to a file
-    ll_path = BUILD_DIR / f"{name}.ll"
     ll_path.write_text(llvm_ir)
-    print(f"\nLLVM IR saved to {name}.ll")
 
     output_ll = ll_path
-    # LLVM IR Optimization
-    if args.optm:
-        opt_ll_path = BUILD_DIR / f"{name}_opt.ll"
-        run_command(["opt", "-O3", str(ll_path), "-o", str(opt_ll_path)])
+    if args.optimize:
+        run_command(["opt", "-O3", str(ll_path), "-o", str(opt_ll_path)], timeout=120)
         output_ll = opt_ll_path
-        print(f"Optimized LLVM IR saved to {name}_opt.ll")
 
-    # Compile LLVM IR to object code using llc (part of LLVM)
-    obj_path = BUILD_DIR / f"{name}.o"
-    run_command(["llc", "-filetype=obj", str(output_ll), "-o", str(obj_path)])
-    print(f"LLVM object code saved to {name}.o")
-
-    # Compile object code to executable (Linux)
-    exec_path = BUILD_DIR / name
-    run_command(["gcc", str(obj_path), "-o", str(exec_path)])
-    print(f"Executable saved to {name}")
+    run_command(["llc", str(output_ll), "-filetype=obj", "-o", str(obj_path)], timeout=60)
+    run_command([c_compiler(), str(obj_path), "-o", str(exec_path)], timeout=60)
 
     if args.run:
-        print(f"\nRunning {name}:")
-        print("-" * 20)
-        run_command([f"./{exec_path.relative_to(Path.cwd().parent)}"])
+        run_command([str(exec_path)], timeout=10, check=False)
 
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemError(main())
+    sys.exit(main())

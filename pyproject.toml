@@ -3,11 +3,22 @@ name = "sigil"
 version = "0.0.1"
 description = "Sigil Programming Language"
 readme = "README.md"
-requires-python = ">=3.11.11"
+requires-python = ">=3.13"
 dependencies = ["llvmlite>=0.44.0"]
 
 [dependency-groups]
-dev = ["ruff>=0.13.0", "pytest>=8.4.2", "mypy>=1.18.2"]
+dev = [
+    "ruff>=0.13.0",
+    "pytest>=8.4.2",
+    "mypy>=1.18.2",
+    "pytest-cov>=7.1.0",
+]
 
 [tool.ruff]
 line-length = 120
+
+[tool.pytest.ini_options]
+markers = [
+    "performance: performance regression tests",
+    "slow: larger performance regression tests",
+]

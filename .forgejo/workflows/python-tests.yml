@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.11.9", "3.12.3", "3.13.0"]
+        python-version: ["3.13"]
 
     container:
       image: ubuntu:22.04
@@ -24,12 +24,13 @@ jobs:
       - name: Install Node.js (required for JS-based actions)
         run: |
           apt-get update -y
-          apt-get install -y curl ca-certificates gnupg
+          apt-get install -y --no-install-recommends curl ca-certificates gnupg
           curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
-          apt-get install -y nodejs
+          apt-get install -y --no-install-recommends nodejs
+          rm -rf /var/lib/apt/lists/*
 
       - name: Checkout repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@v4
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -43,13 +44,15 @@ jobs:
       - name: Install the project
         run: |
           uv sync --locked --all-extras --dev
-      
+
+      - name: Check Ruff formatting
+        run: |
+          uv run ruff format --check --diff ./src
+
       - name: Run Ruff lint
         run: |
-          pip install ruff
-          ruff format --check --diff ./src
-      
+          uv run ruff check ./src ./tests
+
       - name: Run tests with pytest
         run: |
-          pip install pytest
           uv run pytest tests
