@@ -683,7 +683,48 @@ def test_range_numeric_branch_does_not_swallow_dots(lex: Callable[[str], list[An
     assert float_count == 0
 
 
-# ----- Reserved keywords: `raise` and `comptime` -----
+# ----- Reserved keywords -----
+
+
+FUTURE_RESERVED_KEYWORDS = [
+    "try", "catch", "finally", "throw", "raise", "async", "await", "yield",
+    "handle", "perform", "resume", "defer", "errdefer", "macro", "comptime",
+    "abstract", "record", "protocol", "effect", "region", "alloc", "to_heap", "to_region",
+    "linear", "affine", "until", "abort", "type", "literal", "live", "reloadable",
+    "migrate", "var", "quote", "case",
+    "any", "all", "unit",
+]
+
+
+@pytest.mark.parametrize("keyword", FUTURE_RESERVED_KEYWORDS)
+def test_future_reserved_keyword_is_emitted(lex: Callable[[str], list[Any]], keyword: str) -> None:
+    """Future syntax is reserved lexically before its parser is implemented."""
+    toks = lex(f"let x = {keyword}")
+    assert any(t.value == keyword and isinstance(t.type, TokenKeyword) for t in toks)
+
+
+def test_self_type_is_reserved_with_distinct_casing(lex: Callable[[str], list[Any]]) -> None:
+    toks = lex("let x: Self")
+    assert any(t.type == TokenKeyword.SELF_TYPE and t.value == "Self" for t in toks)
+
+
+@pytest.mark.parametrize("name", ["self_type", "recorded", "types", "variance", "cased", "migrated", "quotable"])
+def test_keyword_lookalikes_remain_identifiers(lex: Callable[[str], list[Any]], name: str) -> None:
+    toks = lex(f"let {name} = 1")
+    assert any(t.type == TokenIdentifier.IDENTIFIER and t.value == name for t in toks)
+
+
+@pytest.mark.parametrize("keyword", [*FUTURE_RESERVED_KEYWORDS, "Self"])
+def test_future_reserved_keyword_wrong_case_rejected(keyword: str) -> None:
+    """Reserved words reject casing changes instead of becoming identifiers."""
+    wrong_case = "SELF" if keyword == "Self" else keyword.upper()
+    lexer = Lexer(filename="t.sl", lines=[f"let x = {wrong_case}"])
+    with pytest.raises(ExceptionGroup) as excinfo:
+        lexer.tokenize()
+    assert any("Invalid casing for reserved word" in str(e) for e in excinfo.value.exceptions)
+
+
+# ----- Existing blocked keyword regressions -----
 
 
 @pytest.mark.parametrize("keyword", ["raise", "comptime"])

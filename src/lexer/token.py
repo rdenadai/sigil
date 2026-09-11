@@ -42,9 +42,36 @@ class TokenAnnotationTypes(TokenType):
 
 
 class TokenKeyword(TokenType):
-    """Reserved words recognized by the lexer (lowercase-only; other casing is a lex error)."""
+    """Reserved words recognized by the lexer.
+
+    Keywords are lowercase-only except ``Self``, which is a case-sensitive
+    type keyword distinct from the ``self`` receiver keyword.
+    """
 
     CLASS = "CLASS"
+    RECORD = "RECORD"
+    PROTOCOL = "PROTOCOL"
+    EFFECT = "EFFECT"
+    REGION = "REGION"
+    ALLOC = "ALLOC"
+    TO_HEAP = "TO_HEAP"
+    TO_REGION = "TO_REGION"
+    LINEAR = "LINEAR"
+    AFFINE = "AFFINE"
+    UNTIL = "UNTIL"
+    ABORT = "ABORT"
+    ERRDEFER = "ERRDEFER"
+    TYPE = "TYPE"
+    LITERAL = "LITERAL"
+    LIVE = "LIVE"
+    RELOADABLE = "RELOADABLE"
+    MIGRATE = "MIGRATE"
+    VAR = "VAR"
+    QUOTE = "QUOTE"
+    CASE = "CASE"
+    ANY = "ANY"
+    ALL = "ALL"
+    UNIT = "UNIT"
     ENUM = "ENUM"
     STRUCT = "STRUCT"
     UNION = "UNION"
@@ -76,6 +103,7 @@ class TokenKeyword(TokenType):
     BREAK = "BREAK"
     CONTINUE = "CONTINUE"
     SELF = "SELF"
+    SELF_TYPE = "SELF_TYPE"
     SUPER = "SUPER"
     TRY = "TRY"
     HANDLE = "HANDLE"

@@ -232,6 +232,9 @@ class Parser:
             )
 
         # Collection literals
+        if token.type == TokenKeyword.MATCH:
+            return self._match_expression()
+
         if token.type == TokenOperator.EXCLAMATION:
             return self._array_literal()
 
@@ -254,7 +257,12 @@ class Parser:
             return node
 
         # Identifier / member access
-        if token.type in {TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER, TokenKeyword.SELF}:
+        if token.type in {
+            TokenIdentifier.IDENTIFIER,
+            TokenIdentifier.PLACEHOLDER,
+            TokenKeyword.SELF,
+            TokenKeyword.SUPER,
+        }:
             self._advance()
             node = ASTNode(type=ASTType.IDENTIFIER, value=token.value, token=token)
             # Chain member access (a.b.c)
@@ -371,7 +379,12 @@ class Parser:
                 if token_s.type == TokenLiteral.STRING:
                     self._advance()
                     segments.append(ASTNode(type=ASTType.STRING_LITERAL, value=token_s.value, token=token_s))
-                elif token_s.type in {TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER, TokenKeyword.SELF}:
+                elif token_s.type in {
+                    TokenIdentifier.IDENTIFIER,
+                    TokenIdentifier.PLACEHOLDER,
+                    TokenKeyword.SELF,
+                    TokenKeyword.SUPER,
+                }:
                     segments.append(self._expression())
                 elif token_s.type == TokenLiteral.STRING_TEMPLATE:
                     # Handle raw string templates without interpolation
@@ -800,15 +813,18 @@ class Parser:
             self._advance()
         return body
 
-    def _get_wrapped_params(self) -> list[ASTTypeValue]:
+    def _get_wrapped_params(self, *, allow_self: bool = False) -> list[ASTTypeValue]:
         """Parses a comma-separated parameter list (name[: type]).
 
-        Assumes at least one parameter; callers check for an empty parameter
-        list before calling.
+        ``self`` is accepted only when the caller identifies an instance
+        method. Callers check for an empty parameter list before calling.
         """
         params: list[ASTTypeValue] = []
         while True:
-            param_name = self._match({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER})
+            accepted_names = {TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER}
+            if allow_self:
+                accepted_names.add(TokenKeyword.SELF)
+            param_name = self._match(accepted_names)
             attr_type = TokenAnnotationTypes.NONE
             type_name = None
             if (token_m := self._current_token()) and token_m.type == TokenDelimiter.COLON:
@@ -893,6 +909,10 @@ class Parser:
             try:
                 self._match({TokenKeyword.FOR})
                 iterator = self._match({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER})
+                iterators = [ASTNode(type=ASTType.IDENTIFIER, value=iterator.value, token=iterator)]
+                if self._accept({TokenDelimiter.COMMA}):
+                    item = self._match({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER})
+                    iterators.append(ASTNode(type=ASTType.IDENTIFIER, value=item.value, token=item))
                 self._match({TokenKeyword.IN})
                 iterable = self._expression()
                 self._match({TokenDelimiter.COLON})
@@ -903,18 +923,116 @@ class Parser:
                 raise
             return ASTNode(
                 type=ASTType.FOR_STATEMENT,
-                children=[ASTNode(type=ASTType.IDENTIFIER, value=iterator.value), iterable] + body,
+                children=iterators + [iterable] + body,
                 token=token,
             )
 
         raise ParserError("Unexpected token in conditional", token.type, token.value, token.line, token.column)
 
-    def _match_statement(self) -> ASTNode:
-        """Parse expression-arm match syntax: ``match x:`` / ``pattern => expr``.
+    def _match_pattern_atom(self) -> ASTNode:
+        token = self._current_token()
+        if token is None:
+            raise ParserError("Match pattern expected before end of input", None, None, None, None)
 
-        Arms use the Rust-style ``=>`` separator while the surrounding block
-        uses Sigil indentation. ``_`` is accepted as a wildcard pattern.
-        """
+        if token.type == TokenIdentifier.PLACEHOLDER:
+            self._advance()
+            return ASTNode(type=ASTType.WILDCARD_PATTERN, token=token)
+
+        if token.type == TokenDelimiter.LPAREN:
+            self._advance()
+            patterns = [self._match_pattern()]
+            if self._accept({TokenDelimiter.COMMA}):
+                while True:
+                    patterns.append(self._match_pattern())
+                    if not self._accept({TokenDelimiter.COMMA}):
+                        break
+                self._match({TokenDelimiter.RPAREN})
+                return ASTNode(type=ASTType.TUPLE_PATTERN, children=patterns, token=token)
+            self._match({TokenDelimiter.RPAREN})
+            return patterns[0]
+
+        if token.type in {TokenIdentifier.IDENTIFIER, TokenKeyword.SELF}:
+            self._advance()
+            if self._accept({TokenDelimiter.LBRACE}):
+                fields: list[ASTNode] = []
+                while (field := self._current_token()) and field.type != TokenDelimiter.RBRACE:
+                    name = self._match({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER})
+                    if self._accept({TokenDelimiter.COLON}):
+                        value = self._match_pattern()
+                    else:
+                        value = ASTNode(type=ASTType.IDENTIFIER_PATTERN, value=name.value, token=name)
+                    fields.append(ASTNode(type=ASTType.MAP_ENTRY, value=name.value, children=[value], token=name))
+                    if not self._accept({TokenDelimiter.COMMA}):
+                        break
+                self._match({TokenDelimiter.RBRACE})
+                return ASTNode(type=ASTType.STRUCT_PATTERN, value=token.value, children=fields, token=token)
+            return ASTNode(type=ASTType.IDENTIFIER_PATTERN, value=token.value, token=token)
+
+        return self._unary()
+
+    def _match_pattern(self) -> ASTNode:
+        left = self._match_pattern_atom()
+        operator = None
+        if (operator := self._current_token()) and operator.type in {
+            TokenOperator.RANGE,
+            TokenOperator.RANGE_INCLUSIVE,
+        }:
+            self._advance()
+            right = self._match_pattern_atom()
+            left = ASTNode(type=ASTType.RANGE_PATTERN, value=operator.type, children=[left, right], token=operator)
+
+        alternatives = [left]
+        while self._accept({TokenKeyword.OR}):
+            alternatives.append(self._match_pattern())
+        if len(alternatives) > 1:
+            return ASTNode(type=ASTType.OR_PATTERN, children=alternatives, token=operator or left.token)
+
+        if left.type == ASTType.IDENTIFIER_PATTERN and self._accept({TokenOperator.WALRUS}):
+            return ASTNode(type=ASTType.BINDING_PATTERN, value=left.value, children=[self._match_pattern()], token=left.token)
+        return left
+
+    def _match_pattern_has_wildcard(self, pattern: ASTNode) -> bool:
+        if pattern.type == ASTType.WILDCARD_PATTERN:
+            return True
+        return any(isinstance(child, ASTNode) and self._match_pattern_has_wildcard(child) for child in pattern.children)
+
+    def _parse_match(self, expression: bool) -> ASTNode:
+        token = self._match({TokenKeyword.MATCH})
+        subject = self._expression()
+        self._match({TokenDelimiter.COLON})
+        self._match({TokenIndentation.NEWLINE})
+        self._match({TokenIndentation.INDENT})
+        arms: list[ASTNode] = []
+        while (current := self._current_token()) and current.type not in {
+            TokenIndentation.DEDENT,
+            TokenIndentation.EOF,
+        }:
+            if current.type == TokenIndentation.NEWLINE:
+                self._advance()
+                continue
+            pattern = self._match_pattern()
+            guard = None
+            if self._accept({TokenKeyword.IF}):
+                guard = self._expression()
+            self._match({TokenOperator.DOUBLE_ARROW})
+            result = self._expression()
+            children = [pattern, result] if guard is None else [pattern, guard, result]
+            arms.append(ASTNode(type=ASTType.MATCH_ARM, children=children, token=current))
+            self._accept({TokenIndentation.NEWLINE})
+
+        self._match({TokenIndentation.DEDENT})
+        if any(self._match_pattern_has_wildcard(arm.children[0]) for arm in arms[:-1]):
+            raise ParserError("Match wildcard must be the final arm", token.type, token.value, token.line, token.column)
+        node_type = ASTType.MATCH_EXPRESSION if expression else ASTType.MATCH_STATEMENT
+        return ASTNode(type=node_type, value=subject, children=arms, token=token)
+
+    def _match_statement(self) -> ASTNode:
+        """Parse an indented match statement with expression arms."""
+        return self._parse_match(expression=False)
+
+    def _match_expression(self) -> ASTNode:
+        """Parse a match expression in an expression position."""
+        return self._parse_match(expression=True)
         token = self._match({TokenKeyword.MATCH})
         subject = self._expression()
         self._match({TokenDelimiter.COLON})
@@ -936,7 +1054,7 @@ class Parser:
         self._match({TokenIndentation.DEDENT})
         return ASTNode(type=ASTType.MATCH_STATEMENT, value=subject, children=arms, token=token)
 
-    def _function_statement(self) -> ASTNode:
+    def _function_statement(self, *, allow_self: bool = False) -> ASTNode:
         """Parses function declarations."""
         token_f = self._match({TokenKeyword.FN, TokenKeyword.FUNCTION})
 
@@ -952,7 +1070,7 @@ class Parser:
 
         params = []
         if (token := self._current_token()) and token.type != TokenDelimiter.RPAREN:
-            params = self._get_wrapped_params()
+            params = self._get_wrapped_params(allow_self=allow_self)
 
         self._match({TokenDelimiter.RPAREN})
 
@@ -1343,7 +1461,7 @@ class Parser:
 
             if (token_n := self._current_token()) and token_n.type in {TokenKeyword.FN, TokenKeyword.FUNCTION}:
                 # Method definition
-                func = self._function_statement()
+                func = self._function_statement(allow_self=not is_static)
                 method = ASTNode(
                     type=ASTType.CLASS_METHOD,
                     value=ASTClassMethod(

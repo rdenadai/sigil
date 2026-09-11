@@ -1,5 +1,7 @@
 from textwrap import dedent
 
+import pytest
+
 from src.lexer import (
     Lexer,
 )
@@ -62,3 +64,82 @@ def test_parse_simple_class_example():
     assert ("self", "y") in member_pairs
     main = find_first(ast, ASTType.MAIN_DECLARATION)
     assert main is not None
+
+
+def test_instance_method_accepts_self_receiver():
+    code = dedent(
+        """
+        class Person:
+            pub name: string
+
+            fn greeting(self) -> string:
+                return `Hello {self.name}`
+        """
+    )
+
+    tokens = Lexer(filename="class_self.sigil", lines=code.splitlines()).tokenize()
+    ast = Parser(tokens).parse()
+
+    class_node = ast["body"][0]
+    method = next(child for child in class_node.children if child.type == ASTType.CLASS_METHOD)
+    assert method.value.fn.params[0].name == "self"
+
+
+def test_regular_function_rejects_self_receiver():
+    code = "fn greeting(self) -> string:\n    return 'hello'\n"
+    tokens = Lexer(filename="regular_self.sigil", lines=code.splitlines()).tokenize()
+
+    with pytest.raises(ExceptionGroup):
+        Parser(tokens).parse()
+
+
+def test_static_method_rejects_self_receiver():
+    code = dedent(
+        """
+        class Math:
+            static fn add(self, value: int32) -> int32:
+                return value
+        """
+    )
+    tokens = Lexer(filename="static_self.sigil", lines=code.splitlines()).tokenize()
+
+    with pytest.raises(ExceptionGroup):
+        Parser(tokens).parse()
+
+
+def test_super_member_call_parses_in_class_method():
+    code = dedent(
+        """
+        class Child(Parent):
+            fn describe(self) -> string:
+                return super.describe()
+        """
+    )
+    tokens = Lexer(filename="class_super.sigil", lines=code.splitlines()).tokenize()
+
+    ast = Parser(tokens).parse()
+
+    method = next(child for child in ast["body"][0].children if child.type == ASTType.CLASS_METHOD)
+    from conftest import find_first
+
+    call = find_first(method, ASTType.CALL_EXPRESSION)
+    assert call is not None and call.value == "describe"
+
+
+def test_super_member_call_parses_inside_template():
+    code = dedent(
+        """
+        class Child(Parent):
+            fn describe(self) -> string:
+                return `{super.describe()} child`
+        """
+    )
+    tokens = Lexer(filename="class_super_template.sigil", lines=code.splitlines()).tokenize()
+
+    ast = Parser(tokens).parse()
+
+    from conftest import find_first
+
+    method = next(child for child in ast["body"][0].children if child.type == ASTType.CLASS_METHOD)
+    call = find_first(method, ASTType.CALL_EXPRESSION)
+    assert call is not None and call.value == "describe"

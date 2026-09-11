@@ -1,0 +1,50 @@
+# Async, Await, and Yield
+
+> **Status:** reserved
+
+## Overview
+
+Async functions can suspend while awaiting an expression. Generator functions
+can suspend with `yield`, optionally yielding from another expression. The
+grammar treats these as function modifiers and expressions/statements; it does
+not define scheduling or generator runtime behavior.
+
+## Syntax
+
+`async` precedes a function declaration. `await` is an expression, and `yield`
+is a statement with an optional expression or `from` source.
+
+```sigil
+async fn fetch_user(id: int32) -> User:
+  let response = await http_get(`/users/{id}`)
+  return await parse_json(response)
+
+fn counter(start: int32) -> callable[int32] -> int32:
+  yield start
+  yield from next_values(start)
+```
+
+## Semantics
+
+Calling an async function should produce a schedulable computation rather than
+performing all work immediately. `await` resumes after its operand completes.
+`yield` suspends a generator and exposes its value; `yield from` delegates to
+another source.
+
+## Status
+
+Scheduling, cancellation, generator state, and parser support are not
+implemented. The grammar contains the `async`, `await`, and `yield` forms.
+
+## Edge cases
+
+- `await` requires an expression and is not a standalone declaration modifier.
+- `yield` may omit its value.
+- `yield from` requires a source expression.
+- Async behavior does not follow from a function return type alone.
+
+## See also
+
+- [Functions](../01-basics/07-functions.md)
+- [Primitive types](../01-basics/03-primitive-types.md)
+- [Control flow](../01-basics/06-control-flow.md)

@@ -393,7 +393,7 @@ def test_array_literal_parses(parse: Callable[[str], dict[str, Any]]) -> None:
 
 
 def test_tuple_literal_parses(parse: Callable[[str], dict[str, Any]]) -> None:
-    ast = parse("fn main() -> none:\n    let t: tuple[int32] = (1, 2, 3)\n")
+    ast = parse("fn main() -> none:\n    let t: tuple[int32, ...] = (1, 2, 3)\n")
     tup = find_first(ast, ASTType.TUPLE_LITERAL)
     assert tup is not None
     assert len(tup.children) == 3
@@ -426,6 +426,17 @@ def test_generic_type_annotation_parses(parse: Callable[[str], dict[str, Any]]) 
     assert gen.value == TokenAnnotationTypes.LIST
     assert len(gen.children) == 1
     assert gen.children[0].value == TokenAnnotationTypes.INT32
+
+
+def test_variadic_tuple_type_annotation_parses(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse("fn main() -> none:\n    let pair: tuple[int32, ...] = (1, 2)\n")
+    decls = find_all(ast, ASTType.VARIABLE_DECLARATION)
+    generic = decls[0].value.declared_type
+
+    assert generic is not None
+    assert generic.type == ASTType.GENERIC_TYPE
+    assert generic.value == TokenAnnotationTypes.TUPLE
+    assert [child.value for child in generic.children] == [TokenAnnotationTypes.INT32, TokenAnnotationTypes.ELLIPSIS]
 
 
 def test_empty_list_literal_keeps_generic_declaration(parse: Callable[[str], dict[str, Any]]) -> None:

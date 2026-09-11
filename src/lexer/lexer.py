@@ -78,9 +78,12 @@ OP_MAP: dict[str, TokenOperator | TokenDelimiter | TokenLiteral] = {
 }
 
 
-KEYWORD_LEXEMES: dict[str, TokenKeyword] = {kw.name.lower(): kw for kw in TokenKeyword.__members__.values()}
+KEYWORD_LEXEMES: dict[str, TokenKeyword] = {
+    kw.name.lower(): kw for kw in TokenKeyword.__members__.values() if kw != TokenKeyword.SELF_TYPE
+}
 KEYWORD_LEXEMES["fn"] = TokenKeyword.FN
 KEYWORD_LEXEMES["function"] = TokenKeyword.FUNCTION
+KEYWORD_LEXEMES["Self"] = TokenKeyword.SELF_TYPE
 
 TYPE_LEXEMES: dict[str, TokenAnnotationTypes] = {
     annotation.name.lower(): annotation for annotation in TokenAnnotationTypes

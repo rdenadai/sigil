@@ -1,0 +1,180 @@
+# Collections and Generic Types
+
+> **Status:** parser-only
+
+## Overview
+
+Sigil has five collection forms: arrays, lists, tuples, sets, and maps. The
+collection type is written with brackets after its name, while the literal
+shape identifies the value at expression level.
+
+| Type | Annotation | Literal | Example |
+|---|---|---|---|
+| Array | `array[T]` | `![...]` | `![1, 2, 3]` |
+| List | `list[T]` | `[...]` | `[1, 2, 3]` |
+| Tuple, variable length | `tuple[T, ...]` | `(...)` | `(1, 2, 3)` |
+| Tuple, fixed shape | `tuple[T, U]` | `(...)` | `(1, 'ok')` |
+| Set | `set[T]` | `{...}` | `{1, 2, 3}` |
+| Map | `map[K, V]` | `{K: V}` | `{1: 'one'}` |
+
+The parser builds collection-specific AST nodes. Element homogeneity, length,
+key uniqueness, mutation, and runtime behavior belong to later compiler stages.
+Tuples are the exception to collection mutability: their immutability is a
+language rule, not an optimization detail.
+
+## Arrays
+
+Arrays use the `![...]` literal form and one element type:
+
+```sigil
+let fixed: array[int32] = ![1, 2, 3]
+let bytes: array[byte] = ![b'a', b'b', b'c']
+```
+
+The `!` distinguishes an array literal from a list literal. An empty array
+needs an annotation so the element type is known:
+
+```sigil
+let empty: array[int32] = ![]
+```
+
+## Lists
+
+Lists use ordinary square brackets:
+
+```sigil
+let names: list[string] = ['Ana', 'Bia', 'Caio']
+let values: list[int32] = [1, 2, 3]
+let empty: list[int32] = []
+```
+
+The annotation determines the intended element type for an empty list. The
+parser accepts the literal shape; mutability and list operations are analyzer
+and runtime concerns.
+
+## Tuples
+
+Parentheses containing a comma create a tuple. Parentheses without a comma
+group an expression:
+
+```sigil
+let grouped = (1 + 2)
+let tuple_value = (1, 2)
+```
+
+Tuple annotations distinguish variable-length homogeneous tuples from fixed
+positional tuples:
+
+```sigil
+let values: tuple[int32, ...] = (1, 2, 3)
+let point: tuple[int32, int32] = (10, 20)
+let record: tuple[string, int32, bool] = ('Ana', 30, true)
+```
+
+| Type form | Meaning |
+|---|---|
+| `tuple[int32, ...]` | Homogeneous tuple with variable length |
+| `tuple[int32, int32]` | Fixed two-element tuple |
+| `tuple[string, int32, bool]` | Fixed heterogeneous tuple |
+
+`tuple[int32]` is not used as an implicit shorthand for either form.
+
+### Deep Immutability
+
+Tuples are deeply immutable. After a value is stored in a tuple:
+
+- Tuple slots cannot be replaced, removed, or appended.
+- Nested arrays, lists, sets, and maps cannot be changed through the tuple.
+- Object fields reachable through a tuple element are read-only.
+- The rule applies recursively to every value reachable from every element.
+
+For example, an object remains a valid tuple element, but the tuple freezes the
+object graph it contains:
+
+```sigil
+class Person:
+  pub name: string
+
+let alice = Person('Alice')
+let bob = Person('Bob')
+let people: tuple[Person, ...] = (alice, bob)
+```
+
+`people` and the `Person` value reachable through it are read-only. A later
+assignment to `people`, a field update on its person, or a mutation of a nested
+collection is rejected by semantic analysis. This is a deep rule, not merely a
+restriction on replacing the tuple value itself.
+
+If mutable and immutable views of the same object are needed, create an
+explicit mutable copy before placing the value in a tuple. Aliasing behavior
+and the exact copy operation belong to the ownership/runtime implementation.
+
+## Sets
+
+Sets use braces without key separators:
+
+```sigil
+let ids: set[int32] = {10, 20, 30}
+let tags: set[string] = {'sigil', 'language', 'parser'}
+let empty: set[string] = {}
+```
+
+Set literals contain values only. Duplicate handling, membership operations,
+ordering, and mutation semantics are not defined by the parser.
+
+## Maps
+
+Maps use braces with a colon between each key and value:
+
+```sigil
+let users: map[int32, string] = {
+  1: 'Ana',
+  2: 'Bia',
+}
+
+let scores: map[string, int32] = {
+  'ana': 10,
+  'bia': 20,
+}
+
+let empty: map[string, int32] = {}
+```
+
+The key and value types are independent. Key uniqueness, lookup behavior, and
+map ordering belong to later compiler stages.
+
+## Nested Generics
+
+Collection types can be nested:
+
+```sigil
+let matrix: list[array[int32]] = [
+  ![1, 2],
+  ![3, 4],
+]
+
+let groups: map[string, list[int32]] = {
+  'odd': [1, 3, 5],
+  'even': [2, 4, 6],
+}
+```
+
+## Empty and Ambiguous Literals
+
+An empty `{}` has no syntax-level information that distinguishes a set from a
+map. Use an annotation:
+
+```sigil
+let empty_set: set[int32] = {}
+let empty_map: map[int32, string] = {}
+```
+
+A colon inside an entry selects the map shape. Without a colon, the shape is a
+set literal. Empty collection annotations are therefore part of the intended
+type contract, even while the parser only records the syntax.
+
+## See Also
+
+- [Primitive types](../01-basics/03-primitive-types.md) for element types.
+- [Variables](../01-basics/02-variables.md) for annotated declarations.
+- [Ranges](09-ranges.md) for iterable range values.

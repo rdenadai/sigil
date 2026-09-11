@@ -13,6 +13,12 @@
 > [!WARNING]
 > Sigil is a work in progress and is not yet stable. It is under active development, and breaking changes are expected.
 
+## Language Documentation
+
+The language reference is organized by feature complexity in
+[`docs/lang/`](docs/lang/README.md). Compiler implementation findings and
+future design decisions live separately under `.code_review/`.
+
 ## Requirements
 
 To build and run Sigil, you need the following dependencies installed on your system:

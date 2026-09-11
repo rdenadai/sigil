@@ -92,6 +92,29 @@ def test_class_method_shape(parse: Callable[[str], dict[str, Any]]) -> None:
     assert len(methods) == 1
 
 
+def test_class_member_visibility_is_explicit(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse(
+        "class Account:\n"
+        "    balance: int32 = 0\n"
+        "    pub owner: string\n"
+        "    fn deposit():\n"
+        "        return none\n"
+        "    pub fn current_balance() -> int32:\n"
+        "        return balance\n"
+    )
+    attributes = find_all(ast, ASTType.CLASS_ATTRIBUTE)
+    methods = find_all(ast, ASTType.CLASS_METHOD)
+
+    assert {attribute.value.name: attribute.value.is_pub for attribute in attributes} == {
+        "balance": False,
+        "owner": True,
+    }
+    assert {method.value.fn.name: method.value.is_pub for method in methods} == {
+        "deposit": False,
+        "current_balance": True,
+    }
+
+
 def test_static_class_method_shape(parse: Callable[[str], dict[str, Any]]) -> None:
     ast = parse(
         "class Authentication:\n"
@@ -465,10 +488,19 @@ def test_placeholder_rejected_as_type_annotation(parse: Callable[[str], dict[str
     assert any("Placeholder '_'" in str(e) for e in leaves)
 
 
-# ----- Reserved keywords: `raise` and `comptime` cannot be names -----
+# ----- Reserved keywords cannot be names -----
 
 
-@pytest.mark.parametrize("keyword", ["raise", "comptime"])
+FUTURE_RESERVED_NAMES = [
+    "try", "catch", "finally", "throw", "raise", "async", "await", "yield",
+    "handle", "perform", "resume", "defer", "errdefer", "macro", "comptime",
+    "abstract", "record", "protocol", "effect", "region", "alloc", "to_heap", "to_region",
+    "linear", "affine", "until", "abort", "type", "literal", "live", "reloadable",
+    "migrate", "var", "quote", "case", "any", "all", "unit", "Self",
+]
+
+
+@pytest.mark.parametrize("keyword", FUTURE_RESERVED_NAMES)
 def test_reserved_keyword_rejected_as_let_name(parse: Callable[[str], dict[str, Any]], keyword: str) -> None:
     """`let raise = 1` and `let comptime = 1` fail at parse time because
     the lexer emits `RAISE`/`COMPTIME` as a keyword token, not as an
@@ -481,7 +513,7 @@ def test_reserved_keyword_rejected_as_let_name(parse: Callable[[str], dict[str, 
     assert leaves
 
 
-@pytest.mark.parametrize("keyword", ["raise", "comptime"])
+@pytest.mark.parametrize("keyword", FUTURE_RESERVED_NAMES)
 def test_reserved_keyword_rejected_as_function_name(parse: Callable[[str], dict[str, Any]], keyword: str) -> None:
     """`fn raise() ...` and `fn comptime() ...` fail at parse time."""
     from src.parser import ParserError
@@ -492,7 +524,7 @@ def test_reserved_keyword_rejected_as_function_name(parse: Callable[[str], dict[
     assert leaves
 
 
-@pytest.mark.parametrize("keyword", ["raise", "comptime"])
+@pytest.mark.parametrize("keyword", FUTURE_RESERVED_NAMES)
 def test_reserved_keyword_rejected_as_class_name(parse: Callable[[str], dict[str, Any]], keyword: str) -> None:
     """`class raise:` and `class comptime:` fail at parse time."""
     from src.parser import ParserError
@@ -501,3 +533,32 @@ def test_reserved_keyword_rejected_as_class_name(parse: Callable[[str], dict[str
         parse(f"class {keyword}:\n    pub x: int32 = 1\n")
     leaves = [e for e in excinfo.value.exceptions if isinstance(e, ParserError)]
     assert leaves
+
+
+@pytest.mark.parametrize("keyword", FUTURE_RESERVED_NAMES)
+def test_reserved_keyword_rejected_as_parameter_name(parse: Callable[[str], dict[str, Any]], keyword: str) -> None:
+    from src.parser import ParserError
+
+    with pytest.raises(ExceptionGroup) as excinfo:
+        parse(f"fn f({keyword}: int32) -> none:\n    return\n")
+    assert any(isinstance(e, ParserError) for e in excinfo.value.exceptions)
+
+
+@pytest.mark.parametrize("keyword", FUTURE_RESERVED_NAMES)
+def test_reserved_keyword_rejected_as_class_attribute_name(
+    parse: Callable[[str], dict[str, Any]], keyword: str
+) -> None:
+    from src.parser import ParserError
+
+    with pytest.raises(ExceptionGroup) as excinfo:
+        parse(f"class Box:\n    {keyword}: int32\n")
+    assert any(isinstance(e, ParserError) for e in excinfo.value.exceptions)
+
+
+@pytest.mark.parametrize("keyword", FUTURE_RESERVED_NAMES)
+def test_reserved_keyword_rejected_as_import_name(parse: Callable[[str], dict[str, Any]], keyword: str) -> None:
+    from src.parser import ParserError
+
+    with pytest.raises(ExceptionGroup) as excinfo:
+        parse(f"from module import {keyword}\n")
+    assert any(isinstance(e, ParserError) for e in excinfo.value.exceptions)
