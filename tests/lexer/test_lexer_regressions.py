@@ -687,12 +687,44 @@ def test_range_numeric_branch_does_not_swallow_dots(lex: Callable[[str], list[An
 
 
 FUTURE_RESERVED_KEYWORDS = [
-    "try", "catch", "finally", "throw", "raise", "async", "await", "yield",
-    "handle", "perform", "resume", "defer", "errdefer", "macro", "comptime",
-    "abstract", "record", "protocol", "effect", "region", "alloc", "to_heap", "to_region",
-    "linear", "affine", "until", "abort", "type", "literal", "live", "reloadable",
-    "migrate", "var", "quote", "case",
-    "any", "all", "unit",
+    "try",
+    "catch",
+    "finally",
+    "throw",
+    "raise",
+    "async",
+    "await",
+    "yield",
+    "handle",
+    "perform",
+    "resume",
+    "defer",
+    "errdefer",
+    "macro",
+    "comptime",
+    "abstract",
+    "record",
+    "protocol",
+    "effect",
+    "region",
+    "alloc",
+    "to_heap",
+    "to_region",
+    "linear",
+    "affine",
+    "until",
+    "abort",
+    "type",
+    "literal",
+    "live",
+    "reloadable",
+    "migrate",
+    "var",
+    "quote",
+    "case",
+    "any",
+    "all",
+    "unit",
 ]
 
 
@@ -749,10 +781,7 @@ def test_reserved_keyword_wrong_case_rejected(keyword: str) -> None:
     lexer = Lexer(filename="t.sl", lines=[f"let x = {keyword}"])
     with pytest.raises(ExceptionGroup) as excinfo:
         lexer.tokenize()
-    assert any(
-        "Invalid casing for reserved word" in str(e)
-        for e in excinfo.value.exceptions
-    )
+    assert any("Invalid casing for reserved word" in str(e) for e in excinfo.value.exceptions)
 
 
 def test_reserved_keyword_cannot_be_identifier() -> None:
@@ -771,8 +800,5 @@ def test_reserved_keyword_cannot_be_identifier() -> None:
         types = [t.type for t in toks]
         assert token_type in types, f"expected {token_type} in {types}"
         # No IDENTIFIER token for the reserved name; the keyword takes its slot.
-        ident_for_reserved = [
-            t for t in toks
-            if t.type == TokenIdentifier.IDENTIFIER and t.value == keyword
-        ]
+        ident_for_reserved = [t for t in toks if t.type == TokenIdentifier.IDENTIFIER and t.value == keyword]
         assert ident_for_reserved == []

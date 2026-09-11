@@ -117,9 +117,7 @@ def test_class_member_visibility_is_explicit(parse: Callable[[str], dict[str, An
 
 def test_static_class_method_shape(parse: Callable[[str], dict[str, Any]]) -> None:
     ast = parse(
-        "class Authentication:\n"
-        "    static fn generate_token(user_id: int32) -> string:\n"
-        "        return 'token'\n"
+        "class Authentication:\n    static fn generate_token(user_id: int32) -> string:\n        return 'token'\n"
     )
     methods = find_all(ast, ASTType.CLASS_METHOD)
     assert len(methods) == 1
@@ -492,11 +490,45 @@ def test_placeholder_rejected_as_type_annotation(parse: Callable[[str], dict[str
 
 
 FUTURE_RESERVED_NAMES = [
-    "try", "catch", "finally", "throw", "raise", "async", "await", "yield",
-    "handle", "perform", "resume", "defer", "errdefer", "macro", "comptime",
-    "abstract", "record", "protocol", "effect", "region", "alloc", "to_heap", "to_region",
-    "linear", "affine", "until", "abort", "type", "literal", "live", "reloadable",
-    "migrate", "var", "quote", "case", "any", "all", "unit", "Self",
+    "try",
+    "catch",
+    "finally",
+    "throw",
+    "raise",
+    "async",
+    "await",
+    "yield",
+    "handle",
+    "perform",
+    "resume",
+    "defer",
+    "errdefer",
+    "macro",
+    "comptime",
+    "abstract",
+    "record",
+    "protocol",
+    "effect",
+    "region",
+    "alloc",
+    "to_heap",
+    "to_region",
+    "linear",
+    "affine",
+    "until",
+    "abort",
+    "type",
+    "literal",
+    "live",
+    "reloadable",
+    "migrate",
+    "var",
+    "quote",
+    "case",
+    "any",
+    "all",
+    "unit",
+    "Self",
 ]
 
 

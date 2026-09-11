@@ -148,11 +148,7 @@ def test_any_and_all_junctions(parse: Callable[[str], dict[str, Any]]) -> None:
 
 @future("docs/lang/03-advanced/custom-numeric-literals.md: literal declarations")
 def test_custom_numeric_literal_declaration(parse: Callable[[str], dict[str, Any]]) -> None:
-    ast = parse(
-        "record Meter:\n"
-        "    value: float64\n\n"
-        "literal m: Meter = Meter { value: $value }\n"
-    )
+    ast = parse("record Meter:\n    value: float64\n\nliteral m: Meter = Meter { value: $value }\n")
     assert find_first(ast, "LiteralDeclaration") is not None
 
 
@@ -169,11 +165,7 @@ def test_hot_reload_declarations(parse: Callable[[str], dict[str, Any]]) -> None
 @future("docs/lang/04-expert/macros.md: hygienic macro syntax")
 def test_hygienic_macro_quote_and_unquote(parse: Callable[[str], dict[str, Any]]) -> None:
     ast = parse(
-        "macro `unless`(condition, body):\n"
-        "    return quote {\n"
-        "        if not #condition:\n"
-        "            #body\n"
-        "    }\n"
+        "macro `unless`(condition, body):\n    return quote {\n        if not #condition:\n            #body\n    }\n"
     )
     assert find_first(ast, "MacroDeclaration") is not None
 
@@ -189,12 +181,7 @@ def test_match_guard_or_pattern_and_binding(parse: Callable[[str], dict[str, Any
 
 
 def test_match_tuple_and_object_destructuring(parse: Callable[[str], dict[str, Any]]) -> None:
-    ast = parse(
-        "match value:\n"
-        "    (x, 0) => x\n"
-        "    Person { name, age: 18..=30 } => name\n"
-        "    _ => 'other'\n"
-    )
+    ast = parse("match value:\n    (x, 0) => x\n    Person { name, age: 18..=30 } => name\n    _ => 'other'\n")
     assert find_first(ast, "TuplePattern") is not None
 
 
@@ -204,10 +191,5 @@ def test_match_rejects_nonfinal_wildcard(parse: Callable[[str], dict[str, Any]])
 
 
 def test_match_can_initialize_a_binding(parse: Callable[[str], dict[str, Any]]) -> None:
-    ast = parse(
-        "fn main() -> none:\n"
-        "    let label = match code:\n"
-        "        0 => 'zero'\n"
-        "        _ => 'other'\n"
-    )
+    ast = parse("fn main() -> none:\n    let label = match code:\n        0 => 'zero'\n        _ => 'other'\n")
     assert find_first(ast, "MatchExpression") is not None

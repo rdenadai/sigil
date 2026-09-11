@@ -988,7 +988,9 @@ class Parser:
             return ASTNode(type=ASTType.OR_PATTERN, children=alternatives, token=operator or left.token)
 
         if left.type == ASTType.IDENTIFIER_PATTERN and self._accept({TokenOperator.WALRUS}):
-            return ASTNode(type=ASTType.BINDING_PATTERN, value=left.value, children=[self._match_pattern()], token=left.token)
+            return ASTNode(
+                type=ASTType.BINDING_PATTERN, value=left.value, children=[self._match_pattern()], token=left.token
+            )
         return left
 
     def _match_pattern_has_wildcard(self, pattern: ASTNode) -> bool:

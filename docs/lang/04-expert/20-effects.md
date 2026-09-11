@@ -52,5 +52,5 @@ by the grammar.
 ## See also
 
 - [Functions](../01-basics/07-functions.md)
-- [Try and Result](../03-advanced/16-result-and-try.md)
-- [Regions and cleanup](21-regions.md)
+- [Try and Result](../03-advanced/17-result-and-try.md)
+- [Regions and cleanup](22-regions.md)

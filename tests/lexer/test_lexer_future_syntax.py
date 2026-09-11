@@ -14,4 +14,3 @@ def test_custom_numeric_suffix_is_one_literal(lex: Callable[[str], list[Any]]) -
     literal_tokens = [token for token in tokens if token.value == "10m"]
     assert len(literal_tokens) == 1
     assert literal_tokens[0].type == TokenLiteral.INTEGER
-

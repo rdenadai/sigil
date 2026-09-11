@@ -17,7 +17,7 @@ language surface, including syntax not implemented by the current compiler.
 ## Structure
 
 - `01-basics/`: source layout, values, bindings, operators, control flow, functions.
-- `02-intermediate/`: collections, ranges, pipes, classes, imports, decorators, match.
+- `02-intermediate/`: collections, ranges, pipes, classes, modules, decorators, match.
 - `03-advanced/`: records, protocols, Result, custom literals, junctions.
 - `04-expert/`: effects, async, regions, linear usage, reload, macros.
 
@@ -30,9 +30,9 @@ sections.
 | Range | Section |
 |---|---|
 | `01`-`07` | Basics |
-| `08`-`13` | Intermediate |
-| `14`-`18` | Advanced |
-| `19`-`24` | Expert |
+| `08`-`14` | Intermediate |
+| `15`-`19` | Advanced |
+| `20`-`25` | Expert |
 
 Each section `README.md` is an index, not a numbered language feature.
 

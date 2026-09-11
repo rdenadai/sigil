@@ -60,6 +60,6 @@ normative grammar, but parser, analyzer, and runtime support are incomplete.
 
 ## See also
 
-- [Match expressions](../02-intermediate/13-match.md)
+- [Match expressions](../02-intermediate/14-match.md)
 - [Control flow](../01-basics/06-control-flow.md)
 - [Functions](../01-basics/07-functions.md)

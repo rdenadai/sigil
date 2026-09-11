@@ -11,8 +11,9 @@ layout rules. Pages retain their individual compiler status.
 - [09. Ranges](09-ranges.md)
 - [10. Pipe operator](10-pipe.md)
 - [11. Classes](11-classes.md)
-- [12. Imports and decorators](12-modules-and-decorators.md)
-- [13. Match](13-match.md)
+- [12. Modules and imports](12-modules.md)
+- [13. Decorators](13-decorators.md)
+- [14. Match](14-match.md)
 
 ## Semantics
 

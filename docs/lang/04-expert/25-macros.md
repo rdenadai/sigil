@@ -47,5 +47,5 @@ grammar.
 ## See also
 
 - [Functions](../01-basics/07-functions.md)
-- [Decorators](../02-intermediate/12-modules-and-decorators.md)
+- [Decorators](../02-intermediate/13-decorators.md)
 - [Expressions](../01-basics/04-operators.md)
