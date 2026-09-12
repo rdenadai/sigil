@@ -584,12 +584,13 @@ def test_import_statement(parse: Callable[[str], dict[str, Any]]) -> None:
 
 
 def test_match_statement_python_rust_arm_shape(parse: Callable[[str], dict[str, Any]]) -> None:
-    ast = parse("fn main() -> none:\n    match x:\n        1 => 0\n")
+    ast = parse("fn main() -> none:\n    match x:\n        1 => 0\n        _ => 1\n")
     match = find_first(ast, ASTType.MATCH_STATEMENT)
     assert match is not None
     assert match.value.type == ASTType.IDENTIFIER
     assert match.children[0].type == ASTType.MATCH_ARM
     assert match.children[0].children[0].value == "1"
+    assert match.children[-1].children[0].type == ASTType.WILDCARD_PATTERN
 
 
 # ----- Range expressions -----
