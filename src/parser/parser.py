@@ -959,6 +959,14 @@ class Parser:
                 self._match({TokenDelimiter.RPAREN})
                 return ASTNode(type=ASTType.TUPLE_PATTERN, children=patterns, token=token)
             self._match({TokenDelimiter.RPAREN})
+            if patterns[0].type == ASTType.WILDCARD_PATTERN:
+                raise ParserError(
+                    "Match wildcard '_' must appear bare; group '_' inside parens is rejected",
+                    token.type,
+                    token.value,
+                    token.line,
+                    token.column,
+                )
             return patterns[0]
 
         if token.type in {TokenIdentifier.IDENTIFIER, TokenKeyword.SELF}:
@@ -1020,52 +1028,67 @@ class Parser:
         return any(isinstance(child, ASTNode) and self._match_pattern_has_wildcard(child) for child in pattern.children)
 
     def _parse_match(self, expression: bool) -> ASTNode:
+        outer_depth = self._indentation_depth()
         token = self._match({TokenKeyword.MATCH})
         subject = self._expression()
         self._match({TokenDelimiter.COLON})
         self._match({TokenIndentation.NEWLINE})
         self._match({TokenIndentation.INDENT})
         arms: list[ASTNode] = []
-        while (current := self._current_token()) and current.type not in {
-            TokenIndentation.DEDENT,
-            TokenIndentation.EOF,
-        }:
-            if current.type == TokenIndentation.NEWLINE:
-                self._advance()
-                continue
-            pattern = self._match_pattern()
-            guard = None
-            if self._accept({TokenKeyword.IF}):
-                guard = self._expression()
-            self._match({TokenOperator.DOUBLE_ARROW})
-            result = self._expression()
-            children = [pattern, result] if guard is None else [pattern, guard, result]
-            arms.append(ASTNode(type=ASTType.MATCH_ARM, children=children, token=current))
-            self._accept({TokenIndentation.NEWLINE})
+        try:
+            while (current := self._current_token()) and current.type not in {
+                TokenIndentation.DEDENT,
+                TokenIndentation.EOF,
+            }:
+                if current.type == TokenIndentation.NEWLINE:
+                    self._advance()
+                    continue
+                pattern = self._match_pattern()
+                guard = None
+                if self._accept({TokenKeyword.IF}):
+                    guard = self._expression()
+                self._match({TokenOperator.DOUBLE_ARROW})
+                result = self._expression()
+                children = [pattern, result] if guard is None else [pattern, guard, result]
+                arms.append(ASTNode(type=ASTType.MATCH_ARM, children=children, token=current))
+                self._accept({TokenIndentation.NEWLINE})
 
-        self._match({TokenIndentation.DEDENT})
-        if not arms:
-            raise ParserError(
-                "Match block requires at least one arm", token.type, token.value, token.line, token.column
-            )
-        final_pattern = arms[-1].children[0]
-        if final_pattern.type != ASTType.WILDCARD_PATTERN:
-            raise ParserError(
-                "Match block must end with a bare '_' wildcard arm",
-                token.type,
-                token.value,
-                token.line,
-                token.column,
-            )
-        for arm in arms[:-1]:
-            if self._match_pattern_has_wildcard(arm.children[0]):
+            self._match({TokenIndentation.DEDENT})
+            if not arms:
                 raise ParserError(
-                    "Match wildcard '_' is only valid as the final arm",
+                    "Match block requires at least one arm", token.type, token.value, token.line, token.column
+                )
+            final_arm = arms[-1]
+            final_pattern = final_arm.children[0]
+            if final_pattern.type != ASTType.WILDCARD_PATTERN:
+                raise ParserError(
+                    "Match block must end with a bare '_' wildcard arm",
                     token.type,
                     token.value,
                     token.line,
                     token.column,
                 )
+            if len(final_arm.children) == 3:
+                raise ParserError(
+                    "Match wildcard '_' must be unguarded to act as the catch-all arm",
+                    token.type,
+                    token.value,
+                    token.line,
+                    token.column,
+                )
+            for arm in arms[:-1]:
+                if self._match_pattern_has_wildcard(arm.children[0]):
+                    raise ParserError(
+                        "Match wildcard '_' is only valid as the final arm",
+                        token.type,
+                        token.value,
+                        token.line,
+                        token.column,
+                    )
+        except ParserError:
+            if outer_depth > 0:
+                self._synchronize_nested_block(outer_depth)
+            raise
         node_type = ASTType.MATCH_EXPRESSION if expression else ASTType.MATCH_STATEMENT
         return ASTNode(type=node_type, value=subject, children=arms, token=token)
 

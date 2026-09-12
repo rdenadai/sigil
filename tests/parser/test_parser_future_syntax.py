@@ -270,28 +270,54 @@ def test_match_binding_rejects_walrus_with_specific_error(parse: Callable[[str],
 # ----- Final wildcard enforcement -----
 
 
+def _match_parser_errors(parse: Callable[[str], dict[str, Any]], source: str) -> list[str]:
+    with pytest.raises(ExceptionGroup) as exc_info:
+        parse(source)
+    return [str(e) for e in exc_info.value.exceptions]
+
+
 def test_match_requires_final_wildcard(parse: Callable[[str], dict[str, Any]]) -> None:
-    """A match block without a final `_ => ...` arm is rejected."""
-    with pytest.raises(ExceptionGroup):
-        parse("match value:\n    1 => 1\n")
+    """A match block without a final `_ => ...` arm is rejected with the spec-aligned message."""
+    messages = _match_parser_errors(parse, "match value:\n    1 => 1\n")
+    assert any("bare '_' wildcard arm" in msg for msg in messages)
 
 
 def test_match_rejects_wildcard_inside_or_pattern(parse: Callable[[str], dict[str, Any]]) -> None:
     """`_ or x` is rejected; `_` is only valid as the bare final arm."""
-    with pytest.raises(ExceptionGroup):
-        parse("match value:\n    _ or 1 => 1\n    _ => 0\n")
+    messages = _match_parser_errors(parse, "match value:\n    _ or 1 => 1\n    _ => 0\n")
+    assert any("only valid as the final arm" in msg for msg in messages)
 
 
 def test_match_rejects_wildcard_inside_tuple_pattern(parse: Callable[[str], dict[str, Any]]) -> None:
-    """A wildcard inside a tuple pattern is rejected, even as the final arm."""
-    with pytest.raises(ExceptionGroup):
-        parse("match value:\n    (a, _) => a\n")
+    """A wildcard inside a tuple pattern is rejected."""
+    messages = _match_parser_errors(parse, "match value:\n    (a, _) => a\n    _ => 0\n")
+    assert any("only valid as the final arm" in msg for msg in messages)
 
 
 def test_match_rejects_wildcard_inside_binding(parse: Callable[[str], dict[str, Any]]) -> None:
     """A binding around a wildcard pattern is rejected."""
-    with pytest.raises(ExceptionGroup):
-        parse("match value:\n    _ as value => value\n    _ => 0\n")
+    messages = _match_parser_errors(parse, "match value:\n    _ as value => value\n    _ => 0\n")
+    assert any("only valid as the final arm" in msg for msg in messages)
+
+
+def test_match_rejects_guarded_final_wildcard(parse: Callable[[str], dict[str, Any]]) -> None:
+    """A guard on the final wildcard defeats the catch-all; the parser rejects it."""
+    messages = _match_parser_errors(parse, "match value:\n    _ if false => 1\n")
+    assert any("must be unguarded" in msg for msg in messages)
+
+
+def test_match_rejects_grouped_final_wildcard(parse: Callable[[str], dict[str, Any]]) -> None:
+    """`(_)` must not bypass the bare-wildcard requirement."""
+    messages = _match_parser_errors(parse, "match value:\n    (_) => 1\n")
+    assert any("must appear bare" in msg for msg in messages)
+
+
+def test_match_rejects_empty_arm_block(parse: Callable[[str], dict[str, Any]]) -> None:
+    """An indented match block with no arms triggers a non-fatal parser error."""
+    source = "fn main() -> none:\n    match x:\n        1 => 1\n"
+    with pytest.raises(ExceptionGroup) as exc_info:
+        parse(source)
+    assert any("bare '_' wildcard arm" in str(e) for e in exc_info.value.exceptions)
 
 
 # ----- Tuple trailing comma -----
