@@ -74,7 +74,7 @@ def test_result_type_try_propagation(parse: Callable[[str], dict[str, Any]]) -> 
         "    | Ok(value: T)\n"
         "    | Err(error: E)\n\n"
         "fn compute() -> Result[int32, string]:\n"
-        "    let value = parse('42')?\n"
+        "    let value = try parse('42')\n"
         "    return Ok(value)\n"
     )
     assert find_first(ast, "TypeDeclaration") is not None
@@ -174,10 +174,27 @@ def test_match_guard_or_pattern_and_binding(parse: Callable[[str], dict[str, Any
     ast = parse(
         "match code:\n"
         "    404 or 410 => 'not found'\n"
-        "    n := 400..=500 if n % 2 == 0 => 'even error'\n"
+        "    400..=500 as n if n % 2 == 0 => 'even error'\n"
         "    _ => 'other'\n"
     )
     assert find_first(ast, "MatchStatement") is not None
+
+
+def test_try_expression_parses(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse("fn main() -> none:\n    let value = try parse('42')\n")
+    assert find_first(ast, "TryExpression") is not None
+
+
+def test_match_pattern_binding_uses_as(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse("match value:\n    1..=10 as n => n\n    _ => 0\n")
+    binding = find_first(ast, ASTType.BINDING_PATTERN)
+    assert binding is not None
+    assert binding.value == "n"
+
+
+def test_match_pattern_binding_rejects_walrus(parse: Callable[[str], dict[str, Any]]) -> None:
+    with pytest.raises(ExceptionGroup):
+        parse("match value:\n    n := 1..=10 => n\n    _ => 0\n")
 
 
 def test_match_tuple_and_object_destructuring(parse: Callable[[str], dict[str, Any]]) -> None:
@@ -193,3 +210,58 @@ def test_match_rejects_nonfinal_wildcard(parse: Callable[[str], dict[str, Any]])
 def test_match_can_initialize_a_binding(parse: Callable[[str], dict[str, Any]]) -> None:
     ast = parse("fn main() -> none:\n    let label = match code:\n        0 => 'zero'\n        _ => 'other'\n")
     assert find_first(ast, "MatchExpression") is not None
+
+
+def test_try_expression_wraps_call(parse: Callable[[str], dict[str, Any]]) -> None:
+    """`try` accepts a call expression as its operand."""
+    ast = parse("fn main() -> none:\n    let value = try parse('42')\n")
+    node = find_first(ast, ASTType.TRY_EXPRESSION)
+    assert node is not None
+    inner = node.children[0]
+    assert inner.type == ASTType.CALL_EXPRESSION
+    assert inner.value == "parse"
+
+
+def test_try_expression_rejects_postfix_question(parse: Callable[[str], dict[str, Any]]) -> None:
+    """Postfix `?` propagation was removed; the parser must reject it."""
+    with pytest.raises(ExceptionGroup):
+        parse("fn main() -> none:\n    let value = parse('42')?\n")
+
+
+def test_try_does_not_consume_ternary(parse: Callable[[str], dict[str, Any]]) -> None:
+    """`?` keeps its ternary role even after `try`; the ternary is parsed as the outer shape."""
+    ast = parse("fn main() -> none:\n    let value = (try parse('42')) ? 1 : 0\n")
+    node = find_first(ast, ASTType.TERNARY_EXPRESSION)
+    assert node is not None
+
+
+def test_match_binding_with_tuple_pattern(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse("match value:\n    (x, y) as pair => pair\n    _ => 0\n")
+    binding = find_first(ast, ASTType.BINDING_PATTERN)
+    assert binding is not None
+    assert binding.value == "pair"
+    assert binding.children[0].type == ASTType.TUPLE_PATTERN
+
+
+def test_match_binding_with_or_pattern(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse("match value:\n    1 or 2 as n => n\n    _ => 0\n")
+    binding = find_first(ast, ASTType.BINDING_PATTERN)
+    assert binding is not None
+    assert binding.value == "n"
+    assert binding.children[0].type == ASTType.OR_PATTERN
+
+
+def test_match_binding_pattern_preserves_inner_shape(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse("match value:\n    400..=500 as n => n\n    _ => 0\n")
+    binding = find_first(ast, ASTType.BINDING_PATTERN)
+    assert binding is not None
+    assert binding.value == "n"
+    assert binding.children[0].type == ASTType.RANGE_PATTERN
+
+
+def test_match_binding_rejects_walrus_with_specific_error(parse: Callable[[str], dict[str, Any]]) -> None:
+    """`n := pattern` in a match arm is rejected. Surface the `WALRUS` token."""
+    with pytest.raises(ExceptionGroup) as exc_info:
+        parse("match value:\n    n := 1..=10 => n\n    _ => 0\n")
+    messages = [str(e) for e in exc_info.value.exceptions]
+    assert any(":=" in msg or "WALRUS" in msg for msg in messages)

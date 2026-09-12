@@ -94,7 +94,7 @@ The Sigil compiler is built with a modular architecture, following a classic mul
 
 ## How to Run
 
-To compile a Sigil file (`.sl`), run the `main.py` script. The compilation artifacts, including tokens, AST, LLVM IR, and the final executable, will be placed in the `build/` directory.
+To compile a Sigil file (`.sl`), run the `main.py` script. Examples live in `docs/examples/` next to the language reference. The compilation artifacts, including tokens, AST, LLVM IR, and the final executable, will be placed in the `build/` directory.
 
 > [!WARNING]
 > The backend stage (LLVM IR → native executable) currently does not produce a runnable binary because code generation is still a stub. The commands below run the full pipeline; `--run` will fail until codegen lands. Use them to inspect tokens / AST / IR output until then.
@@ -102,7 +102,7 @@ To compile a Sigil file (`.sl`), run the `main.py` script. The compilation artif
 **Basic Compilation:**
 
 ```sh
-uv run python src/main.py examples/simple.sl
+uv run python src/main.py docs/examples/01-basics/02-variables.sl
 ```
 
 **Compile and Run:**
@@ -110,7 +110,7 @@ uv run python src/main.py examples/simple.sl
 To compile and immediately execute the resulting program, use the `--run` flag. (Disabled until code generation is implemented.)
 
 ```sh
-uv run python src/main.py examples/simple.sl --run
+uv run python src/main.py docs/examples/01-basics/02-variables.sl --run
 ```
 
 **Compile with Optimizations:**
@@ -118,5 +118,5 @@ uv run python src/main.py examples/simple.sl --run
 To enable LLVM optimizations at the `-O3` level, use the `--optimize` flag. This flag is experimental and currently only effective once code generation produces real LLVM IR; other optimization levels are not available. `--optm` is kept as a temporary alias.
 
 ```sh
-uv run python src/main.py examples/simple.sl --optimize --run
+uv run python src/main.py docs/examples/01-basics/02-variables.sl --optimize --run
 ```

@@ -38,6 +38,9 @@ needs an annotation so the element type is known:
 let empty: array[int32] = ![]
 ```
 
+`!` is reserved for the array literal prefix; the parser rejects `!value`
+as a unary expression. See [Operators](../01-basics/04-operators.md).
+
 ## Lists
 
 Lists use ordinary square brackets:

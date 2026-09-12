@@ -77,6 +77,7 @@ class ASTType(StrEnum):
     ELSE_IF_STATEMENT = "ElseIfStatement"
     ELSE_STATEMENT = "ElseStatement"
     TERNARY_EXPRESSION = "TernaryExpression"
+    TRY_EXPRESSION = "TryExpression"
     PIPE_EXPRESSION = "PipeExpression"
     ASSIGNMENT_EXPRESSION = "AssignmentExpression"
     RANGE_EXPRESSION = "RangeExpression"

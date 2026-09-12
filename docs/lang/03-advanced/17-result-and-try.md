@@ -1,14 +1,23 @@
 # Result and Try
 
-> **Status:** reserved
+> **Status:** mixed. See per-feature status below.
 
 ## Overview
 
-`Result` is the planned success-or-failure value convention. The planned `?`
-operator propagates failure, while a `try` statement provides a handler block.
-The grammar contains `try` statements and expressions plus the postfix `?`
-propagation form. `Result` is a conventional domain type, not a special type
-declaration production.
+`Result` is the planned success-or-failure value convention. The
+expression form `try expression` propagates failure, while a `try`
+statement provides a handler block. Ternary expressions retain `?`, so
+error propagation does not use that symbol. `Result` is a conventional
+domain type, not a special type declaration production.
+
+## Per-feature status
+
+| Feature | Status | Notes |
+|---|---|---|
+| `try expression` | parser-only | Produces `TRY_EXPRESSION`. Analyzer still has to type the wrapped expression and enforce a `Result`-shaped return. |
+| `try:` statement | reserved | The grammar declares the production; current parser does not consume it. |
+| `catch` / `finally` | reserved | Same as `try:`. |
+| `Result` type | reserved | Intended as a conventional domain type, not a special declaration production. |
 
 ## Syntax
 
@@ -19,6 +28,14 @@ expression shapes even though their meanings are not implemented:
 ```sigil
 let success = Ok(42)
 let failure = Err('bad input')
+```
+
+The expression form is `try expression`:
+
+```sigil
+fn compute(input: string) -> Result[int32, string]:
+    let parsed = try parse(input)
+    return Ok(parsed)
 ```
 
 A grammar-shaped `try` statement has handlers and an optional `finally` block:
@@ -33,12 +50,6 @@ finally:
   log('finished')
 ```
 
-The expression form is `try expression`:
-
-```sigil
-let value = try parse('42')
-```
-
 ## Semantics
 
 Successful computation should carry a value; failed computation should carry
@@ -48,11 +59,14 @@ regardless of success or failure.
 
 ## Status
 
-The `Result` type, `?` propagation, and `try` syntax are present in the
-normative grammar, but parser, analyzer, and runtime support are incomplete.
+The `Result` type and `try:` block syntax are reserved. `try expression`
+parses and is wired through `tests/parser/test_parser_future_syntax.py`,
+but analyzer and runtime support remain incomplete.
 
 ## Edge cases
 
+- `?` is the ternary operator and stays in that role. Error propagation
+  uses `try expression`. See [Operators](../01-basics/04-operators.md).
 - `try:` is a statement and must be followed by an indented block.
 - `try expression` is an expression and does not use a colon.
 - A catch pattern is optional; `catch as name` is also allowed by the grammar.
@@ -63,3 +77,5 @@ normative grammar, but parser, analyzer, and runtime support are incomplete.
 - [Match expressions](../02-intermediate/14-match.md)
 - [Control flow](../01-basics/06-control-flow.md)
 - [Functions](../01-basics/07-functions.md)
+- [Operators](../01-basics/04-operators.md) for the ternary `?` and
+  math aliases.

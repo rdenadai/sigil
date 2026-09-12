@@ -1,3 +1,5 @@
+# Ranges and `for in`
+
 fn main() -> none:
     # `..` is the exclusive range form.
     for i in 0..3:
@@ -7,10 +9,14 @@ fn main() -> none:
     for i in 0..=3:
         print(i)
 
-    # Reverse bounds imply reverse iteration when lowered.
+    # Reverse bounds iterate descending.
     for i in 3..0:
         print(i)
 
-    # Ranges can also be assigned as values.
+    # Indexed iteration binds (index, value).
+    for idx, value in ['a', 'b', 'c']:
+        print(`{idx} -> {value}`)
+
+    # Ranges are first-class expressions.
     let r: int32 = 1..10
     print(r)

@@ -91,10 +91,16 @@ TYPE_LEXEMES: dict[str, TokenAnnotationTypes] = {
 TYPE_LEXEMES["int"] = TokenAnnotationTypes.INT32
 TYPE_LEXEMES["float"] = TokenAnnotationTypes.FLOAT32
 
-# Map special keywords (non-ASCII) to TokenKeywordSpecial
-KEYWORD_SPECIAL_MAP: dict[str, TokenKeywordSpecial] = {
+# Map special keywords (non-ASCII) to their existing keyword tokens.
+KEYWORD_SPECIAL_MAP: dict[str, TokenKeyword | TokenKeywordSpecial] = {
     "λ": TokenKeywordSpecial.LAMBDA_SPECIAL,
     "Λ": TokenKeywordSpecial.LAMBDA_SPECIAL,
+    "∈": TokenKeyword.IN,
+    "∧": TokenKeyword.AND,
+    "∨": TokenKeyword.OR,
+    "¬": TokenKeyword.NOT,
+    "∃": TokenKeyword.ANY,
+    "∀": TokenKeyword.ALL,
 }
 
 
@@ -643,6 +649,13 @@ class Lexer:
 
             # Identifiers, Keywords, and Literals
             if self._is_ident_part(ch):
+                # Math aliases (`∈`, `∧`, `∨`, `¬`, `∃`, `∀`, `λ`) are
+                # keyword tokens, not identifier heads. Emit them as their
+                # own token and resume scanning at the next character.
+                if ch in KEYWORD_SPECIAL_MAP:
+                    self._add_token(KEYWORD_SPECIAL_MAP[ch], ch, leading_spaces + i)
+                    i += 1
+                    continue
                 start = i
                 while i < L and self._is_ident_part(line[i]):
                     i += 1
