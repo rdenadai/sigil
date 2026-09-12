@@ -951,6 +951,8 @@ class Parser:
             patterns = [self._match_pattern()]
             if self._accept({TokenDelimiter.COMMA}):
                 while True:
+                    if (peek := self._current_token()) and peek.type == TokenDelimiter.RPAREN:
+                        break
                     patterns.append(self._match_pattern())
                     if not self._accept({TokenDelimiter.COMMA}):
                         break
@@ -1042,8 +1044,28 @@ class Parser:
             self._accept({TokenIndentation.NEWLINE})
 
         self._match({TokenIndentation.DEDENT})
-        if any(self._match_pattern_has_wildcard(arm.children[0]) for arm in arms[:-1]):
-            raise ParserError("Match wildcard must be the final arm", token.type, token.value, token.line, token.column)
+        if not arms:
+            raise ParserError(
+                "Match block requires at least one arm", token.type, token.value, token.line, token.column
+            )
+        final_pattern = arms[-1].children[0]
+        if final_pattern.type != ASTType.WILDCARD_PATTERN:
+            raise ParserError(
+                "Match block must end with a bare '_' wildcard arm",
+                token.type,
+                token.value,
+                token.line,
+                token.column,
+            )
+        for arm in arms[:-1]:
+            if self._match_pattern_has_wildcard(arm.children[0]):
+                raise ParserError(
+                    "Match wildcard '_' is only valid as the final arm",
+                    token.type,
+                    token.value,
+                    token.line,
+                    token.column,
+                )
         node_type = ASTType.MATCH_EXPRESSION if expression else ASTType.MATCH_STATEMENT
         return ASTNode(type=node_type, value=subject, children=arms, token=token)
 

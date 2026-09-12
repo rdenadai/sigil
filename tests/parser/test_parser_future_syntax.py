@@ -265,3 +265,59 @@ def test_match_binding_rejects_walrus_with_specific_error(parse: Callable[[str],
         parse("match value:\n    n := 1..=10 => n\n    _ => 0\n")
     messages = [str(e) for e in exc_info.value.exceptions]
     assert any(":=" in msg or "WALRUS" in msg for msg in messages)
+
+
+# ----- Final wildcard enforcement -----
+
+
+def test_match_requires_final_wildcard(parse: Callable[[str], dict[str, Any]]) -> None:
+    """A match block without a final `_ => ...` arm is rejected."""
+    with pytest.raises(ExceptionGroup):
+        parse("match value:\n    1 => 1\n")
+
+
+def test_match_rejects_wildcard_inside_or_pattern(parse: Callable[[str], dict[str, Any]]) -> None:
+    """`_ or x` is rejected; `_` is only valid as the bare final arm."""
+    with pytest.raises(ExceptionGroup):
+        parse("match value:\n    _ or 1 => 1\n    _ => 0\n")
+
+
+def test_match_rejects_wildcard_inside_tuple_pattern(parse: Callable[[str], dict[str, Any]]) -> None:
+    """A wildcard inside a tuple pattern is rejected, even as the final arm."""
+    with pytest.raises(ExceptionGroup):
+        parse("match value:\n    (a, _) => a\n")
+
+
+def test_match_rejects_wildcard_inside_binding(parse: Callable[[str], dict[str, Any]]) -> None:
+    """A binding around a wildcard pattern is rejected."""
+    with pytest.raises(ExceptionGroup):
+        parse("match value:\n    _ as value => value\n    _ => 0\n")
+
+
+# ----- Tuple trailing comma -----
+
+
+def test_tuple_pattern_accepts_trailing_comma(parse: Callable[[str], dict[str, Any]]) -> None:
+    """`(x, y,)` is accepted as a tuple pattern with a trailing comma."""
+    ast = parse("match value:\n    (x, y,) => x\n    _ => 0\n")
+    node = find_first(ast, ASTType.TUPLE_PATTERN)
+    assert node is not None
+    assert len(node.children) == 2
+
+
+def test_single_element_tuple_with_trailing_comma(parse: Callable[[str], dict[str, Any]]) -> None:
+    """`(x,)` is a 1-tuple pattern; the trailing comma distinguishes it from a grouped pattern."""
+    ast = parse("match value:\n    (x,) => x\n    _ => 0\n")
+    node = find_first(ast, ASTType.TUPLE_PATTERN)
+    assert node is not None
+    assert len(node.children) == 1
+
+
+def test_grouped_pattern_is_not_a_tuple(parse: Callable[[str], dict[str, Any]]) -> None:
+    """`(x)` is grouped, not a tuple; the match arm pattern stays an identifier pattern."""
+    ast = parse("match value:\n    (x) => x\n    _ => 0\n")
+    node = find_first(ast, ASTType.MATCH_ARM)
+    assert node is not None
+    pattern = node.children[0]
+    assert pattern.type == ASTType.IDENTIFIER_PATTERN
+    assert pattern.value == "x"
