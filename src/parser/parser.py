@@ -235,6 +235,9 @@ class Parser:
         if token.type == TokenKeyword.MATCH:
             return self._match_expression()
 
+        if token.type == TokenKeyword.TRY:
+            return self._try_expression()
+
         if token.type == TokenOperator.EXCLAMATION:
             return self._array_literal()
 
@@ -702,6 +705,11 @@ class Parser:
 
         return node
 
+    def _try_expression(self) -> ASTNode:
+        """Parse expression-level error propagation with ``try expr``."""
+        token = self._match({TokenKeyword.TRY})
+        return ASTNode(type=ASTType.TRY_EXPRESSION, children=[self._expression()], token=token)
+
     def _assignment(self) -> ASTNode:
         """Parses variable declarations and assignments."""
         token_c = self._match({TokenKeyword.LET, TokenKeyword.CONST})
@@ -983,14 +991,25 @@ class Parser:
 
         alternatives = [left]
         while self._accept({TokenKeyword.OR}):
-            alternatives.append(self._match_pattern())
+            alternatives.append(self._match_pattern_atom())
+            if (op2 := self._current_token()) and op2.type in {
+                TokenOperator.RANGE,
+                TokenOperator.RANGE_INCLUSIVE,
+            }:
+                self._advance()
+                right_atom = self._match_pattern_atom()
+                alternatives[-1] = ASTNode(
+                    type=ASTType.RANGE_PATTERN,
+                    value=op2.type,
+                    children=[alternatives[-1], right_atom],
+                    token=op2,
+                )
         if len(alternatives) > 1:
-            return ASTNode(type=ASTType.OR_PATTERN, children=alternatives, token=operator or left.token)
+            left = ASTNode(type=ASTType.OR_PATTERN, children=alternatives, token=operator or left.token)
 
-        if left.type == ASTType.IDENTIFIER_PATTERN and self._accept({TokenOperator.WALRUS}):
-            return ASTNode(
-                type=ASTType.BINDING_PATTERN, value=left.value, children=[self._match_pattern()], token=left.token
-            )
+        if self._accept({TokenKeyword.AS}):
+            binding = self._match({TokenIdentifier.IDENTIFIER})
+            return ASTNode(type=ASTType.BINDING_PATTERN, value=binding.value, children=[left], token=binding)
         return left
 
     def _match_pattern_has_wildcard(self, pattern: ASTNode) -> bool:

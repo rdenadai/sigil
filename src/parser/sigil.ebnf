@@ -156,7 +156,7 @@ pattern_atom = wildcard_pattern
              | identifier_pattern
              | parenthesized_pattern;
 wildcard_pattern = placeholder;
-binding_pattern = identifier, walrus, pattern;
+binding_pattern = pattern, "as", identifier;
 range_pattern = pattern_atom, ( range_operator ), pattern_atom;
 tuple_pattern = lparen, pattern, { comma, pattern }, [ comma ], rparen;
 struct_pattern = identifier, lbrace, [ field_pattern, { comma, field_pattern } ], rbrace;
@@ -187,14 +187,14 @@ pipe_expression = ternary_expression, { pipe, pipe_rhs };
 pipe_rhs = identifier | call_expression | placeholder_expression;
 ternary_expression = logical_or_expression,
                      [ question, expression, colon, expression ];
-logical_or_expression = logical_and_expression, { "or", logical_and_expression };
-logical_and_expression = junction_expression, { "and", junction_expression };
+logical_or_expression = logical_and_expression, { ( "or" | "∨" ), logical_and_expression };
+logical_and_expression = junction_expression, { ( "and" | "∧" ), junction_expression };
 junction_expression = comparison_expression
-                    | ( "any" | "all" ), lparen, expression, rparen;
+                     | ( "any" | "all" | "∃" | "∀" ), lparen, expression, rparen;
 comparison_expression = bitwise_or_expression,
                         { comparison_operator, bitwise_or_expression };
 comparison_operator = "==" | "!=" | "<" | "<=" | ">" | ">="
-                    | "in" | "not" "in" | "is" | "is" "not";
+                     | "in" | "∈" | "not" "in" | "is" | "is" "not";
 bitwise_or_expression = bitwise_xor_expression, { bar, bitwise_xor_expression };
 bitwise_xor_expression = bitwise_and_expression, { caret, bitwise_and_expression };
 bitwise_and_expression = shift_expression, { ampersand, shift_expression };
@@ -202,8 +202,8 @@ shift_expression = additive_expression, { ( left_shift | right_shift ), additive
 additive_expression = term, { ( plus | minus ), term };
 term = power_expression, { ( multiply | divide | floor_div | mod ), power_expression };
 power_expression = unary_expression, { power, unary_expression };
-unary_expression = [ ( "not" | minus | tilde | exclamation ) ], postfix_expression;
-postfix_expression = factor, [ increment | decrement ], [ question ];
+unary_expression = [ ( "not" | "¬" | minus | tilde ) ], postfix_expression;
+postfix_expression = factor, [ increment | decrement ];
 
 factor = literal
        | identifier
@@ -375,7 +375,7 @@ rbracket = "]";
 lbrace = "{";
 rbrace = "}";
 placeholder = "_";
-lambda_symbol = "lambda" | "<LAMBDA_SYMBOL>";
+lambda_symbol = "lambda" | "λ" | "<LAMBDA_SYMBOL>";
 ellipsis = "...";
 number = integer_literal | float_literal;
 expression_operator = plus | minus | multiply | divide | mod | comparison_operator;

@@ -6,6 +6,8 @@
 
 Sigil parses arithmetic, comparison, logical, membership, identity, bitwise,
 shift, assignment, range, pipe, and postfix increment/decrement operators.
+Mathematical aliases are available for selected logical and membership
+keywords.
 Operator nodes preserve source order and operands; evaluation and type rules
 belong to later compiler stages.
 
@@ -23,6 +25,20 @@ compound         = '+=' | '-=' | '*=' | '/=' | '//=' | '%=' | '**='
 unary            = 'not' | '-' | '~'
 postfix          = '++' | '--'
 ```
+
+The following mathematical symbols are aliases for the corresponding
+keywords. They preserve the same precedence and AST token as their textual
+forms:
+
+| Symbol | Keyword |
+|---|---|
+| `∈` | `in` |
+| `∧` | `and` |
+| `∨` | `or` |
+| `¬` | `not` |
+| `∃` | `any` |
+| `∀` | `all` |
+| `λ` | `lambda` |
 
 The parser uses precedence layers. Calls and member access bind tightly;
 multiplication and division bind more tightly than addition and subtraction;
@@ -52,7 +68,8 @@ total++
 ## Edge cases
 
 - Prefix `++` and `--` are not parser-supported forms.
-- `!` is lexed, but the current parser does not use it as a unary operator.
+- `!` is reserved for the `![...]` array literal prefix; `!value` is
+  rejected.
 - `not in` and `is not` are two-token operators.
 - A comparison can be chained syntactically; its runtime meaning is not
   defined by the parser.

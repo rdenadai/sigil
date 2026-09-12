@@ -193,6 +193,22 @@ def test_lambda_special_symbol(sym: str, lex: Callable[[str], list[Any]]) -> Non
     assert any(t.type.name == "LAMBDA_SPECIAL" for t in toks)
 
 
+@pytest.mark.parametrize(
+    "symbol, expected",
+    [
+        ("∈", TokenKeyword.IN),
+        ("∧", TokenKeyword.AND),
+        ("∨", TokenKeyword.OR),
+        ("¬", TokenKeyword.NOT),
+        ("∃", TokenKeyword.ANY),
+        ("∀", TokenKeyword.ALL),
+    ],
+)
+def test_math_symbols_alias_keywords(symbol: str, expected: Any, lex: Callable[[str], list[Any]]) -> None:
+    types = token_types(lex(f"let value = {symbol} x"))
+    assert expected in types
+
+
 # ----- Layout structure -----
 
 

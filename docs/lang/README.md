@@ -52,7 +52,7 @@ be present in the normative EBNF while still being `reserved` or `proposed`.
 ## References
 
 - Normative language grammar: `src/parser/sigil.ebnf`.
-- Runnable syntax examples: `examples/`.
+- Runnable syntax examples: `docs/examples/`.
 - Project implementation status: the status block on each feature page.
 
 The current compiler backend is a stub. Syntax documentation does not imply

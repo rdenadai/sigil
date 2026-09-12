@@ -651,3 +651,59 @@ def test_range_in_for_takes_precedence_over_pipe(parse: Callable[[str], dict[str
     ast = parse(src)
     rng = find_first(ast, ASTType.RANGE_EXPRESSION)
     assert rng is not None
+
+
+# ----- Math symbol aliases -----
+
+
+def test_alias_in_comparison(parse: Callable[[str], dict[str, Any]]) -> None:
+    """`∈` parses as the `in` comparison operator."""
+    ast = parse("fn main() -> none:\n    let ok: bool = x ∈ values\n")
+    node = find_first(ast, ASTType.LOGICAL_EXPRESSION)
+    assert node is not None
+    assert node.value == TokenKeyword.IN
+
+
+def test_alias_and(parse: Callable[[str], dict[str, Any]]) -> None:
+    """`∧` parses as the `and` logical operator."""
+    ast = parse("fn main() -> none:\n    let ok: bool = a ∧ b\n")
+    node = find_first(ast, ASTType.LOGICAL_EXPRESSION)
+    assert node is not None
+    assert node.value == TokenKeyword.AND
+
+
+def test_alias_or(parse: Callable[[str], dict[str, Any]]) -> None:
+    """`∨` parses as the `or` logical operator."""
+    ast = parse("fn main() -> none:\n    let ok: bool = a ∨ b\n")
+    node = find_first(ast, ASTType.LOGICAL_EXPRESSION)
+    assert node is not None
+    assert node.value == TokenKeyword.OR
+
+
+def test_alias_not(parse: Callable[[str], dict[str, Any]]) -> None:
+    """`¬` parses as the `not` unary operator."""
+    ast = parse("fn main() -> none:\n    let ok: bool = ¬flag\n")
+    node = find_first(ast, ASTType.UNARY_EXPRESSION)
+    assert node is not None
+    assert node.value == TokenKeyword.NOT
+
+
+def test_array_literal_bang_prefix(parse: Callable[[str], dict[str, Any]]) -> None:
+    """`![...]` produces an `ARRAY_LITERAL`."""
+    ast = parse("fn main() -> none:\n    let arr = ![1, 2, 3]\n")
+    node = find_first(ast, ASTType.ARRAY_LITERAL)
+    assert node is not None
+    assert len(node.children) == 3
+
+
+def test_empty_array_literal_with_annotation(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse("fn main() -> none:\n    let arr: array[int32] = ![]\n")
+    node = find_first(ast, ASTType.ARRAY_LITERAL)
+    assert node is not None
+    assert node.children == []
+
+
+def test_bang_unary_is_rejected(parse: Callable[[str], dict[str, Any]]) -> None:
+    """`!value` is not a unary operator and must be rejected."""
+    with pytest.raises(ExceptionGroup):
+        parse("fn main() -> none:\n    let ok = !flag\n")
