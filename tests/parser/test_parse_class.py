@@ -22,14 +22,14 @@ def test_parse_simple_class_example():
                 self.x = x
                 self.y = y
 
-            fn move(dx: float64, dy: float64) -> none:
+            fn move(dx: float64, dy: float64) -> None:
                 self.x = self.x + dx
                 self.y = self.y + dy
         
-            fn display() -> none:
+            fn display() -> None:
                 print(`Point({self.x}, {self.y})`)
         
-        fn main() -> none:
+        fn main() -> None:
             let p: Point = Point(3.0, 4.0)
             p.move(1.0, 2.0)
             p.display()
@@ -105,6 +105,15 @@ def test_static_method_rejects_self_receiver():
 
     with pytest.raises(ExceptionGroup):
         Parser(tokens).parse()
+
+
+def test_class_attribute_accepts_generic_annotation():
+    code = "class Box:\n    pub value: Option[int32] = None\n"
+
+    ast = Parser(Lexer(filename="generic_class.sigil", lines=code.splitlines()).tokenize()).parse()
+
+    attribute = ast["body"][0].children[0]
+    assert attribute.value.declared_type.type == ASTType.GENERIC_TYPE
 
 
 def test_super_member_call_parses_in_class_method():

@@ -1,0 +1,92 @@
+"""Semantic visitors for collection literals and ranges."""
+
+from __future__ import annotations
+
+from src.analyzer.base import AnalyzerBase
+from src.analyzer.types import (
+    CollectionType,
+    INT8,
+    INT32,
+    INT64,
+    MapType,
+    RangeType,
+    SemanticType,
+    TupleType,
+    UnknownType,
+    common_type,
+)
+from src.analyzer.schema import TypeMismatchError
+from src.lexer.token import TokenOperator
+from src.parser.schema import ASTNode
+
+
+INTEGER_TYPES = {INT8, INT32, INT64}
+
+
+class CollectionAnalyzerMixin(AnalyzerBase):
+    """Collection and range visitors mixed into the analyzer facade."""
+
+    def _element_types(self, nodes: list[ASTNode]) -> tuple[SemanticType, ...]:
+        return tuple(self._node_type(self._safe_visit(node)) for node in nodes)
+
+    def _visit_ListLiteral(self, node: ASTNode) -> ASTNode:
+        elements = self._element_types(node.children)
+        element_type = self._common_elements(elements)
+        self._record_type(node, CollectionType("list", element_type))
+        return node
+
+    def _visit_ArrayLiteral(self, node: ASTNode) -> ASTNode:
+        elements = self._element_types(node.children)
+        element_type = self._common_elements(elements)
+        self._record_type(node, CollectionType("array", element_type))
+        return node
+
+    def _visit_SetLiteral(self, node: ASTNode) -> ASTNode:
+        elements = self._element_types(node.children)
+        element_type = self._common_elements(elements)
+        self._record_type(node, CollectionType("set", element_type))
+        return node
+
+    def _visit_TupleLiteral(self, node: ASTNode) -> ASTNode:
+        elements = self._element_types(node.children)
+        self._record_type(node, TupleType(elements))
+        return node
+
+    def _visit_MapEntry(self, node: ASTNode) -> ASTNode:
+        for child in node.children:
+            self._safe_visit(child)
+        return node
+
+    def _visit_MapLiteral(self, node: ASTNode) -> ASTNode:
+        keys: list[SemanticType] = []
+        values: list[SemanticType] = []
+        for entry in node.children:
+            self._safe_visit(entry.children[0])
+            self._safe_visit(entry.children[1])
+            keys.append(self._node_type(entry.children[0]))
+            values.append(self._node_type(entry.children[1]))
+        self._record_type(node, MapType(self._common_elements(tuple(keys)), self._common_elements(tuple(values))))
+        return node
+
+    def _common_elements(self, elements: tuple[SemanticType, ...]) -> SemanticType:
+        if not elements:
+            return UnknownType("empty collection requires context")
+        result = elements[0]
+        for element in elements[1:]:
+            result = common_type(result, element)
+        return result
+
+    def _visit_RangeExpression(self, node: ASTNode) -> ASTNode:
+        left = self._safe_visit(node.children[0])
+        right = self._safe_visit(node.children[1])
+        left_type = self._node_type(left)
+        right_type = self._node_type(right)
+        if left_type not in INTEGER_TYPES or right_type not in INTEGER_TYPES:
+            self._raise_error("Range bounds must be integer types", node, TypeMismatchError)
+        element_type = common_type(left_type, right_type)
+        inclusive = node.value == TokenOperator.RANGE_INCLUSIVE
+        self._record_type(node, RangeType(element_type, inclusive))
+        return node
+
+
+__all__ = ["CollectionAnalyzerMixin"]

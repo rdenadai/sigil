@@ -9,7 +9,7 @@ from src.parser import ASTType
 
 
 def test_main_declaration_shape(parse: Callable[[str], dict[str, Any]]) -> None:
-    ast = parse("fn main() -> none:\n    let x: int32 = 1\n")
+    ast = parse("fn main() -> None:\n    let x: int32 = 1\n")
     mains = find_all(ast, ASTType.MAIN_DECLARATION)
     assert len(mains) == 1
     assert mains[0].value.name == "main"
@@ -19,7 +19,7 @@ def test_main_declaration_shape(parse: Callable[[str], dict[str, Any]]) -> None:
 def test_function_params_with_and_without_types(
     parse: Callable[[str], dict[str, Any]],
 ) -> None:
-    src = "fn sum(x, y: int32) -> int32:\n    return x + y\n\nfn main() -> none:\n    let z: int32 = sum(1, 2)\n"
+    src = "fn sum(x, y: int32) -> int32:\n    return x + y\n\nfn main() -> None:\n    let z: int32 = sum(1, 2)\n"
     ast = parse(src)
     funcs = find_all(ast, ASTType.FUNCTION_DECLARATION)
     assert funcs[0].value.name == "sum"
@@ -30,7 +30,7 @@ def test_function_params_with_and_without_types(
 
 
 def test_return_with_expression(parse: Callable[[str], dict[str, Any]]) -> None:
-    ast = parse("fn main() -> none:\n    return 1 + 2\n")
+    ast = parse("fn main() -> None:\n    return 1 + 2\n")
     ret = find_first(ast, ASTType.RETURN_STATEMENT)
     assert ret is not None
     binop = find_first(ret, ASTType.BINARY_EXPRESSION)
@@ -38,7 +38,7 @@ def test_return_with_expression(parse: Callable[[str], dict[str, Any]]) -> None:
 
 
 def test_if_else_shape(parse: Callable[[str], dict[str, Any]]) -> None:
-    ast = parse("fn main() -> none:\n    if a:\n        let x: int32 = 1\n    else:\n        let y: int32 = 2\n")
+    ast = parse("fn main() -> None:\n    if a:\n        let x: int32 = 1\n    else:\n        let y: int32 = 2\n")
     conds = find_all(ast, ASTType.CONDITIONAL_STATEMENT)
     ifs = find_all(ast, ASTType.IF_STATEMENT)
     elses = find_all(ast, ASTType.ELSE_STATEMENT)
@@ -48,26 +48,26 @@ def test_if_else_shape(parse: Callable[[str], dict[str, Any]]) -> None:
 
 
 def test_else_if_statement_shape(parse: Callable[[str], dict[str, Any]]) -> None:
-    ast = parse("fn main() -> none:\n    if a:\n        let x: int32 = 1\n    else if b:\n        let y: int32 = 2\n")
+    ast = parse("fn main() -> None:\n    if a:\n        let x: int32 = 1\n    else if b:\n        let y: int32 = 2\n")
     else_ifs = find_all(ast, ASTType.ELSE_IF_STATEMENT)
     assert len(else_ifs) == 1
 
 
 def test_loop_without_condition(parse: Callable[[str], dict[str, Any]]) -> None:
-    ast = parse("fn main() -> none:\n    loop:\n        let x: int32 = 1\n")
+    ast = parse("fn main() -> None:\n    loop:\n        let x: int32 = 1\n")
     loops = find_all(ast, ASTType.LOOP_STATEMENT)
     assert len(loops) == 1
 
 
 def test_loop_with_condition(parse: Callable[[str], dict[str, Any]]) -> None:
-    ast = parse("fn main() -> none:\n    loop x > 0:\n        let x: int32 = 1\n")
+    ast = parse("fn main() -> None:\n    loop x > 0:\n        let x: int32 = 1\n")
     loops = find_all(ast, ASTType.LOOP_STATEMENT)
     assert len(loops) == 1
     assert loops[0].value is not None
 
 
 def test_for_in_single_variable(parse: Callable[[str], dict[str, Any]]) -> None:
-    ast = parse("fn main() -> none:\n    for x in items:\n        let z: int32 = 1\n")
+    ast = parse("fn main() -> None:\n    for x in items:\n        let z: int32 = 1\n")
     fors = find_all(ast, ASTType.FOR_STATEMENT)
     assert len(fors) == 1
 
@@ -98,7 +98,7 @@ def test_class_member_visibility_is_explicit(parse: Callable[[str], dict[str, An
         "    balance: int32 = 0\n"
         "    pub owner: string\n"
         "    fn deposit():\n"
-        "        return none\n"
+        "        return None\n"
         "    pub fn current_balance() -> int32:\n"
         "        return balance\n"
     )
@@ -135,8 +135,8 @@ def test_nested_class_with_attributes_and_methods(
         "    pub fn birthday():\n"
         "        let age: int32 = 1\n"
         "\n"
-        "fn main() -> none:\n"
-        "    let p: object = Person()\n"
+        "fn main() -> None:\n"
+        "    let p: Object = Person()\n"
     )
     decls = find_all(ast, ASTType.CLASS_DECLARATION)
     assert len(decls) == 1
@@ -151,33 +151,32 @@ def test_empty_class(parse: Callable[[str], dict[str, Any]]) -> None:
 def test_typed_custom_class_variable(
     parse: Callable[[str], dict[str, Any]],
 ) -> None:
-    ast = parse("class Person:\n    pub name: string = 'Bob'\n\nfn main() -> none:\n    let p: Person = Person()\n")
+    ast = parse("class Person:\n    pub name: string = 'Bob'\n\nfn main() -> None:\n    let p: Person = Person()\n")
     decls = find_all(ast, ASTType.VARIABLE_DECLARATION)
     assert any(d.value.var_type == "OBJECT" for d in decls)
 
 
 def test_ternary_simple(parse: Callable[[str], dict[str, Any]]) -> None:
-    ast = parse("fn main() -> none:\n    let z: int32 = a ? 1 : 2\n")
+    ast = parse("fn main() -> None:\n    let z: int32 = a ? 1 : 2\n")
     tern = find_first(ast, ASTType.TERNARY_EXPRESSION)
     assert tern is not None
 
 
 def test_ternary_nested(parse: Callable[[str], dict[str, Any]]) -> None:
-    ast = parse("fn main() -> none:\n    let z: int32 = a ? b ? 1 : 2 : 3\n")
+    ast = parse("fn main() -> None:\n    let z: int32 = a ? b ? 1 : 2 : 3\n")
     terns = find_all(ast, ASTType.TERNARY_EXPRESSION)
     assert len(terns) >= 2
 
 
-# ----- Known bugs (xfail) -----
-
-
-@pytest.mark.xfail(reason="class analysis not implemented (C9)")
 def test_class_attribute_with_self_assignment(
     parse: Callable[[str], dict[str, Any]],
 ) -> None:
     ast = parse("class Person:\n    pub age: int32 = 0\n    fn birthday():\n        self.age = self.age + 1\n")
     assigns = find_all(ast, ASTType.ASSIGNMENT_EXPRESSION)
-    assert len(assigns) >= 2
+    assert len(assigns) == 1
+    assert assigns[0].children[0].type == ASTType.CLASS_MEMBER_ACCESS
+    assert assigns[0].children[0].value == "self"
+    assert assigns[0].children[0].children[0].value == "age"
 
 
 def test_import_statement_shape(parse: Callable[[str], dict[str, Any]]) -> None:
@@ -197,7 +196,7 @@ def test_from_import_as_statement_shape(parse: Callable[[str], dict[str, Any]]) 
 
 
 def test_decorator_attaches_to_function(parse: Callable[[str], dict[str, Any]]) -> None:
-    ast = parse("@trace\nfn main() -> none:\n    let x: int32 = 1\n")
+    ast = parse("@trace\nfn main() -> None:\n    let x: int32 = 1\n")
     decorator = find_first(ast, ASTType.DECORATOR)
     assert decorator is not None
     assert decorator.value == "trace"
@@ -217,17 +216,17 @@ _ANNOTATIONS: list[tuple[str, ASTType, Any]] = [
     ("byte", ASTType.BYTE_LITERAL, "0b0"),
     ("string", ASTType.STRING_LITERAL, ""),
     ("complex", ASTType.COMPLEX_LITERAL, "0i"),
-    ("ellipsis", ASTType.ELLIPSIS_LITERAL, "..."),
-    ("object", ASTType.OBJECT_LITERAL, None),
-    ("callable", ASTType.CALLABLE_LITERAL, None),
-    ("none", ASTType.NONE_LITERAL, None),
+    ("Ellipsis", ASTType.ELLIPSIS_LITERAL, "..."),
+    ("Object", ASTType.OBJECT_LITERAL, None),
+    ("Callable", ASTType.CALLABLE_LITERAL, None),
+    ("None", ASTType.NONE_LITERAL, None),
 ]
 
 
 def test_two_uninitialized_int32_declarations_have_distinct_default_nodes(
     parse: Callable[[str], dict[str, Any]],
 ) -> None:
-    ast = parse("fn main() -> none:\n    let a: int32\n    let b: int32\n")
+    ast = parse("fn main() -> None:\n    let a: int32\n    let b: int32\n")
     decls = find_all(ast, ASTType.VARIABLE_DECLARATION)
     assert len(decls) == 2
     assert decls[0].children[0] is not decls[1].children[0]
@@ -236,7 +235,7 @@ def test_two_uninitialized_int32_declarations_have_distinct_default_nodes(
 def test_three_uninitialized_int32_declarations_have_distinct_default_nodes(
     parse: Callable[[str], dict[str, Any]],
 ) -> None:
-    ast = parse("fn main() -> none:\n    let a: int32\n    let b: int32\n    let c: int32\n")
+    ast = parse("fn main() -> None:\n    let a: int32\n    let b: int32\n    let c: int32\n")
     decls = find_all(ast, ASTType.VARIABLE_DECLARATION)
     assert len(decls) == 3
     assert decls[0].children[0] is not decls[1].children[0]
@@ -247,7 +246,7 @@ def test_three_uninitialized_int32_declarations_have_distinct_default_nodes(
 def test_uninitialized_let_and_const_with_same_annotation_are_distinct(
     parse: Callable[[str], dict[str, Any]],
 ) -> None:
-    ast = parse("fn main() -> none:\n    let a: int32\n    const b: int32\n")
+    ast = parse("fn main() -> None:\n    let a: int32\n    const b: int32\n")
     let_decls = find_all(ast, ASTType.VARIABLE_DECLARATION)
     const_decls = find_all(ast, ASTType.CONSTANT_DECLARATION)
     assert len(let_decls) == 1
@@ -266,7 +265,7 @@ def test_uninitialized_declaration_default_value_shape_per_annotation(
     expected_type: ASTType,
     expected_value: Any,
 ) -> None:
-    ast = parse(f"fn main() -> none:\n    let x: {annotation}\n")
+    ast = parse(f"fn main() -> None:\n    let x: {annotation}\n")
     decls = find_all(ast, ASTType.VARIABLE_DECLARATION)
     assert len(decls) == 1
     default = decls[0].children[0]
@@ -279,7 +278,7 @@ def test_uninitialized_declaration_distinct_instances_per_annotation(
     parse: Callable[[str], dict[str, Any]],
     annotation: str,
 ) -> None:
-    ast = parse(f"fn main() -> none:\n    let a: {annotation}\n    let b: {annotation}\n")
+    ast = parse(f"fn main() -> None:\n    let a: {annotation}\n    let b: {annotation}\n")
     decls = find_all(ast, ASTType.VARIABLE_DECLARATION)
     assert len(decls) == 2
     assert decls[0].children[0] is not decls[1].children[0]
@@ -288,7 +287,7 @@ def test_uninitialized_declaration_distinct_instances_per_annotation(
 def test_uninitialized_declaration_with_no_annotation_uses_none_literal(
     parse: Callable[[str], dict[str, Any]],
 ) -> None:
-    ast = parse("fn main() -> none:\n    let x\n")
+    ast = parse("fn main() -> None:\n    let x\n")
     decls = find_all(ast, ASTType.VARIABLE_DECLARATION)
     assert len(decls) == 1
     assert decls[0].children[0].type == ASTType.NONE_LITERAL
@@ -297,7 +296,7 @@ def test_uninitialized_declaration_with_no_annotation_uses_none_literal(
 def test_initialized_declaration_does_not_use_types_select(
     parse: Callable[[str], dict[str, Any]],
 ) -> None:
-    ast = parse("fn main() -> none:\n    let x: int32 = 5\n")
+    ast = parse("fn main() -> None:\n    let x: int32 = 5\n")
     decls = find_all(ast, ASTType.VARIABLE_DECLARATION)
     assert len(decls) == 1
     assert decls[0].children[0].type == ASTType.INTEGER_LITERAL
@@ -307,7 +306,7 @@ def test_initialized_declaration_does_not_use_types_select(
 def test_initialized_declaration_without_annotation_uses_value_not_default(
     parse: Callable[[str], dict[str, Any]],
 ) -> None:
-    ast = parse("fn main() -> none:\n    let x = 7\n")
+    ast = parse("fn main() -> None:\n    let x = 7\n")
     decls = find_all(ast, ASTType.VARIABLE_DECLARATION)
     assert len(decls) == 1
     assert decls[0].children[0].value == "7"
@@ -316,7 +315,7 @@ def test_initialized_declaration_without_annotation_uses_value_not_default(
 def test_const_with_explicit_initializer_does_not_share_with_let(
     parse: Callable[[str], dict[str, Any]],
 ) -> None:
-    ast = parse("fn main() -> none:\n    let a: int32 = 5\n    const b: int32 = 5\n")
+    ast = parse("fn main() -> None:\n    let a: int32 = 5\n    const b: int32 = 5\n")
     let_decls = find_all(ast, ASTType.VARIABLE_DECLARATION)
     const_decls = find_all(ast, ASTType.CONSTANT_DECLARATION)
     assert len(let_decls) == 1
@@ -329,7 +328,7 @@ def test_const_with_explicit_initializer_does_not_share_with_let(
 def test_repeated_parse_calls_produce_independent_default_nodes(
     parse: Callable[[str], dict[str, Any]],
 ) -> None:
-    src = "fn main() -> none:\n    let a: int32\n    let b: int32\n"
+    src = "fn main() -> None:\n    let a: int32\n    let b: int32\n"
     ast_1 = parse(src)
     ast_2 = parse(src)
     decls_1 = find_all(ast_1, ASTType.VARIABLE_DECLARATION)
@@ -345,7 +344,7 @@ def test_parser_instance_does_not_share_with_another_instance(
     from src.lexer import Lexer
     from src.parser import Parser
 
-    src = "fn main() -> none:\n    let a: int32\n    let b: int32\n"
+    src = "fn main() -> None:\n    let a: int32\n    let b: int32\n"
     tokens_a = Lexer(filename="a.sl", lines=src.splitlines()).tokenize()
     tokens_b = Lexer(filename="b.sl", lines=src.splitlines()).tokenize()
 
@@ -362,7 +361,7 @@ def test_parser_instance_does_not_share_with_another_instance(
 def test_default_node_value_mutation_does_not_propagate(
     parse: Callable[[str], dict[str, Any]],
 ) -> None:
-    ast = parse("fn main() -> none:\n    let a: int32\n    let b: int32\n")
+    ast = parse("fn main() -> None:\n    let a: int32\n    let b: int32\n")
     decls = find_all(ast, ASTType.VARIABLE_DECLARATION)
     decls[0].children[0].value = "99"
     assert decls[1].children[0].value == "0"
@@ -371,7 +370,7 @@ def test_default_node_value_mutation_does_not_propagate(
 def test_default_node_type_mutation_does_not_propagate(
     parse: Callable[[str], dict[str, Any]],
 ) -> None:
-    ast = parse("fn main() -> none:\n    let a: int32\n    let b: int32\n")
+    ast = parse("fn main() -> None:\n    let a: int32\n    let b: int32\n")
     decls = find_all(ast, ASTType.VARIABLE_DECLARATION)
     decls[0].children[0].type = ASTType.STRING_LITERAL
     assert decls[1].children[0].type == ASTType.INTEGER_LITERAL
@@ -384,7 +383,7 @@ def test_default_node_token_mutation_does_not_propagate(
         pass
 
     sentinel = _Sentinel()
-    ast = parse("fn main() -> none:\n    let a: int32\n    let b: int32\n")
+    ast = parse("fn main() -> None:\n    let a: int32\n    let b: int32\n")
     decls = find_all(ast, ASTType.VARIABLE_DECLARATION)
     decls[0].children[0].token = sentinel
     assert decls[1].children[0].token is not sentinel
@@ -394,20 +393,20 @@ def test_default_node_token_mutation_does_not_propagate(
 
 
 def test_custom_type_keeps_name(parse: Callable[[str], dict[str, Any]]) -> None:
-    ast = parse("fn main() -> none:\n    let x: Person\n")
+    ast = parse("fn main() -> None:\n    let x: Person\n")
     decl = find_all(ast, ASTType.VARIABLE_DECLARATION)[0]
     assert decl.value.var_type == TokenAnnotationTypes.OBJECT
     assert decl.value.type_name == "Person"
 
 
 def test_builtin_type_has_no_custom_name(parse: Callable[[str], dict[str, Any]]) -> None:
-    ast = parse("fn main() -> none:\n    let x: int32 = 1\n")
+    ast = parse("fn main() -> None:\n    let x: int32 = 1\n")
     decl = find_all(ast, ASTType.VARIABLE_DECLARATION)[0]
     assert decl.value.type_name is None
 
 
 def test_custom_type_in_param_keeps_name(parse: Callable[[str], dict[str, Any]]) -> None:
-    ast = parse("fn hire(p: Person) -> none:\n    return\n")
+    ast = parse("fn hire(p: Person) -> None:\n    return\n")
     func = find_all(ast, ASTType.FUNCTION_DECLARATION)[0]
     assert func.value.params[0].value == TokenAnnotationTypes.OBJECT
     assert func.value.params[0].type_name == "Person"
@@ -435,7 +434,7 @@ def test_missing_annotation_after_colon_raises(parse: Callable[[str], dict[str, 
     from src.parser import ParserError
 
     with pytest.raises(ExceptionGroup) as excinfo:
-        parse("fn main() -> none:\n    let x: = 1\n")
+        parse("fn main() -> None:\n    let x: = 1\n")
     assert any(isinstance(e, ParserError) and "Expected type annotation" in str(e) for e in excinfo.value.exceptions)
 
 
@@ -443,7 +442,7 @@ def test_missing_annotation_after_colon_in_param(parse: Callable[[str], dict[str
     from src.parser import ParserError
 
     with pytest.raises(ExceptionGroup) as excinfo:
-        parse("fn f(x:) -> none:\n    return\n")
+        parse("fn f(x:) -> None:\n    return\n")
     assert any(isinstance(e, ParserError) and "Expected type annotation" in str(e) for e in excinfo.value.exceptions)
 
 
@@ -466,7 +465,7 @@ def test_missing_annotation_after_colon_in_class_attr(parse: Callable[[str], dic
 def test_lambda_custom_param_and_return(parse: Callable[[str], dict[str, Any]]) -> None:
     """Lambda with both a custom type annotation on params and on the
     return type preserves both names in the AST."""
-    ast = parse("fn main() -> none:\n    let f = lambda x: Person -> Person => x\n")
+    ast = parse("fn main() -> None:\n    let f = lambda x: Person -> Person => x\n")
     lam = find_first(ast, ASTType.LAMBDA_EXPRESSION)
     assert lam is not None
     assert lam.value.params[0].type_name == "Person"
@@ -481,7 +480,7 @@ def test_placeholder_rejected_as_type_annotation(parse: Callable[[str], dict[str
     from src.parser import ParserError
 
     with pytest.raises(ExceptionGroup) as excinfo:
-        parse("fn main() -> none:\n    let x: _ = 1\n")
+        parse("fn main() -> None:\n    let x: _ = 1\n")
     leaves = [e for e in excinfo.value.exceptions if isinstance(e, ParserError)]
     assert any("Placeholder '_'" in str(e) for e in leaves)
 
@@ -540,7 +539,7 @@ def test_reserved_keyword_rejected_as_let_name(parse: Callable[[str], dict[str, 
     from src.parser import ParserError
 
     with pytest.raises(ExceptionGroup) as excinfo:
-        parse(f"fn main() -> none:\n    let {keyword} = 1\n")
+        parse(f"fn main() -> None:\n    let {keyword} = 1\n")
     leaves = [e for e in excinfo.value.exceptions if isinstance(e, ParserError)]
     assert leaves
 
@@ -551,7 +550,7 @@ def test_reserved_keyword_rejected_as_function_name(parse: Callable[[str], dict[
     from src.parser import ParserError
 
     with pytest.raises(ExceptionGroup) as excinfo:
-        parse(f"fn {keyword}() -> none:\n    return\n")
+        parse(f"fn {keyword}() -> None:\n    return\n")
     leaves = [e for e in excinfo.value.exceptions if isinstance(e, ParserError)]
     assert leaves
 
@@ -572,7 +571,7 @@ def test_reserved_keyword_rejected_as_parameter_name(parse: Callable[[str], dict
     from src.parser import ParserError
 
     with pytest.raises(ExceptionGroup) as excinfo:
-        parse(f"fn f({keyword}: int32) -> none:\n    return\n")
+        parse(f"fn f({keyword}: int32) -> None:\n    return\n")
     assert any(isinstance(e, ParserError) for e in excinfo.value.exceptions)
 
 

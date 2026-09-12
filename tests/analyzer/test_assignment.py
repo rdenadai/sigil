@@ -9,7 +9,7 @@ from src.parser import Parser
 # def test_simple_analyzer_var_declaration():
 #     code = dedent(
 #         """\
-#         fn main() -> none:
+#         fn main() -> None:
 #             let a: int32 = 3
 #         """
 #     )
@@ -34,7 +34,7 @@ from src.parser import Parser
 # def test_simple_analyzer_const_declaration():
 #     code = dedent(
 #         """\
-#         fn main() -> none:
+#         fn main() -> None:
 #             const a: int32 = 3
 #         """
 #     )
@@ -62,7 +62,7 @@ from src.parser import Parser
 #         (
 #             dedent(
 #                 """\
-#             fn main() -> none:
+#             fn main() -> None:
 #                 let a: int8 = 300
 #             """
 #             ),
@@ -71,7 +71,7 @@ from src.parser import Parser
 #         (
 #             dedent(
 #                 """\
-#             fn main() -> none:
+#             fn main() -> None:
 #                 let a: int32 = 3000000000
 #             """
 #             ),
@@ -80,7 +80,7 @@ from src.parser import Parser
 #         (
 #             dedent(
 #                 """\
-#             fn main() -> none:
+#             fn main() -> None:
 #                 let a: int64 = 10000000000000000000
 #             """
 #             ),
@@ -89,7 +89,7 @@ from src.parser import Parser
 #         (
 #             dedent(
 #                 """\
-#             fn main() -> none:
+#             fn main() -> None:
 #                 let a: int32 = 3.5
 #             """
 #             ),
@@ -117,7 +117,7 @@ from src.parser import Parser
 #         (
 #             dedent(
 #                 """\
-#             fn main() -> none:
+#             fn main() -> None:
 #                 let a: int32 = 3.5
 #             """
 #             ),
@@ -126,7 +126,7 @@ from src.parser import Parser
 #         (
 #             dedent(
 #                 """\
-#             fn main() -> none:
+#             fn main() -> None:
 #                 let a: int8 = 3.5
 #             """
 #             ),
@@ -135,7 +135,7 @@ from src.parser import Parser
 #         (
 #             dedent(
 #                 """\
-#             fn main() -> none:
+#             fn main() -> None:
 #                 let a: float64 = 1.8e309
 #             """
 #             ),
@@ -144,7 +144,7 @@ from src.parser import Parser
 #         (
 #             dedent(
 #                 """\
-#             fn main() -> none:
+#             fn main() -> None:
 #                 let a: float32 = 3
 #             """
 #             ),
@@ -153,7 +153,7 @@ from src.parser import Parser
 #         (
 #             dedent(
 #                 """\
-#             fn main() -> none:
+#             fn main() -> None:
 #                 let a: float32 = 3.5e39
 #             """
 #             ),
@@ -178,7 +178,7 @@ from src.parser import Parser
 # def test_simple_analyzer_var_declaration_more_then_one():
 #     code = dedent(
 #         """\
-#         fn main() -> none:
+#         fn main() -> None:
 #             let a: int32 = 3
 #             let b: float64 = 3.5
 #             const c: int8 = 100
@@ -217,7 +217,7 @@ from src.parser import Parser
 # def test_simple_analyzer_var_declaration_sample_var_more_than_one_error():
 #     code = dedent(
 #         """\
-#         fn main() -> none:
+#         fn main() -> None:
 #             let a: int32 = 3
 #             let a: float64 = 3.5
 #         """
@@ -239,7 +239,7 @@ from src.parser import Parser
 # def test_simple_analyzer_const_declaration_assign_after_declaration_error():
 #     code = dedent(
 #         """\
-#         fn main() -> none:
+#         fn main() -> None:
 #             const a: int32 = 3
 #             a = 5
 #         """
@@ -263,7 +263,7 @@ from src.parser import Parser
 def test_simple_analyzer_assignment_to_undefined_variable_error():
     code = dedent(
         """\
-        fn main() -> none:
+        fn main() -> None:
             a = 5
         """
     )
@@ -284,7 +284,7 @@ def test_simple_analyzer_assignment_to_undefined_variable_error():
 def test_simple_analyzer_assignment_add_int_operation():
     code = dedent(
         """\
-        fn main() -> none:
+        fn main() -> None:
             let a: int32 = 3
             a = a + 2
         """
@@ -311,7 +311,7 @@ def test_simple_analyzer_assignment_add_int_operation():
 def test_analyzer_multi_var_declaration_and_add_operation():
     code = dedent(
         """\
-        fn main() -> none:
+        fn main() -> None:
             let a: int32 = 3
             let b: int32 = 5
             a = a + b
@@ -344,7 +344,7 @@ def test_analyzer_multi_var_declaration_and_add_operation():
 def test_analyzer_multi_float_var_declaration_and_add_operation():
     code = dedent(
         """\
-        fn main() -> none:
+        fn main() -> None:
             let a: float32 = 3.5
             let b: float32 = 5.5
             a = a + b
@@ -374,10 +374,10 @@ def test_analyzer_multi_float_var_declaration_and_add_operation():
     assert scope.lookup("b").is_initialized is True
 
 
-def test_analyzer_var_declaration_and_add_int_float_operation_success():
+def test_analyzer_var_declaration_and_add_int_float_operation_requires_cast():
     code = dedent(
         """\
-        fn main() -> none:
+        fn main() -> None:
             let a: float32 = 3.5
             let b: int32 = 5
             a = a + b
@@ -392,27 +392,14 @@ def test_analyzer_var_declaration_and_add_int_float_operation_success():
     parser = Parser(tokens=tokens)
     ast = parser.parse()
 
-    analyzer = SemanticAnalyzer(ast=ast)
-    analyzer.analyze()
-
-    scope = analyzer.scopes[0]
-    assert scope.lookup("a").name == "a"
-    assert scope.lookup("a").type == "FLOAT32"
-    assert scope.lookup("a").value == "3.5"
-    assert scope.lookup("a").is_mutable is True
-    assert scope.lookup("a").is_initialized is True
-
-    assert scope.lookup("b").name == "b"
-    assert scope.lookup("b").type == "INT32"
-    assert scope.lookup("b").value == "5"
-    assert scope.lookup("b").is_mutable is True
-    assert scope.lookup("b").is_initialized is True
+    with pytest.raises(ExceptionGroup):
+        SemanticAnalyzer(ast=ast).analyze()
 
 
-def test_analyzer_var_declaration_and_add_int_float_operation_success_2():
+def test_analyzer_var_declaration_and_add_int_float_operation_requires_cast_2():
     code = dedent(
         """\
-        fn main() -> none:
+        fn main() -> None:
             let a: int32 = 5
             let b: float32 = 3.5
             b = a + b
@@ -427,21 +414,8 @@ def test_analyzer_var_declaration_and_add_int_float_operation_success_2():
     parser = Parser(tokens=tokens)
     ast = parser.parse()
 
-    analyzer = SemanticAnalyzer(ast=ast)
-    analyzer.analyze()
-
-    scope = analyzer.scopes[0]
-    assert scope.lookup("a").name == "a"
-    assert scope.lookup("a").type == "INT32"
-    assert scope.lookup("a").value == "5"
-    assert scope.lookup("a").is_mutable is True
-    assert scope.lookup("a").is_initialized is True
-
-    assert scope.lookup("b").name == "b"
-    assert scope.lookup("b").type == "FLOAT32"
-    assert scope.lookup("b").value == "3.5"
-    assert scope.lookup("b").is_mutable is True
-    assert scope.lookup("b").is_initialized is True
+    with pytest.raises(ExceptionGroup):
+        SemanticAnalyzer(ast=ast).analyze()
 
 
 @pytest.mark.parametrize(
@@ -450,7 +424,7 @@ def test_analyzer_var_declaration_and_add_int_float_operation_success_2():
         (
             dedent(
                 """\
-        fn main() -> none:
+        fn main() -> None:
             let a: int8 = 3
             let b: string = 'Hello'
             a = a + b
@@ -461,7 +435,7 @@ def test_analyzer_var_declaration_and_add_int_float_operation_success_2():
         (
             dedent(
                 """\
-        fn main() -> none:
+        fn main() -> None:
             let a: int32 = 256
             let b: string = 'World'
             a = a + b
@@ -472,7 +446,7 @@ def test_analyzer_var_declaration_and_add_int_float_operation_success_2():
         (
             dedent(
                 """\
-        fn main() -> none:
+        fn main() -> None:
             let a: int64 = 3000000000
             let b: string = 'Sigil'
             a = a + b
@@ -505,7 +479,7 @@ def test_analyzer_multi_var_declaration_concat_int_types_with_string_failure(cod
         (
             dedent(
                 """\
-        fn main() -> none:
+        fn main() -> None:
             let a: float32 = 1_000.5
             let b: string = 'Hello'
             a = a - b
@@ -516,7 +490,7 @@ def test_analyzer_multi_var_declaration_concat_int_types_with_string_failure(cod
         (
             dedent(
                 """\
-        fn main() -> none:
+        fn main() -> None:
             let a: float64 = 1.8e30
             let b: string = 'World'
             a = a - b
@@ -549,24 +523,24 @@ def test_analyzer_multi_var_declaration_concat_float_types_with_string_failure(c
         (
             dedent(
                 """\
-        fn main() -> none:
+        fn main() -> None:
             let a: int32 = 3
             let b: float32 = 3.5
-            let c = none
+            let c = None
             a = a + b + c
         """
             ),
-            "TypeMismatchError: Cannot perform operation '+' between float32 and none at line 5, column 14",
+            "TypeMismatchError: Cannot perform operation '+' between int32 and float32 at line 5, column 10",
         ),
         (
             dedent("""\
-        fn main() -> none:
+        fn main() -> None:
             let a: float32 = 3.5
             let b: int32 = 3
-            let c = none
+            let c = None
             a = (a + b) + c
         """),
-            "TypeMismatchError: Cannot perform operation '+' between float32 and none at line 5, column 16",
+            "TypeMismatchError: Cannot perform operation '+' between float32 and int32 at line 5, column 11",
         ),
     ],
 )
@@ -590,7 +564,7 @@ def test_analyzer_multi_var_declaration_add_numeric_types_with_none_failure(code
 def test_analyzer_multi_complex_number_operations():
     code = dedent(
         """\
-        fn main() -> none:
+        fn main() -> None:
             let a: complex = 3 + 2i
             let b: complex = 5 + 4i
             a = a + b
@@ -623,7 +597,7 @@ def test_analyzer_multi_complex_number_operations():
 def test_analyzer_multi_complex_number_operations_subtraction():
     code = dedent(
         """\
-        fn main() -> none:
+        fn main() -> None:
             let a: complex = 3 - 2i
             let b: complex = 5 - 4i
             a = a - b

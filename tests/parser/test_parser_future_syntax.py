@@ -14,7 +14,7 @@ def future(reason: str) -> pytest.MarkDecorator:
 
 
 def test_indexed_for_binds_index_and_value(parse: Callable[[str], dict[str, Any]]) -> None:
-    ast = parse("fn main() -> none:\n    for idx, value in items:\n        print(idx, value)\n")
+    ast = parse("fn main() -> None:\n    for idx, value in items:\n        print(idx, value)\n")
     loop = find_first(ast, ASTType.FOR_STATEMENT)
     assert loop is not None
     assert [child.value for child in loop.children[:2]] == ["idx", "value"]
@@ -22,7 +22,7 @@ def test_indexed_for_binds_index_and_value(parse: Callable[[str], dict[str, Any]
 
 def test_indexed_for_rejects_more_than_two_bindings(parse: Callable[[str], dict[str, Any]]) -> None:
     with pytest.raises(ExceptionGroup):
-        parse("fn main() -> none:\n    for a, b, c in items:\n        print(a, b, c)\n")
+        parse("fn main() -> None:\n    for a, b, c in items:\n        print(a, b, c)\n")
 
 
 @future("docs/lang/03-advanced/records.md: record declarations")
@@ -129,9 +129,9 @@ def test_region_alloc_defer_and_escape(parse: Callable[[str], dict[str, Any]]) -
 @future("docs/lang/04-expert/linear-types.md: usage qualifiers")
 def test_linear_and_affine_annotations(parse: Callable[[str], dict[str, Any]]) -> None:
     ast = parse(
-        "fn main() -> none:\n"
-        "    let file: linear File = open('data.txt')\n"
-        "    let buffer: affine Buffer = load_buffer()\n"
+        "fn main() -> None:\n"
+        "    linear let file: File = open('data.txt')\n"
+        "    affine let buffer: Buffer = load_buffer()\n"
     )
     assert find_first(ast, "LinearType") is not None
 
@@ -139,7 +139,7 @@ def test_linear_and_affine_annotations(parse: Callable[[str], dict[str, Any]]) -
 @future("docs/lang/03-advanced/junctions.md: any/all junctions")
 def test_any_and_all_junctions(parse: Callable[[str], dict[str, Any]]) -> None:
     ast = parse(
-        "fn main() -> none:\n"
+        "fn main() -> None:\n"
         "    let possible: any[int32] = any(1, 2, 3)\n"
         "    let guaranteed: all[int32] = all(1, 2, 3)\n"
     )
@@ -155,9 +155,11 @@ def test_custom_numeric_literal_declaration(parse: Callable[[str], dict[str, Any
 @future("docs/lang/04-expert/hot-reload.md: live and reloadable")
 def test_hot_reload_declarations(parse: Callable[[str], dict[str, Any]]) -> None:
     ast = parse(
-        "live var cache: map[string, int32] = {}\n\n"
+        "live const cache: map[string, int32] = {}\n\n"
         "reloadable fn process(key: string) -> int32:\n"
-        "    return cache.get(key).unwrap_or(0) + 1\n"
+        "    let next: int32 = cache.get(key, 0) + 1\n"
+        "    cache.set(key, next)\n"
+        "    return next\n"
     )
     assert find_first(ast, "ReloadableFunctionDeclaration") is not None
 
@@ -165,7 +167,10 @@ def test_hot_reload_declarations(parse: Callable[[str], dict[str, Any]]) -> None
 @future("docs/lang/04-expert/macros.md: hygienic macro syntax")
 def test_hygienic_macro_quote_and_unquote(parse: Callable[[str], dict[str, Any]]) -> None:
     ast = parse(
-        "macro `unless`(condition, body):\n    return quote {\n        if not #condition:\n            #body\n    }\n"
+        "macro fn unless(condition, body):\n"
+        "    return quote:\n"
+        "        if not $condition:\n"
+        "            $body\n"
     )
     assert find_first(ast, "MacroDeclaration") is not None
 
@@ -181,7 +186,7 @@ def test_match_guard_or_pattern_and_binding(parse: Callable[[str], dict[str, Any
 
 
 def test_try_expression_parses(parse: Callable[[str], dict[str, Any]]) -> None:
-    ast = parse("fn main() -> none:\n    let value = try parse('42')\n")
+    ast = parse("fn main() -> None:\n    let value = try parse('42')\n")
     assert find_first(ast, "TryExpression") is not None
 
 
@@ -208,13 +213,13 @@ def test_match_rejects_nonfinal_wildcard(parse: Callable[[str], dict[str, Any]])
 
 
 def test_match_can_initialize_a_binding(parse: Callable[[str], dict[str, Any]]) -> None:
-    ast = parse("fn main() -> none:\n    let label = match code:\n        0 => 'zero'\n        _ => 'other'\n")
+    ast = parse("fn main() -> None:\n    let label = match code:\n        0 => 'zero'\n        _ => 'other'\n")
     assert find_first(ast, "MatchExpression") is not None
 
 
 def test_try_expression_wraps_call(parse: Callable[[str], dict[str, Any]]) -> None:
     """`try` accepts a call expression as its operand."""
-    ast = parse("fn main() -> none:\n    let value = try parse('42')\n")
+    ast = parse("fn main() -> None:\n    let value = try parse('42')\n")
     node = find_first(ast, ASTType.TRY_EXPRESSION)
     assert node is not None
     inner = node.children[0]
@@ -225,12 +230,12 @@ def test_try_expression_wraps_call(parse: Callable[[str], dict[str, Any]]) -> No
 def test_try_expression_rejects_postfix_question(parse: Callable[[str], dict[str, Any]]) -> None:
     """Postfix `?` propagation was removed; the parser must reject it."""
     with pytest.raises(ExceptionGroup):
-        parse("fn main() -> none:\n    let value = parse('42')?\n")
+        parse("fn main() -> None:\n    let value = parse('42')?\n")
 
 
 def test_try_does_not_consume_ternary(parse: Callable[[str], dict[str, Any]]) -> None:
     """`?` keeps its ternary role even after `try`; the ternary is parsed as the outer shape."""
-    ast = parse("fn main() -> none:\n    let value = (try parse('42')) ? 1 : 0\n")
+    ast = parse("fn main() -> None:\n    let value = (try parse('42')) ? 1 : 0\n")
     node = find_first(ast, ASTType.TERNARY_EXPRESSION)
     assert node is not None
 
@@ -314,7 +319,7 @@ def test_match_rejects_grouped_final_wildcard(parse: Callable[[str], dict[str, A
 
 def test_match_rejects_empty_arm_block(parse: Callable[[str], dict[str, Any]]) -> None:
     """An indented match block with no arms triggers a non-fatal parser error."""
-    source = "fn main() -> none:\n    match x:\n        1 => 1\n"
+    source = "fn main() -> None:\n    match x:\n        1 => 1\n"
     with pytest.raises(ExceptionGroup) as exc_info:
         parse(source)
     assert any("bare '_' wildcard arm" in str(e) for e in exc_info.value.exceptions)

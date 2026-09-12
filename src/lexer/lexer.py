@@ -8,12 +8,14 @@ orchestrates them and owns indentation + error aggregation.
 """
 
 from src.lexer.rules import (
+    KEYWORD_CASEFOLD,
     KEYWORD_LEXEMES,
     KEYWORD_SPECIAL_MAP,
     OPERATORS_SORTED,
     OP_FIRST_CHARS,
     OP_MAP,
     TYPE_LEXEMES,
+    TYPE_CASEFOLD,
 )
 from src.lexer.scanners import (
     match_byte_literal,
@@ -93,12 +95,14 @@ class Lexer:
             return KEYWORD_LEXEMES[lexeme]
         if lexeme in TYPE_LEXEMES:
             return TYPE_LEXEMES[lexeme]
+        if lexeme == "Union":
+            return KEYWORD_LEXEMES["union"]
         # Bare `_` is the pipe placeholder (§11.1). `_foo` and `a_b` stay
         # IDENTIFIER — the only lexeme affected is the single-character one.
         if lexeme == "_":
             return TokenIdentifier.PLACEHOLDER
         lowered = lexeme.lower()
-        if lowered in KEYWORD_LEXEMES or lowered in TYPE_LEXEMES:
+        if lowered in KEYWORD_CASEFOLD or lowered in TYPE_CASEFOLD:
             self._errors.append(
                 SyntaxError(
                     f"Invalid casing for reserved word '{lexeme}' at {self._filename}:{self._line_number}:{column + 1}"

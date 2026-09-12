@@ -30,7 +30,7 @@ def test_unary_expression_parses(
     operator: Any,
     source_fragment: str,
 ) -> None:
-    src = f"fn main() -> none:\n    {source_fragment}\n"
+    src = f"fn main() -> None:\n    {source_fragment}\n"
     ast = parse(src)
     unary = find_first(ast, ASTType.UNARY_EXPRESSION)
     assert unary is not None
@@ -49,7 +49,7 @@ def test_arithmetic_operator_parses(
     parse: Callable[[str], dict[str, Any]],
     op: str,
 ) -> None:
-    ast = parse(f"fn main() -> none:\n    let x: int32 = 1 {op} 2\n")
+    ast = parse(f"fn main() -> None:\n    let x: int32 = 1 {op} 2\n")
     binops = find_all(ast, ASTType.BINARY_EXPRESSION)
     assert any(b.value == op for b in binops)
 
@@ -65,7 +65,7 @@ def test_comparison_operator_parses(
     parse: Callable[[str], dict[str, Any]],
     op: str,
 ) -> None:
-    ast = parse(f"fn main() -> none:\n    let c: bool = a {op} b\n")
+    ast = parse(f"fn main() -> None:\n    let c: bool = a {op} b\n")
     comp = find_first(ast, ASTType.LOGICAL_EXPRESSION)
     assert comp is not None
     assert str(comp.value).endswith(op) or comp.value.value == op
@@ -86,7 +86,7 @@ def test_logical_operator_parses(
     op: str,
     expected_ast: ASTType,
 ) -> None:
-    ast = parse(f"fn main() -> none:\n    let c: bool = a {op} b\n")
+    ast = parse(f"fn main() -> None:\n    let c: bool = a {op} b\n")
     node = find_first(ast, expected_ast)
     assert node is not None
 
@@ -102,7 +102,7 @@ def test_declaration_with_type_and_value(
     parse: Callable[[str], dict[str, Any]],
     kind: str,
 ) -> None:
-    ast = parse(f"fn main() -> none:\n    {kind} x: int32 = 1\n")
+    ast = parse(f"fn main() -> None:\n    {kind} x: int32 = 1\n")
     expected = ASTType.CONSTANT_DECLARATION if kind == "const" else ASTType.VARIABLE_DECLARATION
     assert find_first(ast, expected) is not None
 
@@ -115,7 +115,7 @@ def test_declaration_without_type_infers(
     parse: Callable[[str], dict[str, Any]],
     kind: str,
 ) -> None:
-    ast = parse(f"fn main() -> none:\n    {kind} x = 1\n")
+    ast = parse(f"fn main() -> None:\n    {kind} x = 1\n")
     decls = find_all(ast, ASTType.VARIABLE_DECLARATION) + find_all(ast, ASTType.CONSTANT_DECLARATION)
     assert len(decls) == 1
     assert decls[0].value.var_type == "INT32"
@@ -129,7 +129,7 @@ def test_typed_declaration_without_value(
     parse: Callable[[str], dict[str, Any]],
     kind: str,
 ) -> None:
-    ast = parse(f"fn main() -> none:\n    {kind} x: int32\n")
+    ast = parse(f"fn main() -> None:\n    {kind} x: int32\n")
     expected = ASTType.CONSTANT_DECLARATION if kind == "const" else ASTType.VARIABLE_DECLARATION
     assert find_first(ast, expected) is not None
 
@@ -146,7 +146,7 @@ def test_typed_declaration_without_value(
         ("true", ASTType.BOOLEAN_LITERAL),
         ("false", ASTType.BOOLEAN_LITERAL),
         ("...", ASTType.ELLIPSIS_LITERAL),
-        ("none", ASTType.NONE_LITERAL),
+        ("None", ASTType.NONE_LITERAL),
     ],
 )
 def test_literal_parses(
@@ -154,7 +154,7 @@ def test_literal_parses(
     literal: str,
     value_type: ASTType,
 ) -> None:
-    ast = parse(f"fn main() -> none:\n    let x = {literal}\n")
+    ast = parse(f"fn main() -> None:\n    let x = {literal}\n")
     assert find_first(ast, value_type) is not None
 
 
@@ -166,7 +166,7 @@ def test_integer_literal_forms_parse(
     parse: Callable[[str], dict[str, Any]],
     int_value: str,
 ) -> None:
-    ast = parse(f"fn main() -> none:\n    let x = {int_value}\n")
+    ast = parse(f"fn main() -> None:\n    let x = {int_value}\n")
     literal = find_first(ast, ASTType.INTEGER_LITERAL)
     assert literal is not None
     assert literal.value == int_value
@@ -180,7 +180,7 @@ def test_float_literal_forms_parse(
     parse: Callable[[str], dict[str, Any]],
     float_value: str,
 ) -> None:
-    ast = parse(f"fn main() -> none:\n    let x = {float_value}\n")
+    ast = parse(f"fn main() -> None:\n    let x = {float_value}\n")
     literal = find_first(ast, ASTType.FLOAT_LITERAL)
     assert literal is not None
     assert literal.value == float_value
@@ -194,7 +194,7 @@ def test_complex_literal_forms_parse(
     parse: Callable[[str], dict[str, Any]],
     complex_value: str,
 ) -> None:
-    ast = parse(f"fn main() -> none:\n    let x = {complex_value}\n")
+    ast = parse(f"fn main() -> None:\n    let x = {complex_value}\n")
     assert find_first(ast, ASTType.COMPLEX_LITERAL) is not None
 
 
@@ -210,7 +210,7 @@ def test_negative_literal_forms_parse_as_unary_expression(
     literal: str,
     child_type: ASTType,
 ) -> None:
-    ast = parse(f"fn main() -> none:\n    let x = {literal}\n")
+    ast = parse(f"fn main() -> None:\n    let x = {literal}\n")
     unary = find_first(ast, ASTType.UNARY_EXPRESSION)
     assert unary is not None
     assert unary.children[0].type == child_type
@@ -230,18 +230,18 @@ def test_negative_literal_forms_parse_as_unary_expression(
         "complex",
         "bool",
         "string",
-        "object",
-        "callable",
+        "Object",
+        "Callable",
         "byte",
-        "none",
-        "ellipsis",
+        "None",
+        "Ellipsis",
     ],
 )
 def test_annotation_recognized(
     parse: Callable[[str], dict[str, Any]],
     annotation: str,
 ) -> None:
-    ast = parse(f"fn main() -> none:\n    let x: {annotation} = none\n")
+    ast = parse(f"fn main() -> None:\n    let x: {annotation} = None\n")
     decls = find_all(ast, ASTType.VARIABLE_DECLARATION)
     assert len(decls) == 1
     assert decls[0].value.var_type == annotation.upper()
@@ -265,7 +265,7 @@ def test_call_expression_count(
     call: str,
     expected_count: int,
 ) -> None:
-    ast = parse(f"fn main() -> none:\n    let x = {call}\n")
+    ast = parse(f"fn main() -> None:\n    let x = {call}\n")
     calls = find_all(ast, ASTType.CALL_EXPRESSION)
     assert len(calls) == expected_count
 
@@ -285,7 +285,7 @@ def test_loop_body_parses(
     parse: Callable[[str], dict[str, Any]],
     body: str,
 ) -> None:
-    src = f"fn main() -> none:\n    loop:\n        {body}\n"
+    src = f"fn main() -> None:\n    loop:\n        {body}\n"
     ast = parse(src)
     assert find_first(ast, ASTType.LOOP_STATEMENT) is not None
 
@@ -307,7 +307,7 @@ def test_string_template_parses(
     template: str,
     expected_template: bool,
 ) -> None:
-    ast = parse(f"fn main() -> none:\n    let s: string = {template}\n")
+    ast = parse(f"fn main() -> None:\n    let s: string = {template}\n")
     assert (find_first(ast, ASTType.STRING_TEMPLATE) is not None) == expected_template
 
 
@@ -316,14 +316,14 @@ def test_lambda_keyword_forms_parse(
     parse: Callable[[str], dict[str, Any]],
     kw: str,
 ) -> None:
-    ast = parse(f"fn main() -> none:\n    let f: callable = {kw} x => x\n")
+    ast = parse(f"fn main() -> None:\n    let f: Callable = {kw} x => x\n")
     assert find_first(ast, ASTType.LAMBDA_EXPRESSION) is not None
 
 
 def test_lambda_typed_parameter_form_parse(
     parse: Callable[[str], dict[str, Any]],
 ) -> None:
-    ast = parse("fn main() -> none:\n    let add: callable = lambda a: int32, b: int32 -> int32 => a + b\n")
+    ast = parse("fn main() -> None:\n    let add: Callable = lambda a: int32, b: int32 -> int32 => a + b\n")
     assert find_first(ast, ASTType.LAMBDA_EXPRESSION) is not None
 
 
@@ -335,7 +335,7 @@ def test_reserved_assignment_operator_parse_gap(
     parse: Callable[[str], dict[str, Any]],
     op: str,
 ) -> None:
-    parse(f"fn main() -> none:\n    x {op} y\n")
+    parse(f"fn main() -> None:\n    x {op} y\n")
 
 
 @pytest.mark.parametrize("op", ["&", "|", "^", "~"])
@@ -343,7 +343,7 @@ def test_reserved_expression_operator_parse_gap(
     parse: Callable[[str], dict[str, Any]],
     op: str,
 ) -> None:
-    parse(f"fn main() -> none:\n    let x = a {op} b\n")
+    parse(f"fn main() -> None:\n    let x = a {op} b\n")
 
 
 # ----- Numeric edge cases -----
@@ -364,7 +364,7 @@ def test_integer_literal_value(
     parse: Callable[[str], dict[str, Any]],
     int_value: str,
 ) -> None:
-    ast = parse(f"fn main() -> none:\n    let x = {int_value}\n")
+    ast = parse(f"fn main() -> None:\n    let x = {int_value}\n")
     literal = find_first(ast, ASTType.INTEGER_LITERAL)
     assert literal is not None
     assert literal.value == int_value
@@ -385,7 +385,7 @@ def test_float_literal_value(
     parse: Callable[[str], dict[str, Any]],
     float_value: str,
 ) -> None:
-    ast = parse(f"fn main() -> none:\n    let x = {float_value}\n")
+    ast = parse(f"fn main() -> None:\n    let x = {float_value}\n")
     literal = find_first(ast, ASTType.FLOAT_LITERAL)
     assert literal is not None
     assert literal.value == float_value
@@ -399,7 +399,7 @@ def test_function_keyword_spelling_parses(
     parse: Callable[[str], dict[str, Any]],
     spelling: str,
 ) -> None:
-    ast = parse(f"{spelling} main() -> none:\n    let x: int32 = 1\n")
+    ast = parse(f"{spelling} main() -> None:\n    let x: int32 = 1\n")
     assert find_first(ast, ASTType.MAIN_DECLARATION) is not None
 
 
@@ -411,7 +411,7 @@ def test_int_alias_resolves_to_int32(
     parse: Callable[[str], dict[str, Any]],
     annotation: str,
 ) -> None:
-    ast = parse(f"fn main() -> none:\n    let x: {annotation} = 1\n")
+    ast = parse(f"fn main() -> None:\n    let x: {annotation} = 1\n")
     decls = find_all(ast, ASTType.VARIABLE_DECLARATION)
     assert len(decls) == 1
     assert decls[0].value.var_type == TokenAnnotationTypes.INT32
@@ -425,7 +425,7 @@ def test_float_alias_resolves_to_float32(
     parse: Callable[[str], dict[str, Any]],
     annotation: str,
 ) -> None:
-    ast = parse(f"fn main() -> none:\n    let x: {annotation} = 1.0\n")
+    ast = parse(f"fn main() -> None:\n    let x: {annotation} = 1.0\n")
     decls = find_all(ast, ASTType.VARIABLE_DECLARATION)
     assert len(decls) == 1
     assert decls[0].value.var_type == TokenAnnotationTypes.FLOAT32

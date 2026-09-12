@@ -18,7 +18,7 @@ def test_parser_let_declaration_with_placeholder_name(
     parse: Callable[[str], dict[str, Any]],
 ) -> None:
     """`let _ = 1` parses and records `_` as the declared name."""
-    ast = parse("fn main() -> none:\n    let _ = 1\n")
+    ast = parse("fn main() -> None:\n    let _ = 1\n")
     decls = find_all(ast, ASTType.VARIABLE_DECLARATION)
     assert len(decls) == 1
     assert decls[0].value.name == "_"
@@ -52,7 +52,7 @@ def test_parser_function_named_placeholder_parses(
     parse: Callable[[str], dict[str, Any]],
 ) -> None:
     """A function named `_` parses (callers address it by that name)."""
-    ast = parse("fn _() -> none:\n    return none\n")
+    ast = parse("fn _() -> None:\n    return None\n")
     fn = find_first(ast, ASTType.FUNCTION_DECLARATION)
     assert fn is not None
     assert fn.value.name == "_"
@@ -62,7 +62,7 @@ def test_parser_call_with_placeholder_argument(
     parse: Callable[[str], dict[str, Any]],
 ) -> None:
     """`print(_)` parses with the call arg present."""
-    ast = parse("fn main() -> none:\n    print(_)\n")
+    ast = parse("fn main() -> None:\n    print(_)\n")
     call = find_first(ast, ASTType.CALL_EXPRESSION)
     assert call is not None
     assert call.value == "print"
@@ -72,7 +72,7 @@ def test_parser_full_program_with_placeholders(
     parse: Callable[[str], dict[str, Any]],
 ) -> None:
     """Mixed program: bare `_` declarations and `_foo` identifiers coexist."""
-    source = "fn discard(_: int32) -> none:\n    let _ = 42\n\nfn main() -> none:\n    let _ = 1\n    let _other = 2\n"
+    source = "fn discard(_: int32) -> None:\n    let _ = 42\n\nfn main() -> None:\n    let _ = 1\n    let _other = 2\n"
     ast = parse(source)
 
     decls = find_all(ast, ASTType.VARIABLE_DECLARATION)
@@ -88,8 +88,8 @@ def test_parser_full_program_with_placeholders(
 @pytest.mark.parametrize(
     "bad_source",
     [
-        "fn main() -> none:\n    let = 5\n",
-        "fn main() -> none:\n    1 +\n",
+        "fn main() -> None:\n    let = 5\n",
+        "fn main() -> None:\n    1 +\n",
     ],
 )
 def test_parser_placeholder_change_does_not_mask_existing_errors(

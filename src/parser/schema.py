@@ -80,6 +80,7 @@ class ASTType(StrEnum):
     TRY_EXPRESSION = "TryExpression"
     PIPE_EXPRESSION = "PipeExpression"
     ASSIGNMENT_EXPRESSION = "AssignmentExpression"
+    CAST_EXPRESSION = "CastExpression"
     RANGE_EXPRESSION = "RangeExpression"
     GENERIC_TYPE = "GenericType"
     ARRAY_LITERAL = "ArrayLiteral"
@@ -133,6 +134,7 @@ class ASTTypeValue:
     name: str
     value: Any
     type_name: str | None = None
+    declared_type: ASTNode | None = None
 
 
 @dataclass(slots=True)
@@ -213,6 +215,7 @@ class ASTClassMethod:
     fn: ASTFunctionDeclaration
     is_static: bool
     is_pub: bool
+    is_override: bool = False
 
 
 @dataclass(slots=True)
@@ -230,3 +233,4 @@ class ASTNode:
     value: Any = None
     children: list[Any] = field(default_factory=list)
     token: Any = None
+    metadata: dict[str, Any] = field(default_factory=dict)

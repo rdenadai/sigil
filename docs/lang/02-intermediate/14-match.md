@@ -1,12 +1,12 @@
 # Match
 
-> **Status:** parser-only
+> **Status:** parser and semantic analyzer implemented; codegen remains open.
 
 The parser accepts an indented `match` statement with expression arms and a
 `match` expression in a declaration or return position. Patterns include
 OR-patterns, ranges, bindings, tuple/object destructuring, guards, and a final
-wildcard rule. Analyzer typing, binding scope, exhaustiveness, and codegen
-remain separate work.
+wildcard rule. Analyzer typing, binding scope, and branch result unification
+are implemented.
 
 ```sigil
 match value:
@@ -21,15 +21,11 @@ let label = match value:
   _ => 'other'
 ```
 
-The complete syntax is defined in `src/parser/sigil.ebnf`. Analyzer typing,
-binding scopes, exhaustiveness, and code generation remain separate work.
+The complete syntax is defined in `src/parser/sigil.ebnf`. Code generation
+remains separate work.
 
 ## Edge cases
 
-- The previous binding shape `n := pattern` is rejected inside a match
-  arm. Use `pattern as n`. The `:=` operator is still valid in
-  declarations and assignments (see [Variables](02-variables.md) and
-  [Operators](../01-basics/04-operators.md)).
 - The wildcard `_` must be the final arm; non-final `_` is rejected.
 - Identifier patterns bind the matched value into the arm body and
   any guard on the same arm.

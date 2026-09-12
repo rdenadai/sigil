@@ -49,6 +49,7 @@ COLLECTION_ANNOTATIONS = {
     TokenAnnotationTypes.TUPLE,
     TokenAnnotationTypes.SET,
     TokenAnnotationTypes.MAP,
+    TokenAnnotationTypes.CALLABLE,
 }
 TYPE_ANNOTATIONS = set(TokenAnnotationTypes)
 TYPE_DEFAULT_FACTORIES = {

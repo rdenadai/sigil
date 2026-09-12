@@ -54,6 +54,7 @@ OP_MAP: dict[str, TokenOperator | TokenDelimiter | TokenLiteral] = {
     "&": TokenOperator.AMPERSAND,
     "|": TokenOperator.BAR,
     "@": TokenOperator.AT,
+    "$": TokenOperator.DOLLAR,
     "^": TokenOperator.CARET,
     "!": TokenOperator.EXCLAMATION,
     "?": TokenOperator.QUESTION,
@@ -80,11 +81,20 @@ KEYWORD_LEXEMES["fn"] = TokenKeyword.FN
 KEYWORD_LEXEMES["function"] = TokenKeyword.FUNCTION
 KEYWORD_LEXEMES["Self"] = TokenKeyword.SELF_TYPE
 
-TYPE_LEXEMES: dict[str, TokenAnnotationTypes] = {
-    annotation.name.lower(): annotation for annotation in TokenAnnotationTypes
+_TITLED_TYPES = {
+    TokenAnnotationTypes.NONE: "None",
+    TokenAnnotationTypes.ELLIPSIS: "Ellipsis",
+    TokenAnnotationTypes.OBJECT: "Object",
+    TokenAnnotationTypes.CALLABLE: "Callable",
 }
+TYPE_LEXEMES: dict[str, TokenAnnotationTypes] = {
+    annotation.name.lower(): annotation for annotation in TokenAnnotationTypes if annotation not in _TITLED_TYPES
+}
+TYPE_LEXEMES.update({name: annotation for annotation, name in _TITLED_TYPES.items()})
 TYPE_LEXEMES["int"] = TokenAnnotationTypes.INT32
 TYPE_LEXEMES["float"] = TokenAnnotationTypes.FLOAT32
+KEYWORD_CASEFOLD = frozenset(key.lower() for key in KEYWORD_LEXEMES)
+TYPE_CASEFOLD = frozenset(key.lower() for key in TYPE_LEXEMES)
 
 # Map special keywords (non-ASCII) to their existing keyword tokens.
 KEYWORD_SPECIAL_MAP: dict[str, TokenKeyword | TokenKeywordSpecial] = {
@@ -108,10 +118,12 @@ KEYWORDS_SPECIAL_SORTED: list[str] = sorted(KEYWORD_SPECIAL_MAP.keys(), key=len,
 
 __all__ = [
     "KEYWORD_LEXEMES",
+    "KEYWORD_CASEFOLD",
     "KEYWORD_SPECIAL_MAP",
     "KEYWORDS_SPECIAL_SORTED",
     "OP_FIRST_CHARS",
     "OP_MAP",
     "OPERATORS_SORTED",
     "TYPE_LEXEMES",
+    "TYPE_CASEFOLD",
 ]

@@ -1,0 +1,261 @@
+"""Canonical semantic types and compatibility rules."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class SemanticType:
+    """Base class for analyzer types."""
+
+    name: str
+
+    def __str__(self) -> str:
+        return self.name
+
+    def __eq__(self, other: object) -> bool:
+        if isinstance(other, SemanticType):
+            return self.name == other.name
+        if isinstance(other, str):
+            return self.name.lower() == other.lower()
+        return getattr(other, "name", "").lower() == self.name.lower()
+
+    def __hash__(self) -> int:
+        return hash(self.name)
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class UnknownType(SemanticType):
+    reason: str = ""
+
+    def __init__(self, reason: str = "") -> None:
+        object.__setattr__(self, "name", "Unknown")
+        object.__setattr__(self, "reason", reason)
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class PrimitiveType(SemanticType):
+    pass
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class OptionType(SemanticType):
+    inner: SemanticType
+
+    def __init__(self, inner: SemanticType) -> None:
+        object.__setattr__(self, "name", f"Option[{inner}]")
+        object.__setattr__(self, "inner", inner)
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class ResultType(SemanticType):
+    success: SemanticType
+    error: SemanticType
+
+    def __init__(self, success: SemanticType, error: SemanticType) -> None:
+        object.__setattr__(self, "name", f"Result[{success}, {error}]")
+        object.__setattr__(self, "success", success)
+        object.__setattr__(self, "error", error)
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class UnionType(SemanticType):
+    members: tuple[SemanticType, ...]
+
+    def __init__(self, members: tuple[SemanticType, ...]) -> None:
+        unique = tuple(sorted(set(members), key=str))
+        object.__setattr__(self, "name", "Union[{}]".format(", ".join(map(str, unique))))
+        object.__setattr__(self, "members", unique)
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class ClassType(SemanticType):
+    bases: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class FunctionType(SemanticType):
+    parameters: tuple[SemanticType, ...] = ()
+    returns: SemanticType = SemanticType("none")
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class CollectionType(SemanticType):
+    element: SemanticType
+
+    def __init__(self, kind: str, element: SemanticType) -> None:
+        object.__setattr__(self, "name", f"{kind}[{element}]")
+        object.__setattr__(self, "element", element)
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class MapType(SemanticType):
+    key: SemanticType
+    value: SemanticType
+
+    def __init__(self, key: SemanticType, value: SemanticType) -> None:
+        object.__setattr__(self, "name", f"map[{key}, {value}]")
+        object.__setattr__(self, "key", key)
+        object.__setattr__(self, "value", value)
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class TupleType(SemanticType):
+    elements: tuple[SemanticType, ...]
+    variadic: bool = False
+
+    def __init__(self, elements: tuple[SemanticType, ...], variadic: bool = False) -> None:
+        suffix = ", ..." if variadic else ""
+        object.__setattr__(self, "name", "tuple[{}{}]".format(", ".join(map(str, elements)), suffix))
+        object.__setattr__(self, "elements", elements)
+        object.__setattr__(self, "variadic", variadic)
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class RangeType(SemanticType):
+    element: SemanticType
+    inclusive: bool = False
+
+    def __init__(self, element: SemanticType, inclusive: bool = False) -> None:
+        object.__setattr__(self, "name", f"range[{element}]")
+        object.__setattr__(self, "element", element)
+        object.__setattr__(self, "inclusive", inclusive)
+
+
+UNKNOWN = UnknownType()
+BOOL = PrimitiveType("bool")
+BYTE = PrimitiveType("byte")
+INT8 = PrimitiveType("int8")
+INT32 = PrimitiveType("int32")
+INT64 = PrimitiveType("int64")
+FLOAT32 = PrimitiveType("float32")
+FLOAT64 = PrimitiveType("float64")
+COMPLEX = PrimitiveType("complex")
+STRING = PrimitiveType("string")
+NONE = PrimitiveType("none")
+ELLIPSIS = PrimitiveType("ellipsis")
+OBJECT = PrimitiveType("object")
+CALLABLE = PrimitiveType("callable")
+
+_NUMERIC_ORDER = (BYTE, INT8, INT32, INT64, FLOAT32, FLOAT64, COMPLEX)
+_NUMERIC_INDEX = {kind: index for index, kind in enumerate(_NUMERIC_ORDER)}
+
+
+def promote_numeric(left: SemanticType, right: SemanticType) -> SemanticType:
+    """Return the least-wide numeric type for two operands."""
+    if left not in _NUMERIC_INDEX or right not in _NUMERIC_INDEX:
+        return UNKNOWN
+    return _NUMERIC_ORDER[max(_NUMERIC_INDEX[left], _NUMERIC_INDEX[right])]
+
+
+def can_assign(target: SemanticType, value: SemanticType) -> bool:
+    """Return whether ``value`` can be assigned to ``target``."""
+    if isinstance(target, UnknownType) or isinstance(value, UnknownType):
+        return True
+    if target == value:
+        return True
+    if value == NONE and isinstance(target, OptionType):
+        return True
+    if target == FLOAT32 and value in {BYTE, INT8, INT32}:
+        return True
+    if target == FLOAT64 and value in {BYTE, INT8, INT32, INT64, FLOAT32}:
+        return True
+    if target == COMPLEX and value in set(_NUMERIC_ORDER[:-1]):
+        return True
+    if target == INT32 and value in {BYTE, INT8}:
+        return True
+    if target == INT64 and value in {BYTE, INT8, INT32}:
+        return True
+    if target == OBJECT and isinstance(value, ClassType):
+        return True
+    if target == CALLABLE and isinstance(value, FunctionType):
+        return True
+    if isinstance(target, FunctionType) and isinstance(value, FunctionType):
+        return target.parameters == value.parameters and target.returns == value.returns
+    if isinstance(target, ClassType) and isinstance(value, ClassType):
+        return target.name == value.name or target.name in value.bases
+    if isinstance(target, OptionType) and isinstance(value, OptionType):
+        return can_assign(target.inner, value.inner)
+    if isinstance(target, ResultType) and isinstance(value, ResultType):
+        return can_assign(target.success, value.success) and can_assign(target.error, value.error)
+    if isinstance(target, CollectionType) and isinstance(value, CollectionType):
+        target_kind = target.name.split("[", 1)[0]
+        value_kind = value.name.split("[", 1)[0]
+        return target_kind == value_kind and can_assign(target.element, value.element)
+    if isinstance(target, MapType) and isinstance(value, MapType):
+        return can_assign(target.key, value.key) and can_assign(target.value, value.value)
+    if isinstance(target, TupleType) and isinstance(value, TupleType):
+        return len(target.elements) == len(value.elements) and all(
+            can_assign(expected, actual) for expected, actual in zip(target.elements, value.elements, strict=True)
+        )
+    if isinstance(target, RangeType) and isinstance(value, RangeType):
+        return can_assign(target.element, value.element)
+    if isinstance(target, OptionType):
+        return can_assign(target.inner, value)
+    if isinstance(target, UnionType):
+        return any(can_assign(member, value) for member in target.members)
+    if isinstance(value, UnionType):
+        return all(can_assign(target, member) for member in value.members)
+    return False
+
+
+def can_cast(source: SemanticType, target: SemanticType) -> bool:
+    """Return whether an explicit numeric cast is supported."""
+    numeric = {BYTE, INT8, INT32, INT64, FLOAT32, FLOAT64, COMPLEX}
+    if source not in numeric or target not in numeric:
+        return False
+    if source == COMPLEX and target != COMPLEX:
+        return False
+    return True
+
+
+def common_type(left: SemanticType, right: SemanticType) -> SemanticType:
+    """Return a common type for branches or ``Unknown`` when unavailable."""
+    if isinstance(left, UnknownType):
+        return left
+    if isinstance(right, UnknownType):
+        return right
+    if left == right:
+        return left
+    if left in _NUMERIC_INDEX and right in _NUMERIC_INDEX:
+        return promote_numeric(left, right)
+    if can_assign(left, right):
+        return left
+    if can_assign(right, left):
+        return right
+    return UnionType((left, right))
+
+
+__all__ = [
+    "BOOL",
+    "BYTE",
+    "CALLABLE",
+    "COMPLEX",
+    "ClassType",
+    "CollectionType",
+    "ELLIPSIS",
+    "FLOAT32",
+    "FLOAT64",
+    "FunctionType",
+    "INT8",
+    "INT32",
+    "INT64",
+    "NONE",
+    "OBJECT",
+    "OptionType",
+    "MapType",
+    "PrimitiveType",
+    "ResultType",
+    "RangeType",
+    "STRING",
+    "SemanticType",
+    "UNKNOWN",
+    "UnionType",
+    "TupleType",
+    "UnknownType",
+    "can_assign",
+    "can_cast",
+    "common_type",
+    "promote_numeric",
+]

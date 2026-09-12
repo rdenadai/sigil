@@ -70,10 +70,16 @@ def test_lexer_single_line():
     assert all(isinstance(token.value, str) for token in tokens)
 
 
+def test_lexer_macro_splice_marker():
+    tokens = Lexer(filename="macro.sl", lines=["$condition"]).tokenize()
+
+    assert [token.type for token in tokens[:2]] == [TokenOperator.DOLLAR, TokenIdentifier.IDENTIFIER]
+
+
 @pytest.mark.parametrize(
     "none_keyword, none_case",
     [
-        ("none", "none"),
+        ("None", "None"),
     ],
 )
 def test_lexer_none_literal(none_keyword: str, none_case: str):
@@ -99,7 +105,7 @@ def test_lexer_none_literal(none_keyword: str, none_case: str):
 @pytest.mark.parametrize(
     "ellipsis_keyword, ellipsis_case",
     [
-        ("ellipsis", "..."),
+        ("Ellipsis", "..."),
     ],
 )
 def test_lexer_ellipsis_literal(ellipsis_keyword: str, ellipsis_case: str):
@@ -458,7 +464,7 @@ def test_lexer_simple_lambda(lambda_keyword: str):
 
 
 def test_lexer_lambda():
-    code = "let add: callable = lambda a: int32, b: int32 -> int32: a + b"
+    code = "let add: Callable = lambda a: int32, b: int32 -> int32: a + b"
 
     lexer = Lexer(filename="lambda.sl", lines=[code])
     tokens = lexer.tokenize()

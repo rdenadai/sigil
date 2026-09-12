@@ -1,0 +1,47 @@
+import pytest
+
+from src.analyzer import SemanticAnalyzer
+from src.lexer import Lexer
+from src.parser import Parser
+
+
+def test_incompatible_override_signature_is_rejected() -> None:
+    source = """
+    class Base:
+        fn get(self) -> int32:
+            return 1
+
+    class Child(Base):
+        fn get(self) -> float32:
+            return 1.0
+    """
+    with pytest.raises(Exception) as error:
+        SemanticAnalyzer(Parser(Lexer("override.sl", source.splitlines()).tokenize()).parse()).analyze()
+
+    assert "incompatible signature" in str(error.value)
+
+
+def test_override_keyword_marks_compatible_method() -> None:
+    source = """
+    class Base:
+        fn get(self) -> int32:
+            return 1
+
+    class Child(Base):
+        override fn get(self) -> int32:
+            return 2
+    """
+    result = SemanticAnalyzer(Parser(Lexer("override.sl", source.splitlines()).tokenize()).parse()).analyze()
+
+    assert result["symbols"]["Child"].methods["get"]
+
+
+def test_override_keyword_requires_inherited_method() -> None:
+    source = """
+    class Child:
+        override fn get(self) -> int32:
+            return 2
+    """
+    with pytest.raises(ExceptionGroup) as error:
+        SemanticAnalyzer(Parser(Lexer("override.sl", source.splitlines()).tokenize()).parse()).analyze()
+    assert any("only valid" in str(item) for item in error.value.exceptions)

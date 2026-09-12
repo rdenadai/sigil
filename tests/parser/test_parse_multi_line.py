@@ -15,7 +15,7 @@ from src.parser import ASTDeclaration, ASTFunctionDeclaration, ASTNode, ASTType,
 def test_parse_simple_multi_line_ifs():
     code = dedent(
         """
-        fn main() -> none:
+        fn main() -> None:
             let a: int32 = 3
             if a <= 3:
                 print('a is less than or equal to 3')
@@ -295,7 +295,7 @@ def test_parse_simple_multi_line_ifs():
 def test_parse_simple_multi_line_ifs_with_internal_assignments():
     code = dedent(
         """
-        fn main() -> none:
+        fn main() -> None:
             let a: int32 = 3
             let total: int32 = 0
             if a <= 3:
@@ -545,7 +545,7 @@ def test_parse_simple_multi_line_functions():
         fn add(a: int32, b: int32) -> int32:
             return a + b
 
-        fn main() -> none:
+        fn main() -> None:
             if add(2, 3) == 5:
                 print('2 + 3 is 5')
         """

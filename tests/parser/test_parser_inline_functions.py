@@ -22,7 +22,7 @@ def test_parser_simple_inline_function():
         fn sum(a: int32, b: int32) -> int32:
             return a + b
 
-        fn main() -> none:
+        fn main() -> None:
             let total: int32 = sum(3, 3)
         """
     )
@@ -155,7 +155,7 @@ def test_parser_inline_function_no_params():
         """
         fn get_five() -> int32:
             return 5
-        fn main() -> none:
+        fn main() -> None:
             let value: int32 = get_five()
         """
     )
@@ -239,7 +239,7 @@ def test_parser_inline_function_complex_types():
         fn create_complex(real: float64, imag: float64) -> complex:
             return complex_new(real, imag)
 
-        fn main() -> none:
+        fn main() -> None:
             let c: complex = create_complex(1.0, 2.0)
             if c.real == 1.0 and c.imag == 2.0:
                 print('Complex number created successfully!')
@@ -507,7 +507,7 @@ def test_parser_simple_lambda_function(lambda_symbol: str):
         f"""
         const sum = {lambda_symbol} x, y => x + y
 
-        fn main() -> none:
+        fn main() -> None:
             const total = sum(2, 2)
         """
     )
@@ -622,7 +622,7 @@ def test_parser_lambda_function(lambda_symbol: str):
         f"""
         const sum = {lambda_symbol} x: int32, y: int32 -> int32 => x + y
 
-        fn main() -> none:
+        fn main() -> None:
             const total = sum(2, 2)
         """
     )

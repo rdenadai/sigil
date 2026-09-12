@@ -43,6 +43,15 @@ class TypeMismatchError(SemanticError):
         return f"TypeMismatchError: {self.message}{location}"
 
 
+class SemanticExceptionGroup(ExceptionGroup):
+    """Collected semantic errors with concise single-error compatibility text."""
+
+    def __str__(self) -> str:
+        if len(self.exceptions) == 1:
+            return str(self.exceptions[0])
+        return super().__str__()
+
+
 @dataclass(frozen=True, slots=True)
 class Symbol: ...
 

@@ -18,6 +18,7 @@ program = { source_item }, eof;
 source_item = statement | module_declaration | export_declaration;
 
 statement = declaration
+          | macro_invocation
           | assignment_statement
           | expression_statement
           | conditional_statement
@@ -50,9 +51,10 @@ declaration = variable_declaration
             | import_statement
             | decorator_statement;
 
-variable_declaration = variable_qualifier, identifier, [ colon, type ],
-                       equal, expression;
-variable_qualifier = "let" | "const" | "var" | "live" | "global" | "local";
+variable_declaration = [ ownership_qualifier ], [ "live" ],
+                       ( "let" | "const" ), identifier,
+                       [ colon, type ], equal, expression;
+ownership_qualifier = "linear" | "affine";
 assignment_statement = assignment_target, assignment_operator, expression;
 assignment_target = identifier | member_access | destructuring_target;
 assignment_operator = equal | walrus | compound_operator;
@@ -67,7 +69,7 @@ function_name = identifier | "main";
 parameter_list = parameter, { comma, parameter };
 parameter = identifier, [ colon, type ];
 method_parameter = ( "self" | identifier ), [ colon, type ];
-effect_clause = "with", effect_type, { comma, effect_type };
+effect_clause = ampersand, lbrace, effect_type, { comma, effect_type }, rbrace;
 
 class_declaration = [ "abstract" ], "class", identifier,
                     [ parent_list ], colon, class_block;
@@ -82,7 +84,7 @@ class_member = [ "static" ], [ "pub" ], [ "const" ], identifier,
              | abstract_method_signature;
 (* Class attributes and methods are private by default. `pub` explicitly opts
    a member into the public interface; there is no `private` modifier. *)
-method_declaration = [ async ], [ reloadable ], function_keyword,
+method_declaration = [ "override" ], [ async ], [ reloadable ], function_keyword,
                      identifier, lparen, [ method_parameter,
                      { comma, method_parameter } ], rparen,
                       [ arrow, type ], [ effect_clause ], colon, block;
@@ -125,8 +127,11 @@ module_declaration = "module", module_path, newline;
 module_path = identifier, { dot, identifier };
 export_declaration = "export", ( declaration | identifier, { comma, identifier } );
 decorator_statement = "@", expression, newline, declaration;
-macro_declaration = "macro", identifier, lparen, [ macro_parameters ], rparen,
-                    colon, block;
+macro_declaration = "macro", function_keyword, identifier,
+                     lparen, [ macro_parameters ], rparen, colon, block;
+macro_invocation = identifier,
+                   [ lparen, [ expression, { comma, expression } ], rparen ],
+                   [ expression ], colon, block;
 macro_parameters = macro_parameter, { comma, macro_parameter };
 macro_parameter = identifier | "..." identifier;
 
@@ -215,7 +220,8 @@ factor = literal
        | tuple_literal
        | match_expression
        | try_expression
-       | perform_expression
+        | perform_expression
+        | handle_expression
        | resume_expression
        | abort_expression
        | allocation_expression
@@ -234,7 +240,8 @@ self_expression = "self";
 lambda_expression = ( "lambda" | lambda_symbol ), [ parameter_list ],
                     [ arrow, type ], double_arrow, expression;
 try_expression = "try", expression;
-quote_expression = "quote", expression | "unquote", expression;
+quote_expression = "quote", colon, block | "unquote", expression;
+macro_splice = dollar, identifier;
 parenthesized_expression = lparen, expression, rparen;
 placeholder_expression = placeholder, { expression_operator, expression };
 
@@ -261,11 +268,10 @@ tuple_type = "tuple", lbracket,
              | type, { comma, type } ), rbracket;
 (* Tuple values are deeply immutable, including objects and collections
    reachable from their elements. This is a semantic type-system rule. *)
-function_type = "callable", lbracket, [ type, { comma, type } ], rbracket,
-                arrow, type;
+function_type = "Callable", lbracket, type, { comma, type }, rbracket;
 primitive_type = "byte" | "int8" | "int32" | "int64"
                | "float32" | "float64" | "complex" | "bool" | "string"
-               | "none" | "ellipsis" | "object" | "callable";
+               | "None" | "Ellipsis" | "Object" | "Callable";
 custom_type = "Self" | identifier;
 effect_type = identifier, [ lbracket, type, { comma, type }, rbracket ];
 type_parameters = lbracket, identifier, { comma, identifier }, rbracket;
@@ -278,7 +284,7 @@ integer_literal = digit, { digit }, [ integer_suffix ];
 float_literal = digit, { digit }, dot, digit, { digit }, [ integer_suffix ];
 complex_literal = ( integer_literal | float_literal ), ( "i" | "j" );
 boolean_literal = "true" | "false";
-none_literal = "none";
+none_literal = "None";
 ellipsis_literal = "...";
 string_literal = single_quote, { character | escape }, single_quote;
 byte_literal = "b", single_quote, { character | escape }, single_quote;
@@ -293,11 +299,19 @@ integer_suffix = identifier;
 
 effect_declaration = "effect", identifier, colon, effect_block;
 effect_block = indent, { effect_operation }, dedent;
-effect_operation = identifier, lparen, [ parameter_list ], rparen,
-                   [ arrow, type ], newline;
+effect_operation = function_keyword, identifier,
+                   lparen, [ parameter_list ], rparen,
+                    [ arrow, type ], newline;
 effect_statement = "effect", identifier, colon, block;
-handler_statement = "handle", effect_type, "with", block;
-perform_expression = "perform", effect_type, lparen,
+handler_statement = "handle", expression, colon, block;
+handle_expression = "handle", expression, colon, handler_block;
+handler_block = newline, indent, { handler_clause }, dedent;
+handler_clause = "effect", effect_operation_ref, lparen,
+                 [ parameter_list ], rparen, double_arrow,
+                 handler_action, newline;
+handler_action = "resume", expression | "abort", expression;
+effect_operation_ref = identifier, dot, identifier;
+perform_expression = "perform", effect_operation_ref, lparen,
                      [ expression, { comma, expression } ], rparen;
 resume_expression = "resume", [ expression ];
 abort_expression = "abort", [ expression ];
@@ -361,6 +375,7 @@ floor_div = "//";
 power = "**";
 mod = "%";
 tilde = "~";
+dollar = "$";
 exclamation = "!";
 ampersand = "&";
 bar = "|";

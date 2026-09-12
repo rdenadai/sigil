@@ -19,7 +19,7 @@ from conftest import find_all, find_first
 def test_parser_simple_strings():
     code = dedent(
         """
-        fn main() -> none:
+        fn main() -> None:
             let greeting: string = 'Hello, World!'
         """
     )
@@ -242,7 +242,7 @@ def test_parser_return_string_literal():
 
 
 def test_parser_string_with_hash_is_literal_text(parse: Callable[[str], dict[str, Any]]) -> None:
-    ast = parse("fn main() -> none:\n    let s: string = 'a # b not comment'\n")
+    ast = parse("fn main() -> None:\n    let s: string = 'a # b not comment'\n")
     string = find_first(ast, ASTType.STRING_LITERAL)
     assert string is not None
     assert "# b not comment" in string.value
@@ -251,7 +251,7 @@ def test_parser_string_with_hash_is_literal_text(parse: Callable[[str], dict[str
 def test_parser_string_with_pipe_is_literal_text(parse: Callable[[str], dict[str, Any]]) -> None:
     from src.parser import ASTType
 
-    ast = parse("fn main() -> none:\n    let s: string = 'a |> b'\n")
+    ast = parse("fn main() -> None:\n    let s: string = 'a |> b'\n")
     string = find_first(ast, ASTType.STRING_LITERAL)
     assert string is not None
     assert "|> b" in string.value
@@ -259,7 +259,7 @@ def test_parser_string_with_pipe_is_literal_text(parse: Callable[[str], dict[str
 
 
 def test_parser_escaped_quote_in_string(parse: Callable[[str], dict[str, Any]]) -> None:
-    string = find_first(parse("fn main() -> none:\n    let s: string = 'a\\'b'\n"), ASTType.STRING_LITERAL)
+    string = find_first(parse("fn main() -> None:\n    let s: string = 'a\\'b'\n"), ASTType.STRING_LITERAL)
     assert string is not None
     assert "\\'" in string.value or "'" in string.value
 
@@ -282,7 +282,7 @@ def test_parser_string_template_variants(
     template: str,
     expected_idents: list[str],
 ) -> None:
-    ast = parse(f"fn main() -> none:\n    let s: string = {template}\n")
+    ast = parse(f"fn main() -> None:\n    let s: string = {template}\n")
     assert find_first(ast, ASTType.STRING_TEMPLATE) is not None
     idents = [
         n.value
@@ -297,7 +297,7 @@ def test_parser_nested_interpolation_raises(
 ) -> None:
     """H7: nested braces inside an interpolation body are rejected at lex time."""
     with pytest.raises(ExceptionGroup) as excinfo:
-        parse("fn main() -> none:\n    let s: string = `a {b {c}} d`\n")
+        parse("fn main() -> None:\n    let s: string = `a {b {c}} d`\n")
     assert any("Nested braces" in str(e) for e in excinfo.value.exceptions)
 
 
@@ -306,7 +306,7 @@ def test_parser_backtick_inside_interpolation_raises(
 ) -> None:
     """H8: a backtick inside an interpolation body is invalid."""
     with pytest.raises(ExceptionGroup) as excinfo:
-        parse("fn main() -> none:\n    let s: string = `outer { `inner {a}` }`\n")
+        parse("fn main() -> None:\n    let s: string = `outer { `inner {a}` }`\n")
     assert any("Backtick not allowed" in str(e) for e in excinfo.value.exceptions)
 
 
@@ -315,5 +315,5 @@ def test_parser_unterminated_string_interpolation_raises(
 ) -> None:
     """A template whose outer backtick is never closed is rejected at lex time."""
     with pytest.raises(ExceptionGroup) as excinfo:
-        parse("fn main() -> none:\n    let s: string = `This is an unclosed string with {identifier\n")
+        parse("fn main() -> None:\n    let s: string = `This is an unclosed string with {identifier\n")
     assert any("Unterminated string interpolation" in str(e) for e in excinfo.value.exceptions)

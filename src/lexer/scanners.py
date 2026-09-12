@@ -10,10 +10,10 @@ from src.lexer.token import TokenLiteral
 
 
 def match_special_literal(lexeme: str) -> TokenLiteral | None:
-    """Return BOOLEAN for ``true``/``false``, NONE for ``none``, else None."""
+    """Return BOOLEAN for ``true``/``false``, None for ``None``, else None."""
     if lexeme in {"true", "false"}:
         return TokenLiteral.BOOLEAN
-    if lexeme == "none":
+    if lexeme == "None":
         return TokenLiteral.NONE
     return None
 
