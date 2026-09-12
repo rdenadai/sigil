@@ -19,7 +19,7 @@ async fn fetch_user(id: int32) -> User:
   let response = await http_get(`/users/{id}`)
   return await parse_json(response)
 
-fn counter(start: int32) -> callable[int32] -> int32:
+fn counter(start: int32) -> Callable[int32] -> int32:
   yield start
   yield from next_values(start)
 ```
