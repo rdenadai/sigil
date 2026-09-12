@@ -1,0 +1,117 @@
+"""Lexer lookup tables: operators, keywords, type annotations, aliases.
+
+Pure data tables built once at import time. ``Lexer`` references them
+directly; no instance-level rebuild is needed.
+"""
+
+from src.lexer.token import (
+    TokenAnnotationTypes,
+    TokenDelimiter,
+    TokenKeyword,
+    TokenKeywordSpecial,
+    TokenLiteral,
+    TokenOperator,
+)
+
+# Map lexemes to TokenOperator/TokenDelimiter (include longest first-safe set)
+OP_MAP: dict[str, TokenOperator | TokenDelimiter | TokenLiteral] = {
+    "//=": TokenOperator.FLOOR_DIV_EQUAL,
+    "**=": TokenOperator.POWER_EQUAL,
+    "<<=": TokenOperator.SHIFT_LEFT_EQUAL,
+    ">>=": TokenOperator.SHIFT_RIGHT_EQUAL,
+    "..=": TokenOperator.RANGE_INCLUSIVE,
+    "..": TokenOperator.RANGE,
+    "++": TokenOperator.INCREMENT,
+    "--": TokenOperator.DECREMENT,
+    "**": TokenOperator.POWER,
+    "//": TokenOperator.FLOOR_DIV,
+    "+=": TokenOperator.PLUS_EQUAL,
+    "-=": TokenOperator.MINUS_EQUAL,
+    "*=": TokenOperator.MULTIPLY_EQUAL,
+    "/=": TokenOperator.DIV_EQUAL,
+    "%=": TokenOperator.MOD_EQUAL,
+    "&=": TokenOperator.AND_EQUAL,
+    "|=": TokenOperator.OR_EQUAL,
+    "^=": TokenOperator.XOR_EQUAL,
+    "==": TokenOperator.EQUAL_EQUAL,
+    "!=": TokenOperator.NOT_EQUAL,
+    "<=": TokenOperator.LESS_EQUAL,
+    ">=": TokenOperator.GREATER_EQUAL,
+    "->": TokenOperator.ARROW,
+    "=>": TokenOperator.DOUBLE_ARROW,
+    "|>": TokenOperator.PIPE,
+    "<<": TokenOperator.SHIFT_LEFT,
+    ">>": TokenOperator.SHIFT_RIGHT,
+    ":=": TokenOperator.WALRUS,
+    "+": TokenOperator.PLUS,
+    "-": TokenOperator.MINUS,
+    "*": TokenOperator.MULTIPLY,
+    "/": TokenOperator.DIVIDE,
+    "%": TokenOperator.MOD,
+    "=": TokenOperator.EQUAL,
+    "<": TokenOperator.LESS,
+    ">": TokenOperator.GREATER,
+    "&": TokenOperator.AMPERSAND,
+    "|": TokenOperator.BAR,
+    "@": TokenOperator.AT,
+    "^": TokenOperator.CARET,
+    "!": TokenOperator.EXCLAMATION,
+    "?": TokenOperator.QUESTION,
+    "~": TokenOperator.TILDE,
+    ",": TokenDelimiter.COMMA,
+    ";": TokenDelimiter.SEMICOLON,
+    ".": TokenDelimiter.DOT,
+    ":": TokenDelimiter.COLON,
+    "(": TokenDelimiter.LPAREN,
+    ")": TokenDelimiter.RPAREN,
+    "{": TokenDelimiter.LBRACE,
+    "}": TokenDelimiter.RBRACE,
+    "[": TokenDelimiter.LBRACKET,
+    "]": TokenDelimiter.RBRACKET,
+    "`": TokenDelimiter.BACKSTICK,
+    "...": TokenLiteral.ELLIPSIS,
+}
+
+
+KEYWORD_LEXEMES: dict[str, TokenKeyword] = {
+    kw.name.lower(): kw for kw in TokenKeyword.__members__.values() if kw != TokenKeyword.SELF_TYPE
+}
+KEYWORD_LEXEMES["fn"] = TokenKeyword.FN
+KEYWORD_LEXEMES["function"] = TokenKeyword.FUNCTION
+KEYWORD_LEXEMES["Self"] = TokenKeyword.SELF_TYPE
+
+TYPE_LEXEMES: dict[str, TokenAnnotationTypes] = {
+    annotation.name.lower(): annotation for annotation in TokenAnnotationTypes
+}
+TYPE_LEXEMES["int"] = TokenAnnotationTypes.INT32
+TYPE_LEXEMES["float"] = TokenAnnotationTypes.FLOAT32
+
+# Map special keywords (non-ASCII) to their existing keyword tokens.
+KEYWORD_SPECIAL_MAP: dict[str, TokenKeyword | TokenKeywordSpecial] = {
+    "λ": TokenKeywordSpecial.LAMBDA_SPECIAL,
+    "Λ": TokenKeywordSpecial.LAMBDA_SPECIAL,
+    "∈": TokenKeyword.IN,
+    "∧": TokenKeyword.AND,
+    "∨": TokenKeyword.OR,
+    "¬": TokenKeyword.NOT,
+    "∃": TokenKeyword.ANY,
+    "∀": TokenKeyword.ALL,
+}
+
+
+# Derived lookup tables, built once at import and reused by every Lexer
+# instance. Longest-match sort keeps the previous per-instance behavior.
+OPERATORS_SORTED: list[str] = sorted(OP_MAP.keys(), key=len, reverse=True)
+OP_FIRST_CHARS: frozenset[str] = frozenset(op[0] for op in OPERATORS_SORTED)
+KEYWORDS_SPECIAL_SORTED: list[str] = sorted(KEYWORD_SPECIAL_MAP.keys(), key=len, reverse=True)
+
+
+__all__ = [
+    "KEYWORD_LEXEMES",
+    "KEYWORD_SPECIAL_MAP",
+    "KEYWORDS_SPECIAL_SORTED",
+    "OP_FIRST_CHARS",
+    "OP_MAP",
+    "OPERATORS_SORTED",
+    "TYPE_LEXEMES",
+]
