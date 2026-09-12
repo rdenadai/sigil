@@ -84,8 +84,9 @@ def test_analyzer_medium_program_performance(medium_ast: dict[str, Any]) -> None
 
 @pytest.mark.performance
 def test_codegen_medium_program_performance(medium_ast: dict[str, Any]) -> None:
+    analysis = SemanticAnalyzer(deepcopy(medium_ast)).analyze()
     start = perf_counter()
-    ir_text = CodeGenerator(medium_ast).generate()
+    ir_text = CodeGenerator(analysis).generate()
     elapsed = perf_counter() - start
 
     assert "target triple" in ir_text

@@ -233,7 +233,7 @@ def main():
             print(f"Error: {exc}", file=sys.stderr)
         return 1
 
-    llvm_ir = CodeGenerator(ast).generate()
+    llvm_ir = CodeGenerator(analysis).generate()
     if args.verbose:
         print("\nLLVM IR:")
         print("-" * 20)
@@ -251,7 +251,12 @@ def main():
         output_ll = opt_ll_path
 
     run_command(["llc", str(output_ll), "-filetype=obj", "-o", str(obj_path)], timeout=60)
-    run_command([c_compiler(), str(obj_path), "-o", str(exec_path)], timeout=60)
+    runtime_path = Path(__file__).with_name("runtime") / "sigil_runtime.c"
+    link_command = [c_compiler(), str(obj_path)]
+    if runtime_path.exists():
+        link_command.append(str(runtime_path))
+    link_command.extend(["-o", str(exec_path)])
+    run_command(link_command, timeout=60)
 
     if args.run:
         run_command([str(exec_path)], timeout=10, check=False)

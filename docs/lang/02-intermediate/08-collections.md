@@ -1,6 +1,7 @@
 # Collections and Generic Types
 
-> **Status:** parser-only
+> **Status:** analyzer and LLVM lowering support primitive collections; arbitrary
+> user-defined element types remain outside the current runtime.
 
 ## Overview
 
@@ -49,6 +50,9 @@ Lists use ordinary square brackets:
 let names: list[string] = ['Ana', 'Bia', 'Caio']
 let values: list[int32] = [1, 2, 3]
 let empty: list[int32] = []
+let wide: list[int64] = [1, 2, 3]
+let precise: list[float64] = [1.0, 2.0]
+let flags: list[bool] = [true, false]
 ```
 
 The annotation determines the intended element type for an empty list. The
@@ -122,6 +126,9 @@ let tags: set[string] = {'sigil', 'language', 'parser'}
 let empty: set[string] = {}
 ```
 
+The current LLVM runtime also lowers `set[int32]`, `set[float64]`, and
+`set[bool]`.
+
 Set literals contain values only. Duplicate handling, membership operations,
 ordering, and mutation semantics are not defined by the parser.
 
@@ -143,8 +150,13 @@ let scores: map[string, int32] = {
 let empty: map[string, int32] = {}
 ```
 
+The current LLVM runtime also lowers homogeneous primitive maps:
+`map[int32, int32]`, `map[int64, int64]`, `map[float64, float64]`, and
+`map[bool, bool]`.
+
 The key and value types are independent. Key uniqueness, lookup behavior, and
-map ordering belong to later compiler stages.
+map ordering belong to later compiler stages. The planned runtime map API uses
+`get(key, default)` and `set(key, value)`.
 
 ## Nested Generics
 
