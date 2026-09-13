@@ -18,7 +18,11 @@ class ClassCodegenMixin:
         if vtable_type.is_opaque:
             vtable_type.set_body(*([ir.IntType(8).as_pointer()] * len(methods)))
         if class_type.is_opaque:
-            class_type.set_body(ir.IntType(64), vtable_type.as_pointer(), *[self._llvm_type(attribute.type) for attribute in attributes.values()])
+            class_type.set_body(
+                ir.IntType(64),
+                vtable_type.as_pointer(),
+                *[self._llvm_type(attribute.type) for attribute in attributes.values()],
+            )
         self._class_types[node.value] = class_type
         self._vtable_types[node.value] = vtable_type
         self._vtable_slots[node.value] = {name: index for index, name in enumerate(methods)}
@@ -67,12 +71,20 @@ class ClassCodegenMixin:
     def _class_layout_defaults(self, class_name: str, symbol: object) -> dict[str, ASTNode]:
         defaults: dict[str, ASTNode] = {}
         mro = getattr(symbol, "mro", ()) or (class_name,)
-        declarations = {node.value: node for node in self._ast.get("body", []) if node.type == ASTType.CLASS_DECLARATION}
+        declarations = {
+            node.value: node for node in self._ast.get("body", []) if node.type == ASTType.CLASS_DECLARATION
+        }
         for owner in reversed(mro):
             class_node = declarations.get(owner)
             if class_node is None:
                 continue
-            defaults.update({member.value.name: member.children[0] for member in class_node.children if member.type == ASTType.CLASS_ATTRIBUTE and member.children})
+            defaults.update(
+                {
+                    member.value.name: member.children[0]
+                    for member in class_node.children
+                    if member.type == ASTType.CLASS_ATTRIBUTE and member.children
+                }
+            )
         return defaults
 
     def _emit_class_method(self, class_name: str, node: ASTNode) -> None:
@@ -80,9 +92,17 @@ class ClassCodegenMixin:
         self._current_class = class_name
         class_type = self._class_types[class_name]
         is_static = node.value.is_static
-        parameters = declaration.params[1:] if not is_static and declaration.params and declaration.params[0].name == "self" else declaration.params
+        parameters = (
+            declaration.params[1:]
+            if not is_static and declaration.params and declaration.params[0].name == "self"
+            else declaration.params
+        )
         symbol = self._analysis["symbols"][class_name].methods[declaration.name]
-        method_types = symbol.type.parameters[1:] if not is_static and declaration.params and declaration.params[0].name == "self" else symbol.type.parameters
+        method_types = (
+            symbol.type.parameters[1:]
+            if not is_static and declaration.params and declaration.params[0].name == "self"
+            else symbol.type.parameters
+        )
         argument_types = [self._llvm_type(parameter) for parameter in method_types]
         if not is_static:
             argument_types.insert(0, class_type.as_pointer())
@@ -103,7 +123,9 @@ class ClassCodegenMixin:
             self._locals["self"] = self_slot
             self._local_semantic_types["self"] = ClassType(class_name)
             argument_offset = 1
-        for parameter, argument, parameter_type in zip(parameters, function.args[argument_offset:], method_types, strict=True):
+        for parameter, argument, parameter_type in zip(
+            parameters, function.args[argument_offset:], method_types, strict=True
+        ):
             slot = self._builder.alloca(argument.type, name=parameter.name)
             self._builder.store(argument, slot)
             self._locals[parameter.name] = slot

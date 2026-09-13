@@ -25,9 +25,21 @@ class ExpressionCodegenMixin:
         semantic_type = (
             expected_type
             if expected_type is not None
-            and (node.type in {ASTType.NONE_LITERAL, ASTType.LIST_LITERAL, ASTType.SET_LITERAL, ASTType.MAP_LITERAL,
-                              ASTType.INTEGER_LITERAL, ASTType.BYTE_LITERAL, ASTType.FLOAT_LITERAL,
-                              ASTType.BOOLEAN_LITERAL, ASTType.STRING_LITERAL} or isinstance(expected_type, UnionType))
+            and (
+                node.type
+                in {
+                    ASTType.NONE_LITERAL,
+                    ASTType.LIST_LITERAL,
+                    ASTType.SET_LITERAL,
+                    ASTType.MAP_LITERAL,
+                    ASTType.INTEGER_LITERAL,
+                    ASTType.BYTE_LITERAL,
+                    ASTType.FLOAT_LITERAL,
+                    ASTType.BOOLEAN_LITERAL,
+                    ASTType.STRING_LITERAL,
+                }
+                or isinstance(expected_type, UnionType)
+            )
             else self._analysis["node_types"].get(id(node))
         )
         length = len(node.children) if node.type == ASTType.ARRAY_LITERAL else None
@@ -54,14 +66,20 @@ class ExpressionCodegenMixin:
             return ir.Constant(llvm_type, [self._emit_expression(child) for child in node.children])
         if node.type == ASTType.LIST_LITERAL:
             collection_type = semantic_type
-            return self._emit_list(node, collection_type.element if isinstance(collection_type, CollectionType) else INT32)
+            return self._emit_list(
+                node, collection_type.element if isinstance(collection_type, CollectionType) else INT32
+            )
         if node.type == ASTType.SET_LITERAL:
             return self._emit_set(node, semantic_type.element if isinstance(semantic_type, CollectionType) else INT32)
         if node.type == ASTType.MAP_LITERAL:
             map_type = semantic_type
             if isinstance(map_type, MapType) and map_type.key == INT32:
                 return self._emit_map_i32_i32(node)
-            if isinstance(map_type, MapType) and map_type.key == map_type.value and map_type.key in {INT64, FLOAT64, BOOL}:
+            if (
+                isinstance(map_type, MapType)
+                and map_type.key == map_type.value
+                and map_type.key in {INT64, FLOAT64, BOOL}
+            ):
                 return self._emit_map_primitive(node, map_type.key)
             return self._emit_map_string_i32(node)
         if node.type == ASTType.NONE_LITERAL:
@@ -72,7 +90,9 @@ class ExpressionCodegenMixin:
                 capture = self._active_captures.get(str(node.value))
                 if capture is not None:
                     environment, _, index = capture
-                    field_pointer = self._builder.gep(environment, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), index)], inbounds=True)
+                    field_pointer = self._builder.gep(
+                        environment, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), index)], inbounds=True
+                    )
                     return self._builder.load(field_pointer, name=str(node.value))
                 function = self.module.globals.get(str(node.value))
                 if isinstance(function, ir.Function):
@@ -91,13 +111,21 @@ class ExpressionCodegenMixin:
                 class_size = (len(self._class_fields.get(str(node.value), {})) + 2) * 8
                 raw = self._builder.call(malloc, (ir.Constant(ir.IntType(64), class_size),), name="class_alloc")
                 instance = self._builder.bitcast(raw, llvm_type, name="class")
-                refcount = self._builder.gep(instance, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 0)], inbounds=True)
+                refcount = self._builder.gep(
+                    instance, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 0)], inbounds=True
+                )
                 self._builder.store(ir.Constant(ir.IntType(64), 1), refcount)
-                vtable_pointer = self._builder.gep(instance, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 1)], inbounds=True)
+                vtable_pointer = self._builder.gep(
+                    instance, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 1)], inbounds=True
+                )
                 self._builder.store(self._vtable_globals[str(node.value)], vtable_pointer)
                 for field_name, default in self._class_defaults.get(str(node.value), {}).items():
                     field_index = self._class_fields[str(node.value)][field_name] + 2
-                    field_pointer = self._builder.gep(instance, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), field_index)], inbounds=True)
+                    field_pointer = self._builder.gep(
+                        instance,
+                        [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), field_index)],
+                        inbounds=True,
+                    )
                     self._builder.store(self._emit_expression(default), field_pointer)
                 return instance
             function = self.module.globals.get(str(node.value))
@@ -115,9 +143,18 @@ class ExpressionCodegenMixin:
                     signature = self._local_semantic_types.get(str(node.value))
                     if not isinstance(signature, FunctionType):
                         raise self._error(f"Callable '{node.value}' is missing a signature")
-                    function_type = ir.FunctionType(self._llvm_type(signature.returns), [ir.IntType(8).as_pointer(), *[self._llvm_type(parameter) for parameter in signature.parameters]])
+                    function_type = ir.FunctionType(
+                        self._llvm_type(signature.returns),
+                        [
+                            ir.IntType(8).as_pointer(),
+                            *[self._llvm_type(parameter) for parameter in signature.parameters],
+                        ],
+                    )
                 else:
-                    function_type = ir.FunctionType(function.function_type.return_type, [ir.IntType(8).as_pointer(), *list(function.function_type.args)])
+                    function_type = ir.FunctionType(
+                        function.function_type.return_type,
+                        [ir.IntType(8).as_pointer(), *list(function.function_type.args)],
+                    )
                 callee = self._builder.bitcast(function_pointer, function_type, name="closure_callable")
                 return self._builder.call(callee, [environment, *arguments], name="closure_call")
             if slot is None:
@@ -130,7 +167,11 @@ class ExpressionCodegenMixin:
         if node.type == ASTType.BINARY_EXPRESSION:
             left = self._emit_expression(node.children[0])
             right = self._emit_expression(node.children[1])
-            operator = str(node.value[1]) if isinstance(node.value, list) and len(node.value) == 3 else (node.value.value if hasattr(node.value, "value") else str(node.value))
+            operator = (
+                str(node.value[1])
+                if isinstance(node.value, list) and len(node.value) == 3
+                else (node.value.value if hasattr(node.value, "value") else str(node.value))
+            )
             operations = {"+": self._builder.add, "-": self._builder.sub, "*": self._builder.mul}
             if operator == "//":
                 self._guard_nonzero(right)
@@ -173,7 +214,9 @@ class ExpressionCodegenMixin:
             if receiver_type.name.startswith("list[") and member.value == "append":
                 list_type, element_type, suffix = self._collection_abi(receiver_type.element, "list")
                 runtime_type = ir.FunctionType(ir.VoidType(), (list_type.as_pointer(), element_type))
-                runtime = self.module.globals.get(f"sigil_list_{suffix}_append") or ir.Function(self.module, runtime_type, name=f"sigil_list_{suffix}_append")
+                runtime = self.module.globals.get(f"sigil_list_{suffix}_append") or ir.Function(
+                    self.module, runtime_type, name=f"sigil_list_{suffix}_append"
+                )
                 value = self._emit_expression(member.children[0], receiver_type.element)
                 if receiver_type.element == BOOL:
                     value = self._builder.zext(value, element_type, name="bool_value")
@@ -182,12 +225,16 @@ class ExpressionCodegenMixin:
             if receiver_type.name.startswith("list[") and member.value == "len":
                 list_type, _, suffix = self._collection_abi(receiver_type.element, "list")
                 runtime_type = ir.FunctionType(ir.IntType(64), (list_type.as_pointer(),))
-                runtime = self.module.globals.get(f"sigil_list_{suffix}_len") or ir.Function(self.module, runtime_type, name=f"sigil_list_{suffix}_len")
+                runtime = self.module.globals.get(f"sigil_list_{suffix}_len") or ir.Function(
+                    self.module, runtime_type, name=f"sigil_list_{suffix}_len"
+                )
                 return self._builder.call(runtime, (receiver,), name="length")
             if receiver_type.name.startswith("list[") and member.value == "get":
                 list_type, element_type, suffix = self._collection_abi(receiver_type.element, "list")
                 runtime_type = ir.FunctionType(element_type, (list_type.as_pointer(), ir.IntType(64)))
-                runtime = self.module.globals.get(f"sigil_list_{suffix}_get") or ir.Function(self.module, runtime_type, name=f"sigil_list_{suffix}_get")
+                runtime = self.module.globals.get(f"sigil_list_{suffix}_get") or ir.Function(
+                    self.module, runtime_type, name=f"sigil_list_{suffix}_get"
+                )
                 index = self._emit_expression(member.children[0])
                 if index.type.width != 64:
                     index = self._builder.sext(index, ir.IntType(64), name="index")
@@ -207,7 +254,9 @@ class ExpressionCodegenMixin:
                     (map_type.as_pointer(), self._llvm_type(key_type), self._llvm_type(value_type)),
                 )
                 runtime_name = f"sigil_map_{suffix}_get"
-                runtime = self.module.globals.get(runtime_name) or ir.Function(self.module, runtime_type, name=runtime_name)
+                runtime = self.module.globals.get(runtime_name) or ir.Function(
+                    self.module, runtime_type, name=runtime_name
+                )
                 key = self._emit_expression(member.children[0], key_type)
                 fallback = self._emit_expression(member.children[1], value_type)
                 return self._builder.call(runtime, (receiver, key, fallback), name="map_value")
@@ -217,7 +266,9 @@ class ExpressionCodegenMixin:
                     (map_type.as_pointer(), self._llvm_type(key_type), self._llvm_type(value_type)),
                 )
                 runtime_name = f"sigil_map_{suffix}_set"
-                runtime = self.module.globals.get(runtime_name) or ir.Function(self.module, runtime_type, name=runtime_name)
+                runtime = self.module.globals.get(runtime_name) or ir.Function(
+                    self.module, runtime_type, name=runtime_name
+                )
                 key = self._emit_expression(member.children[0], key_type)
                 value = self._emit_expression(member.children[1], value_type)
                 self._builder.call(runtime, (receiver, key, value))
@@ -229,9 +280,15 @@ class ExpressionCodegenMixin:
             field_index = self._class_fields.get(receiver_type.name, {}).get(str(member.value))
             if field_index is None:
                 raise self._error(f"Unknown lowered field '{member.value}'")
-            field_pointer = self._builder.gep(receiver, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), field_index + 2)], inbounds=True)
+            field_pointer = self._builder.gep(
+                receiver, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), field_index + 2)], inbounds=True
+            )
             return self._builder.load(field_pointer, name=str(member.value))
-        owner = self._method_owner(self._current_class, str(member.value)) if node.value == "super" and self._current_class else self._method_owner(receiver_type.name, str(member.value))
+        owner = (
+            self._method_owner(self._current_class, str(member.value))
+            if node.value == "super" and self._current_class
+            else self._method_owner(receiver_type.name, str(member.value))
+        )
         if node.value == "super":
             current_symbol = self._analysis["symbols"].get(self._current_class)
             owner = current_symbol.mro[1] if current_symbol and len(current_symbol.mro) > 1 else owner
@@ -243,8 +300,19 @@ class ExpressionCodegenMixin:
         arguments = [receiver, *[self._emit_expression(child) for child in member.children]]
         if node.value != "super":
             slot_index = self._vtable_slots[receiver_type.name][str(member.value)]
-            vtable_pointer = self._builder.gep(self._builder.load(self._builder.gep(receiver, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 1)], inbounds=True), name="vtable"), [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), slot_index)], inbounds=True)
-            callee = self._builder.bitcast(self._builder.load(vtable_pointer, name="method"), function.function_type, name="virtual_method")
+            vtable_pointer = self._builder.gep(
+                self._builder.load(
+                    self._builder.gep(
+                        receiver, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 1)], inbounds=True
+                    ),
+                    name="vtable",
+                ),
+                [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), slot_index)],
+                inbounds=True,
+            )
+            callee = self._builder.bitcast(
+                self._builder.load(vtable_pointer, name="method"), function.function_type, name="virtual_method"
+            )
             return self._builder.call(callee, arguments, name="virtual_call")
         return self._builder.call(function, arguments, name="method_call")
 
@@ -255,23 +323,33 @@ class ExpressionCodegenMixin:
         continue_block = self._builder.function.append_basic_block("after_division_guard")
         self._builder.cbranch(is_zero, trap_block, continue_block)
         trap_builder = ir.IRBuilder(trap_block)
-        trap = self.module.globals.get("llvm.trap") or ir.Function(self.module, ir.FunctionType(ir.VoidType(), ()), name="llvm.trap")
+        trap = self.module.globals.get("llvm.trap") or ir.Function(
+            self.module, ir.FunctionType(ir.VoidType(), ()), name="llvm.trap"
+        )
         trap_builder.call(trap, ())
         trap_builder.unreachable()
         self._builder.position_at_end(continue_block)
 
     def _checked_integer_operation(self, operator: str, left: ir.Value, right: ir.Value) -> ir.Value:
-        intrinsic_name = {"+": "llvm.sadd.with.overflow", "-": "llvm.ssub.with.overflow", "*": "llvm.smul.with.overflow"}[operator]
+        intrinsic_name = {
+            "+": "llvm.sadd.with.overflow",
+            "-": "llvm.ssub.with.overflow",
+            "*": "llvm.smul.with.overflow",
+        }[operator]
         intrinsic_name = f"{intrinsic_name}.i{left.type.width}"
         result_type = ir.LiteralStructType([left.type, ir.IntType(1)])
-        intrinsic = self.module.globals.get(intrinsic_name) or ir.Function(self.module, ir.FunctionType(result_type, (left.type, left.type)), name=intrinsic_name)
+        intrinsic = self.module.globals.get(intrinsic_name) or ir.Function(
+            self.module, ir.FunctionType(result_type, (left.type, left.type)), name=intrinsic_name
+        )
         result = self._builder.call(intrinsic, (left, right), name="checked_operation")
         overflowed = self._builder.extract_value(result, 1, name="overflowed")
         trap_block = self._builder.function.append_basic_block("trap_integer_overflow")
         continue_block = self._builder.function.append_basic_block("after_integer_overflow_guard")
         self._builder.cbranch(overflowed, trap_block, continue_block)
         trap_builder = ir.IRBuilder(trap_block)
-        trap = self.module.globals.get("llvm.trap") or ir.Function(self.module, ir.FunctionType(ir.VoidType(), ()), name="llvm.trap")
+        trap = self.module.globals.get("llvm.trap") or ir.Function(
+            self.module, ir.FunctionType(ir.VoidType(), ()), name="llvm.trap"
+        )
         trap_builder.call(trap, ())
         trap_builder.unreachable()
         self._builder.position_at_end(continue_block)
@@ -304,10 +382,14 @@ class ExpressionCodegenMixin:
             malloc = self.module.globals.get("malloc")
             if malloc is None:
                 malloc = ir.Function(self.module, malloc_type, name="malloc")
-            raw_environment = self._builder.call(malloc, (ir.Constant(ir.IntType(64), max(1, len(capture_names)) * 8),), name="closure_alloc")
+            raw_environment = self._builder.call(
+                malloc, (ir.Constant(ir.IntType(64), max(1, len(capture_names)) * 8),), name="closure_alloc"
+            )
             environment = self._builder.bitcast(raw_environment, environment_pointer_type, name="closure_environment")
             for index, capture_name in enumerate(capture_names):
-                field_pointer = self._builder.gep(environment, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), index)], inbounds=True)
+                field_pointer = self._builder.gep(
+                    environment, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), index)], inbounds=True
+                )
                 capture_slot = self._locals.get(capture_name)
                 if capture_slot is None:
                     raise self._error(f"Cannot capture unresolved identifier '{capture_name}'")
@@ -330,9 +412,14 @@ class ExpressionCodegenMixin:
         if capture_names:
             environment_argument = function.args[0]
             environment = self._builder.bitcast(environment_argument, environment_pointer_type, name="environment")
-            self._active_captures = {capture_name: (environment, capture_type, index) for index, (capture_name, capture_type) in enumerate(zip(capture_names, capture_types, strict=True))}
+            self._active_captures = {
+                capture_name: (environment, capture_type, index)
+                for index, (capture_name, capture_type) in enumerate(zip(capture_names, capture_types, strict=True))
+            }
             argument_offset = 1
-        for parameter, argument, parameter_type in zip(declaration.params, function.args[argument_offset:], signature.parameters, strict=True):
+        for parameter, argument, parameter_type in zip(
+            declaration.params, function.args[argument_offset:], signature.parameters, strict=True
+        ):
             slot = self._builder.alloca(argument.type, name=parameter.name)
             self._builder.store(argument, slot)
             self._locals[parameter.name] = slot

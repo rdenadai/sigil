@@ -21,5 +21,5 @@ def test_codegen_lowers_named_callable_value_and_indirect_call() -> None:
     analysis = SemanticAnalyzer(Parser(tokens).parse()).analyze()
     ir_text = CodeGenerator(analysis).generate()
 
-    assert "store i32 (i32, i32)* @\"add\"" in ir_text
+    assert 'store i32 (i32, i32)* @"add"' in ir_text
     assert 'call i32 %"callable"(i32 1, i32 2)' in ir_text

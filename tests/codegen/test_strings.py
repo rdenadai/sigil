@@ -17,5 +17,5 @@ def test_codegen_lowers_string_literal_to_global_constant() -> None:
     analysis = SemanticAnalyzer(Parser(tokens).parse()).analyze()
     ir_text = CodeGenerator(analysis).generate()
 
-    assert "private constant [6 x i8] c\"hello\\00\"" in ir_text
+    assert 'private constant [6 x i8] c"hello\\00"' in ir_text
     assert "getelementptr" in ir_text

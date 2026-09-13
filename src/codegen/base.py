@@ -83,7 +83,11 @@ class CodegenBase:
         self._map_string_i32_type = self.module.context.get_identified_type("sigil.map.string.i32")
         if self._map_string_i32_type.is_opaque:
             self._map_string_i32_type.set_body(
-                ir.IntType(64), ir.IntType(64), ir.IntType(64), ir.IntType(8).as_pointer().as_pointer(), ir.IntType(32).as_pointer()
+                ir.IntType(64),
+                ir.IntType(64),
+                ir.IntType(64),
+                ir.IntType(8).as_pointer().as_pointer(),
+                ir.IntType(32).as_pointer(),
             )
         self._map_i32_i32_type = self.module.context.get_identified_type("sigil.map.i32.i32")
         if self._map_i32_i32_type.is_opaque:
@@ -92,13 +96,23 @@ class CodegenBase:
             )
         self._map_i64_i64_type = self.module.context.get_identified_type("sigil.map.i64.i64")
         if self._map_i64_i64_type.is_opaque:
-            self._map_i64_i64_type.set_body(ir.IntType(64), ir.IntType(64), ir.IntType(64), ir.IntType(64).as_pointer(), ir.IntType(64).as_pointer())
+            self._map_i64_i64_type.set_body(
+                ir.IntType(64), ir.IntType(64), ir.IntType(64), ir.IntType(64).as_pointer(), ir.IntType(64).as_pointer()
+            )
         self._map_f64_f64_type = self.module.context.get_identified_type("sigil.map.f64.f64")
         if self._map_f64_f64_type.is_opaque:
-            self._map_f64_f64_type.set_body(ir.IntType(64), ir.IntType(64), ir.IntType(64), ir.DoubleType().as_pointer(), ir.DoubleType().as_pointer())
+            self._map_f64_f64_type.set_body(
+                ir.IntType(64),
+                ir.IntType(64),
+                ir.IntType(64),
+                ir.DoubleType().as_pointer(),
+                ir.DoubleType().as_pointer(),
+            )
         self._map_bool_bool_type = self.module.context.get_identified_type("sigil.map.bool.bool")
         if self._map_bool_bool_type.is_opaque:
-            self._map_bool_bool_type.set_body(ir.IntType(64), ir.IntType(64), ir.IntType(64), ir.IntType(8).as_pointer(), ir.IntType(8).as_pointer())
+            self._map_bool_bool_type.set_body(
+                ir.IntType(64), ir.IntType(64), ir.IntType(64), ir.IntType(8).as_pointer(), ir.IntType(8).as_pointer()
+            )
 
     @staticmethod
     def _error(message: str) -> CodegenError:
@@ -128,14 +142,29 @@ class CodegenBase:
         if any(self._has_unknown(semantic_type) for semantic_type in node_types.values()):
             raise CodegenError("Unknown semantic type in analysis metadata")
         for node in self._nodes(self._ast):
-            if node.type in {
-                ASTType.BINARY_EXPRESSION, ASTType.LOGICAL_EXPRESSION, ASTType.UNARY_EXPRESSION,
-                ASTType.TERNARY_EXPRESSION, ASTType.CALL_EXPRESSION, ASTType.CAST_EXPRESSION,
-                ASTType.IDENTIFIER, ASTType.BOOLEAN_LITERAL, ASTType.BYTE_LITERAL,
-                ASTType.INTEGER_LITERAL, ASTType.FLOAT_LITERAL, ASTType.COMPLEX_LITERAL,
-                ASTType.STRING_LITERAL, ASTType.NONE_LITERAL, ASTType.ELLIPSIS_LITERAL,
-                ASTType.OBJECT_LITERAL, ASTType.CALLABLE_LITERAL,
-            } and id(node) not in node_types:
+            if (
+                node.type
+                in {
+                    ASTType.BINARY_EXPRESSION,
+                    ASTType.LOGICAL_EXPRESSION,
+                    ASTType.UNARY_EXPRESSION,
+                    ASTType.TERNARY_EXPRESSION,
+                    ASTType.CALL_EXPRESSION,
+                    ASTType.CAST_EXPRESSION,
+                    ASTType.IDENTIFIER,
+                    ASTType.BOOLEAN_LITERAL,
+                    ASTType.BYTE_LITERAL,
+                    ASTType.INTEGER_LITERAL,
+                    ASTType.FLOAT_LITERAL,
+                    ASTType.COMPLEX_LITERAL,
+                    ASTType.STRING_LITERAL,
+                    ASTType.NONE_LITERAL,
+                    ASTType.ELLIPSIS_LITERAL,
+                    ASTType.OBJECT_LITERAL,
+                    ASTType.CALLABLE_LITERAL,
+                }
+                and id(node) not in node_types
+            ):
                 raise CodegenError(f"Missing semantic type for {node.type.value}")
             semantic_type = node_types.get(id(node))
             if isinstance(semantic_type, UnknownType):
@@ -188,7 +217,10 @@ class CodegenBase:
                 self._class_types[semantic_type.name] = class_type
             return class_type.as_pointer()
         if isinstance(semantic_type, FunctionType):
-            function_type = ir.FunctionType(self._llvm_type(semantic_type.returns), [self._llvm_type(parameter) for parameter in semantic_type.parameters])
+            function_type = ir.FunctionType(
+                self._llvm_type(semantic_type.returns),
+                [self._llvm_type(parameter) for parameter in semantic_type.parameters],
+            )
             return function_type.as_pointer()
         if isinstance(semantic_type, CollectionType) and semantic_type.name.startswith("array["):
             if length is None:

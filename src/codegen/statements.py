@@ -27,7 +27,9 @@ class StatementCodegenMixin:
         self._map_locals = []
         self._class_locals = []
         self._closure_locals = {}
-        for parameter, argument, parameter_type in zip(declaration.params, function.args, symbol.type.parameters, strict=True):
+        for parameter, argument, parameter_type in zip(
+            declaration.params, function.args, symbol.type.parameters, strict=True
+        ):
             slot = self._builder.alloca(argument.type, name=parameter.name)
             self._builder.store(argument, slot)
             self._locals[parameter.name] = slot
@@ -47,7 +49,11 @@ class StatementCodegenMixin:
             elif statement.type == ASTType.RETURN_STATEMENT:
                 if not statement.children and not is_main:
                     raise self._error(f"Function '{function_name}' requires a return value")
-                value = self._emit_expression(statement.children[0]) if statement.children else ir.Constant(ir.IntType(32), 0)
+                value = (
+                    self._emit_expression(statement.children[0])
+                    if statement.children
+                    else ir.Constant(ir.IntType(32), 0)
+                )
                 self._release_lists()
                 self._builder.ret(value)
                 return True
@@ -134,7 +140,11 @@ class StatementCodegenMixin:
         declared_type = self._analysis["node_types"][id(node)]
         value = self._emit_expression(node.children[0], declared_type)
         length = len(node.children[0].children) if node.children[0].type == ASTType.ARRAY_LITERAL else None
-        llvm_type = value.type if node.children[0].type == ASTType.LAMBDA_EXPRESSION and isinstance(value.type, ir.LiteralStructType) else self._llvm_type(declared_type, length=length)
+        llvm_type = (
+            value.type
+            if node.children[0].type == ASTType.LAMBDA_EXPRESSION and isinstance(value.type, ir.LiteralStructType)
+            else self._llvm_type(declared_type, length=length)
+        )
         slot = self._builder.alloca(llvm_type, name=declaration.name)
         self._builder.store(value, slot)
         self._locals[declaration.name] = slot
@@ -162,7 +172,9 @@ class StatementCodegenMixin:
             if field_index is None:
                 raise self._error(f"Unknown lowered field '{member.value}'")
             receiver = self._builder.load(receiver_slot, name=str(target.value))
-            field_pointer = self._builder.gep(receiver, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), field_index + 2)], inbounds=True)
+            field_pointer = self._builder.gep(
+                receiver, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), field_index + 2)], inbounds=True
+            )
             self._builder.store(self._emit_expression(node.children[1]), field_pointer)
             return
         if target.type != ASTType.IDENTIFIER:

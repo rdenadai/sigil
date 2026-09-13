@@ -137,7 +137,7 @@ def test_codegen_lowers_assignments_inside_functions() -> None:
     ).generate()
 
     assert 'define i32 @"update"()' in ir_text
-    assert 'store i32 2' in ir_text
+    assert "store i32 2" in ir_text
     assert 'load i32, i32* %"value"' in ir_text
 
 
@@ -158,7 +158,7 @@ def test_codegen_lowers_conditional_inside_function() -> None:
 
     assert 'define i32 @"choose"(i1 %".1")' in ir_text
     assert "br i1" in ir_text
-    assert ir_text.count('ret i32') >= 2
+    assert ir_text.count("ret i32") >= 2
 
 
 def test_codegen_lowers_conditional_inside_main() -> None:
