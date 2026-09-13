@@ -1,6 +1,6 @@
 # Control flow
 
-fn main() -> none:
+fn main() -> None:
     let x: int32 = 3
 
     # `if` requires a `bool` condition.

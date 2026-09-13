@@ -13,6 +13,6 @@ let distance: Meter = 10m
 literal s: float64 = $value
 let elapsed: float64 = 3.5s
 
-fn main() -> none:
+fn main() -> None:
     print(distance.value)
     print(elapsed)

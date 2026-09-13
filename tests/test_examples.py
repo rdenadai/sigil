@@ -43,7 +43,7 @@ def _example_cases() -> list[pytest.param]:
                     path,
                     id=case_id,
                     marks=pytest.mark.xfail(
-                        strict=False,
+                        strict=True,
                         reason=f"reserved: {feature}",
                     ),
                 )

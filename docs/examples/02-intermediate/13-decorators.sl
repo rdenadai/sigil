@@ -10,6 +10,6 @@ fn process(value: int32) -> int32:
 class Service:
     name: string = 'default'
 
-fn main() -> none:
+fn main() -> None:
     let p: int32 = process(1)
     print(p)

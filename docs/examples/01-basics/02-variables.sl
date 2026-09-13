@@ -1,6 +1,6 @@
 # Variables and constants
 
-fn main() -> none:
+fn main() -> None:
     # `let` introduces a mutable binding; `const` introduces a fixed one.
     let counter: int32 = 0
     const limit: int32 = 100

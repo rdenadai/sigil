@@ -1,6 +1,6 @@
 # Strings and interpolation
 
-fn main() -> none:
+fn main() -> None:
     # Single quotes delimit string literals.
     let name: string = 'Ana'
 

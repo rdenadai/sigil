@@ -14,7 +14,7 @@ fn compute(input: string) -> Result[int32, string]:
     let parsed = try parse(input)
     return Ok(parsed + 1)
 
-fn main() -> none:
+fn main() -> None:
     # `match` consumes the `Result` produced by `try expr`.
     let r: Result[int32, string] = compute('42')
     match r:

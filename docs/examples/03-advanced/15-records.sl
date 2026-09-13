@@ -6,7 +6,7 @@ record Person:
     age: int32 = 0
     active: bool = true
 
-fn main() -> none:
+fn main() -> None:
     # Named construction with defaults for omitted fields.
     let p: Person = Person { name: 'Ana', age: 30 }
     let q: Person = Person { name: 'Bia' }

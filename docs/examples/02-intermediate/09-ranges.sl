@@ -1,6 +1,6 @@
 # Ranges and `for in`
 
-fn main() -> none:
+fn main() -> None:
     # `..` is the exclusive range form.
     for i in 0..3:
         print(i)

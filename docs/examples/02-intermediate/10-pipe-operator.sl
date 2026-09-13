@@ -6,7 +6,7 @@ fn double(x: int32) -> int32:
 fn add(a: int32, b: int32) -> int32:
     return a + b
 
-fn main() -> none:
+fn main() -> None:
     # `value |> f` is `f(value)`.
     let n: int32 = 5 |> double |> double
 

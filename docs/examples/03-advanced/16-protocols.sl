@@ -17,7 +17,7 @@ class Score(Comparable, Display):
     fn show(self) -> string:
         return 'Score({self.value})'
 
-fn main() -> none:
+fn main() -> None:
     let a: Score = Score(10)
     let b: Score = Score(20)
     print(a.compare(b))
