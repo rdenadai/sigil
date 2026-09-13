@@ -1,0 +1,440 @@
+"""Expression lowering mixin."""
+
+from __future__ import annotations
+
+from llvmlite import ir
+
+from src.analyzer.types import (
+    BOOL,
+    FLOAT64,
+    INT32,
+    INT64,
+    STRING,
+    ClassType,
+    CollectionType,
+    FunctionType,
+    MapType,
+    UnionType,
+)
+from src.analyzer.symbols import ClassSymbol
+from src.parser.schema import ASTNode, ASTType
+
+
+class ExpressionCodegenMixin:
+    def _emit_expression(self, node: ASTNode, expected_type: object | None = None) -> ir.Value:
+        semantic_type = (
+            expected_type
+            if expected_type is not None
+            and (
+                node.type
+                in {
+                    ASTType.NONE_LITERAL,
+                    ASTType.LIST_LITERAL,
+                    ASTType.SET_LITERAL,
+                    ASTType.MAP_LITERAL,
+                    ASTType.INTEGER_LITERAL,
+                    ASTType.BYTE_LITERAL,
+                    ASTType.FLOAT_LITERAL,
+                    ASTType.BOOLEAN_LITERAL,
+                    ASTType.STRING_LITERAL,
+                }
+                or isinstance(expected_type, UnionType)
+            )
+            else self._analysis["node_types"].get(id(node))
+        )
+        length = len(node.children) if node.type == ASTType.ARRAY_LITERAL else None
+        llvm_type = self._llvm_type(semantic_type, length=length)
+        if isinstance(semantic_type, UnionType):
+            actual_type = self._analysis["node_types"].get(id(node))
+            if actual_type not in semantic_type.members:
+                raise self._error("Union literal does not match any member")
+            tag = semantic_type.members.index(actual_type)
+            if node.type in {ASTType.INTEGER_LITERAL, ASTType.BYTE_LITERAL}:
+                payload = ir.Constant(ir.IntType(64), int(str(node.value).replace("_", ""), 0))
+            else:
+                raise self._error("Only integer Union payloads are lowered")
+            return ir.Constant(llvm_type, [ir.Constant(ir.IntType(8), tag), payload])
+        if node.type in {ASTType.INTEGER_LITERAL, ASTType.BYTE_LITERAL}:
+            return ir.Constant(llvm_type, int(str(node.value).replace("_", ""), 0))
+        if node.type == ASTType.BOOLEAN_LITERAL:
+            return ir.Constant(llvm_type, str(node.value).lower() == "true")
+        if node.type == ASTType.FLOAT_LITERAL:
+            return ir.Constant(llvm_type, float(str(node.value).replace("_", "")))
+        if node.type == ASTType.STRING_LITERAL:
+            return self._emit_string(str(node.value))
+        if node.type == ASTType.ARRAY_LITERAL:
+            return ir.Constant(llvm_type, [self._emit_expression(child) for child in node.children])
+        if node.type == ASTType.LIST_LITERAL:
+            collection_type = semantic_type
+            return self._emit_list(
+                node, collection_type.element if isinstance(collection_type, CollectionType) else INT32
+            )
+        if node.type == ASTType.SET_LITERAL:
+            return self._emit_set(node, semantic_type.element if isinstance(semantic_type, CollectionType) else INT32)
+        if node.type == ASTType.MAP_LITERAL:
+            map_type = semantic_type
+            if isinstance(map_type, MapType) and map_type.key == INT32:
+                return self._emit_map_i32_i32(node)
+            if (
+                isinstance(map_type, MapType)
+                and map_type.key == map_type.value
+                and map_type.key in {INT64, FLOAT64, BOOL}
+            ):
+                return self._emit_map_primitive(node, map_type.key)
+            return self._emit_map_string_i32(node)
+        if node.type == ASTType.NONE_LITERAL:
+            return ir.Constant(llvm_type, [ir.Constant(ir.IntType(1), 0), ir.Constant(llvm_type.elements[1], 0)])
+        if node.type == ASTType.IDENTIFIER:
+            slot = self._locals.get(str(node.value))
+            if slot is None:
+                capture = self._active_captures.get(str(node.value))
+                if capture is not None:
+                    environment, _, index = capture
+                    field_pointer = self._builder.gep(
+                        environment, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), index)], inbounds=True
+                    )
+                    return self._builder.load(field_pointer, name=str(node.value))
+                function = self.module.globals.get(str(node.value))
+                if isinstance(function, ir.Function):
+                    return function
+                raise self._error(f"Cannot lower unresolved identifier '{node.value}'")
+            return self._builder.load(slot, name=str(node.value))
+        if node.type == ASTType.CALL_EXPRESSION:
+            if node.value in {"Ok", "Err"}:
+                payload = self._emit_expression(node.children[0])
+                return ir.Constant(llvm_type, [ir.Constant(ir.IntType(1), 1 if node.value == "Ok" else 0), payload])
+            if node.value in self._class_types:
+                malloc_type = ir.FunctionType(ir.IntType(8).as_pointer(), (ir.IntType(64),))
+                malloc = self.module.globals.get("malloc")
+                if malloc is None:
+                    malloc = ir.Function(self.module, malloc_type, name="malloc")
+                class_size = (len(self._class_fields.get(str(node.value), {})) + 2) * 8
+                raw = self._builder.call(malloc, (ir.Constant(ir.IntType(64), class_size),), name="class_alloc")
+                instance = self._builder.bitcast(raw, llvm_type, name="class")
+                refcount = self._builder.gep(
+                    instance, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 0)], inbounds=True
+                )
+                self._builder.store(ir.Constant(ir.IntType(64), 1), refcount)
+                vtable_pointer = self._builder.gep(
+                    instance, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 1)], inbounds=True
+                )
+                self._builder.store(self._vtable_globals[str(node.value)], vtable_pointer)
+                for field_name, default in self._class_defaults.get(str(node.value), {}).items():
+                    field_index = self._class_fields[str(node.value)][field_name] + 2
+                    field_pointer = self._builder.gep(
+                        instance,
+                        [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), field_index)],
+                        inbounds=True,
+                    )
+                    self._builder.store(self._emit_expression(default), field_pointer)
+                return instance
+            function = self.module.globals.get(str(node.value))
+            arguments = [self._emit_expression(child) for child in node.children]
+            if isinstance(function, ir.Function):
+                return self._builder.call(function, arguments, name="call")
+            slot = self._locals.get(str(node.value))
+            closure_slot = self._closure_locals.get(str(node.value))
+            if closure_slot is not None:
+                closure = self._builder.load(closure_slot, name="closure")
+                function_pointer = self._builder.extract_value(closure, 0, name="closure_function")
+                environment = self._builder.extract_value(closure, 1, name="closure_environment")
+                function = self.module.globals.get(str(node.value))
+                if not isinstance(function, ir.Function):
+                    signature = self._local_semantic_types.get(str(node.value))
+                    if not isinstance(signature, FunctionType):
+                        raise self._error(f"Callable '{node.value}' is missing a signature")
+                    function_type = ir.FunctionType(
+                        self._llvm_type(signature.returns),
+                        [
+                            ir.IntType(8).as_pointer(),
+                            *[self._llvm_type(parameter) for parameter in signature.parameters],
+                        ],
+                    )
+                else:
+                    function_type = ir.FunctionType(
+                        function.function_type.return_type,
+                        [ir.IntType(8).as_pointer(), *list(function.function_type.args)],
+                    )
+                callee = self._builder.bitcast(function_pointer, function_type, name="closure_callable")
+                return self._builder.call(callee, [environment, *arguments], name="closure_call")
+            if slot is None:
+                raise self._error(f"Cannot lower unresolved function '{node.value}'")
+            return self._builder.call(self._builder.load(slot, name="callable"), arguments, name="indirect_call")
+        if node.type == ASTType.LAMBDA_EXPRESSION:
+            return self._emit_lambda(node)
+        if node.type == ASTType.CLASS_MEMBER_ACCESS:
+            return self._emit_member_access(node)
+        if node.type == ASTType.BINARY_EXPRESSION:
+            left = self._emit_expression(node.children[0])
+            right = self._emit_expression(node.children[1])
+            operator = (
+                str(node.value[1])
+                if isinstance(node.value, list) and len(node.value) == 3
+                else (node.value.value if hasattr(node.value, "value") else str(node.value))
+            )
+            operations = {"+": self._builder.add, "-": self._builder.sub, "*": self._builder.mul}
+            if operator == "//":
+                self._guard_nonzero(right)
+                return self._builder.sdiv(left, right, name="value")
+            if isinstance(llvm_type, ir.FloatType) and operator == "/":
+                return self._builder.fdiv(left, right, name="value")
+            if isinstance(llvm_type, ir.IntType) and operator in {"+", "-", "*"}:
+                return self._checked_integer_operation(operator, left, right)
+            operation = operations.get(operator)
+            if operation is None:
+                raise self._error(f"Unsupported integer operator '{operator}'")
+            return operation(left, right, name="value")
+        raise self._error(f"Unsupported main expression: {node.type.value}")
+
+    def _emit_member_access(self, node: ASTNode) -> ir.Value:
+        receiver_name = "self" if node.value == "super" else str(node.value)
+        member = node.children[0]
+        class_symbol = self._analysis["symbols"].get(receiver_name)
+        if isinstance(class_symbol, ClassSymbol) and member.type == ASTType.CALL_EXPRESSION:
+            method = class_symbol.methods.get(str(member.value))
+            owner_name = class_symbol.name
+            for base_name in class_symbol.mro[1:] if class_symbol.mro else class_symbol.bases:
+                base = self._analysis["symbols"].get(base_name)
+                if method is None and isinstance(base, ClassSymbol) and str(member.value) in base.methods:
+                    method = base.methods[str(member.value)]
+                    owner_name = base_name
+            if method is not None and method.is_static:
+                owner = self._method_owner(owner_name, str(member.value))
+                function = self.module.globals.get(f"{owner}.{member.value}") if owner else None
+                if not isinstance(function, ir.Function):
+                    raise self._error(f"Cannot lower unresolved static method '{member.value}'")
+                arguments = [self._emit_expression(child) for child in member.children]
+                return self._builder.call(function, arguments, name="static_call")
+        slot = self._locals.get(receiver_name)
+        if slot is None:
+            raise self._error(f"Cannot lower unresolved class receiver '{node.value}'")
+        receiver = self._builder.load(slot, name=str(node.value))
+        receiver_type = self._local_semantic_types.get(receiver_name)
+        if isinstance(receiver_type, CollectionType) and member.type == ASTType.CALL_EXPRESSION:
+            if receiver_type.name.startswith("list[") and member.value == "append":
+                list_type, element_type, suffix = self._collection_abi(receiver_type.element, "list")
+                runtime_type = ir.FunctionType(ir.VoidType(), (list_type.as_pointer(), element_type))
+                runtime = self.module.globals.get(f"sigil_list_{suffix}_append") or ir.Function(
+                    self.module, runtime_type, name=f"sigil_list_{suffix}_append"
+                )
+                value = self._emit_expression(member.children[0], receiver_type.element)
+                if receiver_type.element == BOOL:
+                    value = self._builder.zext(value, element_type, name="bool_value")
+                self._builder.call(runtime, (receiver, value))
+                return ir.Constant(ir.IntType(1), 0)
+            if receiver_type.name.startswith("list[") and member.value == "len":
+                list_type, _, suffix = self._collection_abi(receiver_type.element, "list")
+                runtime_type = ir.FunctionType(ir.IntType(64), (list_type.as_pointer(),))
+                runtime = self.module.globals.get(f"sigil_list_{suffix}_len") or ir.Function(
+                    self.module, runtime_type, name=f"sigil_list_{suffix}_len"
+                )
+                return self._builder.call(runtime, (receiver,), name="length")
+            if receiver_type.name.startswith("list[") and member.value == "get":
+                list_type, element_type, suffix = self._collection_abi(receiver_type.element, "list")
+                runtime_type = ir.FunctionType(element_type, (list_type.as_pointer(), ir.IntType(64)))
+                runtime = self.module.globals.get(f"sigil_list_{suffix}_get") or ir.Function(
+                    self.module, runtime_type, name=f"sigil_list_{suffix}_get"
+                )
+                index = self._emit_expression(member.children[0])
+                if index.type.width != 64:
+                    index = self._builder.sext(index, ir.IntType(64), name="index")
+                return self._builder.call(runtime, (receiver, index), name="element")
+        if isinstance(receiver_type, MapType) and member.type == ASTType.CALL_EXPRESSION:
+            map_types = {
+                (STRING, INT32): (self._map_string_i32_type, "string_i32", STRING, INT32),
+                (INT32, INT32): (self._map_i32_i32_type, "i32_i32", INT32, INT32),
+            }
+            map_info = map_types.get((receiver_type.key, receiver_type.value))
+            if map_info is None:
+                raise self._error("Only map[string, int32] and map[int32, int32] operations are lowered")
+            map_type, suffix, key_type, value_type = map_info
+            if member.value == "get":
+                runtime_type = ir.FunctionType(
+                    self._llvm_type(value_type),
+                    (map_type.as_pointer(), self._llvm_type(key_type), self._llvm_type(value_type)),
+                )
+                runtime_name = f"sigil_map_{suffix}_get"
+                runtime = self.module.globals.get(runtime_name) or ir.Function(
+                    self.module, runtime_type, name=runtime_name
+                )
+                key = self._emit_expression(member.children[0], key_type)
+                fallback = self._emit_expression(member.children[1], value_type)
+                return self._builder.call(runtime, (receiver, key, fallback), name="map_value")
+            if member.value == "set":
+                runtime_type = ir.FunctionType(
+                    ir.VoidType(),
+                    (map_type.as_pointer(), self._llvm_type(key_type), self._llvm_type(value_type)),
+                )
+                runtime_name = f"sigil_map_{suffix}_set"
+                runtime = self.module.globals.get(runtime_name) or ir.Function(
+                    self.module, runtime_type, name=runtime_name
+                )
+                key = self._emit_expression(member.children[0], key_type)
+                value = self._emit_expression(member.children[1], value_type)
+                self._builder.call(runtime, (receiver, key, value))
+                return ir.Constant(ir.IntType(1), 0)
+            raise self._error(f"Unknown map member '{member.value}'")
+        if not isinstance(receiver_type, ClassType):
+            raise self._error("Class member receiver is not a class")
+        if member.type != ASTType.CALL_EXPRESSION:
+            field_index = self._class_fields.get(receiver_type.name, {}).get(str(member.value))
+            if field_index is None:
+                raise self._error(f"Unknown lowered field '{member.value}'")
+            field_pointer = self._builder.gep(
+                receiver, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), field_index + 2)], inbounds=True
+            )
+            return self._builder.load(field_pointer, name=str(member.value))
+        owner = (
+            self._method_owner(self._current_class, str(member.value))
+            if node.value == "super" and self._current_class
+            else self._method_owner(receiver_type.name, str(member.value))
+        )
+        if node.value == "super":
+            current_symbol = self._analysis["symbols"].get(self._current_class)
+            owner = current_symbol.mro[1] if current_symbol and len(current_symbol.mro) > 1 else owner
+        function = self.module.globals.get(f"{owner}.{member.value}") if owner else None
+        if not isinstance(function, ir.Function):
+            raise self._error(f"Cannot lower unresolved method '{member.value}'")
+        if receiver.type != function.function_type.args[0]:
+            receiver = self._builder.bitcast(receiver, function.function_type.args[0], name="base_receiver")
+        arguments = [receiver, *[self._emit_expression(child) for child in member.children]]
+        if node.value != "super":
+            slot_index = self._vtable_slots[receiver_type.name][str(member.value)]
+            vtable_pointer = self._builder.gep(
+                self._builder.load(
+                    self._builder.gep(
+                        receiver, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 1)], inbounds=True
+                    ),
+                    name="vtable",
+                ),
+                [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), slot_index)],
+                inbounds=True,
+            )
+            callee = self._builder.bitcast(
+                self._builder.load(vtable_pointer, name="method"), function.function_type, name="virtual_method"
+            )
+            return self._builder.call(callee, arguments, name="virtual_call")
+        return self._builder.call(function, arguments, name="method_call")
+
+    def _guard_nonzero(self, value: ir.Value) -> None:
+        zero = ir.Constant(value.type, 0)
+        is_zero = self._builder.icmp_signed("==", value, zero, name="division_by_zero")
+        trap_block = self._builder.function.append_basic_block("trap_division_by_zero")
+        continue_block = self._builder.function.append_basic_block("after_division_guard")
+        self._builder.cbranch(is_zero, trap_block, continue_block)
+        trap_builder = ir.IRBuilder(trap_block)
+        trap = self.module.globals.get("llvm.trap") or ir.Function(
+            self.module, ir.FunctionType(ir.VoidType(), ()), name="llvm.trap"
+        )
+        trap_builder.call(trap, ())
+        trap_builder.unreachable()
+        self._builder.position_at_end(continue_block)
+
+    def _checked_integer_operation(self, operator: str, left: ir.Value, right: ir.Value) -> ir.Value:
+        intrinsic_name = {
+            "+": "llvm.sadd.with.overflow",
+            "-": "llvm.ssub.with.overflow",
+            "*": "llvm.smul.with.overflow",
+        }[operator]
+        intrinsic_name = f"{intrinsic_name}.i{left.type.width}"
+        result_type = ir.LiteralStructType([left.type, ir.IntType(1)])
+        intrinsic = self.module.globals.get(intrinsic_name) or ir.Function(
+            self.module, ir.FunctionType(result_type, (left.type, left.type)), name=intrinsic_name
+        )
+        result = self._builder.call(intrinsic, (left, right), name="checked_operation")
+        overflowed = self._builder.extract_value(result, 1, name="overflowed")
+        trap_block = self._builder.function.append_basic_block("trap_integer_overflow")
+        continue_block = self._builder.function.append_basic_block("after_integer_overflow_guard")
+        self._builder.cbranch(overflowed, trap_block, continue_block)
+        trap_builder = ir.IRBuilder(trap_block)
+        trap = self.module.globals.get("llvm.trap") or ir.Function(
+            self.module, ir.FunctionType(ir.VoidType(), ()), name="llvm.trap"
+        )
+        trap_builder.call(trap, ())
+        trap_builder.unreachable()
+        self._builder.position_at_end(continue_block)
+        return self._builder.extract_value(result, 0, name="value")
+
+    def _emit_lambda(self, node: ASTNode) -> ir.Value:
+        declaration = node.value
+        signature = self._analysis["node_types"].get(id(node))
+        if not isinstance(signature, FunctionType):
+            raise self._error("Lambda is missing a callable signature")
+        parameter_names = {parameter.name for parameter in declaration.params}
+        captures = {
+            identifier.value
+            for identifier in self._nodes(node.children)
+            if identifier.type == ASTType.IDENTIFIER
+            and identifier.value not in parameter_names
+            and identifier.value in self._local_semantic_types
+        }
+        name = f"lambda.{self._lambda_counter}"
+        self._lambda_counter += 1
+        capture_names = sorted(captures)
+        capture_types = [self._local_semantic_types[capture] for capture in capture_names]
+        environment_type = self.module.context.get_identified_type(f"sigil.env.{name}")
+        if environment_type.is_opaque:
+            environment_type.set_body(*[self._llvm_type(capture_type) for capture_type in capture_types])
+        environment_pointer_type = environment_type.as_pointer()
+        environment = None
+        if capture_names:
+            malloc_type = ir.FunctionType(ir.IntType(8).as_pointer(), (ir.IntType(64),))
+            malloc = self.module.globals.get("malloc")
+            if malloc is None:
+                malloc = ir.Function(self.module, malloc_type, name="malloc")
+            raw_environment = self._builder.call(
+                malloc, (ir.Constant(ir.IntType(64), max(1, len(capture_names)) * 8),), name="closure_alloc"
+            )
+            environment = self._builder.bitcast(raw_environment, environment_pointer_type, name="closure_environment")
+            for index, capture_name in enumerate(capture_names):
+                field_pointer = self._builder.gep(
+                    environment, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), index)], inbounds=True
+                )
+                capture_slot = self._locals.get(capture_name)
+                if capture_slot is None:
+                    raise self._error(f"Cannot capture unresolved identifier '{capture_name}'")
+                self._builder.store(self._builder.load(capture_slot, name=capture_name), field_pointer)
+        outer_environment = environment
+        parameter_types = [self._llvm_type(parameter) for parameter in signature.parameters]
+        if capture_names:
+            parameter_types.insert(0, ir.IntType(8).as_pointer())
+        function_type = ir.FunctionType(self._llvm_type(signature.returns), parameter_types)
+        function = ir.Function(self.module, function_type, name=name)
+        saved_builder = self._builder
+        saved_locals = self._locals
+        saved_types = self._local_semantic_types
+        saved_captures = self._active_captures
+        self._builder = ir.IRBuilder(function.append_basic_block("entry"))
+        self._locals = {}
+        self._local_semantic_types = {}
+        self._active_captures = {}
+        argument_offset = 0
+        if capture_names:
+            environment_argument = function.args[0]
+            environment = self._builder.bitcast(environment_argument, environment_pointer_type, name="environment")
+            self._active_captures = {
+                capture_name: (environment, capture_type, index)
+                for index, (capture_name, capture_type) in enumerate(zip(capture_names, capture_types, strict=True))
+            }
+            argument_offset = 1
+        for parameter, argument, parameter_type in zip(
+            declaration.params, function.args[argument_offset:], signature.parameters, strict=True
+        ):
+            slot = self._builder.alloca(argument.type, name=parameter.name)
+            self._builder.store(argument, slot)
+            self._locals[parameter.name] = slot
+            self._local_semantic_types[parameter.name] = parameter_type
+        if len(node.children) != 1:
+            raise self._error("Only expression-bodied lambdas are lowered")
+        value = self._emit_expression(node.children[0])
+        self._builder.ret(value)
+        self._builder = saved_builder
+        self._locals = saved_locals
+        self._local_semantic_types = saved_types
+        self._active_captures = saved_captures
+        if not capture_names:
+            return function
+        closure_type = ir.LiteralStructType([function_type.as_pointer(), ir.IntType(8).as_pointer()])
+        closure = self._builder.insert_value(ir.Constant(closure_type, None), function, 0, name="closure_function")
+        closure_environment = self._builder.bitcast(outer_environment, ir.IntType(8).as_pointer())
+        return self._builder.insert_value(closure, closure_environment, 1, name="closure")
