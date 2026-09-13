@@ -116,12 +116,15 @@ class ClassCodegenMixin:
         self._map_locals = []
         self._class_locals = []
         self._closure_locals = {}
+        self._is_constructor = declaration.name == "new"
         argument_offset = 0
         if not is_static:
             self_slot = self._builder.alloca(class_type.as_pointer(), name="self")
             self._builder.store(function.args[0], self_slot)
             self._locals["self"] = self_slot
             self._local_semantic_types["self"] = ClassType(class_name)
+            self._retain_managed(function.args[0], ClassType(class_name))
+            self._track_managed_local(self_slot, ClassType(class_name))
             argument_offset = 1
         for parameter, argument, parameter_type in zip(
             parameters, function.args[argument_offset:], method_types, strict=True
@@ -130,6 +133,8 @@ class ClassCodegenMixin:
             self._builder.store(argument, slot)
             self._locals[parameter.name] = slot
             self._local_semantic_types[parameter.name] = parameter_type
+            self._retain_managed(argument, parameter_type)
+            self._track_managed_local(slot, parameter_type)
         if not self._emit_function_block(node.children, f"{class_name}.{declaration.name}"):
             raise self._error(f"Method '{class_name}.{declaration.name}' has no supported return")
 

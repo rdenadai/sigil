@@ -251,10 +251,10 @@ def main():
         output_ll = opt_ll_path
 
     run_command(["llc", str(output_ll), "-filetype=obj", "-o", str(obj_path)], timeout=60)
-    runtime_path = Path(__file__).with_name("runtime") / "sigil_runtime.c"
+    runtime_dir = Path(__file__).with_name("runtime")
     link_command = [c_compiler(), str(obj_path)]
-    if runtime_path.exists():
-        link_command.append(str(runtime_path))
+    runtime_sources = ("ownership.c", "lists.c", "maps.c")
+    link_command.extend(str(runtime_dir / source) for source in runtime_sources)
     if sys.platform.startswith("linux"):
         link_command.append("-no-pie")
     link_command.extend(["-o", str(exec_path)])
