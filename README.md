@@ -16,8 +16,7 @@
 ## Language Documentation
 
 The language reference is organized by feature complexity in
-[`docs/lang/`](docs/lang/README.md). Compiler implementation findings and
-future design decisions live separately under `.code_review/`.
+[`docs/lang/`](docs/lang/README.md).
 
 ## Requirements
 
@@ -85,7 +84,7 @@ The Sigil compiler is built with a modular architecture, following a classic mul
 
 3.  **Semantic Analysis (`Analyzer`)**: The semantic analyzer traverses the AST to check for semantic correctness. It builds a symbol table to track variables, functions, and types, ensuring that the code is logically sound (e.g., type checking, scope resolution).
 
-4.  **Code Generation (`CodeGenerator`)**: After analysis, the code generator walks the AST and translates it into LLVM Intermediate Representation (IR). **Note:** this stage is currently a stub — it emits an empty LLVM module and does not yet traverse the AST. See `CODE_REVIEW_PLAN.md` for the status and roadmap.
+4.  **Code Generation (`CodeGenerator`)**: After analysis, the code generator walks the AST and translates it into LLVM Intermediate Representation (IR).
 
 5.  **Backend Compilation**: The generated LLVM IR is then passed to the LLVM toolchain:
     - **`opt`**: An optional step to optimize the LLVM IR.
@@ -96,9 +95,6 @@ The Sigil compiler is built with a modular architecture, following a classic mul
 
 To compile a Sigil file (`.sl`), run the `main.py` script. Examples live in `docs/examples/` next to the language reference. The compilation artifacts, including tokens, AST, LLVM IR, and the final executable, will be placed in the `build/` directory.
 
-> [!WARNING]
-> The backend stage (LLVM IR → native executable) currently does not produce a runnable binary because code generation is still a stub. The commands below run the full pipeline; `--run` will fail until codegen lands. Use them to inspect tokens / AST / IR output until then.
-
 **Basic Compilation:**
 
 ```sh
@@ -107,7 +103,7 @@ uv run python src/main.py docs/examples/01-basics/02-variables.sl
 
 **Compile and Run:**
 
-To compile and immediately execute the resulting program, use the `--run` flag. (Disabled until code generation is implemented.)
+To compile and immediately execute the resulting program, use the `--run` flag.
 
 ```sh
 uv run python src/main.py docs/examples/01-basics/02-variables.sl --run
