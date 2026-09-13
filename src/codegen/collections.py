@@ -195,9 +195,16 @@ class CollectionCodegenMixin:
             self.module, ir.FunctionType(ir.VoidType(), (ir.IntType(8).as_pointer(),)), name="sigil_closure_release"
         )
         for slot in self._closure_locals.values():
-            closure = self._builder.load(slot, name="closure_to_release")
-            environment = self._builder.extract_value(closure, 1, name="environment_to_release")
-            self._builder.call(runtime, (environment,))
+            self._release_closure_slot(slot, runtime)
+
+    def _release_closure_slot(self, slot, runtime=None) -> None:
+        if runtime is None:
+            runtime = self.module.globals.get("sigil_closure_release") or ir.Function(
+                self.module, ir.FunctionType(ir.VoidType(), (ir.IntType(8).as_pointer(),)), name="sigil_closure_release"
+            )
+        closure = self._builder.load(slot, name="closure_to_release")
+        environment = self._builder.extract_value(closure, 1, name="environment_to_release")
+        self._builder.call(runtime, (environment,))
 
     def _release_classes(self) -> None:
         if not self._class_locals:
@@ -205,7 +212,7 @@ class CollectionCodegenMixin:
         runtime = self.module.globals.get("sigil_class_release") or ir.Function(
             self.module, ir.FunctionType(ir.VoidType(), (ir.IntType(8).as_pointer(),)), name="sigil_class_release"
         )
-        for slot in self._class_locals:
+        for slot, _ in self._class_locals:
             object_pointer = self._builder.bitcast(
                 self._builder.load(slot, name="class_to_release"), ir.IntType(8).as_pointer()
             )
