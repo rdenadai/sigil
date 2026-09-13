@@ -139,7 +139,9 @@ class ExpressionAnalyzerMixin(AnalyzerBase):
         ):
             return COMPLEX
         if left != right or left not in numeric:
-            self._raise_error(f"Cannot perform operation '{operator}' between {left} and {right}", node, TypeMismatchError)
+            self._raise_error(
+                f"Cannot perform operation '{operator}' between {left} and {right}", node, TypeMismatchError
+            )
         if operator in {"&", "|", "^", "<<", ">>", "~"} and left not in integers:
             self._raise_error(f"Operator '{operator}' requires integer operands", node, TypeMismatchError)
         if operator in {"//", "%"} and left == COMPLEX:
@@ -203,7 +205,11 @@ class ExpressionAnalyzerMixin(AnalyzerBase):
         if isinstance(symbol, VariableSymbol) and not symbol.is_mutable:
             self._raise_error(f"Cannot assign to constant variable '{left.value}'", left)
         right_type = self._node_type(right)
-        if isinstance(symbol, VariableSymbol) and isinstance(symbol.type, OptionType) and isinstance(symbol.type.inner, UnknownType):
+        if (
+            isinstance(symbol, VariableSymbol)
+            and isinstance(symbol.type, OptionType)
+            and isinstance(symbol.type.inner, UnknownType)
+        ):
             symbol.type = OptionType(right_type)
             for node_id, semantic_type in self.node_types.items():
                 if isinstance(semantic_type, OptionType) and isinstance(semantic_type.inner, UnknownType):
@@ -454,7 +460,9 @@ class ExpressionAnalyzerMixin(AnalyzerBase):
             arguments = [self._safe_visit(child) for child in member.children]
             if member.value == "append":
                 if len(arguments) != 1 or not can_assign(receiver_type.element, self._node_type(arguments[0])):
-                    self._raise_error("list.append expects one element of the collection type", member, TypeMismatchError)
+                    self._raise_error(
+                        "list.append expects one element of the collection type", member, TypeMismatchError
+                    )
                 result_type = NONE
             elif member.value == "get":
                 if len(arguments) != 1 or self._node_type(arguments[0]) not in {INT8, INT32, INT64}:

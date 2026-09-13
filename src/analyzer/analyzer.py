@@ -108,7 +108,13 @@ class SemanticAnalyzer(
             result = [name]
             while any(parent_mros):
                 candidate = next(
-                    (item for sequence in parent_mros if sequence for item in [sequence[0]] if all(item not in other[1:] for other in parent_mros)),
+                    (
+                        item
+                        for sequence in parent_mros
+                        if sequence
+                        for item in [sequence[0]]
+                        if all(item not in other[1:] for other in parent_mros)
+                    ),
                     None,
                 )
                 if candidate is None:
