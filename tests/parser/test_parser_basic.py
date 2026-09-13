@@ -572,7 +572,7 @@ def test_parser_complex_statements_with_parentheses():
 def test_parser_main_and_complex_numbers():
     code = dedent(
         """\
-        fn main() -> none:
+        fn main() -> None:
             let x: complex = 10 + 2i
             let y: complex = 2 - 5i
             let sum: complex = x + y
@@ -884,7 +884,7 @@ def test_parser_main_and_complex_numbers():
 def test_parser_if_with_more_logical_checks():
     code = dedent(
         """\
-        fn main() -> none:
+        fn main() -> None:
             let x: string = 'a'
             let y: int32 = 2
             let z: bool = true
@@ -1147,7 +1147,7 @@ def test_parser_if_with_more_logical_checks():
 def test_parser_function_call():
     code = dedent(
         """\
-        fn main() -> none:
+        fn main() -> None:
             let result = add(5, 10)
             print(result)
         """
@@ -1255,7 +1255,7 @@ def test_parser_function_call():
 def test_parser_function_call_no_args():
     code = dedent(
         """\
-        fn main() -> none:
+        fn main() -> None:
             greet()
         """
     )
@@ -1302,7 +1302,7 @@ def test_parser_function_call_no_args():
 def test_parser_function_call_nested():
     code = dedent(
         """\
-        fn main() -> none:
+        fn main() -> None:
             let result = multiply(add(2, 3), 4)
             print(result)
         """
@@ -1434,7 +1434,7 @@ def test_parser_function_call_nested():
 def test_parser_function_call_with_expression_args():
     code = dedent(
         """\
-        fn main() -> none:
+        fn main() -> None:
             let result = add(5 * 2, 10 - 3)
             print(result)
         """
@@ -1593,7 +1593,7 @@ def test_parser_create_multiple_functions():
         fn add(a: int32, b: int32) -> int32:
             return a + b
         
-        fn main() -> none:
+        fn main() -> None:
             let result = add(5, 10)
             print(result)
         """

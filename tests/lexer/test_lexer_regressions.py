@@ -135,7 +135,7 @@ def test_unknown_character_raises_syntax_error() -> None:
 
 
 def test_indent_dedent_for_nested_block(lex: Callable[[str], list[Any]]) -> None:
-    types = token_types(lex("fn main() -> none:\n    if true:\n        let x = 1\n"))
+    types = token_types(lex("fn main() -> None:\n    if true:\n        let x = 1\n"))
     assert TokenIndentation.INDENT in types
     assert types.count(TokenIndentation.INDENT) == 2
     assert types.count(TokenIndentation.DEDENT) == 2
@@ -484,7 +484,7 @@ def test_underscore_forms_stay_identifier(lex: Callable[[str], list[Any]], name:
 def test_mixed_underscore_usage_in_function(lex: Callable[[str], list[Any]]) -> None:
     """Full function: bare `_` in param and body are PLACEHOLDER; `_foo`/`__` are IDENTIFIER."""
     source = (
-        "fn sum_to(acc: int32, _: none) -> int32:\n"
+        "fn sum_to(acc: int32, _: None) -> int32:\n"
         "    let _ = acc\n"
         "    let _ignored_name = acc\n"
         "    let __ = acc\n"
@@ -505,7 +505,7 @@ def test_mixed_underscore_usage_in_function(lex: Callable[[str], list[Any]]) -> 
 
 def test_pipe_followed_by_placeholder_lexes_adjacent_tokens(lex: Callable[[str], list[Any]]) -> None:
     """`10 |> _ + 2` lexes as INTEGER PIPE PLACEHOLDER PLUS INTEGER."""
-    toks = lex("fn main() -> none:\n    let y = 10 |> _ + 2\n")
+    toks = lex("fn main() -> None:\n    let y = 10 |> _ + 2\n")
     types = [t.type for t in toks]
     pipe_idx = types.index(TokenOperator.PIPE)
     assert types[pipe_idx + 1] == TokenIdentifier.PLACEHOLDER
@@ -514,7 +514,7 @@ def test_pipe_followed_by_placeholder_lexes_adjacent_tokens(lex: Callable[[str],
 
 def test_chained_pipe_placeholder_sequence(lex: Callable[[str], list[Any]]) -> None:
     """`1 |> _ * 3 |> _ - 1` has two PIPE+PLACEHOLDER adjacencies."""
-    toks = lex("fn main() -> none:\n    let z = 1 |> _ * 3 |> _ - 1\n")
+    toks = lex("fn main() -> None:\n    let z = 1 |> _ * 3 |> _ - 1\n")
     pipe_positions = [i for i, t in enumerate(toks) if t.type == TokenOperator.PIPE]
     assert len(pipe_positions) == 2
     for i in pipe_positions:
@@ -738,6 +738,15 @@ def test_future_reserved_keyword_is_emitted(lex: Callable[[str], list[Any]], key
 def test_self_type_is_reserved_with_distinct_casing(lex: Callable[[str], list[Any]]) -> None:
     toks = lex("let x: Self")
     assert any(t.type == TokenKeyword.SELF_TYPE and t.value == "Self" for t in toks)
+
+
+def test_union_type_rejects_all_uppercase_casing() -> None:
+    lexer = Lexer(filename="union.sl", lines=["let value: UNION[int32, string] = 1"])
+
+    with pytest.raises(ExceptionGroup) as excinfo:
+        lexer.tokenize()
+
+    assert any("Invalid casing for reserved word" in str(error) for error in excinfo.value.exceptions)
 
 
 @pytest.mark.parametrize("name", ["self_type", "recorded", "types", "variance", "cased", "migrated", "quotable"])

@@ -18,7 +18,7 @@ LARGE_DECLARATIONS = 2_000
 
 
 def make_program(n: int) -> str:
-    lines = ["fn main() -> none:"]
+    lines = ["fn main() -> None:"]
     lines.extend(f"    let x{i}: int32 = {i}" for i in range(n))
     return "\n".join(lines)
 

@@ -1,17 +1,13 @@
 # Linear and affine types
 
-# `linear` values must be consumed exactly once.
-linear File:
+record File:
     name: string
 
-# `affine` values may be consumed at most once.
-affine Resource:
-    handle: int32
-
-fn consume(file: linear File) -> none:
+fn consume(file: File) -> None:
     print(file.name)
 
-fn main() -> none:
-    let f: linear File = File { name: 'data.txt' }
-    consume(f)
-    # `f` cannot be used again after `consume`.
+fn main() -> None:
+    linear let file: File = File { name: 'data.txt' }
+    consume(file)
+    # `file` cannot be used again after `consume`.
+    print(file.name)  # Error

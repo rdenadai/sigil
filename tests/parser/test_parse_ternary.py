@@ -15,7 +15,7 @@ from src.parser import ASTDeclaration, ASTFunctionDeclaration, ASTNode, ASTType,
 def test_parse_simple_ternary():
     code = dedent(
         """
-        fn main() -> none:
+        fn main() -> None:
             let a: int32 = 3
             let total: int32 = a ? a <= 3 : 10
         """
@@ -104,7 +104,7 @@ def test_parse_simple_ternary():
 def test_parse_complex_ternary():
     code = dedent(
         """
-        fn main() -> none:
+        fn main() -> None:
             let a: int32 = 3
             let total: int32 = a ? a <= 3 ? 5 : 10 : 20
 
@@ -269,7 +269,7 @@ def test_parse_complex_ternary():
 def test_parse_multi_line_complex_ternary():
     code = dedent(
         """
-        fn main() -> none:
+        fn main() -> None:
             let a: int32 = 3
             let total: int32 = a ? 
                 a <= 3 ? 5 

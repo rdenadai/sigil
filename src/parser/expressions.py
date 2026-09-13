@@ -21,7 +21,6 @@ from src.lexer import (
     TokenOperator,
 )
 from src.parser.constants import (
-    COLLECTION_ANNOTATIONS,
     COMPARISON_OPERATORS,
     COMPOUND_ASSIGNMENT_OPERATORS,
     TERM_OPERATORS,
@@ -75,6 +74,23 @@ class ExpressionParserMixin:
         if token.type == TokenLiteral.ELLIPSIS:
             self._advance()
             return ASTNode(type=ASTType.ELLIPSIS_LITERAL, value=token.value, token=token)
+
+        # Explicit numeric cast. The target is a type token, not a callable.
+        cast_types = {
+            TokenAnnotationTypes.BYTE,
+            TokenAnnotationTypes.INT8,
+            TokenAnnotationTypes.INT32,
+            TokenAnnotationTypes.INT64,
+            TokenAnnotationTypes.FLOAT32,
+            TokenAnnotationTypes.FLOAT64,
+            TokenAnnotationTypes.COMPLEX,
+        }
+        if token.type in cast_types and self._next_token() and self._next_token().type == TokenDelimiter.LPAREN:
+            self._advance()
+            self._match({TokenDelimiter.LPAREN})
+            operand = self._expression()
+            self._match({TokenDelimiter.RPAREN})
+            return ASTNode(type=ASTType.CAST_EXPRESSION, value=token.type, children=[operand], token=token)
 
         # Function call
         if (
@@ -141,7 +157,7 @@ class ExpressionParserMixin:
             # Chain member access (a.b.c)
             nodes = []
             while _ := self._accept({TokenDelimiter.DOT}):
-                member = self._match({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER})
+                member = self._match({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER} | TYPE_ANNOTATIONS)
                 if (token_n := self._current_token()) and token_n.type == TokenDelimiter.LPAREN:
                     # Function call on member
                     self._match({TokenDelimiter.LPAREN})
@@ -603,7 +619,7 @@ class ExpressionParserMixin:
             ``(annotation, custom_name)`` — ``custom_name`` is the declared
             identifier for custom types, else ``None``.
         """
-        type_token = self._accept({TokenIdentifier.IDENTIFIER} | self._ast_type_annotations)
+        type_token = self._accept({TokenIdentifier.IDENTIFIER, TokenKeyword.UNION} | self._ast_type_annotations)
         if type_token is None:
             token = self._current_token()
             if token is not None and token.type == TokenIdentifier.PLACEHOLDER:
@@ -638,17 +654,28 @@ class ExpressionParserMixin:
             ``map[int32, string]``). ``GENERIC_TYPE.children`` carries the
             element (or key, value) type AST.
         """
-        token = self._match(TYPE_ANNOTATIONS)
+        token = self._match(TYPE_ANNOTATIONS | {TokenIdentifier.IDENTIFIER, TokenKeyword.UNION})
 
-        if token.type not in COLLECTION_ANNOTATIONS or not self._accept({TokenDelimiter.LBRACKET}):
-            return ASTNode(type=ASTType.IDENTIFIER, value=token.type, token=token)
+        type_name = token.type if token.type in TYPE_ANNOTATIONS else token.value
+        if not self._accept({TokenDelimiter.LBRACKET}):
+            return ASTNode(type=ASTType.IDENTIFIER, value=type_name, token=token)
 
         args = [self._parse_type()]
         while self._accept({TokenDelimiter.COMMA}):
             args.append(self._parse_type())
 
         self._match({TokenDelimiter.RBRACKET})
-        return ASTNode(type=ASTType.GENERIC_TYPE, value=token.type, children=args, token=token)
+        return ASTNode(type=ASTType.GENERIC_TYPE, value=type_name, children=args, token=token)
+
+    def _looks_like_generic_type(self) -> bool:
+        token = self._current_token()
+        next_token = self._next_token()
+        return (
+            token is not None
+            and token.type in TYPE_ANNOTATIONS | {TokenIdentifier.IDENTIFIER, TokenKeyword.UNION}
+            and next_token is not None
+            and next_token.type == TokenDelimiter.LBRACKET
+        )
 
     def _looks_like_tuple(self) -> bool:
         """True if the tokens inside the current ``(`` form a tuple.

@@ -42,8 +42,9 @@ else:
 loop:
   break
 
+let items: list[Option[int32]] = [None]
 for item in items:
-  if item == none:
+  if item == None:
     continue
   print(item)
 ```
@@ -57,8 +58,6 @@ the meaning of the index is a runtime responsibility.
 - A third binding in a `for` header is invalid.
 - `break` and `continue` parse even when semantic loop validation is not run.
 - `else` must follow an `if` chain; `else if` is parsed as part of that chain.
-- The EBNF includes other statement forms, but the current parser does not
-  expose all of them through its statement dispatcher.
 
 ## See also
 

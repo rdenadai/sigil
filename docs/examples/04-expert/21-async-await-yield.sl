@@ -17,7 +17,7 @@ fn parse_json(text: string) -> string:
 fn http_get(url: string) -> string:
     return 'response'
 
-fn main() -> none:
+fn main() -> None:
     let user: string = fetch_user(1)
     print(user)
 

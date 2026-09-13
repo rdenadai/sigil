@@ -37,7 +37,7 @@ statement until later stages define its return behavior.
 function greet(name: string):
   return `hello, {name}`
 
-fn main() -> none:
+fn main() -> None:
   greet('Ana')
 
 let pair = lambda left, right => left + right
@@ -46,6 +46,10 @@ let typed = lambda value: int32 -> int32 => value * 2
 
 Function calls accept comma-separated expressions. Member calls use the same
 call syntax after member access.
+
+`Callable[T1, T2, R]` describes a callable with parameters `T1`, `T2` and
+return type `R`. Lambdas may capture local values; captured environments use
+reference-counted storage.
 
 ## Edge cases
 

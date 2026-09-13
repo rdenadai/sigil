@@ -49,9 +49,21 @@ class StatementParserMixin:
             self._match({TokenDelimiter.COLON})
             # Peek the next token to decide scalar/custom vs. generic parser.
             # A generic annotation always follows its base with ``[``.
-            if (next_t := self._current_token()) and next_t.type in COLLECTION_ANNOTATIONS:
+            if (next_t := self._current_token()) and (
+                next_t.type in COLLECTION_ANNOTATIONS
+                or (
+                    next_t.type in {TokenIdentifier.IDENTIFIER, TokenKeyword.UNION}
+                    and self._next_token() is not None
+                    and self._next_token().type == TokenDelimiter.LBRACKET
+                )
+            ):
                 declared_type = self._parse_type()
-                attr_type = declared_type.value
+                attr_type = (
+                    declared_type.value
+                    if declared_type.value in COLLECTION_ANNOTATIONS
+                    else TokenAnnotationTypes.OBJECT
+                )
+                type_name = declared_type.value if declared_type.value not in COLLECTION_ANNOTATIONS else None
             else:
                 attr_type, type_name = self._define_attribute_type()
 
@@ -144,11 +156,19 @@ class StatementParserMixin:
             param_name = self._match(accepted_names)
             attr_type = TokenAnnotationTypes.NONE
             type_name = None
+            declared_type = None
             if (token_m := self._current_token()) and token_m.type == TokenDelimiter.COLON:
                 self._match({TokenDelimiter.COLON})
-                attr_type, type_name = self._define_attribute_type()
+                if self._looks_like_generic_type():
+                    declared_type = self._parse_type()
+                    attr_type = TokenAnnotationTypes.OBJECT
+                    type_name = str(declared_type.value)
+                else:
+                    attr_type, type_name = self._define_attribute_type()
 
-            params.append(ASTTypeValue(name=param_name.value, value=attr_type, type_name=type_name))
+            params.append(
+                ASTTypeValue(name=param_name.value, value=attr_type, type_name=type_name, declared_type=declared_type)
+            )
 
             if (token_t := self._current_token()) and token_t.type == TokenDelimiter.COMMA:
                 self._match({TokenDelimiter.COMMA})
@@ -240,6 +260,7 @@ class StatementParserMixin:
                 raise
             return ASTNode(
                 type=ASTType.FOR_STATEMENT,
+                value=iterators,
                 children=iterators + [iterable] + body,
                 token=token,
             )
@@ -408,26 +429,6 @@ class StatementParserMixin:
     def _match_expression(self) -> ASTNode:
         """Parse a match expression in an expression position."""
         return self._parse_match(expression=True)
-        token = self._match({TokenKeyword.MATCH})
-        subject = self._expression()
-        self._match({TokenDelimiter.COLON})
-        self._match({TokenIndentation.NEWLINE})
-        self._match({TokenIndentation.INDENT})
-        arms: list[ASTNode] = []
-        while (current := self._current_token()) and current.type not in {
-            TokenIndentation.DEDENT,
-            TokenIndentation.EOF,
-        }:
-            if current.type == TokenIndentation.NEWLINE:
-                self._advance()
-                continue
-            pattern = self._expression()
-            self._match({TokenOperator.DOUBLE_ARROW})
-            result = self._expression()
-            arms.append(ASTNode(type=ASTType.MATCH_ARM, children=[pattern, result], token=current))
-            self._accept({TokenIndentation.NEWLINE})
-        self._match({TokenIndentation.DEDENT})
-        return ASTNode(type=ASTType.MATCH_STATEMENT, value=subject, children=arms, token=token)
 
     def _function_statement(self, *, allow_self: bool = False) -> ASTNode:
         """Parses function declarations."""
@@ -451,9 +452,24 @@ class StatementParserMixin:
 
         attr_type = TokenAnnotationTypes.NONE
         return_type_name = None
+        return_type_node = None
         if (token_an := self._current_token()) and token_an.type == TokenOperator.ARROW:
             self._match({TokenOperator.ARROW})
-            attr_type, return_type_name = self._define_attribute_type()
+            if token_an := self._current_token():
+                is_named_generic = (
+                    token_an.type == TokenIdentifier.IDENTIFIER
+                    and self._next_token() is not None
+                    and self._next_token().type == TokenDelimiter.LBRACKET
+                )
+                if token_an.type in COLLECTION_ANNOTATIONS or is_named_generic:
+                    return_type_node = self._parse_type()
+                    if return_type_node.value in COLLECTION_ANNOTATIONS:
+                        attr_type = return_type_node.value
+                    else:
+                        attr_type = TokenAnnotationTypes.OBJECT
+                        return_type_name = str(return_type_node.value)
+                else:
+                    attr_type, return_type_name = self._define_attribute_type()
 
         self._match({TokenDelimiter.COLON})
         token_m = self._match({TokenIndentation.NEWLINE})
@@ -468,6 +484,7 @@ class StatementParserMixin:
                 params=params,
                 return_type=attr_type,
                 return_type_name=return_type_name,
+                return_type_node=return_type_node,
             ),
             children=body,
             token=token_f,
@@ -544,9 +561,15 @@ class StatementParserMixin:
 
         attr_type = TokenAnnotationTypes.NONE
         type_name = None
+        declared_type = None
         if (token := self._current_token()) and token.type == TokenDelimiter.COLON:
             self._match({TokenDelimiter.COLON})
-            attr_type, type_name = self._define_attribute_type()
+            if self._looks_like_generic_type():
+                declared_type = self._parse_type()
+                attr_type = TokenAnnotationTypes.OBJECT
+                type_name = str(declared_type.value)
+            else:
+                attr_type, type_name = self._define_attribute_type()
 
         value = ASTNode(type=ASTType.NONE_LITERAL, value=None, token=None)
         # Optional initialization
@@ -563,6 +586,7 @@ class StatementParserMixin:
                 is_pub=is_pub,
                 is_const=is_const,
                 type_name=type_name,
+                declared_type=declared_type,
             ),
             children=[value],
             token=identifier_token,
@@ -595,6 +619,7 @@ class StatementParserMixin:
                 continue
 
             # Parse attributes and methods with visibility modifiers
+            is_override = bool(self._accept({TokenKeyword.OVERRIDE}))
             is_static = bool(self._accept({TokenKeyword.STATIC}))
             is_pub = bool(self._accept({TokenKeyword.PUB}))
             is_const = bool(self._accept({TokenKeyword.CONST}))
@@ -608,6 +633,7 @@ class StatementParserMixin:
                         fn=func.value,
                         is_static=is_static,
                         is_pub=is_pub,
+                        is_override=is_override,
                     ),
                     children=func.children,
                     token=func.token,
@@ -619,7 +645,13 @@ class StatementParserMixin:
                 members.append(attr)
 
         self._match({TokenIndentation.DEDENT})
-        return ASTNode(type=ASTType.CLASS_DECLARATION, value=class_name.value, children=members, token=token_c)
+        return ASTNode(
+            type=ASTType.CLASS_DECLARATION,
+            value=class_name.value,
+            children=members,
+            token=token_c,
+            metadata={"bases": tuple(token.value for token in inheritance)},
+        )
 
     def _statement(self) -> ASTNode | None:
         """General statement parser."""

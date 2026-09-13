@@ -1,0 +1,208 @@
+"""Shared semantic-analyzer context, visitor dispatch, and recovery."""
+
+from __future__ import annotations
+
+from typing import Any, Callable
+
+from src.analyzer.result import AnalysisResult
+from src.analyzer.symbols import SymbolTable
+from src.analyzer.types import (
+    BOOL,
+    BYTE,
+    CALLABLE,
+    COMPLEX,
+    ELLIPSIS,
+    FLOAT32,
+    FLOAT64,
+    INT8,
+    INT32,
+    INT64,
+    NONE,
+    OBJECT,
+    STRING,
+    SemanticType,
+    CollectionType,
+    ClassType,
+    FunctionType,
+    MapType,
+    TupleType,
+    OptionType,
+    ResultType,
+    UnionType,
+    UnknownType,
+)
+from src.analyzer.schema import SemanticError, SemanticExceptionGroup
+from src.lexer.token import TokenAnnotationTypes
+from src.parser.schema import ASTNode, ASTType
+
+
+ANNOTATION_TYPES = {
+    TokenAnnotationTypes.BOOL: BOOL,
+    TokenAnnotationTypes.BYTE: BYTE,
+    TokenAnnotationTypes.INT8: INT8,
+    TokenAnnotationTypes.INT32: INT32,
+    TokenAnnotationTypes.INT64: INT64,
+    TokenAnnotationTypes.FLOAT32: FLOAT32,
+    TokenAnnotationTypes.FLOAT64: FLOAT64,
+    TokenAnnotationTypes.COMPLEX: COMPLEX,
+    TokenAnnotationTypes.STRING: STRING,
+    TokenAnnotationTypes.NONE: NONE,
+    TokenAnnotationTypes.ELLIPSIS: ELLIPSIS,
+    TokenAnnotationTypes.OBJECT: OBJECT,
+    TokenAnnotationTypes.CALLABLE: CALLABLE,
+}
+
+LITERAL_TYPES = {
+    ASTType.BOOLEAN_LITERAL: BOOL,
+    ASTType.BYTE_LITERAL: BYTE,
+    ASTType.INTEGER_LITERAL: INT32,
+    ASTType.FLOAT_LITERAL: FLOAT32,
+    ASTType.COMPLEX_LITERAL: COMPLEX,
+    ASTType.STRING_LITERAL: STRING,
+    ASTType.NONE_LITERAL: NONE,
+    ASTType.ELLIPSIS_LITERAL: ELLIPSIS,
+    ASTType.OBJECT_LITERAL: OBJECT,
+    ASTType.CALLABLE_LITERAL: CALLABLE,
+}
+
+
+class NodeVisitor:
+    """Dispatch AST nodes to ``_visit_<ASTType>`` methods."""
+
+    def visit(self, node: ASTNode) -> Any:
+        node_name = node.type.value if isinstance(node.type, ASTType) else str(node.type)
+        visitor: Callable[[ASTNode], Any] = getattr(self, f"_visit_{node_name}", self.generic_visit)
+        return visitor(node)
+
+    def generic_visit(self, node: ASTNode) -> Any:
+        self._raise_error(f"No semantic visitor for {node.type}", node)
+
+
+class AnalyzerBase(NodeVisitor):
+    """State shared by the analyzer's expression and statement mixins."""
+
+    def __init__(self, ast: dict[str, Any]) -> None:
+        self._ast = ast
+        self.current_scope = SymbolTable()
+        self.scopes: list[SymbolTable] = []
+        self.node_types: dict[int, SemanticType] = {}
+        self.diagnostics: list[SemanticError] = []
+        self._function_return_types: list[SemanticType] = []
+        self._loop_depth = 0
+        self._class_stack: list[Any] = []
+        self._error_nodes: set[int] = set()
+        self.modules: dict[str, Any] = {}
+
+    def _raise_error(
+        self,
+        message: str,
+        node: ASTNode,
+        error_class: type[SemanticError] = SemanticError,
+    ) -> None:
+        raise error_class(
+            message,
+            line=node.token.line if node.token else None,
+            column=node.token.column if node.token else None,
+        )
+
+    def _record_type(self, node: ASTNode, semantic_type: SemanticType) -> SemanticType:
+        self.node_types[id(node)] = semantic_type
+        return semantic_type
+
+    def _node_type(self, node: ASTNode) -> SemanticType:
+        return self.node_types.get(id(node), UnknownType("untyped expression"))
+
+    def _contains_unknown(self, semantic_type: SemanticType) -> bool:
+        if isinstance(semantic_type, UnknownType):
+            return True
+        for attribute in ("inner", "success", "error", "element", "key", "value", "members", "elements"):
+            value = getattr(semantic_type, attribute, None)
+            if isinstance(value, tuple) and any(self._contains_unknown(item) for item in value):
+                return True
+            if isinstance(value, SemanticType) and self._contains_unknown(value):
+                return True
+        return False
+
+    def _annotation_type(self, annotation: Any, type_name: str | None = None) -> SemanticType:
+        if type_name:
+            return ClassType(type_name)
+        if annotation in ANNOTATION_TYPES:
+            return ANNOTATION_TYPES[annotation]
+        return UnknownType(f"unknown annotation: {annotation}")
+
+    def _validate_named_type(self, type_name: str, node: ASTNode) -> SemanticType:
+        symbol = self.current_scope.lookup(type_name)
+        if symbol is None:
+            self._raise_error(f"Unknown type '{type_name}'", node)
+        return symbol.type
+
+    def _declared_type(self, declaration: Any) -> SemanticType:
+        declared = getattr(declaration, "declared_type", None)
+        if declared is not None:
+            return self._type_from_ast(declared)
+        return self._annotation_type(declaration.var_type, declaration.type_name)
+
+    def _type_from_ast(self, node: ASTNode) -> SemanticType:
+        value = node.value
+        if node.type == ASTType.IDENTIFIER:
+            if value in ANNOTATION_TYPES:
+                return self._annotation_type(value)
+            if str(value).lower() in {"option", "result", "union"}:
+                return UnknownType(f"generic type requires arguments: {value}")
+            symbol = self.current_scope.lookup(str(value))
+            return symbol.type if symbol is not None else UnknownType(f"unknown type: {value}")
+        if node.type != ASTType.GENERIC_TYPE:
+            return UnknownType(f"invalid type node: {node.type}")
+        name = value.name.lower() if hasattr(value, "name") else str(value).lower()
+        args = tuple(self._type_from_ast(child) for child in node.children)
+        if name in {"list", "array", "set"} and len(args) == 1:
+            return CollectionType(name, args[0])
+        if name == "map" and len(args) == 2:
+            return MapType(args[0], args[1])
+        if name == "tuple":
+            return TupleType(args, variadic=False)
+        if name == "option" and len(args) == 1:
+            return OptionType(args[0])
+        if name == "result" and len(args) == 2:
+            return ResultType(args[0], args[1])
+        if name == "union":
+            return UnionType(args)
+        if name == "callable" and len(args) >= 1:
+            return FunctionType("callable", args[:-1], args[-1])
+        return UnknownType(f"unknown generic type: {value}")
+
+    def _safe_visit(self, node: ASTNode) -> Any:
+        try:
+            return self.visit(node)
+        except SemanticError as error:
+            self.diagnostics.append(error)
+            self._error_nodes.add(id(node))
+            self._record_type(node, UnknownType(error.message))
+            return node
+
+    def _enter_scope(self) -> SymbolTable:
+        self.current_scope = self.current_scope.child()
+        self.scopes.append(self.current_scope)
+        return self.current_scope
+
+    def _leave_scope(self, previous_scope: SymbolTable) -> None:
+        self.current_scope = previous_scope
+
+    def _finish(self) -> AnalysisResult:
+        if self.diagnostics:
+            raise SemanticExceptionGroup("Semantic analysis errors occurred", self.diagnostics)
+        return AnalysisResult(
+            self._ast,
+            node_types=self.node_types,
+            symbols=self.current_scope.symbols,
+            scopes=self.scopes,
+            diagnostics=self.diagnostics,
+        )
+
+    def analyze(self) -> AnalysisResult:
+        for node in self._ast.get("body", []):
+            self._safe_visit(node)
+        return self._finish()
+
+
+__all__ = ["ANNOTATION_TYPES", "AnalyzerBase", "LITERAL_TYPES", "NodeVisitor"]

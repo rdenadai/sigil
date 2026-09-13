@@ -16,7 +16,7 @@ def run_main(monkeypatch: pytest.MonkeyPatch, *args: str) -> int:
 
 
 def write_program(path: Path) -> Path:
-    path.write_text("fn main() -> none:\n    let x: int32 = 1\n")
+    path.write_text("fn main() -> None:\n    let x: int32 = 1\n")
     return path
 
 
@@ -187,7 +187,7 @@ def test_check_json_includes_parser_errors(
 ) -> None:
     patch_toolchain(monkeypatch)
     source = tmp_path / "bad.sl"
-    source.write_text("fn main() -> none:\n    let = 5\n")
+    source.write_text("fn main() -> None:\n    let = 5\n")
 
     rc = run_main(monkeypatch, str(source), "--build-dir", str(tmp_path / "build"), "--check", "--format=json")
 
@@ -204,7 +204,7 @@ def test_check_json_includes_lexer_errors(
     source = tmp_path / "bad.sl"
     # ` is invalid in lexer (backtick outside string/interpolation context is OK
     # but a control char like \x01 forces the "Unknown character" path).
-    source.write_text("fn main() -> none:\n\x01bad\n")
+    source.write_text("fn main() -> None:\n\x01bad\n")
 
     rc = run_main(monkeypatch, str(source), "--build-dir", str(tmp_path / "build"), "--check", "--format=json")
 
@@ -259,7 +259,7 @@ def test_check_text_format_prints_errors_on_stderr(
     """--check with default --format=text prints human-readable errors to stderr."""
     patch_toolchain(monkeypatch)
     source = tmp_path / "bad.sl"
-    source.write_text("fn main() -> none:\n    let = 5\n")
+    source.write_text("fn main() -> None:\n    let = 5\n")
 
     rc = run_main(monkeypatch, str(source), "--build-dir", str(tmp_path / "build"), "--check")
 

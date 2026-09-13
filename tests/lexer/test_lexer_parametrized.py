@@ -64,11 +64,11 @@ def test_keyword_or_literal_token(
         "complex",
         "bool",
         "string",
-        "object",
-        "callable",
+        "Object",
+        "Callable",
         "byte",
-        "none",
-        "ellipsis",
+        "None",
+        "Ellipsis",
     ],
 )
 def test_annotation_token(
@@ -215,9 +215,9 @@ def test_math_symbols_alias_keywords(symbol: str, expected: Any, lex: Callable[[
 @pytest.mark.parametrize(
     "source, indents, newlines",
     [
-        ("fn main() -> none:\n    let x = 1\n", 1, 2),
+        ("fn main() -> None:\n    let x = 1\n", 1, 2),
         (
-            "fn main() -> none:\n    if a:\n        let x = 1\n    else:\n        let y = 2\n",
+            "fn main() -> None:\n    if a:\n        let x = 1\n    else:\n        let y = 2\n",
             3,
             5,
         ),
@@ -309,7 +309,7 @@ def test_function_without_params_tokens(lex: Callable[[str], list[Any]]) -> None
 
 
 def test_main_return_type_tokens(lex: Callable[[str], list[Any]]) -> None:
-    types = token_types(lex("fn main() -> none:\n    let x = 1\n"))
+    types = token_types(lex("fn main() -> None:\n    let x = 1\n"))
     assert TokenKeyword.MAIN in types
     assert TokenOperator.ARROW in types
     assert TokenAnnotationTypes.NONE in types
@@ -334,7 +334,7 @@ def test_call_expression_token_forms(
     commas: int,
     has_dot: bool,
 ) -> None:
-    types = token_types(lex(f"fn main() -> none:\n    let x = {call}\n"))
+    types = token_types(lex(f"fn main() -> None:\n    let x = {call}\n"))
     assert TokenDelimiter.LPAREN in types
     assert TokenDelimiter.RPAREN in types
     assert types.count(TokenDelimiter.COMMA) == commas
@@ -345,14 +345,14 @@ def test_call_expression_token_forms(
 
 
 def test_assignment_tokens(lex: Callable[[str], list[Any]]) -> None:
-    types = token_types(lex("fn main() -> none:\n    x = 1\n"))
+    types = token_types(lex("fn main() -> None:\n    x = 1\n"))
     assert TokenIdentifier.IDENTIFIER in types
     assert TokenOperator.EQUAL in types
     assert TokenLiteral.INTEGER in types
 
 
 def test_member_assignment_tokens(lex: Callable[[str], list[Any]]) -> None:
-    types = token_types(lex("fn main() -> none:\n    self.age = 1\n"))
+    types = token_types(lex("fn main() -> None:\n    self.age = 1\n"))
     assert TokenKeyword.SELF in types
     assert TokenDelimiter.DOT in types
     assert TokenOperator.EQUAL in types
@@ -376,7 +376,7 @@ def test_nested_member_call_tokens(lex: Callable[[str], list[Any]]) -> None:
 
 
 def test_else_if_tokens(lex: Callable[[str], list[Any]]) -> None:
-    src = "fn main() -> none:\n    if a:\n        let x = 1\n    else if b:\n        let y = 2\n"
+    src = "fn main() -> None:\n    if a:\n        let x = 1\n    else if b:\n        let y = 2\n"
     types = token_types(lex(src))
     assert TokenKeyword.IF in types
     assert TokenKeyword.ELSE in types
@@ -385,20 +385,20 @@ def test_else_if_tokens(lex: Callable[[str], list[Any]]) -> None:
 
 
 def test_for_in_tokens(lex: Callable[[str], list[Any]]) -> None:
-    types = token_types(lex("fn main() -> none:\n    for x in items:\n        let z = 1\n"))
+    types = token_types(lex("fn main() -> None:\n    for x in items:\n        let z = 1\n"))
     assert TokenKeyword.FOR in types
     assert TokenKeyword.IN in types
     assert TokenDelimiter.COLON in types
 
 
 def test_loop_tokens(lex: Callable[[str], list[Any]]) -> None:
-    types = token_types(lex("fn main() -> none:\n    loop:\n        let x = 1\n"))
+    types = token_types(lex("fn main() -> None:\n    loop:\n        let x = 1\n"))
     assert TokenKeyword.LOOP in types
     assert TokenDelimiter.COLON in types
 
 
 def test_loop_with_condition_tokens(lex: Callable[[str], list[Any]]) -> None:
-    types = token_types(lex("fn main() -> none:\n    loop x > 0:\n        let x = 1\n"))
+    types = token_types(lex("fn main() -> None:\n    loop x > 0:\n        let x = 1\n"))
     assert TokenKeyword.LOOP in types
     assert TokenOperator.GREATER in types
     assert TokenLiteral.INTEGER in types
@@ -450,7 +450,7 @@ def test_class_method_tokens(lex: Callable[[str], list[Any]]) -> None:
 
 
 def test_typed_custom_class_variable_tokens(lex: Callable[[str], list[Any]]) -> None:
-    src = "class Person:\n    pub name: string = 'Bob'\n\nfn main() -> none:\n    let p: Person = Person()\n"
+    src = "class Person:\n    pub name: string = 'Bob'\n\nfn main() -> None:\n    let p: Person = Person()\n"
     toks = lex(src)
     idents = [t.value for t in toks if t.type == TokenIdentifier.IDENTIFIER]
     assert "Person" in idents
@@ -482,13 +482,13 @@ def test_match_tokens(lex: Callable[[str], list[Any]]) -> None:
 
 
 def test_bare_return_tokens(lex: Callable[[str], list[Any]]) -> None:
-    types = token_types(lex("fn main() -> none:\n    return\n"))
+    types = token_types(lex("fn main() -> None:\n    return\n"))
     assert TokenKeyword.RETURN in types
 
 
 @pytest.mark.parametrize("kw", [TokenKeyword.BREAK, TokenKeyword.CONTINUE])
 def test_break_continue_tokens(lex: Callable[[str], list[Any]], kw: Any) -> None:
-    types = token_types(lex(f"fn main() -> none:\n    loop:\n        {kw.name.lower()}\n"))
+    types = token_types(lex(f"fn main() -> None:\n    loop:\n        {kw.name.lower()}\n"))
     assert kw in types
 
 
@@ -500,7 +500,7 @@ def test_function_keyword_spelling_emits_fn_token(
     lex: Callable[[str], list[Any]],
     spelling: str,
 ) -> None:
-    types = token_types(lex(f"{spelling} main() -> none:\n    return\n"))
+    types = token_types(lex(f"{spelling} main() -> None:\n    return\n"))
     assert TokenKeyword.FN in types
 
 
@@ -510,7 +510,7 @@ def test_function_keyword_wrong_case_rejected(
     spelling: str,
 ) -> None:
     with pytest.raises(ExceptionGroup) as excinfo:
-        lex(f"{spelling} main() -> none:\n    return\n")
+        lex(f"{spelling} main() -> None:\n    return\n")
     assert any("Invalid casing for reserved word" in str(e) for e in excinfo.value.exceptions)
 
 
@@ -576,7 +576,7 @@ def test_collection_annotation_emitted(
     annotation: str,
     expected: Any,
 ) -> None:
-    types = token_types(lex(f"let x: {annotation}[int] = none"))
+    types = token_types(lex(f"let x: {annotation}[int] = None"))
     assert expected in types
 
 
@@ -589,16 +589,16 @@ def test_collection_annotation_wrong_case_rejected(
     annotation: str,
 ) -> None:
     with pytest.raises(ExceptionGroup) as excinfo:
-        lex(f"let x: {annotation}[int] = none")
+        lex(f"let x: {annotation}[int] = None")
     assert any("Invalid casing for reserved word" in str(e) for e in excinfo.value.exceptions)
 
 
 @pytest.mark.parametrize(
     "source",
     [
-        "let x: list[array[int32]] = none\n",
-        "let x: list[map[int32, string]] = none\n",
-        "let x: tuple[array[int32], map[int32, string], list[bool]] = none\n",
+        "let x: list[array[int32]] = None\n",
+        "let x: list[map[int32, string]] = None\n",
+        "let x: tuple[array[int32], map[int32, string], list[bool]] = None\n",
     ],
 )
 def test_generic_annotation_nested_and_multiarg(

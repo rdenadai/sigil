@@ -1,10 +1,10 @@
 # Result and Try
 
-> **Status:** mixed. See per-feature status below.
+> **Status:** `try expression`, `Result`, and analyzer propagation are implemented.
 
 ## Overview
 
-`Result` is the planned success-or-failure value convention. The
+`Result` is the success-or-failure value convention. The
 expression form `try expression` propagates failure, while a `try`
 statement provides a handler block. Ternary expressions retain `?`, so
 error propagation does not use that symbol. `Result` is a conventional
@@ -14,16 +14,16 @@ domain type, not a special type declaration production.
 
 | Feature | Status | Notes |
 |---|---|---|
-| `try expression` | parser-only | Produces `TRY_EXPRESSION`. Analyzer still has to type the wrapped expression and enforce a `Result`-shaped return. |
+| `try expression` | analyzer | Produces `TRY_EXPRESSION`, unwraps the success type, and requires the enclosing function to return a compatible `Result`. |
 | `try:` statement | reserved | The grammar declares the production; current parser does not consume it. |
 | `catch` / `finally` | reserved | Same as `try:`. |
-| `Result` type | reserved | Intended as a conventional domain type, not a special declaration production. |
+| `Result` type | analyzer | Generic type written `Result[T, E]`; `Ok(value)` and `Err(error)` infer one side and preserve `Unknown` for the other. |
 
 ## Syntax
 
 The intended value shape is commonly written as `Ok(value)` or `Err(error)`.
 The grammar supports ordinary calls and custom type names, so these are valid
-expression shapes even though their meanings are not implemented:
+expression shapes and are typed by the analyzer:
 
 ```sigil
 let success = Ok(42)
@@ -57,11 +57,14 @@ an error. Propagation should preserve the first unhandled failure and transfer
 control to the nearest matching handler. `finally` is intended for cleanup
 regardless of success or failure.
 
-## Status
+## Type naming
 
-The `Result` type and `try:` block syntax are reserved. `try expression`
-parses and is wired through `tests/parser/test_parser_future_syntax.py`,
-but analyzer and runtime support remain incomplete.
+Algebraic generic types use TitleCase: `Option[T]`, `Result[T, E]`, and
+`Union[T, U]`. Lowercase spellings remain accepted as aliases. Primitive and
+collection types remain lowercase (`int32`, `list[T]`, `map[K, V]`).
+
+`Option[T]` accepts either `None` or a value assignable to `T`; the analyzer
+auto-wraps the latter for ergonomic declarations.
 
 ## Edge cases
 

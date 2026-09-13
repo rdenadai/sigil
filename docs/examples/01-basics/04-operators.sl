@@ -1,6 +1,6 @@
 # Operators and assignment
 
-fn main() -> none:
+fn main() -> None:
     let x: int32 = 1
 
     # Compound assignment updates an existing mutable variable.

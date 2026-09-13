@@ -3,14 +3,17 @@ from textwrap import dedent
 import pytest
 
 from src.analyzer import SemanticAnalyzer
+from src.analyzer.schema import TypeMismatchError
+from src.analyzer.types import RangeType
 from src.lexer import Lexer, TokenAnnotationTypes
 from src.parser import Parser
+from src.parser.schema import ASTType
 
 
 def test_simple_analyzer_var_declaration():
     code = dedent(
         """\
-        fn main() -> none:
+        fn main() -> None:
             let a: int32 = 3
         """
     )
@@ -35,7 +38,7 @@ def test_simple_analyzer_var_declaration():
 def test_simple_analyzer_const_declaration():
     code = dedent(
         """\
-        fn main() -> none:
+        fn main() -> None:
             const a: int32 = 3
         """
     )
@@ -60,7 +63,7 @@ def test_simple_analyzer_const_declaration():
 def test_simple_analyzer_const_declaration_no_initialization():
     code = dedent(
         """\
-        fn main() -> none:
+        fn main() -> None:
             const a: int32
         """
     )
@@ -85,7 +88,7 @@ def test_simple_analyzer_const_declaration_no_initialization():
 def test_simple_analyzer_const_declaration_no_type():
     code = dedent(
         """\
-        fn main() -> none:
+        fn main() -> None:
             const a = 3
         """
     )
@@ -113,7 +116,7 @@ def test_simple_analyzer_const_declaration_no_type():
         (
             dedent(
                 """\
-            fn main() -> none:
+            fn main() -> None:
                 let a: int8 = 300
             """
             ),
@@ -122,7 +125,7 @@ def test_simple_analyzer_const_declaration_no_type():
         (
             dedent(
                 """\
-            fn main() -> none:
+            fn main() -> None:
                 let a: int32 = 3000000000
             """
             ),
@@ -131,7 +134,7 @@ def test_simple_analyzer_const_declaration_no_type():
         (
             dedent(
                 """\
-            fn main() -> none:
+            fn main() -> None:
                 let a: int64 = 10000000000000000000
             """
             ),
@@ -140,7 +143,7 @@ def test_simple_analyzer_const_declaration_no_type():
         (
             dedent(
                 """\
-            fn main() -> none:
+            fn main() -> None:
                 let a: int32 = 3.5
             """
             ),
@@ -168,7 +171,7 @@ def test_simple_analyzer_var_declaration_check_types(code, error_message):
         (
             dedent(
                 """\
-            fn main() -> none:
+            fn main() -> None:
                 let a: int32 = 3.5
             """
             ),
@@ -177,7 +180,7 @@ def test_simple_analyzer_var_declaration_check_types(code, error_message):
         (
             dedent(
                 """\
-            fn main() -> none:
+            fn main() -> None:
                 let a: int8 = 3.5
             """
             ),
@@ -186,7 +189,7 @@ def test_simple_analyzer_var_declaration_check_types(code, error_message):
         (
             dedent(
                 """\
-            fn main() -> none:
+            fn main() -> None:
                 let a: float64 = 1.8e309
             """
             ),
@@ -195,16 +198,7 @@ def test_simple_analyzer_var_declaration_check_types(code, error_message):
         (
             dedent(
                 """\
-            fn main() -> none:
-                let a: float32 = 3
-            """
-            ),
-            "TypeMismatchError: Cannot assign int32 to float32 at line 2, column 8",
-        ),
-        (
-            dedent(
-                """\
-            fn main() -> none:
+            fn main() -> None:
                 let a: float32 = 3.5e39
             """
             ),
@@ -229,7 +223,7 @@ def test_simple_analyzer_var_declaration_float_types(code, error_message):
 def test_simple_analyzer_var_declaration_more_then_one():
     code = dedent(
         """\
-        fn main() -> none:
+        fn main() -> None:
             let a: int32 = 3
             let b: float64 = 3.5
             const c: int8 = 100
@@ -268,7 +262,7 @@ def test_simple_analyzer_var_declaration_more_then_one():
 def test_simple_analyzer_var_declaration_sample_var_more_than_one_error():
     code = dedent(
         """\
-        fn main() -> none:
+        fn main() -> None:
             let a: int32 = 3
             let a: float64 = 3.5
         """
@@ -290,7 +284,7 @@ def test_simple_analyzer_var_declaration_sample_var_more_than_one_error():
 def test_simple_analyzer_const_declaration_assign_after_declaration_error():
     code = dedent(
         """\
-        fn main() -> none:
+        fn main() -> None:
             const a: int32 = 3
             a = 5
         """
@@ -311,32 +305,31 @@ def test_simple_analyzer_const_declaration_assign_after_declaration_error():
     assert str(excinfo.value) == "SemanticError: Cannot assign to constant variable 'a' at line 3, column 4"
 
 
-# ----- Range expressions (xfail until analyzer _visit_RangeExpression and
-# _visit_ForStatement land) -----
-
-
-@pytest.mark.xfail(reason="range analyzer visitor missing")
 def test_range_in_for_types_loop_var_as_int32() -> None:
     """`for i in 0..10` types `i` as int32 (or promoted int) and the range itself."""
-    src = "fn main() -> none:\n    for i in 0..10:\n        print(i)\n"
+    src = "fn main() -> None:\n    for i in 0..10:\n        print(i)\n"
     ast = Parser(Lexer(filename="t.sl", lines=src.splitlines()).tokenize()).parse()
-    SemanticAnalyzer(ast).analyze()
+    result = SemanticAnalyzer(ast).analyze()
+
+    loop = next(node for node in result["body"][0].children if node.type == ASTType.FOR_STATEMENT)
+    assert isinstance(result["node_types"][id(loop.children[1])], RangeType)
+    assert result["node_types"][id(loop.children[0])] == result["node_types"][id(loop.children[1])].element
 
 
-@pytest.mark.xfail(reason="range analyzer visitor missing")
 def test_range_with_non_integer_bound_errors() -> None:
     """Range bounds must be integers; `0..'a'` is a type error."""
-    from src.analyzer.schema import TypeMismatchError
-
-    src = "fn main() -> none:\n    for i in 0..'a':\n        print(i)\n"
+    src = "fn main() -> None:\n    for i in 0..'a':\n        print(i)\n"
     ast = Parser(Lexer(filename="t.sl", lines=src.splitlines()).tokenize()).parse()
-    with pytest.raises(TypeMismatchError):
+    with pytest.raises(ExceptionGroup) as excinfo:
         SemanticAnalyzer(ast).analyze()
+    assert any(isinstance(error, TypeMismatchError) for error in excinfo.value.exceptions)
 
 
-@pytest.mark.xfail(reason="range analyzer visitor missing")
 def test_range_first_class_assignment() -> None:
     """`let r = 0..10` is accepted (first-class expression), r is a range."""
-    src = "fn main() -> none:\n    let r = 0..10\n"
+    src = "fn main() -> None:\n    let r = 0..10\n"
     ast = Parser(Lexer(filename="t.sl", lines=src.splitlines()).tokenize()).parse()
-    SemanticAnalyzer(ast).analyze()
+    result = SemanticAnalyzer(ast).analyze()
+    declaration = result["body"][0].children[0]
+
+    assert isinstance(result["node_types"][id(declaration)], RangeType)

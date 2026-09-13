@@ -15,9 +15,9 @@ fn transform(buffer: string) -> string:
 fn load(path: string) -> string:
     return path
 
-fn log(message: string) -> none:
+fn log(message: string) -> None:
     return
 
-fn main() -> none:
+fn main() -> None:
     let out: string = process('input.txt')
     print(out)

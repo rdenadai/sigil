@@ -8,19 +8,19 @@ function mul(x: int32, y: int32) -> int32:
     return x * y
 
 # Zero-parameter curried lambda.
-const always_zero: callable = lambda => 0
+const always_zero: Callable = lambda => 0
 
 # Typed lambda with parameters and a return type.
-const apply_twice: callable = lambda f: callable, x: int32 -> int32 => f(f(x))
+const apply_twice: Callable = lambda f: Callable, x: int32 -> int32 => f(f(x))
 
 # Block-style lambda with explicit `fn` body.
 fn increment(x: int32) -> int32:
     let next: int32 = x + 1
     return next
 
-const inc_ref: callable = increment
+const inc_ref: Callable = increment
 
-fn main() -> none:
+fn main() -> None:
     print(add(2, 3))
     print(mul(4, 5))
     print(apply_twice(always_zero, 99))

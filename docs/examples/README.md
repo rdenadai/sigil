@@ -56,5 +56,6 @@ uv run pytest tests/test_examples.py -q
 ```
 
 Use `uv run python src/main.py <example>` to inspect tokens, AST, and
-analyzer output. The codegen stage is a stub; none of these examples
+analyzer output. Expert examples remain reserved syntax and are not expected
+to pass the current parser; implemented examples can continue through codegen.
 produce a runnable binary yet.

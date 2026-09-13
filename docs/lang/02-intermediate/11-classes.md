@@ -164,17 +164,17 @@ class Root:
     log('root')
 
 class Left(Root):
-  fn initialize(self):
+  override fn initialize(self):
     super.initialize()
     log('left')
 
 class Right(Root):
-  fn initialize(self):
+  override fn initialize(self):
     super.initialize()
     log('right')
 
 class Diamond(Left, Right):
-  fn initialize(self):
+  override fn initialize(self):
     super.initialize()
     log('diamond')
 ```

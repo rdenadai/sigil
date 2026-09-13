@@ -1,0 +1,151 @@
+from textwrap import dedent
+
+import pytest
+
+from src.analyzer import SemanticAnalyzer
+from src.lexer import Lexer
+from src.parser import Parser
+
+
+def analyze(source: str):
+    tokens = Lexer("adversarial.sl", dedent(source).splitlines()).tokenize()
+    return SemanticAnalyzer(Parser(tokens).parse()).analyze()
+
+
+def rejects(source: str, text: str) -> None:
+    with pytest.raises(ExceptionGroup) as error:
+        analyze(source)
+    assert any(text in str(item) for item in error.value.exceptions)
+
+
+def test_nested_collection_types() -> None:
+    analyze("let values: list[list[int32]] = [[1], [2, 3]]")
+
+
+def test_empty_collection_uses_declared_context() -> None:
+    analyze("let values: list[int32] = []")
+
+
+def test_empty_collection_without_context_is_unknown() -> None:
+    rejects("let values = []", "Unknown")
+
+
+def test_map_key_and_value_types_are_checked() -> None:
+    rejects("let values: map[string, int32] = {'x': 'wrong'}", "Cannot assign")
+
+
+def test_range_requires_integer_bounds() -> None:
+    rejects("let values = 1.0..3.0", "Range bounds must be integer")
+
+
+def test_numeric_boundary_is_inclusive() -> None:
+    analyze("let value: int8 = 127")
+    rejects("let value: int8 = 128", "out of range")
+
+
+def test_option_auto_wrap_respects_inner_type() -> None:
+    rejects("let value: Option[int32] = 'wrong'", "Cannot assign")
+
+
+def test_result_try_error_type_is_checked() -> None:
+    rejects(
+        """
+        fn inner() -> Result[int32, string]:
+            return Err('failed')
+
+        fn outer() -> Result[int32, int32]:
+            let value: int32 = try inner()
+            return Ok(value)
+        """,
+        "incompatible",
+    )
+
+
+def test_match_guard_requires_bool() -> None:
+    rejects(
+        """
+        fn classify(value: int32) -> int32:
+            return match value:
+                1 if 2 => 10
+                _ => 0
+        """,
+        "guard requires bool",
+    )
+
+
+def test_break_and_continue_require_loop() -> None:
+    rejects("fn main() -> None:\n    continue", "continue outside loop")
+
+
+def test_forward_function_reference_is_valid() -> None:
+    analyze(
+        """
+        fn first() -> int32:
+            return second()
+
+        fn second() -> int32:
+            return 1
+        """
+    )
+
+
+def test_recursive_call_is_valid() -> None:
+    analyze(
+        """
+        fn factorial(value: int32) -> int32:
+            if value <= 1:
+                return 1
+            return value * factorial(value - 1)
+        """
+    )
+
+
+def test_deep_unknown_condition_reports_one_error() -> None:
+    rejects(
+        """
+        fn main() -> None:
+            if missing:
+                if also_missing:
+                    print(1)
+        """,
+        "Undefined variable 'missing'",
+    )
+
+
+def test_expression_operator_matrix() -> None:
+    analyze(
+        """
+        fn main() -> None:
+            let enabled: bool = true
+            let disabled: bool = not enabled
+            let selected: int32 = enabled ? 1 : 0
+            let combined: bool = enabled and disabled
+            let value: int32 = 1
+            value = selected
+            print(combined)
+        """
+    )
+
+
+def test_string_template_interpolation_is_analyzed() -> None:
+    analyze(
+        """
+        fn main() -> None:
+            let value: int32 = 1
+            print(`value: {value}`)
+        """
+    )
+
+
+def test_class_method_call_is_type_checked() -> None:
+    analyze(
+        """
+        class Counter:
+            fn current(self) -> int32:
+                return 1
+
+        fn main() -> None:
+            let counter: Counter = Counter()
+            let value: int32 = counter.current()
+        """
+    )
