@@ -4,47 +4,48 @@
 
 ## Overview
 
-Macros transform syntax before ordinary analysis. Hygienic expansion should
-prevent names introduced by a macro from accidentally capturing names at the
-call site.
+Macros transform syntax before ordinary analysis. Hygienic expansion prevents
+names introduced by a macro from accidentally capturing names at the call site.
 
 ## Syntax
 
-The grammar defines a macro declaration with ordinary or variadic parameters:
-
 ```sigil
-macro identity(value):
-  quote value
+macro fn unless(condition, body):
+  return quote:
+    if not $condition:
+      $body
 
-macro collect(...items):
-  quote items
+unless n > 0:
+  print('non-positive')
 ```
 
-`quote expression` and `unquote expression` are the grammar's quote forms.
-Backtick macro names, `#name` interpolation, and brace-delimited quoted
-blocks are not productions in `sigil.ebnf`.
+Macro declarations use `macro fn`. A trailing indented block supplies the last
+macro argument, so statement macros can be called without parentheses.
+`$parameter` splices the caller's syntax object inside a `quote:` block.
 
 ## Semantics
 
-`quote` should preserve syntax as data for later expansion. `unquote` should
-insert an evaluated syntax fragment. Expansion should preserve source spans and
-apply hygiene to generated identifiers.
+`quote:` preserves a block as syntax data for later expansion. A `$parameter`
+splice inserts syntax from the call site without converting it to text.
+Expansion preserves source spans and gives identifiers introduced by the macro
+fresh hygienic bindings. Borrowed caller identifiers retain the caller's scope.
 
 ## Status
 
-Macro expansion, hygiene, quote/unquote semantics, diagnostics, and parser
-support are not implemented. Declaration and quote forms are reserved by the
-grammar.
+Macro expansion, hygiene, quote semantics, diagnostics, and parser support are
+not implemented. Declaration, quote, splice, and statement-call forms are
+reserved by the grammar.
 
-## Edge cases
+## Edge Cases
 
-- A variadic parameter uses `...` before its parameter name.
 - Macro parameters are identifiers, not typed function parameters.
-- Quoting an expression is not the same as executing it during macro
-  definition.
+- `$parameter` is valid only inside `quote:`.
+- A trailing block fills the final macro parameter; other arguments are parsed
+  as expressions.
+- Quoted syntax is not executed during macro definition.
 - Expansion order and recursive expansion limits remain unspecified.
 
-## See also
+## See Also
 
 - [Functions](../01-basics/07-functions.md)
 - [Decorators](../02-intermediate/13-decorators.md)

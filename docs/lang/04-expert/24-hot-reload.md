@@ -4,45 +4,50 @@
 
 ## Overview
 
-Hot reload keeps selected declarations or state live while code changes. A
-`live` variable is intended to survive replacement, while a `reloadable`
-function is intended to accept a new body.
+Hot reload keeps selected bindings or functions live while code changes. A
+`live` binding survives replacement, while a `reloadable` function accepts a
+new body. `live` combines only with `let` or `const`; `var` remains reserved.
 
 ## Syntax
 
-Both forms are present in declaration grammar:
-
 ```sigil
-live var cache: map[string, int32] = {}
+live const cache: map[string, int32] = {}
 
-reloadable fn process(key: string) -> int32:
-  return cache.get(key).unwrap_or(0) + 1
+reloadable fn lookup(key: string) -> int32:
+  let next: int32 = cache.get(key, 0) + 1
+  cache.set(key, next)
+  return next
+
+fn main() -> None:
+  print(lookup('users'))  # 1
+  print(lookup('users'))  # 2, state survived in cache
 ```
 
 ## Semantics
 
-Reloading should preserve live state and route new calls to the replacement
-function. Existing calls need a defined policy, such as completing on the old
-body. State versioning and migration are required when a declaration's shape
-changes.
+Reloading preserves live state and routes new calls to the replacement
+function. Existing calls complete on the old body. State versioning and
+migration are required when a declaration's shape changes.
+
+`const` freezes the binding, not the contents of the map. `get(key, default)`
+returns the stored value or fallback. `set(key, value)` updates or inserts a
+value without rebinding the live map.
 
 ## Status
 
 State versioning, migration, in-flight calls, and parser/runtime support are
-not implemented. `live` is a variable qualifier and `reloadable` is an
-optional function modifier in the grammar.
+not implemented. `live` is a storage modifier for `let` or `const`, and
+`reloadable` is an optional function modifier in the grammar.
 
-## Edge cases
+## Edge Cases
 
-- `live` qualifies a variable declaration; it does not make every referenced
-  value persistent.
-- `reloadable` precedes `fn` or `function`.
-- Replacing a function does not define how in-flight calls behave.
-- A changed live variable type requires migration or rejection; grammar does
-  not decide which.
+- `live` qualifies the binding; it does not make every referenced value live.
+- A changed live variable type requires migration or rejection.
+- Replacing a function does not change the behavior of in-flight calls.
+- `live var` is not valid syntax; `var` remains reserved.
 
-## See also
+## See Also
 
 - [Variables](../01-basics/02-variables.md)
 - [Functions](../01-basics/07-functions.md)
-- [Regions and cleanup](22-regions.md)
+- [Collections](../02-intermediate/08-collections.md)

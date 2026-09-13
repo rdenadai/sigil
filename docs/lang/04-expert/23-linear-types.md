@@ -4,43 +4,52 @@
 
 ## Overview
 
-Linear and affine qualifiers describe use counts. A linear value must be
-consumed exactly once; an affine value may be consumed at most once. The
-qualifiers belong in type positions.
+Linear and affine qualifiers describe ownership of a binding. A linear binding
+must be consumed exactly once; an affine binding may be consumed at most once.
+The qualifier belongs before `let` or `const`.
 
 ## Syntax
 
-The grammar accepts `linear`, `affine`, `count`, and `at_least` as type
-qualifiers:
-
 ```sigil
-let file: linear File = open('data.txt')
-let buffer: affine Buffer = load_buffer()
+linear let file: File = open('data.txt')
+affine let buffer: Buffer = load_buffer()
 ```
 
 ## Semantics
 
-The checker should track moves, returns, storage, and calls. A second use of a
-linear or affine value should be rejected after consumption. A linear value
-that reaches scope exit unused should also be rejected. Runtime representation
-and destruction are separate from the static use-count check.
+The checker tracks moves, returns, storage, and calls. Passing a linear or
+affine binding to an ordinary value parameter moves it. A second use after the
+move is rejected. A linear binding that reaches scope exit without being moved
+is rejected; affine bindings may be dropped. Runtime representation and
+destruction are separate from the static ownership check.
+
+```sigil
+record File:
+  name: string
+
+fn consume(file: File) -> None:
+  print(file.name)
+
+fn main() -> None:
+  linear let file: File = File { name: 'data.txt' }
+  consume(file)       # moves file into consume
+  print(file.name)    # Error: use after move
+```
 
 ## Status
 
-Linear values are consumed exactly once; affine values at most once. The type
-checker and runtime ownership model are not implemented. The qualifiers are
-present in grammar but have no current enforcement.
+The type checker and runtime ownership model are not implemented. The syntax is
+reserved, but the binding-level model is fixed for future implementation.
 
-## Edge cases
+## Edge Cases
 
-- A qualifier applies to one `type`, so `linear list[File]` qualifies the list
-  type rather than changing list syntax.
-- Assignment, return, and argument passing can all transfer ownership once
-  checking exists.
-- `count` and `at_least` are reserved qualifiers with no documented counting
-  rules yet.
+- A qualifier applies to one binding: `linear let files: list[File] = ...`.
+- Assignment, return, and argument passing can transfer ownership.
+- `const` controls rebinding independently of ownership.
+- `var` remains reserved and is not a live-binding form.
+- Borrowing and explicit references are outside this first ownership model.
 
-## See also
+## See Also
 
 - [Variables](../01-basics/02-variables.md)
 - [Functions](../01-basics/07-functions.md)
