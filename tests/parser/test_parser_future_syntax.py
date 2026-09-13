@@ -166,12 +166,7 @@ def test_hot_reload_declarations(parse: Callable[[str], dict[str, Any]]) -> None
 
 @future("docs/lang/04-expert/macros.md: hygienic macro syntax")
 def test_hygienic_macro_quote_and_unquote(parse: Callable[[str], dict[str, Any]]) -> None:
-    ast = parse(
-        "macro fn unless(condition, body):\n"
-        "    return quote:\n"
-        "        if not $condition:\n"
-        "            $body\n"
-    )
+    ast = parse("macro fn unless(condition, body):\n    return quote:\n        if not $condition:\n            $body\n")
     assert find_first(ast, "MacroDeclaration") is not None
 
 
