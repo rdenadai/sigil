@@ -159,7 +159,7 @@ class ExpressionCodegenMixin:
                         function.function_type.return_type,
                         [ir.IntType(8).as_pointer(), *list(function.function_type.args)],
                     )
-                callee = self._builder.bitcast(function_pointer, function_type, name="closure_callable")
+                callee = self._builder.bitcast(function_pointer, function_type.as_pointer(), name="closure_callable")
                 return self._builder.call(callee, [environment, *arguments], name="closure_call")
             if slot is None:
                 raise self._error(f"Cannot lower unresolved function '{node.value}'")
