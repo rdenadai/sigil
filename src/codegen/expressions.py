@@ -127,6 +127,10 @@ class ExpressionCodegenMixin:
                         inbounds=True,
                     )
                     self._builder.store(self._emit_expression(default), field_pointer)
+                constructor = self.module.globals.get(f"{node.value}.new")
+                if isinstance(constructor, ir.Function):
+                    arguments = [instance, *[self._emit_expression(child) for child in node.children]]
+                    return self._builder.call(constructor, arguments, name="constructor_call")
                 return instance
             function = self.module.globals.get(str(node.value))
             arguments = [self._emit_expression(child) for child in node.children]
@@ -164,6 +168,21 @@ class ExpressionCodegenMixin:
             return self._emit_lambda(node)
         if node.type == ASTType.CLASS_MEMBER_ACCESS:
             return self._emit_member_access(node)
+        if node.type == ASTType.LOGICAL_EXPRESSION:
+            left = self._emit_expression(node.children[0])
+            right = self._emit_expression(node.children[1])
+            operator = node.value.value if hasattr(node.value, "value") else str(node.value)
+            if operator == "and":
+                return self._builder.and_(left, right, name="logical_and")
+            if operator == "or":
+                return self._builder.or_(left, right, name="logical_or")
+            comparisons = {"==": "==", "!=": "!=", "<": "<", "<=": "<=", ">": ">", ">=": ">="}
+            predicate = comparisons.get(operator)
+            if predicate is None:
+                raise self._error(f"Unsupported logical operator '{operator}'")
+            if isinstance(left.type, ir.FloatType):
+                return self._builder.fcmp_ordered(predicate, left, right, name="comparison")
+            return self._builder.icmp_signed(predicate, left, right, name="comparison")
         if node.type == ASTType.BINARY_EXPRESSION:
             left = self._emit_expression(node.children[0])
             right = self._emit_expression(node.children[1])
@@ -310,9 +329,9 @@ class ExpressionCodegenMixin:
                 [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), slot_index)],
                 inbounds=True,
             )
-            callee = self._builder.bitcast(
-                self._builder.load(vtable_pointer, name="method"), function.function_type, name="virtual_method"
-            )
+            method_pointer = self._builder.load(vtable_pointer, name="method")
+            method_address = self._builder.ptrtoint(method_pointer, ir.IntType(64), name="method_address")
+            callee = self._builder.inttoptr(method_address, function.function_type.as_pointer(), name="virtual_method")
             return self._builder.call(callee, arguments, name="virtual_call")
         return self._builder.call(function, arguments, name="method_call")
 
