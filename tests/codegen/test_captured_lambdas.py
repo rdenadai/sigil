@@ -21,5 +21,5 @@ def test_codegen_reports_captured_lambda_boundary() -> None:
     ir_text = CodeGenerator(analysis).generate()
 
     assert 'define i32 @"lambda.0"(i8*' in ir_text
-    assert 'call i32 %"closure_callable"(i8*' in ir_text
+    assert 'call i32 %"closure_function.1"(i8*' in ir_text
     assert 'call void @"sigil_closure_release"' in ir_text

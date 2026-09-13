@@ -19,6 +19,7 @@ line-length = 120
 
 [tool.pytest.ini_options]
 markers = [
+    "e2e: native compiler end-to-end tests",
     "performance: performance regression tests",
     "slow: larger performance regression tests",
 ]

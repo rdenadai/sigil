@@ -24,7 +24,7 @@ jobs:
       - name: Install Node.js (required for JS-based actions)
         run: |
           apt-get update -y
-          apt-get install -y --no-install-recommends curl ca-certificates gnupg
+          apt-get install -y --no-install-recommends curl ca-certificates gnupg build-essential llvm
           curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
           apt-get install -y --no-install-recommends nodejs
           rm -rf /var/lib/apt/lists/*
