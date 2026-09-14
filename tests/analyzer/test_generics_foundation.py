@@ -3,6 +3,8 @@ from textwrap import dedent
 import pytest
 
 from src.analyzer import SemanticAnalyzer
+from src.analyzer.schema import TypeMismatchError
+from src.analyzer.types import INT32, GenericType
 from src.lexer import Lexer
 from src.parser import Parser
 
@@ -72,3 +74,101 @@ def test_generic_application_arity_is_validated() -> None:
 
 def test_type_parameters_must_be_bound() -> None:
     rejects("fn bad(value: T) -> None:\n    return", "Unknown type 'T'")
+
+
+def test_generic_class_call_specializes_constructor_and_result() -> None:
+    result = analyze("""
+        class Box[T]:
+            value: T
+
+            fn new(value: T):
+                self.value = value
+
+        fn main() -> None:
+            let box: Box[int32] = Box[int32](42)
+    """)
+
+    call = result["body"][1].children[0].children[0]
+    assert call.metadata["resolved_type_arguments"] == (INT32,)
+    assert call.metadata["specialized_signature"].parameters == (INT32,)
+    assert result["node_types"][id(call)] == GenericType(result["symbols"]["Box"].type, (INT32,))
+
+
+def test_generic_class_member_access_substitutes_attribute_type() -> None:
+    result = analyze("""
+        class Box[T]:
+            value: T
+
+            fn new(value: T):
+                self.value = value
+
+        fn main() -> None:
+            let box: Box[int32] = Box[int32](42)
+            let value: int32 = box.value
+    """)
+
+    assert result["diagnostics"] == []
+
+
+def test_generic_class_call_can_infer_type_from_constructor_argument() -> None:
+    result = analyze("""
+        class Box[T]:
+            value: T
+
+            fn new(value: T):
+                self.value = value
+
+        fn main() -> None:
+            let box = Box(42)
+    """)
+
+    call = result["body"][1].children[0].children[0]
+    assert call.metadata["resolved_type_arguments"] == (INT32,)
+
+
+def test_generic_class_call_rejects_wrong_type_argument_arity() -> None:
+    rejects(
+        """
+        class Box[T]:
+            value: T
+
+            fn new(value: T):
+                self.value = value
+
+        fn main() -> None:
+            let box = Box[int32, string](42)
+    """,
+        "Class 'Box' expects 1 type argument(s), got 2",
+    )
+
+
+def test_generic_class_call_checks_explicit_constructor_type() -> None:
+    with pytest.raises(ExceptionGroup) as error:
+        analyze("""
+            class Box[T]:
+                value: T
+
+                fn new(value: T):
+                    self.value = value
+
+            fn main() -> None:
+                let box = Box[string](42)
+        """)
+
+    assert any(isinstance(item, TypeMismatchError) for item in error.value.exceptions)
+
+
+def test_generic_class_call_requires_explicit_or_inferable_type_arguments() -> None:
+    with pytest.raises(ExceptionGroup) as error:
+        analyze("""
+            class Box[T]:
+                value: int32 = 0
+
+                fn new():
+                    return self
+
+            fn main() -> None:
+                let box = Box()
+        """)
+
+    assert any("Could not infer type parameter 'T'" in str(item) for item in error.value.exceptions)

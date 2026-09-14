@@ -208,10 +208,16 @@ class ExpressionAnalyzerMixin(AnalyzerBase):
             receiver = self.current_scope.lookup(str(left.value))
             class_symbol = receiver if isinstance(receiver, ClassSymbol) else None
             if receiver is not None:
-                class_symbol = self.current_scope.lookup(receiver.type.name)
+                receiver_type = receiver.type
+                class_name = receiver_type.base.name if isinstance(receiver_type, GenericType) else receiver_type.name
+                class_symbol = self.current_scope.lookup(class_name)
             if isinstance(class_symbol, ClassSymbol) and left.children:
                 attribute = self._find_attribute(class_symbol, str(left.children[0].value))
                 if attribute is not None:
+                    attribute_type = self._substitute_type(
+                        attribute.type,
+                        self._class_type_bindings(receiver.type, class_symbol) if receiver is not None else {},
+                    )
                     field_name = str(left.children[0].value)
                     assigned_fields = self._constructor_assigned_fields
                     if not attribute.is_mutable:
@@ -235,19 +241,19 @@ class ExpressionAnalyzerMixin(AnalyzerBase):
                         if assignment_operator == "**=":
                             self._raise_error("Compound operator '**=' is not supported", node)
                         payload_type = (
-                            attribute.type.inner if isinstance(attribute.type, OptionType) else attribute.type
+                            attribute_type.inner if isinstance(attribute_type, OptionType) else attribute_type
                         )
                         self._binary_result(assignment_operator[:-1], payload_type, right_type, node)
-                        assigned_type = attribute.type
-                    if not can_assign(attribute.type, assigned_type):
-                        self._raise_error(f"Cannot assign {right_type} to {attribute.type}", node, TypeMismatchError)
+                        assigned_type = attribute_type
+                    if not can_assign(attribute_type, assigned_type):
+                        self._raise_error(f"Cannot assign {right_type} to {attribute_type}", node, TypeMismatchError)
                     if self._constructor_initialized_fields is not None and str(left.value) == "self":
                         self._constructor_initialized_fields.add(field_name)
                         if self._constructor_assigned_fields is not None:
                             self._constructor_assigned_fields.add(field_name)
                         if self._constructor_explicit_fields is not None:
                             self._constructor_explicit_fields.add(field_name)
-            self._record_type(node, attribute.type if attribute is not None else right_type)
+            self._record_type(node, attribute_type if attribute is not None else right_type)
             return node
         symbol = self.current_scope.lookup(left.value)
         if symbol is None:
@@ -374,14 +380,19 @@ class ExpressionAnalyzerMixin(AnalyzerBase):
         if isinstance(symbol, ClassSymbol):
             constructor = symbol.methods.get("new")
             if constructor is not None:
-                self._bind_call_arguments(node, constructor.type, bound=True)
+                signature = self._specialize_class_call(node, constructor.type, symbol)
+                self._bind_call_arguments(node, signature, bound=True)
             elif node.children:
                 self._raise_error(f"Constructor '{node.value}' expects 0 arguments, got {len(node.children)}", node)
             elif any(
                 field.value is None and not isinstance(field.type, OptionType) for field in symbol.attributes.values()
             ):
                 self._raise_error(f"Class '{node.value}' has required fields but no constructor", node)
-            self._record_type(node, symbol.type)
+            elif symbol.type_parameters:
+                signature = self._specialize_class_call(node, FunctionType("new"), symbol)
+                self._bind_call_arguments(node, signature, bound=True)
+            arguments = tuple(node.metadata.get("resolved_type_arguments", ()))
+            self._record_type(node, GenericType(symbol.type, arguments) if arguments else symbol.type)
             return node
         if symbol is None or not isinstance(symbol, (FunctionSymbol, VariableSymbol)):
             self._raise_error(f"Unknown callable '{node.value}'", node)
@@ -442,6 +453,57 @@ class ExpressionAnalyzerMixin(AnalyzerBase):
                 self._raise_error(f"Could not infer type parameter '{name}'", node)
         specialized = self._substitute_type(signature, bindings)
         node.metadata["resolved_type_arguments"] = tuple(bindings[name] for name in type_parameters)
+        node.metadata["specialized_signature"] = specialized
+        return specialized
+
+    def _specialize_class_call(self, node: ASTNode, signature: FunctionType, symbol: ClassSymbol) -> FunctionType:
+        """Resolve a generic class application against its constructor."""
+        type_parameters = symbol.type_parameters
+        explicit_nodes = node.metadata.get("type_arguments", ())
+        if explicit_nodes and not type_parameters:
+            self._raise_error(f"Class '{node.value}' is not generic", node)
+        if explicit_nodes and len(explicit_nodes) != len(type_parameters):
+            self._raise_error(
+                f"Class '{node.value}' expects {len(type_parameters)} type argument(s), got {len(explicit_nodes)}",
+                node,
+            )
+
+        bindings: dict[str, SemanticType] = {}
+        if explicit_nodes:
+            bindings = {
+                name: self._type_from_ast(type_node)
+                for name, type_node in zip(type_parameters, explicit_nodes, strict=True)
+            }
+        arguments = [
+            self._node_type(argument.children[0])
+            if argument.type == ASTType.NAMED_ARGUMENT
+            else self._node_type(argument)
+            for argument in (self._safe_visit(child) for child in node.children)
+        ]
+        parameters = (
+            signature.parameters[1:]
+            if signature.parameter_names and signature.parameter_names[0] == "self"
+            else signature.parameters
+        )
+        inferred: dict[str, SemanticType] = {}
+        for parameter, argument in zip(parameters, arguments, strict=False):
+            self._infer_type_arguments(parameter, argument, inferred, node)
+        for name, inferred_type in inferred.items():
+            bindings.setdefault(name, inferred_type)
+        for name in type_parameters:
+            if name not in bindings or isinstance(bindings[name], (TypeParameterType, UnknownType)):
+                self._raise_error(f"Could not infer type parameter '{name}'", node)
+
+        resolved_arguments = tuple(bindings[name] for name in type_parameters)
+        specialized = self._substitute_type(signature, bindings)
+        specialized = FunctionType(
+            specialized.name,
+            specialized.parameters,
+            GenericType(symbol.type, resolved_arguments),
+            specialized.parameter_names,
+            specialized.defaults,
+        )
+        node.metadata["resolved_type_arguments"] = resolved_arguments
         node.metadata["specialized_signature"] = specialized
         return specialized
 
@@ -720,7 +782,8 @@ class ExpressionAnalyzerMixin(AnalyzerBase):
             self._record_type(member, result_type)
             self._record_type(node, result_type)
             return node
-        class_symbol = self.current_scope.lookup(receiver_type.name) if hasattr(receiver_type, "name") else None
+        class_name = receiver_type.base.name if isinstance(receiver_type, GenericType) else receiver_type.name
+        class_symbol = self.current_scope.lookup(class_name) if hasattr(receiver_type, "name") else None
         if not isinstance(class_symbol, ClassSymbol):
             self._raise_error(f"Type '{receiver_type}' has no members", node)
         if not node.children:
@@ -736,9 +799,11 @@ class ExpressionAnalyzerMixin(AnalyzerBase):
                 self._raise_error(f"Unknown member '{member_name}' on '{class_symbol.name}'", member)
             if method.is_static and not isinstance(receiver, ClassSymbol):
                 self._raise_error(f"Static method '{member_name}' must be called on its class", member)
-            self._check_call(member, method.type, bound=not method.is_static)
-            self._record_type(member, method.type.returns)
-            self._record_type(node, method.type.returns)
+            bindings = self._class_type_bindings(receiver_type, class_symbol)
+            method_signature = self._substitute_type(method.type, bindings)
+            self._check_call(member, method_signature, bound=not method.is_static)
+            self._record_type(member, method_signature.returns)
+            self._record_type(node, method_signature.returns)
             return node
         attribute = self._find_attribute(class_symbol, member_name)
         if attribute is None:
@@ -750,9 +815,15 @@ class ExpressionAnalyzerMixin(AnalyzerBase):
             and member_name not in self._constructor_initialized_fields
         ):
             self._raise_error(f"Field '{member_name}' read before constructor initialization", member)
-        self._record_type(member, attribute.type)
-        self._record_type(node, attribute.type)
+        attribute_type = self._substitute_type(attribute.type, self._class_type_bindings(receiver_type, class_symbol))
+        self._record_type(member, attribute_type)
+        self._record_type(node, attribute_type)
         return node
+
+    def _class_type_bindings(self, receiver_type: SemanticType, class_symbol: ClassSymbol) -> dict[str, SemanticType]:
+        if not isinstance(receiver_type, GenericType):
+            return {}
+        return dict(zip(class_symbol.type_parameters, receiver_type.arguments, strict=True))
 
     def _find_method(self, class_symbol: ClassSymbol, name: str) -> FunctionSymbol | None:
         """Find a method through a class's MRO."""
