@@ -13,6 +13,7 @@ from src.analyzer.types import (
     ClassType,
     CollectionType,
     FunctionType,
+    GenericType,
     MapType,
     OptionType,
 )
@@ -246,7 +247,7 @@ class StatementCodegenMixin:
                 return None
             name = f"sigil_map_{self._map_suffix(semantic_type)}_{operation}"
             function_type = ir.FunctionType(ir.VoidType(), (map_type.as_pointer(),))
-        elif isinstance(semantic_type, ClassType):
+        elif isinstance(semantic_type, (ClassType, GenericType)):
             name = f"sigil_class_{operation}"
             function_type = ir.FunctionType(ir.VoidType(), (ir.IntType(8).as_pointer(),))
         else:
@@ -360,16 +361,21 @@ class StatementCodegenMixin:
             receiver_slot = self._locals.get(str(target.value))
             receiver_type = self._local_semantic_types.get(str(target.value))
             member = target.children[0]
-            if receiver_slot is None or not isinstance(receiver_type, ClassType):
+            if receiver_slot is None or not isinstance(receiver_type, (ClassType, GenericType)):
                 raise self._error("Cannot lower unresolved class field assignment")
-            field_index = self._class_fields.get(receiver_type.name, {}).get(str(member.value))
+            layout_name = (
+                self._specialized_class_name(receiver_type.base.name, receiver_type.arguments)
+                if isinstance(receiver_type, GenericType)
+                else receiver_type.name
+            )
+            field_index = self._class_fields.get(layout_name, {}).get(str(member.value))
             if field_index is None:
                 raise self._error(f"Unknown lowered field '{member.value}'")
             receiver = self._builder.load(receiver_slot, name=str(target.value))
             field_pointer = self._builder.gep(
                 receiver, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), field_index + 2)], inbounds=True
             )
-            field_type = self._class_field_types[receiver_type.name][str(member.value)]
+            field_type = self._class_field_types[layout_name][str(member.value)]
             operator = node.token.value if node.token is not None else "="
             if operator not in {"=", ":="}:
                 current = self._builder.load(field_pointer, name="field_value")

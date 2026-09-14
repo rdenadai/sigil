@@ -16,6 +16,7 @@ from src.analyzer.types import (
     ClassType,
     CollectionType,
     FunctionType,
+    GenericType,
     MapType,
     OptionType,
     ResultType,
@@ -135,10 +136,36 @@ class CodegenBase:
         self._validate_types()
         for node in self._ast.get("body", []):
             if node.type == ASTType.CLASS_DECLARATION:
-                self._emit_class(node)
+                symbol = self._analysis["symbols"].get(node.value)
+                type_parameters = getattr(symbol, "type_parameters", ())
+                if not type_parameters:
+                    self._emit_class(node)
+                    continue
+                class_specializations = {
+                    tuple(call.metadata["resolved_type_arguments"])
+                    for call in self._nodes(self._ast)
+                    if call.type == ASTType.CALL_EXPRESSION
+                    and call.value == node.value
+                    and "resolved_type_arguments" in call.metadata
+                }
+                for type_arguments in class_specializations:
+                    self._emit_class(node, type_arguments=type_arguments)
         for node in self._ast.get("body", []):
             if node.type == ASTType.CLASS_DECLARATION:
-                self._emit_vtable(node.value)
+                symbol = self._analysis["symbols"].get(node.value)
+                type_parameters = getattr(symbol, "type_parameters", ())
+                if not type_parameters:
+                    self._emit_vtable(node.value)
+                    continue
+                class_specializations = {
+                    tuple(call.metadata["resolved_type_arguments"])
+                    for call in self._nodes(self._ast)
+                    if call.type == ASTType.CALL_EXPRESSION
+                    and call.value == node.value
+                    and "resolved_type_arguments" in call.metadata
+                }
+                for type_arguments in class_specializations:
+                    self._emit_vtable(self._specialized_class_name(node.value, type_arguments))
         for node in self._ast.get("body", []):
             if node.type == ASTType.FUNCTION_DECLARATION:
                 declaration = node.value
@@ -171,6 +198,14 @@ class CodegenBase:
             str(argument).replace("[", "_").replace("]", "").replace(", ", "_") for argument in type_arguments
         )
         return f"{function_name}.{suffix}"
+
+    @staticmethod
+    def _specialized_class_name(class_name: str, type_arguments: tuple[object, ...]) -> str:
+        """Return a stable LLVM name for one generic class specialization."""
+        suffix = ".".join(
+            str(argument).replace("[", "_").replace("]", "").replace(", ", "_") for argument in type_arguments
+        )
+        return f"{class_name}.{suffix}"
 
     def _validate_types(self) -> None:
         node_types = self._analysis.get("node_types")
@@ -253,6 +288,10 @@ class CodegenBase:
                     class_type.set_body(ir.IntType(64))
                 self._class_types[semantic_type.name] = class_type
             return class_type.as_pointer()
+        if isinstance(semantic_type, GenericType):
+            return self._llvm_type(
+                ClassType(self._specialized_class_name(semantic_type.base.name, semantic_type.arguments))
+            )
         if isinstance(semantic_type, FunctionType):
             function_type = ir.FunctionType(
                 self._llvm_type(semantic_type.returns),

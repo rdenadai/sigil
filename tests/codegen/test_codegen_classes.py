@@ -66,6 +66,29 @@ def test_codegen_constructor_allocates_and_returns_self_implicitly() -> None:
     assert 'call %"sigil.class.Counter"* @"Counter.new"(i32 42)' in ir_text
 
 
+def test_codegen_monomorphizes_generic_class_constructor_and_field_read() -> None:
+    source = dedent(
+        """
+        class Box[T]:
+            value: T
+
+            fn new(value: T):
+                self.value = value
+
+        fn main() -> None:
+            let box: Box[int32] = Box[int32](42)
+            let value: int32 = box.value
+        """
+    )
+    analysis = SemanticAnalyzer(Parser(Lexer("generic-class.sl", source.splitlines()).tokenize()).parse()).analyze()
+    ir_text = CodeGenerator(analysis).generate()
+
+    assert '%"sigil.class.Box.int32" = type' in ir_text
+    assert 'define %"sigil.class.Box.int32"* @"Box.int32.new"(i32' in ir_text
+    assert 'call %"sigil.class.Box.int32"* @"Box.int32.new"(i32 42)' in ir_text
+    assert "load i32, i32*" in ir_text
+
+
 def test_codegen_lowers_super_into_parent_initialization_without_second_allocation() -> None:
     source = dedent(
         """

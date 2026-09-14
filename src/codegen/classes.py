@@ -2,19 +2,26 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from llvmlite import ir
 
-from src.analyzer.types import ClassType, OptionType
+from src.analyzer.types import ClassType, GenericType, OptionType, SemanticType, TypeParameterType
 from src.parser.schema import ASTNode, ASTType
 
 
 class ClassCodegenMixin:
-    def _emit_class(self, node: ASTNode) -> None:
+    def _emit_class(self, node: ASTNode, type_arguments: tuple[SemanticType, ...] = ()) -> None:
         """Emit LLVM types, methods, and construction support for a class."""
-        class_type = self.module.context.get_identified_type(f"sigil.class.{node.value}")
+        source_name = str(node.value)
         symbol = self._analysis["symbols"].get(node.value)
-        attributes = self._class_layout_attributes(node.value, symbol)
-        vtable_type = self.module.context.get_identified_type(f"sigil.vtable.{node.value}")
+        class_name = self._specialized_class_name(source_name, type_arguments) if type_arguments else source_name
+        substitutions = dict(zip(getattr(symbol, "type_parameters", ()), type_arguments, strict=True))
+        if type_arguments and getattr(symbol, "bases", ()):
+            raise self._error("Generic class inheritance is not supported by codegen")
+        class_type = self.module.context.get_identified_type(f"sigil.class.{class_name}")
+        attributes = self._class_layout_attributes(source_name, symbol, substitutions)
+        vtable_type = self.module.context.get_identified_type(f"sigil.vtable.{class_name}")
         methods = self._class_method_order(symbol)
         if vtable_type.is_opaque:
             vtable_type.set_body(*([ir.IntType(8).as_pointer()] * (len(methods) + 1)))
@@ -24,18 +31,18 @@ class ClassCodegenMixin:
                 vtable_type.as_pointer(),
                 *[self._llvm_type(attribute.type) for attribute in attributes.values()],
             )
-        self._class_types[node.value] = class_type
-        self._vtable_types[node.value] = vtable_type
-        self._vtable_slots[node.value] = {name: index + 1 for index, name in enumerate(methods)}
-        self._class_fields[node.value] = {name: index for index, name in enumerate(attributes)}
-        self._class_field_types[node.value] = {name: attribute.type for name, attribute in attributes.items()}
-        self._class_defaults[node.value] = self._class_layout_defaults(node.value, symbol)
-        vtable_global = ir.GlobalVariable(self.module, vtable_type, name=f"sigil.vtable.{node.value}")
+        self._class_types[class_name] = class_type
+        self._vtable_types[class_name] = vtable_type
+        self._vtable_slots[class_name] = {name: index + 1 for index, name in enumerate(methods)}
+        self._class_fields[class_name] = {name: index for index, name in enumerate(attributes)}
+        self._class_field_types[class_name] = {name: attribute.type for name, attribute in attributes.items()}
+        self._class_defaults[class_name] = self._class_layout_defaults(source_name, symbol, substitutions)
+        vtable_global = ir.GlobalVariable(self.module, vtable_type, name=f"sigil.vtable.{class_name}")
         vtable_global.global_constant = True
         vtable_global.linkage = "internal"
         vtable_global.initializer = ir.Constant(vtable_type, None)
-        self._vtable_globals[node.value] = vtable_global
-        self._emit_class_destructor(node.value, class_type)
+        self._vtable_globals[class_name] = vtable_global
+        self._emit_class_destructor(class_name, class_type)
         for owner_name in reversed(symbol.mro[1:]):
             owner_node = next(
                 (
@@ -47,19 +54,19 @@ class ClassCodegenMixin:
             )
             if owner_node is None or owner_name == node.value:
                 continue
-            if len(symbol.bases) <= 1:
+            if len(symbol.bases) <= 1 or type_arguments:
                 continue
             for member in owner_node.children:
                 if member.type == ASTType.CLASS_METHOD and member.value.fn.name != "new":
                     self._emit_class_method(
                         owner_name,
                         member,
-                        layout_name=node.value,
-                        function_name=f"{node.value}.__{owner_name}.{member.value.fn.name}",
+                        layout_name=class_name,
+                        function_name=f"{class_name}.__{owner_name}.{member.value.fn.name}",
                     )
         for member in node.children:
             if member.type == ASTType.CLASS_METHOD:
-                self._emit_class_method(node.value, member)
+                self._emit_class_method(source_name, member, layout_name=class_name, substitutions=substitutions)
 
     def _class_method_order(self, symbol: object) -> list[str]:
         """Return unique method names in concrete MRO order."""
@@ -69,7 +76,7 @@ class ClassCodegenMixin:
             if owner_symbol is None:
                 continue
             for method_name in owner_symbol.methods:
-                if method_name not in methods:
+                if method_name != "new" and method_name not in methods:
                     methods.append(method_name)
         return methods
 
@@ -117,7 +124,9 @@ class ClassCodegenMixin:
             self._release_managed(value, field_type)
         self._builder.ret_void()
 
-    def _class_layout_attributes(self, class_name: str, symbol: object) -> dict[str, object]:
+    def _class_layout_attributes(
+        self, class_name: str, symbol: object, substitutions: dict[str, SemanticType] | None = None
+    ) -> dict[str, object]:
         """Collect inherited and direct attributes for a concrete layout."""
         attributes: dict[str, object] = {}
         mro = getattr(symbol, "mro", ()) or (class_name,)
@@ -125,9 +134,16 @@ class ClassCodegenMixin:
             owner_symbol = self._analysis["symbols"].get(owner)
             if owner_symbol is not None:
                 attributes.update(owner_symbol.attributes)
+        if substitutions:
+            attributes = {
+                name: replace(attribute, type=self._substitute_type(attribute.type, substitutions))
+                for name, attribute in attributes.items()
+            }
         return attributes
 
-    def _class_layout_defaults(self, class_name: str, symbol: object) -> dict[str, ASTNode]:
+    def _class_layout_defaults(
+        self, class_name: str, symbol: object, substitutions: dict[str, SemanticType] | None = None
+    ) -> dict[str, ASTNode]:
         """Collect inherited field default expressions for a class layout."""
         defaults: dict[str, ASTNode] = {}
         mro = getattr(symbol, "mro", ()) or (class_name,)
@@ -148,6 +164,19 @@ class ClassCodegenMixin:
                 else:
                     defaults[field_name] = default
         return defaults
+
+    @staticmethod
+    def _substitute_type(semantic_type: SemanticType, substitutions: dict[str, SemanticType]) -> SemanticType:
+        if isinstance(semantic_type, TypeParameterType):
+            return substitutions.get(semantic_type.name, semantic_type)
+        if isinstance(semantic_type, GenericType):
+            return GenericType(
+                semantic_type.base,
+                tuple(
+                    ClassCodegenMixin._substitute_type(argument, substitutions) for argument in semantic_type.arguments
+                ),
+            )
+        return semantic_type
 
     def _emit_other_base_defaults(
         self,
@@ -255,6 +284,7 @@ class ClassCodegenMixin:
         *,
         layout_name: str | None = None,
         function_name: str | None = None,
+        substitutions: dict[str, SemanticType] | None = None,
     ) -> None:
         """Emit LLVM for a class method or constructor body."""
         declaration = node.value.fn
@@ -268,18 +298,21 @@ class ClassCodegenMixin:
             if not is_static and declaration.params and declaration.params[0].name == "self"
             else declaration.params
         )
-        symbol = self._analysis["symbols"][class_name].methods[declaration.name]
+        symbol_name = class_name.split(".", 1)[0] if substitutions else class_name
+        symbol = self._analysis["symbols"][symbol_name].methods[declaration.name]
         method_types = (
-            symbol.type.parameters[1:]
+            tuple(self._substitute_type(parameter, substitutions or {}) for parameter in symbol.type.parameters[1:])
             if not is_static and declaration.params and declaration.params[0].name == "self"
-            else symbol.type.parameters
+            else tuple(self._substitute_type(parameter, substitutions or {}) for parameter in symbol.type.parameters)
         )
         argument_types = [self._llvm_type(parameter) for parameter in method_types]
         if not is_static:
             argument_types.insert(0, class_type.as_pointer())
-        function_type = ir.FunctionType(self._llvm_type(symbol.type.returns), argument_types)
+        function_type = ir.FunctionType(
+            self._llvm_type(self._substitute_type(symbol.type.returns, substitutions or {})), argument_types
+        )
         function_name = function_name or (
-            f"{class_name}.__construct" if is_constructor else f"{class_name}.{declaration.name}"
+            f"{layout_name}.__construct" if is_constructor else f"{layout_name}.{declaration.name}"
         )
         function = ir.Function(self.module, function_type, name=function_name)
         self._builder = ir.IRBuilder(function.append_basic_block("entry"))
@@ -292,12 +325,12 @@ class ClassCodegenMixin:
         self._option_locals = []
         self._closure_locals = {}
         self._is_constructor = is_constructor
-        self._method_owner_index = self._analysis["symbols"][layout_name].mro.index(class_name)
+        self._method_owner_index = 0
         self._constructor_executed = {0} if is_constructor else set()
         self._constructor_initialized_fields = {
             name
-            for name, field_type in self._class_field_types[class_name].items()
-            if name in self._class_defaults.get(class_name, {}) or isinstance(field_type, OptionType)
+            for name, field_type in self._class_field_types[layout_name].items()
+            if name in self._class_defaults.get(layout_name, {}) or isinstance(field_type, OptionType)
         }
         argument_offset = 0
         if is_constructor:
@@ -306,11 +339,11 @@ class ClassCodegenMixin:
             self._locals["self"] = self_slot
             self._local_semantic_types["self"] = ClassType(layout_name)
             argument_offset = 1
-            for field_name, field_type in self._class_field_types[class_name].items():
-                default = self._class_defaults.get(class_name, {}).get(field_name)
+            for field_name, field_type in self._class_field_types[layout_name].items():
+                default = self._class_defaults.get(layout_name, {}).get(field_name)
                 if default is None and not isinstance(field_type, OptionType):
                     continue
-                field_index = self._class_fields[class_name][field_name] + 2
+                field_index = self._class_fields[layout_name][field_name] + 2
                 field_pointer = self._builder.gep(
                     function.args[0],
                     [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), field_index)],
@@ -322,7 +355,7 @@ class ClassCodegenMixin:
             has_explicit_super = bool(
                 effective and effective[0].type == ASTType.CALL_EXPRESSION and effective[0].value == "super"
             )
-            if len(self._analysis["symbols"][class_name].mro) > 1 and not has_explicit_super:
+            if len(self._analysis["symbols"][symbol_name].mro) > 1 and not has_explicit_super:
                 self._emit_constructor_chain(class_name, 1, {})
         elif not is_static:
             self_slot = self._builder.alloca(class_type.as_pointer(), name="self")
@@ -349,7 +382,7 @@ class ClassCodegenMixin:
             else:
                 raise self._error(f"Method '{class_name}.{declaration.name}' has no supported return")
         if is_constructor:
-            self._emit_constructor_factory(class_name, class_type, function, method_types)
+            self._emit_constructor_factory(layout_name, class_type, function, method_types)
 
     def _emit_constructor_factory(self, class_name, class_type, initializer, parameter_types) -> None:
         """Emit a constructor factory that allocates and initializes an instance."""

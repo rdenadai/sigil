@@ -13,6 +13,7 @@ from src.analyzer.types import (
     ClassType,
     CollectionType,
     FunctionType,
+    GenericType,
     MapType,
     OptionType,
     UnionType,
@@ -143,8 +144,12 @@ class ExpressionCodegenMixin:
             if node.value in {"Ok", "Err"}:
                 payload = self._emit_expression(node.children[0])
                 return ir.Constant(llvm_type, [ir.Constant(ir.IntType(1), 1 if node.value == "Ok" else 0), payload])
-            if node.value in self._class_types:
-                constructor = self.module.globals.get(f"{node.value}.new")
+            constructor_name = str(node.value)
+            resolved_type_arguments = node.metadata.get("resolved_type_arguments")
+            if resolved_type_arguments:
+                constructor_name = self._specialized_class_name(constructor_name, tuple(resolved_type_arguments))
+            if constructor_name in self._class_types:
+                constructor = self.module.globals.get(f"{constructor_name}.new")
                 if isinstance(constructor, ir.Function):
                     arguments, temporaries = self._emit_call_arguments(
                         node.children,
@@ -159,7 +164,7 @@ class ExpressionCodegenMixin:
                     return result
                 if node.children:
                     raise self._error(f"Class '{node.value}' has no constructor accepting arguments")
-                return self._emit_empty_class_instance(str(node.value), llvm_type)
+                return self._emit_empty_class_instance(constructor_name, llvm_type)
             function_name = str(node.value)
             resolved_type_arguments = node.metadata.get("resolved_type_arguments")
             if resolved_type_arguments:
@@ -392,10 +397,15 @@ class ExpressionCodegenMixin:
                 self._builder.call(runtime, (receiver, key, value))
                 return ir.Constant(ir.IntType(1), 0)
             raise self._error(f"Unknown map member '{member.value}'")
-        if not isinstance(receiver_type, ClassType):
+        if not isinstance(receiver_type, (ClassType, GenericType)):
             raise self._error("Class member receiver is not a class")
         if member.type != ASTType.CALL_EXPRESSION:
-            field_index = self._class_fields.get(receiver_type.name, {}).get(str(member.value))
+            layout_name = (
+                self._specialized_class_name(receiver_type.base.name, receiver_type.arguments)
+                if isinstance(receiver_type, GenericType)
+                else receiver_type.name
+            )
+            field_index = self._class_fields.get(layout_name, {}).get(str(member.value))
             if field_index is None:
                 raise self._error(f"Unknown lowered field '{member.value}'")
             field_pointer = self._builder.gep(

@@ -26,3 +26,21 @@ fn main() -> int32:
     )
 
     assert result.returncode == 41, result.stderr
+
+
+def test_native_compiler_executes_specialized_generic_class_field_read(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """class Box[T]:
+    value: T
+
+    fn new(value: T):
+        self.value = value
+
+fn main() -> int32:
+    let box: Box[int32] = Box[int32](42)
+    return box.value
+""",
+    )
+
+    assert result.returncode == 42, result.stderr
