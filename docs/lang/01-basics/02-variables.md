@@ -1,6 +1,6 @@
 # Variables and Constants
 
-> **Status:** parser-only
+> **Status:** parser and semantic analysis
 
 ## Overview
 
@@ -28,10 +28,10 @@ and initializer as separate AST fields. With an initializer, the parser can
 derive a basic annotation from the literal node when no type was written.
 Without an initializer, the parser may create a type-specific default node.
 
-`:=` is not a separate declaration form. It is an assignment expression and
-can rebind an identifier or assign through member access. The parser does not
-check whether the target exists, whether `const` is reassigned, or whether a
-value matches its annotation.
+`=` is for the first write to a target. `:=` is an assignment expression for a
+target that is already initialized and evaluates to the assigned value.
+Compound assignments also require an initialized target. The analyzer checks
+target existence, mutability, initialization state, and type compatibility.
 
 ## Examples
 

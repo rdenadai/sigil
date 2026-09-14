@@ -82,12 +82,19 @@ class AnalyzerBase(NodeVisitor):
     """State shared by the analyzer's expression and statement mixins."""
 
     def __init__(self, ast: dict[str, Any]) -> None:
+        """Initialize shared semantic-analysis state."""
         self._ast = ast
         self.current_scope = SymbolTable()
         self.scopes: list[SymbolTable] = []
         self.node_types: dict[int, SemanticType] = {}
         self.diagnostics: list[SemanticError] = []
         self._function_return_types: list[SemanticType] = []
+        self._current_function_name: str | None = None
+        self._main_returns_status = False
+        self._constructor_initialized_fields: set[str] | None = None
+        self._constructor_assigned_fields: set[str] | None = None
+        self._constructor_explicit_fields: set[str] | None = None
+        self._checking_assignment_target = False
         self._loop_depth = 0
         self._class_stack: list[Any] = []
         self._error_nodes: set[int] = set()
@@ -124,13 +131,21 @@ class AnalyzerBase(NodeVisitor):
         return False
 
     def _annotation_type(self, annotation: Any, type_name: str | None = None) -> SemanticType:
+        """Resolve an annotation and optional named type to a semantic type."""
         if type_name:
+            if type_name == "Self":
+                return self._class_stack[-1].type if self._class_stack else UnknownType("Self outside class")
             return ClassType(type_name)
         if annotation in ANNOTATION_TYPES:
             return ANNOTATION_TYPES[annotation]
         return UnknownType(f"unknown annotation: {annotation}")
 
     def _validate_named_type(self, type_name: str, node: ASTNode) -> SemanticType:
+        """Resolve a declared named type or raise an analysis error."""
+        if type_name == "Self":
+            if self._class_stack:
+                return self._class_stack[-1].type
+            self._raise_error("'Self' is only valid inside a class", node)
         symbol = self.current_scope.lookup(type_name)
         if symbol is None:
             self._raise_error(f"Unknown type '{type_name}'", node)

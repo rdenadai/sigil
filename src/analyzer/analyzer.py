@@ -12,7 +12,9 @@ from src.analyzer.statements import StatementAnalyzerMixin
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ModuleSymbol
 from src.analyzer.types import (
     CALLABLE,
+    INT32,
     NONE,
+    ClassType,
     FunctionType,
 )
 from src.parser.schema import ASTType
@@ -54,6 +56,7 @@ class SemanticAnalyzer(
             self.modules[module_name] = module
 
     def _predeclare_functions(self) -> None:
+        """Register top-level function signatures before analysis."""
         for node in self._ast.get("body", []):
             if node.type not in {ASTType.FUNCTION_DECLARATION, ASTType.MAIN_DECLARATION}:
                 continue
@@ -71,11 +74,24 @@ class SemanticAnalyzer(
                 if node.value.return_type_node is not None
                 else self._annotation_type(node.value.return_type, node.value.return_type_name)
             )
-            self.current_scope.define(name, FunctionSymbol(name, FunctionType(name, params, returns), node))
+            if node.type == ASTType.MAIN_DECLARATION:
+                returns = INT32
+            self.current_scope.define(
+                name,
+                FunctionSymbol(
+                    name,
+                    FunctionType(
+                        name,
+                        params,
+                        returns,
+                        tuple(param.name for param in node.value.params),
+                        tuple(param.default for param in node.value.params),
+                    ),
+                    node,
+                ),
+            )
 
     def _predeclare_classes(self) -> None:
-        from src.analyzer.types import ClassType
-
         for node in self._ast.get("body", []):
             if node.type != ASTType.CLASS_DECLARATION:
                 continue

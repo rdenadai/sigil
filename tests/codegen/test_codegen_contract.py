@@ -67,7 +67,7 @@ def test_codegen_lowers_int32_assignment_and_floor_division() -> None:
             """
             fn main() -> None:
                 let value: int32 = 8
-                value = value // 2
+                value := value // 2
             """
         )
     ).generate()
@@ -127,7 +127,7 @@ def test_codegen_lowers_assignments_inside_functions() -> None:
             """
             fn update() -> int32:
                 let value: int32 = 1
-                value = 2
+                value := 2
                 return value
 
             fn main() -> None:

@@ -43,3 +43,130 @@ def test_codegen_lowers_static_method_without_receiver() -> None:
 
     assert 'define i32 @"Math.identity"(i32' in ir_text
     assert 'call i32 @"Math.identity"(i32 1)' in ir_text
+
+
+def test_codegen_constructor_allocates_and_returns_self_implicitly() -> None:
+    source = dedent(
+        """
+        class Counter:
+            value: int32
+
+            fn new(value: int32):
+                self.value = value
+
+        fn main():
+            let counter: Counter = Counter(42)
+        """
+    )
+    tokens = Lexer("implicit.sl", source.splitlines()).tokenize()
+    analysis = SemanticAnalyzer(Parser(tokens).parse()).analyze()
+    ir_text = CodeGenerator(analysis).generate()
+
+    assert 'define %"sigil.class.Counter"* @"Counter.new"(i32' in ir_text
+    assert 'call %"sigil.class.Counter"* @"Counter.new"(i32 42)' in ir_text
+
+
+def test_codegen_lowers_super_into_parent_initialization_without_second_allocation() -> None:
+    source = dedent(
+        """
+        class Person:
+            name: string = 'Unknown'
+
+            fn new(name: string):
+                self.name := name
+
+        class Employee(Person):
+            department: string
+
+            fn new(department: string):
+                super('R&D')
+                self.department = department
+
+        fn main():
+            let employee: Employee = Employee('Engineering')
+        """
+    )
+    tokens = Lexer("super.sl", source.splitlines()).tokenize()
+    analysis = SemanticAnalyzer(Parser(tokens).parse()).analyze()
+    ir_text = CodeGenerator(analysis).generate()
+
+    assert 'call %"sigil.class.Person"* @"Person.__construct"' in ir_text
+    assert 'call %"sigil.class.Employee"* @"Employee.new"' in ir_text
+
+
+def test_codegen_inserts_super_defaults_when_source_omits_super() -> None:
+    source = dedent(
+        """
+        class Person:
+            name: string = 'Unknown'
+
+            fn new(name: string):
+                self.name := name
+
+        class Employee(Person):
+            department: string
+
+            fn new(department: string):
+                self.department = department
+
+        fn main():
+            let employee: Employee = Employee('Engineering')
+        """
+    )
+    tokens = Lexer("implicit-super.sl", source.splitlines()).tokenize()
+    analysis = SemanticAnalyzer(Parser(tokens).parse()).analyze()
+    ir_text = CodeGenerator(analysis).generate()
+
+    assert 'call %"sigil.class.Person"* @"Person.__construct"' in ir_text
+
+
+def test_codegen_lowers_bare_constructor_return_to_self() -> None:
+    source = dedent(
+        """
+        class Counter:
+            value: int32
+
+            fn new(value: int32):
+                self.value = value
+                return
+        """
+    )
+    analysis = SemanticAnalyzer(Parser(Lexer("bare-return.sl", source.splitlines()).tokenize()).parse()).analyze()
+
+    assert 'ret %"sigil.class.Counter"*' in CodeGenerator(analysis).generate()
+
+
+def test_codegen_initializes_option_field_in_synthesized_constructor() -> None:
+    source = dedent(
+        """
+        class Counter:
+            value: Option[int32]
+
+        fn main():
+            let counter: Counter = Counter()
+        """
+    )
+    analysis = SemanticAnalyzer(Parser(Lexer("option-default.sl", source.splitlines()).tokenize()).parse()).analyze()
+
+    assert "i1 0" in CodeGenerator(analysis).generate()
+
+
+def test_codegen_emits_vtable_with_multiple_methods() -> None:
+    source = dedent(
+        """
+        class Counter:
+            fn first() -> int32:
+                return 1
+
+            fn second() -> int32:
+                return 2
+
+        fn main() -> None:
+            let counter: Counter = Counter()
+        """
+    )
+    analysis = SemanticAnalyzer(Parser(Lexer("vtable.sl", source.splitlines()).tokenize()).parse()).analyze()
+
+    ir_text = CodeGenerator(analysis).generate()
+
+    assert '%"sigil.vtable.Counter" = type {i8*, i8*, i8*}' in ir_text

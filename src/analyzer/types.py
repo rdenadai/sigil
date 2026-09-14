@@ -78,6 +78,8 @@ class ClassType(SemanticType):
 class FunctionType(SemanticType):
     parameters: tuple[SemanticType, ...] = ()
     returns: SemanticType = SemanticType("none")
+    parameter_names: tuple[str, ...] = ()
+    defaults: tuple[object | None, ...] = ()
 
 
 @dataclass(frozen=True, slots=True, eq=False)

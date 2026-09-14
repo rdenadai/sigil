@@ -1,6 +1,6 @@
 # Strings and Bytes
 
-> **Status:** parser-only
+> **Status:** parser, analyzer, and native code generation implemented.
 
 Strings use single quotes. Backtick templates interpolate expressions. Byte
 literals use the `b` prefix. Double-quoted strings are not part of the Sigil
@@ -25,3 +25,8 @@ strings are ordinary characters.
 
 The lexer preserves byte escape text. Decoding and runtime string behavior
 belong to later compiler stages.
+
+## See also
+
+- [Variables](02-variables.md) for bindings that store interpolated strings.
+- [Functions](07-functions.md) for `print` invocations and parameter passing.

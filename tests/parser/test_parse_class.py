@@ -135,6 +135,25 @@ def test_super_member_call_parses_in_class_method():
     assert call is not None and call.value == "describe"
 
 
+def test_direct_super_constructor_call_parses_in_class_method():
+    """Parse a direct named-argument super constructor call."""
+    code = dedent(
+        """
+        class Child(Parent):
+            fn new(value: int32):
+                super(value=value)
+        """
+    )
+
+    ast = Parser(Lexer(filename="class_super_constructor.sigil", lines=code.splitlines()).tokenize()).parse()
+
+    method = next(child for child in ast["body"][0].children if child.type == ASTType.CLASS_METHOD)
+    from conftest import find_first
+
+    call = find_first(method, ASTType.CALL_EXPRESSION)
+    assert call is not None and call.value == "super"
+
+
 def test_super_member_call_parses_inside_template():
     code = dedent(
         """

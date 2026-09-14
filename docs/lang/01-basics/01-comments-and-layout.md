@@ -57,4 +57,5 @@ print('done')
 ## See also
 
 - [Control flow](06-control-flow.md) for block headers and loop bodies.
+- [Functions](07-functions.md) for block bodies.
 - [Strings](05-strings.md) for comment markers inside strings.

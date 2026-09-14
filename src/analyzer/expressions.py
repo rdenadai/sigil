@@ -38,6 +38,12 @@ NUMERIC_TYPES = {INT8, INT32, INT64, FLOAT32, FLOAT64, COMPLEX}
 class ExpressionAnalyzerMixin(AnalyzerBase):
     """Expression visitors mixed into ``SemanticAnalyzer``."""
 
+    def _visit_NamedArgument(self, node: ASTNode) -> ASTNode:
+        """Analyze and record the type of a named argument."""
+        value = self._safe_visit(node.children[0])
+        self._record_type(node, self._node_type(value))
+        return node
+
     def _visit_literal(self, node: ASTNode) -> ASTNode:
         return self._record_type(node, LITERAL_TYPES[node.type]) and node
 
@@ -179,13 +185,20 @@ class ExpressionAnalyzerMixin(AnalyzerBase):
         return self._record_type(node, result_type) and node
 
     def _visit_AssignmentExpression(self, node: ASTNode) -> ASTNode:
+        """Analyze an assignment and validate its target and value types."""
         left = node.children[0]
         right = self._safe_visit(node.children[1])
+        right_type = self._node_type(right)
+        if isinstance(right_type, UnknownType):
+            return self._record_type(node, right_type) and node
         if left.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
             self._raise_error("Invalid assignment target", left)
         if left.type == ASTType.CLASS_MEMBER_ACCESS:
+            assignment_operator = node.token.value if node.token is not None else "="
+            previous_target = self._checking_assignment_target
+            self._checking_assignment_target = True
             self._safe_visit(left)
-            right_type = self._node_type(right)
+            self._checking_assignment_target = previous_target
             receiver = self.current_scope.lookup(str(left.value))
             class_symbol = receiver if isinstance(receiver, ClassSymbol) else None
             if receiver is not None:
@@ -193,17 +206,43 @@ class ExpressionAnalyzerMixin(AnalyzerBase):
             if isinstance(class_symbol, ClassSymbol) and left.children:
                 attribute = self._find_attribute(class_symbol, str(left.children[0].value))
                 if attribute is not None:
+                    field_name = str(left.children[0].value)
+                    assigned_fields = self._constructor_assigned_fields
                     if not attribute.is_mutable:
                         self._raise_error(f"Cannot assign to constant member '{left.children[0].value}'", left)
-                    if not can_assign(attribute.type, right_type):
+                    if assignment_operator == "=" and (assigned_fields is None or field_name in assigned_fields):
+                        self._raise_error("Cannot initialize an initialized member with '='", node)
+                    if assignment_operator == ":=" and assigned_fields is not None and field_name not in assigned_fields:
+                        self._raise_error("Cannot reassign an uninitialized member with ':='", node)
+                    if assignment_operator not in {"=", ":="} and assigned_fields is not None and field_name not in assigned_fields:
+                        self._raise_error(f"Cannot apply '{assignment_operator}' to an uninitialized member", node)
+                    assigned_type = right_type
+                    if assignment_operator not in {"=", ":="}:
+                        if assignment_operator == "**=":
+                            self._raise_error("Compound operator '**=' is not supported", node)
+                        payload_type = attribute.type.inner if isinstance(attribute.type, OptionType) else attribute.type
+                        self._binary_result(assignment_operator[:-1], payload_type, right_type, node)
+                        assigned_type = attribute.type
+                    if not can_assign(attribute.type, assigned_type):
                         self._raise_error(f"Cannot assign {right_type} to {attribute.type}", node, TypeMismatchError)
-            self._record_type(node, right_type)
+                    if self._constructor_initialized_fields is not None and str(left.value) == "self":
+                        self._constructor_initialized_fields.add(field_name)
+                        if self._constructor_assigned_fields is not None:
+                            self._constructor_assigned_fields.add(field_name)
+                        if self._constructor_explicit_fields is not None:
+                            self._constructor_explicit_fields.add(field_name)
+            self._record_type(node, attribute.type if attribute is not None else right_type)
             return node
         symbol = self.current_scope.lookup(left.value)
         if symbol is None:
             self._raise_error(f"Undefined variable '{left.value}'", left)
         if isinstance(symbol, VariableSymbol) and not symbol.is_mutable:
             self._raise_error(f"Cannot assign to constant variable '{left.value}'", left)
+        assignment_operator = node.token.value if node.token is not None else "="
+        if assignment_operator == "=" and symbol.is_initialized:
+            self._raise_error("Cannot initialize an initialized variable with '='", node)
+        if assignment_operator == ":=" and not symbol.is_initialized:
+            self._raise_error("Cannot reassign an uninitialized variable with ':='", node)
         right_type = self._node_type(right)
         if (
             isinstance(symbol, VariableSymbol)
@@ -217,13 +256,17 @@ class ExpressionAnalyzerMixin(AnalyzerBase):
         self._record_type(left, symbol.type)
         assigned_type = right_type
         assignment_operator = node.token.value if node.token is not None else "="
-        if assignment_operator != "=":
-            assigned_type = self._binary_result(assignment_operator[:-1], symbol.type, right_type, node)
+        if assignment_operator not in {"=", ":="}:
+            if assignment_operator == "**=":
+                self._raise_error("Compound operator '**=' is not supported", node)
+            payload_type = symbol.type.inner if isinstance(symbol.type, OptionType) else symbol.type
+            self._binary_result(assignment_operator[:-1], payload_type, right_type, node)
+            assigned_type = symbol.type
         if not can_assign(symbol.type, assigned_type):
             self._raise_error(f"Cannot assign {right_type} to {symbol.type}", node, TypeMismatchError)
         if isinstance(symbol, VariableSymbol):
             symbol.is_initialized = True
-        self._record_type(node, right_type)
+        self._record_type(node, symbol.type)
         return node
 
     def _visit_CastExpression(self, node: ASTNode) -> ASTNode:
@@ -262,6 +305,7 @@ class ExpressionAnalyzerMixin(AnalyzerBase):
         return node
 
     def _visit_LambdaExpression(self, node: ASTNode) -> ASTNode:
+        """Analyze a lambda expression in its parameter scope."""
         declaration = node.value
         parameters = tuple(
             self._type_from_ast(param.declared_type)
@@ -281,31 +325,44 @@ class ExpressionAnalyzerMixin(AnalyzerBase):
             self._safe_visit(child)
         self._function_return_types.pop()
         self._leave_scope(previous_scope)
-        self._record_type(node, FunctionType("<lambda>", parameters, return_type))
+        self._record_type(
+            node,
+            FunctionType(
+                "<lambda>",
+                parameters,
+                return_type,
+                tuple(param.name for param in declaration.params),
+                tuple(param.default for param in declaration.params),
+            ),
+        )
         return node
 
     def _visit_CallExpression(self, node: ASTNode) -> ASTNode:
+        """Analyze a call expression and bind its arguments."""
+        if node.value == "super":
+            if not self._class_stack or len(self._class_stack[-1].mro) < 2:
+                self._raise_error("super is only valid in a derived constructor", node)
+            if not self._function_return_types or self._current_function_name != "new":
+                self._raise_error("super is only valid in a constructor", node)
+            parent = self.current_scope.lookup(self._class_stack[-1].mro[1])
+            constructor = parent.methods.get("new") if isinstance(parent, ClassSymbol) else None
+            if constructor is None and len(self._class_stack[-1].bases) == 1:
+                self._raise_error("Parent class has no constructor", node)
+            if len(self._class_stack[-1].bases) > 1:
+                self._check_super_pool(node)
+            elif constructor is not None:
+                self._check_call(node, constructor.type, bound=False)
+            self._record_type(node, NONE)
+            return node
         symbol = self.current_scope.lookup(str(node.value))
         if isinstance(symbol, ClassSymbol):
-            arguments = [self._safe_visit(child) for child in node.children]
             constructor = symbol.methods.get("new")
-            parameters = (
-                constructor.type.parameters
-                if constructor is not None and isinstance(constructor.type, FunctionType)
-                else ()
-            )
-            if len(arguments) != len(parameters):
-                self._raise_error(
-                    f"Constructor '{node.value}' expects {len(parameters)} arguments, got {len(arguments)}", node
-                )
-            for index, (argument, expected) in enumerate(zip(arguments, parameters, strict=False)):
-                actual = self._node_type(argument)
-                if not can_assign(expected, actual):
-                    self._raise_error(
-                        f"Constructor argument {index + 1} of '{node.value}' expects {expected}, got {actual}",
-                        argument,
-                        TypeMismatchError,
-                    )
+            if constructor is not None:
+                self._bind_call_arguments(node, constructor.type, bound=True)
+            elif node.children:
+                self._raise_error(f"Constructor '{node.value}' expects 0 arguments, got {len(node.children)}", node)
+            elif any(field.value is None and not isinstance(field.type, OptionType) for field in symbol.attributes.values()):
+                self._raise_error(f"Class '{node.value}' has required fields but no constructor", node)
             self._record_type(node, symbol.type)
             return node
         if symbol is None or not isinstance(symbol, (FunctionSymbol, VariableSymbol)):
@@ -316,20 +373,8 @@ class ExpressionAnalyzerMixin(AnalyzerBase):
         arguments = [self._safe_visit(child) for child in node.children]
         if node.value in {"Ok", "Err"} and len(arguments) != 1:
             self._raise_error(f"{node.value} expects one argument", node)
-        if len(arguments) != len(signature.parameters) and signature.parameters != (CALLABLE,):
-            self._raise_error(
-                f"Function '{node.value}' expects {len(signature.parameters)} arguments, got {len(arguments)}",
-                node,
-            )
         if signature.parameters != (CALLABLE,):
-            for index, (argument, expected) in enumerate(zip(arguments, signature.parameters, strict=False)):
-                actual = self._node_type(argument)
-                if not can_assign(expected, actual):
-                    self._raise_error(
-                        f"Argument {index + 1} of '{node.value}' expects {expected}, got {actual}",
-                        argument,
-                        TypeMismatchError,
-                    )
+            self._bind_call_arguments(node, signature)
         if node.value == "Ok" and arguments:
             result_type = ResultType(self._node_type(arguments[0]), UnknownType("unknown Result error"))
         elif node.value == "Err" and arguments:
@@ -338,6 +383,47 @@ class ExpressionAnalyzerMixin(AnalyzerBase):
             result_type = signature.returns
         self._record_type(node, result_type)
         return node
+
+    def _check_super_pool(self, node: ASTNode) -> None:
+        """Validate named values against every constructor in the concrete MRO."""
+        current = self._class_stack[-1]
+        if any(argument.type != ASTType.NAMED_ARGUMENT for argument in node.children):
+            self._raise_error("Multiple-inheritance super requires named arguments", node)
+        names: dict[str, SemanticType] = {}
+        required: set[str] = set()
+        for base_name in current.mro[1:]:
+            base = self.current_scope.lookup(base_name)
+            constructor = base.methods.get("new") if isinstance(base, ClassSymbol) else None
+            if constructor is None:
+                continue
+            declaration = constructor.declaration.value.fn
+            parameters = declaration.params[1:] if declaration.params and declaration.params[0].name == "self" else declaration.params
+            expected_types = constructor.type.parameters[1:] if parameters is not declaration.params else constructor.type.parameters
+            for parameter, expected in zip(parameters, expected_types, strict=True):
+                if parameter.name in names:
+                    self._raise_error(f"Constructor parameter '{parameter.name}' collides in MRO", node)
+                names[parameter.name] = expected
+                if parameter.default is None:
+                    required.add(parameter.name)
+        bound: list[ASTNode] = []
+        seen: set[str] = set()
+        for argument in node.children:
+            name = str(argument.value)
+            if name not in names:
+                self._raise_error(f"Unknown super argument '{name}'", argument)
+            if name in seen:
+                self._raise_error(f"Argument '{name}' was provided more than once", argument)
+            seen.add(name)
+            value = self._safe_visit(argument.children[0])
+            if not can_assign(names[name], self._node_type(value)):
+                self._raise_error(f"Super argument '{name}' type mismatch", value, TypeMismatchError)
+            bound.append(value)
+        missing = [name for name in required if name not in seen]
+        if missing:
+            self._raise_error(f"Missing required super argument '{missing[0]}'", node)
+        node.metadata["bound_arguments"] = bound
+        node.metadata["bound_argument_names"] = tuple(argument.value for argument in node.children)
+        node.metadata["bound_argument_types"] = tuple(names[name] for name in node.metadata["bound_argument_names"])
 
     def _visit_PipeExpression(self, node: ASTNode) -> ASTNode:
         left = self._safe_visit(node.children[0])
@@ -393,6 +479,7 @@ class ExpressionAnalyzerMixin(AnalyzerBase):
         return clone
 
     def _visit_ClassMemberAccess(self, node: ASTNode) -> ASTNode:
+        """Analyze member access, calls, and super dispatch."""
         if node.value == "super" and self._class_stack:
             current = self._class_stack[-1]
             base_name = current.mro[1] if len(current.mro) > 1 else (current.bases[0] if current.bases else None)
@@ -434,20 +521,18 @@ class ExpressionAnalyzerMixin(AnalyzerBase):
                 self._raise_error(f"Unknown map member '{member.value}'", member)
             arguments = [self._safe_visit(child) for child in member.children]
             if member.value == "get":
-                if len(arguments) != 2:
-                    self._raise_error("map.get expects key and default arguments", member)
-                if not can_assign(receiver_type.key, self._node_type(arguments[0])):
-                    self._raise_error("map.get key type mismatch", arguments[0], TypeMismatchError)
-                if not can_assign(receiver_type.value, self._node_type(arguments[1])):
-                    self._raise_error("map.get default type mismatch", arguments[1], TypeMismatchError)
+                self._check_call(
+                    member,
+                    FunctionType("map.get", (receiver_type.key, receiver_type.value), parameter_names=("key", "default")),
+                    bound=False,
+                )
                 result_type = receiver_type.value
             else:
-                if len(arguments) != 2:
-                    self._raise_error("map.set expects key and value arguments", member)
-                if not can_assign(receiver_type.key, self._node_type(arguments[0])):
-                    self._raise_error("map.set key type mismatch", arguments[0], TypeMismatchError)
-                if not can_assign(receiver_type.value, self._node_type(arguments[1])):
-                    self._raise_error("map.set value type mismatch", arguments[1], TypeMismatchError)
+                self._check_call(
+                    member,
+                    FunctionType("map.set", (receiver_type.key, receiver_type.value), parameter_names=("key", "value")),
+                    bound=False,
+                )
                 result_type = NONE
             self._record_type(member, result_type)
             self._record_type(node, result_type)
@@ -459,14 +544,18 @@ class ExpressionAnalyzerMixin(AnalyzerBase):
                 self._raise_error(f"Unknown collection member '{member.value}'", member)
             arguments = [self._safe_visit(child) for child in member.children]
             if member.value == "append":
-                if len(arguments) != 1 or not can_assign(receiver_type.element, self._node_type(arguments[0])):
-                    self._raise_error(
-                        "list.append expects one element of the collection type", member, TypeMismatchError
-                    )
+                self._check_call(
+                    member,
+                    FunctionType("list.append", (receiver_type.element,), parameter_names=("value",)),
+                    bound=False,
+                )
                 result_type = NONE
             elif member.value == "get":
-                if len(arguments) != 1 or self._node_type(arguments[0]) not in {INT8, INT32, INT64}:
-                    self._raise_error("list.get expects one integer index", member, TypeMismatchError)
+                self._check_call(
+                    member,
+                    FunctionType("list.get", (INT64,), parameter_names=("index",)),
+                    bound=False,
+                )
                 result_type = receiver_type.element
             else:
                 if arguments:
@@ -484,6 +573,8 @@ class ExpressionAnalyzerMixin(AnalyzerBase):
         member = node.children[0]
         member_name = str(member.value)
         if isinstance(member, ASTNode) and member.type == ASTType.CALL_EXPRESSION:
+            if member_name == "new" and not isinstance(receiver, ClassSymbol):
+                self._raise_error("Constructor 'new' must be called on its class", member)
             method = self._find_method(class_symbol, member_name)
             if method is None:
                 self._raise_error(f"Unknown member '{member_name}' on '{class_symbol.name}'", member)
@@ -496,44 +587,122 @@ class ExpressionAnalyzerMixin(AnalyzerBase):
         attribute = self._find_attribute(class_symbol, member_name)
         if attribute is None:
             self._raise_error(f"Unknown member '{member_name}' on '{class_symbol.name}'", member)
+        if (
+            self._constructor_initialized_fields is not None
+            and not self._checking_assignment_target
+            and node.value == "self"
+            and member_name not in self._constructor_initialized_fields
+        ):
+            self._raise_error(f"Field '{member_name}' read before constructor initialization", member)
         self._record_type(member, attribute.type)
         self._record_type(node, attribute.type)
         return node
 
     def _find_method(self, class_symbol: ClassSymbol, name: str) -> FunctionSymbol | None:
+        """Find a method through a class's MRO."""
         method = class_symbol.methods.get(name)
         if method is not None:
             return method
-        for base_name in class_symbol.bases:
+        for base_name in class_symbol.mro[1:] if class_symbol.mro else class_symbol.bases:
             base = self.current_scope.lookup(base_name)
             if isinstance(base, ClassSymbol):
-                method = self._find_method(base, name)
+                method = base.methods.get(name)
                 if method is not None:
                     return method
         return None
 
     def _find_attribute(self, class_symbol: ClassSymbol, name: str) -> VariableSymbol | None:
+        """Find an attribute through a class's MRO."""
         attribute = class_symbol.attributes.get(name)
         if attribute is not None:
             return attribute
-        for base_name in class_symbol.bases:
+        for base_name in class_symbol.mro[1:] if class_symbol.mro else class_symbol.bases:
             base = self.current_scope.lookup(base_name)
             if isinstance(base, ClassSymbol):
-                attribute = self._find_attribute(base, name)
+                attribute = base.attributes.get(name)
                 if attribute is not None:
                     return attribute
         return None
 
-    def _check_call(self, node: ASTNode, signature: FunctionType, *, bound: bool = True) -> None:
+    def _check_call(
+        self,
+        node: ASTNode,
+        signature: FunctionType,
+        *,
+        bound: bool = True,
+        require_named: bool = False,
+    ) -> None:
+        """Validate a call against its function signature."""
+        self._bind_call_arguments(node, signature, bound=bound, require_named=require_named)
+
+    def _bind_call_arguments(
+        self,
+        node: ASTNode,
+        signature: FunctionType,
+        *,
+        bound: bool = False,
+        require_named: bool = False,
+    ) -> list[ASTNode]:
+        """Bind positional and named arguments to a signature."""
         arguments = [self._safe_visit(child) for child in node.children]
-        parameters = signature.parameters[1:] if bound and signature.parameters else signature.parameters
+        has_receiver = bound and signature.parameter_names and signature.parameter_names[0] == "self"
+        parameters = signature.parameters[1:] if has_receiver and signature.parameters else signature.parameters
         if parameters == (CALLABLE,):
-            return
-        if len(arguments) != len(parameters):
-            self._raise_error(
-                f"Function expects {len(parameters)} arguments, got {len(arguments)}",
-                node,
-            )
-        for argument, expected in zip(arguments, parameters, strict=False):
+            return arguments
+        names = signature.parameter_names[1:] if has_receiver else signature.parameter_names
+        defaults = signature.defaults[1:] if has_receiver else signature.defaults
+        if len(names) != len(parameters):
+            names = tuple(str(index) for index in range(len(parameters)))
+        bound_arguments: list[ASTNode | None] = [None] * len(parameters)
+        supplied = [False] * len(parameters)
+        source_indices: list[int] = []
+        if (
+            all(argument.type != ASTType.NAMED_ARGUMENT for argument in arguments)
+            and not any(default is not None for default in defaults)
+            and len(arguments) != len(parameters)
+        ):
+            self._raise_error(f"Function expects {len(parameters)} arguments, got {len(arguments)}", node)
+        next_position = 0
+        named_seen = False
+        for argument in arguments:
+            if argument.type == ASTType.NAMED_ARGUMENT:
+                named_seen = True
+                name = str(argument.value)
+                if name not in names:
+                    self._raise_error(f"Unknown argument '{name}'", argument)
+                index = names.index(name)
+                if bound_arguments[index] is not None:
+                    self._raise_error(f"Argument '{name}' was provided more than once", argument)
+                bound_arguments[index] = argument.children[0]
+                supplied[index] = True
+                source_indices.append(index)
+            else:
+                if named_seen:
+                    self._raise_error("Positional argument cannot follow named argument", argument)
+                if next_position >= len(parameters):
+                    self._raise_error(f"Function expects at most {len(parameters)} arguments", node)
+                bound_arguments[next_position] = argument
+                supplied[next_position] = True
+                source_indices.append(next_position)
+                next_position += 1
+        for index, expected in enumerate(parameters):
+            if bound_arguments[index] is None:
+                default = defaults[index] if index < len(defaults) else None
+                if default is None:
+                    self._raise_error(f"Missing required argument '{names[index]}'", node)
+                bound_arguments[index] = default
+            argument = bound_arguments[index]
             if not can_assign(expected, self._node_type(argument)):
-                self._raise_error("Call argument type mismatch", argument, TypeMismatchError)
+                self._raise_error(
+                    f"Argument {index + 1} expects {expected}, got {self._node_type(argument)}",
+                    argument,
+                    TypeMismatchError,
+                )
+        if require_named and any(argument.type != ASTType.NAMED_ARGUMENT for argument in arguments):
+            self._raise_error("Multiple-inheritance super requires named arguments", node)
+        node.metadata["bound_arguments"] = bound_arguments
+        node.metadata["bound_argument_defaults"] = [not value for value in supplied]
+        node.metadata["bound_argument_names"] = names
+        node.metadata["bound_argument_types"] = parameters
+        node.metadata["bound_argument_source_indices"] = source_indices
+        return [argument for argument in bound_arguments if argument is not None]

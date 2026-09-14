@@ -143,7 +143,7 @@ class StatementParserMixin:
         return body
 
     def _get_wrapped_params(self, *, allow_self: bool = False) -> list[ASTTypeValue]:
-        """Parses a comma-separated parameter list (name[: type]).
+        """Parses a comma-separated parameter list (name[: type][= default]).
 
         ``self`` is accepted only when the caller identifies an instance
         method. Callers check for an empty parameter list before calling.
@@ -165,9 +165,16 @@ class StatementParserMixin:
                     type_name = str(declared_type.value)
                 else:
                     attr_type, type_name = self._define_attribute_type()
+            default = self._expression() if self._accept({TokenOperator.EQUAL}) else None
 
             params.append(
-                ASTTypeValue(name=param_name.value, value=attr_type, type_name=type_name, declared_type=declared_type)
+                ASTTypeValue(
+                    name=param_name.value,
+                    value=attr_type,
+                    type_name=type_name,
+                    declared_type=declared_type,
+                    default=default,
+                )
             )
 
             if (token_t := self._current_token()) and token_t.type == TokenDelimiter.COMMA:
@@ -431,6 +438,7 @@ class StatementParserMixin:
         return self._parse_match(expression=True)
 
     def _function_statement(self, *, allow_self: bool = False) -> ASTNode:
+        """Parse a function or method declaration."""
         """Parses function declarations."""
         token_f = self._match({TokenKeyword.FN, TokenKeyword.FUNCTION})
 
@@ -556,6 +564,7 @@ class StatementParserMixin:
         )
 
     def _class_attribute_definition(self, is_static: bool, is_pub: bool, is_const: bool) -> ASTNode:
+        """Parse a class attribute declaration and optional initializer."""
         """Parse class attribute definitions with optional visibility and const modifiers."""
         identifier_token = self._match({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER})
 

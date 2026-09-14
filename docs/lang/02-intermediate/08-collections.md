@@ -155,8 +155,53 @@ The current LLVM runtime also lowers homogeneous primitive maps:
 `map[bool, bool]`.
 
 The key and value types are independent. Key uniqueness, lookup behavior, and
-map ordering belong to later compiler stages. The planned runtime map API uses
-`get(key, default)` and `set(key, value)`.
+map ordering belong to later compiler stages. The runtime map API is
+documented under [Map operations](#map-operations).
+
+## List operations
+
+Three list methods are lowered by the current codegen:
+
+| Method | Return | Notes |
+|---|---|---|
+| `append(value)` | `None` | appends `value` to the end of the list |
+| `len()` | `int64` | returns the current element count |
+| `get(index)` | `T` | returns the element at `index`; out-of-range traps |
+
+The codegen supports element types `int32`, `int64`, `float32`, `float64`,
+and `bool`. Other element types are not lowered and produce a codegen error
+at runtime. The runtime source is `src/runtime/lists.c`; the e2e suite in
+`tests/codegen/test_list_operations.py` covers all three methods.
+
+```sigil
+let values: list[int32] = [1, 2, 3]
+values.append(4)
+print(values.len())          # 4
+print(values.get(0))         # 1
+```
+
+## Map operations
+
+Two map methods are lowered by the current codegen:
+
+| Method | Return | Notes |
+|---|---|---|
+| `get(key, fallback)` | `V` | returns the value for `key`, or `fallback` if absent |
+| `set(key, value)` | `None` | stores `value` under `key`, replacing any prior value |
+
+The codegen currently supports only `map[string, int32]` and
+`map[int32, int32]`. Other key/value combinations produce the codegen error
+`Only map[string, int32] and map[int32, int32] operations are lowered`
+(cite `src/codegen/expressions.py`). The runtime source is `src/runtime/maps.c`;
+`tests/codegen/test_maps.py` and `tests/codegen/test_numeric_maps.py` exercise
+both methods.
+
+```sigil
+let counts: map[string, int32] = {'ana': 1, 'bia': 2}
+counts.set('caio', 3)
+print(counts.get('caio', 0))   # 3
+print(counts.get('zzz', 0))     # 0 (fallback)
+```
 
 ## Nested Generics
 

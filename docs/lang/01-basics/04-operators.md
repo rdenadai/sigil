@@ -1,6 +1,13 @@
 # Operators and Assignment
 
-> **Status:** parser-only
+> **Status:** parser, analyzer, and native code generation implemented.
+
+## Reserved operators
+
+The compound operator `**=` is lexed but rejected by the semantic analyzer.
+The binary operator `**` is accepted by the analyzer but not yet lowered
+by the native code generator. Multiply the value in a loop until exponentiation
+support is added.
 
 ## Overview
 
@@ -47,10 +54,12 @@ logical layers. Pipe chains are parsed after assignment expressions.
 
 ## Semantics
 
-`=` initializes a declaration or assigns an existing target. `:=` and compound
-operators are represented as assignment expressions. Valid assignment targets
-are identifiers and member accesses. `++` and `--` are postfix unary nodes;
-the current parser does not accept prefix forms.
+`=` initializes a declaration or performs the first write to a target. `:=`
+reassigns an initialized target and evaluates to the assigned value. Compound
+operators also require an initialized target. For `Option[T]`, compounds apply
+to the payload and trap when the value is `None`. Valid assignment targets are
+identifiers and member accesses. `++` and `--` are postfix unary nodes; the
+current parser does not accept prefix forms.
 
 ## Examples
 

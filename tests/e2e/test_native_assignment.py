@@ -1,0 +1,149 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from tests.e2e.native_harness import E2E_SKIP, run_program
+
+
+pytestmark = [pytest.mark.e2e, E2E_SKIP]
+
+
+def test_native_compiler_accepts_named_managed_temporary_arguments(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn pair(left: int32, right: int32) -> int32:
+    return left + right
+
+fn main() -> int32:
+    return pair(right=2, left=40)
+""",
+    )
+
+    assert result.returncode == 42, result.stderr
+
+
+def test_native_compiler_preserves_named_managed_identifier_argument(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn first(values: list[int32]) -> int32:
+    return values.get(0)
+
+fn main() -> int32:
+    let values: list[int32] = [42]
+    return first(values=values)
+""",
+    )
+
+    assert result.returncode == 42, result.stderr
+
+
+def test_native_compiler_returns_walrus_value(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> int32:
+    let value: int32 = 1
+    let result: int32 = (value := 41)
+    return result
+""",
+    )
+
+    assert result.returncode == 41, result.stderr
+
+
+def test_native_compiler_compounds_option_payload(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> int32:
+    let value: Option[int32] = 2
+    value += 40
+    return 42
+""",
+    )
+
+    assert result.returncode == 42, result.stderr
+
+
+def test_native_compiler_traps_compound_option_none(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> int32:
+    let value: Option[int32] = None
+    value += 1
+    return 0
+""",
+    )
+
+    assert result.returncode != 0
+
+
+def test_native_compiler_compounds_option_field_payload(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """class Counter:
+    value: Option[int32]
+
+    fn new():
+        self.value = 2
+
+    fn increment() -> int32:
+        self.value += 40
+        return 42
+
+fn main() -> int32:
+    let counter: Counter = Counter()
+    return counter.increment()
+""",
+    )
+
+    assert result.returncode == 42, result.stderr
+
+
+def test_native_compiler_retains_managed_field_read_in_local(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """class Box:
+    values: list[int32]
+
+    fn new(values: list[int32]):
+        self.values = values
+
+    fn read() -> int32:
+        let copy: list[int32] = self.values
+        return copy.get(0)
+
+fn main() -> int32:
+    let box: Box = Box([42])
+    return box.read()
+""",
+    )
+
+    assert result.returncode == 42, result.stderr
+
+
+def test_native_compiler_preserves_managed_walrus_alias(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> int32:
+    let first: list[int32] = [7]
+    let second: list[int32] = (first := [42])
+    first := [1]
+    return second.get(0)
+""",
+    )
+
+    assert result.returncode == 42, result.stderr
+
+
+def test_native_compiler_returns_option_compound_expression(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> int32:
+    let value: Option[int32] = 1
+    let result: Option[int32] = (value += 1)
+    return 42
+""",
+    )
+
+    assert result.returncode == 42, result.stderr

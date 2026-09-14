@@ -67,8 +67,8 @@ function_declaration = [ async ], [ reloadable ], function_keyword,
 function_keyword = "fn" | "function";
 function_name = identifier | "main";
 parameter_list = parameter, { comma, parameter };
-parameter = identifier, [ colon, type ];
-method_parameter = ( "self" | identifier ), [ colon, type ];
+parameter = identifier, [ colon, type ], [ equal, expression ];
+method_parameter = ( "self" | identifier ), [ colon, type ], [ equal, expression ];
 effect_clause = ampersand, lbrace, effect_type, { comma, effect_type }, rbrace;
 
 class_declaration = [ "abstract" ], "class", identifier,
@@ -94,8 +94,8 @@ abstract_method_signature = function_keyword, identifier, lparen,
                            [ arrow, type ], [ effect_clause ], newline;
 (* A bodyless method signature is valid only inside an abstract class. A
    concrete subclass must implement every inherited abstract method. *)
-(* Constructors are ordinary methods named `new`; cooperative construction
-   requires explicit `super.new(...)` calls in MRO order. *)
+(* Constructors are ordinary methods named `new`. `super(...)` continues
+   cooperative construction through the concrete C3 MRO. *)
 
 record_declaration = "record", identifier, [ type_parameters ], colon,
                     record_block;
@@ -233,8 +233,9 @@ factor = literal
        | quote_expression
        | parenthesized_expression
        | placeholder_expression;
-call_expression = ( identifier | member_access ), lparen,
-                  [ expression, { comma, expression } ], rparen;
+ call_expression = ( identifier | "super" | member_access ), lparen,
+                  [ call_argument, { comma, call_argument } ], rparen;
+call_argument = expression | identifier, equal, expression;
 member_access = ( identifier | "self" | "super" ), { dot, identifier };
 self_expression = "self";
 lambda_expression = ( "lambda" | lambda_symbol ), [ parameter_list ],
