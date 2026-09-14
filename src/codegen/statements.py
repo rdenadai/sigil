@@ -20,17 +20,19 @@ from src.parser.schema import ASTType
 
 
 class StatementCodegenMixin:
-    def _emit_function(self, node):
+    def _emit_function(self, node, signature=None, function_name=None):
         """Emit LLVM for a top-level function."""
         declaration = node.value
         symbol = self._analysis["symbols"].get(declaration.name)
         if not symbol or not isinstance(symbol.type, FunctionType):
             raise self._error(f"Missing signature for function '{declaration.name}'")
+        signature = signature or symbol.type
+        function_name = function_name or declaration.name
         function_type = ir.FunctionType(
-            self._llvm_type(symbol.type.returns),
-            [self._llvm_type(parameter) for parameter in symbol.type.parameters],
+            self._llvm_type(signature.returns),
+            [self._llvm_type(parameter) for parameter in signature.parameters],
         )
-        function = ir.Function(self.module, function_type, name=declaration.name)
+        function = ir.Function(self.module, function_type, name=function_name)
         self._builder = ir.IRBuilder(function.append_basic_block("entry"))
         self._locals = {}
         self._local_semantic_types = {}
@@ -42,7 +44,7 @@ class StatementCodegenMixin:
         self._closure_locals = {}
         self._is_constructor = False
         for parameter, argument, parameter_type in zip(
-            declaration.params, function.args, symbol.type.parameters, strict=True
+            declaration.params, function.args, signature.parameters, strict=True
         ):
             slot = self._builder.alloca(argument.type, name=parameter.name)
             self._builder.store(argument, slot)

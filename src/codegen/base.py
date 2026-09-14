@@ -141,11 +141,36 @@ class CodegenBase:
                 self._emit_vtable(node.value)
         for node in self._ast.get("body", []):
             if node.type == ASTType.FUNCTION_DECLARATION:
-                self._emit_function(node)
+                declaration = node.value
+                symbol = self._analysis["symbols"].get(declaration.name)
+                type_parameters = getattr(symbol, "type_parameters", ())
+                if not type_parameters:
+                    self._emit_function(node)
+                    continue
+                specializations = {
+                    tuple(call.metadata["resolved_type_arguments"]): call.metadata["specialized_signature"]
+                    for call in self._nodes(self._ast)
+                    if call.type == ASTType.CALL_EXPRESSION
+                    and call.value == declaration.name
+                    and "resolved_type_arguments" in call.metadata
+                    and "specialized_signature" in call.metadata
+                }
+                for type_arguments, signature in specializations.items():
+                    self._emit_function(
+                        node, signature, self._specialized_function_name(declaration.name, type_arguments)
+                    )
         main = next((node for node in self._ast.get("body", []) if node.type == ASTType.MAIN_DECLARATION), None)
         if main is not None:
             self._emit_main(main)
         return str(self.module)
+
+    @staticmethod
+    def _specialized_function_name(function_name: str, type_arguments: tuple[object, ...]) -> str:
+        """Return a stable LLVM name for one generic function specialization."""
+        suffix = ".".join(
+            str(argument).replace("[", "_").replace("]", "").replace(", ", "_") for argument in type_arguments
+        )
+        return f"{function_name}.{suffix}"
 
     def _validate_types(self) -> None:
         node_types = self._analysis.get("node_types")

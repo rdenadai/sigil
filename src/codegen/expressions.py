@@ -44,6 +44,8 @@ class ExpressionCodegenMixin:
             )
             else self._analysis["node_types"].get(id(node))
         )
+        if node.type == ASTType.IDENTIFIER:
+            semantic_type = self._local_semantic_types.get(str(node.value), semantic_type)
         length = len(node.children) if node.type == ASTType.ARRAY_LITERAL else None
         llvm_type = self._llvm_type(semantic_type, length=length)
         if (
@@ -158,7 +160,11 @@ class ExpressionCodegenMixin:
                 if node.children:
                     raise self._error(f"Class '{node.value}' has no constructor accepting arguments")
                 return self._emit_empty_class_instance(str(node.value), llvm_type)
-            function = self.module.globals.get(str(node.value))
+            function_name = str(node.value)
+            resolved_type_arguments = node.metadata.get("resolved_type_arguments")
+            if resolved_type_arguments:
+                function_name = self._specialized_function_name(function_name, tuple(resolved_type_arguments))
+            function = self.module.globals.get(function_name)
             arguments, temporaries = self._emit_call_arguments(
                 node.children,
                 node.metadata.get("bound_arguments"),
