@@ -94,8 +94,8 @@ def test_codegen_lowers_len_list_via_struct_field() -> None:
             let n: int32 = len(xs)
         """
     )
-    assert 'getelementptr' in ir_text
-    assert 'sigil.list.i32' in ir_text
+    assert "getelementptr" in ir_text
+    assert "sigil.list.i32" in ir_text
     assert "load" in ir_text
 
 
@@ -107,7 +107,7 @@ def test_codegen_lowers_len_map_via_struct_field() -> None:
             let n: int32 = len(m)
         """
     )
-    assert 'sigil.map.string.i32' in ir_text
+    assert "sigil.map.string.i32" in ir_text
 
 
 def test_codegen_lowers_abs_int32_to_intrinsic() -> None:
@@ -117,7 +117,7 @@ def test_codegen_lowers_abs_int32_to_intrinsic() -> None:
             let v: int32 = abs(7)
         """
     )
-    assert 'llvm.abs.i32' in ir_text
+    assert "llvm.abs.i32" in ir_text
 
 
 def test_codegen_lowers_abs_int64_to_intrinsic() -> None:
@@ -128,7 +128,7 @@ def test_codegen_lowers_abs_int64_to_intrinsic() -> None:
             let v: int64 = abs(x)
         """
     )
-    assert 'llvm.abs.i64' in ir_text
+    assert "llvm.abs.i64" in ir_text
 
 
 def test_codegen_lowers_abs_float_to_fabs() -> None:

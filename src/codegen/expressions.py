@@ -845,9 +845,7 @@ class ExpressionCodegenMixin:
         int32 = ir.IntType(32)
         if isinstance(value.type, ir.PointerType) and value.type.pointee == ir.IntType(8):
             function_type = ir.FunctionType(int64, [value.type])
-            runtime = self.module.globals.get("strlen") or ir.Function(
-                self.module, function_type, name="strlen"
-            )
+            runtime = self.module.globals.get("strlen") or ir.Function(self.module, function_type, name="strlen")
             raw_length = self._builder.call(runtime, (value,), name="strlen_call")
             return self._builder.trunc(raw_length, int32, name="string_length")
         if isinstance(value.type, ir.PointerType) and isinstance(value.type.pointee, ir.IdentifiedStructType):
@@ -875,9 +873,7 @@ class ExpressionCodegenMixin:
                 ir.FunctionType(llvm_type, [llvm_type, ir.IntType(1)]),
                 name=intrinsic_name,
             )
-            return self._builder.call(
-                intrinsic, (value, ir.Constant(ir.IntType(1), 0)), name="abs"
-            )
+            return self._builder.call(intrinsic, (value, ir.Constant(ir.IntType(1), 0)), name="abs")
         if isinstance(llvm_type, ir.FloatType):
             intrinsic_name = "llvm.fabs.f32"
             intrinsic = self.module.globals.get(intrinsic_name) or ir.Function(

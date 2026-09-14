@@ -59,15 +59,11 @@ class SemanticAnalyzer(
         )
         self.current_scope.define(
             "min",
-            FunctionSymbol(
-                "min", FunctionType("min", parameters=(CALLABLE, CALLABLE), returns=CALLABLE)
-            ),
+            FunctionSymbol("min", FunctionType("min", parameters=(CALLABLE, CALLABLE), returns=CALLABLE)),
         )
         self.current_scope.define(
             "max",
-            FunctionSymbol(
-                "max", FunctionType("max", parameters=(CALLABLE, CALLABLE), returns=CALLABLE)
-            ),
+            FunctionSymbol("max", FunctionType("max", parameters=(CALLABLE, CALLABLE), returns=CALLABLE)),
         )
         for module_name in ("stdlib.math", "math", "app.math"):
             module = ModuleSymbol(module_name, CALLABLE)
