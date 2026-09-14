@@ -163,6 +163,14 @@ class ExpressionCodegenMixin:
                 return ir.Constant(llvm_type, [ir.Constant(ir.IntType(1), 1 if node.value == "Ok" else 0), payload])
             if node.value == "print":
                 return self._emit_builtin_print(node)
+            if node.value == "len":
+                return self._emit_builtin_len(node, llvm_type)
+            if node.value == "abs":
+                return self._emit_builtin_abs(node)
+            if node.value == "min":
+                return self._emit_builtin_minmax(node, take_min=True)
+            if node.value == "max":
+                return self._emit_builtin_minmax(node, take_min=False)
             constructor_name = str(node.value)
             resolved_type_arguments = node.metadata.get("resolved_type_arguments")
             if resolved_type_arguments:
@@ -828,3 +836,84 @@ class ExpressionCodegenMixin:
         result = self._builder.call(runtime, (value,), name="print_call")
         self._release_call_temporaries([])
         return result
+
+    def _emit_builtin_len(self, node: ASTNode, llvm_type: ir.Type) -> ir.Value:
+        if len(node.children) != 1:
+            raise self._error("len requires exactly one argument")
+        value = self._emit_expression(node.children[0])
+        int64 = ir.IntType(64)
+        int32 = ir.IntType(32)
+        if isinstance(value.type, ir.PointerType) and value.type.pointee == ir.IntType(8):
+            function_type = ir.FunctionType(int64, [value.type])
+            runtime = self.module.globals.get("strlen") or ir.Function(
+                self.module, function_type, name="strlen"
+            )
+            raw_length = self._builder.call(runtime, (value,), name="strlen_call")
+            return self._builder.trunc(raw_length, int32, name="string_length")
+        if isinstance(value.type, ir.PointerType) and isinstance(value.type.pointee, ir.IdentifiedStructType):
+            struct_type = value.type.pointee
+            if struct_type.name.startswith(("sigil.list.", "sigil.set.", "sigil.map.")):
+                length_ptr = self._builder.gep(
+                    value, [ir.Constant(int32, 0), ir.Constant(int32, 1)], inbounds=True, name="length_ptr"
+                )
+                raw_length = self._builder.load(length_ptr, name="length_raw")
+                return self._builder.trunc(raw_length, int32, name="collection_length")
+        raise self._error(f"len does not support argument type {value.type}")
+
+    def _emit_builtin_abs(self, node: ASTNode) -> ir.Value:
+        if len(node.children) != 1:
+            raise self._error("abs requires exactly one argument")
+        value = self._emit_expression(node.children[0])
+        llvm_type = value.type
+        if isinstance(llvm_type, ir.IntType):
+            width = llvm_type.width
+            if width not in {32, 64}:
+                raise self._error(f"abs does not support integer width {width}")
+            intrinsic_name = f"llvm.abs.i{width}"
+            intrinsic = self.module.globals.get(intrinsic_name) or ir.Function(
+                self.module,
+                ir.FunctionType(llvm_type, [llvm_type, ir.IntType(1)]),
+                name=intrinsic_name,
+            )
+            return self._builder.call(
+                intrinsic, (value, ir.Constant(ir.IntType(1), 0)), name="abs"
+            )
+        if isinstance(llvm_type, ir.FloatType):
+            intrinsic_name = "llvm.fabs.f32"
+            intrinsic = self.module.globals.get(intrinsic_name) or ir.Function(
+                self.module, ir.FunctionType(llvm_type, [llvm_type]), name=intrinsic_name
+            )
+            return self._builder.call(intrinsic, (value,), name="abs")
+        if isinstance(llvm_type, ir.DoubleType):
+            intrinsic_name = "llvm.fabs.f64"
+            intrinsic = self.module.globals.get(intrinsic_name) or ir.Function(
+                self.module, ir.FunctionType(llvm_type, [llvm_type]), name=intrinsic_name
+            )
+            return self._builder.call(intrinsic, (value,), name="abs")
+        raise self._error(f"abs does not support argument type {llvm_type}")
+
+    def _emit_builtin_minmax(self, node: ASTNode, *, take_min: bool) -> ir.Value:
+        if len(node.children) != 2:
+            raise self._error("min/max require exactly two arguments")
+        left = self._emit_expression(node.children[0])
+        right = self._emit_expression(node.children[1])
+        if left.type != right.type:
+            raise self._error("min/max arguments must share a type")
+        llvm_type = left.type
+        predicate = "<" if take_min else ">"
+        if isinstance(llvm_type, ir.IntType):
+            cmp = self._builder.icmp_signed(predicate, left, right, name="cmp")
+            return self._builder.select(cmp, left, right, name="minmax")
+        if isinstance(llvm_type, ir.FloatType):
+            intrinsic_name = ("llvm.minnum" if take_min else "llvm.maxnum") + ".f32"
+            intrinsic = self.module.globals.get(intrinsic_name) or ir.Function(
+                self.module, ir.FunctionType(llvm_type, [llvm_type, llvm_type]), name=intrinsic_name
+            )
+            return self._builder.call(intrinsic, (left, right), name="minmax")
+        if isinstance(llvm_type, ir.DoubleType):
+            intrinsic_name = ("llvm.minnum" if take_min else "llvm.maxnum") + ".f64"
+            intrinsic = self.module.globals.get(intrinsic_name) or ir.Function(
+                self.module, ir.FunctionType(llvm_type, [llvm_type, llvm_type]), name=intrinsic_name
+            )
+            return self._builder.call(intrinsic, (left, right), name="minmax")
+        raise self._error(f"min/max do not support argument type {llvm_type}")
