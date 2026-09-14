@@ -451,12 +451,14 @@ class ExpressionAnalyzerMixin(CallableAnalyzerMixin, AnalyzerBase):
             self._raise_error(f"{node.value} expects one argument", node)
         if signature.parameters != (CALLABLE,):
             signature = self._specialize_call(node, signature, symbol)
-        if node.value not in {"print", "min", "max", "abs", "len"} and signature.parameters != (CALLABLE,):
+        if node.value not in {"print", "min", "max", "abs", "len", "range"} and signature.parameters != (CALLABLE,):
             self._bind_call_arguments(node, signature)
-        if node.value in {"print", "min", "max", "abs", "len"}:
-            expected = {"print": 1, "min": 2, "max": 2, "abs": 1, "len": 1}[node.value]
-            if len(arguments) != expected:
+        if node.value in {"print", "min", "max", "abs", "len", "range"}:
+            expected = {"print": 1, "min": 2, "max": 2, "abs": 1, "len": 1, "range": -1}[node.value]
+            if expected != -1 and len(arguments) != expected:
                 self._raise_error(f"{node.value} expects {expected} argument(s), got {len(arguments)}", node)
+            if node.value == "range" and len(arguments) not in {1, 2, 3}:
+                self._raise_error(f"range expects 1, 2, or 3 arguments, got {len(arguments)}", node)
         if node.value == "Ok" and arguments:
             result_type = ResultType(self._node_type(arguments[0]), UnknownType("unknown Result error"))
         elif node.value == "Err" and arguments:
@@ -466,6 +468,11 @@ class ExpressionAnalyzerMixin(CallableAnalyzerMixin, AnalyzerBase):
             result_type = first_type
         elif node.value == "len":
             result_type = INT32
+        elif node.value == "range" and arguments:
+            from src.analyzer.types import RangeType
+
+            element = self._node_type(arguments[0])
+            result_type = RangeType(element)
         else:
             result_type = signature.returns
         self._record_type(node, result_type)

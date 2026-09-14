@@ -165,6 +165,8 @@ class ExpressionCodegenMixin:
                 return self._emit_builtin_print(node)
             if node.value == "input":
                 return self._emit_builtin_input()
+            if node.value == "range":
+                return self._emit_builtin_range(node)
             if node.value == "len":
                 return self._emit_builtin_len(node, llvm_type)
             if node.value == "abs":
@@ -813,6 +815,39 @@ class ExpressionCodegenMixin:
         if function is None:
             function = ir.Function(self.module, ir.FunctionType(ir.VoidType(), [param_type]), name=name)
         return function
+
+    def _emit_builtin_range(self, node) -> ir.Value:
+        """Lower range(stop), range(start, stop), or range(start, stop, step).
+
+        Produces an opaque sigil.range struct {i32, i32, i32} on the stack
+        and returns a pointer to it. The struct is consumed by the for-loop
+        emitter in src/codegen/statements.py, which extracts the fields and
+        branches on the sign of step to drive ascending or descending
+        iteration.
+        """
+        int32 = ir.IntType(32)
+        range_type = self._range_type
+        zero = ir.Constant(int32, 0)
+        one = ir.Constant(int32, 1)
+        if len(node.children) == 1:
+            start = zero
+            stop = self._emit_expression(node.children[0], INT32)
+            step = one
+        elif len(node.children) == 2:
+            start = self._emit_expression(node.children[0], INT32)
+            stop = self._emit_expression(node.children[1], INT32)
+            step = one
+        else:
+            start = self._emit_expression(node.children[0], INT32)
+            stop = self._emit_expression(node.children[1], INT32)
+            step = self._emit_expression(node.children[2], INT32)
+        slot = self._builder.alloca(range_type, name="range")
+        undef = ir.Constant(range_type, None)
+        with_start = self._builder.insert_value(undef, start, 0, name="range_start")
+        with_both = self._builder.insert_value(with_start, stop, 1, name="range_stop")
+        final = self._builder.insert_value(with_both, step, 2, name="range_step")
+        self._builder.store(final, slot)
+        return slot
 
     def _emit_builtin_print(self, node: ASTNode) -> ir.Value:
         if not node.children:

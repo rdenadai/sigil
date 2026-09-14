@@ -137,6 +137,9 @@ class CodegenBase:
         self._complex_type = self.module.context.get_identified_type("sigil.complex")
         if self._complex_type.is_opaque:
             self._complex_type.set_body(ir.DoubleType(), ir.DoubleType())
+        self._range_type = self.module.context.get_identified_type("sigil.range")
+        if self._range_type.is_opaque:
+            self._range_type.set_body(ir.IntType(32), ir.IntType(32), ir.IntType(32))
 
     @staticmethod
     def _error(message: str) -> CodegenError:
@@ -392,6 +395,8 @@ class CodegenBase:
             return ir.IntType(8).as_pointer()
         if semantic_type == COMPLEX:
             return self._complex_type.as_pointer()
+        if isinstance(semantic_type, RangeType):
+            return self._range_type.as_pointer()
         if isinstance(semantic_type, ClassType):
             class_type = self._class_types.get(semantic_type.name)
             if class_type is None:
