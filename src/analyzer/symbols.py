@@ -26,6 +26,7 @@ class FunctionSymbol(Symbol):
     signature: FunctionType = field(default_factory=lambda: FunctionType("callable"))
     declaration: Any = None
     is_static: bool = False
+    type_parameters: tuple[str, ...] = ()
 
 
 @dataclass(slots=True)
@@ -34,6 +35,7 @@ class ClassSymbol(Symbol):
     mro: tuple[str, ...] = ()
     attributes: dict[str, VariableSymbol] = field(default_factory=dict)
     methods: dict[str, FunctionSymbol] = field(default_factory=dict)
+    type_parameters: tuple[str, ...] = ()
 
 
 @dataclass(slots=True)

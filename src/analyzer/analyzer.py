@@ -63,6 +63,8 @@ class SemanticAnalyzer(
             name = node.value.name
             if self.current_scope.contains_local(name):
                 self._raise_error(f"Function '{name}' already declared", node)
+            type_parameters = self._type_parameter_names(node.value.type_parameters, node)
+            self._push_type_parameters(type_parameters)
             params = tuple(
                 self._type_from_ast(param.declared_type)
                 if param.declared_type is not None
@@ -74,6 +76,7 @@ class SemanticAnalyzer(
                 if node.value.return_type_node is not None
                 else self._annotation_type(node.value.return_type, node.value.return_type_name)
             )
+            self._pop_type_parameters()
             if node.type == ASTType.MAIN_DECLARATION:
                 returns = INT32
             self.current_scope.define(
@@ -88,6 +91,7 @@ class SemanticAnalyzer(
                         tuple(param.default for param in node.value.params),
                     ),
                     node,
+                    type_parameters=type_parameters,
                 ),
             )
 
@@ -97,8 +101,12 @@ class SemanticAnalyzer(
                 continue
             if self.current_scope.contains_local(node.value):
                 self._raise_error(f"Class '{node.value}' already declared", node)
+            type_parameters = self._type_parameter_names(node.metadata.get("type_parameters", ()), node)
             bases = tuple(node.metadata.get("bases", ()))
-            self.current_scope.define(node.value, ClassSymbol(node.value, ClassType(node.value, bases), bases=bases))
+            self.current_scope.define(
+                node.value,
+                ClassSymbol(node.value, ClassType(node.value, bases), bases=bases, type_parameters=type_parameters),
+            )
         self._validate_class_mro()
 
     def _validate_class_mro(self) -> None:
