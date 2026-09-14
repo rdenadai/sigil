@@ -24,7 +24,7 @@ from src.analyzer.types import (
     STRING,
     SemanticType,
 )
-from src.parser.schema import ASTNode, ASTType
+from src.parser.schema import ASTNode
 
 
 _CAST_TO_LLVM_TYPE = {
@@ -101,18 +101,14 @@ class CastCodegenMixin:
         return source
 
     def _cast_string_to_int(self, target_type: SemanticType, source: ir.Value, node: ASTNode) -> ir.Value:
-        runtime_name = (
-            "sigil_parse_i64_value" if target_type == INT64 else "sigil_parse_i32_value"
-        )
+        runtime_name = "sigil_parse_i64_value" if target_type == INT64 else "sigil_parse_i32_value"
         result_type = _CAST_TO_LLVM_TYPE[target_type]
         function_type = ir.FunctionType(result_type, [source.type])
         runtime = self.module.globals.get(runtime_name) or ir.Function(self.module, function_type, name=runtime_name)
         return self._builder.call(runtime, (source,), name="cast_int_value")
 
     def _cast_string_to_float(self, target_type: SemanticType, source: ir.Value, node: ASTNode) -> ir.Value:
-        runtime_name = (
-            "sigil_parse_f32_value" if target_type == FLOAT32 else "sigil_parse_f64_value"
-        )
+        runtime_name = "sigil_parse_f32_value" if target_type == FLOAT32 else "sigil_parse_f64_value"
         result_type = ir.FloatType() if target_type == FLOAT32 else ir.DoubleType()
         function_type = ir.FunctionType(result_type, [source.type])
         runtime = self.module.globals.get(runtime_name) or ir.Function(self.module, function_type, name=runtime_name)
@@ -128,7 +124,9 @@ class CastCodegenMixin:
         if source.type == ir.IntType(8).as_pointer():
             runtime_name = "sigil_parse_bool_value"
             function_type = ir.FunctionType(ir.IntType(32), [source.type])
-            runtime = self.module.globals.get(runtime_name) or ir.Function(self.module, function_type, name=runtime_name)
+            runtime = self.module.globals.get(runtime_name) or ir.Function(
+                self.module, function_type, name=runtime_name
+            )
             raw = self._builder.call(runtime, (source,), name="cast_bool_parse")
             return self._builder.icmp_unsigned("!=", raw, ir.Constant(ir.IntType(32), 0), name="cast_bool")
         raise self._error(f"cannot cast {source.type} to bool")
@@ -139,17 +137,23 @@ class CastCodegenMixin:
         if source.type == ir.IntType(1):
             runtime_name = "sigil_format_bool"
             function_type = ir.FunctionType(ir.IntType(8).as_pointer(), [ir.IntType(32)])
-            runtime = self.module.globals.get(runtime_name) or ir.Function(self.module, function_type, name=runtime_name)
+            runtime = self.module.globals.get(runtime_name) or ir.Function(
+                self.module, function_type, name=runtime_name
+            )
             zero_or_one = self._builder.zext(source, ir.IntType(32), name="bool_as_int")
             return self._builder.call(runtime, (zero_or_one,), name="cast_string")
         if isinstance(source.type, ir.IntType):
             runtime_name = "sigil_format_i32" if source.type.width <= 32 else "sigil_format_i64"
             function_type = ir.FunctionType(ir.IntType(8).as_pointer(), [source.type])
-            runtime = self.module.globals.get(runtime_name) or ir.Function(self.module, function_type, name=runtime_name)
+            runtime = self.module.globals.get(runtime_name) or ir.Function(
+                self.module, function_type, name=runtime_name
+            )
             return self._builder.call(runtime, (source,), name="cast_string")
         if isinstance(source.type, (ir.FloatType, ir.DoubleType)):
             runtime_name = "sigil_format_f32" if isinstance(source.type, ir.FloatType) else "sigil_format_f64"
             function_type = ir.FunctionType(ir.IntType(8).as_pointer(), [source.type])
-            runtime = self.module.globals.get(runtime_name) or ir.Function(self.module, function_type, name=runtime_name)
+            runtime = self.module.globals.get(runtime_name) or ir.Function(
+                self.module, function_type, name=runtime_name
+            )
             return self._builder.call(runtime, (source,), name="cast_string")
         raise self._error(f"cannot cast {source.type} to string")

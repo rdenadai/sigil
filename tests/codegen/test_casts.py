@@ -9,7 +9,6 @@ from textwrap import dedent
 
 from src.analyzer import SemanticAnalyzer
 from src.codegen import CodeGenerator
-from src.codegen.codegen import CodegenError
 from src.lexer import Lexer
 from src.parser import Parser
 
@@ -234,7 +233,7 @@ def test_codegen_lowers_byte_cast() -> None:
     rejects the BYTE primitive today. Document the failure path so a
     future codegen for byte can land as a focused PR.
     """
-    from src.codegen.codegen import CodegenError
+    from src.codegen.codegen import CodegenError as _CodegenError
 
     try:
         _generate(
@@ -244,7 +243,7 @@ def test_codegen_lowers_byte_cast() -> None:
                 let b: byte = byte(n)
             """
         )
-    except CodegenError as exc:
+    except _CodegenError as exc:
         assert "byte" in str(exc)
     else:
         raise AssertionError("CodegenError expected for byte storage")
