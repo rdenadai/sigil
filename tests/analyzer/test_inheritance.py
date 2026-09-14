@@ -2,6 +2,7 @@ import pytest
 from textwrap import dedent
 
 from src.analyzer import SemanticAnalyzer
+from src.analyzer.types import GenericType, INT32, TypeParameterType
 from src.lexer import Lexer
 from src.parser import Parser
 
@@ -61,6 +62,59 @@ def test_c3_mro_orders_diamond_inheritance() -> None:
     )
 
     assert result["symbols"]["Diamond"].mro == ("Diamond", "Left", "Right", "Root")
+
+
+def test_generic_inheritance_resolves_base_type_and_substitution() -> None:
+    result = analyze(
+        """
+        class Base[T]:
+            value: T
+        class Child[T](Base[T]):
+            value: T
+        """
+    )
+
+    child = result["symbols"]["Child"]
+    assert child.bases == ("Base",)
+    assert child.mro == ("Child", "Base")
+    assert child.base_types == (GenericType(result["symbols"]["Base"].type, (TypeParameterType("T"),)),)
+    assert child.base_substitutions == ({"T": TypeParameterType("T")},)
+
+
+def test_concrete_generic_inheritance_stores_concrete_substitution() -> None:
+    result = analyze(
+        """
+        class Base[T]:
+            value: T
+        class IntChild(Base[int32]):
+            other: int32
+        """
+    )
+
+    child = result["symbols"]["IntChild"]
+    assert child.base_types == (GenericType(result["symbols"]["Base"].type, (INT32,)),)
+    assert child.base_substitutions == ({"T": INT32},)
+
+
+@pytest.mark.parametrize(
+    ("source", "message"),
+    [
+        ("class Child[U](Missing[U]):\n    value: U", "Unknown base class 'Missing'"),
+        (
+            "class Base[T, U]:\n    value: T\nclass Child(Base[int32]):\n    value: int32",
+            "Generic base 'Base' expects 2 argument(s), got 1",
+        ),
+        (
+            "class Base[T]:\n    value: T\nclass Child(Base[U]):\n    value: int32",
+            "Unknown type 'U'",
+        ),
+    ],
+)
+def test_generic_inheritance_validates_base_types(source: str, message: str) -> None:
+    with pytest.raises(Exception) as error:
+        analyze(source)
+
+    assert message in str(error.value)
 
 
 def test_c3_rejects_inconsistent_hierarchy() -> None:

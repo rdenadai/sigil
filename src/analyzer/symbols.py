@@ -33,6 +33,8 @@ class FunctionSymbol(Symbol):
 class ClassSymbol(Symbol):
     bases: tuple[str, ...] = ()
     mro: tuple[str, ...] = ()
+    base_types: tuple[SemanticType, ...] = ()
+    base_substitutions: tuple[dict[str, SemanticType], ...] = ()
     attributes: dict[str, VariableSymbol] = field(default_factory=dict)
     methods: dict[str, FunctionSymbol] = field(default_factory=dict)
     type_parameters: tuple[str, ...] = ()
