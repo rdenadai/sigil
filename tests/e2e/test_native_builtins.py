@@ -372,3 +372,167 @@ def test_print_runtime_is_linked(tmp_path: Path) -> None:
 def test_e2e_requires_toolchain(tmp_path: Path) -> None:
     if shutil.which("llc") is None or shutil.which("cc") is None:
         pytest.skip("native compiler toolchain is required")
+
+
+def _run_with_stdin(tmp_path: Path, source: str, stdin_input: str) -> subprocess.CompletedProcess[str]:
+    """Compile, then execute with the given stdin payload."""
+    program = tmp_path / "program.sl"
+    build_dir = tmp_path / "build"
+    program.write_text(source)
+    completed = subprocess.run(
+        [sys.executable, "-m", "src.main", str(program), "--build-dir", str(build_dir)],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if completed.returncode != 0:
+        return completed
+    binary = build_dir / "program"
+    return subprocess.run(
+        [str(binary)],
+        cwd=ROOT,
+        input=stdin_input,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_input_reads_line_from_stdin(tmp_path: Path) -> None:
+    result = _run_with_stdin(
+        tmp_path,
+        """fn main() -> None:
+    let name: string = input()
+    print(name)
+""",
+        "hello world\n",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "hello world\n"
+
+
+def test_input_strips_trailing_newline(tmp_path: Path) -> None:
+    """The trailing \\n is consumed by sigil_input_line."""
+    result = _run_with_stdin(
+        tmp_path,
+        """fn main() -> None:
+    let line: string = input()
+    print(len(line))
+""",
+        "abc\n",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "3\n"
+
+
+def test_input_empty_on_eof(tmp_path: Path) -> None:
+    """When stdin closes without data, input() returns an empty string."""
+    result = _run_with_stdin(
+        tmp_path,
+        """fn main() -> None:
+    let line: string = input()
+    print(len(line))
+""",
+        "",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "0\n"
+
+
+def test_cast_string_to_int_via_input(tmp_path: Path) -> None:
+    """The typical 'read a number from stdin' pattern works."""
+    result = _run_with_stdin(
+        tmp_path,
+        """fn main() -> None:
+    let line: string = input()
+    let n: int32 = int32(line)
+    print(n)
+""",
+        "42\n",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "42\n"
+
+
+def test_cast_string_to_float_via_input(tmp_path: Path) -> None:
+    result = _run_with_stdin(
+        tmp_path,
+        """fn main() -> None:
+    let line: string = input()
+    let f: float64 = float64(line)
+    print(f)
+""",
+        "3.14\n",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "3.14"
+
+
+def test_cast_string_to_bool_via_input(tmp_path: Path) -> None:
+    result = _run_with_stdin(
+        tmp_path,
+        """fn main() -> None:
+    let line: string = input()
+    let b: bool = bool(line)
+    print(b)
+""",
+        "true\n",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "true\n"
+
+
+def test_cast_int_to_int_widening(tmp_path: Path) -> None:
+    result = _run_with_stdin(
+        tmp_path,
+        """fn main() -> None:
+    let small: int32 = 42
+    let big: int64 = int64(small)
+    print(big)
+""",
+        "",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "42\n"
+
+
+def test_cast_int_to_string_then_print(tmp_path: Path) -> None:
+    result = _run_with_stdin(
+        tmp_path,
+        """fn main() -> None:
+    let s: string = string(42)
+    print(s)
+""",
+        "",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "42\n"
+
+
+def test_cast_bool_to_string(tmp_path: Path) -> None:
+    result = _run_with_stdin(
+        tmp_path,
+        """fn main() -> None:
+    print(string(true))
+    print(string(false))
+""",
+        "",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "true\nfalse\n"
+
+
+def test_cast_invalid_string_aborts(tmp_path: Path) -> None:
+    """input_int() on a non-numeric string aborts with a clear message."""
+    result = _run_with_stdin(
+        tmp_path,
+        """fn main() -> None:
+    let s: string = input()
+    let n: int32 = int32(s)
+    print(n)
+""",
+        "not_a_number\n",
+    )
+    assert result.returncode != 0
+    assert "cannot parse" in result.stderr.lower() or "int32" in result.stderr.lower()
