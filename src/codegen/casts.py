@@ -61,6 +61,8 @@ class CastCodegenMixin:
         raise self._error(f"cast codegen does not support target type {target_type}")
 
     def _cast_numeric(self, target_type: SemanticType, source: ir.Value, node: ASTNode) -> ir.Value:
+        if source.type == ir.IntType(1) and target_type in (INT8, INT32, INT64):
+            return self._builder.zext(source, _CAST_TO_LLVM_TYPE[target_type], name="cast_zext")
         if isinstance(source.type, ir.IntType) and target_type in (INT8, INT32, INT64):
             return self._cast_int_to_int(target_type, source, node)
         if isinstance(source.type, ir.FloatType) and target_type in (INT8, INT32, INT64):
@@ -77,8 +79,6 @@ class CastCodegenMixin:
             return self._cast_string_to_int(target_type, source, node)
         if source.type == ir.IntType(8).as_pointer() and target_type in (FLOAT32, FLOAT64):
             return self._cast_string_to_float(target_type, source, node)
-        if source.type == ir.IntType(1) and target_type in (INT8, INT32, INT64):
-            return self._builder.zext(source, _CAST_TO_LLVM_TYPE[target_type], name="cast_zext")
         raise self._error(f"cannot cast {source.type} to {target_type}")
 
     def _cast_int_to_int(self, target_type: SemanticType, source: ir.Value, node: ASTNode) -> ir.Value:
@@ -136,6 +136,12 @@ class CastCodegenMixin:
     def _cast_to_string(self, source: ir.Value, node: ASTNode) -> ir.Value:
         if source.type == ir.IntType(8).as_pointer():
             return source
+        if source.type == ir.IntType(1):
+            runtime_name = "sigil_format_bool"
+            function_type = ir.FunctionType(ir.IntType(8).as_pointer(), [ir.IntType(32)])
+            runtime = self.module.globals.get(runtime_name) or ir.Function(self.module, function_type, name=runtime_name)
+            zero_or_one = self._builder.zext(source, ir.IntType(32), name="bool_as_int")
+            return self._builder.call(runtime, (zero_or_one,), name="cast_string")
         if isinstance(source.type, ir.IntType):
             runtime_name = "sigil_format_i32" if source.type.width <= 32 else "sigil_format_i64"
             function_type = ir.FunctionType(ir.IntType(8).as_pointer(), [source.type])
@@ -146,10 +152,4 @@ class CastCodegenMixin:
             function_type = ir.FunctionType(ir.IntType(8).as_pointer(), [source.type])
             runtime = self.module.globals.get(runtime_name) or ir.Function(self.module, function_type, name=runtime_name)
             return self._builder.call(runtime, (source,), name="cast_string")
-        if source.type == ir.IntType(1):
-            runtime_name = "sigil_format_bool"
-            function_type = ir.FunctionType(ir.IntType(8).as_pointer(), [ir.IntType(32)])
-            runtime = self.module.globals.get(runtime_name) or ir.Function(self.module, function_type, name=runtime_name)
-            zero_or_one = self._builder.zext(source, ir.IntType(32), name="bool_as_int")
-            return self._builder.call(runtime, (zero_or_one,), name="cast_string")
         raise self._error(f"cannot cast {source.type} to string")
