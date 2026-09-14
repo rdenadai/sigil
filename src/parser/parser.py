@@ -17,15 +17,17 @@ from src.parser.constants import (
     TYPE_PARSE,
 )
 from src.parser.expressions import ExpressionParserMixin
+from src.parser.generics import GenericParserMixin
 from src.parser.statements import StatementParserMixin
 
 
-class Parser(ExpressionParserMixin, StatementParserMixin, ParserBase):
+class Parser(GenericParserMixin, ExpressionParserMixin, StatementParserMixin, ParserBase):
     """Recursive-descent parser for Sigil.
 
     Cursor and recovery live in ``ParserBase``; the grammar is split
-    between ``ExpressionParserMixin`` (literals, operators, types,
-    pipes, and the ``try`` operator) and ``StatementParserMixin``
+    between ``ExpressionParserMixin`` (literals, operators, pipes, and
+    the ``try`` operator), ``GenericParserMixin`` (generic types), and
+    ``StatementParserMixin``
     (declarations, control flow, classes, match patterns, and the
     top-level statement dispatch).
     """
