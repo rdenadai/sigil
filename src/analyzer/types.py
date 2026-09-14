@@ -241,13 +241,30 @@ def _same_callable_type(left: SemanticType, right: SemanticType) -> bool:
 
 
 def can_cast(source: SemanticType, target: SemanticType) -> bool:
-    """Return whether an explicit numeric cast is supported."""
+    """Return whether an explicit cast is supported.
+
+    Covers the conversions the codegen lowers today: numeric<->numeric
+    widening/narrowing, string<->numeric parsing/formatting,
+    string<->bool parsing/formatting, and any-value->bool comparison.
+    """
     numeric = {BYTE, INT8, INT32, INT64, FLOAT32, FLOAT64, COMPLEX}
-    if source not in numeric or target not in numeric:
-        return False
-    if source == COMPLEX and target != COMPLEX:
-        return False
-    return True
+    if source == target:
+        return True
+    if source in numeric and target in numeric:
+        if source == COMPLEX and target != COMPLEX:
+            return False
+        return True
+    if source == STRING and target in numeric:
+        return True
+    if source in numeric and target == STRING:
+        return True
+    if source == STRING and target == BOOL:
+        return True
+    if source == BOOL and target == STRING:
+        return True
+    if target == BOOL:
+        return source in numeric or source == STRING or source == BOOL
+    return False
 
 
 def common_type(left: SemanticType, right: SemanticType) -> SemanticType:

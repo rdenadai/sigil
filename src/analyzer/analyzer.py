@@ -15,6 +15,7 @@ from src.analyzer.types import (
     CALLABLE,
     INT32,
     NONE,
+    STRING,
     ClassType,
     FunctionType,
     GenericType,

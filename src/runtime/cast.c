@@ -105,55 +105,54 @@ static char *format_value(int kind, void *value) {
     return heap;
 }
 
-char *sigil_parse_i32_or_abort(const char *text) {
+int32_t sigil_parse_i32_value(const char *text) {
     int32_t value = 0;
     if (!parse_int32(text, &value)) {
         fprintf(stderr, "cannot parse '%s' as int32\n", text == NULL ? "" : text);
         fflush(stderr);
         abort();
     }
-    return format_value(0, &value);
+    return value;
 }
 
-char *sigil_parse_i64_or_abort(const char *text) {
+int64_t sigil_parse_i64_value(const char *text) {
     int64_t value = 0;
     if (!parse_int64(text, &value)) {
         fprintf(stderr, "cannot parse '%s' as int64\n", text == NULL ? "" : text);
         fflush(stderr);
         abort();
     }
-    return format_value(1, &value);
+    return value;
 }
 
-char *sigil_parse_f32_or_abort(const char *text) {
+float sigil_parse_f32_value(const char *text) {
     double value = 0.0;
     if (!parse_double(text, &value)) {
         fprintf(stderr, "cannot parse '%s' as float32\n", text == NULL ? "" : text);
         fflush(stderr);
         abort();
     }
-    float f = (float)value;
-    return format_value(2, &f);
+    return (float)value;
 }
 
-char *sigil_parse_f64_or_abort(const char *text) {
+double sigil_parse_f64_value(const char *text) {
     double value = 0.0;
     if (!parse_double(text, &value)) {
         fprintf(stderr, "cannot parse '%s' as float64\n", text == NULL ? "" : text);
         fflush(stderr);
         abort();
     }
-    return format_value(3, &value);
+    return value;
 }
 
-char *sigil_parse_bool_or_abort(const char *text) {
+int sigil_parse_bool_value(const char *text) {
     int value = 0;
     if (!parse_bool(text, &value)) {
         fprintf(stderr, "cannot parse '%s' as bool\n", text == NULL ? "" : text);
         fflush(stderr);
         abort();
     }
-    return format_value(4, &value);
+    return value;
 }
 
 char *sigil_format_i32(int32_t value) {

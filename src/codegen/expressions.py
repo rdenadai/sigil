@@ -163,6 +163,8 @@ class ExpressionCodegenMixin:
                 return ir.Constant(llvm_type, [ir.Constant(ir.IntType(1), 1 if node.value == "Ok" else 0), payload])
             if node.value == "print":
                 return self._emit_builtin_print(node)
+            if node.value == "input":
+                return self._emit_builtin_input()
             if node.value == "len":
                 return self._emit_builtin_len(node, llvm_type)
             if node.value == "abs":
@@ -280,6 +282,8 @@ class ExpressionCodegenMixin:
             if operation is None:
                 raise self._error(f"Unsupported integer operator '{operator}'")
             return operation(left, right, name="value")
+        if node.type == ASTType.CAST_EXPRESSION:
+            return self._emit_cast_expression(node)
         raise self._error(f"Unsupported main expression: {node.type.value}")
 
     def _emit_empty_class_instance(
