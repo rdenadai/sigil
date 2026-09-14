@@ -48,9 +48,7 @@ class SemanticAnalyzer(
         )
         self.current_scope.define(
             "range",
-            FunctionSymbol(
-                "range", FunctionType("range", parameters=(CALLABLE,), returns=CALLABLE)
-            ),
+            FunctionSymbol("range", FunctionType("range", parameters=(CALLABLE,), returns=CALLABLE)),
         )
         self.current_scope.define(
             "Ok",
