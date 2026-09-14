@@ -9,12 +9,19 @@ any change is done.
 ```sh
 uv run ruff format --check ./src && \
 uv run ruff check ./src ./tests && \
-uv run mypy src && \
-uv run pytest tests -q
+uv run pytest tests -q -m "not e2e and not performance" && \
+uv run mypy src 2>&1 | tail -40
 ```
 
-Stop on first failure. While iterating, rerun only the failing tool. Skip
-`mypy` on a refactor-only diff that does not touch `src/`.
+Notes on the block:
+
+- `pytest` excludes `e2e` and `performance` markers in the fast loop; run
+  them with the explicit opt-in form below when relevant.
+- `mypy` is currently best-effort: it reports 816+ pre-existing errors
+  across `src/`. It always exits non-zero, so it sits **last** in the
+  block. After running, check whether any new error mentions a file you
+  touched; ignore the rest. See "Known state" below.
+- Stop on first failure. While iterating, rerun only the failing tool.
 
 ## Layout
 
@@ -38,7 +45,7 @@ pyproject.toml requires-python >=3.13; deps: llvmlite
 .forgejo/workflows/python-tests.yml  CI: ruff format-check + lint + pytest
 ```
 
-CLI: `uv run python src/main.py <file.sl>` with `--run --optimize --check
+CLI: `uv run python -m src.main <file.sl>` with `--run --optimize --check
 --format=json --verbose --build-dir`. The VS Code extension calls
 `--check --format=json` on every keystroke; that path must not touch the
 filesystem.
@@ -97,43 +104,60 @@ Rules:
 
 ## Known state (do not fix opportunistically)
 
-Three pre-existing mypy errors in `src/` that are out of scope for any
-unrelated PR. Address in a dedicated PR; do not silently expand scope:
+mypy currently reports **816 errors across 17 files** in `src/`. They are
+out of scope for any unrelated PR. Address in dedicated, scoped PRs (one
+mixin or module at a time). Do not silently expand scope to clear them.
 
-- `src/codegen/codegen.py:10` -- `ClassCodegenMixin._constructor_owner_index`
-  override incompatible with base class.
-- `src/lexer/scanners.py:259`  -- `int | None` operand in subtraction.
-- `src/parser/base.py:203`     -- `ParserBase` missing `_statement` attribute.
+The noise is concentrated in:
+
+- `src/codegen/expressions.py` (~80 errors) -- `ExpressionCodegenMixin`
+  attribute forwarding from `_builder`, `_analysis`, `_locals`, etc.
+- `src/parser/statements.py` and `src/parser/expressions.py` -- same
+  pattern: `StatementParserMixin`/`ExpressionParserMixin` referencing
+  parser-base attributes that mypy cannot follow through the mixin chain.
+- `src/analyzer/{statements,expressions,patterns,base}.py` -- union-attr
+  and SemanticType/PrimitiveType mismatches.
+
+When working in those files, scope your mypy run to the touched module:
+`uv run mypy src/<pkg>/<file>.py` and check whether your change adds new
+lines to the count.
 
 ## Build / run quick refs
 
+Run as a module (`-m src.main`), not as a script, so `import src` resolves:
+
 ```sh
 # Compile to native executable (artifacts under build/)
-uv run python src/main.py docs/examples/01-basics/02-variables.sl
+uv run python -m src.main docs/examples/01-basics/02-variables.sl
 
 # Compile and execute
-uv run python src/main.py <file.sl> --run
+uv run python -m src.main <file.sl> --run
 
 # Optimize at -O3 (experimental; emits *_opt.ll)
-uv run python src/main.py <file.sl> --optimize --run
+uv run python -m src.main <file.sl> --optimize --run
 
 # Stop after semantic analysis; no build/, no LLVM tooling.
 # Used by the VS Code extension on every keystroke.
-uv run python src/main.py <file.sl> --check
+uv run python -m src.main <file.sl> --check
 
 # JSON diagnostics envelope on stdout (requires --check)
-uv run python src/main.py <file.sl> --check --format=json
+uv run python -m src.main <file.sl> --check --format=json
 ```
+
+`--run` may fail on examples whose statements are not yet supported by
+codegen (e.g. `ConstantDeclaration` in `02-variables.sl`). That is
+codegen debt, not a CLI bug; `--check` succeeds on every example whose
+parser accepts it.
 
 ## Testing quick refs
 
 ```sh
-uv run pytest tests -q                            # all
-uv run pytest tests/lexer -q                      # one stage
-uv run pytest tests/parser/test_assignment.py -q  # one file
-uv run pytest tests -q -m "not e2e and not performance"  # fast loop
-uv run pytest tests/test_examples.py -q           # examples parse gate
-uv run pytest tests --cov=src                     # coverage
+uv run pytest tests -q                                       # all
+uv run pytest tests/lexer -q                                 # one stage
+uv run pytest tests/analyzer/test_assignment.py -q           # one file
+uv run pytest tests -q -m "not e2e and not performance"      # fast loop
+uv run pytest tests/test_examples.py -q                      # examples parse gate
+uv run pytest tests --cov=src                                # full + coverage
 ```
 
 The example parse gate (`tests/test_examples.py`) is the canonical
