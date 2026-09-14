@@ -49,6 +49,26 @@ class SemanticAnalyzer(
             "Err",
             FunctionSymbol("Err", FunctionType("Err", parameters=(CALLABLE,), returns=CALLABLE), is_builtin=True),
         )
+        self.current_scope.define(
+            "len",
+            FunctionSymbol("len", FunctionType("len", parameters=(CALLABLE,), returns=INT32)),
+        )
+        self.current_scope.define(
+            "abs",
+            FunctionSymbol("abs", FunctionType("abs", parameters=(CALLABLE,), returns=CALLABLE)),
+        )
+        self.current_scope.define(
+            "min",
+            FunctionSymbol(
+                "min", FunctionType("min", parameters=(CALLABLE, CALLABLE), returns=CALLABLE)
+            ),
+        )
+        self.current_scope.define(
+            "max",
+            FunctionSymbol(
+                "max", FunctionType("max", parameters=(CALLABLE, CALLABLE), returns=CALLABLE)
+            ),
+        )
         for module_name in ("stdlib.math", "math", "app.math"):
             module = ModuleSymbol(module_name, CALLABLE)
             module.members["sqrt"] = FunctionSymbol(

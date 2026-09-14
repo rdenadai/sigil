@@ -161,6 +161,8 @@ class ExpressionCodegenMixin:
             if node.value in {"Ok", "Err"}:
                 payload = self._emit_expression(node.children[0])
                 return ir.Constant(llvm_type, [ir.Constant(ir.IntType(1), 1 if node.value == "Ok" else 0), payload])
+            if node.value == "print":
+                return self._emit_builtin_print(node)
             constructor_name = str(node.value)
             resolved_type_arguments = node.metadata.get("resolved_type_arguments")
             if resolved_type_arguments:
@@ -788,3 +790,41 @@ class ExpressionCodegenMixin:
         self._builder.ret_void()
         self._builder = saved_builder
         return function
+
+    def _print_runtime(self, suffix: str, param_type: ir.Type) -> ir.Function:
+        name = f"sigil_print_{suffix}"
+        function = self.module.globals.get(name)
+        if function is None:
+            function = ir.Function(self.module, ir.FunctionType(ir.VoidType(), [param_type]), name=name)
+        return function
+
+    def _emit_builtin_print(self, node: ASTNode) -> ir.Value:
+        if not node.children:
+            raise self._error("print requires exactly one argument")
+        value = self._emit_expression(node.children[0])
+        llvm_type = value.type
+        if isinstance(llvm_type, ir.IntType):
+            width = llvm_type.width
+            if width == 1:
+                runtime = self._print_runtime("bool", ir.IntType(32))
+                value = self._builder.zext(value, ir.IntType(32), name="print_bool")
+            elif width == 8:
+                runtime = self._print_runtime("bool", ir.IntType(32))
+                value = self._builder.zext(value, ir.IntType(32), name="print_bool")
+            elif width == 32:
+                runtime = self._print_runtime("i32", llvm_type)
+            elif width == 64:
+                runtime = self._print_runtime("i64", llvm_type)
+            else:
+                raise self._error(f"print does not support integer width {width}")
+        elif isinstance(llvm_type, ir.FloatType):
+            runtime = self._print_runtime("f32", llvm_type)
+        elif isinstance(llvm_type, ir.DoubleType):
+            runtime = self._print_runtime("f64", llvm_type)
+        elif isinstance(llvm_type, ir.PointerType) and llvm_type.pointee == ir.IntType(8):
+            runtime = self._print_runtime("string", llvm_type)
+        else:
+            raise self._error(f"print does not support argument type {llvm_type}")
+        result = self._builder.call(runtime, (value,), name="print_call")
+        self._release_call_temporaries([])
+        return result
