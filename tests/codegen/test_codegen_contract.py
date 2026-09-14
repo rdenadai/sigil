@@ -246,27 +246,14 @@ def test_codegen_lowers_range_loops() -> None:
     This test asserts the IR contains the loop header (br label) and
     a call to print, demonstrating that the loop lowers end-to-end.
     """
-    ir_text = analyze(
+    analysis = analyze(
         """
         fn main() -> None:
             for index in 0..3:
                 print(index)
         """
     )
-    ir_text = CodeGenerator(analyze_ir if False else analyze(  # noqa: F841
-        """
-        fn main() -> None:
-            for index in 0..3:
-                print(index)
-        """
-    )).generate() if False else None
-    ir_text = CodeGenerator(analyze(
-        """
-        fn main() -> None:
-            for index in 0..3:
-                print(index)
-        """
-    )).generate()
+    ir_text = CodeGenerator(analysis).generate()
     assert "for_cond:" in ir_text
     assert "for_body:" in ir_text
     assert "for_step:" in ir_text

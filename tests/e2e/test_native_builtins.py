@@ -745,8 +745,3 @@ def test_for_string_chars(tmp_path: Path) -> None:
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout == "97\n98\n99\n"
-
-
-def test_e2e_requires_toolchain(tmp_path: Path) -> None:
-    if shutil.which("llc") is None or shutil.which("cc") is None:
-        pytest.skip("native compiler toolchain is required")

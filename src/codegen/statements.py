@@ -7,6 +7,7 @@ from llvmlite import ir
 from src.analyzer.types import (
     BOOL,
     FLOAT64,
+    INT8,
     INT32,
     INT64,
     STRING,
@@ -18,7 +19,7 @@ from src.analyzer.types import (
     OptionType,
     RangeType,
 )
-from src.parser.schema import ASTNode, ASTType
+from src.parser.schema import ASTType
 
 
 class StatementCodegenMixin:
@@ -156,7 +157,9 @@ class StatementCodegenMixin:
             start = self._builder.extract_value(range_struct_value, 0, name="range_start")
             stop = self._builder.extract_value(range_struct_value, 1, name="range_stop")
             step = self._builder.extract_value(range_struct_value, 2, name="range_step")
-            return self._emit_for_range_dispatch(iterators, iterable_node, node, iterable_index, function_name, is_main, element_type, start, stop, step)
+            return self._emit_for_range_dispatch(
+                iterators, iterable_node, node, iterable_index, function_name, is_main, element_type, start, stop, step
+            )
         is_negative = self._builder.icmp_signed(">", start, stop, name="range_neg")
         default_step_neg = ir.Constant(start.type, -1)
         default_step_pos = ir.Constant(start.type, 1)
@@ -164,7 +167,9 @@ class StatementCodegenMixin:
         if inclusive:
             stop_adjusted = self._builder.add(stop, ir.Constant(stop.type, 1), name="range_stop_inclusive")
             stop = stop_adjusted
-        return self._emit_for_range_dispatch(iterators, iterable_node, node, iterable_index, function_name, is_main, element_type, start, stop, step)
+        return self._emit_for_range_dispatch(
+            iterators, iterable_node, node, iterable_index, function_name, is_main, element_type, start, stop, step
+        )
 
     def _emit_for_range_dispatch(
         self, iterators, iterable_node, node, iterable_index, function_name, is_main, element_type, start, stop, step
@@ -210,7 +215,11 @@ class StatementCodegenMixin:
         self._builder.branch(cond_block)
         self._builder.position_at_end(cond_block)
         current_index = self._builder.load(index_slot, name="for_idx")
-        length_call_name = f"sigil_list_{self._element_suffix(element_type.element)}_len" if element_type.name.startswith("list[") else f"sigil_set_{self._element_suffix(element_type.element)}_len"
+        length_call_name = (
+            f"sigil_list_{self._element_suffix(element_type.element)}_len"
+            if element_type.name.startswith("list[")
+            else f"sigil_set_{self._element_suffix(element_type.element)}_len"
+        )
         length_runtime = self.module.globals.get(length_call_name) or ir.Function(
             self.module,
             ir.FunctionType(ir.IntType(64), [collection_ptr.type]),
@@ -242,7 +251,9 @@ class StatementCodegenMixin:
             self._locals[iterators[1].value] = val_slot
             self._local_semantic_types[iterators[1].value] = element_type.element
         else:
-            self._locals[iterators[0].value] = self._builder.alloca(self._llvm_type(element_type.element), name=iterators[0].value)
+            self._locals[iterators[0].value] = self._builder.alloca(
+                self._llvm_type(element_type.element), name=iterators[0].value
+            )
             self._builder.store(element, self._locals[iterators[0].value])
             self._local_semantic_types[iterators[0].value] = element_type.element
         body_terminated = self._emit_function_block(node.children[iterable_index + 1 :], None, is_main=False)
