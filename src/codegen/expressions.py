@@ -96,7 +96,11 @@ class ExpressionCodegenMixin:
             return self._emit_map_string_i32(node)
         if node.type == ASTType.NONE_LITERAL:
             payload_type = llvm_type.elements[1]
-            payload = ir.Constant(payload_type, None) if isinstance(payload_type, ir.PointerType) else ir.Constant(payload_type, 0)
+            payload = (
+                ir.Constant(payload_type, None)
+                if isinstance(payload_type, ir.PointerType)
+                else ir.Constant(payload_type, 0)
+            )
             return ir.Constant(llvm_type, [ir.Constant(ir.IntType(1), 0), payload])
         if node.type == ASTType.IDENTIFIER:
             if str(node.value) in self._default_values:
@@ -251,7 +255,9 @@ class ExpressionCodegenMixin:
         )
         raw = self._builder.call(malloc, (class_size,), name="class_alloc")
         instance = self._builder.bitcast(raw, llvm_type, name="class")
-        refcount = self._builder.gep(instance, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 0)], inbounds=True)
+        refcount = self._builder.gep(
+            instance, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 0)], inbounds=True
+        )
         self._builder.store(ir.Constant(ir.IntType(64), 1), refcount)
         vtable_pointer = self._builder.gep(
             instance, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 1)], inbounds=True
@@ -263,7 +269,10 @@ class ExpressionCodegenMixin:
                 raise self._error(f"Class '{class_name}' has required field '{field_name}' but no constructor")
             field_pointer = self._builder.gep(
                 instance,
-                [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), self._class_fields[class_name][field_name] + 2)],
+                [
+                    ir.Constant(ir.IntType(32), 0),
+                    ir.Constant(ir.IntType(32), self._class_fields[class_name][field_name] + 2),
+                ],
                 inbounds=True,
             )
             default_node = default or ASTNode(type=ASTType.NONE_LITERAL, value=None, token=None)
@@ -407,10 +416,7 @@ class ExpressionCodegenMixin:
                 )
         specialized = (
             f"{self._current_class}.__{owner}.{member.value}"
-            if node.value == "super"
-            and owner
-            and current_symbol is not None
-            and len(current_symbol.bases) > 1
+            if node.value == "super" and owner and current_symbol is not None and len(current_symbol.bases) > 1
             else None
         )
         function = self.module.globals.get(specialized) if specialized else None
@@ -505,7 +511,11 @@ class ExpressionCodegenMixin:
                     argument = self._emit_expression(node, expected_type)
                     evaluated[index] = argument
                     if node.type != ASTType.IDENTIFIER:
-                        semantic_type = argument_types[index] if argument_types is not None else self._analysis["node_types"].get(id(node))
+                        semantic_type = (
+                            argument_types[index]
+                            if argument_types is not None
+                            else self._analysis["node_types"].get(id(node))
+                        )
                         if self._managed_runtime(semantic_type, "release") is not None:
                             temporaries.append((argument, semantic_type))
                     if bound_names is not None and index < len(bound_names):

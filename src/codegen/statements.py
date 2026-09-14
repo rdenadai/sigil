@@ -321,7 +321,9 @@ class StatementCodegenMixin:
             self._map_locals.append((slot, semantic_type))
         elif isinstance(semantic_type, ClassType):
             self._class_locals.append((slot, semantic_type))
-        elif isinstance(semantic_type, OptionType) and self._managed_runtime(semantic_type.inner, "release") is not None:
+        elif (
+            isinstance(semantic_type, OptionType) and self._managed_runtime(semantic_type.inner, "release") is not None
+        ):
             self._option_locals.append((slot, semantic_type))
 
     def _emit_declaration(self, node):
@@ -454,8 +456,10 @@ class StatementCodegenMixin:
         if isinstance(left.type, ir.IntType):
             if operator in {"/", "//", "%"}:
                 self._guard_nonzero(right)
-                return self._builder.srem(left, right, name="compound_value") if operator == "%" else self._builder.sdiv(
-                    left, right, name="compound_value"
+                return (
+                    self._builder.srem(left, right, name="compound_value")
+                    if operator == "%"
+                    else self._builder.sdiv(left, right, name="compound_value")
                 )
             operations = {
                 "&": self._builder.and_,

@@ -212,15 +212,25 @@ class ExpressionAnalyzerMixin(AnalyzerBase):
                         self._raise_error(f"Cannot assign to constant member '{left.children[0].value}'", left)
                     if assignment_operator == "=" and (assigned_fields is None or field_name in assigned_fields):
                         self._raise_error("Cannot initialize an initialized member with '='", node)
-                    if assignment_operator == ":=" and assigned_fields is not None and field_name not in assigned_fields:
+                    if (
+                        assignment_operator == ":="
+                        and assigned_fields is not None
+                        and field_name not in assigned_fields
+                    ):
                         self._raise_error("Cannot reassign an uninitialized member with ':='", node)
-                    if assignment_operator not in {"=", ":="} and assigned_fields is not None and field_name not in assigned_fields:
+                    if (
+                        assignment_operator not in {"=", ":="}
+                        and assigned_fields is not None
+                        and field_name not in assigned_fields
+                    ):
                         self._raise_error(f"Cannot apply '{assignment_operator}' to an uninitialized member", node)
                     assigned_type = right_type
                     if assignment_operator not in {"=", ":="}:
                         if assignment_operator == "**=":
                             self._raise_error("Compound operator '**=' is not supported", node)
-                        payload_type = attribute.type.inner if isinstance(attribute.type, OptionType) else attribute.type
+                        payload_type = (
+                            attribute.type.inner if isinstance(attribute.type, OptionType) else attribute.type
+                        )
                         self._binary_result(assignment_operator[:-1], payload_type, right_type, node)
                         assigned_type = attribute.type
                     if not can_assign(attribute.type, assigned_type):
@@ -361,7 +371,9 @@ class ExpressionAnalyzerMixin(AnalyzerBase):
                 self._bind_call_arguments(node, constructor.type, bound=True)
             elif node.children:
                 self._raise_error(f"Constructor '{node.value}' expects 0 arguments, got {len(node.children)}", node)
-            elif any(field.value is None and not isinstance(field.type, OptionType) for field in symbol.attributes.values()):
+            elif any(
+                field.value is None and not isinstance(field.type, OptionType) for field in symbol.attributes.values()
+            ):
                 self._raise_error(f"Class '{node.value}' has required fields but no constructor", node)
             self._record_type(node, symbol.type)
             return node
@@ -397,8 +409,14 @@ class ExpressionAnalyzerMixin(AnalyzerBase):
             if constructor is None:
                 continue
             declaration = constructor.declaration.value.fn
-            parameters = declaration.params[1:] if declaration.params and declaration.params[0].name == "self" else declaration.params
-            expected_types = constructor.type.parameters[1:] if parameters is not declaration.params else constructor.type.parameters
+            parameters = (
+                declaration.params[1:]
+                if declaration.params and declaration.params[0].name == "self"
+                else declaration.params
+            )
+            expected_types = (
+                constructor.type.parameters[1:] if parameters is not declaration.params else constructor.type.parameters
+            )
             for parameter, expected in zip(parameters, expected_types, strict=True):
                 if parameter.name in names:
                     self._raise_error(f"Constructor parameter '{parameter.name}' collides in MRO", node)
@@ -523,7 +541,9 @@ class ExpressionAnalyzerMixin(AnalyzerBase):
             if member.value == "get":
                 self._check_call(
                     member,
-                    FunctionType("map.get", (receiver_type.key, receiver_type.value), parameter_names=("key", "default")),
+                    FunctionType(
+                        "map.get", (receiver_type.key, receiver_type.value), parameter_names=("key", "default")
+                    ),
                     bound=False,
                 )
                 result_type = receiver_type.value

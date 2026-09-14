@@ -84,11 +84,7 @@ class StatementAnalyzerMixin(AnalyzerBase):
             isinstance(declared, ResultType)
             and value.type == ASTType.CALL_EXPRESSION
             and value.value == "Ok"
-            or (
-                isinstance(declared, ResultType)
-                and value.type == ASTType.CALL_EXPRESSION
-                and value.value == "Err"
-            )
+            or (isinstance(declared, ResultType) and value.type == ASTType.CALL_EXPRESSION and value.value == "Err")
         ):
             self._record_type(value, declared)
         if (
@@ -397,8 +393,12 @@ class StatementAnalyzerMixin(AnalyzerBase):
                 assigned_states.append(assigned_initial)
                 explicit_states.append(explicit_initial)
             self._constructor_initialized_fields = set.intersection(*branch_states) if branch_states else initial
-            self._constructor_assigned_fields = set.intersection(*assigned_states) if assigned_states else assigned_initial
-            self._constructor_explicit_fields = set.intersection(*explicit_states) if explicit_states else explicit_initial
+            self._constructor_assigned_fields = (
+                set.intersection(*assigned_states) if assigned_states else assigned_initial
+            )
+            self._constructor_explicit_fields = (
+                set.intersection(*explicit_states) if explicit_states else explicit_initial
+            )
             return
         for child in node.children:
             self._safe_visit(child)

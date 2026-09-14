@@ -96,12 +96,22 @@ class ExpressionParserMixin:
         if (
             (token_m := self._current_token())
             and token_m.type
-            in {TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER, TokenAnnotationTypes.COMPLEX, TokenKeyword.SUPER}
+            in {
+                TokenIdentifier.IDENTIFIER,
+                TokenIdentifier.PLACEHOLDER,
+                TokenAnnotationTypes.COMPLEX,
+                TokenKeyword.SUPER,
+            }
             and self._next_token()
             and getattr(self._next_token(), "type", None) == TokenDelimiter.LPAREN
         ):
             identifier_token = self._match(
-                {TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER, TokenAnnotationTypes.COMPLEX, TokenKeyword.SUPER}
+                {
+                    TokenIdentifier.IDENTIFIER,
+                    TokenIdentifier.PLACEHOLDER,
+                    TokenAnnotationTypes.COMPLEX,
+                    TokenKeyword.SUPER,
+                }
             )
             self._match({TokenDelimiter.LPAREN})
             args = []
@@ -662,7 +672,10 @@ class ExpressionParserMixin:
             )
         if type_token.type in {TokenIdentifier.IDENTIFIER, TokenKeyword.SELF_TYPE}:
             # Custom type: OBJECT annotation, keep the declared name.
-            return TokenAnnotationTypes.OBJECT, "Self" if type_token.type == TokenKeyword.SELF_TYPE else type_token.value
+            return (
+                TokenAnnotationTypes.OBJECT,
+                "Self" if type_token.type == TokenKeyword.SELF_TYPE else type_token.value,
+            )
         if isinstance(type_token.type, TokenAnnotationTypes):
             return type_token.type, None
         return TokenAnnotationTypes[type_token.value.upper()], None
@@ -679,7 +692,11 @@ class ExpressionParserMixin:
         """
         token = self._match(TYPE_ANNOTATIONS | {TokenIdentifier.IDENTIFIER, TokenKeyword.UNION, TokenKeyword.SELF_TYPE})
 
-        type_name = token.type if token.type in TYPE_ANNOTATIONS else ("Self" if token.type == TokenKeyword.SELF_TYPE else token.value)
+        type_name = (
+            token.type
+            if token.type in TYPE_ANNOTATIONS
+            else ("Self" if token.type == TokenKeyword.SELF_TYPE else token.value)
+        )
         if not self._accept({TokenDelimiter.LBRACKET}):
             return ASTNode(type=ASTType.IDENTIFIER, value=type_name, token=token)
 
@@ -696,7 +713,8 @@ class ExpressionParserMixin:
         next_token = self._next_token()
         return (
             token is not None
-            and token.type in TYPE_ANNOTATIONS | {TokenIdentifier.IDENTIFIER, TokenKeyword.UNION, TokenKeyword.SELF_TYPE}
+            and token.type
+            in TYPE_ANNOTATIONS | {TokenIdentifier.IDENTIFIER, TokenKeyword.UNION, TokenKeyword.SELF_TYPE}
             and next_token is not None
             and next_token.type == TokenDelimiter.LBRACKET
         )

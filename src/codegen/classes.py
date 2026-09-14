@@ -38,7 +38,11 @@ class ClassCodegenMixin:
         self._emit_class_destructor(node.value, class_type)
         for owner_name in reversed(symbol.mro[1:]):
             owner_node = next(
-                (candidate for candidate in self._ast.get("body", []) if candidate.type == ASTType.CLASS_DECLARATION and candidate.value == owner_name),
+                (
+                    candidate
+                    for candidate in self._ast.get("body", [])
+                    if candidate.type == ASTType.CLASS_DECLARATION and candidate.value == owner_name
+                ),
                 None,
             )
             if owner_node is None or owner_name == node.value:
@@ -95,13 +99,18 @@ class ClassCodegenMixin:
     def _emit_class_destructor(self, class_name: str, class_type: ir.IdentifiedStructType) -> None:
         """Emit a destructor that releases managed class fields."""
         pointer_type = ir.IntType(8).as_pointer()
-        function = ir.Function(self.module, ir.FunctionType(ir.VoidType(), (pointer_type,)), name=f"{class_name}.__destroy")
+        function = ir.Function(
+            self.module, ir.FunctionType(ir.VoidType(), (pointer_type,)), name=f"{class_name}.__destroy"
+        )
         self._builder = ir.IRBuilder(function.append_basic_block("entry"))
         instance = self._builder.bitcast(function.args[0], class_type.as_pointer(), name="instance")
         for field_name, field_type in self._class_field_types[class_name].items():
             pointer = self._builder.gep(
                 instance,
-                [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), self._class_fields[class_name][field_name] + 2)],
+                [
+                    ir.Constant(ir.IntType(32), 0),
+                    ir.Constant(ir.IntType(32), self._class_fields[class_name][field_name] + 2),
+                ],
                 inbounds=True,
             )
             value = self._builder.load(pointer, name=f"destroy_{field_name}")
@@ -161,7 +170,9 @@ class ClassCodegenMixin:
                 inbounds=True,
             )
             self._builder.store(
-                self._emit_expression(default or ASTNode(type=ASTType.NONE_LITERAL, value=None, token=None), field_type),
+                self._emit_expression(
+                    default or ASTNode(type=ASTType.NONE_LITERAL, value=None, token=None), field_type
+                ),
                 field_pointer,
             )
 
@@ -199,8 +210,16 @@ class ClassCodegenMixin:
         self._constructor_inline_exit = self._builder.function.append_basic_block("constructor_inline_exit")
         self._locals = dict(previous_locals)
         self._local_semantic_types = dict(previous_types)
-        parameters = declaration.params[1:] if declaration.params and declaration.params[0].name == "self" else declaration.params
-        parameter_types = constructor.type.parameters[1:] if declaration.params and declaration.params[0].name == "self" else constructor.type.parameters
+        parameters = (
+            declaration.params[1:]
+            if declaration.params and declaration.params[0].name == "self"
+            else declaration.params
+        )
+        parameter_types = (
+            constructor.type.parameters[1:]
+            if declaration.params and declaration.params[0].name == "self"
+            else constructor.type.parameters
+        )
         for parameter, parameter_type in zip(parameters, parameter_types, strict=True):
             value = values.get(parameter.name) or parameter.default
             if value is None:
@@ -259,7 +278,9 @@ class ClassCodegenMixin:
         if not is_static:
             argument_types.insert(0, class_type.as_pointer())
         function_type = ir.FunctionType(self._llvm_type(symbol.type.returns), argument_types)
-        function_name = function_name or (f"{class_name}.__construct" if is_constructor else f"{class_name}.{declaration.name}")
+        function_name = function_name or (
+            f"{class_name}.__construct" if is_constructor else f"{class_name}.{declaration.name}"
+        )
         function = ir.Function(self.module, function_type, name=function_name)
         self._builder = ir.IRBuilder(function.append_basic_block("entry"))
         self._locals = {}
@@ -347,8 +368,18 @@ class ClassCodegenMixin:
         )
         raw = self._builder.call(malloc, (class_size,), name="class_alloc")
         instance = self._builder.bitcast(raw, class_type.as_pointer(), name="class")
-        self._builder.store(ir.Constant(ir.IntType(64), 1), self._builder.gep(instance, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 0)], inbounds=True))
-        self._builder.store(self._vtable_globals[class_name], self._builder.gep(instance, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 1)], inbounds=True))
+        self._builder.store(
+            ir.Constant(ir.IntType(64), 1),
+            self._builder.gep(
+                instance, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 0)], inbounds=True
+            ),
+        )
+        self._builder.store(
+            self._vtable_globals[class_name],
+            self._builder.gep(
+                instance, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 1)], inbounds=True
+            ),
+        )
         arguments = [instance, *list(factory.args)]
         result = self._builder.call(initializer, arguments, name="construct")
         self._builder.ret(result)
