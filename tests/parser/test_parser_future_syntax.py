@@ -43,28 +43,18 @@ def test_abstract_class_declaration(parse: Callable[[str], dict[str, Any]]) -> N
     assert find_first(ast, "AbstractClassDeclaration") is not None
 
 
-@future("docs/lang/02-intermediate/11-classes.md: C3 MRO and multiple inheritance")
-def test_multiple_inheritance_preserves_declared_mro(parse: Callable[[str], dict[str, Any]]) -> None:
+def test_multiple_inheritance_parser_preserves_declared_base_order(parse: Callable[[str], dict[str, Any]]) -> None:
+    """Parser stores bases in declaration order; C3 ordering happens in the analyzer."""
     ast = parse(
         "class Root:\n    pub root: int32\n\n"
         "class Left(Root):\n    pub left: int32\n\n"
         "class Right(Root):\n    pub right: int32\n\n"
         "class Diamond(Left, Right):\n    pub value: int32\n"
     )
-    diamond = find_first(ast, "ClassDeclaration")
-    assert diamond is not None
-    assert diamond.value.parents == ["Diamond", "Left", "Right", "Root"]
-
-
-@future("docs/lang/02-intermediate/11-classes.md: inconsistent C3 hierarchy")
-def test_inconsistent_multiple_inheritance_is_rejected(parse: Callable[[str], dict[str, Any]]) -> None:
-    with pytest.raises(ExceptionGroup):
-        parse(
-            "class A:\n    pub value: int32\n\n"
-            "class B(A):\n    pub b: int32\n\n"
-            "class C(A):\n    pub c: int32\n\n"
-            "class Invalid(B, C, A):\n    pub invalid: int32\n"
-        )
+    diamond = next(decl for decl in ast["body"] if decl.value == "Diamond")
+    assert diamond.metadata["bases"] == ("Left", "Right")
+    left = next(decl for decl in ast["body"] if decl.value == "Left")
+    assert left.metadata["bases"] == ("Root",)
 
 
 @future("docs/lang/03-advanced/result-and-try.md: sum types and try")
