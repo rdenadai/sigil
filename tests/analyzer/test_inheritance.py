@@ -44,3 +44,40 @@ def test_invalid_inheritance_is_rejected(source: str, message: str) -> None:
         analyze(source)
 
     assert message in str(error.value)
+
+
+def test_c3_mro_orders_diamond_inheritance() -> None:
+    result = analyze(
+        """
+        class Root:
+            value: int32 = 0
+        class Left(Root):
+            value: int32 = 0
+        class Right(Root):
+            value: int32 = 0
+        class Diamond(Left, Right):
+            value: int32 = 0
+        """
+    )
+
+    assert result["symbols"]["Diamond"].mro == ("Diamond", "Left", "Right", "Root")
+
+
+def test_c3_rejects_inconsistent_hierarchy() -> None:
+    with pytest.raises(Exception) as error:
+        analyze(
+            """
+            class X:
+                value: int32 = 0
+            class Y:
+                value: int32 = 0
+            class A(X, Y):
+                value: int32 = 0
+            class B(Y, X):
+                value: int32 = 0
+            class C(A, B):
+                value: int32 = 0
+            """
+        )
+
+    assert "Inconsistent method resolution" in str(error.value)
