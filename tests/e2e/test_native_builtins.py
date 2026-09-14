@@ -536,3 +536,217 @@ def test_cast_invalid_string_aborts(tmp_path: Path) -> None:
     )
     assert result.returncode != 0
     assert "cannot parse" in result.stderr.lower() or "int32" in result.stderr.lower()
+
+
+def test_byte_roundtrip(tmp_path: Path) -> None:
+    result = _run_with_stdin(
+        tmp_path,
+        """fn main() -> None:
+    let n: int32 = 65
+    let b: byte = byte(n)
+    print(int32(b))
+""",
+        "",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "65\n"
+
+
+def test_complex_arithmetic(tmp_path: Path) -> None:
+    """(2+3i) + (1+4i) = 3+7i; (2+3i) - (1+4i) = 1-1i;
+    (2+3i) * (1+4i) = -10+11i; (2+3i) / (1+4i) = 0.823529-0.294118i.
+    """
+    result = _run_with_stdin(
+        tmp_path,
+        """fn main() -> None:
+    let a: complex = complex(2.0, 3.0)
+    let b: complex = complex(1.0, 4.0)
+    print(a + b)
+    print(a - b)
+    print(a * b)
+    print(a / b)
+""",
+        "",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "3+7i\n1-1i\n-10+11i\n0.823529-0.294118i\n"
+
+
+def test_complex_equality(tmp_path: Path) -> None:
+    result = _run_with_stdin(
+        tmp_path,
+        """fn main() -> None:
+    let a: complex = complex(1.0, 2.0)
+    let b: complex = complex(1.0, 2.0)
+    let c: complex = complex(3.0, 4.0)
+    print(bool(a == b))
+    print(bool(a == c))
+""",
+        "",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "true\nfalse\n"
+
+
+def test_assert_passes(tmp_path: Path) -> None:
+    result = _run_with_stdin(
+        tmp_path,
+        """fn main() -> None:
+    assert(true)
+    print('ok')
+""",
+        "",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "ok\n"
+
+
+def test_assert_fails_and_aborts(tmp_path: Path) -> None:
+    result = _run_with_stdin(
+        tmp_path,
+        """fn main() -> None:
+    assert(false)
+    print('never')
+""",
+        "",
+    )
+    assert result.returncode != 0
+    assert "assertion failed" in result.stderr.lower()
+
+
+def test_assert_runtime_condition(tmp_path: Path) -> None:
+    """assert that depends on a runtime value: passes when true, aborts when false."""
+    pass_result = _run_with_stdin(
+        tmp_path,
+        """fn main() -> None:
+    let x: int32 = 5
+    assert(x > 0)
+    print(x)
+""",
+        "",
+    )
+    assert pass_result.returncode == 0, pass_result.stderr
+    assert pass_result.stdout == "5\n"
+    fail_result = _run_with_stdin(
+        tmp_path,
+        """fn main() -> None:
+    let x: int32 = 5
+    assert(x > 100)
+    print('never')
+""",
+        "",
+    )
+    assert fail_result.returncode != 0
+
+
+def test_for_range_exclusive(tmp_path: Path) -> None:
+    result = _run_with_stdin(
+        tmp_path,
+        """fn main() -> None:
+    for i in 0..3:
+        print(i)
+""",
+        "",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "0\n1\n2\n"
+
+
+def test_for_range_inclusive(tmp_path: Path) -> None:
+    result = _run_with_stdin(
+        tmp_path,
+        """fn main() -> None:
+    for i in 0..=3:
+        print(i)
+""",
+        "",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "0\n1\n2\n3\n"
+
+
+def test_for_range_descending(tmp_path: Path) -> None:
+    """Reverse bounds iterate descending; step is inferred as -1."""
+    result = _run_with_stdin(
+        tmp_path,
+        """fn main() -> None:
+    for i in 3..0:
+        print(i)
+""",
+        "",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "3\n2\n1\n"
+
+
+def test_for_function_range_one_arg(tmp_path: Path) -> None:
+    result = _run_with_stdin(
+        tmp_path,
+        """fn main() -> None:
+    for i in range(3):
+        print(i)
+""",
+        "",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "0\n1\n2\n"
+
+
+def test_for_function_range_two_args(tmp_path: Path) -> None:
+    result = _run_with_stdin(
+        tmp_path,
+        """fn main() -> None:
+    for i in range(2, 5):
+        print(i)
+""",
+        "",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "2\n3\n4\n"
+
+
+def test_for_function_range_three_args_negative_step(tmp_path: Path) -> None:
+    result = _run_with_stdin(
+        tmp_path,
+        """fn main() -> None:
+    let neg_two: int32 = 0 - 2
+    for i in range(10, 0, neg_two):
+        print(i)
+""",
+        "",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "10\n8\n6\n4\n2\n"
+
+
+def test_for_list_with_index(tmp_path: Path) -> None:
+    result = _run_with_stdin(
+        tmp_path,
+        """fn main() -> None:
+    let xs: list[int32] = [10, 20, 30]
+    for i, x in xs:
+        print(x)
+""",
+        "",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "10\n20\n30\n"
+
+
+def test_for_string_chars(tmp_path: Path) -> None:
+    """String iteration yields byte values, not characters."""
+    result = _run_with_stdin(
+        tmp_path,
+        """fn main() -> None:
+    for c in 'abc':
+        print(c)
+""",
+        "",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "97\n98\n99\n"
+
+
+def test_e2e_requires_toolchain(tmp_path: Path) -> None:
+    if shutil.which("llc") is None or shutil.which("cc") is None:
+        pytest.skip("native compiler toolchain is required")

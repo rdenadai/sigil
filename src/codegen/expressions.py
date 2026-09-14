@@ -860,8 +860,8 @@ class ExpressionCodegenMixin:
                 runtime = self._print_runtime("bool", ir.IntType(32))
                 value = self._builder.zext(value, ir.IntType(32), name="print_bool")
             elif width == 8:
-                runtime = self._print_runtime("bool", ir.IntType(32))
-                value = self._builder.zext(value, ir.IntType(32), name="print_bool")
+                runtime = self._print_runtime("i32", ir.IntType(32))
+                value = self._builder.zext(value, ir.IntType(32), name="print_byte")
             elif width == 32:
                 runtime = self._print_runtime("i32", llvm_type)
             elif width == 64:
