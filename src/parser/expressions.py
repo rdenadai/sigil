@@ -92,7 +92,7 @@ class ExpressionParserMixin:
             self._match({TokenDelimiter.RPAREN})
             return ASTNode(type=ASTType.CAST_EXPRESSION, value=token.type, children=[operand], token=token)
 
-        # Function call
+        # Function call, optionally preceded by explicit type arguments.
         if (
             (token_m := self._current_token())
             and token_m.type
@@ -103,7 +103,10 @@ class ExpressionParserMixin:
                 TokenKeyword.SUPER,
             }
             and self._next_token()
-            and getattr(self._next_token(), "type", None) == TokenDelimiter.LPAREN
+            and (
+                getattr(self._next_token(), "type", None) == TokenDelimiter.LPAREN
+                or self._looks_like_explicit_application()
+            )
         ):
             identifier_token = self._match(
                 {
@@ -113,6 +116,12 @@ class ExpressionParserMixin:
                     TokenKeyword.SUPER,
                 }
             )
+            type_arguments = []
+            if self._accept({TokenDelimiter.LBRACKET}):
+                type_arguments.append(self._parse_type())
+                while self._accept({TokenDelimiter.COMMA}):
+                    type_arguments.append(self._parse_type())
+                self._match({TokenDelimiter.RBRACKET})
             self._match({TokenDelimiter.LPAREN})
             args = []
             if (token_i := self._current_token()) and token_i.type != TokenDelimiter.RPAREN:
@@ -121,12 +130,15 @@ class ExpressionParserMixin:
                     self._match({TokenDelimiter.COMMA})
                     args.append(self._call_argument())
             self._match({TokenDelimiter.RPAREN})
-            return ASTNode(
+            node = ASTNode(
                 type=ASTType.CALL_EXPRESSION,
                 value=identifier_token.value,
                 children=args,
                 token=identifier_token,
             )
+            if type_arguments:
+                node.metadata["type_arguments"] = tuple(type_arguments)
+            return node
 
         # Collection literals
         if token.type == TokenKeyword.MATCH:

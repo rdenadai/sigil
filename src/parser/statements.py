@@ -449,6 +449,10 @@ class StatementParserMixin:
             # Regular function parsing
             func_name_token = self._match({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER})
 
+        type_parameters = ()
+        if self._current_token() and self._current_token().type == TokenDelimiter.LBRACKET:
+            type_parameters = self._parse_type_parameters()
+
         self._match({TokenDelimiter.LPAREN})
 
         params = []
@@ -492,6 +496,7 @@ class StatementParserMixin:
                 return_type=attr_type,
                 return_type_name=return_type_name,
                 return_type_node=return_type_node,
+                type_parameters=type_parameters,
             ),
             children=body,
             token=token_f,
@@ -604,12 +609,16 @@ class StatementParserMixin:
         token_c = self._match({TokenKeyword.CLASS})
         class_name = self._match({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER})
 
+        type_parameters = ()
+        if self._current_token() and self._current_token().type == TokenDelimiter.LBRACKET:
+            type_parameters = self._parse_type_parameters()
+
         # Handle inheritance: class Person(Human, Animal)
         inheritance = []
         if self._accept({TokenDelimiter.LPAREN}):
-            inheritance.append(self._match({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER}))
+            inheritance.append(self._parse_type())
             while self._accept({TokenDelimiter.COMMA}):
-                inheritance.append(self._match({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER}))
+                inheritance.append(self._parse_type())
             self._match({TokenDelimiter.RPAREN})
 
         self._match({TokenDelimiter.COLON})
@@ -657,7 +666,11 @@ class StatementParserMixin:
             value=class_name.value,
             children=members,
             token=token_c,
-            metadata={"bases": tuple(token.value for token in inheritance)},
+            metadata={
+                "bases": tuple(type_node.value for type_node in inheritance),
+                "base_type_arguments": tuple(inheritance),
+                "type_parameters": type_parameters,
+            },
         )
 
     def _statement(self) -> ASTNode | None:

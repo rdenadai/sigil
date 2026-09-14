@@ -8,6 +8,29 @@ from src.parser.schema import ASTNode, ASTType
 class GenericParserMixin:
     """Generic type annotation grammar."""
 
+    def _parse_type_parameters(self) -> tuple[str, ...]:
+        """Parse declaration type parameters such as ``[T, E]``."""
+        self._match({TokenDelimiter.LBRACKET})
+        parameters = [self._match({TokenIdentifier.IDENTIFIER}).value]
+        while self._accept({TokenDelimiter.COMMA}):
+            parameters.append(self._match({TokenIdentifier.IDENTIFIER}).value)
+        self._match({TokenDelimiter.RBRACKET})
+        return tuple(parameters)
+
+    def _looks_like_explicit_application(self) -> bool:
+        """Return whether ``name[...]`` is followed by a call parenthesis."""
+        if self._next_token() is None or self._next_token().type != TokenDelimiter.LBRACKET:
+            return False
+        depth = 1
+        for offset, token in enumerate(self.tokens[self.pos + 2 :], start=self.pos + 2):
+            if token.type == TokenDelimiter.LBRACKET:
+                depth += 1
+            elif token.type == TokenDelimiter.RBRACKET:
+                depth -= 1
+                if depth == 0:
+                    return offset + 1 < len(self.tokens) and self.tokens[offset + 1].type == TokenDelimiter.LPAREN
+        return False
+
     def _parse_type(self) -> ASTNode:
         """Parse a type annotation, including generic form ``list[int32]``.
 

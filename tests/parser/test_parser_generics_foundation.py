@@ -1,0 +1,60 @@
+from collections.abc import Callable
+from typing import Any
+
+from conftest import find_all, find_first
+from src.parser import ASTType
+
+
+def test_generic_function_declaration_preserves_type_parameters(
+    parse: Callable[[str], dict[str, Any]],
+) -> None:
+    ast = parse("fn identity[T](value: T) -> T:\n    return value\n")
+
+    function = find_first(ast, ASTType.FUNCTION_DECLARATION)
+    assert function is not None
+    assert function.value.type_parameters == ("T",)
+    assert function.value.params[0].type_name == "T"
+    assert function.value.return_type_name == "T"
+
+
+def test_generic_class_declaration_preserves_type_parameters(
+    parse: Callable[[str], dict[str, Any]],
+) -> None:
+    ast = parse("class Box[T]:\n    value: T\n")
+
+    declaration = ast["body"][0]
+    assert declaration.metadata["type_parameters"] == ("T",)
+
+
+def test_generic_class_inheritance_preserves_base_type_arguments(
+    parse: Callable[[str], dict[str, Any]],
+) -> None:
+    ast = parse("class Child[T](Base[T]):\n    value: T\n")
+
+    declaration = ast["body"][0]
+    assert declaration.metadata["type_parameters"] == ("T",)
+    assert declaration.metadata["bases"] == ("Base",)
+    base_type_arguments = declaration.metadata["base_type_arguments"]
+    assert base_type_arguments[0].value == "Base"
+    assert base_type_arguments[0].children[0].value == "T"
+
+
+def test_explicit_generic_applications_are_call_metadata(
+    parse: Callable[[str], dict[str, Any]],
+) -> None:
+    ast = parse("fn main() -> None:\n    identity[int32](42)\n    Box[int32](42)\n")
+
+    calls = find_all(ast, ASTType.CALL_EXPRESSION)
+    assert [call.value for call in calls] == ["identity", "Box"]
+    assert all(call.metadata["type_arguments"][0].value == "INT32" for call in calls)
+
+
+def test_generic_application_does_not_change_lists_or_indexing(
+    parse: Callable[[str], dict[str, Any]],
+) -> None:
+    ast = parse("fn main() -> None:\n    let values = [1, 2]\n    values[0]\n    plain(1)\n")
+
+    assert find_first(ast, ASTType.LIST_LITERAL) is not None
+    calls = find_all(ast, ASTType.CALL_EXPRESSION)
+    assert len(calls) == 1
+    assert calls[0].value == "plain"
