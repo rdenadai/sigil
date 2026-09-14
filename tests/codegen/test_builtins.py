@@ -191,3 +191,85 @@ def test_codegen_rejects_min_mixed_types() -> None:
         assert "min/max" in str(exc)
     else:
         raise AssertionError("CodegenError expected for mismatched min args")
+
+
+def test_codegen_lowers_abs_float64_to_fabs() -> None:
+    ir_text = _generate(
+        """
+        fn main() -> None:
+            let f: float64 = 1.5
+            let v: float64 = abs(f)
+        """
+    )
+    assert "llvm.fabs.f64" in ir_text
+
+
+def test_codegen_lowers_len_set_via_struct_field() -> None:
+    ir_text = _generate(
+        """
+        fn main() -> None:
+            let s: set[int32] = {1, 2, 3}
+            let n: int32 = len(s)
+        """
+    )
+    assert "sigil.set.i32" in ir_text
+    assert "load" in ir_text
+
+
+def test_codegen_lowers_min_max_float32_via_intrinsic() -> None:
+    ir_text = _generate(
+        """
+        fn main() -> None:
+            let a: float32 = 1.5
+            let b: float32 = 0.5
+            let lo: float32 = min(a, b)
+            let hi: float32 = max(a, b)
+        """
+    )
+    assert "llvm.minnum.f32" in ir_text
+    assert "llvm.maxnum.f32" in ir_text
+
+
+def test_codegen_lowers_abs_zero_uses_intrinsic() -> None:
+    """abs(0) must still lower to llvm.abs, not fold to a constant.
+
+    Documents the dispatch decision: we always emit the intrinsic, even
+    when the analyzer could statically know the result.
+    """
+    ir_text = _generate(
+        """
+        fn main() -> None:
+            let v: int32 = abs(0)
+        """
+    )
+    assert "llvm.abs.i32" in ir_text
+
+
+def test_codegen_rejects_len_on_unsupported_type() -> None:
+    """len on a primitive (not string/collection) must error at codegen."""
+    from src.codegen.codegen import CodegenError
+
+    try:
+        _generate(
+            """
+            fn main() -> None:
+                let n: int32 = len(7)
+            """
+        )
+    except CodegenError as exc:
+        assert "len" in str(exc)
+    else:
+        raise AssertionError("CodegenError expected for len on primitive")
+
+
+def test_codegen_lowers_min_max_negative_int_values() -> None:
+    """min/max on negative ints still go through icmp + select."""
+    ir_text = _generate(
+        """
+        fn main() -> None:
+            let v: int32 = min(0 - 3, 0 - 7)
+            let w: int32 = max(0 - 3, 0 - 7)
+        """
+    )
+    assert "icmp" in ir_text
+    assert "select" in ir_text

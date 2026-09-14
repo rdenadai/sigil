@@ -134,6 +134,158 @@ def test_abs_int32(tmp_path: Path) -> None:
     assert result.stdout == "7\n"
 
 
+def test_abs_int32_zero(tmp_path: Path) -> None:
+    result = _run_and_capture(
+        tmp_path,
+        """fn main() -> None:
+    print(abs(0))
+""",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "0\n"
+
+
+def test_abs_int64_negative(tmp_path: Path) -> None:
+    """abs of an int64 negative value exercises the wider intrinsic."""
+    result = _run_and_capture(
+        tmp_path,
+        """fn main() -> None:
+    let z: int64 = 0
+    let thousand: int64 = 1000
+    let neg: int64 = z - thousand
+    print(abs(neg))
+""",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "1000\n"
+
+
+def test_abs_float64_positive(tmp_path: Path) -> None:
+    """Smoke for abs(f64); the intrinsic is asserted in the codegen test."""
+    result = _run_and_capture(
+        tmp_path,
+        """fn main() -> None:
+    let f: float64 = 2.5
+    print(abs(f))
+""",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "2.5"
+
+
+def test_min_max_float32(tmp_path: Path) -> None:
+    result = _run_and_capture(
+        tmp_path,
+        """fn main() -> None:
+    let a: float32 = 1.5
+    let b: float32 = 0.5
+    print(min(a, b))
+    print(max(a, b))
+""",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "0.5\n1.5"
+
+
+def test_min_max_negative_int(tmp_path: Path) -> None:
+    result = _run_and_capture(
+        tmp_path,
+        """fn main() -> None:
+    let a: int32 = 0 - 3
+    let b: int32 = 0 - 7
+    print(min(a, b))
+    print(max(a, b))
+""",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "-7\n-3\n"
+
+
+def test_min_max_equal_values(tmp_path: Path) -> None:
+    """min(x, x) and max(x, x) must return x."""
+    result = _run_and_capture(
+        tmp_path,
+        """fn main() -> None:
+    print(min(5, 5))
+    print(max(5, 5))
+""",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "5\n5\n"
+
+
+def test_len_set_int32(tmp_path: Path) -> None:
+    result = _run_and_capture(
+        tmp_path,
+        """fn main() -> None:
+    let s: set[int32] = {1, 2, 3}
+    print(len(s))
+""",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "3\n"
+
+
+def test_len_empty_string(tmp_path: Path) -> None:
+    result = _run_and_capture(
+        tmp_path,
+        """fn main() -> None:
+    print(len(''))
+""",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "0\n"
+
+
+def test_len_single_element_list(tmp_path: Path) -> None:
+    """Boundary: a list with one element has length 1."""
+    result = _run_and_capture(
+        tmp_path,
+        """fn main() -> None:
+    let xs: list[int32] = [42]
+    print(len(xs))
+""",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "1\n"
+
+
+def test_len_single_char_string(tmp_path: Path) -> None:
+    """Boundary: a one-character string has length 1."""
+    result = _run_and_capture(
+        tmp_path,
+        """fn main() -> None:
+    print(len('x'))
+""",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "1\n"
+
+
+def test_multiple_builtins_in_one_program(tmp_path: Path) -> None:
+    """A realistic program that exercises every builtin in a single main.
+
+    Guards against regressions where one builtin silently breaks another
+    at codegen or linking time.
+    """
+    result = _run_and_capture(
+        tmp_path,
+        """fn main() -> None:
+    let xs: list[int32] = [3, 1, 4, 1, 5]
+    print(len(xs))
+    print(abs(0 - 7))
+    print(min(3, 7))
+    print(max(3, 7))
+    print(len('sig'))
+    let greeting: string = 'hi'
+    print(len(greeting))
+""",
+    )
+    assert result.returncode == 0, result.stderr
+    lines = result.stdout.splitlines()
+    assert lines == ["5", "7", "3", "7", "3", "2"]
+
+
 def test_abs_float32(tmp_path: Path) -> None:
     result = _run_and_capture(
         tmp_path,

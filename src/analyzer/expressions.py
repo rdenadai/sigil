@@ -449,11 +449,11 @@ class ExpressionAnalyzerMixin(CallableAnalyzerMixin, AnalyzerBase):
             self._raise_error(f"{node.value} expects one argument", node)
         if signature.parameters != (CALLABLE,):
             signature = self._specialize_call(node, signature, symbol)
-            if node.value not in {"min", "max", "abs", "len"}:
+            if node.value not in {"print", "min", "max", "abs", "len"}:
                 self._bind_call_arguments(node, signature)
         else:
-            if node.value in {"min", "max", "abs", "len"}:
-                expected = {"min": 2, "max": 2, "abs": 1, "len": 1}[node.value]
+            if node.value in {"print", "min", "max", "abs", "len"}:
+                expected = {"print": 1, "min": 2, "max": 2, "abs": 1, "len": 1}[node.value]
                 if len(arguments) != expected:
                     self._raise_error(f"{node.value} expects {expected} argument(s), got {len(arguments)}", node)
         if node.value == "Ok" and arguments:
