@@ -7,6 +7,7 @@ from llvmlite import binding, ir
 from src.analyzer.result import AnalysisResult
 from src.analyzer.types import (
     BOOL,
+    BYTE,
     FLOAT32,
     FLOAT64,
     INT32,
@@ -376,6 +377,8 @@ class CodegenBase:
             return ir.DoubleType()
         if semantic_type == BOOL:
             return ir.IntType(1)
+        if semantic_type == BYTE:
+            return ir.IntType(8)
         if semantic_type == INT64:
             return ir.IntType(64)
         if semantic_type == NONE:

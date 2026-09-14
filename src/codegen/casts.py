@@ -16,6 +16,7 @@ from llvmlite import ir
 
 from src.analyzer.types import (
     BOOL,
+    BYTE,
     FLOAT32,
     FLOAT64,
     INT8,
@@ -28,6 +29,7 @@ from src.parser.schema import ASTNode
 
 
 _CAST_TO_LLVM_TYPE = {
+    BYTE: ir.IntType(8),
     INT8: ir.IntType(8),
     INT32: ir.IntType(32),
     INT64: ir.IntType(64),
@@ -56,18 +58,18 @@ class CastCodegenMixin:
             return self._cast_to_bool(source)
         if target_type == STRING:
             return self._cast_to_string(source, node)
-        if target_type in (INT8, INT32, INT64, FLOAT32, FLOAT64):
+        if target_type in (BYTE, INT8, INT32, INT64, FLOAT32, FLOAT64):
             return self._cast_numeric(target_type, source, node)
         raise self._error(f"cast codegen does not support target type {target_type}")
 
     def _cast_numeric(self, target_type: SemanticType, source: ir.Value, node: ASTNode) -> ir.Value:
-        if source.type == ir.IntType(1) and target_type in (INT8, INT32, INT64):
+        if source.type == ir.IntType(1) and target_type in (BYTE, INT8, INT32, INT64):
             return self._builder.zext(source, _CAST_TO_LLVM_TYPE[target_type], name="cast_zext")
-        if isinstance(source.type, ir.IntType) and target_type in (INT8, INT32, INT64):
+        if isinstance(source.type, ir.IntType) and target_type in (BYTE, INT8, INT32, INT64):
             return self._cast_int_to_int(target_type, source, node)
-        if isinstance(source.type, ir.FloatType) and target_type in (INT8, INT32, INT64):
+        if isinstance(source.type, ir.FloatType) and target_type in (BYTE, INT8, INT32, INT64):
             return self._builder.fptosi(source, _CAST_TO_LLVM_TYPE[target_type], name="cast_fptosi")
-        if isinstance(source.type, ir.DoubleType) and target_type in (INT8, INT32, INT64):
+        if isinstance(source.type, ir.DoubleType) and target_type in (BYTE, INT8, INT32, INT64):
             return self._builder.fptosi(source, _CAST_TO_LLVM_TYPE[target_type], name="cast_fptosi")
         if isinstance(source.type, (ir.FloatType, ir.DoubleType)) and target_type in (FLOAT32, FLOAT64):
             return self._cast_float_to_float(target_type, source)
@@ -75,7 +77,7 @@ class CastCodegenMixin:
             return self._builder.sitofp(source, ir.FloatType(), name="cast_sitofp")
         if isinstance(source.type, ir.IntType) and target_type == FLOAT64:
             return self._builder.sitofp(source, ir.DoubleType(), name="cast_sitofp")
-        if source.type == ir.IntType(8).as_pointer() and target_type in (INT8, INT32, INT64):
+        if source.type == ir.IntType(8).as_pointer() and target_type in (BYTE, INT8, INT32, INT64):
             return self._cast_string_to_int(target_type, source, node)
         if source.type == ir.IntType(8).as_pointer() and target_type in (FLOAT32, FLOAT64):
             return self._cast_string_to_float(target_type, source, node)
@@ -88,7 +90,7 @@ class CastCodegenMixin:
         if source_width == target_width:
             return source
         if source_width < target_width:
-            if target_type == INT8:
+            if target_type in (BYTE, INT8):
                 return source
             return self._builder.sext(source, target_llvm_type, name="cast_sext")
         return self._builder.trunc(source, target_llvm_type, name="cast_trunc")

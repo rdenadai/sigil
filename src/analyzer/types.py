@@ -247,23 +247,26 @@ def can_cast(source: SemanticType, target: SemanticType) -> bool:
     widening/narrowing, string<->numeric parsing/formatting,
     string<->bool parsing/formatting, and any-value->bool comparison.
     """
-    numeric = {BYTE, INT8, INT32, INT64, FLOAT32, FLOAT64, COMPLEX}
+    numeric = {BYTE, INT8, INT32, INT64, COMPLEX}
+    float_numeric = numeric | {FLOAT32, FLOAT64}
     if source == target:
         return True
     if source in numeric and target in numeric:
         if source == COMPLEX and target != COMPLEX:
             return False
         return True
-    if source == STRING and target in numeric:
+    if source in float_numeric and target in float_numeric:
         return True
-    if source in numeric and target == STRING:
+    if source == STRING and target in float_numeric:
+        return True
+    if source in float_numeric and target == STRING:
         return True
     if source == STRING and target == BOOL:
         return True
     if source == BOOL and target == STRING:
         return True
     if target == BOOL:
-        return source in numeric or source == STRING or source == BOOL
+        return source in float_numeric or source == STRING or source == BOOL
     return False
 
 
