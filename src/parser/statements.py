@@ -439,7 +439,6 @@ class StatementParserMixin:
 
     def _function_statement(self, *, allow_self: bool = False) -> ASTNode:
         """Parse a function or method declaration."""
-        """Parses function declarations."""
         token_f = self._match({TokenKeyword.FN, TokenKeyword.FUNCTION})
 
         # Bypass main function here to avoid conflict
@@ -565,7 +564,6 @@ class StatementParserMixin:
 
     def _class_attribute_definition(self, is_static: bool, is_pub: bool, is_const: bool) -> ASTNode:
         """Parse a class attribute declaration and optional initializer."""
-        """Parse class attribute definitions with optional visibility and const modifiers."""
         identifier_token = self._match({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER})
 
         attr_type = TokenAnnotationTypes.NONE

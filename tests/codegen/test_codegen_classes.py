@@ -120,6 +120,34 @@ def test_codegen_inserts_super_defaults_when_source_omits_super() -> None:
     assert 'call %"sigil.class.Person"* @"Person.__construct"' in ir_text
 
 
+def test_codegen_does_not_reinitialize_managed_default_for_base_without_constructor() -> None:
+    source = dedent(
+        """
+        class Item:
+            value: int32
+
+            fn new(value: int32):
+                self.value = value
+
+        class Base:
+            item: Option[Item] = Item(1)
+
+        class Child(Base):
+            marker: int32
+
+            fn new(marker: int32):
+                self.marker = marker
+
+        fn main():
+            let child: Child = Child(42)
+        """
+    )
+    analysis = SemanticAnalyzer(Parser(Lexer("managed-default.sl", source.splitlines()).tokenize()).parse()).analyze()
+    ir_text = CodeGenerator(analysis).generate()
+
+    assert ir_text.count('call %"sigil.class.Item"* @"Item.new"') == 1
+
+
 def test_codegen_lowers_bare_constructor_return_to_self() -> None:
     source = dedent(
         """

@@ -29,7 +29,6 @@ class ClassCodegenMixin:
         self._vtable_slots[node.value] = {name: index + 1 for index, name in enumerate(methods)}
         self._class_fields[node.value] = {name: index for index, name in enumerate(attributes)}
         self._class_field_types[node.value] = {name: attribute.type for name, attribute in attributes.items()}
-        self._class_direct_field_types[node.value] = {name: attribute.type for name, attribute in symbol.attributes.items()}
         self._class_defaults[node.value] = self._class_layout_defaults(node.value, symbol)
         vtable_global = ir.GlobalVariable(self.module, vtable_type, name=f"sigil.vtable.{node.value}")
         vtable_global.global_constant = True
@@ -100,40 +99,13 @@ class ClassCodegenMixin:
         self._builder = ir.IRBuilder(function.append_basic_block("entry"))
         instance = self._builder.bitcast(function.args[0], class_type.as_pointer(), name="instance")
         for field_name, field_type in self._class_field_types[class_name].items():
-            if isinstance(field_type, OptionType):
-                runtime = self._managed_runtime(field_type.inner, "release")
-                if runtime is None:
-                    continue
-                pointer = self._builder.gep(
-                    instance,
-                    [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), self._class_fields[class_name][field_name] + 2)],
-                    inbounds=True,
-                )
-                option = self._builder.load(pointer, name=f"destroy_{field_name}")
-                present = self._builder.extract_value(option, 0, name=f"has_{field_name}")
-                payload = self._builder.extract_value(option, 1, name=f"payload_{field_name}")
-                release_block = self._builder.function.append_basic_block(f"release_{field_name}")
-                continue_block = self._builder.function.append_basic_block(f"after_{field_name}")
-                self._builder.cbranch(present, release_block, continue_block)
-                self._builder.position_at_end(release_block)
-                if isinstance(field_type.inner, ClassType):
-                    payload = self._builder.bitcast(payload, pointer_type)
-                self._builder.call(runtime, (payload,))
-                self._builder.branch(continue_block)
-                self._builder.position_at_end(continue_block)
-                continue
-            runtime = self._managed_runtime(field_type, "release")
-            if runtime is None:
-                continue
             pointer = self._builder.gep(
                 instance,
                 [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), self._class_fields[class_name][field_name] + 2)],
                 inbounds=True,
             )
             value = self._builder.load(pointer, name=f"destroy_{field_name}")
-            if isinstance(field_type, ClassType):
-                value = self._builder.bitcast(value, pointer_type)
-            self._builder.call(runtime, (value,))
+            self._release_managed(value, field_type)
         self._builder.ret_void()
 
     def _class_layout_attributes(self, class_name: str, symbol: object) -> dict[str, object]:
@@ -172,14 +144,12 @@ class ClassCodegenMixin:
         self,
         concrete_name: str,
         initialized: set[str],
-        values: dict[str, ASTNode] | None = None,
     ) -> None:
         """Initialize defaults owned by uninitialized base classes."""
-        values = values or {}
         for field_name, field_type in self._class_field_types[concrete_name].items():
-            if field_name in self._class_direct_field_types[concrete_name] or field_name in initialized:
+            if field_name in self._analysis["symbols"][concrete_name].attributes or field_name in initialized:
                 continue
-            default = values.get(field_name) or self._class_defaults.get(concrete_name, {}).get(field_name)
+            default = self._class_defaults.get(concrete_name, {}).get(field_name)
             if default is None and not isinstance(field_type, OptionType):
                 continue
             field_pointer = self._builder.gep(
@@ -210,7 +180,7 @@ class ClassCodegenMixin:
         owner = self._analysis["symbols"][owner_name]
         constructor = owner.methods.get("new") if hasattr(owner, "methods") else None
         if constructor is None:
-            initialized = set(self._class_fields[concrete_name]) - set(self._class_fields.get(owner_name, {}))
+            initialized = self._constructor_initialized_fields
             self._emit_other_base_defaults(concrete_name, initialized)
             return
 

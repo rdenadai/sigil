@@ -50,7 +50,6 @@ class CodegenBase:
         self._class_types: dict[str, ir.IdentifiedStructType] = {}
         self._class_fields: dict[str, dict[str, int]] = {}
         self._class_field_types: dict[str, dict[str, object]] = {}
-        self._class_direct_field_types: dict[str, dict[str, object]] = {}
         self._class_defaults: dict[str, dict[str, ASTNode]] = {}
         self._vtable_types: dict[str, ir.IdentifiedStructType] = {}
         self._vtable_slots: dict[str, dict[str, int]] = {}

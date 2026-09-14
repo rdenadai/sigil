@@ -653,6 +653,7 @@ class ExpressionAnalyzerMixin(AnalyzerBase):
         defaults = signature.defaults[1:] if has_receiver else signature.defaults
         if len(names) != len(parameters):
             names = tuple(str(index) for index in range(len(parameters)))
+        parameter_indices = {name: index for index, name in enumerate(names)}
         bound_arguments: list[ASTNode | None] = [None] * len(parameters)
         supplied = [False] * len(parameters)
         source_indices: list[int] = []
@@ -668,9 +669,9 @@ class ExpressionAnalyzerMixin(AnalyzerBase):
             if argument.type == ASTType.NAMED_ARGUMENT:
                 named_seen = True
                 name = str(argument.value)
-                if name not in names:
+                index = parameter_indices.get(name)
+                if index is None:
                     self._raise_error(f"Unknown argument '{name}'", argument)
-                index = names.index(name)
                 if bound_arguments[index] is not None:
                     self._raise_error(f"Argument '{name}' was provided more than once", argument)
                 bound_arguments[index] = argument.children[0]
