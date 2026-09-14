@@ -42,6 +42,10 @@ class SemanticAnalyzer(
             FunctionSymbol("print", FunctionType("print", parameters=(CALLABLE,), returns=NONE), is_builtin=True),
         )
         self.current_scope.define(
+            "input",
+            FunctionSymbol("input", FunctionType("input", parameters=(), returns=STRING)),
+        )
+        self.current_scope.define(
             "Ok",
             FunctionSymbol("Ok", FunctionType("Ok", parameters=(CALLABLE,), returns=CALLABLE), is_builtin=True),
         )

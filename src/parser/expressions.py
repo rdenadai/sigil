@@ -82,6 +82,8 @@ class ExpressionParserMixin(CallableParserMixin):
             TokenAnnotationTypes.FLOAT32,
             TokenAnnotationTypes.FLOAT64,
             TokenAnnotationTypes.COMPLEX,
+            TokenAnnotationTypes.STRING,
+            TokenAnnotationTypes.BOOL,
         }
         if token.type in cast_types and self._next_token() and self._next_token().type == TokenDelimiter.LPAREN:
             self._advance()
