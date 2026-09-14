@@ -355,7 +355,12 @@ class StatementAnalyzerMixin(AnalyzerBase):
         if self._class_stack and node.children == [] and expected == self._class_stack[-1].type:
             actual = expected
         if node.children:
-            value = self._safe_visit(node.children[0])
+            previous_expected = self._expected_expression_type
+            self._expected_expression_type = expected
+            try:
+                value = self._safe_visit(node.children[0])
+            finally:
+                self._expected_expression_type = previous_expected
             actual = self._node_type(value)
         if self._current_function_name == "main" and not self._main_returns_status:
             valid_return = actual == NONE

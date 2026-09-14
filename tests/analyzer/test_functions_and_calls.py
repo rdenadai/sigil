@@ -4,6 +4,7 @@ import pytest
 
 from src.analyzer import SemanticAnalyzer
 from src.analyzer.schema import SemanticError, TypeMismatchError
+from src.analyzer.types import INT32, STRING
 from src.lexer import Lexer
 from src.parser import Parser
 
@@ -78,3 +79,127 @@ def test_generic_collection_parameter_is_type_checked() -> None:
     )
 
     assert result["diagnostics"] == []
+
+
+def test_generic_identity_call_infers_argument_type_and_specializes_result() -> None:
+    result = analyze(
+        """
+        fn identity[T](value: T) -> T:
+            return value
+
+        fn main() -> None:
+            let value: int32 = identity(42)
+        """
+    )
+
+    call = result["body"][1].children[0].children[0]
+    assert call.metadata["resolved_type_arguments"] == (INT32,)
+    assert call.metadata["specialized_signature"].parameters == (INT32,)
+    assert result["node_types"][id(call)] == INT32
+
+
+def test_generic_identity_call_accepts_explicit_type_application() -> None:
+    result = analyze(
+        """
+        fn identity[T](value: T) -> T:
+            return value
+
+        fn main() -> None:
+            let value: string = identity[string]('x')
+        """
+    )
+
+    call = result["body"][1].children[0].children[0]
+    assert call.metadata["resolved_type_arguments"] == (STRING,)
+    assert result["node_types"][id(call)] == STRING
+
+
+def test_generic_call_rejects_conflicting_repeated_parameter_inference() -> None:
+    with pytest.raises(ExceptionGroup) as error:
+        analyze(
+            """
+            fn pair[T](left: T, right: T) -> T:
+                return left
+
+            fn main() -> None:
+                let value: int32 = pair(1, 'x')
+            """
+        )
+
+    assert any("conflicting inference" in str(item).lower() for item in error.value.exceptions)
+
+
+def test_generic_call_rejects_conflicting_nested_map_inference() -> None:
+    with pytest.raises(ExceptionGroup) as error:
+        analyze(
+            """
+            fn choose[T](values: map[string, T], fallback: T) -> T:
+                return fallback
+
+            fn main() -> None:
+                let value: int32 = choose({'x': 1}, 'x')
+            """
+        )
+
+    assert any("conflicting inference" in str(item).lower() for item in error.value.exceptions)
+
+
+def test_generic_call_rejects_wrong_explicit_type_argument_arity() -> None:
+    with pytest.raises(ExceptionGroup) as error:
+        analyze(
+            """
+            fn identity[T](value: T) -> T:
+                return value
+
+            fn main() -> None:
+                let value: int32 = identity[int32, string](1)
+            """
+        )
+
+    assert any("expects 1 type argument(s), got 2" in str(item) for item in error.value.exceptions)
+
+
+def test_generic_call_checks_arguments_against_explicit_specialization() -> None:
+    with pytest.raises(ExceptionGroup) as error:
+        analyze(
+            """
+            fn identity[T](value: T) -> T:
+                return value
+
+            fn main() -> None:
+                let value: string = identity[string](1)
+            """
+        )
+
+    assert any(isinstance(item, TypeMismatchError) for item in error.value.exceptions)
+
+
+def test_generic_call_infers_type_from_expected_return_context() -> None:
+    result = analyze(
+        """
+        fn make[T]() -> Option[T]:
+            return None
+
+        fn use() -> Option[string]:
+            return make()
+        """
+    )
+
+    call = result["body"][1].children[0].children[0]
+    assert call.metadata["resolved_type_arguments"] == (STRING,)
+    assert str(result["node_types"][id(call)]) == "Option[string]"
+
+
+def test_generic_call_rejects_unresolved_type_parameter() -> None:
+    with pytest.raises(ExceptionGroup) as error:
+        analyze(
+            """
+            fn make[T]() -> T:
+                return None
+
+            fn main() -> None:
+                let value = make()
+            """
+        )
+
+    assert any("could not infer type parameter 't'" in str(item).lower() for item in error.value.exceptions)

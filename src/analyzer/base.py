@@ -102,6 +102,7 @@ class AnalyzerBase(NodeVisitor):
         self._error_nodes: set[int] = set()
         self.modules: dict[str, Any] = {}
         self._type_parameters: list[dict[str, TypeParameterType]] = []
+        self._expected_expression_type: SemanticType | None = None
 
     def _raise_error(
         self,
@@ -138,6 +139,9 @@ class AnalyzerBase(NodeVisitor):
         if type_name:
             if type_name == "Self":
                 return self._class_stack[-1].type if self._class_stack else UnknownType("Self outside class")
+            parameter = self._lookup_type_parameter(type_name)
+            if parameter is not None:
+                return parameter
             return ClassType(type_name)
         if annotation in ANNOTATION_TYPES:
             return ANNOTATION_TYPES[annotation]
