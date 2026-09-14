@@ -16,8 +16,9 @@ from src.analyzer.types import (
     GenericType,
     MapType,
     OptionType,
+    RangeType,
 )
-from src.parser.schema import ASTType
+from src.parser.schema import ASTNode, ASTType
 
 
 class StatementCodegenMixin:
@@ -111,9 +112,215 @@ class StatementCodegenMixin:
                 self._release_managed(value, self._analysis["node_types"].get(id(statement)))
             elif statement.type == ASTType.ASSERT_STATEMENT:
                 self._emit_assert(statement)
+            elif statement.type == ASTType.FOR_STATEMENT:
+                if self._emit_for(statement, function_name, is_main):
+                    return True
             elif statement.type not in {ASTType.NEWLINE}:
                 raise self._error(f"Unsupported statement in function: {statement.type}")
         return False
+
+    def _emit_for(self, node, function_name: str, is_main: bool = False) -> bool:
+        iterators = node.value if isinstance(node.value, list) else []
+        iterable_index = len(iterators)
+        iterable_node = node.children[iterable_index]
+        iterable_type = self._analysis["node_types"].get(id(iterable_node))
+        snapshot = self._cleanup_snapshot()
+        if isinstance(iterable_type, RangeType):
+            terminated = self._emit_for_range(iterators, iterable_node, node, iterable_index, function_name, is_main)
+        elif isinstance(iterable_type, CollectionType):
+            terminated = self._emit_for_collection(iterators, iterable_node, node, iterable_index)
+        elif iterable_type == STRING:
+            terminated = self._emit_for_string(iterators, iterable_node, node, iterable_index)
+        else:
+            raise self._error(f"for-loop codegen does not support iterable type {iterable_type}")
+        self._release_tracked_since(snapshot)
+        return terminated
+
+    def _emit_for_range(self, iterators, iterable_node, node, iterable_index, function_name, is_main) -> bool:
+        """Lower a `for i in <range>` loop.
+
+        Handles both RANGE_EXPRESSION (the `..` operator, which lacks an
+        explicit step) and CALL_EXPRESSION (the `range()` builtin, whose
+        call returns a struct of {start, stop, step}).
+        """
+        iterable_type = self._analysis["node_types"][id(iterable_node)]
+        element_type = iterable_type.element
+        inclusive = getattr(iterable_type, "inclusive", False)
+        if iterable_node.type == ASTType.RANGE_EXPRESSION:
+            start = self._emit_expression(iterable_node.children[0], element_type)
+            stop = self._emit_expression(iterable_node.children[1], element_type)
+        else:
+            start = ir.Constant(self._llvm_type(element_type), 0)
+            range_struct = self._emit_expression(iterable_node)
+            range_struct_value = self._builder.load(range_struct, name="range_value")
+            start = self._builder.extract_value(range_struct_value, 0, name="range_start")
+            stop = self._builder.extract_value(range_struct_value, 1, name="range_stop")
+            step = self._builder.extract_value(range_struct_value, 2, name="range_step")
+            return self._emit_for_range_dispatch(iterators, iterable_node, node, iterable_index, function_name, is_main, element_type, start, stop, step)
+        is_negative = self._builder.icmp_signed(">", start, stop, name="range_neg")
+        default_step_neg = ir.Constant(start.type, -1)
+        default_step_pos = ir.Constant(start.type, 1)
+        step = self._builder.select(is_negative, default_step_neg, default_step_pos, name="range_step")
+        if inclusive:
+            stop_adjusted = self._builder.add(stop, ir.Constant(stop.type, 1), name="range_stop_inclusive")
+            stop = stop_adjusted
+        return self._emit_for_range_dispatch(iterators, iterable_node, node, iterable_index, function_name, is_main, element_type, start, stop, step)
+
+    def _emit_for_range_dispatch(
+        self, iterators, iterable_node, node, iterable_index, function_name, is_main, element_type, start, stop, step
+    ) -> bool:
+        iterator = iterators[0]
+        slot = self._builder.alloca(start.type, name=iterator.value)
+        self._builder.store(start, slot)
+        self._locals[iterator.value] = slot
+        self._local_semantic_types[iterator.value] = element_type
+        cond_block = self._builder.function.append_basic_block("for_cond")
+        body_block = self._builder.function.append_basic_block("for_body")
+        step_block = self._builder.function.append_basic_block("for_step")
+        exit_block = self._builder.function.append_basic_block("for_exit")
+        self._builder.branch(cond_block)
+        self._builder.position_at_end(cond_block)
+        current = self._builder.load(slot, name="for_current")
+        step_positive = self._builder.icmp_signed(">", step, ir.Constant(step.type, 0), name="step_pos")
+        cond_pos = self._builder.icmp_signed("<", current, stop, name="for_cond_pos")
+        cond_neg = self._builder.icmp_signed(">", current, stop, name="for_cond_neg")
+        cond = self._builder.select(step_positive, cond_pos, cond_neg, name="for_cond")
+        self._builder.cbranch(cond, body_block, exit_block)
+        self._builder.position_at_end(body_block)
+        body_terminated = self._emit_function_block(node.children[iterable_index + 1 :], function_name, is_main)
+        if not body_terminated:
+            self._builder.branch(step_block)
+        self._builder.position_at_end(step_block)
+        incremented = self._builder.add(self._builder.load(slot, name="for_current"), step, name="for_step_value")
+        self._builder.store(incremented, slot)
+        self._builder.branch(cond_block)
+        self._builder.position_at_end(exit_block)
+        return body_terminated and False
+
+    def _emit_for_collection(self, iterators, iterable_node, node, iterable_index) -> bool:
+        """Lower `for x in list[T]` or `for idx, val in list[T]`."""
+        element_type = self._analysis["node_types"].get(id(iterable_node))
+        collection_ptr = self._emit_expression(iterable_node, element_type)
+        index_slot = self._builder.alloca(ir.IntType(32), name="for_index")
+        self._builder.store(ir.Constant(ir.IntType(32), 0), index_slot)
+        cond_block = self._builder.function.append_basic_block("for_cond")
+        body_block = self._builder.function.append_basic_block("for_body")
+        step_block = self._builder.function.append_basic_block("for_step")
+        exit_block = self._builder.function.append_basic_block("for_exit")
+        self._builder.branch(cond_block)
+        self._builder.position_at_end(cond_block)
+        current_index = self._builder.load(index_slot, name="for_idx")
+        length_call_name = f"sigil_list_{self._element_suffix(element_type.element)}_len" if element_type.name.startswith("list[") else f"sigil_set_{self._element_suffix(element_type.element)}_len"
+        length_runtime = self.module.globals.get(length_call_name) or ir.Function(
+            self.module,
+            ir.FunctionType(ir.IntType(64), [collection_ptr.type]),
+            name=length_call_name,
+        )
+        length = self._builder.call(length_runtime, (collection_ptr,), name="for_len")
+        length_trunc = self._builder.trunc(length, ir.IntType(32), name="for_len_trunc")
+        cond = self._builder.icmp_signed("<", current_index, length_trunc, name="for_cond")
+        self._builder.cbranch(cond, body_block, exit_block)
+        self._builder.position_at_end(body_block)
+        if element_type.name.startswith("list["):
+            get_call_name = f"sigil_list_{self._element_suffix(element_type.element)}_get"
+        else:
+            get_call_name = f"sigil_set_{self._element_suffix(element_type.element)}_get"
+        get_runtime = self.module.globals.get(get_call_name) or ir.Function(
+            self.module,
+            ir.FunctionType(self._llvm_type(element_type.element), [collection_ptr.type, ir.IntType(64)]),
+            name=get_call_name,
+        )
+        length_for_call = self._builder.sext(current_index, ir.IntType(64), name="for_idx_i64")
+        element = self._builder.call(get_runtime, (collection_ptr, length_for_call), name="for_elem")
+        if len(iterators) == 2:
+            idx_slot = self._builder.alloca(ir.IntType(32), name=iterators[0].value)
+            self._builder.store(current_index, idx_slot)
+            self._locals[iterators[0].value] = idx_slot
+            self._local_semantic_types[iterators[0].value] = INT32
+            val_slot = self._builder.alloca(self._llvm_type(element_type.element), name=iterators[1].value)
+            self._builder.store(element, val_slot)
+            self._locals[iterators[1].value] = val_slot
+            self._local_semantic_types[iterators[1].value] = element_type.element
+        else:
+            self._locals[iterators[0].value] = self._builder.alloca(self._llvm_type(element_type.element), name=iterators[0].value)
+            self._builder.store(element, self._locals[iterators[0].value])
+            self._local_semantic_types[iterators[0].value] = element_type.element
+        body_terminated = self._emit_function_block(node.children[iterable_index + 1 :], None, is_main=False)
+        if not body_terminated:
+            self._builder.branch(step_block)
+        self._builder.position_at_end(step_block)
+        incremented = self._builder.add(current_index, ir.Constant(ir.IntType(32), 1), name="for_step_value")
+        self._builder.store(incremented, index_slot)
+        self._builder.branch(cond_block)
+        self._builder.position_at_end(exit_block)
+        return False
+
+    def _emit_for_string(self, iterators, iterable_node, node, iterable_index) -> bool:
+        string_value = self._emit_expression(iterable_node, self._analysis["node_types"].get(id(iterable_node)))
+        index_slot = self._builder.alloca(ir.IntType(32), name="for_index")
+        self._builder.store(ir.Constant(ir.IntType(32), 0), index_slot)
+        cond_block = self._builder.function.append_basic_block("for_cond")
+        body_block = self._builder.function.append_basic_block("for_body")
+        step_block = self._builder.function.append_basic_block("for_step")
+        exit_block = self._builder.function.append_basic_block("for_exit")
+        self._builder.branch(cond_block)
+        self._builder.position_at_end(cond_block)
+        current_index = self._builder.load(index_slot, name="for_idx")
+        strlen_runtime = self.module.globals.get("strlen") or ir.Function(
+            self.module,
+            ir.FunctionType(ir.IntType(64), [string_value.type]),
+            name="strlen",
+        )
+        length = self._builder.call(strlen_runtime, (string_value,), name="for_len")
+        length_trunc = self._builder.trunc(length, ir.IntType(32), name="for_len_trunc")
+        cond = self._builder.icmp_signed("<", current_index, length_trunc, name="for_cond")
+        self._builder.cbranch(cond, body_block, exit_block)
+        self._builder.position_at_end(body_block)
+        byte_ptr = self._builder.gep(string_value, [current_index], inbounds=True, name="for_byte_ptr")
+        byte = self._builder.load(byte_ptr, name="for_byte")
+        if len(iterators) == 2:
+            idx_slot = self._builder.alloca(ir.IntType(32), name=iterators[0].value)
+            self._builder.store(current_index, idx_slot)
+            self._locals[iterators[0].value] = idx_slot
+            self._local_semantic_types[iterators[0].value] = INT32
+            byte_slot = self._builder.alloca(ir.IntType(8), name=iterators[1].value)
+            self._builder.store(byte, byte_slot)
+            self._locals[iterators[1].value] = byte_slot
+            self._local_semantic_types[iterators[1].value] = INT8
+        else:
+            self._locals[iterators[0].value] = self._builder.alloca(ir.IntType(8), name=iterators[0].value)
+            self._builder.store(byte, self._locals[iterators[0].value])
+            self._local_semantic_types[iterators[0].value] = self._analysis["node_types"][id(iterable_node)]
+        body_terminated = self._emit_function_block(node.children[iterable_index + 1 :], None, is_main=False)
+        if not body_terminated:
+            self._builder.branch(step_block)
+        self._builder.position_at_end(step_block)
+        incremented = self._builder.add(current_index, ir.Constant(ir.IntType(32), 1), name="for_step_value")
+        self._builder.store(incremented, index_slot)
+        self._builder.branch(cond_block)
+        self._builder.position_at_end(exit_block)
+        return False
+
+    def _element_suffix(self, element_type) -> str:
+        from src.analyzer.types import (
+            BOOL,
+            FLOAT32,
+            FLOAT64,
+            INT32,
+            INT64,
+        )
+
+        if element_type == INT32:
+            return "i32"
+        if element_type == INT64:
+            return "i64"
+        if element_type == FLOAT32:
+            return "f32"
+        if element_type == FLOAT64:
+            return "f64"
+        if element_type == BOOL:
+            return "bool"
+        raise self._error(f"for-loop codegen does not support element type {element_type}")
 
     def _emit_conditional(self, node, function_name: str, is_main: bool = False) -> bool:
         merge_block = self._builder.function.append_basic_block("if_merge")
@@ -236,6 +443,9 @@ class StatementCodegenMixin:
                     return
             elif statement.type == ASTType.ASSERT_STATEMENT:
                 self._emit_assert(statement)
+            elif statement.type == ASTType.FOR_STATEMENT:
+                if self._emit_for(statement, "main", is_main=True):
+                    return
             elif statement.type not in {ASTType.NEWLINE}:
                 raise self._error(f"Unsupported statement in main: {statement.type}")
         self._release_lists()

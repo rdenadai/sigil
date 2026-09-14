@@ -472,9 +472,15 @@ class StatementAnalyzerMixin(AnalyzerBase):
         elif isinstance(iterable_type, TupleType):
             bindings = (iterable_type,)
         elif isinstance(iterable_type, CollectionType):
-            bindings = (iterable_type.element,)
+            if len(iterators) == 2:
+                bindings = (INT32, iterable_type.element)
+            else:
+                bindings = (iterable_type.element,)
         elif iterable_type == STRING:
-            bindings = (STRING,)
+            if len(iterators) == 2:
+                bindings = (INT32, INT8)
+            else:
+                bindings = (STRING,)
         else:
             self._raise_error("Value is not iterable", iterable, TypeMismatchError)
         if len(iterators) not in {1, 2}:
