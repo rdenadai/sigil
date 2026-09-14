@@ -1,0 +1,165 @@
+# AGENTS.md
+
+Conventions and tooling reference for agents working on the Sigil compiler.
+Read top-to-bottom on first session; rerun the TL;DR block before claiming
+any change is done.
+
+## TL;DR
+
+```sh
+uv run ruff format --check ./src && \
+uv run ruff check ./src ./tests && \
+uv run pytest tests -q -m "not e2e and not performance" && \
+uv run mypy src 2>&1 | tail -40
+```
+
+Notes on the block:
+
+- `pytest` excludes `e2e` and `performance` markers in the fast loop; run
+  them with the explicit opt-in form below when relevant.
+- `mypy` is currently best-effort: it reports 816+ pre-existing errors
+  across `src/`. It always exits non-zero, so it sits **last** in the
+  block. After running, check whether any new error mentions a file you
+  touched; ignore the rest. See "Known state" below.
+- Stop on first failure. While iterating, rerun only the failing tool.
+
+## Layout
+
+```
+src/
+  lexer/         tokens, scanners, rules
+  parser/        AST schema, Parser, sigil.ebnf (normative grammar)
+  analyzer/      semantic analysis, types, symbols, errors
+  codegen/       LLVM IR generation (llvmlite); C helpers in src/runtime/
+  main.py        CLI: sigilc
+  diagnostics.py structured JSON envelope (schema sigilc.diagnostics/1)
+tests/
+  lexer/  parser/  analyzer/  codegen/  cli/  e2e/  performance/
+  test_examples.py  parse-every-example gate; 15-25 are xfail strict
+docs/
+  lang/        language reference, numeric reading order
+  examples/    runnable .sl samples; numbering mirrors docs/lang/
+conftest.py    shared fixtures: lex, parse, find_first, find_all
+pyproject.toml requires-python >=3.13; deps: llvmlite
+               dev: ruff, mypy, pytest, pytest-cov
+.forgejo/workflows/python-tests.yml  CI: ruff format-check + lint + pytest
+```
+
+CLI: `uv run python -m src.main <file.sl>` with `--run --optimize --check
+--format=json --verbose --build-dir`. The VS Code extension calls
+`--check --format=json` on every keystroke; that path must not touch the
+filesystem.
+
+## Everytime rules
+
+1. Run the TL;DR verify block before claiming success.
+2. Surgical edits only. Do not refactor or "improve" code outside the
+   touched area. Match existing style.
+3. No new third-party dependencies without justification. Stack stays
+   `llvmlite` + stdlib + dev tools (ruff, mypy, pytest).
+4. Ruff is canonical. `line-length = 120`; `ruff format` is enforced in CI.
+5. Never hand-edit `build/*` artifacts. Recompile from source.
+6. Parser changes: consult `src/parser/sigil.ebnf` first. Update it if the
+   grammar shifts; the reference is normative.
+7. Codegen / runtime changes: keep `src/runtime/` C helpers
+   self-contained; the linker pulls them in (`ownership.c`, `lists.c`,
+   `maps.c`).
+8. Do not promote `docs/examples/15-25` out of xfail without parser
+   support to back it. The reservation table lives in
+   `tests/test_examples.py::RESERVED_FEATURES`.
+9. File size and folder structure:
+   - Hard ceiling: **800 lines per file**. Exceeding it is a code smell,
+     not a style preference.
+   - **1-2 sibling files in one folder is fine.** A **3rd sibling in the
+     same folder that all touch the same sub-domain = new subpackage.**
+     Folder layout must mirror domain boundaries, not file count.
+   - Subpackage shape: `src/<pkg>/<domain>/__init__.py` with public
+     re-exports. Preserve the public API:
+     ```python
+     from src.parser import Parser, ASTNode, ASTType, ParserError
+     ```
+   - Mirror `tests/` only when the new subpackage has meaningful test
+     surface. Tiny subpackages can share the parent test file.
+   - Land splits as their own standalone `refactor(...)` commit. **Never
+     bundle a split into a feature, fix, or doc PR.**
+10. One logical change per commit. Subject is for humans, body explains
+    *why* (the diff shows *what*).
+
+## Commits (semantic / Conventional Commits)
+
+Format: `<type>(<scope>): <subject>`
+
+Types: `feat | fix | docs | style | refactor | test | perf | chore | build | ci`
+
+Scopes (use the compiler stage when applicable):
+`lexer | parser | analyzer | codegen | runtime | cli | examples | docs`
+
+Rules:
+- Subject: imperative mood, lowercase, no trailing period, <= 72 chars.
+- Body: explain *why*, not *what*. Wrap at 72.
+- Footer: `Refs: #NNN` for issues, `BREAKING CHANGE: <note>` when applicable.
+- Repo history already follows this (`feat(classes):`, `fix:`,
+  `docs:`, `style:`, `refactor:`, `test:`). Keep it consistent.
+- One logical change per commit. No "while I was here" tidy-ups.
+
+## Known state (do not fix opportunistically)
+
+mypy currently reports **816 errors across 17 files** in `src/`. They are
+out of scope for any unrelated PR. Address in dedicated, scoped PRs (one
+mixin or module at a time). Do not silently expand scope to clear them.
+
+The noise is concentrated in:
+
+- `src/codegen/expressions.py` (~80 errors) -- `ExpressionCodegenMixin`
+  attribute forwarding from `_builder`, `_analysis`, `_locals`, etc.
+- `src/parser/statements.py` and `src/parser/expressions.py` -- same
+  pattern: `StatementParserMixin`/`ExpressionParserMixin` referencing
+  parser-base attributes that mypy cannot follow through the mixin chain.
+- `src/analyzer/{statements,expressions,patterns,base}.py` -- union-attr
+  and SemanticType/PrimitiveType mismatches.
+
+When working in those files, scope your mypy run to the touched module:
+`uv run mypy src/<pkg>/<file>.py` and check whether your change adds new
+lines to the count.
+
+## Build / run quick refs
+
+Run as a module (`-m src.main`), not as a script, so `import src` resolves:
+
+```sh
+# Compile to native executable (artifacts under build/)
+uv run python -m src.main docs/examples/01-basics/02-variables.sl
+
+# Compile and execute
+uv run python -m src.main <file.sl> --run
+
+# Optimize at -O3 (experimental; emits *_opt.ll)
+uv run python -m src.main <file.sl> --optimize --run
+
+# Stop after semantic analysis; no build/, no LLVM tooling.
+# Used by the VS Code extension on every keystroke.
+uv run python -m src.main <file.sl> --check
+
+# JSON diagnostics envelope on stdout (requires --check)
+uv run python -m src.main <file.sl> --check --format=json
+```
+
+`--run` may fail on examples whose statements are not yet supported by
+codegen (e.g. `ConstantDeclaration` in `02-variables.sl`). That is
+codegen debt, not a CLI bug; `--check` succeeds on every example whose
+parser accepts it.
+
+## Testing quick refs
+
+```sh
+uv run pytest tests -q                                       # all
+uv run pytest tests/lexer -q                                 # one stage
+uv run pytest tests/analyzer/test_assignment.py -q           # one file
+uv run pytest tests -q -m "not e2e and not performance"      # fast loop
+uv run pytest tests/test_examples.py -q                      # examples parse gate
+uv run pytest tests --cov=src                                # full + coverage
+```
+
+The example parse gate (`tests/test_examples.py`) is the canonical
+"did parser or grammar regress?" smoke test. Run it after any change to
+`src/lexer/`, `src/parser/`, or `sigil.ebnf`.
