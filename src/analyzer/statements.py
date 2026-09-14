@@ -499,6 +499,12 @@ class StatementAnalyzerMixin(AnalyzerBase):
         if self._loop_depth == 0:
             self._raise_error("break outside loop", node)
 
+    def _visit_AssertStatement(self, node: ASTNode) -> None:
+        condition = self._safe_visit(node.children[0])
+        condition_type = self._node_type(condition)
+        if condition_type != BOOL:
+            self._raise_error(f"assert requires bool condition, got {condition_type}", node, TypeMismatchError)
+
     def _visit_ContinueStatement(self, node: ASTNode) -> None:
         if self._loop_depth == 0:
             self._raise_error("continue outside loop", node)

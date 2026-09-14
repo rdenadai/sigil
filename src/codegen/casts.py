@@ -47,6 +47,32 @@ class CastCodegenMixin:
         )
         return self._builder.call(runtime, (), name="input_call")
 
+    def _emit_assert(self, node) -> None:
+        """Lower an `assert condition` statement.
+
+        Emits a conditional branch: if the condition is true, fall through
+        to the continuation block; otherwise call sigil_assert_fail with a
+        fixed message and trap. Mirrors the runtime contract of
+        sigil_assert_fail in src/runtime/print.c.
+        """
+        condition = self._emit_expression(node.children[0])
+        function_type = ir.FunctionType(ir.VoidType(), [ir.IntType(8).as_pointer()])
+        runtime = self.module.globals.get("sigil_assert_fail") or ir.Function(
+            self.module, function_type, name="sigil_assert_fail"
+        )
+        message = self._emit_string("condition is false")
+        fail_block = self._builder.function.append_basic_block("assert_fail")
+        continue_block = self._builder.function.append_basic_block("assert_continue")
+        self._builder.cbranch(condition, continue_block, fail_block)
+        self._builder.position_at_end(fail_block)
+        self._builder.call(runtime, (message,), name="assert_call")
+        trap = self.module.globals.get("llvm.trap") or ir.Function(
+            self.module, ir.FunctionType(ir.VoidType(), ()), name="llvm.trap"
+        )
+        self._builder.call(trap, ())
+        self._builder.unreachable()
+        self._builder.position_at_end(continue_block)
+
     def _emit_cast_expression(self, node: ASTNode) -> ir.Value:
         target_type: SemanticType | None = self._analysis["node_types"].get(id(node))
         source_value = self._emit_expression(node.children[0])
@@ -61,13 +87,11 @@ class CastCodegenMixin:
             return self._cast_to_string(source, node)
         if target_type == COMPLEX:
             return self._cast_to_complex(node, source)
-        if target_type in (INT8, INT32, INT64, FLOAT32, FLOAT64):
+        if target_type in (BYTE, INT8, INT32, INT64, FLOAT32, FLOAT64):
             return self._cast_numeric(target_type, source, node)
         raise self._error(f"cast codegen does not support target type {target_type}")
 
     def _cast_to_complex(self, node: ASTNode, source: ir.Value | None = None) -> ir.Value:
-        """Construct a complex value. `complex(a, b)` carries real and imag;
-        `complex(a)` reuses the source for both real and imag (rare)."""
         complex_type = self._complex_type
         slot = self._builder.alloca(complex_type, name="c_tmp")
         if node is not None and len(node.children) >= 2:

@@ -206,19 +206,16 @@ def test_codegen_lowers_string_cast_to_string_is_identity() -> None:
 
 
 def test_codegen_rejects_cast_complex_to_int() -> None:
-    """complex -> int32 is rejected at the analyzer today.
-
-    The analyzer's can_cast only permits the conversions the codegen
-    actually lowers. complex64 operations are not lowered by the
-    current codegen, so the cast is refused up-front.
-    """
+    """complex arithmetic is now lowered; complex -> int32 is rejected
+    at the analyzer because the int path does not know how to extract a
+    complex value."""
     from src.analyzer.schema import SemanticError
 
     try:
         _generate(
             """
             fn main() -> None:
-                let c: complex = complex(1.0)
+                let c: complex = complex(1.0, 2.0)
                 let n: int32 = int32(c)
             """
         )
@@ -229,24 +226,16 @@ def test_codegen_rejects_cast_complex_to_int() -> None:
 
 
 def test_codegen_lowers_byte_cast() -> None:
-    """byte(x) is supported in the analyzer and parser, but _llvm_type
-    rejects the BYTE primitive today. Document the failure path so a
-    future codegen for byte can land as a focused PR.
-    """
-    from src.codegen.codegen import CodegenError as _CodegenError
-
-    try:
-        _generate(
-            """
-            fn main() -> None:
-                let n: int32 = 65
-                let b: byte = byte(n)
-            """
-        )
-    except _CodegenError as exc:
-        assert "byte" in str(exc)
-    else:
-        raise AssertionError("CodegenError expected for byte storage")
+    """byte(x) stores via trunc; round-trips through a print."""
+    ir_text = _generate(
+        """
+        fn main() -> None:
+            let n: int32 = 65
+            let b: byte = byte(n)
+            print(int32(b))
+        """
+    )
+    assert "trunc" in ir_text
 
 
 def test_codegen_lowers_int_aliases_int32() -> None:

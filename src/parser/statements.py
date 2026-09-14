@@ -526,6 +526,19 @@ class StatementParserMixin:
         token = self._match({TokenKeyword.CONTINUE})
         return ASTNode(type=ASTType.CONTINUE_STATEMENT, token=token)
 
+    def _assert_statement(self) -> ASTNode:
+        """Parse `assert <expression>`; the expression must be bool."""
+        token = self._match({TokenKeyword.ASSERT})
+        if not self._has_expression_ahead():
+            raise ParserError("assert requires a condition", token.type, token.value, token)
+        condition = self._expression()
+        return ASTNode(
+            type=ASTType.ASSERT_STATEMENT,
+            value=TokenKeyword.ASSERT,
+            children=[condition],
+            token=token,
+        )
+
     def _import_statement(self) -> ASTNode:
         """Parse `import module` and `from module import name as alias`.
 
@@ -694,6 +707,8 @@ class StatementParserMixin:
             return self._break_statement()
         if token.type == TokenKeyword.CONTINUE:
             return self._continue_statement()
+        if token.type == TokenKeyword.ASSERT:
+            return self._assert_statement()
         if token.type in {TokenKeyword.IMPORT, TokenKeyword.FROM}:
             return self._import_statement()
         if token.type == TokenOperator.AT:

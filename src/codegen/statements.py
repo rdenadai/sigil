@@ -109,6 +109,8 @@ class StatementCodegenMixin:
             elif statement.type == ASTType.CLASS_MEMBER_ACCESS:
                 value = self._emit_expression(statement)
                 self._release_managed(value, self._analysis["node_types"].get(id(statement)))
+            elif statement.type == ASTType.ASSERT_STATEMENT:
+                self._emit_assert(statement)
             elif statement.type not in {ASTType.NEWLINE}:
                 raise self._error(f"Unsupported statement in function: {statement.type}")
         return False
@@ -232,6 +234,8 @@ class StatementCodegenMixin:
                     self._release_lists()
                     builder.ret(emitted)
                     return
+            elif statement.type == ASTType.ASSERT_STATEMENT:
+                self._emit_assert(statement)
             elif statement.type not in {ASTType.NEWLINE}:
                 raise self._error(f"Unsupported statement in main: {statement.type}")
         self._release_lists()
