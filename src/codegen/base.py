@@ -33,6 +33,7 @@ class CodegenBase:
     """Own shared generator state and lifecycle operations."""
 
     def __init__(self, analysis: AnalysisResult):
+        """Initialize code generation from a successful analysis result."""
         if not isinstance(analysis, AnalysisResult):
             raise CodegenError("Codegen requires an AnalysisResult from semantic analysis")
         if analysis.get("diagnostics"):
@@ -48,13 +49,24 @@ class CodegenBase:
         self._string_constants: dict[str, ir.GlobalVariable] = {}
         self._class_types: dict[str, ir.IdentifiedStructType] = {}
         self._class_fields: dict[str, dict[str, int]] = {}
+        self._class_field_types: dict[str, dict[str, object]] = {}
         self._class_defaults: dict[str, dict[str, ASTNode]] = {}
         self._vtable_types: dict[str, ir.IdentifiedStructType] = {}
         self._vtable_slots: dict[str, dict[str, int]] = {}
         self._vtable_globals: dict[str, ir.GlobalVariable] = {}
         self._class_locals: list[ir.AllocaInstr] = []
+        self._option_locals: list[tuple[ir.AllocaInstr, object]] = []
         self._closure_locals: dict[str, ir.AllocaInstr] = {}
         self._active_captures: dict[str, tuple[ir.Value, object, int]] = {}
+        self._default_values: dict[str, ir.Value] = {}
+        self._default_types: dict[str, object] = {}
+        self._constructor_owner_index: int | None = None
+        self._constructor_inline = False
+        self._constructor_executed: set[int] = set()
+        self._constructor_values: dict[str, ASTNode] = {}
+        self._constructor_initialized_fields: set[str] = set()
+        self._constructor_inline_exit = None
+        self._method_owner_index: int | None = None
         self._lambda_counter = 0
         self._list_i32_type = self.module.context.get_identified_type("sigil.list.i32")
         if self._list_i32_type.is_opaque:

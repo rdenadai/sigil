@@ -67,6 +67,21 @@ def test_typed_callable_declaration(parse: Callable[[str], dict[str, Any]]) -> N
     assert decls[0].value.var_type == "CALLABLE"
 
 
+def test_call_preserves_named_arguments(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse("fn main() -> None:\n    add(right=2, left=40)\n")
+    call = find_first(ast, ASTType.CALL_EXPRESSION)
+    assert call is not None
+    assert [argument.type for argument in call.children] == [ASTType.NAMED_ARGUMENT, ASTType.NAMED_ARGUMENT]
+    assert [argument.value for argument in call.children] == ["right", "left"]
+
+
+def test_parameter_preserves_default_expression(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse("fn add(left: int32, right: int32 = left + 1) -> int32:\n    return right\n")
+    function = find_first(ast, ASTType.FUNCTION_DECLARATION)
+    assert function is not None
+    assert function.value.params[1].default.type == ASTType.BINARY_EXPRESSION
+
+
 def test_typed_object_declaration(parse: Callable[[str], dict[str, Any]]) -> None:
     ast = parse("fn main() -> None:\n    let o: Object\n")
     decls = find_all(ast, ASTType.VARIABLE_DECLARATION)

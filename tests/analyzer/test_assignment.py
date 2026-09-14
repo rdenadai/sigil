@@ -286,7 +286,7 @@ def test_simple_analyzer_assignment_add_int_operation():
         """\
         fn main() -> None:
             let a: int32 = 3
-            a = a + 2
+            a := a + 2
         """
     )
 
@@ -314,7 +314,7 @@ def test_analyzer_multi_var_declaration_and_add_operation():
         fn main() -> None:
             let a: int32 = 3
             let b: int32 = 5
-            a = a + b
+            a := a + b
         """
     )
 
@@ -347,7 +347,7 @@ def test_analyzer_multi_float_var_declaration_and_add_operation():
         fn main() -> None:
             let a: float32 = 3.5
             let b: float32 = 5.5
-            a = a + b
+            a := a + b
         """
     )
 
@@ -380,7 +380,7 @@ def test_analyzer_var_declaration_and_add_int_float_operation_requires_cast():
         fn main() -> None:
             let a: float32 = 3.5
             let b: int32 = 5
-            a = a + b
+            a := a + b
         """
     )
 
@@ -427,10 +427,10 @@ def test_analyzer_var_declaration_and_add_int_float_operation_requires_cast_2():
         fn main() -> None:
             let a: int8 = 3
             let b: string = 'Hello'
-            a = a + b
+            a := a + b
         """
             ),
-            "TypeMismatchError: Cannot perform operation '+' between int8 and string at line 4, column 10",
+            "TypeMismatchError: Cannot perform operation '+' between int8 and string at line 4, column 11",
         ),
         (
             dedent(
@@ -438,10 +438,10 @@ def test_analyzer_var_declaration_and_add_int_float_operation_requires_cast_2():
         fn main() -> None:
             let a: int32 = 256
             let b: string = 'World'
-            a = a + b
+            a := a + b
         """
             ),
-            "TypeMismatchError: Cannot perform operation '+' between int32 and string at line 4, column 10",
+            "TypeMismatchError: Cannot perform operation '+' between int32 and string at line 4, column 11",
         ),
         (
             dedent(
@@ -449,10 +449,10 @@ def test_analyzer_var_declaration_and_add_int_float_operation_requires_cast_2():
         fn main() -> None:
             let a: int64 = 3000000000
             let b: string = 'Sigil'
-            a = a + b
+            a := a + b
         """
             ),
-            "TypeMismatchError: Cannot perform operation '+' between int64 and string at line 4, column 10",
+            "TypeMismatchError: Cannot perform operation '+' between int64 and string at line 4, column 11",
         ),
     ],
 )
@@ -527,10 +527,10 @@ def test_analyzer_multi_var_declaration_concat_float_types_with_string_failure(c
             let a: int32 = 3
             let b: float32 = 3.5
             let c = None
-            a = a + b + c
+            a := a + b + c
         """
             ),
-            "TypeMismatchError: Cannot perform operation '+' between int32 and float32 at line 5, column 10",
+            "TypeMismatchError: Cannot perform operation '+' between int32 and float32 at line 5, column 11",
         ),
         (
             dedent("""\
@@ -538,9 +538,9 @@ def test_analyzer_multi_var_declaration_concat_float_types_with_string_failure(c
             let a: float32 = 3.5
             let b: int32 = 3
             let c = None
-            a = (a + b) + c
+            a := (a + b) + c
         """),
-            "TypeMismatchError: Cannot perform operation '+' between float32 and int32 at line 5, column 11",
+            "TypeMismatchError: Cannot perform operation '+' between float32 and int32 at line 5, column 12",
         ),
     ],
 )
@@ -567,7 +567,7 @@ def test_analyzer_multi_complex_number_operations():
         fn main() -> None:
             let a: complex = 3 + 2i
             let b: complex = 5 + 4i
-            a = a + b
+            a := a + b
         """
     )
 
@@ -600,7 +600,7 @@ def test_analyzer_multi_complex_number_operations_subtraction():
         fn main() -> None:
             let a: complex = 3 - 2i
             let b: complex = 5 - 4i
-            a = a - b
+            a := a - b
         """
     )
 

@@ -1,21 +1,25 @@
 # Classes
 
-> **Status:** parser-only
+> **Status:** parser, analyzer, native code generation, and managed field
+> destruction implemented.
 
 Classes provide nominal state, methods, visibility modifiers, static members,
 and inheritance syntax. Abstract classes provide a nominal base contract that
 cannot be instantiated directly.
 
-Instance methods declare their receiver explicitly as the first parameter.
-`self` is valid in an instance method and is not valid in a regular function
-or static method. `Self` is a separate case-sensitive type name.
+Instance methods may declare their receiver explicitly as the first parameter.
+When omitted, the compiler supplies `self` for instance methods and
+constructors. `self` is valid in an instance method and is not valid in a
+regular function or static method. `Self` is a separate case-sensitive type
+name.
 
 ```sigil
 class Person:
   pub name: string
 
-  fn new(name: string):
+  fn new(name: string) -> Self:
     self.name := name
+    return self
 
   fn greeting(self) -> string:
     return `Hello {self.name}`
@@ -27,6 +31,38 @@ Static methods do not receive an instance receiver:
 class Math:
   static fn double(value: int32) -> int32:
     return value * 2
+```
+
+`new` is the instance constructor. Its return type is implicitly `Self` when
+omitted. `-> Self` and the current class name are valid explicit return types;
+other return types are rejected. A missing or bare `return` in `new` returns
+`self`.
+
+Every non-`Option` field declared directly by a class must have a parameter with
+the same name and type in `new`, unless it has a field initializer. Derived
+constructors may also declare parameters used to provide values to `super`.
+Parameters do not assign fields automatically: assignments such as
+`self.name := name` are explicit.
+
+Fields with initializers use that value for each new instance. An `Option[T]`
+field without an initializer starts as `None`; an initializer for `Option[T]`
+must have type `T`. Other fields without an initializer must be assigned by
+`new` before the instance is returned.
+
+Managed fields, including class values and managed `Option[T]` payloads, are
+released when their owning instance is destroyed. Replacing a managed field
+releases its previous value. A field redeclaration in a derived class must keep
+the inherited field type; changing that type is rejected because it would
+change the concrete layout seen by inherited methods.
+
+```sigil
+class Person:
+  name: string = 'Unknown'
+  age: int32
+  nickname: Option[string]
+
+  fn new(name: string, age: int32, nickname: Option[string]):
+    self.age = age
 ```
 
 ## Visibility
@@ -99,8 +135,9 @@ An abstract method is a declaration-only member and must omit its colon and
 indented body. Abstract members are currently reserved by the lexer and
 normative grammar; parser and analyzer support remain pending.
 
-Class analysis, constructors, inheritance behavior, and member code generation
-remain incomplete.
+`main()` and `main() -> None` represent a no-value entry point. `return`,
+`return None`, or no return all generate native status code `0`. To return a
+custom process status, declare `main() -> int32`.
 
 ## Inheritance and MRO
 
@@ -182,33 +219,58 @@ class Diamond(Left, Right):
 The intended output is `root`, `right`, `left`, `diamond`. Each base runs once
 because C3 and cooperative `super` share one active resolution chain.
 
-### Cooperative Constructors
+The same named-argument rules apply to `super(...)`: positional values may be
+used for single inheritance, while a multiple-inheritance pool must use names.
+The call must be the first effective statement in `new` and may appear only
+once.
 
-Constructors follow the same explicit cooperative rule. The runtime does not
-automatically invoke every base constructor. Each class calls
-`super.new(...)` when it wants the next constructor in the MRO to participate:
+### Constructors And `super`
+
+`super(...)` initializes the parent portion of the same instance. It does not
+allocate another parent object. An explicit `super(...)` must be the first
+effective statement in a derived `new`. Positional arguments are valid for
+single inheritance; multiple inheritance requires named arguments so each
+constructor in the MRO can consume its own values.
 
 ```sigil
 class Root:
   fn new():
-    log('root')
+    return self
 
 class Left(Root):
   fn new():
-    super.new()
+    super()
 
 class Right(Root):
   fn new():
-    super.new()
+    super()
 
 class Diamond(Left, Right):
   fn new():
-    super.new()
+    super()
 ```
 
-Every constructor should be compatible with the arguments forwarded through
-the chain. Omitting `super.new()` intentionally stops base initialization;
-passing incompatible arguments is an analyzer error.
+If `super(...)` is omitted, the compiler continues through the remaining C3
+constructor chain using explicit values, parameter defaults, and `None` for
+uninitialized `Option` fields. Omitting it is an error when a required value
+has no default. In multiple inheritance, the first `super` call uses named
+arguments so each constructor can consume its own values:
+
+```sigil
+class C(A, B):
+  c: int32
+
+  fn new(a: int32, b: int32, c: int32):
+    super(a=a, b=b)
+    self.c = c
+```
+
+Each constructor in the concrete C3 chain runs once, against the concrete
+class layout. There is no `__init__` syntax in Sigil. `**kwargs` and argument
+splats are not supported.
+
+The complete runnable constructor and method example is in
+[`15-constructors-and-c3.sl`](../../examples/02-intermediate/15-constructors-and-c3.sl).
 
 ### MRO Errors
 
@@ -234,3 +296,12 @@ The analyzer reports these errors before method lookup or construction.
 When a class instance is stored in a tuple, the tuple's deep immutability takes
 precedence: its fields become read-only through the tuple and nested references
 are frozen recursively. See [Collections](08-collections.md).
+
+## See also
+
+- [Variables](../01-basics/02-variables.md) for `let instance: Class` and
+  `self.field := value` assignments.
+- [Functions](../01-basics/07-functions.md) for method signatures, named
+  arguments, and default parameter values.
+- [Decorators](13-decorators.md) for `@decorator` syntax above class
+  declarations.

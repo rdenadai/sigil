@@ -1,20 +1,20 @@
 # Functions and Lambdas
 
-> **Status:** parser-only
+> **Status:** parser, analyzer, and native code generation implemented.
 
 ## Overview
 
 Function declarations and lambda expressions are parsed into callable AST
 nodes. `fn` and `function` are equivalent lexer spellings, and `main` is
 recognized as the special entry declaration name. Type checking, invocation,
-returns, and code generation are not provided by the parser.
+returns, and native code generation are implemented by later compiler stages.
 
 ## Syntax
 
 ```text
 function       = [ 'fn' | 'function' ], name, '(', [ parameters ], ')',
                  [ '->', type ], ':', block
-parameter      = identifier, [ ':', type ]
+parameter      = identifier, [ ':', type ], [ '=', expression ]
 lambda         = 'lambda', [ parameters ], [ '->', type ], '=>', expression
 name           = identifier | 'main'
 ```
@@ -25,11 +25,26 @@ is an indented block; a lambda body is one expression after `=>`.
 
 ## Semantics
 
-The parser stores parameter names, optional parameter types, and the optional
-return type in the declaration node. `return` accepts an optional expression.
-The parser does not infer an implicit return, enforce return types, or verify
-that calls match signatures. A final expression is therefore only an AST
-statement until later stages define its return behavior.
+The parser stores parameter names, optional parameter types, defaults, and the
+optional return type in the declaration node. `return` accepts an optional
+expression. Calls accept positional arguments followed by named arguments.
+Named arguments also work for constructors and instance methods:
+
+```sigil
+fn add(left: int32, right: int32 = left + 1) -> int32:
+  return left + right
+
+add(40, right=2)
+add(left=40)
+```
+
+Defaults are evaluated at each call, only when omitted, and may reference
+earlier parameters. Later parameters are not visible. Semantic analysis
+rejects unknown or duplicate names, positional arguments after named ones,
+and missing required arguments. For the special entry point, `fn main()` and
+`fn main() -> None` accept `return None` or no return and generate native status
+code `0`. A bare `return` is valid only for the implicit status form `fn main()`.
+Use `fn main() -> int32` with an integer expression for an explicit status.
 
 ## Examples
 
@@ -39,17 +54,32 @@ function greet(name: string):
 
 fn main() -> None:
   greet('Ana')
+```
+
+```sigil
+fn main() -> None:
+  return None
+```
+
+```sigil
+fn main() -> int32:
+  return 42
 
 let pair = lambda left, right => left + right
 let typed = lambda value: int32 -> int32 => value * 2
 ```
 
-Function calls accept comma-separated expressions. Member calls use the same
-call syntax after member access.
+Function calls accept comma-separated positional or named expressions. Member
+calls use the same syntax after member access. `**kwargs` and argument splats
+are not supported.
 
 `Callable[T1, T2, R]` describes a callable with parameters `T1`, `T2` and
 return type `R`. Lambdas may capture local values; captured environments use
 reference-counted storage.
+
+Defaults require an explicit parameter type. Parameters may use earlier
+parameters in their defaults, but cannot refer to themselves, later parameters,
+or caller locals.
 
 ## Edge cases
 

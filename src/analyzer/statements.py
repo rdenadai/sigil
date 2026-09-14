@@ -3,32 +3,31 @@
 from __future__ import annotations
 
 from src.analyzer.base import AnalyzerBase
+from src.analyzer.schema import TypeMismatchError
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, VariableSymbol
 from src.analyzer.types import (
     BOOL,
-    ClassType,
+    FLOAT32,
+    FLOAT64,
     INT8,
     INT32,
     INT64,
-    FLOAT32,
-    FLOAT64,
     NONE,
     STRING,
-    OptionType,
-    ResultType,
-    FunctionType,
+    ClassType,
     CollectionType,
+    FunctionType,
     MapType,
+    OptionType,
     RangeType,
-    TupleType,
+    ResultType,
     SemanticType,
+    TupleType,
     UnknownType,
     can_assign,
 )
-from src.analyzer.schema import TypeMismatchError
 from src.lexer.token import TokenAnnotationTypes
 from src.parser.schema import ASTNode, ASTType
-
 
 INTEGER_LIMITS = {
     INT8: (-128, 127),
@@ -52,6 +51,7 @@ class StatementAnalyzerMixin(AnalyzerBase):
         self._visit_declaration(node, is_mutable=False)
 
     def _visit_declaration(self, node: ASTNode, *, is_mutable: bool) -> None:
+        """Analyze and register a variable or constant declaration."""
         name = node.value.name
         if self.current_scope.contains_local(name):
             self._raise_error(f"Variable '{name}' already declared in this scope", node)
@@ -80,11 +80,13 @@ class StatementAnalyzerMixin(AnalyzerBase):
             self._raise_error(f"Unknown type in declaration '{name}'", node)
         if isinstance(declared, OptionType) and value.type == ASTType.NONE_LITERAL:
             self._record_type(value, declared)
-        if isinstance(declared, ResultType) and value.type == ASTType.CALL_EXPRESSION:
-            if value.value == "Ok":
-                self._record_type(value, declared)
-            elif value.value == "Err":
-                self._record_type(value, declared)
+        if (
+            isinstance(declared, ResultType)
+            and value.type == ASTType.CALL_EXPRESSION
+            and value.value == "Ok"
+            or (isinstance(declared, ResultType) and value.type == ASTType.CALL_EXPRESSION and value.value == "Err")
+        ):
+            self._record_type(value, declared)
         if (
             node.value.declared_type is None
             and self._contains_unknown(value_type)
@@ -130,7 +132,8 @@ class StatementAnalyzerMixin(AnalyzerBase):
             if not lower <= number <= upper:
                 self._raise_error(f"Value {self._display_value(value, number)} out of range for {declared}", node)
 
-    def _display_value(self, node: ASTNode, value: int | float) -> str:
+    def _display_value(self, node: ASTNode, value: float) -> str:
+        """Format a constant value for diagnostic output."""
         if node.type in {ASTType.INTEGER_LITERAL, ASTType.FLOAT_LITERAL}:
             return str(node.value)
         return str(value)
@@ -175,16 +178,55 @@ class StatementAnalyzerMixin(AnalyzerBase):
         self._visit_function_body(node)
 
     def _visit_function_body(self, node: ASTNode) -> None:
+        """Analyze a function body within its local scope."""
         previous_scope = self.current_scope
+        previous_function = self._current_function_name
+        previous_main_status = self._main_returns_status
+        previous_initialized = self._constructor_initialized_fields
+        previous_assigned = self._constructor_assigned_fields
+        previous_explicit = self._constructor_explicit_fields
         self._enter_scope()
+        self._current_function_name = node.value.name
+        self._main_returns_status = node.type == ASTType.MAIN_DECLARATION and (
+            node.value.return_type_name is not None
+            or node.value.return_type_node is not None
+            or node.value.return_type == TokenAnnotationTypes.INT32
+        )
         return_type = (
             self._type_from_ast(node.value.return_type_node)
             if node.value.return_type_node is not None
             else self._annotation_type(node.value.return_type, node.value.return_type_name)
         )
+        if node.type == ASTType.MAIN_DECLARATION:
+            if (
+                node.value.return_type_node is not None
+                or node.value.return_type_name is not None
+                or node.value.return_type not in {None, TokenAnnotationTypes.NONE, TokenAnnotationTypes.INT32}
+            ):
+                self._raise_error("main must return None or int32", node)
+            return_type = INT32
+        elif self._class_stack and node.value.name == "new":
+            if (
+                node.value.return_type_node is None
+                and node.value.return_type_name is None
+                or node.value.return_type_name == "Self"
+            ):
+                return_type = self._class_stack[-1].type
+            elif return_type != self._class_stack[-1].type:
+                self._raise_error("Constructor 'new' must return its class type", node)
         if node.value.return_type_name and node.value.return_type_node is None:
             return_type = self._validate_named_type(node.value.return_type_name, node)
         self._function_return_types.append(return_type)
+        if self._class_stack and node.value.name == "new":
+            self._constructor_initialized_fields = {
+                name
+                for name, field in self._class_stack[-1].attributes.items()
+                if field.value is not None or isinstance(field.type, OptionType)
+            }
+            self._constructor_assigned_fields = {
+                name for name, field in self._class_stack[-1].attributes.items() if field.value is not None
+            }
+            self._constructor_explicit_fields = set()
         for param in node.value.params:
             parameter_type = (
                 self._type_from_ast(param.declared_type)
@@ -197,15 +239,88 @@ class StatementAnalyzerMixin(AnalyzerBase):
                 parameter_type = self._class_stack[-1].type
             if self.current_scope.contains_local(param.name):
                 self._raise_error(f"Parameter '{param.name}' already declared", node)
+            if param.default is not None:
+                default = self._safe_visit(param.default)
+                if not can_assign(parameter_type, self._node_type(default)):
+                    self._raise_error(
+                        f"Default for parameter '{param.name}' expects {parameter_type}, got {self._node_type(default)}",
+                        param.default,
+                        TypeMismatchError,
+                    )
             self.current_scope.define(
                 param.name,
                 VariableSymbol(param.name, parameter_type, is_mutable=True, is_initialized=True),
             )
+        if self._class_stack and node.value.name == "new" and self._class_stack[-1].bases:
+            effective = [child for child in node.children if child.type != ASTType.NEWLINE]
+            super_calls = []
+
+            def collect_super_calls(current: ASTNode) -> None:
+                """Collect super constructor calls from a subtree."""
+                if current.type == ASTType.CALL_EXPRESSION and current.value == "super":
+                    super_calls.append(current)
+                for child in current.children:
+                    collect_super_calls(child)
+
+            for child in effective:
+                collect_super_calls(child)
+            if super_calls and effective[0] is not super_calls[0]:
+                self._raise_error("super(...) must be the first constructor statement", super_calls[0])
+            if len(super_calls) > 1:
+                self._raise_error("Constructor can call super(...) only once", super_calls[1])
+            if not super_calls:
+                for ancestor_name in self._class_stack[-1].mro[1:]:
+                    ancestor = self.current_scope.lookup(ancestor_name)
+                    if not isinstance(ancestor, ClassSymbol):
+                        continue
+                    for field_name, field in ancestor.attributes.items():
+                        if field.value is None and not isinstance(field.type, OptionType):
+                            self._raise_error(
+                                f"Constructor must call super(...) for required parent field '{field_name}'", node
+                            )
+                    constructor = ancestor.methods.get("new")
+                    if constructor is not None:
+                        required_parameters = {
+                            parameter.name
+                            for parameter in constructor.declaration.value.fn.params
+                            if parameter.default is None
+                        }
+                        if required_parameters - set(ancestor.attributes):
+                            self._raise_error("Constructor must call super(...) for parent constructor arguments", node)
+                    self._constructor_initialized_fields.update(ancestor.attributes)
+                    if self._constructor_assigned_fields is not None:
+                        self._constructor_assigned_fields.update(ancestor.attributes)
+                    if self._constructor_explicit_fields is not None:
+                        self._constructor_explicit_fields.update(ancestor.attributes)
+            elif super_calls:
+                parent = self.current_scope.lookup(self._class_stack[-1].mro[1])
+                if isinstance(parent, ClassSymbol):
+                    self._constructor_initialized_fields.update(parent.attributes)
+                    if self._constructor_assigned_fields is not None:
+                        self._constructor_assigned_fields.update(parent.attributes)
+                    if self._constructor_explicit_fields is not None:
+                        self._constructor_explicit_fields.update(parent.attributes)
         for child in node.children:
             self._safe_visit(child)
-        if return_type != NONE and not self._block_guarantees_return(node.children):
+        implicit_return = node.type == ASTType.MAIN_DECLARATION or (self._class_stack and node.value.name == "new")
+        if return_type != NONE and not implicit_return and not self._block_guarantees_return(node.children):
             self._raise_error(f"Function '{node.value.name}' must return {return_type} on all paths", node)
         self._function_return_types.pop()
+        if self._class_stack and node.value.name == "new":
+            missing = {
+                name
+                for name, field in self._class_stack[-1].attributes.items()
+                if not isinstance(field.type, OptionType)
+                and not field.is_initialized
+                and name not in (self._constructor_explicit_fields or set())
+            }
+            if missing:
+                self._raise_error(f"Constructor does not initialize field(s): {', '.join(sorted(missing))}", node)
+        self._constructor_initialized_fields = previous_initialized
+        self._constructor_assigned_fields = previous_assigned
+        self._constructor_explicit_fields = previous_explicit
+        self._current_function_name = previous_function
+        self._main_returns_status = previous_main_status
         self._leave_scope(previous_scope)
 
     def _block_guarantees_return(self, nodes: list[ASTNode]) -> bool:
@@ -224,18 +339,67 @@ class StatementAnalyzerMixin(AnalyzerBase):
         return all(self._block_guarantees_return(branch.children) for branch in branches)
 
     def _visit_ReturnStatement(self, node: ASTNode) -> None:
+        """Validate a return statement against its enclosing function."""
         if not self._function_return_types:
             self._raise_error("Return outside function", node)
         expected = self._function_return_types[-1]
         actual = NONE
+        if self._class_stack and node.children == [] and expected == self._class_stack[-1].type:
+            actual = expected
         if node.children:
             value = self._safe_visit(node.children[0])
             actual = self._node_type(value)
-        if not can_assign(expected, actual):
+        if self._current_function_name == "main" and not self._main_returns_status:
+            valid_return = actual == NONE
+        else:
+            valid_return = (
+                actual == expected
+                if self._class_stack and self._current_function_name == "new"
+                else can_assign(expected, actual)
+            )
+        if not valid_return:
             self._raise_error(f"Cannot return {actual} from function returning {expected}", node, TypeMismatchError)
+        if self._class_stack and self._current_function_name == "new":
+            missing = {
+                name
+                for name, field in self._class_stack[-1].attributes.items()
+                if not isinstance(field.type, OptionType)
+                and not field.is_initialized
+                and name not in (self._constructor_explicit_fields or set())
+            }
+            if missing:
+                self._raise_error(f"Constructor does not initialize field(s): {', '.join(sorted(missing))}", node)
         self._record_type(node, actual)
 
     def _visit_ConditionalStatement(self, node: ASTNode) -> None:
+        """Analyze conditional branches and constructor field initialization."""
+        if self._constructor_initialized_fields is not None:
+            initial = set(self._constructor_initialized_fields)
+            assigned_initial = set(self._constructor_assigned_fields or set())
+            explicit_initial = set(self._constructor_explicit_fields or set())
+            branch_states = []
+            assigned_states = []
+            explicit_states = []
+            for branch in node.children:
+                self._constructor_initialized_fields = set(initial)
+                self._constructor_assigned_fields = set(assigned_initial)
+                self._constructor_explicit_fields = set(explicit_initial)
+                self._safe_visit(branch)
+                branch_states.append(set(self._constructor_initialized_fields))
+                assigned_states.append(set(self._constructor_assigned_fields))
+                explicit_states.append(set(self._constructor_explicit_fields))
+            if not any(branch.type == ASTType.ELSE_STATEMENT for branch in node.children):
+                branch_states.append(initial)
+                assigned_states.append(assigned_initial)
+                explicit_states.append(explicit_initial)
+            self._constructor_initialized_fields = set.intersection(*branch_states) if branch_states else initial
+            self._constructor_assigned_fields = (
+                set.intersection(*assigned_states) if assigned_states else assigned_initial
+            )
+            self._constructor_explicit_fields = (
+                set.intersection(*explicit_states) if explicit_states else explicit_initial
+            )
+            return
         for child in node.children:
             self._safe_visit(child)
 
@@ -355,6 +519,7 @@ class StatementAnalyzerMixin(AnalyzerBase):
         self._record_type(node, class_symbol.type)
 
     def _visit_ClassAttribute(self, node: ASTNode, class_symbol: ClassSymbol) -> None:
+        """Analyze and register a class attribute."""
         declaration = node.value
         attr_type = (
             self._type_from_ast(declaration.declared_type)
@@ -365,8 +530,21 @@ class StatementAnalyzerMixin(AnalyzerBase):
             attr_type = self._validate_named_type(declaration.type_name, node)
         value = self._safe_visit(node.children[0]) if node.children else None
         synthetic_none = value is not None and value.type == ASTType.NONE_LITERAL and value.token is None
-        if value is not None and not synthetic_none and not can_assign(attr_type, self._node_type(value)):
+        value_type = self._node_type(value) if value is not None else NONE
+        expected_type = attr_type.inner if isinstance(attr_type, OptionType) and not synthetic_none else attr_type
+        if value is not None and not synthetic_none and not can_assign(expected_type, value_type):
             self._raise_error(f"Cannot assign {self._node_type(value)} to {attr_type}", node, TypeMismatchError)
+        inherited = next(
+            (
+                self.current_scope.lookup(base_name).attributes[declaration.name]
+                for base_name in class_symbol.mro[1:]
+                if isinstance(self.current_scope.lookup(base_name), ClassSymbol)
+                and declaration.name in self.current_scope.lookup(base_name).attributes
+            ),
+            None,
+        )
+        if inherited is not None and inherited.type != attr_type:
+            self._raise_error(f"Class field '{declaration.name}' changes inherited field type", node)
         class_symbol.attributes[declaration.name] = VariableSymbol(
             declaration.name,
             attr_type,
@@ -377,7 +555,10 @@ class StatementAnalyzerMixin(AnalyzerBase):
         self._record_type(node, attr_type)
 
     def _visit_ClassMethod(self, node: ASTNode, class_symbol: ClassSymbol) -> None:
+        """Analyze and register a class method."""
         function = node.value.fn
+        if function.name == "new" and node.value.is_static:
+            self._raise_error("Constructor 'new' cannot be static", node)
         parameters = tuple(
             self._type_from_ast(param.declared_type)
             if param.declared_type is not None
@@ -389,9 +570,42 @@ class StatementAnalyzerMixin(AnalyzerBase):
             if function.return_type_node is not None
             else self._annotation_type(function.return_type, function.return_type_name)
         )
+        if function.name == "new":
+            if (
+                function.return_type_node is None
+                and function.return_type_name is None
+                or function.return_type_name == "Self"
+            ):
+                returns = class_symbol.type
+            elif returns != class_symbol.type:
+                self._raise_error("Constructor 'new' must return its class type", node)
+        if function.name == "new":
+            parameters_by_name = {
+                param.name: parameter_type for param, parameter_type in zip(function.params, parameters, strict=True)
+            }
+            for field_name, field in class_symbol.attributes.items():
+                if isinstance(field.type, OptionType) or field.is_initialized:
+                    continue
+                parameter_type = parameters_by_name.get(field_name)
+                if parameter_type is None:
+                    self._raise_error(f"Constructor 'new' requires parameter '{field_name}'", node)
+                if parameter_type != field.type:
+                    self._raise_error(
+                        f"Constructor parameter '{field_name}' expects {field.type}, got {parameter_type}",
+                        node,
+                        TypeMismatchError,
+                    )
+            if any(self._contains_unknown(parameter_type) for parameter_type in parameters):
+                self._raise_error("Constructor 'new' has an unknown parameter type", node)
         symbol = FunctionSymbol(
             function.name,
-            FunctionType(function.name, parameters, returns),
+            FunctionType(
+                function.name,
+                parameters,
+                returns,
+                tuple(param.name for param in function.params),
+                tuple(param.default for param in function.params),
+            ),
             declaration=node,
             is_static=node.value.is_static,
         )
@@ -401,9 +615,11 @@ class StatementAnalyzerMixin(AnalyzerBase):
             inherited = base.methods.get(function.name) if isinstance(base, ClassSymbol) else None
             if inherited is not None:
                 inherited_method = inherited
-                if inherited.type.parameters != symbol.type.parameters or inherited.type.returns != symbol.type.returns:
+                if function.name != "new" and (
+                    inherited.type.parameters != symbol.type.parameters or inherited.type.returns != symbol.type.returns
+                ):
                     self._raise_error(f"Override '{function.name}' has incompatible signature", node)
-        if node.value.is_override != (inherited_method is not None):
+        if function.name != "new" and node.value.is_override != (inherited_method is not None):
             expected = "requires" if inherited_method is not None else "is only valid"
             self._raise_error(f"'override' {expected} an inherited method", node)
         class_symbol.methods[function.name] = symbol

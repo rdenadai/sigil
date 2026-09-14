@@ -4,19 +4,20 @@ from __future__ import annotations
 
 from llvmlite import ir
 
-from src.analyzer.types import ClassType
+from src.analyzer.types import ClassType, OptionType
 from src.parser.schema import ASTNode, ASTType
 
 
 class ClassCodegenMixin:
     def _emit_class(self, node: ASTNode) -> None:
+        """Emit LLVM types, methods, and construction support for a class."""
         class_type = self.module.context.get_identified_type(f"sigil.class.{node.value}")
         symbol = self._analysis["symbols"].get(node.value)
         attributes = self._class_layout_attributes(node.value, symbol)
         vtable_type = self.module.context.get_identified_type(f"sigil.vtable.{node.value}")
         methods = self._class_method_order(symbol)
         if vtable_type.is_opaque:
-            vtable_type.set_body(*([ir.IntType(8).as_pointer()] * len(methods)))
+            vtable_type.set_body(*([ir.IntType(8).as_pointer()] * (len(methods) + 1)))
         if class_type.is_opaque:
             class_type.set_body(
                 ir.IntType(64),
@@ -25,14 +26,43 @@ class ClassCodegenMixin:
             )
         self._class_types[node.value] = class_type
         self._vtable_types[node.value] = vtable_type
-        self._vtable_slots[node.value] = {name: index for index, name in enumerate(methods)}
+        self._vtable_slots[node.value] = {name: index + 1 for index, name in enumerate(methods)}
         self._class_fields[node.value] = {name: index for index, name in enumerate(attributes)}
+        self._class_field_types[node.value] = {name: attribute.type for name, attribute in attributes.items()}
         self._class_defaults[node.value] = self._class_layout_defaults(node.value, symbol)
+        vtable_global = ir.GlobalVariable(self.module, vtable_type, name=f"sigil.vtable.{node.value}")
+        vtable_global.global_constant = True
+        vtable_global.linkage = "internal"
+        vtable_global.initializer = ir.Constant(vtable_type, None)
+        self._vtable_globals[node.value] = vtable_global
+        self._emit_class_destructor(node.value, class_type)
+        for owner_name in reversed(symbol.mro[1:]):
+            owner_node = next(
+                (
+                    candidate
+                    for candidate in self._ast.get("body", [])
+                    if candidate.type == ASTType.CLASS_DECLARATION and candidate.value == owner_name
+                ),
+                None,
+            )
+            if owner_node is None or owner_name == node.value:
+                continue
+            if len(symbol.bases) <= 1:
+                continue
+            for member in owner_node.children:
+                if member.type == ASTType.CLASS_METHOD and member.value.fn.name != "new":
+                    self._emit_class_method(
+                        owner_name,
+                        member,
+                        layout_name=node.value,
+                        function_name=f"{node.value}.__{owner_name}.{member.value.fn.name}",
+                    )
         for member in node.children:
             if member.type == ASTType.CLASS_METHOD:
                 self._emit_class_method(node.value, member)
 
     def _class_method_order(self, symbol: object) -> list[str]:
+        """Return unique method names in concrete MRO order."""
         methods: list[str] = []
         for owner in getattr(symbol, "mro", ()) or (getattr(symbol, "name", ""),):
             owner_symbol = self._analysis["symbols"].get(owner)
@@ -44,22 +74,51 @@ class ClassCodegenMixin:
         return methods
 
     def _emit_vtable(self, class_name: str) -> None:
+        """Emit a class vtable global."""
         vtable_type = self._vtable_types[class_name]
         values = []
         byte_pointer = ir.IntType(8).as_pointer()
+        destructor = self.module.globals.get(f"{class_name}.__destroy")
+        if not isinstance(destructor, ir.Function):
+            raise self._error(f"Missing class destructor '{class_name}.__destroy'")
+        values.append(destructor.bitcast(byte_pointer))
         for method_name in self._vtable_slots[class_name]:
             owner = self._method_owner(class_name, method_name)
-            function = self.module.globals.get(f"{owner}.{method_name}") if owner else None
+            specialized = (
+                f"{class_name}.__{owner}.{method_name}"
+                if owner and owner != class_name and len(self._analysis["symbols"][class_name].bases) > 1
+                else None
+            )
+            function = self.module.globals.get(specialized or f"{owner}.{method_name}") if owner else None
             if not isinstance(function, ir.Function):
                 raise self._error(f"Missing vtable method '{class_name}.{method_name}'")
             values.append(function.bitcast(byte_pointer))
-        global_value = ir.GlobalVariable(self.module, vtable_type, name=f"sigil.vtable.{class_name}")
-        global_value.global_constant = True
-        global_value.linkage = "internal"
+        global_value = self._vtable_globals[class_name]
         global_value.initializer = ir.Constant(vtable_type, values)
-        self._vtable_globals[class_name] = global_value
+
+    def _emit_class_destructor(self, class_name: str, class_type: ir.IdentifiedStructType) -> None:
+        """Emit a destructor that releases managed class fields."""
+        pointer_type = ir.IntType(8).as_pointer()
+        function = ir.Function(
+            self.module, ir.FunctionType(ir.VoidType(), (pointer_type,)), name=f"{class_name}.__destroy"
+        )
+        self._builder = ir.IRBuilder(function.append_basic_block("entry"))
+        instance = self._builder.bitcast(function.args[0], class_type.as_pointer(), name="instance")
+        for field_name, field_type in self._class_field_types[class_name].items():
+            pointer = self._builder.gep(
+                instance,
+                [
+                    ir.Constant(ir.IntType(32), 0),
+                    ir.Constant(ir.IntType(32), self._class_fields[class_name][field_name] + 2),
+                ],
+                inbounds=True,
+            )
+            value = self._builder.load(pointer, name=f"destroy_{field_name}")
+            self._release_managed(value, field_type)
+        self._builder.ret_void()
 
     def _class_layout_attributes(self, class_name: str, symbol: object) -> dict[str, object]:
+        """Collect inherited and direct attributes for a concrete layout."""
         attributes: dict[str, object] = {}
         mro = getattr(symbol, "mro", ()) or (class_name,)
         for owner in reversed(mro):
@@ -69,6 +128,7 @@ class ClassCodegenMixin:
         return attributes
 
     def _class_layout_defaults(self, class_name: str, symbol: object) -> dict[str, ASTNode]:
+        """Collect inherited field default expressions for a class layout."""
         defaults: dict[str, ASTNode] = {}
         mro = getattr(symbol, "mro", ()) or (class_name,)
         declarations = {
@@ -78,20 +138,131 @@ class ClassCodegenMixin:
             class_node = declarations.get(owner)
             if class_node is None:
                 continue
-            defaults.update(
-                {
-                    member.value.name: member.children[0]
-                    for member in class_node.children
-                    if member.type == ASTType.CLASS_ATTRIBUTE and member.children
-                }
-            )
+            for member in class_node.children:
+                if member.type != ASTType.CLASS_ATTRIBUTE or not member.children:
+                    continue
+                field_name = member.value.name
+                default = member.children[0]
+                if default.type == ASTType.NONE_LITERAL and default.token is None:
+                    defaults.pop(field_name, None)
+                else:
+                    defaults[field_name] = default
         return defaults
 
-    def _emit_class_method(self, class_name: str, node: ASTNode) -> None:
+    def _emit_other_base_defaults(
+        self,
+        concrete_name: str,
+        initialized: set[str],
+    ) -> None:
+        """Initialize defaults owned by uninitialized base classes."""
+        for field_name, field_type in self._class_field_types[concrete_name].items():
+            if field_name in self._analysis["symbols"][concrete_name].attributes or field_name in initialized:
+                continue
+            default = self._class_defaults.get(concrete_name, {}).get(field_name)
+            if default is None and not isinstance(field_type, OptionType):
+                continue
+            field_pointer = self._builder.gep(
+                self._builder.load(self._locals["self"], name="self"),
+                [
+                    ir.Constant(ir.IntType(32), 0),
+                    ir.Constant(ir.IntType(32), self._class_fields[concrete_name][field_name] + 2),
+                ],
+                inbounds=True,
+            )
+            self._builder.store(
+                self._emit_expression(
+                    default or ASTNode(type=ASTType.NONE_LITERAL, value=None, token=None), field_type
+                ),
+                field_pointer,
+            )
+
+    def _emit_constructor_owner(
+        self,
+        concrete_name: str,
+        owner_index: int,
+        values: dict[str, ASTNode],
+    ) -> None:
+        """Emit one owner constructor in a concrete class chain."""
+        mro = self._analysis["symbols"][concrete_name].mro
+        if owner_index in self._constructor_executed:
+            return
+        self._constructor_executed.add(owner_index)
+        owner_name = mro[owner_index]
+        owner = self._analysis["symbols"][owner_name]
+        constructor = owner.methods.get("new") if hasattr(owner, "methods") else None
+        if constructor is None:
+            initialized = self._constructor_initialized_fields
+            self._emit_other_base_defaults(concrete_name, initialized)
+            return
+
+        declaration = constructor.declaration.value.fn
+        previous_class = self._current_class
+        previous_locals = self._locals
+        previous_types = self._local_semantic_types
+        previous_index = self._constructor_owner_index
+        previous_inline = self._constructor_inline
+        previous_values = self._constructor_values
+        previous_exit = self._constructor_inline_exit
+        self._current_class = concrete_name
+        self._constructor_owner_index = owner_index
+        self._constructor_inline = True
+        self._constructor_values = values
+        self._constructor_inline_exit = self._builder.function.append_basic_block("constructor_inline_exit")
+        self._locals = dict(previous_locals)
+        self._local_semantic_types = dict(previous_types)
+        parameters = (
+            declaration.params[1:]
+            if declaration.params and declaration.params[0].name == "self"
+            else declaration.params
+        )
+        parameter_types = (
+            constructor.type.parameters[1:]
+            if declaration.params and declaration.params[0].name == "self"
+            else constructor.type.parameters
+        )
+        for parameter, parameter_type in zip(parameters, parameter_types, strict=True):
+            value = values.get(parameter.name) or parameter.default
+            if value is None:
+                value = self._class_defaults.get(owner_name, {}).get(parameter.name)
+            if value is None:
+                value = ASTNode(type=ASTType.NONE_LITERAL, value=None, token=None)
+            argument = self._emit_expression(value, parameter_type)
+            slot = self._builder.alloca(argument.type, name=parameter.name)
+            self._builder.store(argument, slot)
+            self._locals[parameter.name] = slot
+            self._local_semantic_types[parameter.name] = parameter_type
+        emitted_return = self._emit_function_block(constructor.declaration.children, f"{owner_name}.new")
+        if not emitted_return and self._builder.block.terminator is None:
+            self._builder.branch(self._constructor_inline_exit)
+        self._builder.position_at_end(self._constructor_inline_exit)
+        self._locals = previous_locals
+        self._local_semantic_types = previous_types
+        self._current_class = previous_class
+        self._constructor_owner_index = previous_index
+        self._constructor_inline = previous_inline
+        self._constructor_values = previous_values
+        self._constructor_inline_exit = previous_exit
+
+    def _emit_constructor_chain(self, concrete_name: str, owner_index: int, values: dict[str, ASTNode]) -> None:
+        """Emit remaining constructors in concrete MRO order."""
+        for index in range(owner_index, len(self._analysis["symbols"][concrete_name].mro)):
+            self._emit_constructor_owner(concrete_name, index, values)
+
+    def _emit_class_method(
+        self,
+        class_name: str,
+        node: ASTNode,
+        *,
+        layout_name: str | None = None,
+        function_name: str | None = None,
+    ) -> None:
+        """Emit LLVM for a class method or constructor body."""
         declaration = node.value.fn
-        self._current_class = class_name
-        class_type = self._class_types[class_name]
+        layout_name = layout_name or class_name
+        self._current_class = layout_name
+        class_type = self._class_types[layout_name]
         is_static = node.value.is_static
+        is_constructor = declaration.name == "new"
         parameters = (
             declaration.params[1:]
             if not is_static and declaration.params and declaration.params[0].name == "self"
@@ -107,7 +278,10 @@ class ClassCodegenMixin:
         if not is_static:
             argument_types.insert(0, class_type.as_pointer())
         function_type = ir.FunctionType(self._llvm_type(symbol.type.returns), argument_types)
-        function = ir.Function(self.module, function_type, name=f"{class_name}.{declaration.name}")
+        function_name = function_name or (
+            f"{class_name}.__construct" if is_constructor else f"{class_name}.{declaration.name}"
+        )
+        function = ir.Function(self.module, function_type, name=function_name)
         self._builder = ir.IRBuilder(function.append_basic_block("entry"))
         self._locals = {}
         self._local_semantic_types = {}
@@ -115,14 +289,46 @@ class ClassCodegenMixin:
         self._set_locals = []
         self._map_locals = []
         self._class_locals = []
+        self._option_locals = []
         self._closure_locals = {}
-        self._is_constructor = declaration.name == "new"
+        self._is_constructor = is_constructor
+        self._method_owner_index = self._analysis["symbols"][layout_name].mro.index(class_name)
+        self._constructor_executed = {0} if is_constructor else set()
+        self._constructor_initialized_fields = {
+            name
+            for name, field_type in self._class_field_types[class_name].items()
+            if name in self._class_defaults.get(class_name, {}) or isinstance(field_type, OptionType)
+        }
         argument_offset = 0
-        if not is_static:
+        if is_constructor:
+            self_slot = self._builder.alloca(class_type.as_pointer(), name="self_slot")
+            self._builder.store(function.args[0], self_slot)
+            self._locals["self"] = self_slot
+            self._local_semantic_types["self"] = ClassType(layout_name)
+            argument_offset = 1
+            for field_name, field_type in self._class_field_types[class_name].items():
+                default = self._class_defaults.get(class_name, {}).get(field_name)
+                if default is None and not isinstance(field_type, OptionType):
+                    continue
+                field_index = self._class_fields[class_name][field_name] + 2
+                field_pointer = self._builder.gep(
+                    function.args[0],
+                    [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), field_index)],
+                    inbounds=True,
+                )
+                default_node = default or ASTNode(type=ASTType.NONE_LITERAL, value=None, token=None)
+                self._builder.store(self._emit_expression(default_node, field_type), field_pointer)
+            effective = [child for child in node.children if child.type != ASTType.NEWLINE]
+            has_explicit_super = bool(
+                effective and effective[0].type == ASTType.CALL_EXPRESSION and effective[0].value == "super"
+            )
+            if len(self._analysis["symbols"][class_name].mro) > 1 and not has_explicit_super:
+                self._emit_constructor_chain(class_name, 1, {})
+        elif not is_static:
             self_slot = self._builder.alloca(class_type.as_pointer(), name="self")
             self._builder.store(function.args[0], self_slot)
             self._locals["self"] = self_slot
-            self._local_semantic_types["self"] = ClassType(class_name)
+            self._local_semantic_types["self"] = ClassType(layout_name)
             self._retain_managed(function.args[0], ClassType(class_name))
             self._track_managed_local(self_slot, ClassType(class_name))
             argument_offset = 1
@@ -135,10 +341,51 @@ class ClassCodegenMixin:
             self._local_semantic_types[parameter.name] = parameter_type
             self._retain_managed(argument, parameter_type)
             self._track_managed_local(slot, parameter_type)
-        if not self._emit_function_block(node.children, f"{class_name}.{declaration.name}"):
-            raise self._error(f"Method '{class_name}.{declaration.name}' has no supported return")
+        emitted_return = self._emit_function_block(node.children, f"{class_name}.{declaration.name}")
+        if not emitted_return:
+            if is_constructor:
+                self._release_lists()
+                self._builder.ret(self._builder.load(self._locals["self"], name="implicit_self"))
+            else:
+                raise self._error(f"Method '{class_name}.{declaration.name}' has no supported return")
+        if is_constructor:
+            self._emit_constructor_factory(class_name, class_type, function, method_types)
+
+    def _emit_constructor_factory(self, class_name, class_type, initializer, parameter_types) -> None:
+        """Emit a constructor factory that allocates and initializes an instance."""
+        return_type = class_type.as_pointer()
+        factory = ir.Function(
+            self.module,
+            ir.FunctionType(return_type, [self._llvm_type(parameter) for parameter in parameter_types]),
+            name=f"{class_name}.new",
+        )
+        self._builder = ir.IRBuilder(factory.append_basic_block("entry"))
+        malloc_type = ir.FunctionType(ir.IntType(8).as_pointer(), (ir.IntType(64),))
+        malloc = self.module.globals.get("malloc") or ir.Function(self.module, malloc_type, name="malloc")
+        class_size = self._builder.ptrtoint(
+            self._builder.gep(ir.Constant(class_type.as_pointer(), None), [ir.Constant(ir.IntType(32), 1)]),
+            ir.IntType(64),
+        )
+        raw = self._builder.call(malloc, (class_size,), name="class_alloc")
+        instance = self._builder.bitcast(raw, class_type.as_pointer(), name="class")
+        self._builder.store(
+            ir.Constant(ir.IntType(64), 1),
+            self._builder.gep(
+                instance, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 0)], inbounds=True
+            ),
+        )
+        self._builder.store(
+            self._vtable_globals[class_name],
+            self._builder.gep(
+                instance, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 1)], inbounds=True
+            ),
+        )
+        arguments = [instance, *list(factory.args)]
+        result = self._builder.call(initializer, arguments, name="construct")
+        self._builder.ret(result)
 
     def _method_owner(self, class_name: str, method_name: str) -> str | None:
+        """Find the first MRO owner defining a method."""
         symbol = self._analysis["symbols"].get(class_name)
         if symbol is None:
             return None

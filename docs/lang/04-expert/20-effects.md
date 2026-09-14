@@ -59,5 +59,6 @@ qualified operations and explicit `resume`/`abort` actions.
 ## See Also
 
 - [Functions](../01-basics/07-functions.md)
+- [Match](../02-intermediate/14-match.md) for consuming effect-produced values.
 - [Try and Result](../03-advanced/17-result-and-try.md)
 - [Regions and cleanup](22-regions.md)

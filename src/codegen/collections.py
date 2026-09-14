@@ -162,6 +162,7 @@ class CollectionCodegenMixin:
         self._release_sets()
 
     def _release_sets(self) -> None:
+        """Release tracked set locals before releasing maps."""
         for slot, semantic_type in self._set_locals:
             set_type, _, suffix = self._collection_abi(semantic_type.element, "set")
             runtime_name = f"sigil_set_{suffix}_release"
@@ -171,6 +172,8 @@ class CollectionCodegenMixin:
             self._builder.call(runtime, (self._builder.load(slot, name="set_to_release"),))
         self._release_maps()
         self._release_classes()
+        for slot, semantic_type in self._option_locals:
+            self._release_managed(self._builder.load(slot, name="option_to_release"), semantic_type)
         self._release_closures()
 
     def _release_maps(self) -> None:

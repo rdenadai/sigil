@@ -1,6 +1,6 @@
 # Primitive Types
 
-> **Status:** parser-only
+> **Status:** parser, analyzer, and native code generation implemented.
 
 ## Overview
 
@@ -51,6 +51,29 @@ let imaginary: complex = 3i
 let data: byte = b'X'
 let label: string = 'sigil'
 let callback: Callable = None
+```
+
+## Numeric casts
+
+A primitive type name followed by a parenthesised expression is a numeric
+cast. The parser produces a `CAST_EXPRESSION` node (see
+`src/parser/expressions.py`). The supported cast spellings are:
+
+| Cast | Accepts |
+|---|---|
+| `byte(x)` | integer-valued `x` |
+| `int8(x)`, `int32(x)`, `int64(x)` | integer- or float-valued `x` |
+| `float32(x)`, `float64(x)` | integer- or float-valued `x` |
+| `complex(x)` | integer- or float-valued `x` |
+
+Casts are parser-recognised today; range checks and the runtime narrowing
+path belong to a later compiler stage.
+
+```sigil
+let pi: float64 = 3.14
+let truncated: int32 = int32(pi)
+let widened: float32 = float32(truncated)
+let bytes: byte = byte(255)
 ```
 
 ## Edge cases

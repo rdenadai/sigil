@@ -121,7 +121,7 @@ def test_expression_operator_matrix() -> None:
             let selected: int32 = enabled ? 1 : 0
             let combined: bool = enabled and disabled
             let value: int32 = 1
-            value = selected
+            value := selected
             print(combined)
         """
     )

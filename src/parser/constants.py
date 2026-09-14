@@ -33,7 +33,6 @@ COMPOUND_ASSIGNMENT_OPERATORS = {
     TokenOperator.XOR_EQUAL,
     TokenOperator.SHIFT_LEFT_EQUAL,
     TokenOperator.SHIFT_RIGHT_EQUAL,
-    TokenOperator.WALRUS,
 }
 TERM_OPERATORS = {
     TokenOperator.MULTIPLY,

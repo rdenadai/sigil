@@ -1,6 +1,6 @@
 # Decorators
 
-> **Status:** parser-only
+> **Status:** reserved
 
 ## Overview
 
@@ -57,4 +57,5 @@ fn handle(request: Request) -> Response:
   consume.
 - [Functions](../01-basics/07-functions.md) for declarations that decorators
   precede.
+- [Macros](../04-expert/25-macros.md) for the other metaprogramming surface.
 - [Intermediate index](README.md)

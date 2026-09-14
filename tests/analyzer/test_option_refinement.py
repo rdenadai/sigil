@@ -11,7 +11,7 @@ def test_none_initializer_refines_on_first_concrete_assignment() -> None:
         """
         fn main() -> None:
             let value = None
-            value = 42
+            value := 42
         """
     )
     analysis = SemanticAnalyzer(Parser(Lexer("option_refinement.sl", source.splitlines()).tokenize()).parse()).analyze()

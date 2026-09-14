@@ -95,20 +95,31 @@ class ExpressionParserMixin:
         # Function call
         if (
             (token_m := self._current_token())
-            and token_m.type in {TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER, TokenAnnotationTypes.COMPLEX}
+            and token_m.type
+            in {
+                TokenIdentifier.IDENTIFIER,
+                TokenIdentifier.PLACEHOLDER,
+                TokenAnnotationTypes.COMPLEX,
+                TokenKeyword.SUPER,
+            }
             and self._next_token()
             and getattr(self._next_token(), "type", None) == TokenDelimiter.LPAREN
         ):
             identifier_token = self._match(
-                {TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER, TokenAnnotationTypes.COMPLEX}
+                {
+                    TokenIdentifier.IDENTIFIER,
+                    TokenIdentifier.PLACEHOLDER,
+                    TokenAnnotationTypes.COMPLEX,
+                    TokenKeyword.SUPER,
+                }
             )
             self._match({TokenDelimiter.LPAREN})
             args = []
             if (token_i := self._current_token()) and token_i.type != TokenDelimiter.RPAREN:
-                args.append(self._expression())
+                args.append(self._call_argument())
                 while (token_k := self._current_token()) and token_k.type == TokenDelimiter.COMMA:
                     self._match({TokenDelimiter.COMMA})
-                    args.append(self._expression())
+                    args.append(self._call_argument())
             self._match({TokenDelimiter.RPAREN})
             return ASTNode(
                 type=ASTType.CALL_EXPRESSION,
@@ -163,10 +174,10 @@ class ExpressionParserMixin:
                     self._match({TokenDelimiter.LPAREN})
                     args = []
                     if (token_i := self._current_token()) and token_i.type != TokenDelimiter.RPAREN:
-                        args.append(self._expression())
+                        args.append(self._call_argument())
                         while (token_k := self._current_token()) and token_k.type == TokenDelimiter.COMMA:
                             self._match({TokenDelimiter.COMMA})
-                            args.append(self._expression())
+                            args.append(self._call_argument())
                     self._match({TokenDelimiter.RPAREN})
                     nodes.append(
                         ASTNode(
@@ -283,6 +294,26 @@ class ExpressionParserMixin:
             return ASTNode(type=ASTType.STRING_TEMPLATE, children=segments, token=token)
 
         raise ParserError("Unexpected token in expression", token.type, token.value, token.line, token.column)
+
+    def _call_argument(self) -> ASTNode:
+        """Parse a positional or named call argument."""
+        token = self._current_token()
+        next_token = self._next_token()
+        if (
+            token is not None
+            and token.type in {TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER}
+            and next_token is not None
+            and next_token.type == TokenOperator.EQUAL
+        ):
+            self._advance()
+            self._match({TokenOperator.EQUAL})
+            return ASTNode(
+                type=ASTType.NAMED_ARGUMENT,
+                value=token.value,
+                children=[self._expression()],
+                token=token,
+            )
+        return self._expression()
 
     def _unary(self) -> ASTNode:
         """Parses unary operators."""
@@ -583,7 +614,7 @@ class ExpressionParserMixin:
         """Parse assignment expressions."""
         node = self._ternary_expression()
 
-        if token := self._accept({TokenOperator.EQUAL} | COMPOUND_ASSIGNMENT_OPERATORS):
+        if token := self._accept({TokenOperator.EQUAL, TokenOperator.WALRUS} | COMPOUND_ASSIGNMENT_OPERATORS):
             value = self._expression()
             if node.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
                 raise ParserError("Invalid assignment target", node.type, node.value)
@@ -619,7 +650,9 @@ class ExpressionParserMixin:
             ``(annotation, custom_name)`` — ``custom_name`` is the declared
             identifier for custom types, else ``None``.
         """
-        type_token = self._accept({TokenIdentifier.IDENTIFIER, TokenKeyword.UNION} | self._ast_type_annotations)
+        type_token = self._accept(
+            {TokenIdentifier.IDENTIFIER, TokenKeyword.UNION, TokenKeyword.SELF_TYPE} | self._ast_type_annotations
+        )
         if type_token is None:
             token = self._current_token()
             if token is not None and token.type == TokenIdentifier.PLACEHOLDER:
@@ -637,9 +670,12 @@ class ExpressionParserMixin:
                 token.line if token else None,
                 token.column if token else None,
             )
-        if type_token.type == TokenIdentifier.IDENTIFIER:
+        if type_token.type in {TokenIdentifier.IDENTIFIER, TokenKeyword.SELF_TYPE}:
             # Custom type: OBJECT annotation, keep the declared name.
-            return TokenAnnotationTypes.OBJECT, type_token.value
+            return (
+                TokenAnnotationTypes.OBJECT,
+                "Self" if type_token.type == TokenKeyword.SELF_TYPE else type_token.value,
+            )
         if isinstance(type_token.type, TokenAnnotationTypes):
             return type_token.type, None
         return TokenAnnotationTypes[type_token.value.upper()], None
@@ -654,9 +690,13 @@ class ExpressionParserMixin:
             ``map[int32, string]``). ``GENERIC_TYPE.children`` carries the
             element (or key, value) type AST.
         """
-        token = self._match(TYPE_ANNOTATIONS | {TokenIdentifier.IDENTIFIER, TokenKeyword.UNION})
+        token = self._match(TYPE_ANNOTATIONS | {TokenIdentifier.IDENTIFIER, TokenKeyword.UNION, TokenKeyword.SELF_TYPE})
 
-        type_name = token.type if token.type in TYPE_ANNOTATIONS else token.value
+        type_name = (
+            token.type
+            if token.type in TYPE_ANNOTATIONS
+            else ("Self" if token.type == TokenKeyword.SELF_TYPE else token.value)
+        )
         if not self._accept({TokenDelimiter.LBRACKET}):
             return ASTNode(type=ASTType.IDENTIFIER, value=type_name, token=token)
 
@@ -668,11 +708,13 @@ class ExpressionParserMixin:
         return ASTNode(type=ASTType.GENERIC_TYPE, value=type_name, children=args, token=token)
 
     def _looks_like_generic_type(self) -> bool:
+        """Return whether current tokens begin a generic type annotation."""
         token = self._current_token()
         next_token = self._next_token()
         return (
             token is not None
-            and token.type in TYPE_ANNOTATIONS | {TokenIdentifier.IDENTIFIER, TokenKeyword.UNION}
+            and token.type
+            in TYPE_ANNOTATIONS | {TokenIdentifier.IDENTIFIER, TokenKeyword.UNION, TokenKeyword.SELF_TYPE}
             and next_token is not None
             and next_token.type == TokenDelimiter.LBRACKET
         )

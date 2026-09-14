@@ -103,6 +103,7 @@ class ASTType(StrEnum):
     LOOP_STATEMENT = "LoopStatement"
     FOR_STATEMENT = "ForStatement"
     CALL_EXPRESSION = "CallExpression"
+    NAMED_ARGUMENT = "NamedArgument"
     MAIN_DECLARATION = "MainDeclaration"
     FUNCTION_DECLARATION = "FunctionDeclaration"
     CLASS_DECLARATION = "ClassDeclaration"
@@ -135,6 +136,7 @@ class ASTTypeValue:
     value: Any
     type_name: str | None = None
     declared_type: ASTNode | None = None
+    default: ASTNode | None = None
 
 
 @dataclass(slots=True)

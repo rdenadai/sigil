@@ -14,6 +14,7 @@ from src.analyzer.types import (
     CollectionType,
     FunctionType,
     MapType,
+    OptionType,
     UnionType,
 )
 from src.analyzer.symbols import ClassSymbol
@@ -22,6 +23,7 @@ from src.parser.schema import ASTNode, ASTType
 
 class ExpressionCodegenMixin:
     def _emit_expression(self, node: ASTNode, expected_type: object | None = None) -> ir.Value:
+        """Emit LLVM for an expression node."""
         semantic_type = (
             expected_type
             if expected_type is not None
@@ -38,12 +40,22 @@ class ExpressionCodegenMixin:
                     ASTType.BOOLEAN_LITERAL,
                     ASTType.STRING_LITERAL,
                 }
-                or isinstance(expected_type, UnionType)
+                or isinstance(expected_type, (OptionType, UnionType))
             )
             else self._analysis["node_types"].get(id(node))
         )
         length = len(node.children) if node.type == ASTType.ARRAY_LITERAL else None
         llvm_type = self._llvm_type(semantic_type, length=length)
+        if (
+            isinstance(semantic_type, OptionType)
+            and node.type != ASTType.NONE_LITERAL
+            and self._analysis["node_types"].get(id(node)) != semantic_type
+        ):
+            payload = self._emit_expression(node, semantic_type.inner)
+            value = self._builder.insert_value(
+                ir.Constant(llvm_type, None), ir.Constant(ir.IntType(1), 1), 0, name="option_present"
+            )
+            return self._builder.insert_value(value, payload, 1, name="option_payload")
         if isinstance(semantic_type, UnionType):
             actual_type = self._analysis["node_types"].get(id(node))
             if actual_type not in semantic_type.members:
@@ -83,8 +95,16 @@ class ExpressionCodegenMixin:
                 return self._emit_map_primitive(node, map_type.key)
             return self._emit_map_string_i32(node)
         if node.type == ASTType.NONE_LITERAL:
-            return ir.Constant(llvm_type, [ir.Constant(ir.IntType(1), 0), ir.Constant(llvm_type.elements[1], 0)])
+            payload_type = llvm_type.elements[1]
+            payload = (
+                ir.Constant(payload_type, None)
+                if isinstance(payload_type, ir.PointerType)
+                else ir.Constant(payload_type, 0)
+            )
+            return ir.Constant(llvm_type, [ir.Constant(ir.IntType(1), 0), payload])
         if node.type == ASTType.IDENTIFIER:
+            if str(node.value) in self._default_values:
+                return self._default_values[str(node.value)]
             slot = self._locals.get(str(node.value))
             if slot is None:
                 capture = self._active_captures.get(str(node.value))
@@ -100,42 +120,53 @@ class ExpressionCodegenMixin:
                 raise self._error(f"Cannot lower unresolved identifier '{node.value}'")
             return self._builder.load(slot, name=str(node.value))
         if node.type == ASTType.CALL_EXPRESSION:
+            if node.value == "super":
+                if not self._current_class:
+                    raise self._error("Cannot lower super outside a class")
+                current_symbol = self._analysis["symbols"][self._current_class]
+                if len(current_symbol.mro) < 2:
+                    raise self._error("Cannot lower super without a parent class")
+                receiver = self._builder.load(self._locals["self"], name="self")
+                owner_index = self._constructor_owner_index
+                if owner_index is None:
+                    owner_index = 0
+                next_index = owner_index + 1
+                if next_index >= len(current_symbol.mro):
+                    return receiver
+                names = node.metadata.get("bound_argument_names", ())
+                values = dict(zip(names, node.metadata.get("bound_arguments", ()), strict=False))
+                values = {**self._constructor_values, **values}
+                self._emit_constructor_chain(self._current_class, next_index, values)
+                return receiver
             if node.value in {"Ok", "Err"}:
                 payload = self._emit_expression(node.children[0])
                 return ir.Constant(llvm_type, [ir.Constant(ir.IntType(1), 1 if node.value == "Ok" else 0), payload])
             if node.value in self._class_types:
-                malloc_type = ir.FunctionType(ir.IntType(8).as_pointer(), (ir.IntType(64),))
-                malloc = self.module.globals.get("malloc")
-                if malloc is None:
-                    malloc = ir.Function(self.module, malloc_type, name="malloc")
-                class_size = (len(self._class_fields.get(str(node.value), {})) + 2) * 8
-                raw = self._builder.call(malloc, (ir.Constant(ir.IntType(64), class_size),), name="class_alloc")
-                instance = self._builder.bitcast(raw, llvm_type, name="class")
-                refcount = self._builder.gep(
-                    instance, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 0)], inbounds=True
-                )
-                self._builder.store(ir.Constant(ir.IntType(64), 1), refcount)
-                vtable_pointer = self._builder.gep(
-                    instance, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 1)], inbounds=True
-                )
-                self._builder.store(self._vtable_globals[str(node.value)], vtable_pointer)
-                for field_name, default in self._class_defaults.get(str(node.value), {}).items():
-                    field_index = self._class_fields[str(node.value)][field_name] + 2
-                    field_pointer = self._builder.gep(
-                        instance,
-                        [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), field_index)],
-                        inbounds=True,
-                    )
-                    self._builder.store(self._emit_expression(default), field_pointer)
                 constructor = self.module.globals.get(f"{node.value}.new")
                 if isinstance(constructor, ir.Function):
-                    arguments, temporaries = self._emit_call_arguments(node.children)
-                    result = self._builder.call(constructor, [instance, *arguments], name="constructor_call")
+                    arguments, temporaries = self._emit_call_arguments(
+                        node.children,
+                        node.metadata.get("bound_arguments"),
+                        node.metadata.get("bound_argument_names"),
+                        node.metadata.get("bound_argument_defaults"),
+                        argument_types=node.metadata.get("bound_argument_types"),
+                        source_indices=node.metadata.get("bound_argument_source_indices"),
+                    )
+                    result = self._builder.call(constructor, arguments, name="constructor_call")
                     self._release_call_temporaries(temporaries)
                     return result
-                return instance
+                if node.children:
+                    raise self._error(f"Class '{node.value}' has no constructor accepting arguments")
+                return self._emit_empty_class_instance(str(node.value), llvm_type)
             function = self.module.globals.get(str(node.value))
-            arguments, temporaries = self._emit_call_arguments(node.children)
+            arguments, temporaries = self._emit_call_arguments(
+                node.children,
+                node.metadata.get("bound_arguments"),
+                node.metadata.get("bound_argument_names"),
+                node.metadata.get("bound_argument_defaults"),
+                argument_types=node.metadata.get("bound_argument_types"),
+                source_indices=node.metadata.get("bound_argument_source_indices"),
+            )
             if isinstance(function, ir.Function):
                 result = self._builder.call(function, arguments, name="call")
                 self._release_call_temporaries(temporaries)
@@ -176,6 +207,8 @@ class ExpressionCodegenMixin:
             return self._emit_lambda(node)
         if node.type == ASTType.CLASS_MEMBER_ACCESS:
             return self._emit_member_access(node)
+        if node.type == ASTType.ASSIGNMENT_EXPRESSION:
+            return self._emit_assignment(node)
         if node.type == ASTType.LOGICAL_EXPRESSION:
             left = self._emit_expression(node.children[0])
             right = self._emit_expression(node.children[1])
@@ -213,7 +246,41 @@ class ExpressionCodegenMixin:
             return operation(left, right, name="value")
         raise self._error(f"Unsupported main expression: {node.type.value}")
 
+    def _emit_empty_class_instance(self, class_name: str, llvm_type: ir.Type) -> ir.Value:
+        """Allocate and initialize an empty class instance."""
+        malloc_type = ir.FunctionType(ir.IntType(8).as_pointer(), (ir.IntType(64),))
+        malloc = self.module.globals.get("malloc") or ir.Function(self.module, malloc_type, name="malloc")
+        class_size = self._builder.ptrtoint(
+            self._builder.gep(ir.Constant(llvm_type, None), [ir.Constant(ir.IntType(32), 1)]), ir.IntType(64)
+        )
+        raw = self._builder.call(malloc, (class_size,), name="class_alloc")
+        instance = self._builder.bitcast(raw, llvm_type, name="class")
+        refcount = self._builder.gep(
+            instance, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 0)], inbounds=True
+        )
+        self._builder.store(ir.Constant(ir.IntType(64), 1), refcount)
+        vtable_pointer = self._builder.gep(
+            instance, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 1)], inbounds=True
+        )
+        self._builder.store(self._vtable_globals[class_name], vtable_pointer)
+        for field_name, field_type in self._class_field_types[class_name].items():
+            default = self._class_defaults.get(class_name, {}).get(field_name)
+            if default is None and not isinstance(field_type, OptionType):
+                raise self._error(f"Class '{class_name}' has required field '{field_name}' but no constructor")
+            field_pointer = self._builder.gep(
+                instance,
+                [
+                    ir.Constant(ir.IntType(32), 0),
+                    ir.Constant(ir.IntType(32), self._class_fields[class_name][field_name] + 2),
+                ],
+                inbounds=True,
+            )
+            default_node = default or ASTNode(type=ASTType.NONE_LITERAL, value=None, token=None)
+            self._builder.store(self._emit_expression(default_node, field_type), field_pointer)
+        return instance
+
     def _emit_member_access(self, node: ASTNode) -> ir.Value:
+        """Emit LLVM for member access and method dispatch."""
         receiver_name = "self" if node.value == "super" else str(node.value)
         member = node.children[0]
         class_symbol = self._analysis["symbols"].get(receiver_name)
@@ -230,23 +297,35 @@ class ExpressionCodegenMixin:
                 function = self.module.globals.get(f"{owner}.{member.value}") if owner else None
                 if not isinstance(function, ir.Function):
                     raise self._error(f"Cannot lower unresolved static method '{member.value}'")
-                arguments, temporaries = self._emit_call_arguments(member.children)
+                arguments, temporaries = self._emit_call_arguments(
+                    member.children,
+                    member.metadata.get("bound_arguments"),
+                    member.metadata.get("bound_argument_names"),
+                    member.metadata.get("bound_argument_defaults"),
+                    argument_types=member.metadata.get("bound_argument_types"),
+                    source_indices=member.metadata.get("bound_argument_source_indices"),
+                )
                 result = self._builder.call(function, arguments, name="static_call")
                 self._release_call_temporaries(temporaries)
                 return result
         slot = self._locals.get(receiver_name)
-        if slot is None:
-            raise self._error(f"Cannot lower unresolved class receiver '{node.value}'")
-        receiver = self._builder.load(slot, name=str(node.value))
         receiver_type = self._local_semantic_types.get(receiver_name)
+        if slot is None and receiver_name in self._default_values:
+            receiver = self._default_values[receiver_name]
+            receiver_type = self._default_types.get(receiver_name)
+        elif slot is not None:
+            receiver = self._builder.load(slot, name=str(node.value))
+        else:
+            raise self._error(f"Cannot lower unresolved class receiver '{node.value}'")
         if isinstance(receiver_type, CollectionType) and member.type == ASTType.CALL_EXPRESSION:
+            call_arguments = member.metadata.get("bound_arguments", member.children)
             if receiver_type.name.startswith("list[") and member.value == "append":
                 list_type, element_type, suffix = self._collection_abi(receiver_type.element, "list")
                 runtime_type = ir.FunctionType(ir.VoidType(), (list_type.as_pointer(), element_type))
                 runtime = self.module.globals.get(f"sigil_list_{suffix}_append") or ir.Function(
                     self.module, runtime_type, name=f"sigil_list_{suffix}_append"
                 )
-                value = self._emit_expression(member.children[0], receiver_type.element)
+                value = self._emit_expression(call_arguments[0], receiver_type.element)
                 if receiver_type.element == BOOL:
                     value = self._builder.zext(value, element_type, name="bool_value")
                 self._builder.call(runtime, (receiver, value))
@@ -264,7 +343,7 @@ class ExpressionCodegenMixin:
                 runtime = self.module.globals.get(f"sigil_list_{suffix}_get") or ir.Function(
                     self.module, runtime_type, name=f"sigil_list_{suffix}_get"
                 )
-                index = self._emit_expression(member.children[0])
+                index = self._emit_expression(call_arguments[0])
                 if index.type.width != 64:
                     index = self._builder.sext(index, ir.IntType(64), name="index")
                 value = self._builder.call(runtime, (receiver, index), name="element")
@@ -272,6 +351,7 @@ class ExpressionCodegenMixin:
                     return self._builder.trunc(value, ir.IntType(1), name="bool_element")
                 return value
         if isinstance(receiver_type, MapType) and member.type == ASTType.CALL_EXPRESSION:
+            call_arguments = member.metadata.get("bound_arguments", member.children)
             map_types = {
                 (STRING, INT32): (self._map_string_i32_type, "string_i32", STRING, INT32),
                 (INT32, INT32): (self._map_i32_i32_type, "i32_i32", INT32, INT32),
@@ -289,8 +369,8 @@ class ExpressionCodegenMixin:
                 runtime = self.module.globals.get(runtime_name) or ir.Function(
                     self.module, runtime_type, name=runtime_name
                 )
-                key = self._emit_expression(member.children[0], key_type)
-                fallback = self._emit_expression(member.children[1], value_type)
+                key = self._emit_expression(call_arguments[0], key_type)
+                fallback = self._emit_expression(call_arguments[1], value_type)
                 return self._builder.call(runtime, (receiver, key, fallback), name="map_value")
             if member.value == "set":
                 runtime_type = ir.FunctionType(
@@ -301,8 +381,8 @@ class ExpressionCodegenMixin:
                 runtime = self.module.globals.get(runtime_name) or ir.Function(
                     self.module, runtime_type, name=runtime_name
                 )
-                key = self._emit_expression(member.children[0], key_type)
-                value = self._emit_expression(member.children[1], value_type)
+                key = self._emit_expression(call_arguments[0], key_type)
+                value = self._emit_expression(call_arguments[1], value_type)
                 self._builder.call(runtime, (receiver, key, value))
                 return ir.Constant(ir.IntType(1), 0)
             raise self._error(f"Unknown map member '{member.value}'")
@@ -323,13 +403,39 @@ class ExpressionCodegenMixin:
         )
         if node.value == "super":
             current_symbol = self._analysis["symbols"].get(self._current_class)
-            owner = current_symbol.mro[1] if current_symbol and len(current_symbol.mro) > 1 else owner
-        function = self.module.globals.get(f"{owner}.{member.value}") if owner else None
+            owner_index = self._method_owner_index if self._method_owner_index is not None else 0
+            if current_symbol:
+                owner = next(
+                    (
+                        candidate
+                        for candidate in current_symbol.mro[owner_index + 1 :]
+                        if isinstance(self._analysis["symbols"].get(candidate), ClassSymbol)
+                        and str(member.value) in self._analysis["symbols"][candidate].methods
+                    ),
+                    owner,
+                )
+        specialized = (
+            f"{self._current_class}.__{owner}.{member.value}"
+            if node.value == "super" and owner and current_symbol is not None and len(current_symbol.bases) > 1
+            else None
+        )
+        function = self.module.globals.get(specialized) if specialized else None
+        if function is None and owner:
+            function = self.module.globals.get(f"{owner}.{member.value}")
         if not isinstance(function, ir.Function):
             raise self._error(f"Cannot lower unresolved method '{member.value}'")
         if receiver.type != function.function_type.args[0]:
             receiver = self._builder.bitcast(receiver, function.function_type.args[0], name="base_receiver")
-        arguments, temporaries = self._emit_call_arguments(member.children)
+        arguments, temporaries = self._emit_call_arguments(
+            member.children,
+            member.metadata.get("bound_arguments"),
+            member.metadata.get("bound_argument_names"),
+            member.metadata.get("bound_argument_defaults"),
+            receiver,
+            receiver_type,
+            argument_types=member.metadata.get("bound_argument_types"),
+            source_indices=member.metadata.get("bound_argument_source_indices"),
+        )
         arguments = [receiver, *arguments]
         if node.value != "super":
             slot_index = self._vtable_slots[receiver_type.name][str(member.value)]
@@ -352,16 +458,73 @@ class ExpressionCodegenMixin:
         self._release_call_temporaries(temporaries)
         return result
 
-    def _emit_call_arguments(self, nodes: list[ASTNode]) -> tuple[list[ir.Value], list[tuple[ir.Value, object]]]:
+    def _emit_call_arguments(
+        self,
+        nodes: list[ASTNode],
+        bound_arguments: list[ASTNode] | None = None,
+        bound_names: tuple[str, ...] | None = None,
+        bound_defaults: list[bool] | None = None,
+        default_receiver: ir.Value | None = None,
+        default_receiver_type: object | None = None,
+        argument_types: tuple[object, ...] | None = None,
+        source_indices: list[int] | None = None,
+    ) -> tuple[list[ir.Value], list[tuple[ir.Value, object]]]:
+        """Emit call arguments in their bound parameter order."""
         arguments = []
         temporaries = []
-        for node in nodes:
-            argument = self._emit_expression(node)
-            arguments.append(argument)
+        source_nodes = nodes
+        if bound_arguments is not None and source_indices is None:
+            source_nodes = bound_arguments
+        previous_defaults = self._default_values
+        previous_default_types = self._default_types
+        self._default_values = {}
+        self._default_types = {}
+        if default_receiver is not None:
+            self._default_values["self"] = default_receiver
+            self._default_types["self"] = default_receiver_type
+        evaluated: list[ir.Value | None] = [None] * len(bound_arguments or source_nodes)
+        for source_index, node in enumerate(source_nodes):
+            if node.type == ASTType.NAMED_ARGUMENT:
+                parameter_index = source_indices[source_index] if source_indices is not None else source_index
+                node = node.children[0]
+            else:
+                parameter_index = source_indices[source_index] if source_indices is not None else source_index
+            expected_type = argument_types[parameter_index] if argument_types is not None else None
+            argument = self._emit_expression(node, expected_type)
+            if parameter_index >= len(evaluated):
+                evaluated.extend([None] * (parameter_index + 1 - len(evaluated)))
+            evaluated[parameter_index] = argument
             if node.type != ASTType.IDENTIFIER:
-                semantic_type = self._analysis["node_types"].get(id(node))
+                semantic_type = (
+                    argument_types[parameter_index]
+                    if argument_types is not None and parameter_index < len(argument_types)
+                    else self._analysis["node_types"].get(id(node))
+                )
                 if self._managed_runtime(semantic_type, "release") is not None:
                     temporaries.append((argument, semantic_type))
+            if bound_names is not None and parameter_index < len(bound_names):
+                self._default_values[bound_names[parameter_index]] = argument
+        if bound_arguments is not None:
+            for index, node in enumerate(bound_arguments):
+                if evaluated[index] is None:
+                    expected_type = argument_types[index] if argument_types is not None else None
+                    argument = self._emit_expression(node, expected_type)
+                    evaluated[index] = argument
+                    if node.type != ASTType.IDENTIFIER:
+                        semantic_type = (
+                            argument_types[index]
+                            if argument_types is not None
+                            else self._analysis["node_types"].get(id(node))
+                        )
+                        if self._managed_runtime(semantic_type, "release") is not None:
+                            temporaries.append((argument, semantic_type))
+                    if bound_names is not None and index < len(bound_names):
+                        self._default_values[bound_names[index]] = argument
+                arguments.append(evaluated[index])
+        else:
+            arguments = [value for value in evaluated if value is not None]
+        self._default_values = previous_defaults
+        self._default_types = previous_default_types
         return arguments, temporaries
 
     def _release_call_temporaries(self, temporaries: list[tuple[ir.Value, object]]) -> None:
