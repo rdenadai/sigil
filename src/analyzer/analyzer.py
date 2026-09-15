@@ -148,6 +148,11 @@ class SemanticAnalyzer(
                     type_parameter_bounds=node.metadata.get("type_parameter_bounds", ()),
                 ),
             )
+        for node in self._ast.get("body", []):
+            if node.type == ASTType.CLASS_DECLARATION:
+                symbol = self.current_scope.lookup(node.value)
+                assert isinstance(symbol, ClassSymbol)
+                self._validate_type_parameter_bound_names(symbol, node)
         self._resolve_class_bases()
         self._validate_class_mro()
 
@@ -167,6 +172,11 @@ class SemanticAnalyzer(
                     type_parameter_bounds=node.value.type_parameter_bounds,
                 ),
             )
+        for node in self._ast.get("body", []):
+            if node.type == ASTType.PROTOCOL_DECLARATION:
+                symbol = self.current_scope.lookup(node.value.name)
+                assert isinstance(symbol, ProtocolSymbol)
+                self._validate_type_parameter_bound_names(symbol, node)
 
     def _resolve_class_bases(self) -> None:
         classes = {

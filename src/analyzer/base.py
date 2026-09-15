@@ -110,13 +110,13 @@ class AnalyzerBase(NodeVisitor):
     def _raise_error(
         self,
         message: str,
-        node: ASTNode,
+        node: ASTNode | None,
         error_class: type[SemanticError] = SemanticError,
     ) -> None:
         raise error_class(
             message,
-            line=node.token.line if node.token else None,
-            column=node.token.column if node.token else None,
+            line=node.token.line if node and node.token else None,
+            column=node.token.column if node and node.token else None,
         )
 
     def _record_type(self, node: ASTNode, semantic_type: SemanticType) -> SemanticType:
@@ -149,6 +149,11 @@ class AnalyzerBase(NodeVisitor):
                 return parameter
             symbol = self.current_scope.lookup(type_name)
             if isinstance(symbol, ProtocolSymbol):
+                if symbol.type_parameters:
+                    self._raise_error(
+                        f"Generic type '{type_name}' expects {len(symbol.type_parameters)} argument(s), got 0",
+                        node=None,
+                    )
                 return symbol.type
             return symbol.type if isinstance(symbol, ClassSymbol) else ClassType(type_name)
         if annotation in ANNOTATION_TYPES:
@@ -229,6 +234,10 @@ class AnalyzerBase(NodeVisitor):
             if parameter is not None:
                 return parameter
             symbol = self.current_scope.lookup(str(value))
+            if isinstance(symbol, ProtocolSymbol) and symbol.type_parameters:
+                self._raise_error(
+                    f"Generic type '{value}' expects {len(symbol.type_parameters)} argument(s), got 0", node
+                )
             return symbol.type if symbol is not None else UnknownType(f"unknown type: {value}")
         if node.type != ASTType.GENERIC_TYPE:
             return UnknownType(f"invalid type node: {node.type}")

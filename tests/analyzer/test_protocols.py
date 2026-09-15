@@ -34,6 +34,25 @@ def test_protocol_is_registered_with_generic_signature_requirements() -> None:
     assert protocol.methods["get"].type.returns == "T"
 
 
+def test_bare_generic_protocol_annotation_reports_arity_error() -> None:
+    rejects(
+        """
+        protocol Container[T]:
+            value: T
+
+        class Box:
+            value: int32 = 0
+
+        fn use(value: Container) -> None:
+            return
+
+        fn main() -> None:
+            use(Box())
+        """,
+        "Generic type 'Container' expects 1 argument(s), got 0",
+    )
+
+
 def test_class_structurally_conforms_to_protocol() -> None:
     result = analyze(
         """
@@ -206,6 +225,39 @@ def test_generic_base_non_protocol_bound_is_rejected() -> None:
 
         class Child(Base[int32]):
             marker: int32 = 0
+        """,
+        "Unknown protocol bound 'NotProtocol'",
+    )
+
+
+def test_class_bound_is_validated_when_class_is_not_instantiated() -> None:
+    rejects(
+        """
+        class Base[T: Missing]:
+            value: T
+        """,
+        "Unknown protocol bound 'Missing'",
+    )
+
+
+def test_protocol_bound_is_validated_when_protocol_is_not_instantiated() -> None:
+    rejects(
+        """
+        protocol Base[T: Missing]:
+            value: T
+        """,
+        "Unknown protocol bound 'Missing'",
+    )
+
+
+def test_protocol_non_protocol_bound_is_rejected_at_declaration() -> None:
+    rejects(
+        """
+        class NotProtocol:
+            value: int32 = 0
+
+        protocol Base[T: NotProtocol]:
+            value: T
         """,
         "Unknown protocol bound 'NotProtocol'",
     )
