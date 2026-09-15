@@ -49,6 +49,7 @@ class ProtocolSymbol(Symbol):
     methods: dict[str, FunctionSymbol] = field(default_factory=dict)
     associated_types: set[str] = field(default_factory=set)
     type_parameters: tuple[str, ...] = ()
+    type_parameter_bounds: tuple[str | None, ...] = ()
 
 
 @dataclass(slots=True)

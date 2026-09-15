@@ -407,3 +407,107 @@ def test_unbounded_generic_call_remains_compatible() -> None:
     )
 
     assert result["diagnostics"] == []
+
+
+def test_bounded_generic_explicit_function_value_rejects_invalid_argument() -> None:
+    rejects(
+        """
+        protocol Sized:
+            length: int32
+
+        class Empty:
+            value: int32 = 0
+
+        fn use[T: Sized](value: T) -> T:
+            return value
+
+        fn main() -> None:
+            let selected = use[Empty]
+        """,
+        "Protocol 'Sized' requires field 'length'",
+    )
+
+
+def test_protocol_conformance_does_not_count_inherited_protocol_only_members() -> None:
+    rejects(
+        """
+        protocol Sized:
+            length: int32
+
+        class Base:
+            value: int32 = 0
+
+        class Child(Base):
+            marker: int32 = 0
+
+        fn use(value: Sized) -> None:
+            return
+
+        fn main() -> None:
+            use(Child())
+        """,
+        "Protocol 'Sized' requires field 'length'",
+    )
+
+
+def test_bounded_generic_method_body_uses_protocol_members() -> None:
+    result = analyze(
+        """
+        protocol Sized:
+            length: int32
+
+        class Box:
+            length: int32 = 1
+
+            fn new() -> Self:
+                return self
+
+        fn read[T: Sized](value: T) -> int32:
+            return value.length
+
+        fn main() -> None:
+            read[Box](Box())
+        """
+    )
+
+    assert result["diagnostics"] == []
+
+
+def test_bounded_generic_body_resolves_protocol_self_in_call_and_return() -> None:
+    result = analyze(
+        """
+        protocol Comparable:
+            fn compare(self, other: Self) -> Self
+
+        class Number:
+            fn compare(self, other: Self) -> Self:
+                return self
+
+        fn use[T: Comparable](value: T) -> T:
+            return value.compare(value)
+
+        fn main() -> None:
+            use[Number](Number())
+        """
+    )
+
+    assert result["diagnostics"] == []
+
+
+def test_generic_protocol_bound_validates_nested_type_arguments() -> None:
+    rejects(
+        """
+        protocol Sized:
+            length: int32
+
+        protocol Container[T: Sized]:
+            item: T
+
+        class Empty:
+            value: int32 = 0
+
+        fn use(value: Container[Empty]) -> None:
+            return
+        """,
+        "Protocol 'Sized' requires field 'length'",
+    )

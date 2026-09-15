@@ -30,3 +30,25 @@ def test_protocol_declaration_preserves_generic_associated_type_and_field(parse)
     assert field.value.name == "length"
     assert field.value.attr_type == TokenAnnotationTypes.INT32
     assert protocol.children[2].value.fn.return_type_name == "T"
+
+
+def test_declarations_preserve_bounded_type_parameter_metadata(parse) -> None:
+    ast = parse(
+        "protocol Sized:\n"
+        "    length: int32\n"
+        "\n"
+        "fn use[T: Sized](value: T) -> T:\n"
+        "    return value\n"
+        "\n"
+        "class Box[T: Sized]:\n"
+        "    value: T\n"
+        "\n"
+        "protocol Wrapped[T: Sized]:\n"
+        "    value: T\n"
+    )
+
+    function, cls, protocol = ast["body"][1], ast["body"][2], ast["body"][3]
+    assert function.value.type_parameter_bounds == ("Sized",)
+    assert cls.metadata["type_parameter_bounds"] == ("Sized",)
+    assert protocol.value.type_parameters == ("T",)
+    assert protocol.metadata["type_parameter_bounds"] == ("Sized",)

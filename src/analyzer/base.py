@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any, Callable
 
 from src.analyzer.result import AnalysisResult
-from src.analyzer.symbols import ClassSymbol, ProtocolSymbol, SymbolTable
+from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ProtocolSymbol, SymbolTable
 from src.analyzer.types import (
     BOOL,
     BYTE,
@@ -175,6 +175,29 @@ class AnalyzerBase(NodeVisitor):
                 return parameters[name]
         return None
 
+    def _type_parameter_bound(self, name: str) -> ProtocolSymbol | None:
+        """Find protocol bound declared by the active function or class."""
+        if self._class_stack:
+            class_symbol = self._class_stack[-1]
+            if name in class_symbol.type_parameters:
+                index = class_symbol.type_parameters.index(name)
+                bound = class_symbol.type_parameter_bounds[index]
+                symbol = self.current_scope.lookup(bound) if bound else None
+                return symbol if isinstance(symbol, ProtocolSymbol) else None
+            method = class_symbol.methods.get(self._current_function_name)
+            if method and name in method.type_parameters:
+                index = method.type_parameters.index(name)
+                bound = method.type_parameter_bounds[index]
+                symbol = self.current_scope.lookup(bound) if bound else None
+                return symbol if isinstance(symbol, ProtocolSymbol) else None
+        symbol = self.current_scope.lookup(self._current_function_name)
+        if isinstance(symbol, FunctionSymbol) and name in symbol.type_parameters:
+            index = symbol.type_parameters.index(name)
+            bound = symbol.type_parameter_bounds[index]
+            candidate = self.current_scope.lookup(bound) if bound else None
+            return candidate if isinstance(candidate, ProtocolSymbol) else None
+        return None
+
     def _validate_named_type(self, type_name: str, node: ASTNode) -> SemanticType:
         """Resolve a declared named type or raise an analysis error."""
         if type_name == "Self":
@@ -238,6 +261,7 @@ class AnalyzerBase(NodeVisitor):
             expected = len(symbol.type_parameters)
             if len(args) != expected:
                 self._raise_error(f"Generic type '{value}' expects {expected} argument(s), got {len(args)}", node)
+            self._validate_type_parameter_bounds(symbol, dict(zip(symbol.type_parameters, args, strict=True)), node)
             return GenericType(symbol.type, args)
         if symbol is not None:
             self._raise_error(f"'{value}' is not a generic type", node)

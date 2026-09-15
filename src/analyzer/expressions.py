@@ -24,6 +24,7 @@ from src.analyzer.types import (
     FunctionType,
     GenericType,
     CollectionType,
+    TypeParameterType,
     MapType,
     ResultType,
     OptionType,
@@ -721,6 +722,30 @@ class ExpressionAnalyzerMixin(CallableAnalyzerMixin, AnalyzerBase):
                 result_type = INT64
             self._record_type(member, result_type)
             self._record_type(node, result_type)
+            return node
+        if isinstance(receiver_type, TypeParameterType):
+            protocol = self._type_parameter_bound(receiver_type.name)
+            if protocol is None:
+                self._raise_error(f"Type '{receiver_type}' has no members", node)
+            if not node.children:
+                self._record_type(node, receiver_type)
+                return node
+            member = node.children[0]
+            member_name = str(member.value)
+            if member.type == ASTType.CALL_EXPRESSION:
+                method = protocol.methods.get(member_name)
+                if method is None:
+                    self._raise_error(f"Unknown member '{member_name}' on '{protocol.name}'", member)
+                signature = self._substitute_type(method.type, {"Self": receiver_type})
+                self._check_call(member, signature, bound=True)
+                self._record_type(member, signature.returns)
+                self._record_type(node, signature.returns)
+                return node
+            attribute = protocol.attributes.get(member_name)
+            if attribute is None:
+                self._raise_error(f"Unknown member '{member_name}' on '{protocol.name}'", member)
+            self._record_type(member, attribute.type)
+            self._record_type(node, attribute.type)
             return node
         class_name = receiver_type.base.name if isinstance(receiver_type, GenericType) else receiver_type.name
         class_symbol = self.current_scope.lookup(class_name) if hasattr(receiver_type, "name") else None

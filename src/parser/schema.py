@@ -233,6 +233,7 @@ class ASTProtocolDeclaration:
 
     name: str
     type_parameters: tuple[str, ...] = ()
+    type_parameter_bounds: tuple[str | None, ...] = ()
 
 
 @dataclass(slots=True)

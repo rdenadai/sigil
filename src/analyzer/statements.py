@@ -583,6 +583,7 @@ class StatementAnalyzerMixin(AnalyzerBase):
         self._push_type_parameters(node.value.type_parameters)
         try:
             protocol.type_parameters = node.value.type_parameters
+            protocol.type_parameter_bounds = node.value.type_parameter_bounds
             for member in node.children:
                 if member.type == ASTType.PROTOCOL_FIELD:
                     declaration = member.value
@@ -611,7 +612,13 @@ class StatementAnalyzerMixin(AnalyzerBase):
                     )
                     protocol.methods[function.name] = FunctionSymbol(
                         function.name,
-                        FunctionType(function.name, parameters, returns),
+                        FunctionType(
+                            function.name,
+                            parameters,
+                            returns,
+                            tuple(parameter.name for parameter in function.params),
+                            tuple(parameter.default for parameter in function.params),
+                        ),
                         declaration=member,
                     )
                 elif member.type == ASTType.PROTOCOL_ASSOCIATED_TYPE:
@@ -713,6 +720,7 @@ class StatementAnalyzerMixin(AnalyzerBase):
             declaration=node,
             is_static=node.value.is_static,
             type_parameters=method_parameters,
+            type_parameter_bounds=function.type_parameter_bounds,
         )
         inherited_method = None
         for base_name in class_symbol.mro[1:] if class_symbol.mro else class_symbol.bases:

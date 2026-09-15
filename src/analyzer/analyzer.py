@@ -161,7 +161,10 @@ class SemanticAnalyzer(
             self.current_scope.define(
                 name,
                 ProtocolSymbol(
-                    name, ProtocolType(name, node.value.type_parameters), type_parameters=node.value.type_parameters
+                    name,
+                    ProtocolType(name, node.value.type_parameters),
+                    type_parameters=node.value.type_parameters,
+                    type_parameter_bounds=node.value.type_parameter_bounds,
                 ),
             )
 

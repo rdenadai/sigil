@@ -755,8 +755,9 @@ class StatementParserMixin:
         token_p = self._match({TokenKeyword.PROTOCOL})
         name = self._match({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER})
         type_parameters = ()
+        type_parameter_bounds = ()
         if self._current_token() and self._current_token().type == TokenDelimiter.LBRACKET:
-            type_parameters, _ = self._parse_type_parameters()
+            type_parameters, type_parameter_bounds = self._parse_type_parameters()
         self._match({TokenDelimiter.COLON})
         self._match({TokenIndentation.NEWLINE})
         self._match({TokenIndentation.INDENT})
@@ -784,9 +785,10 @@ class StatementParserMixin:
         self._match({TokenIndentation.DEDENT})
         return ASTNode(
             type=ASTType.PROTOCOL_DECLARATION,
-            value=ASTProtocolDeclaration(name.value, type_parameters),
+            value=ASTProtocolDeclaration(name.value, type_parameters, type_parameter_bounds),
             children=members,
             token=token_p,
+            metadata={"type_parameter_bounds": type_parameter_bounds},
         )
 
     def _statement(self) -> ASTNode | None:

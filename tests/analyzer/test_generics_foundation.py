@@ -227,6 +227,60 @@ def test_generic_inference_preserves_omitted_default_parameters() -> None:
     assert call.metadata["resolved_type_arguments"] == (STRING,)
 
 
+def test_bounded_generic_method_preserves_and_enforces_bound() -> None:
+    rejects(
+        """
+        protocol Sized:
+            length: int32
+
+        class Box:
+            length: int32 = 1
+
+            fn convert[T: Sized](value: T) -> T:
+                return value
+
+        class Empty:
+            value: int32 = 0
+
+        fn main() -> None:
+            let box = Box()
+            box.convert[Empty](Empty())
+        """,
+        "Protocol 'Sized' requires field 'length'",
+    )
+
+
+def test_bounded_class_method_body_uses_class_protocol_bound() -> None:
+    result = analyze(
+        """
+        protocol Sized:
+            length: int32
+
+        class Holder[T: Sized]:
+            fn read(self, value: T) -> int32:
+                return value.length
+        """
+    )
+
+    assert result["diagnostics"] == []
+    assert result["symbols"]["Holder"].methods["read"].type_parameter_bounds == ()
+
+
+def test_bounded_method_symbol_preserves_bound_metadata() -> None:
+    result = analyze(
+        """
+        protocol Sized:
+            length: int32
+
+        class Box:
+            fn convert[T: Sized](value: T) -> T:
+                return value
+        """
+    )
+
+    assert result["symbols"]["Box"].methods["convert"].type_parameter_bounds == ("Sized",)
+
+
 def test_generic_method_substitution_composes_transitive_inheritance() -> None:
     result = analyze("""
         class Base[T]:
