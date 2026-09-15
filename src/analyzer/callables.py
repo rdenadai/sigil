@@ -6,6 +6,7 @@ from src.analyzer.symbols import ClassSymbol, FunctionSymbol, VariableSymbol
 from src.analyzer.types import (
     NONE,
     CALLABLE,
+    INT32,
     GenericType,
     FunctionType,
     OptionType,
@@ -67,9 +68,22 @@ class CallableAnalyzerMixin:
         signature = symbol.type if isinstance(symbol.type, FunctionType) else symbol.signature
         if not isinstance(signature, FunctionType):
             self._raise_error(f"'{node.value}' is not callable", node)
-        arguments = self._visit_call_arguments(node, signature)
+        if isinstance(symbol, FunctionSymbol) and symbol.is_builtin:
+            arguments = [
+                self._safe_visit(argument.children[0] if argument.type == ASTType.NAMED_ARGUMENT else argument)
+                for argument in node.children
+            ]
+        else:
+            arguments = self._visit_call_arguments(node, signature)
         if node.value in {"Ok", "Err"} and len(arguments) != 1:
             self._raise_error(f"{node.value} expects one argument", node)
+        if node.value in {"print", "min", "max", "abs", "len", "range"}:
+            expected = {"print": 1, "min": 2, "max": 2, "abs": 1, "len": 1, "range": -1}[node.value]
+            if expected != -1 and len(arguments) != expected:
+                self._raise_error(f"{node.value} expects {expected} argument(s), got {len(arguments)}", node)
+            if node.value == "range" and len(arguments) not in {1, 2, 3}:
+                self._raise_error(f"range expects 1, 2, or 3 arguments, got {len(arguments)}", node)
+            self._validate_builtin_arguments(node, arguments)
         if not (isinstance(symbol, FunctionSymbol) and symbol.is_builtin):
             signature = self._specialize_call(node, signature, symbol)
             self._bind_call_arguments(node, signature)
@@ -77,6 +91,14 @@ class CallableAnalyzerMixin:
             result_type = ResultType(self._node_type(arguments[0]), UnknownType("unknown Result error"))
         elif node.value == "Err" and arguments:
             result_type = ResultType(UnknownType("unknown Result value"), self._node_type(arguments[0]))
+        elif node.value in {"abs", "min", "max"} and arguments:
+            result_type = self._node_type(arguments[0])
+        elif node.value == "len":
+            result_type = INT32
+        elif node.value == "range" and arguments:
+            from src.analyzer.types import RangeType
+
+            result_type = RangeType(self._node_type(arguments[0]))
         else:
             result_type = signature.returns
         self._record_type(node, result_type)

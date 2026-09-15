@@ -48,7 +48,7 @@ class SemanticAnalyzer(
         )
         self.current_scope.define(
             "range",
-            FunctionSymbol("range", FunctionType("range", parameters=(CALLABLE,), returns=CALLABLE)),
+            FunctionSymbol("range", FunctionType("range", parameters=(CALLABLE,), returns=CALLABLE), is_builtin=True),
         )
         self.current_scope.define(
             "Ok",
@@ -60,19 +60,23 @@ class SemanticAnalyzer(
         )
         self.current_scope.define(
             "len",
-            FunctionSymbol("len", FunctionType("len", parameters=(CALLABLE,), returns=INT32)),
+            FunctionSymbol("len", FunctionType("len", parameters=(CALLABLE,), returns=INT32), is_builtin=True),
         )
         self.current_scope.define(
             "abs",
-            FunctionSymbol("abs", FunctionType("abs", parameters=(CALLABLE,), returns=CALLABLE)),
+            FunctionSymbol("abs", FunctionType("abs", parameters=(CALLABLE,), returns=CALLABLE), is_builtin=True),
         )
         self.current_scope.define(
             "min",
-            FunctionSymbol("min", FunctionType("min", parameters=(CALLABLE, CALLABLE), returns=CALLABLE)),
+            FunctionSymbol(
+                "min", FunctionType("min", parameters=(CALLABLE, CALLABLE), returns=CALLABLE), is_builtin=True
+            ),
         )
         self.current_scope.define(
             "max",
-            FunctionSymbol("max", FunctionType("max", parameters=(CALLABLE, CALLABLE), returns=CALLABLE)),
+            FunctionSymbol(
+                "max", FunctionType("max", parameters=(CALLABLE, CALLABLE), returns=CALLABLE), is_builtin=True
+            ),
         )
         for module_name in ("stdlib.math", "math", "app.math"):
             module = ModuleSymbol(module_name, CALLABLE)

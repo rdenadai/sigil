@@ -9,6 +9,7 @@ from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ModuleSymbol, Vari
 from src.analyzer.types import (
     BOOL,
     BYTE,
+    CALLABLE,
     COMPLEX,
     FLOAT32,
     FLOAT64,
@@ -135,9 +136,12 @@ class ExpressionAnalyzerMixin(CallableAnalyzerMixin, AnalyzerBase):
         operator = node.value
         operator_name = operator.value if isinstance(operator, TokenOperator) else str(operator)
         operator_name = operator_name.lower()
-        if operator_name in {"/", "//", "%"} and right.type in {ASTType.INTEGER_LITERAL, ASTType.FLOAT_LITERAL}:
-            if float(str(right.value).replace("_", "")) == 0:
-                self._raise_error("Division by zero", node, TypeMismatchError)
+        if (
+            operator_name in {"/", "//", "%"}
+            and right.type in {ASTType.INTEGER_LITERAL, ASTType.FLOAT_LITERAL}
+            and float(str(right.value).replace("_", "")) == 0
+        ):
+            self._raise_error("Division by zero", node, TypeMismatchError)
         result_type = self._binary_result(operator_name, left_type, right_type, node)
         result = ASTNode(
             type=ASTType.BINARY_EXPRESSION,
@@ -404,7 +408,7 @@ class ExpressionAnalyzerMixin(CallableAnalyzerMixin, AnalyzerBase):
         )
         return node
 
-    def _visit_CallExpression(self, node: ASTNode) -> ASTNode:
+    def _visit_CallExpression_legacy(self, node: ASTNode) -> ASTNode:
         """Analyze a call expression and bind its arguments."""
         if node.value == "super":
             if not self._class_stack or len(self._class_stack[-1].mro) < 2:
