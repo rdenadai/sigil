@@ -18,6 +18,17 @@ def test_generic_function_declaration_preserves_type_parameters(
     assert function.value.return_type_name == "T"
 
 
+def test_generic_bounds_preserve_bounded_and_unbounded_parameters(
+    parse: Callable[[str], dict[str, Any]],
+) -> None:
+    ast = parse("fn use[T, U: Sized](value: T, other: U) -> T:\n    return value\n")
+
+    function = find_first(ast, ASTType.FUNCTION_DECLARATION)
+    assert function is not None
+    assert function.value.type_parameters == ("T", "U")
+    assert function.value.type_parameter_bounds == (None, "Sized")
+
+
 def test_generic_class_declaration_preserves_type_parameters(
     parse: Callable[[str], dict[str, Any]],
 ) -> None:
@@ -25,6 +36,16 @@ def test_generic_class_declaration_preserves_type_parameters(
 
     declaration = ast["body"][0]
     assert declaration.metadata["type_parameters"] == ("T",)
+
+
+def test_generic_class_bounds_preserve_bounded_and_unbounded_parameters(
+    parse: Callable[[str], dict[str, Any]],
+) -> None:
+    ast = parse("class Pair[T, U: Sized]:\n    first: T\n    second: U\n")
+
+    declaration = ast["body"][0]
+    assert declaration.metadata["type_parameters"] == ("T", "U")
+    assert declaration.metadata["type_parameter_bounds"] == (None, "Sized")
 
 
 def test_generic_class_inheritance_preserves_base_type_arguments(

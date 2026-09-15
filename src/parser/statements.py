@@ -457,8 +457,9 @@ class StatementParserMixin:
             func_name_token = self._match({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER})
 
         type_parameters = ()
+        type_parameter_bounds = ()
         if self._current_token() and self._current_token().type == TokenDelimiter.LBRACKET:
-            type_parameters = self._parse_type_parameters()
+            type_parameters, type_parameter_bounds = self._parse_type_parameters()
 
         self._match({TokenDelimiter.LPAREN})
 
@@ -504,6 +505,7 @@ class StatementParserMixin:
                 return_type_name=return_type_name,
                 return_type_node=return_type_node,
                 type_parameters=type_parameters,
+                type_parameter_bounds=type_parameter_bounds,
             ),
             children=body,
             token=token_f,
@@ -630,8 +632,9 @@ class StatementParserMixin:
         class_name = self._match({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER})
 
         type_parameters = ()
+        type_parameter_bounds = ()
         if self._current_token() and self._current_token().type == TokenDelimiter.LBRACKET:
-            type_parameters = self._parse_type_parameters()
+            type_parameters, type_parameter_bounds = self._parse_type_parameters()
 
         # Handle inheritance: class Person(Human, Animal)
         inheritance = []
@@ -690,6 +693,7 @@ class StatementParserMixin:
                 "bases": tuple(type_node.value for type_node in inheritance),
                 "base_type_arguments": tuple(inheritance),
                 "type_parameters": type_parameters,
+                "type_parameter_bounds": type_parameter_bounds,
             },
         )
 
@@ -752,7 +756,7 @@ class StatementParserMixin:
         name = self._match({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER})
         type_parameters = ()
         if self._current_token() and self._current_token().type == TokenDelimiter.LBRACKET:
-            type_parameters = self._parse_type_parameters()
+            type_parameters, _ = self._parse_type_parameters()
         self._match({TokenDelimiter.COLON})
         self._match({TokenIndentation.NEWLINE})
         self._match({TokenIndentation.INDENT})

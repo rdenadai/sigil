@@ -140,3 +140,114 @@ def test_protocol_self_resolves_to_implementing_class() -> None:
     )
 
     assert result["diagnostics"] == []
+
+
+def test_bounded_generic_call_accepts_structural_protocol_argument() -> None:
+    result = analyze(
+        """
+        protocol Sized:
+            length: int32
+
+        class Box:
+            length: int32 = 0
+
+        fn use[T: Sized](value: T) -> int32:
+            return 0
+
+        fn main() -> None:
+            use[Box](Box())
+        """
+    )
+
+    assert result["diagnostics"] == []
+
+
+def test_bounded_generic_class_accepts_structural_protocol_argument() -> None:
+    result = analyze(
+        """
+        protocol Sized:
+            length: int32
+
+        class Box:
+            length: int32 = 0
+
+        class Holder[T: Sized]:
+            value: T
+
+            fn new(value: T):
+                self.value = value
+
+        fn main() -> None:
+            Holder[Box](Box())
+        """
+    )
+
+    assert result["diagnostics"] == []
+
+
+def test_bounded_generic_call_rejects_missing_protocol_field() -> None:
+    rejects(
+        """
+        protocol Sized:
+            length: int32
+
+        class Empty:
+            value: int32 = 0
+
+        fn use[T: Sized](value: T) -> None:
+            return
+
+        fn main() -> None:
+            use[Empty](Empty())
+        """,
+        "Protocol 'Sized' requires field 'length'",
+    )
+
+
+def test_bounded_generic_call_rejects_missing_protocol_method() -> None:
+    rejects(
+        """
+        protocol Comparable:
+            fn compare(self, other: Self) -> int32
+
+        class Empty:
+            value: int32 = 0
+
+        fn use[T: Comparable](value: T) -> None:
+            return
+
+        fn main() -> None:
+            use[Empty](Empty())
+        """,
+        "Protocol 'Comparable' requires method 'compare'",
+    )
+
+
+def test_bounded_generic_call_reports_generic_arity() -> None:
+    rejects(
+        """
+        protocol Sized:
+            length: int32
+
+        fn use[T: Sized](value: T) -> None:
+            return
+
+        fn main() -> None:
+            use[int32, int32](1)
+        """,
+        "Function 'use' expects 1 type argument(s), got 2",
+    )
+
+
+def test_unbounded_generic_call_remains_compatible() -> None:
+    result = analyze(
+        """
+        fn identity[T](value: T) -> T:
+            return value
+
+        fn main() -> None:
+            identity[int32](1)
+        """
+    )
+
+    assert result["diagnostics"] == []

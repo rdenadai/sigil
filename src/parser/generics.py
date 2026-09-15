@@ -17,14 +17,20 @@ class GenericParserMixin:
         self._match({TokenDelimiter.RBRACKET})
         return tuple(arguments)
 
-    def _parse_type_parameters(self) -> tuple[str, ...]:
-        """Parse declaration type parameters such as ``[T, E]``."""
+    def _parse_type_parameters(self) -> tuple[tuple[str, ...], tuple[str | None, ...]]:
+        """Parse declaration type parameters such as ``[T, E: Sized]``."""
         self._match({TokenDelimiter.LBRACKET})
-        parameters = [self._match({TokenIdentifier.IDENTIFIER}).value]
-        while self._accept({TokenDelimiter.COMMA}):
+        parameters = []
+        bounds = []
+        while True:
             parameters.append(self._match({TokenIdentifier.IDENTIFIER}).value)
+            bounds.append(
+                self._match({TokenIdentifier.IDENTIFIER}).value if self._accept({TokenDelimiter.COLON}) else None
+            )
+            if not self._accept({TokenDelimiter.COMMA}):
+                break
         self._match({TokenDelimiter.RBRACKET})
-        return tuple(parameters)
+        return tuple(parameters), tuple(bounds)
 
     def _looks_like_explicit_application(self) -> bool:
         """Return whether ``name[...]`` is followed by a call parenthesis."""

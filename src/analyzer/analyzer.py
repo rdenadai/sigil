@@ -126,6 +126,7 @@ class SemanticAnalyzer(
                     ),
                     node,
                     type_parameters=type_parameters,
+                    type_parameter_bounds=node.value.type_parameter_bounds,
                 ),
             )
 
@@ -139,7 +140,13 @@ class SemanticAnalyzer(
             bases = tuple(node.metadata.get("bases", ()))
             self.current_scope.define(
                 node.value,
-                ClassSymbol(node.value, ClassType(node.value, bases), bases=bases, type_parameters=type_parameters),
+                ClassSymbol(
+                    node.value,
+                    ClassType(node.value, bases),
+                    bases=bases,
+                    type_parameters=type_parameters,
+                    type_parameter_bounds=node.metadata.get("type_parameter_bounds", ()),
+                ),
             )
         self._resolve_class_bases()
         self._validate_class_mro()

@@ -27,6 +27,7 @@ class FunctionSymbol(Symbol):
     declaration: Any = None
     is_static: bool = False
     type_parameters: tuple[str, ...] = ()
+    type_parameter_bounds: tuple[str | None, ...] = ()
     is_builtin: bool = False
 
 
@@ -39,6 +40,7 @@ class ClassSymbol(Symbol):
     attributes: dict[str, VariableSymbol] = field(default_factory=dict)
     methods: dict[str, FunctionSymbol] = field(default_factory=dict)
     type_parameters: tuple[str, ...] = ()
+    type_parameter_bounds: tuple[str | None, ...] = ()
 
 
 @dataclass(slots=True)

@@ -84,6 +84,7 @@ class ExpressionAnalyzerMixin(CallableAnalyzerMixin, AnalyzerBase):
                     }
                 finally:
                     self._pop_type_parameters()
+                self._validate_type_parameter_bounds(symbol, bindings, node)
                 signature = self._substitute_type(symbol.type, bindings)
                 node.metadata["resolved_type_arguments"] = tuple(bindings[name] for name in symbol.type_parameters)
                 node.metadata["specialized_signature"] = signature

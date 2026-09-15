@@ -9,6 +9,7 @@ from src.analyzer.types import (
     GenericType,
     MapType,
     OptionType,
+    ProtocolType,
     RangeType,
     ResultType,
     SemanticType,
@@ -21,6 +22,17 @@ from src.parser.schema import ASTNode, ASTType
 
 
 class GenericAnalyzerMixin:
+    def _validate_type_parameter_bounds(self, symbol: object, bindings: dict[str, SemanticType], node: ASTNode) -> None:
+        for name, bound in zip(
+            getattr(symbol, "type_parameters", ()), getattr(symbol, "type_parameter_bounds", ()), strict=False
+        ):
+            if bound is None:
+                continue
+            protocol = self.current_scope.lookup(bound)
+            if protocol is None or not isinstance(protocol.type, ProtocolType):
+                self._raise_error(f"Unknown protocol bound '{bound}'", node)
+            self._validate_protocol_conformance(protocol.type, bindings[name], node)
+
     def _base_type_bindings(
         self, class_symbol: ClassSymbol, base_name: str, receiver_type: SemanticType | None = None
     ) -> dict[str, SemanticType]:
@@ -91,6 +103,7 @@ class GenericAnalyzerMixin:
         for name in type_parameters:
             if name not in bindings or isinstance(bindings[name], UnknownType):
                 self._raise_error(f"Could not infer type parameter '{name}'", node)
+        self._validate_type_parameter_bounds(symbol, bindings, node)
         specialized = self._substitute_type(signature, bindings)
         node.metadata["resolved_type_arguments"] = tuple(bindings[name] for name in type_parameters)
         node.metadata["specialized_signature"] = specialized
@@ -131,6 +144,7 @@ class GenericAnalyzerMixin:
         for name in type_parameters:
             if name not in bindings or isinstance(bindings[name], (TypeParameterType, UnknownType)):
                 self._raise_error(f"Could not infer type parameter '{name}'", node)
+        self._validate_type_parameter_bounds(symbol, bindings, node)
         resolved = tuple(bindings[name] for name in type_parameters)
         specialized = self._substitute_type(signature, bindings)
         specialized = FunctionType(
