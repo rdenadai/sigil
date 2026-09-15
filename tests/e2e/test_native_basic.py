@@ -42,6 +42,39 @@ def test_native_compiler_executes_float_comparison(tmp_path: Path) -> None:
     assert result.returncode == 42, result.stderr
 
 
+def test_native_compiler_passes_named_function_to_hof(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn apply(operation: Callable[int32, int32]) -> int32:
+    return operation(41)
+
+fn increment(value: int32) -> int32:
+    return value + 1
+
+fn main() -> int32:
+    return apply(increment)
+""",
+    )
+
+    assert result.returncode == 42, result.stderr
+
+
+def test_native_compiler_passes_captured_closure_to_hof(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn apply(operation: Callable[int32, int32]) -> int32:
+    return operation(41)
+
+fn main() -> int32:
+    let offset: int32 = 1
+    let operation: Callable[int32, int32] = lambda value: int32 -> int32 => value + offset
+    return apply(operation)
+""",
+    )
+
+    assert result.returncode == 42, result.stderr
+
+
 def test_native_compiler_executes_captured_lambda_and_callable(tmp_path: Path) -> None:
     result = run_program(
         tmp_path,

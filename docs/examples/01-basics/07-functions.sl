@@ -7,21 +7,20 @@ fn add(x: int32, y: int32) -> int32:
 function mul(x: int32, y: int32) -> int32:
     return x * y
 
-# Zero-parameter curried lambda.
-const always_zero: Callable = lambda => 0
-
-# Typed lambda with parameters and a return type.
-const apply_twice: Callable = lambda f: Callable, x: int32 -> int32 => f(f(x))
-
-# Block-style lambda with explicit `fn` body.
 fn increment(x: int32) -> int32:
-    let next: int32 = x + 1
-    return next
+    return x + 1
 
-const inc_ref: Callable = increment
+fn apply(operation: Callable[int32, int32]) -> int32:
+    return operation(41)
 
-fn main() -> None:
-    print(add(2, 3))
-    print(mul(4, 5))
-    print(apply_twice(always_zero, 99))
-    print(inc_ref(10))
+fn make_adder(offset: int32) -> Callable[int32, int32]:
+    let operation: Callable[int32, int32] = lambda value: int32 -> int32 => value + offset
+    return operation
+
+fn main() -> int32:
+    let named_result: int32 = apply(increment)
+    let offset: int32 = 1
+    let captured: Callable[int32, int32] = lambda value: int32 -> int32 => value + offset
+    let captured_result: int32 = apply(captured)
+    let returned: Callable[int32, int32] = make_adder(1)
+    return named_result + captured_result + returned(41) - 84
