@@ -19,6 +19,7 @@ from src.analyzer.types import (
     FunctionType,
     MapType,
     OptionType,
+    PrimitiveType,
     RangeType,
     ResultType,
     SemanticType,
@@ -78,6 +79,11 @@ class StatementAnalyzerMixin(AnalyzerBase):
                 OptionType(UnknownType("none initializer"))
                 if value_type == self._annotation_type(TokenAnnotationTypes.NONE)
                 else value_type
+            )
+        if isinstance(declared, PrimitiveType) and declared == "Callable":
+            self._raise_error(
+                "Bare Callable is not supported for variable declarations; use Callable[...]",
+                node,
             )
 
         if node.value.declared_type is not None and self._contains_unknown(declared):
@@ -244,6 +250,11 @@ class StatementAnalyzerMixin(AnalyzerBase):
                 if param.declared_type is not None
                 else self._annotation_type(param.value, param.type_name)
             )
+            if isinstance(parameter_type, PrimitiveType) and parameter_type == "Callable":
+                self._raise_error(
+                    "Bare Callable is not supported for parameters; use Callable[...]",
+                    node,
+                )
             if param.type_name and param.declared_type is None:
                 parameter_type = self._validate_named_type(param.type_name, node)
             if param.name == "self" and self._class_stack:

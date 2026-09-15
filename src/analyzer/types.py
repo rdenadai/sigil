@@ -173,6 +173,15 @@ def can_assign(target: SemanticType, value: SemanticType) -> bool:
     """Return whether ``value`` can be assigned to ``target``."""
     if isinstance(target, UnknownType) or isinstance(value, UnknownType):
         return True
+    if isinstance(target, FunctionType) and isinstance(value, FunctionType):
+        return (
+            len(target.parameters) == len(value.parameters)
+            and all(
+                can_assign(expected, actual)
+                for expected, actual in zip(target.parameters, value.parameters, strict=True)
+            )
+            and can_assign(target.returns, value.returns)
+        )
     if target == value:
         return True
     if value == NONE and isinstance(target, OptionType):
@@ -191,8 +200,6 @@ def can_assign(target: SemanticType, value: SemanticType) -> bool:
         return True
     if isinstance(target, PrimitiveType) and target == CALLABLE and isinstance(value, FunctionType):
         return True
-    if isinstance(target, FunctionType) and isinstance(value, FunctionType):
-        return target.parameters == value.parameters and target.returns == value.returns
     if isinstance(target, ClassType) and isinstance(value, ClassType):
         return target.name == value.name or target.name in value.bases
     if isinstance(target, OptionType) and isinstance(value, OptionType):

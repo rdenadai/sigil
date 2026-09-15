@@ -3,7 +3,7 @@ from textwrap import dedent
 import pytest
 
 from src.analyzer import SemanticAnalyzer
-from src.analyzer.types import FunctionType
+from src.analyzer.types import FunctionType, INT32, STRING, can_assign
 from src.lexer import Lexer
 from src.parser import Parser
 
@@ -63,6 +63,28 @@ def test_typed_hof_rejects_wrong_callable_signature() -> None:
         SemanticAnalyzer(Parser(Lexer("typed_hof.sl", source.splitlines()).tokenize()).parse()).analyze()
 
     assert any("expects callable" in str(item).lower() for item in error.value.exceptions)
+
+
+def test_function_type_compatibility_is_structural_even_with_same_name() -> None:
+    expected = FunctionType("callable", (INT32,), INT32)
+    actual = FunctionType("callable", (STRING,), INT32)
+
+    assert not can_assign(expected, actual)
+
+
+def test_typed_hof_contextualizes_untyped_lambda_argument() -> None:
+    source = dedent(
+        """
+        fn apply(operation: Callable[int32, int32]) -> int32:
+            return operation(1)
+
+        fn main() -> None:
+            let value: int32 = apply(lambda value => value + 1)
+        """
+    )
+
+    result = SemanticAnalyzer(Parser(Lexer("untyped_lambda_hof.sl", source.splitlines()).tokenize()).parse()).analyze()
+    assert result["diagnostics"] == []
 
 
 def test_typed_hof_accepts_capturing_lambda() -> None:

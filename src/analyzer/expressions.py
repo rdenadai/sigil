@@ -328,8 +328,6 @@ class ExpressionAnalyzerMixin(CallableAnalyzerMixin, AnalyzerBase):
     def _visit_TryExpression(self, node: ASTNode) -> ASTNode:
         value = self._safe_visit(node.children[0])
         value_type = self._node_type(value)
-        from src.analyzer.types import ResultType
-
         if isinstance(value_type, ResultType):
             if not self._function_return_types or not isinstance(self._function_return_types[-1], ResultType):
                 self._raise_error(
@@ -660,14 +658,6 @@ class ExpressionAnalyzerMixin(CallableAnalyzerMixin, AnalyzerBase):
         require_named: bool = False,
     ) -> list[ASTNode]:
         """Bind positional and named arguments to a signature."""
-        arguments = []
-        for child in node.children:
-            value = child.children[0] if child.type == ASTType.NAMED_ARGUMENT else child
-            arguments.append(
-                child
-                if value.type == ASTType.CALL_EXPRESSION and "resolved_type_arguments" in value.metadata
-                else self._safe_visit(child)
-            )
         has_receiver = bound and signature.parameter_names and signature.parameter_names[0] == "self"
         parameters = signature.parameters[1:] if has_receiver and signature.parameters else signature.parameters
         names = signature.parameter_names[1:] if has_receiver else signature.parameter_names
@@ -675,6 +665,25 @@ class ExpressionAnalyzerMixin(CallableAnalyzerMixin, AnalyzerBase):
         if len(names) != len(parameters):
             names = tuple(str(index) for index in range(len(parameters)))
         parameter_indices = {name: index for index, name in enumerate(names)}
+        arguments = []
+        position = 0
+        for child in node.children:
+            value = child.children[0] if child.type == ASTType.NAMED_ARGUMENT else child
+            index = parameter_indices.get(str(child.value)) if child.type == ASTType.NAMED_ARGUMENT else position
+            if child.type != ASTType.NAMED_ARGUMENT:
+                position += 1
+            previous = self._expected_expression_type
+            self._expected_expression_type = (
+                parameters[index] if index is not None and index < len(parameters) else None
+            )
+            try:
+                arguments.append(
+                    child
+                    if value.type == ASTType.CALL_EXPRESSION and "resolved_type_arguments" in value.metadata
+                    else self._safe_visit(child)
+                )
+            finally:
+                self._expected_expression_type = previous
         bound_arguments: list[ASTNode | None] = [None] * len(parameters)
         supplied = [False] * len(parameters)
         source_indices: list[int] = []

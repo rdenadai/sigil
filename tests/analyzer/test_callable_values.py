@@ -3,8 +3,7 @@ from textwrap import dedent
 import pytest
 
 from src.analyzer import SemanticAnalyzer
-from src.analyzer.schema import TypeMismatchError
-from src.analyzer.types import CALLABLE, INT32, FunctionType
+from src.analyzer.types import INT32, FunctionType
 from src.lexer import Lexer
 from src.parser import Parser
 
@@ -25,7 +24,7 @@ def test_function_typed_variable_can_be_called() -> None:
     assert analysis["body"]
 
 
-def test_bare_callable_annotation_remains_opaque() -> None:
+def test_bare_callable_annotation_is_rejected() -> None:
     source = dedent(
         """
         fn add(left: int32, right: int32) -> int32:
@@ -35,10 +34,10 @@ def test_bare_callable_annotation_remains_opaque() -> None:
             let operation: Callable = add
         """
     )
-    analysis = SemanticAnalyzer(Parser(Lexer("callable.sl", source.splitlines()).tokenize()).parse()).analyze()
+    with pytest.raises(ExceptionGroup) as error:
+        SemanticAnalyzer(Parser(Lexer("callable.sl", source.splitlines()).tokenize()).parse()).analyze()
 
-    operation = next(scope.symbols["operation"] for scope in analysis["scopes"] if "operation" in scope.symbols)
-    assert operation.type == CALLABLE
+    assert any("Bare Callable" in str(item) for item in error.value.exceptions)
 
 
 def test_bare_callable_parameter_cannot_be_invoked() -> None:
@@ -52,10 +51,10 @@ def test_bare_callable_parameter_cannot_be_invoked() -> None:
     with pytest.raises(ExceptionGroup) as error:
         SemanticAnalyzer(Parser(Lexer("bare_callable.sl", source.splitlines()).tokenize()).parse()).analyze()
 
-    assert any("missing a signature" in str(item) for item in error.value.exceptions)
+    assert any("Bare Callable" in str(item) for item in error.value.exceptions)
 
 
-def test_user_callable_parameter_validates_non_callable_argument() -> None:
+def test_bare_callable_parameter_is_rejected_before_argument_check() -> None:
     source = dedent(
         """
         fn apply(operation: Callable) -> None:
@@ -69,7 +68,7 @@ def test_user_callable_parameter_validates_non_callable_argument() -> None:
     with pytest.raises(ExceptionGroup) as error:
         SemanticAnalyzer(Parser(Lexer("callable_argument.sl", source.splitlines()).tokenize()).parse()).analyze()
 
-    assert any(isinstance(item, TypeMismatchError) for item in error.value.exceptions)
+    assert any("Bare Callable" in str(item) for item in error.value.exceptions)
 
 
 def test_explicitly_specialized_generic_function_can_be_a_value() -> None:
