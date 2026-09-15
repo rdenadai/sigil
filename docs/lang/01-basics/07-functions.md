@@ -6,8 +6,8 @@
 
 Function declarations and lambda expressions are parsed into callable AST
 nodes. `fn` and `function` are equivalent lexer spellings, and `main` is
-recognized as the special entry declaration name. Type checking, invocation,
-returns, and native code generation are implemented by later compiler stages.
+recognized as the special entry declaration name. Named functions may appear
+at top level or inside any function block.
 
 ## Syntax
 
@@ -45,6 +45,23 @@ and missing required arguments. For the special entry point, `fn main()` and
 `fn main() -> None` accept `return None` or no return and generate native status
 code `0`. A bare `return` is valid only for the implicit status form `fn main()`.
 Use `fn main() -> int32` with an integer expression for an explicit status.
+
+Top-level functions may appear before or after `main`. A named function inside
+another function or block is visible from its declaration to the end of that
+block and may capture external values by value:
+
+```sigil
+fn main() -> int32:
+  let base: int32 = 10
+  fn add(value: int32) -> int32:
+    return value + base
+  return add(2)
+```
+
+Local functions may call themselves recursively. Their own closure is not
+captured, so recursion does not create a reference cycle. The compiler does not
+prove that recursive functions terminate; termination warnings belong to a
+future linter.
 
 ## Examples
 
@@ -89,8 +106,18 @@ fn main() -> int32:
   return result
 ```
 
-Named functions and lambdas are callable values. Lambdas may capture local
-values; captured environments use reference-counted storage. Bare `Callable`
+Named functions and lambdas are callable values. Local functions and lambdas
+may capture local values; captured environments use reference-counted storage.
+Generic local functions support inference and explicit type arguments:
+
+```sigil
+fn main() -> int32:
+  fn identity[T](value: T) -> T:
+    return value
+  return identity(42)
+```
+
+Bare `Callable`
 is parser-supported for compatibility but semantic analysis rejects it in
 variable declarations and parameters. Use a typed `Callable[...]` signature.
 
@@ -103,6 +130,9 @@ or caller locals.
 - A function declaration requires `(`, `)`, `:`, and an indented body.
 - `fn` and `function` are lowercase reserved words.
 - `main` is special only in function declaration position.
+- A nested `fn main` is invalid; only the program-level entry declaration may
+  use that name.
+- Local function names are not hoisted. A call before the declaration is invalid.
 - `lambda => expression` has no parameters.
 - The parser accepts `return` without a value; semantic validity is separate.
 - Async, reloadable, effect, and other declaration modifiers in the EBNF are

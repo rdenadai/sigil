@@ -10,6 +10,7 @@ from src.analyzer.types import (
     INT8,
     INT32,
     INT64,
+    NONE,
     STRING,
     ClassType,
     CollectionType,
@@ -81,10 +82,13 @@ class StatementCodegenMixin:
                 if self._constructor_inline:
                     self._builder.branch(self._constructor_inline_exit)
                     return True
-                if not statement.children and not is_main:
-                    if not self._is_constructor:
-                        raise self._error(f"Function '{function_name}' requires a return value")
                 current_return_type = getattr(self, "_current_return_type", None)
+                if not statement.children and not is_main and current_return_type != NONE and not self._is_constructor:
+                    raise self._error(f"Function '{function_name}' requires a return value")
+                if not statement.children and current_return_type == NONE:
+                    self._release_lists()
+                    self._builder.ret_void()
+                    return True
                 value = (
                     self._emit_expression(
                         statement.children[0],
