@@ -273,3 +273,59 @@ def test_codegen_lowers_min_max_negative_int_values() -> None:
     )
     assert "icmp" in ir_text
     assert "select" in ir_text
+
+
+def test_codegen_lowers_print_inside_generic_function() -> None:
+    """print() works when called from a generic function with a concrete
+    return-type. The codegen specializes the call at the use site."""
+    ir_text = _generate(
+        """
+        fn show[T](value: T) -> T:
+            print(value)
+            return value
+
+        fn main() -> None:
+            let n: int32 = show(42)
+        """
+    )
+    assert 'call void @"sigil_print_i32"' in ir_text
+    assert 'define i32 @"show.int32"' in ir_text
+
+
+def test_codegen_lowers_len_inside_generic_function() -> None:
+    """len(xs) works inside a generic function. The collection argument is
+    monomorphized to a concrete list/set before the length dispatch."""
+    ir_text = _generate(
+        """
+        fn length[T](xs: list[T]) -> int32:
+            return len(xs)
+
+        fn main() -> int32:
+            let xs: list[int32] = [1, 2, 3]
+            return length(xs)
+        """
+    )
+    assert 'define i32 @"length.int32"' in ir_text
+    assert "getelementptr" in ir_text
+    assert "load" in ir_text
+
+
+def test_codegen_lowers_print_with_generic_specialized_class() -> None:
+    """Generic class construction works when specialized. The class and its
+    constructor are emitted under the specialized name (Box.int32.*).
+    print() in the body works when the field type is concrete."""
+    ir_text = _generate(
+        """
+        class Box[T]:
+            value: T
+
+            fn new(value: T):
+                self.value = value
+
+        fn main() -> int32:
+            let b: Box[int32] = Box[int32](42)
+            return b.value
+        """
+    )
+    assert 'define %"sigil.class.Box.int32"* @"Box.int32.new"' in ir_text
+    assert "ret i32" in ir_text

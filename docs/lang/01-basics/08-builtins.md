@@ -5,7 +5,8 @@
 > `float32/64`, `byte`, `bool`, `string`), `assert`, and the `range()` builtin.
 > The `for` loop is fully lowered for ranges, lists, sets, strings, and maps.
 > Complex arithmetic (`+`, `-`, `*`, `/`, `==`, `!=`) is implemented. `print(complex)`
-> formats as `real+imagi`.
+> formats as `real+imagi`. Builtins work transparently inside generic
+> functions when called with concrete (specialized) argument types.
 
 A small set of functions live in every Sigil program's prelude. They have no
 declaration site and no import; they resolve through the analyzer's builtin
@@ -224,16 +225,23 @@ fn main() -> None:
 
 ## Open items
 
-- `assert(condition)` is reserved by the lexer (`TokenKeyword.ASSERT`) but
-  the parser does not dispatch it; adding it requires a parser rule for
-  `assert_statement`.
-- `range(stop)`, `range(start, stop)`, `range(start, stop, step)` are
-  deferred until `FOR_STATEMENT` codegen lands. The `..` and `..=`
-  range operators are already supported as expressions.
-- `complex(x)` and `byte(x)` casts are recognized by the parser and
-  analyzer, but the underlying type lowerings (`_llvm_type("byte")`,
-  complex arithmetic) are not implemented. The cast itself fails at
-  codegen for these cases today.
+- `abs(x)` and `min/max(a,b)` lower their argument types via
+  `_emit_builtin_*`. When the argument is a generic type parameter `T`,
+  the codegen hits `Unsupported LLVM type: T` because `T` has no concrete
+  LLVM representation. These cases work for concrete types and inside
+  generic functions whose argument types get specialized before the
+  builtin dispatch (e.g. `print(value)` in `fn show[T](v: T)` works when
+  `show[int32]` is called), but builtins that consume the argument as a
+  return value don't yet support the still-generic case. Fixing requires
+  the codegen to specialize builtin call sites before dispatch.
+- Iterator protocol: there is no general `iter(x)` / `next(x)` for
+  manual iteration. The for-loop emitter is the only consumer of
+  iterables today. Custom iteration types would require a separate
+  effort.
+- `assert <condition>, <message>` — a custom message form is not yet
+  parsed; today the runtime always reports "condition is false".
+- Range struct is opaque and codegen-defined; programs cannot
+  construct or pattern-match ranges directly.
 
 ## See also
 
