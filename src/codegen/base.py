@@ -16,11 +16,14 @@ from src.analyzer.types import (
     ClassType,
     CollectionType,
     FunctionType,
+    GenericType,
     MapType,
     OptionType,
     ResultType,
     UnionType,
     UnknownType,
+    TypeParameterType,
+    PrimitiveType,
 )
 from src.parser.schema import ASTNode, ASTType
 
@@ -40,6 +43,7 @@ class CodegenBase:
             raise CodegenError("Cannot generate LLVM IR from a failed semantic analysis")
         self._analysis = analysis
         self._ast = analysis
+        self._type_substitutions: dict[str, object] = {}
         self.module = ir.Module(name="sigil", context=ir.Context())
 
         binding.initialize_native_target()
@@ -68,6 +72,7 @@ class CodegenBase:
         self._constructor_inline_exit = None
         self._method_owner_index: int | None = None
         self._lambda_counter = 0
+        self._extra_generic_specializations: dict[str, dict[tuple[object, ...], FunctionType]] = {}
         self._list_i32_type = self.module.context.get_identified_type("sigil.list.i32")
         if self._list_i32_type.is_opaque:
             self._list_i32_type.set_body(ir.IntType(64), ir.IntType(64), ir.IntType(64), ir.IntType(32).as_pointer())
@@ -133,19 +138,163 @@ class CodegenBase:
     def generate(self) -> str:
         """Return LLVM IR after validating semantic metadata."""
         self._validate_types()
+        self._declare_class_types()
+        self._collect_generic_method_specializations()
+        for node in self._ast.get("body", []):
+            if node.type != ASTType.FUNCTION_DECLARATION:
+                continue
+            declaration = node.value
+            symbol = self._analysis["symbols"].get(declaration.name)
+            if not getattr(symbol, "type_parameters", ()):
+                continue
+            for type_arguments, signature in self._generic_function_specializations(declaration.name).items():
+                self._emit_function(
+                    node,
+                    signature,
+                    self._specialized_function_name(declaration.name, type_arguments),
+                    dict(zip(symbol.type_parameters, type_arguments, strict=True)),
+                )
         for node in self._ast.get("body", []):
             if node.type == ASTType.CLASS_DECLARATION:
-                self._emit_class(node)
+                symbol = self._analysis["symbols"].get(node.value)
+                type_parameters = getattr(symbol, "type_parameters", ())
+                if not type_parameters:
+                    self._emit_class(node)
+                    continue
+                class_specializations = {
+                    tuple(call.metadata["resolved_type_arguments"])
+                    for call in self._nodes(self._ast)
+                    if call.type == ASTType.CALL_EXPRESSION
+                    and call.value == node.value
+                    and "resolved_type_arguments" in call.metadata
+                }
+                for type_arguments in class_specializations:
+                    self._emit_class(node, type_arguments=type_arguments)
         for node in self._ast.get("body", []):
             if node.type == ASTType.CLASS_DECLARATION:
-                self._emit_vtable(node.value)
+                symbol = self._analysis["symbols"].get(node.value)
+                type_parameters = getattr(symbol, "type_parameters", ())
+                if not type_parameters:
+                    self._emit_vtable(node.value)
+                    continue
+                class_specializations = {
+                    tuple(call.metadata["resolved_type_arguments"])
+                    for call in self._nodes(self._ast)
+                    if call.type == ASTType.CALL_EXPRESSION
+                    and call.value == node.value
+                    and "resolved_type_arguments" in call.metadata
+                }
+                for type_arguments in class_specializations:
+                    self._emit_vtable(self._specialized_class_name(node.value, type_arguments))
         for node in self._ast.get("body", []):
             if node.type == ASTType.FUNCTION_DECLARATION:
-                self._emit_function(node)
+                declaration = node.value
+                symbol = self._analysis["symbols"].get(declaration.name)
+                type_parameters = getattr(symbol, "type_parameters", ())
+                if not type_parameters:
+                    self._emit_function(node)
+                    continue
+                specializations = self._generic_function_specializations(declaration.name)
+                for type_arguments, signature in specializations.items():
+                    function_name = self._specialized_function_name(declaration.name, type_arguments)
+                    if function_name not in self.module.globals:
+                        self._emit_function(
+                            node,
+                            signature,
+                            function_name,
+                            dict(zip(type_parameters, type_arguments, strict=True)),
+                        )
         main = next((node for node in self._ast.get("body", []) if node.type == ASTType.MAIN_DECLARATION), None)
         if main is not None:
             self._emit_main(main)
         return str(self.module)
+
+    def _declare_class_types(self) -> None:
+        """Create opaque class handles before lowering fields, including recursive fields."""
+        for node in self._ast.get("body", []):
+            if node.type != ASTType.CLASS_DECLARATION:
+                continue
+            symbol = self._analysis["symbols"].get(node.value)
+            specializations: set[tuple[object, ...]] = {()}
+            if getattr(symbol, "type_parameters", ()):
+                specializations = {
+                    tuple(call.metadata["resolved_type_arguments"])
+                    for call in self._nodes(self._ast)
+                    if call.type == ASTType.CALL_EXPRESSION
+                    and call.value == node.value
+                    and "resolved_type_arguments" in call.metadata
+                }
+            for arguments in specializations:
+                name = self._specialized_class_name(str(node.value), arguments) if arguments else str(node.value)
+                self._class_types.setdefault(name, self.module.context.get_identified_type(f"sigil.class.{name}"))
+
+    def _generic_function_specializations(self, function_name: str) -> dict[tuple[object, ...], FunctionType]:
+        """Collect concrete specializations, including nested generic calls."""
+        declarations = {
+            node.value.name: node for node in self._ast.get("body", []) if node.type == ASTType.FUNCTION_DECLARATION
+        }
+        all_specializations: dict[str, dict[tuple[object, ...], FunctionType]] = {
+            name: dict(specializations) for name, specializations in self._extra_generic_specializations.items()
+        }
+        pending: list[tuple[str, tuple[object, ...], FunctionType]] = []
+        for name, specializations in all_specializations.items():
+            pending.extend((name, arguments, signature) for arguments, signature in specializations.items())
+        for call in self._nodes(self._ast):
+            arguments = call.metadata.get("resolved_type_arguments")
+            signature = call.metadata.get("specialized_signature")
+            if call.type != ASTType.CALL_EXPRESSION or not arguments or signature is None:
+                continue
+            arguments = tuple(arguments)
+            if any(isinstance(argument, TypeParameterType) for argument in arguments):
+                continue
+            name = str(call.value)
+            all_specializations.setdefault(name, {})[arguments] = signature
+            pending.append((name, arguments, signature))
+        while pending:
+            owner_name, type_arguments, _ = pending.pop()
+            declaration = declarations.get(owner_name)
+            if declaration is None:
+                continue
+            substitutions = dict(
+                zip(getattr(self._analysis["symbols"][owner_name], "type_parameters", ()), type_arguments, strict=True)
+            )
+            for call in self._nodes(declaration):
+                nested_arguments = call.metadata.get("resolved_type_arguments")
+                nested_signature = call.metadata.get("specialized_signature")
+                if call.type != ASTType.CALL_EXPRESSION or not nested_arguments or nested_signature is None:
+                    continue
+                concrete_arguments = tuple(
+                    self._substitute_type(argument, substitutions) for argument in nested_arguments
+                )
+                if any(isinstance(argument, TypeParameterType) for argument in concrete_arguments):
+                    continue
+                concrete_signature = self._substitute_type(nested_signature, substitutions)
+                nested_name = str(call.value)
+                nested_specializations = all_specializations.setdefault(nested_name, {})
+                if concrete_arguments not in nested_specializations:
+                    nested_specializations[concrete_arguments] = concrete_signature
+                    pending.append((nested_name, concrete_arguments, concrete_signature))
+        return all_specializations.get(function_name, {})
+
+    @staticmethod
+    def _specialized_function_name(function_name: str, type_arguments: tuple[object, ...]) -> str:
+        """Return a stable LLVM name for one generic function specialization."""
+        suffix = ".".join(CodegenBase._mangle_type_argument(argument) for argument in type_arguments)
+        return f"{function_name}.{suffix}"
+
+    @staticmethod
+    def _mangle_type_argument(argument: object) -> str:
+        text = str(argument)
+        if isinstance(argument, PrimitiveType):
+            return text
+        escaped = text.replace("[", "_b").replace("]", "_e").replace(", ", "_c").replace(" ", "_s")
+        return f"{type(argument).__name__[:1]}{len(text)}_{escaped}"
+
+    @staticmethod
+    def _specialized_class_name(class_name: str, type_arguments: tuple[object, ...]) -> str:
+        """Return a stable LLVM name for one generic class specialization."""
+        suffix = ".".join(CodegenBase._mangle_type_argument(argument) for argument in type_arguments)
+        return f"{class_name}.{suffix}"
 
     def _validate_types(self) -> None:
         node_types = self._analysis.get("node_types")
@@ -224,10 +373,12 @@ class CodegenBase:
             class_type = self._class_types.get(semantic_type.name)
             if class_type is None:
                 class_type = self.module.context.get_identified_type(f"sigil.class.{semantic_type.name}")
-                if class_type.is_opaque:
-                    class_type.set_body(ir.IntType(64))
                 self._class_types[semantic_type.name] = class_type
             return class_type.as_pointer()
+        if isinstance(semantic_type, GenericType):
+            return self._llvm_type(
+                ClassType(self._specialized_class_name(semantic_type.base.name, semantic_type.arguments))
+            )
         if isinstance(semantic_type, FunctionType):
             function_type = ir.FunctionType(
                 self._llvm_type(semantic_type.returns),

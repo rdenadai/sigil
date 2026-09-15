@@ -62,7 +62,7 @@ compound_operator = "+=" | "-=" | "*=" | "/=" | "//=" | "%=" | "**="
                    | "&=" | "|=" | "^=" | "<<=" | ">>=";
 
 function_declaration = [ async ], [ reloadable ], function_keyword,
-                        function_name, lparen, [ parameter_list ], rparen,
+                         function_name, [ type_parameters ], lparen, [ parameter_list ], rparen,
                         [ arrow, type ], [ effect_clause ], colon, block;
 function_keyword = "fn" | "function";
 function_name = identifier | "main";
@@ -72,8 +72,9 @@ method_parameter = ( "self" | identifier ), [ colon, type ], [ equal, expression
 effect_clause = ampersand, lbrace, effect_type, { comma, effect_type }, rbrace;
 
 class_declaration = [ "abstract" ], "class", identifier,
-                    [ parent_list ], colon, class_block;
-parent_list = lparen, identifier, { comma, identifier }, rparen;
+                     [ type_parameters ], [ parent_list ], colon, class_block;
+parent_list = lparen, base_type_reference, { comma, base_type_reference }, rparen;
+base_type_reference = identifier, [ lbracket, type, { comma, type }, rbracket ];
 (* Parent order is significant. Semantic analysis computes C3 linearization,
    rejects duplicate/cyclic/inconsistent hierarchies, and resolves `super`
    through the active MRO rather than a hard-coded direct parent. *)
@@ -233,10 +234,12 @@ factor = literal
        | quote_expression
        | parenthesized_expression
        | placeholder_expression;
- call_expression = ( identifier | "super" | member_access ), lparen,
-                  [ call_argument, { comma, call_argument } ], rparen;
+ call_expression = ( explicit_generic_application | identifier | "super" | member_access ), lparen,
+                   [ call_argument, { comma, call_argument } ], rparen;
+explicit_generic_application = identifier, lbracket, type, { comma, type }, rbracket;
 call_argument = expression | identifier, equal, expression;
-member_access = ( identifier | "self" | "super" ), { dot, identifier };
+ member_access = ( identifier | "self" | "super" ),
+                 { dot, identifier, [ lbracket, type, { comma, type }, rbracket ] };
 self_expression = "self";
 lambda_expression = ( "lambda" | lambda_symbol ), [ parameter_list ],
                     [ arrow, type ], double_arrow, expression;

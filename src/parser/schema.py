@@ -158,6 +158,7 @@ class ASTFunctionDeclaration:
     return_type: str | None
     return_type_name: str | None = None
     return_type_node: ASTNode | None = None
+    type_parameters: tuple[str, ...] = ()
 
 
 @dataclass(slots=True)

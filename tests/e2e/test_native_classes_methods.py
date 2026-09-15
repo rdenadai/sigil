@@ -97,3 +97,28 @@ fn main() -> int32:
     )
 
     assert result.returncode == 42, result.stderr
+
+
+def test_native_compiler_executes_parameterized_inherited_method_and_constructor(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """class Base[T]:
+    value: T
+
+    fn new(value: T):
+        self.value = value
+
+    fn get() -> T:
+        return self.value
+
+class Child[U](Base[U]):
+    fn new(value: U):
+        super(value)
+
+fn main() -> int32:
+    let child: Child[int32] = Child[int32](42)
+    return child.get()
+""",
+    )
+
+    assert result.returncode == 42, result.stderr

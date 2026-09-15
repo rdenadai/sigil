@@ -40,6 +40,24 @@ class PrimitiveType(SemanticType):
 
 
 @dataclass(frozen=True, slots=True, eq=False)
+class TypeParameterType(SemanticType):
+    """A type parameter declared by a generic function or class."""
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class GenericType(SemanticType):
+    """A user-defined generic type applied to concrete type arguments."""
+
+    base: SemanticType
+    arguments: tuple[SemanticType, ...]
+
+    def __init__(self, base: SemanticType, arguments: tuple[SemanticType, ...]) -> None:
+        object.__setattr__(self, "name", f"{base}[{', '.join(map(str, arguments))}]")
+        object.__setattr__(self, "base", base)
+        object.__setattr__(self, "arguments", arguments)
+
+
+@dataclass(frozen=True, slots=True, eq=False)
 class OptionType(SemanticType):
     inner: SemanticType
 
@@ -240,6 +258,7 @@ __all__ = [
     "FLOAT32",
     "FLOAT64",
     "FunctionType",
+    "GenericType",
     "INT8",
     "INT32",
     "INT64",
@@ -255,6 +274,7 @@ __all__ = [
     "UNKNOWN",
     "UnionType",
     "TupleType",
+    "TypeParameterType",
     "UnknownType",
     "can_assign",
     "can_cast",

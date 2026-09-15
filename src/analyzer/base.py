@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any, Callable
 
 from src.analyzer.result import AnalysisResult
-from src.analyzer.symbols import SymbolTable
+from src.analyzer.symbols import ClassSymbol, SymbolTable
 from src.analyzer.types import (
     BOOL,
     BYTE,
@@ -24,12 +24,14 @@ from src.analyzer.types import (
     CollectionType,
     ClassType,
     FunctionType,
+    GenericType,
     MapType,
     TupleType,
     OptionType,
     ResultType,
     UnionType,
     UnknownType,
+    TypeParameterType,
 )
 from src.analyzer.schema import SemanticError, SemanticExceptionGroup
 from src.lexer.token import TokenAnnotationTypes
@@ -99,6 +101,8 @@ class AnalyzerBase(NodeVisitor):
         self._class_stack: list[Any] = []
         self._error_nodes: set[int] = set()
         self.modules: dict[str, Any] = {}
+        self._type_parameters: list[dict[str, TypeParameterType]] = []
+        self._expected_expression_type: SemanticType | None = None
 
     def _raise_error(
         self,
@@ -122,7 +126,7 @@ class AnalyzerBase(NodeVisitor):
     def _contains_unknown(self, semantic_type: SemanticType) -> bool:
         if isinstance(semantic_type, UnknownType):
             return True
-        for attribute in ("inner", "success", "error", "element", "key", "value", "members", "elements"):
+        for attribute in ("inner", "success", "error", "element", "key", "value", "members", "elements", "arguments"):
             value = getattr(semantic_type, attribute, None)
             if isinstance(value, tuple) and any(self._contains_unknown(item) for item in value):
                 return True
@@ -135,10 +139,33 @@ class AnalyzerBase(NodeVisitor):
         if type_name:
             if type_name == "Self":
                 return self._class_stack[-1].type if self._class_stack else UnknownType("Self outside class")
+            parameter = self._lookup_type_parameter(type_name)
+            if parameter is not None:
+                return parameter
             return ClassType(type_name)
         if annotation in ANNOTATION_TYPES:
             return ANNOTATION_TYPES[annotation]
         return UnknownType(f"unknown annotation: {annotation}")
+
+    def _push_type_parameters(self, names: tuple[str, ...]) -> None:
+        self._type_parameters.append({name: TypeParameterType(name) for name in names})
+
+    def _pop_type_parameters(self) -> None:
+        self._type_parameters.pop()
+
+    def _type_parameter_names(self, names: tuple[str, ...], node: ASTNode) -> tuple[str, ...]:
+        seen: set[str] = set()
+        for name in names:
+            if name in seen:
+                self._raise_error(f"Duplicate type parameter '{name}'", node)
+            seen.add(name)
+        return names
+
+    def _lookup_type_parameter(self, name: str) -> TypeParameterType | None:
+        for parameters in reversed(self._type_parameters):
+            if name in parameters:
+                return parameters[name]
+        return None
 
     def _validate_named_type(self, type_name: str, node: ASTNode) -> SemanticType:
         """Resolve a declared named type or raise an analysis error."""
@@ -146,6 +173,9 @@ class AnalyzerBase(NodeVisitor):
             if self._class_stack:
                 return self._class_stack[-1].type
             self._raise_error("'Self' is only valid inside a class", node)
+        parameter = self._lookup_type_parameter(type_name)
+        if parameter is not None:
+            return parameter
         symbol = self.current_scope.lookup(type_name)
         if symbol is None:
             self._raise_error(f"Unknown type '{type_name}'", node)
@@ -164,6 +194,9 @@ class AnalyzerBase(NodeVisitor):
                 return self._annotation_type(value)
             if str(value).lower() in {"option", "result", "union"}:
                 return UnknownType(f"generic type requires arguments: {value}")
+            parameter = self._lookup_type_parameter(str(value))
+            if parameter is not None:
+                return parameter
             symbol = self.current_scope.lookup(str(value))
             return symbol.type if symbol is not None else UnknownType(f"unknown type: {value}")
         if node.type != ASTType.GENERIC_TYPE:
@@ -184,6 +217,18 @@ class AnalyzerBase(NodeVisitor):
             return UnionType(args)
         if name == "callable" and len(args) >= 1:
             return FunctionType("callable", args[:-1], args[-1])
+        symbol = self.current_scope.lookup(str(value))
+        if isinstance(symbol, ClassSymbol) and symbol.type_parameters:
+            expected = len(symbol.type_parameters)
+            if len(args) != expected:
+                self._raise_error(f"Generic type '{value}' expects {expected} argument(s), got {len(args)}", node)
+            for argument, argument_node in zip(args, node.children, strict=True):
+                if isinstance(argument, UnknownType) and argument_node.type == ASTType.IDENTIFIER:
+                    self._raise_error(f"Unknown type '{argument_node.value}'", argument_node)
+            return GenericType(symbol.type, args)
+        if symbol is not None:
+            self._raise_error(f"'{value}' is not a generic type", node)
+        self._raise_error(f"Unknown generic type '{value}'", node)
         return UnknownType(f"unknown generic type: {value}")
 
     def _safe_visit(self, node: ASTNode) -> Any:

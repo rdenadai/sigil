@@ -21,6 +21,7 @@ from src.analyzer.types import (
     UNKNOWN,
     UnknownType,
     FunctionType,
+    GenericType,
     MapType,
     ResultType,
     OptionType,
@@ -202,10 +203,16 @@ class ExpressionAnalyzerMixin(AnalyzerBase):
             receiver = self.current_scope.lookup(str(left.value))
             class_symbol = receiver if isinstance(receiver, ClassSymbol) else None
             if receiver is not None:
-                class_symbol = self.current_scope.lookup(receiver.type.name)
+                receiver_type = receiver.type
+                class_name = receiver_type.base.name if isinstance(receiver_type, GenericType) else receiver_type.name
+                class_symbol = self.current_scope.lookup(class_name)
             if isinstance(class_symbol, ClassSymbol) and left.children:
                 attribute = self._find_attribute(class_symbol, str(left.children[0].value))
                 if attribute is not None:
+                    attribute_type = self._substitute_type(
+                        attribute.type,
+                        self._class_type_bindings(receiver.type, class_symbol) if receiver is not None else {},
+                    )
                     field_name = str(left.children[0].value)
                     assigned_fields = self._constructor_assigned_fields
                     if not attribute.is_mutable:
@@ -229,19 +236,19 @@ class ExpressionAnalyzerMixin(AnalyzerBase):
                         if assignment_operator == "**=":
                             self._raise_error("Compound operator '**=' is not supported", node)
                         payload_type = (
-                            attribute.type.inner if isinstance(attribute.type, OptionType) else attribute.type
+                            attribute_type.inner if isinstance(attribute_type, OptionType) else attribute_type
                         )
                         self._binary_result(assignment_operator[:-1], payload_type, right_type, node)
-                        assigned_type = attribute.type
-                    if not can_assign(attribute.type, assigned_type):
-                        self._raise_error(f"Cannot assign {right_type} to {attribute.type}", node, TypeMismatchError)
+                        assigned_type = attribute_type
+                    if not can_assign(attribute_type, assigned_type):
+                        self._raise_error(f"Cannot assign {right_type} to {attribute_type}", node, TypeMismatchError)
                     if self._constructor_initialized_fields is not None and str(left.value) == "self":
                         self._constructor_initialized_fields.add(field_name)
                         if self._constructor_assigned_fields is not None:
                             self._constructor_assigned_fields.add(field_name)
                         if self._constructor_explicit_fields is not None:
                             self._constructor_explicit_fields.add(field_name)
-            self._record_type(node, attribute.type if attribute is not None else right_type)
+            self._record_type(node, attribute_type if attribute is not None else right_type)
             return node
         symbol = self.current_scope.lookup(left.value)
         if symbol is None:
@@ -361,31 +368,40 @@ class ExpressionAnalyzerMixin(AnalyzerBase):
             if len(self._class_stack[-1].bases) > 1:
                 self._check_super_pool(node)
             elif constructor is not None:
-                self._check_call(node, constructor.type, bound=False)
+                signature = self._substitute_type(
+                    constructor.type, self._base_type_bindings(self._class_stack[-1], self._class_stack[-1].bases[0])
+                )
+                self._check_call(node, signature, bound=False)
             self._record_type(node, NONE)
             return node
         symbol = self.current_scope.lookup(str(node.value))
         if isinstance(symbol, ClassSymbol):
             constructor = symbol.methods.get("new")
             if constructor is not None:
-                self._bind_call_arguments(node, constructor.type, bound=True)
+                signature = self._specialize_class_call(node, constructor.type, symbol)
+                self._bind_call_arguments(node, signature, bound=True)
             elif node.children:
                 self._raise_error(f"Constructor '{node.value}' expects 0 arguments, got {len(node.children)}", node)
             elif any(
                 field.value is None and not isinstance(field.type, OptionType) for field in symbol.attributes.values()
             ):
                 self._raise_error(f"Class '{node.value}' has required fields but no constructor", node)
-            self._record_type(node, symbol.type)
+            elif symbol.type_parameters:
+                signature = self._specialize_class_call(node, FunctionType("new"), symbol)
+                self._bind_call_arguments(node, signature, bound=True)
+            arguments = tuple(node.metadata.get("resolved_type_arguments", ()))
+            self._record_type(node, GenericType(symbol.type, arguments) if arguments else symbol.type)
             return node
         if symbol is None or not isinstance(symbol, (FunctionSymbol, VariableSymbol)):
             self._raise_error(f"Unknown callable '{node.value}'", node)
         signature = symbol.type if isinstance(symbol.type, FunctionType) else symbol.signature
         if not isinstance(signature, FunctionType):
             self._raise_error(f"'{node.value}' is not callable", node)
-        arguments = [self._safe_visit(child) for child in node.children]
+        arguments = self._visit_call_arguments(node, signature)
         if node.value in {"Ok", "Err"} and len(arguments) != 1:
             self._raise_error(f"{node.value} expects one argument", node)
         if signature.parameters != (CALLABLE,):
+            signature = self._specialize_call(node, signature, symbol)
             self._bind_call_arguments(node, signature)
         if node.value == "Ok" and arguments:
             result_type = ResultType(self._node_type(arguments[0]), UnknownType("unknown Result error"))
@@ -416,6 +432,10 @@ class ExpressionAnalyzerMixin(AnalyzerBase):
             )
             expected_types = (
                 constructor.type.parameters[1:] if parameters is not declaration.params else constructor.type.parameters
+            )
+            expected_types = tuple(
+                self._substitute_type(expected, self._base_type_bindings(current, base_name))
+                for expected in expected_types
             )
             for parameter, expected in zip(parameters, expected_types, strict=True):
                 if parameter.name in names:
@@ -584,7 +604,8 @@ class ExpressionAnalyzerMixin(AnalyzerBase):
             self._record_type(member, result_type)
             self._record_type(node, result_type)
             return node
-        class_symbol = self.current_scope.lookup(receiver_type.name) if hasattr(receiver_type, "name") else None
+        class_name = receiver_type.base.name if isinstance(receiver_type, GenericType) else receiver_type.name
+        class_symbol = self.current_scope.lookup(class_name) if hasattr(receiver_type, "name") else None
         if not isinstance(class_symbol, ClassSymbol):
             self._raise_error(f"Type '{receiver_type}' has no members", node)
         if not node.children:
@@ -600,9 +621,16 @@ class ExpressionAnalyzerMixin(AnalyzerBase):
                 self._raise_error(f"Unknown member '{member_name}' on '{class_symbol.name}'", member)
             if method.is_static and not isinstance(receiver, ClassSymbol):
                 self._raise_error(f"Static method '{member_name}' must be called on its class", member)
-            self._check_call(member, method.type, bound=not method.is_static)
-            self._record_type(member, method.type.returns)
-            self._record_type(node, method.type.returns)
+            bindings = self._class_type_bindings(receiver_type, class_symbol)
+            method_signature = self._method_signature(class_symbol, receiver_type, member_name, method.type, bindings)
+            member.metadata["resolved_method_owner"] = self._method_owner(class_symbol, member_name)
+            if method.type_parameters:
+                for argument in member.children:
+                    self._safe_visit(argument.children[0] if argument.type == ASTType.NAMED_ARGUMENT else argument)
+                method_signature = self._specialize_call(member, method_signature, method)
+            self._check_call(member, method_signature, bound=not method.is_static)
+            self._record_type(member, method_signature.returns)
+            self._record_type(node, method_signature.returns)
             return node
         attribute = self._find_attribute(class_symbol, member_name)
         if attribute is None:
@@ -614,9 +642,42 @@ class ExpressionAnalyzerMixin(AnalyzerBase):
             and member_name not in self._constructor_initialized_fields
         ):
             self._raise_error(f"Field '{member_name}' read before constructor initialization", member)
-        self._record_type(member, attribute.type)
-        self._record_type(node, attribute.type)
+        attribute_type = self._member_type(class_symbol, receiver_type, member_name)
+        self._record_type(member, attribute_type)
+        self._record_type(node, attribute_type)
         return node
+
+    def _class_type_bindings(self, receiver_type: SemanticType, class_symbol: ClassSymbol) -> dict[str, SemanticType]:
+        if not isinstance(receiver_type, GenericType):
+            return {}
+        return dict(zip(class_symbol.type_parameters, receiver_type.arguments, strict=True))
+
+    def _method_owner(self, class_symbol: ClassSymbol, name: str) -> str | None:
+        for owner in class_symbol.mro or (class_symbol.name,):
+            symbol = self.current_scope.lookup(owner)
+            if isinstance(symbol, ClassSymbol) and name in symbol.methods:
+                return owner
+        return None
+
+    def _member_type(self, class_symbol: ClassSymbol, receiver_type: SemanticType, name: str) -> SemanticType:
+        """Resolve member type through one or more parameterized base classes."""
+        bindings = self._class_type_bindings(receiver_type, class_symbol)
+        attribute = class_symbol.attributes.get(name)
+        if attribute is not None:
+            return self._substitute_type(attribute.type, bindings)
+        for index, base_name in enumerate(class_symbol.mro[1:] if class_symbol.mro else class_symbol.bases):
+            base = self.current_scope.lookup(base_name)
+            if not isinstance(base, ClassSymbol):
+                continue
+            base_bindings = dict(bindings)
+            if index < len(class_symbol.base_types):
+                base_type = self._substitute_type(class_symbol.base_types[index], bindings)
+                if isinstance(base_type, GenericType):
+                    base_bindings.update(dict(zip(base.type_parameters, base_type.arguments, strict=True)))
+            attribute = self._find_attribute(base, name)
+            if attribute is not None:
+                return self._substitute_type(attribute.type, base_bindings)
+        return UnknownType(f"unknown member: {name}")
 
     def _find_method(self, class_symbol: ClassSymbol, name: str) -> FunctionSymbol | None:
         """Find a method through a class's MRO."""
@@ -664,7 +725,14 @@ class ExpressionAnalyzerMixin(AnalyzerBase):
         require_named: bool = False,
     ) -> list[ASTNode]:
         """Bind positional and named arguments to a signature."""
-        arguments = [self._safe_visit(child) for child in node.children]
+        arguments = []
+        for child in node.children:
+            value = child.children[0] if child.type == ASTType.NAMED_ARGUMENT else child
+            arguments.append(
+                child
+                if value.type == ASTType.CALL_EXPRESSION and "resolved_type_arguments" in value.metadata
+                else self._safe_visit(child)
+            )
         has_receiver = bound and signature.parameter_names and signature.parameter_names[0] == "self"
         parameters = signature.parameters[1:] if has_receiver and signature.parameters else signature.parameters
         if parameters == (CALLABLE,):

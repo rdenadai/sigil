@@ -185,7 +185,14 @@ class StatementAnalyzerMixin(AnalyzerBase):
         previous_initialized = self._constructor_initialized_fields
         previous_assigned = self._constructor_assigned_fields
         previous_explicit = self._constructor_explicit_fields
+        class_parameters = tuple(self._class_stack[-1].type_parameters) if self._class_stack else ()
+        type_parameters = self._type_parameter_names(node.value.type_parameters, node)
         self._enter_scope()
+        self._push_type_parameters(class_parameters + type_parameters)
+        for name in class_parameters + type_parameters:
+            parameter = self._lookup_type_parameter(name)
+            if parameter is not None:
+                self.current_scope.define(name, VariableSymbol(name, parameter))
         self._current_function_name = node.value.name
         self._main_returns_status = node.type == ASTType.MAIN_DECLARATION and (
             node.value.return_type_name is not None
@@ -319,6 +326,7 @@ class StatementAnalyzerMixin(AnalyzerBase):
         self._constructor_initialized_fields = previous_initialized
         self._constructor_assigned_fields = previous_assigned
         self._constructor_explicit_fields = previous_explicit
+        self._pop_type_parameters()
         self._current_function_name = previous_function
         self._main_returns_status = previous_main_status
         self._leave_scope(previous_scope)
@@ -347,7 +355,12 @@ class StatementAnalyzerMixin(AnalyzerBase):
         if self._class_stack and node.children == [] and expected == self._class_stack[-1].type:
             actual = expected
         if node.children:
-            value = self._safe_visit(node.children[0])
+            previous_expected = self._expected_expression_type
+            self._expected_expression_type = expected
+            try:
+                value = self._safe_visit(node.children[0])
+            finally:
+                self._expected_expression_type = previous_expected
             actual = self._node_type(value)
         if self._current_function_name == "main" and not self._main_returns_status:
             valid_return = actual == NONE
@@ -506,6 +519,9 @@ class StatementAnalyzerMixin(AnalyzerBase):
         class_symbol.bases = tuple(node.metadata.get("bases", ()))
         self._class_stack.append(class_symbol)
         self._enter_scope()
+        self._push_type_parameters(class_symbol.type_parameters)
+        for name in class_symbol.type_parameters:
+            self.current_scope.define(name, VariableSymbol(name, self._lookup_type_parameter(name)))
         self.current_scope.define(
             "self", VariableSymbol("self", class_symbol.type, is_mutable=True, is_initialized=True)
         )
@@ -515,6 +531,7 @@ class StatementAnalyzerMixin(AnalyzerBase):
             elif member.type == ASTType.CLASS_METHOD:
                 self._visit_ClassMethod(member, class_symbol)
         self._leave_scope(previous_scope)
+        self._pop_type_parameters()
         self._class_stack.pop()
         self._record_type(node, class_symbol.type)
 
@@ -559,6 +576,8 @@ class StatementAnalyzerMixin(AnalyzerBase):
         function = node.value.fn
         if function.name == "new" and node.value.is_static:
             self._raise_error("Constructor 'new' cannot be static", node)
+        method_parameters = self._type_parameter_names(function.type_parameters, node)
+        self._push_type_parameters(tuple(class_symbol.type_parameters) + method_parameters)
         parameters = tuple(
             self._type_from_ast(param.declared_type)
             if param.declared_type is not None
@@ -608,6 +627,7 @@ class StatementAnalyzerMixin(AnalyzerBase):
             ),
             declaration=node,
             is_static=node.value.is_static,
+            type_parameters=method_parameters,
         )
         inherited_method = None
         for base_name in class_symbol.mro[1:] if class_symbol.mro else class_symbol.bases:
@@ -627,3 +647,4 @@ class StatementAnalyzerMixin(AnalyzerBase):
             type=ASTType.FUNCTION_DECLARATION, value=function, children=node.children, token=node.token
         )
         self._visit_function_body(method_node)
+        self._pop_type_parameters()

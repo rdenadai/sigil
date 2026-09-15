@@ -13,6 +13,7 @@ from src.analyzer.types import (
     ClassType,
     CollectionType,
     FunctionType,
+    GenericType,
     MapType,
     OptionType,
     UnionType,
@@ -44,6 +45,10 @@ class ExpressionCodegenMixin:
             )
             else self._analysis["node_types"].get(id(node))
         )
+        if node.type == ASTType.IDENTIFIER and not isinstance(expected_type, (OptionType, UnionType)):
+            semantic_type = self._local_semantic_types.get(str(node.value), semantic_type)
+        if semantic_type is not None and self._type_substitutions:
+            semantic_type = self._substitute_type(semantic_type, self._type_substitutions)
         length = len(node.children) if node.type == ASTType.ARRAY_LITERAL else None
         llvm_type = self._llvm_type(semantic_type, length=length)
         if (
@@ -141,8 +146,12 @@ class ExpressionCodegenMixin:
             if node.value in {"Ok", "Err"}:
                 payload = self._emit_expression(node.children[0])
                 return ir.Constant(llvm_type, [ir.Constant(ir.IntType(1), 1 if node.value == "Ok" else 0), payload])
-            if node.value in self._class_types:
-                constructor = self.module.globals.get(f"{node.value}.new")
+            constructor_name = str(node.value)
+            resolved_type_arguments = node.metadata.get("resolved_type_arguments")
+            if resolved_type_arguments:
+                constructor_name = self._specialized_class_name(constructor_name, tuple(resolved_type_arguments))
+            if constructor_name in self._class_types:
+                constructor = self.module.globals.get(f"{constructor_name}.new")
                 if isinstance(constructor, ir.Function):
                     arguments, temporaries = self._emit_call_arguments(
                         node.children,
@@ -157,8 +166,15 @@ class ExpressionCodegenMixin:
                     return result
                 if node.children:
                     raise self._error(f"Class '{node.value}' has no constructor accepting arguments")
-                return self._emit_empty_class_instance(str(node.value), llvm_type)
-            function = self.module.globals.get(str(node.value))
+                return self._emit_empty_class_instance(constructor_name, llvm_type)
+            function_name = str(node.value)
+            resolved_type_arguments = node.metadata.get("resolved_type_arguments")
+            if resolved_type_arguments:
+                resolved_type_arguments = tuple(
+                    self._substitute_type(argument, self._type_substitutions) for argument in resolved_type_arguments
+                )
+                function_name = self._specialized_function_name(function_name, resolved_type_arguments)
+            function = self.module.globals.get(function_name)
             arguments, temporaries = self._emit_call_arguments(
                 node.children,
                 node.metadata.get("bound_arguments"),
@@ -294,7 +310,10 @@ class ExpressionCodegenMixin:
                     owner_name = base_name
             if method is not None and method.is_static:
                 owner = self._method_owner(owner_name, str(member.value))
-                function = self.module.globals.get(f"{owner}.{member.value}") if owner else None
+                method_arguments = tuple(member.metadata.get("resolved_type_arguments", ()))
+                suffix = self._specialized_function_suffix(method_arguments) if method_arguments else None
+                function_name = f"{owner}.{member.value}.{suffix}" if suffix else f"{owner}.{member.value}"
+                function = self.module.globals.get(function_name) if owner else None
                 if not isinstance(function, ir.Function):
                     raise self._error(f"Cannot lower unresolved static method '{member.value}'")
                 arguments, temporaries = self._emit_call_arguments(
@@ -386,20 +405,26 @@ class ExpressionCodegenMixin:
                 self._builder.call(runtime, (receiver, key, value))
                 return ir.Constant(ir.IntType(1), 0)
             raise self._error(f"Unknown map member '{member.value}'")
-        if not isinstance(receiver_type, ClassType):
+        if not isinstance(receiver_type, (ClassType, GenericType)):
             raise self._error("Class member receiver is not a class")
         if member.type != ASTType.CALL_EXPRESSION:
-            field_index = self._class_fields.get(receiver_type.name, {}).get(str(member.value))
+            layout_name = (
+                self._specialized_class_name(receiver_type.base.name, receiver_type.arguments)
+                if isinstance(receiver_type, GenericType)
+                else receiver_type.name
+            )
+            field_index = self._class_fields.get(layout_name, {}).get(str(member.value))
             if field_index is None:
                 raise self._error(f"Unknown lowered field '{member.value}'")
             field_pointer = self._builder.gep(
                 receiver, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), field_index + 2)], inbounds=True
             )
             return self._builder.load(field_pointer, name=str(member.value))
+        receiver_class_name = receiver_type.base.name if isinstance(receiver_type, GenericType) else receiver_type.name
         owner = (
             self._method_owner(self._current_class, str(member.value))
             if node.value == "super" and self._current_class
-            else self._method_owner(receiver_type.name, str(member.value))
+            else self._method_owner(receiver_class_name, str(member.value))
         )
         if node.value == "super":
             current_symbol = self._analysis["symbols"].get(self._current_class)
@@ -414,10 +439,20 @@ class ExpressionCodegenMixin:
                     ),
                     owner,
                 )
+        layout_name = (
+            self._specialized_class_name(receiver_type.base.name, receiver_type.arguments)
+            if isinstance(receiver_type, GenericType)
+            else receiver_type.name
+        )
+        method_arguments = tuple(member.metadata.get("resolved_type_arguments", ()))
+        method_suffix = self._specialized_function_suffix(method_arguments) if method_arguments else None
+        layout_function = self.module.globals.get(
+            f"{layout_name}.{member.value}.{method_suffix}" if method_suffix else f"{layout_name}.{member.value}"
+        )
         specialized = (
             f"{self._current_class}.__{owner}.{member.value}"
             if node.value == "super" and owner and current_symbol is not None and len(current_symbol.bases) > 1
-            else None
+            else (layout_function.name if node.value != "super" and isinstance(layout_function, ir.Function) else None)
         )
         function = self.module.globals.get(specialized) if specialized else None
         if function is None and owner:
@@ -437,8 +472,12 @@ class ExpressionCodegenMixin:
             source_indices=member.metadata.get("bound_argument_source_indices"),
         )
         arguments = [receiver, *arguments]
+        if method_suffix and node.value != "super":
+            result = self._builder.call(function, arguments, name="generic_method_call")
+            self._release_call_temporaries(temporaries)
+            return result
         if node.value != "super":
-            slot_index = self._vtable_slots[receiver_type.name][str(member.value)]
+            slot_index = self._vtable_slots[layout_name][str(member.value)]
             vtable_pointer = self._builder.gep(
                 self._builder.load(
                     self._builder.gep(

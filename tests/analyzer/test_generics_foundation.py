@@ -1,0 +1,252 @@
+from textwrap import dedent
+
+import pytest
+
+from src.analyzer import SemanticAnalyzer
+from src.analyzer.schema import TypeMismatchError
+from src.analyzer.types import INT32, STRING, GenericType
+from src.lexer import Lexer
+from src.parser import Parser
+
+
+def analyze(source: str):
+    tokens = Lexer("generics-foundation.sl", dedent(source).splitlines()).tokenize()
+    return SemanticAnalyzer(Parser(tokens).parse()).analyze()
+
+
+def rejects(source: str, text: str) -> None:
+    with pytest.raises(Exception) as error:
+        analyze(source)
+    assert text in str(error.value)
+
+
+def test_generic_function_binds_type_parameters_in_signature_and_body() -> None:
+    result = analyze("""
+        fn identity[T](value: T) -> T:
+            return value
+    """)
+
+    function = result["symbols"]["identity"]
+    assert function.type_parameters == ("T",)
+    assert str(function.type.parameters[0]) == "T"
+    assert function.type.returns == function.type.parameters[0]
+
+
+def test_generic_class_binds_type_parameters_in_attributes() -> None:
+    result = analyze("""
+        class Box[T]:
+            value: T
+    """)
+
+    class_symbol = result["symbols"]["Box"]
+    assert class_symbol.type_parameters == ("T",)
+    assert str(class_symbol.attributes["value"].type) == "T"
+
+
+def test_user_defined_generic_annotation_resolves_arguments() -> None:
+    result = analyze("""
+        class Box[T]:
+            value: T
+
+        fn use(box: Box[int32]) -> None:
+            return
+    """)
+
+    parameter_type = result["symbols"]["use"].type.parameters[0]
+    assert str(parameter_type) == "Box[int32]"
+    assert parameter_type.arguments[0].name == "int32"
+
+
+def test_unknown_generic_name_is_rejected() -> None:
+    rejects("let value: Missing[int32] = None", "Unknown generic type 'Missing'")
+
+
+def test_duplicate_generic_parameters_are_rejected() -> None:
+    rejects("fn identity[T, T](value: T) -> T:\n    return value", "Duplicate type parameter 'T'")
+
+
+def test_generic_application_arity_is_validated() -> None:
+    rejects(
+        "class Box[T]:\n    value: T\n\nfn use(box: Box[int32, string]) -> None:\n    return",
+        "Generic type 'Box' expects 1 argument(s), got 2",
+    )
+
+
+def test_type_parameters_must_be_bound() -> None:
+    rejects("fn bad(value: T) -> None:\n    return", "Unknown type 'T'")
+
+
+def test_generic_class_call_specializes_constructor_and_result() -> None:
+    result = analyze("""
+        class Box[T]:
+            value: T
+
+            fn new(value: T):
+                self.value = value
+
+        fn main() -> None:
+            let box: Box[int32] = Box[int32](42)
+    """)
+
+    call = result["body"][1].children[0].children[0]
+    assert call.metadata["resolved_type_arguments"] == (INT32,)
+    assert call.metadata["specialized_signature"].parameters == (INT32,)
+    assert result["node_types"][id(call)] == GenericType(result["symbols"]["Box"].type, (INT32,))
+
+
+def test_generic_class_member_access_substitutes_attribute_type() -> None:
+    result = analyze("""
+        class Box[T]:
+            value: T
+
+            fn new(value: T):
+                self.value = value
+
+        fn main() -> None:
+            let box: Box[int32] = Box[int32](42)
+            let value: int32 = box.value
+    """)
+
+    assert result["diagnostics"] == []
+
+
+def test_generic_class_call_can_infer_type_from_constructor_argument() -> None:
+    result = analyze("""
+        class Box[T]:
+            value: T
+
+            fn new(value: T):
+                self.value = value
+
+        fn main() -> None:
+            let box = Box(42)
+    """)
+
+    call = result["body"][1].children[0].children[0]
+    assert call.metadata["resolved_type_arguments"] == (INT32,)
+
+
+def test_generic_class_call_rejects_wrong_type_argument_arity() -> None:
+    rejects(
+        """
+        class Box[T]:
+            value: T
+
+            fn new(value: T):
+                self.value = value
+
+        fn main() -> None:
+            let box = Box[int32, string](42)
+    """,
+        "Class 'Box' expects 1 type argument(s), got 2",
+    )
+
+
+def test_generic_class_call_checks_explicit_constructor_type() -> None:
+    with pytest.raises(ExceptionGroup) as error:
+        analyze("""
+            class Box[T]:
+                value: T
+
+                fn new(value: T):
+                    self.value = value
+
+            fn main() -> None:
+                let box = Box[string](42)
+        """)
+
+    assert any(isinstance(item, TypeMismatchError) for item in error.value.exceptions)
+
+
+def test_generic_class_call_requires_explicit_or_inferable_type_arguments() -> None:
+    with pytest.raises(ExceptionGroup) as error:
+        analyze("""
+            class Box[T]:
+                value: int32 = 0
+
+                fn new():
+                    return self
+
+            fn main() -> None:
+                let box = Box()
+        """)
+
+    assert any("Could not infer type parameter 'T'" in str(item) for item in error.value.exceptions)
+
+
+def test_generic_instance_method_infers_its_own_type_parameter() -> None:
+    result = analyze(
+        """
+        class Box[T]:
+            value: T
+
+            fn new(value: T):
+                self.value = value
+
+            fn convert[U](value: U) -> U:
+                return value
+
+        fn main() -> None:
+            let box: Box[int32] = Box[int32](1)
+            let value: string = box.convert('x')
+        """
+    )
+
+    member_call = result["body"][1].children[1].children[0].children[0]
+    assert member_call.metadata["resolved_type_arguments"] == (STRING,)
+
+
+def test_generic_class_call_infers_from_expected_result_type() -> None:
+    result = analyze(
+        """
+        class Box[T]:
+            value: int32 = 0
+
+            fn new():
+                return self
+
+        fn make() -> Box[string]:
+            return Box()
+        """
+    )
+
+    call = result["body"][1].children[0].children[0]
+    assert call.metadata["resolved_type_arguments"] == (STRING,)
+
+
+def test_generic_inference_preserves_omitted_default_parameters() -> None:
+    result = analyze("""
+        fn choose[T](first: int32 = 1, second: T) -> T:
+            return second
+
+        fn main() -> None:
+            let value: string = choose(second='x')
+    """)
+
+    call = result["body"][1].children[0].children[0]
+    assert call.metadata["resolved_type_arguments"] == (STRING,)
+
+
+def test_generic_method_substitution_composes_transitive_inheritance() -> None:
+    result = analyze("""
+        class Base[T]:
+            value: T
+
+            fn new(value: T):
+                self.value = value
+
+            fn get(self) -> T:
+                return self.value
+
+        class Mid[U](Base[U]):
+            marker: int32 = 0
+
+        class Child[V](Mid[V]):
+            marker2: int32 = 0
+
+        fn main() -> None:
+            let child: Child[int32] = Child[int32]()
+            let value: int32 = child.get()
+    """)
+
+    assert result["diagnostics"] == []

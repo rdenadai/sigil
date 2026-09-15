@@ -8,6 +8,7 @@ from src.analyzer.base import AnalyzerBase
 from src.analyzer.collections import CollectionAnalyzerMixin
 from src.analyzer.patterns import PatternAnalyzerMixin
 from src.analyzer.expressions import ExpressionAnalyzerMixin
+from src.analyzer.generics import GenericAnalyzerMixin
 from src.analyzer.statements import StatementAnalyzerMixin
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ModuleSymbol
 from src.analyzer.types import (
@@ -16,6 +17,8 @@ from src.analyzer.types import (
     NONE,
     ClassType,
     FunctionType,
+    GenericType,
+    SemanticType,
 )
 from src.parser.schema import ASTType
 
@@ -23,6 +26,7 @@ from src.parser.schema import ASTType
 class SemanticAnalyzer(
     CollectionAnalyzerMixin,
     PatternAnalyzerMixin,
+    GenericAnalyzerMixin,
     ExpressionAnalyzerMixin,
     StatementAnalyzerMixin,
     AnalyzerBase,
@@ -63,6 +67,8 @@ class SemanticAnalyzer(
             name = node.value.name
             if self.current_scope.contains_local(name):
                 self._raise_error(f"Function '{name}' already declared", node)
+            type_parameters = self._type_parameter_names(node.value.type_parameters, node)
+            self._push_type_parameters(type_parameters)
             params = tuple(
                 self._type_from_ast(param.declared_type)
                 if param.declared_type is not None
@@ -74,6 +80,7 @@ class SemanticAnalyzer(
                 if node.value.return_type_node is not None
                 else self._annotation_type(node.value.return_type, node.value.return_type_name)
             )
+            self._pop_type_parameters()
             if node.type == ASTType.MAIN_DECLARATION:
                 returns = INT32
             self.current_scope.define(
@@ -88,6 +95,7 @@ class SemanticAnalyzer(
                         tuple(param.default for param in node.value.params),
                     ),
                     node,
+                    type_parameters=type_parameters,
                 ),
             )
 
@@ -97,9 +105,54 @@ class SemanticAnalyzer(
                 continue
             if self.current_scope.contains_local(node.value):
                 self._raise_error(f"Class '{node.value}' already declared", node)
+            type_parameters = self._type_parameter_names(node.metadata.get("type_parameters", ()), node)
             bases = tuple(node.metadata.get("bases", ()))
-            self.current_scope.define(node.value, ClassSymbol(node.value, ClassType(node.value, bases), bases=bases))
+            self.current_scope.define(
+                node.value,
+                ClassSymbol(node.value, ClassType(node.value, bases), bases=bases, type_parameters=type_parameters),
+            )
+        self._resolve_class_bases()
         self._validate_class_mro()
+
+    def _resolve_class_bases(self) -> None:
+        classes = {
+            name: symbol for name, symbol in self.current_scope.symbols.items() if isinstance(symbol, ClassSymbol)
+        }
+        nodes = {node.value: node for node in self._ast.get("body", []) if node.type == ASTType.CLASS_DECLARATION}
+        for name, symbol in classes.items():
+            node = nodes[name]
+            self._push_type_parameters(symbol.type_parameters)
+            try:
+                base_types: list[SemanticType] = []
+                substitutions: list[dict[str, SemanticType]] = []
+                for base_node in node.metadata.get("base_type_arguments", ()):
+                    base_name = str(base_node.value)
+                    base_symbol = classes.get(base_name)
+                    if base_symbol is None:
+                        self._raise_error(f"Unknown base class '{base_name}'", node)
+                    assert base_symbol is not None
+                    arguments = (
+                        tuple(self._type_from_ast(argument) for argument in base_node.children)
+                        if base_node.type == ASTType.GENERIC_TYPE
+                        else ()
+                    )
+                    expected = len(base_symbol.type_parameters)
+                    if arguments and not expected:
+                        self._raise_error(f"'{base_name}' is not a generic base", base_node)
+                    if len(arguments) != expected:
+                        self._raise_error(
+                            f"Generic base '{base_name}' expects {expected} argument(s), got {len(arguments)}",
+                            base_node,
+                        )
+                    for argument, argument_node in zip(arguments, base_node.children, strict=True):
+                        if argument.name == "Unknown" and argument_node.type == ASTType.IDENTIFIER:
+                            self._raise_error(f"Unknown type '{argument_node.value}'", argument_node)
+                    base_types.append(GenericType(base_symbol.type, arguments) if arguments else base_symbol.type)
+                    substitutions.append(dict(zip(base_symbol.type_parameters, arguments, strict=True)))
+                symbol.base_types = tuple(base_types)
+                symbol.base_substitutions = tuple(substitutions)
+            finally:
+                self._pop_type_parameters()
 
     def _validate_class_mro(self) -> None:
         classes = {
@@ -135,6 +188,7 @@ class SemanticAnalyzer(
                 )
                 if candidate is None:
                     self._raise_error(f"Inconsistent method resolution order for '{name}'", nodes[name])
+                assert candidate is not None
                 result.append(candidate)
                 for sequence in parent_mros:
                     if sequence and sequence[0] == candidate:

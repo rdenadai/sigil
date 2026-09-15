@@ -12,6 +12,7 @@ including reserved forms that current parser may reject.
 - [17. Result and try](17-result-and-try.md)
 - [18. Junctions](18-junctions.md)
 - [19. Custom numeric literals](19-custom-numeric-literals.md)
+- [20. Generics](20-generics.md)
 
 ## See also
 

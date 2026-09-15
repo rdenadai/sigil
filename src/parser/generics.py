@@ -1,0 +1,74 @@
+"""Generic type grammar for the parser."""
+
+from src.lexer import TokenDelimiter, TokenIdentifier, TokenKeyword
+from src.parser.constants import TYPE_ANNOTATIONS
+from src.parser.schema import ASTNode, ASTType
+
+
+class GenericParserMixin:
+    """Generic type annotation grammar."""
+
+    def _parse_type_parameters(self) -> tuple[str, ...]:
+        """Parse declaration type parameters such as ``[T, E]``."""
+        self._match({TokenDelimiter.LBRACKET})
+        parameters = [self._match({TokenIdentifier.IDENTIFIER}).value]
+        while self._accept({TokenDelimiter.COMMA}):
+            parameters.append(self._match({TokenIdentifier.IDENTIFIER}).value)
+        self._match({TokenDelimiter.RBRACKET})
+        return tuple(parameters)
+
+    def _looks_like_explicit_application(self) -> bool:
+        """Return whether ``name[...]`` is followed by a call parenthesis."""
+        if self._next_token() is None or self._next_token().type != TokenDelimiter.LBRACKET:
+            return False
+        depth = 1
+        for offset, token in enumerate(self.tokens[self.pos + 2 :], start=self.pos + 2):
+            if token.type == TokenDelimiter.LBRACKET:
+                depth += 1
+            elif token.type == TokenDelimiter.RBRACKET:
+                depth -= 1
+                if depth == 0:
+                    return offset + 1 < len(self.tokens) and self.tokens[offset + 1].type == TokenDelimiter.LPAREN
+        return False
+
+    def _parse_type(self) -> ASTNode:
+        """Parse a type annotation, including generic form ``list[int32]``.
+
+        Returns:
+            ``IDENTIFIER`` node when the annotation is a bare type (scalar,
+            custom, or collection without parameters). ``GENERIC_TYPE`` node
+            when the annotation is parameterized (e.g. ``list[int32]``,
+            ``map[int32, string]``). ``GENERIC_TYPE.children`` carries the
+            element (or key, value) type AST.
+        """
+        token = self._match(TYPE_ANNOTATIONS | {TokenIdentifier.IDENTIFIER, TokenKeyword.UNION, TokenKeyword.SELF_TYPE})
+
+        type_name = (
+            token.type
+            if token.type in TYPE_ANNOTATIONS
+            else ("Self" if token.type == TokenKeyword.SELF_TYPE else token.value)
+        )
+        if not self._accept({TokenDelimiter.LBRACKET}):
+            return ASTNode(type=ASTType.IDENTIFIER, value=type_name, token=token)
+
+        args = [self._parse_type()]
+        while self._accept({TokenDelimiter.COMMA}):
+            args.append(self._parse_type())
+
+        self._match({TokenDelimiter.RBRACKET})
+        return ASTNode(type=ASTType.GENERIC_TYPE, value=type_name, children=args, token=token)
+
+    def _looks_like_generic_type(self) -> bool:
+        """Return whether current tokens begin a generic type annotation."""
+        token = self._current_token()
+        next_token = self._next_token()
+        return (
+            token is not None
+            and token.type
+            in TYPE_ANNOTATIONS | {TokenIdentifier.IDENTIFIER, TokenKeyword.UNION, TokenKeyword.SELF_TYPE}
+            and next_token is not None
+            and next_token.type == TokenDelimiter.LBRACKET
+        )
+
+
+__all__ = ["GenericParserMixin"]

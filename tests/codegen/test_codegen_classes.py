@@ -66,6 +66,242 @@ def test_codegen_constructor_allocates_and_returns_self_implicitly() -> None:
     assert 'call %"sigil.class.Counter"* @"Counter.new"(i32 42)' in ir_text
 
 
+def test_codegen_monomorphizes_generic_class_constructor_and_field_read() -> None:
+    source = dedent(
+        """
+        class Box[T]:
+            value: T
+
+            fn new(value: T):
+                self.value = value
+
+        fn main() -> None:
+            let box: Box[int32] = Box[int32](42)
+            let value: int32 = box.value
+        """
+    )
+    analysis = SemanticAnalyzer(Parser(Lexer("generic-class.sl", source.splitlines()).tokenize()).parse()).analyze()
+    ir_text = CodeGenerator(analysis).generate()
+
+    assert '%"sigil.class.Box.int32" = type' in ir_text
+    assert 'define %"sigil.class.Box.int32"* @"Box.int32.new"(i32' in ir_text
+    assert 'call %"sigil.class.Box.int32"* @"Box.int32.new"(i32 42)' in ir_text
+    assert "load i32, i32*" in ir_text
+
+
+def test_codegen_lowers_generic_nested_field_types() -> None:
+    source = dedent(
+        """
+        class Box[T]:
+            values: list[T]
+
+            fn new(values: list[T]):
+                self.values = values
+
+        fn main() -> None:
+            let values: list[int32] = [1, 2]
+            let box: Box[int32] = Box[int32](values)
+        """
+    )
+    analysis = SemanticAnalyzer(Parser(Lexer("generic-nested.sl", source.splitlines()).tokenize()).parse()).analyze()
+    CodeGenerator(analysis).generate()
+
+
+def test_codegen_lowers_generic_method_dispatch() -> None:
+    source = dedent(
+        """
+        class Box[T]:
+            value: T
+
+            fn new(value: T):
+                self.value = value
+
+            fn get(self) -> T:
+                return self.value
+
+        fn main() -> None:
+            let box: Box[int32] = Box[int32](42)
+            let value: int32 = box.get()
+        """
+    )
+    analysis = SemanticAnalyzer(Parser(Lexer("generic-method.sl", source.splitlines()).tokenize()).parse()).analyze()
+    ir_text = CodeGenerator(analysis).generate()
+
+    assert 'define i32 @"Box.int32.get"' in ir_text
+
+
+def test_codegen_monomorphizes_generic_method() -> None:
+    source = dedent(
+        """
+        class Box[T]:
+            value: T
+
+            fn new(value: T):
+                self.value = value
+
+            fn convert[U](value: U) -> U:
+                return value
+
+        fn main() -> None:
+            let box: Box[int32] = Box[int32](1)
+            let value: string = box.convert('x')
+        """
+    )
+    analysis = SemanticAnalyzer(
+        Parser(Lexer("generic-method-specialized.sl", source.splitlines()).tokenize()).parse()
+    ).analyze()
+    ir_text = CodeGenerator(analysis).generate()
+
+    assert 'define i8* @"Box.int32.convert.string"' in ir_text
+
+
+def test_codegen_monomorphizes_generic_static_method() -> None:
+    source = dedent(
+        """
+        class Convert:
+            static fn identity[T](value: T) -> T:
+                return value
+
+        fn main() -> None:
+            let value: string = Convert.identity('x')
+        """
+    )
+    analysis = SemanticAnalyzer(
+        Parser(Lexer("generic-static-method.sl", source.splitlines()).tokenize()).parse()
+    ).analyze()
+    ir_text = CodeGenerator(analysis).generate()
+
+    assert 'define i8* @"Convert.identity.string"' in ir_text
+
+
+def test_codegen_monomorphizes_inherited_generic_method() -> None:
+    source = dedent(
+        """
+        class Base[T]:
+            value: T
+
+            fn new(value: T):
+                self.value = value
+
+            fn convert[U](value: U) -> U:
+                return value
+
+        class Child[V](Base[V]):
+            fn new(value: V):
+                super(value=value)
+
+        fn main() -> None:
+            let child: Child[int32] = Child[int32](1)
+            let value: string = child.convert('x')
+        """
+    )
+    analysis = SemanticAnalyzer(Parser(Lexer("inherited-generic.sl", source.splitlines()).tokenize()).parse()).analyze()
+    ir_text = CodeGenerator(analysis).generate()
+
+    assert 'define i8* @"Child.int32.convert.string"' in ir_text
+
+
+def test_codegen_lowers_generic_calls_inside_generic_methods() -> None:
+    source = dedent(
+        """
+        fn identity[T](value: T) -> T:
+            return value
+
+        class Box[T]:
+            fn new():
+                return self
+
+            fn convert[U](value: U) -> U:
+                return identity(value)
+
+        fn main() -> None:
+            let box: Box[int32] = Box[int32]()
+            let value: string = box.convert('x')
+        """
+    )
+    analysis = SemanticAnalyzer(Parser(Lexer("nested-generic.sl", source.splitlines()).tokenize()).parse()).analyze()
+    ir_text = CodeGenerator(analysis).generate()
+
+    assert 'define i8* @"identity.string"' in ir_text
+
+
+def test_codegen_handles_recursive_generic_layouts() -> None:
+    source = dedent(
+        """
+        class Node[T]:
+            next: Option[Node[T]]
+
+        fn main() -> None:
+            let node: Node[int32] = Node[int32]()
+        """
+    )
+    analysis = SemanticAnalyzer(Parser(Lexer("recursive-generic.sl", source.splitlines()).tokenize()).parse()).analyze()
+
+    CodeGenerator(analysis).generate()
+
+
+def test_codegen_lowers_parameterized_inherited_layout_method_and_constructor() -> None:
+    source = dedent(
+        """
+        class Base[T]:
+            value: T
+
+            fn new(value: T):
+                self.value = value
+
+            fn get(self) -> T:
+                return self.value
+
+        class Child[U](Base[U]):
+            fn new(value: U):
+                super(value)
+
+        fn main() -> None:
+            let child: Child[int32] = Child[int32](42)
+            let value: int32 = child.get()
+        """
+    )
+    analysis = SemanticAnalyzer(
+        Parser(Lexer("generic-inheritance.sl", source.splitlines()).tokenize()).parse()
+    ).analyze()
+    ir_text = CodeGenerator(analysis).generate()
+
+    assert '%"sigil.class.Child.int32" = type {i64, %"sigil.vtable.Child.int32"*, i32}' in ir_text
+    assert 'define %"sigil.class.Child.int32"* @"Child.int32.new"' in ir_text
+    assert 'define i32 @"Child.int32.get"' in ir_text
+
+
+def test_codegen_lowers_concrete_inherited_generic_layout_method_and_constructor() -> None:
+    source = dedent(
+        """
+        class Base[T]:
+            value: T
+
+            fn new(value: T):
+                self.value = value
+
+            fn get(self) -> T:
+                return self.value
+
+        class IntChild(Base[int32]):
+            fn new(value: int32):
+                super(value)
+
+        fn main() -> None:
+            let child: IntChild = IntChild(42)
+            let value: int32 = child.get()
+        """
+    )
+    analysis = SemanticAnalyzer(
+        Parser(Lexer("concrete-inheritance.sl", source.splitlines()).tokenize()).parse()
+    ).analyze()
+    ir_text = CodeGenerator(analysis).generate()
+
+    assert '%"sigil.class.IntChild" = type {i64, %"sigil.vtable.IntChild"*, i32}' in ir_text
+    assert 'define %"sigil.class.IntChild"* @"IntChild.new"' in ir_text
+    assert 'define i32 @"IntChild.get"' in ir_text
+
+
 def test_codegen_lowers_super_into_parent_initialization_without_second_allocation() -> None:
     source = dedent(
         """
