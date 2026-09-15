@@ -173,6 +173,15 @@ def can_assign(target: SemanticType, value: SemanticType) -> bool:
     """Return whether ``value`` can be assigned to ``target``."""
     if isinstance(target, UnknownType) or isinstance(value, UnknownType):
         return True
+    if isinstance(target, FunctionType) and isinstance(value, FunctionType):
+        return (
+            len(target.parameters) == len(value.parameters)
+            and all(
+                _same_callable_type(expected, actual)
+                for expected, actual in zip(target.parameters, value.parameters, strict=True)
+            )
+            and _same_callable_type(target.returns, value.returns)
+        )
     if target == value:
         return True
     if value == NONE and isinstance(target, OptionType):
@@ -189,10 +198,8 @@ def can_assign(target: SemanticType, value: SemanticType) -> bool:
         return True
     if target == OBJECT and isinstance(value, ClassType):
         return True
-    if target == CALLABLE and isinstance(value, FunctionType):
+    if isinstance(target, PrimitiveType) and target == CALLABLE and isinstance(value, FunctionType):
         return True
-    if isinstance(target, FunctionType) and isinstance(value, FunctionType):
-        return target.parameters == value.parameters and target.returns == value.returns
     if isinstance(target, ClassType) and isinstance(value, ClassType):
         return target.name == value.name or target.name in value.bases
     if isinstance(target, OptionType) and isinstance(value, OptionType):
@@ -218,6 +225,19 @@ def can_assign(target: SemanticType, value: SemanticType) -> bool:
     if isinstance(value, UnionType):
         return all(can_assign(target, member) for member in value.members)
     return False
+
+
+def _same_callable_type(left: SemanticType, right: SemanticType) -> bool:
+    if isinstance(left, FunctionType) and isinstance(right, FunctionType):
+        return (
+            len(left.parameters) == len(right.parameters)
+            and all(
+                _same_callable_type(expected, actual)
+                for expected, actual in zip(left.parameters, right.parameters, strict=True)
+            )
+            and _same_callable_type(left.returns, right.returns)
+        )
+    return left == right
 
 
 def can_cast(source: SemanticType, target: SemanticType) -> bool:

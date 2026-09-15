@@ -8,8 +8,6 @@ dispatch in ``ParserBase.parse``) resolve through the public
 ``Parser`` class.
 """
 
-from typing import Any
-
 from src.lexer import (
     TokenAnnotationTypes,
     TokenDelimiter,
@@ -20,6 +18,7 @@ from src.lexer import (
     TokenLiteral,
     TokenOperator,
 )
+from src.parser.callables import CallableParserMixin
 from src.parser.constants import (
     COMPARISON_OPERATORS,
     COMPOUND_ASSIGNMENT_OPERATORS,
@@ -27,14 +26,13 @@ from src.parser.constants import (
     TYPE_ANNOTATIONS,
 )
 from src.parser.schema import (
-    ASTFunctionDeclaration,
     ASTNode,
     ASTType,
     ParserError,
 )
 
 
-class ExpressionParserMixin:
+class ExpressionParserMixin(CallableParserMixin):
     """Expression-level grammar: literals, operators, types, and pipes."""
 
     def _factor(self) -> ASTNode:
@@ -108,37 +106,7 @@ class ExpressionParserMixin:
                 or self._looks_like_explicit_application()
             )
         ):
-            identifier_token = self._match(
-                {
-                    TokenIdentifier.IDENTIFIER,
-                    TokenIdentifier.PLACEHOLDER,
-                    TokenAnnotationTypes.COMPLEX,
-                    TokenKeyword.SUPER,
-                }
-            )
-            type_arguments = []
-            if self._accept({TokenDelimiter.LBRACKET}):
-                type_arguments.append(self._parse_type())
-                while self._accept({TokenDelimiter.COMMA}):
-                    type_arguments.append(self._parse_type())
-                self._match({TokenDelimiter.RBRACKET})
-            self._match({TokenDelimiter.LPAREN})
-            args = []
-            if (token_i := self._current_token()) and token_i.type != TokenDelimiter.RPAREN:
-                args.append(self._call_argument())
-                while (token_k := self._current_token()) and token_k.type == TokenDelimiter.COMMA:
-                    self._match({TokenDelimiter.COMMA})
-                    args.append(self._call_argument())
-            self._match({TokenDelimiter.RPAREN})
-            node = ASTNode(
-                type=ASTType.CALL_EXPRESSION,
-                value=identifier_token.value,
-                children=args,
-                token=identifier_token,
-            )
-            if type_arguments:
-                node.metadata["type_arguments"] = tuple(type_arguments)
-            return node
+            return self._call_expression()
 
         # Collection literals
         if token.type == TokenKeyword.MATCH:
@@ -177,6 +145,9 @@ class ExpressionParserMixin:
         }:
             self._advance()
             node = ASTNode(type=ASTType.IDENTIFIER, value=token.value, token=token)
+            if self._current_token() and self._current_token().type == TokenDelimiter.LBRACKET:
+                if self._looks_like_type_arguments():
+                    node.metadata["type_arguments"] = self._parse_type_arguments()
             # Chain member access (a.b.c)
             nodes = []
             while _ := self._accept({TokenDelimiter.DOT}):
@@ -236,37 +207,7 @@ class ExpressionParserMixin:
         # `_get_wrapped_params` after a leading `(` (handled by the call
         # dispatch above). We peek for `=>` to know which case we are in.
         if token.type in {TokenKeyword.LAMBDA, TokenKeywordSpecial.LAMBDA_SPECIAL}:
-            self._match({TokenKeyword.LAMBDA, TokenKeywordSpecial.LAMBDA_SPECIAL})
-
-            params: list[Any]
-            return_type_token: TokenAnnotationTypes = TokenAnnotationTypes.NONE
-            return_type_name = None
-            cur = self._current_token()
-            if cur is not None and cur.type == TokenOperator.DOUBLE_ARROW:
-                # Zero-param curried lambda: `lambda => body`
-                params = []
-            else:
-                params = self._get_wrapped_params()
-                if self._accept({TokenOperator.ARROW}):
-                    return_type_token, return_type_name = self._define_attribute_type()
-            self._match({TokenOperator.DOUBLE_ARROW})
-
-            if (token_n := self._next_token()) and token_n.type == TokenIndentation.INDENT:
-                body = self._get_wrapped_block()
-            else:
-                body = [self._expression()]
-
-            return ASTNode(
-                type=ASTType.LAMBDA_EXPRESSION,
-                value=ASTFunctionDeclaration(
-                    name="<lambda>",
-                    params=params,
-                    return_type=return_type_token,
-                    return_type_name=return_type_name,
-                ),
-                children=body,
-                token=token,
-            )
+            return self._lambda_expression(token)
 
         # String Template
         if token.type == TokenDelimiter.BACKSTICK:
@@ -313,26 +254,6 @@ class ExpressionParserMixin:
             return ASTNode(type=ASTType.STRING_TEMPLATE, children=segments, token=token)
 
         raise ParserError("Unexpected token in expression", token.type, token.value, token.line, token.column)
-
-    def _call_argument(self) -> ASTNode:
-        """Parse a positional or named call argument."""
-        token = self._current_token()
-        next_token = self._next_token()
-        if (
-            token is not None
-            and token.type in {TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER}
-            and next_token is not None
-            and next_token.type == TokenOperator.EQUAL
-        ):
-            self._advance()
-            self._match({TokenOperator.EQUAL})
-            return ASTNode(
-                type=ASTType.NAMED_ARGUMENT,
-                value=token.value,
-                children=[self._expression()],
-                token=token,
-            )
-        return self._expression()
 
     def _unary(self) -> ASTNode:
         """Parses unary operators."""
@@ -796,4 +717,4 @@ class ExpressionParserMixin:
         return ASTNode(type=ASTType.SET_LITERAL, children=elements, token=token)
 
 
-__all__ = ["ExpressionParserMixin"]
+__all__ = ["CallableParserMixin", "ExpressionParserMixin"]

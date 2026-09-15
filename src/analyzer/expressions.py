@@ -4,11 +4,11 @@ from __future__ import annotations
 
 from copy import deepcopy
 from src.analyzer.base import AnalyzerBase, LITERAL_TYPES
+from src.analyzer.callables import CallableAnalyzerMixin
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ModuleSymbol, VariableSymbol
 from src.analyzer.types import (
     BOOL,
     BYTE,
-    CALLABLE,
     COMPLEX,
     FLOAT32,
     FLOAT64,
@@ -29,14 +29,14 @@ from src.analyzer.types import (
     common_type,
 )
 from src.analyzer.schema import TypeMismatchError
-from src.lexer.token import TokenKeyword, TokenOperator
+from src.lexer.token import TokenAnnotationTypes, TokenKeyword, TokenOperator
 from src.parser.schema import ASTNode, ASTType
 
 
 NUMERIC_TYPES = {INT8, INT32, INT64, FLOAT32, FLOAT64, COMPLEX}
 
 
-class ExpressionAnalyzerMixin(AnalyzerBase):
+class ExpressionAnalyzerMixin(CallableAnalyzerMixin, AnalyzerBase):
     """Expression visitors mixed into ``SemanticAnalyzer``."""
 
     def _visit_NamedArgument(self, node: ASTNode) -> ASTNode:
@@ -63,6 +63,34 @@ class ExpressionAnalyzerMixin(AnalyzerBase):
         symbol = self.current_scope.lookup(node.value)
         if symbol is None:
             self._raise_error(f"Undefined variable '{node.value}'", node)
+        if isinstance(symbol, FunctionSymbol):
+            if symbol.type_parameters:
+                type_arguments = node.metadata.get("type_arguments", ())
+                if not type_arguments:
+                    self._raise_error(f"Generic function '{node.value}' requires explicit specialization", node)
+                if len(type_arguments) != len(symbol.type_parameters):
+                    self._raise_error(
+                        f"Function '{node.value}' expects {len(symbol.type_parameters)} type argument(s), "
+                        f"got {len(type_arguments)}",
+                        node,
+                    )
+                self._push_type_parameters(symbol.type_parameters)
+                try:
+                    bindings = {
+                        name: self._type_from_ast(type_node)
+                        for name, type_node in zip(symbol.type_parameters, type_arguments, strict=True)
+                    }
+                finally:
+                    self._pop_type_parameters()
+                signature = self._substitute_type(symbol.type, bindings)
+                node.metadata["resolved_type_arguments"] = tuple(bindings[name] for name in symbol.type_parameters)
+                node.metadata["specialized_signature"] = signature
+                self._record_type(node, signature)
+                return node
+            if node.metadata.get("type_arguments"):
+                self._raise_error(f"Function '{node.value}' is not generic", node)
+            self._record_type(node, symbol.type)
+            return node
         self._record_type(node, symbol.type)
         return node
 
@@ -300,8 +328,6 @@ class ExpressionAnalyzerMixin(AnalyzerBase):
     def _visit_TryExpression(self, node: ASTNode) -> ASTNode:
         value = self._safe_visit(node.children[0])
         value_type = self._node_type(value)
-        from src.analyzer.types import ResultType
-
         if isinstance(value_type, ResultType):
             if not self._function_return_types or not isinstance(self._function_return_types[-1], ResultType):
                 self._raise_error(
@@ -324,13 +350,34 @@ class ExpressionAnalyzerMixin(AnalyzerBase):
     def _visit_LambdaExpression(self, node: ASTNode) -> ASTNode:
         """Analyze a lambda expression in its parameter scope."""
         declaration = node.value
+        descendants = list(node.children)
+        for child in descendants:
+            descendants.extend(child.children)
+        if self._class_stack and any(
+            self._resolves_to_receiver(child.value)
+            for child in descendants
+            if child.type in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}
+        ):
+            self._raise_error("Lambdas cannot capture self because this creates an uncollectable cycle", node)
+        expected = self._expected_expression_type
+        expected_parameters = expected.parameters if isinstance(expected, FunctionType) else ()
         parameters = tuple(
             self._type_from_ast(param.declared_type)
             if param.declared_type is not None
-            else self._annotation_type(param.value, param.type_name)
-            for param in declaration.params
+            else (
+                expected_parameters[index]
+                if index < len(expected_parameters)
+                else self._annotation_type(param.value, param.type_name)
+            )
+            for index, param in enumerate(declaration.params)
         )
-        return_type = self._annotation_type(declaration.return_type, declaration.return_type_name)
+        return_type = (
+            expected.returns
+            if isinstance(expected, FunctionType)
+            and declaration.return_type_name is None
+            and declaration.return_type in {None, TokenAnnotationTypes.NONE}
+            else self._annotation_type(declaration.return_type, declaration.return_type_name)
+        )
         previous_scope = self.current_scope
         self._enter_scope()
         for param, parameter_type in zip(declaration.params, parameters, strict=True):
@@ -354,114 +401,19 @@ class ExpressionAnalyzerMixin(AnalyzerBase):
         )
         return node
 
-    def _visit_CallExpression(self, node: ASTNode) -> ASTNode:
-        """Analyze a call expression and bind its arguments."""
-        if node.value == "super":
-            if not self._class_stack or len(self._class_stack[-1].mro) < 2:
-                self._raise_error("super is only valid in a derived constructor", node)
-            if not self._function_return_types or self._current_function_name != "new":
-                self._raise_error("super is only valid in a constructor", node)
-            parent = self.current_scope.lookup(self._class_stack[-1].mro[1])
-            constructor = parent.methods.get("new") if isinstance(parent, ClassSymbol) else None
-            if constructor is None and len(self._class_stack[-1].bases) == 1:
-                self._raise_error("Parent class has no constructor", node)
-            if len(self._class_stack[-1].bases) > 1:
-                self._check_super_pool(node)
-            elif constructor is not None:
-                signature = self._substitute_type(
-                    constructor.type, self._base_type_bindings(self._class_stack[-1], self._class_stack[-1].bases[0])
-                )
-                self._check_call(node, signature, bound=False)
-            self._record_type(node, NONE)
-            return node
-        symbol = self.current_scope.lookup(str(node.value))
-        if isinstance(symbol, ClassSymbol):
-            constructor = symbol.methods.get("new")
-            if constructor is not None:
-                signature = self._specialize_class_call(node, constructor.type, symbol)
-                self._bind_call_arguments(node, signature, bound=True)
-            elif node.children:
-                self._raise_error(f"Constructor '{node.value}' expects 0 arguments, got {len(node.children)}", node)
-            elif any(
-                field.value is None and not isinstance(field.type, OptionType) for field in symbol.attributes.values()
-            ):
-                self._raise_error(f"Class '{node.value}' has required fields but no constructor", node)
-            elif symbol.type_parameters:
-                signature = self._specialize_class_call(node, FunctionType("new"), symbol)
-                self._bind_call_arguments(node, signature, bound=True)
-            arguments = tuple(node.metadata.get("resolved_type_arguments", ()))
-            self._record_type(node, GenericType(symbol.type, arguments) if arguments else symbol.type)
-            return node
-        if symbol is None or not isinstance(symbol, (FunctionSymbol, VariableSymbol)):
-            self._raise_error(f"Unknown callable '{node.value}'", node)
-        signature = symbol.type if isinstance(symbol.type, FunctionType) else symbol.signature
-        if not isinstance(signature, FunctionType):
-            self._raise_error(f"'{node.value}' is not callable", node)
-        arguments = self._visit_call_arguments(node, signature)
-        if node.value in {"Ok", "Err"} and len(arguments) != 1:
-            self._raise_error(f"{node.value} expects one argument", node)
-        if signature.parameters != (CALLABLE,):
-            signature = self._specialize_call(node, signature, symbol)
-            self._bind_call_arguments(node, signature)
-        if node.value == "Ok" and arguments:
-            result_type = ResultType(self._node_type(arguments[0]), UnknownType("unknown Result error"))
-        elif node.value == "Err" and arguments:
-            result_type = ResultType(UnknownType("unknown Result value"), self._node_type(arguments[0]))
-        else:
-            result_type = signature.returns
-        self._record_type(node, result_type)
-        return node
-
-    def _check_super_pool(self, node: ASTNode) -> None:
-        """Validate named values against every constructor in the concrete MRO."""
-        current = self._class_stack[-1]
-        if any(argument.type != ASTType.NAMED_ARGUMENT for argument in node.children):
-            self._raise_error("Multiple-inheritance super requires named arguments", node)
-        names: dict[str, SemanticType] = {}
-        required: set[str] = set()
-        for base_name in current.mro[1:]:
-            base = self.current_scope.lookup(base_name)
-            constructor = base.methods.get("new") if isinstance(base, ClassSymbol) else None
-            if constructor is None:
-                continue
-            declaration = constructor.declaration.value.fn
-            parameters = (
-                declaration.params[1:]
-                if declaration.params and declaration.params[0].name == "self"
-                else declaration.params
-            )
-            expected_types = (
-                constructor.type.parameters[1:] if parameters is not declaration.params else constructor.type.parameters
-            )
-            expected_types = tuple(
-                self._substitute_type(expected, self._base_type_bindings(current, base_name))
-                for expected in expected_types
-            )
-            for parameter, expected in zip(parameters, expected_types, strict=True):
-                if parameter.name in names:
-                    self._raise_error(f"Constructor parameter '{parameter.name}' collides in MRO", node)
-                names[parameter.name] = expected
-                if parameter.default is None:
-                    required.add(parameter.name)
-        bound: list[ASTNode] = []
+    def _resolves_to_receiver(self, name: object) -> bool:
+        """Check whether a referenced local is an alias of the current receiver."""
         seen: set[str] = set()
-        for argument in node.children:
-            name = str(argument.value)
-            if name not in names:
-                self._raise_error(f"Unknown super argument '{name}'", argument)
-            if name in seen:
-                self._raise_error(f"Argument '{name}' was provided more than once", argument)
-            seen.add(name)
-            value = self._safe_visit(argument.children[0])
-            if not can_assign(names[name], self._node_type(value)):
-                self._raise_error(f"Super argument '{name}' type mismatch", value, TypeMismatchError)
-            bound.append(value)
-        missing = [name for name in required if name not in seen]
-        if missing:
-            self._raise_error(f"Missing required super argument '{missing[0]}'", node)
-        node.metadata["bound_arguments"] = bound
-        node.metadata["bound_argument_names"] = tuple(argument.value for argument in node.children)
-        node.metadata["bound_argument_types"] = tuple(names[name] for name in node.metadata["bound_argument_names"])
+        current = str(name)
+        while current not in seen:
+            if current == "self":
+                return True
+            seen.add(current)
+            symbol = self.current_scope.lookup(current)
+            if not isinstance(symbol, VariableSymbol) or not isinstance(symbol.value, str):
+                return False
+            current = symbol.value
+        return False
 
     def _visit_PipeExpression(self, node: ASTNode) -> ASTNode:
         left = self._safe_visit(node.children[0])
@@ -547,7 +499,11 @@ class ExpressionAnalyzerMixin(AnalyzerBase):
             if symbol is None:
                 self._raise_error(f"Unknown member '{member_name}' on module '{receiver.name}'", member)
             if isinstance(member, ASTNode) and member.type == ASTType.CALL_EXPRESSION:
-                self._check_call(member, symbol.type, bound=False)
+                if isinstance(symbol, FunctionSymbol) and symbol.is_builtin:
+                    for argument in member.children:
+                        self._safe_visit(argument.children[0] if argument.type == ASTType.NAMED_ARGUMENT else argument)
+                else:
+                    self._check_call(member, symbol.type, bound=False)
             self._record_type(node, symbol.type.returns if isinstance(symbol.type, FunctionType) else symbol.type)
             return node
         receiver_type = receiver.type
@@ -725,23 +681,32 @@ class ExpressionAnalyzerMixin(AnalyzerBase):
         require_named: bool = False,
     ) -> list[ASTNode]:
         """Bind positional and named arguments to a signature."""
-        arguments = []
-        for child in node.children:
-            value = child.children[0] if child.type == ASTType.NAMED_ARGUMENT else child
-            arguments.append(
-                child
-                if value.type == ASTType.CALL_EXPRESSION and "resolved_type_arguments" in value.metadata
-                else self._safe_visit(child)
-            )
         has_receiver = bound and signature.parameter_names and signature.parameter_names[0] == "self"
         parameters = signature.parameters[1:] if has_receiver and signature.parameters else signature.parameters
-        if parameters == (CALLABLE,):
-            return arguments
         names = signature.parameter_names[1:] if has_receiver else signature.parameter_names
         defaults = signature.defaults[1:] if has_receiver else signature.defaults
         if len(names) != len(parameters):
             names = tuple(str(index) for index in range(len(parameters)))
         parameter_indices = {name: index for index, name in enumerate(names)}
+        arguments = []
+        position = 0
+        for child in node.children:
+            value = child.children[0] if child.type == ASTType.NAMED_ARGUMENT else child
+            index = parameter_indices.get(str(child.value)) if child.type == ASTType.NAMED_ARGUMENT else position
+            if child.type != ASTType.NAMED_ARGUMENT:
+                position += 1
+            previous = self._expected_expression_type
+            self._expected_expression_type = (
+                parameters[index] if index is not None and index < len(parameters) else None
+            )
+            try:
+                arguments.append(
+                    child
+                    if value.type == ASTType.CALL_EXPRESSION and "resolved_type_arguments" in value.metadata
+                    else self._safe_visit(child)
+                )
+            finally:
+                self._expected_expression_type = previous
         bound_arguments: list[ASTNode | None] = [None] * len(parameters)
         supplied = [False] * len(parameters)
         source_indices: list[int] = []
@@ -795,3 +760,6 @@ class ExpressionAnalyzerMixin(AnalyzerBase):
         node.metadata["bound_argument_types"] = parameters
         node.metadata["bound_argument_source_indices"] = source_indices
         return [argument for argument in bound_arguments if argument is not None]
+
+
+__all__ = ["CallableAnalyzerMixin", "ExpressionAnalyzerMixin"]

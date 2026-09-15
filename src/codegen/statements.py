@@ -29,11 +29,10 @@ class StatementCodegenMixin:
             raise self._error(f"Missing signature for function '{declaration.name}'")
         signature = signature or symbol.type
         function_name = function_name or declaration.name
-        function_type = ir.FunctionType(
-            self._llvm_type(signature.returns),
-            [self._llvm_type(parameter) for parameter in signature.parameters],
-        )
-        function = ir.Function(self.module, function_type, name=function_name)
+        function_type = self._callable_function_type(signature)
+        function = self.module.globals.get(function_name)
+        if not isinstance(function, ir.Function):
+            function = ir.Function(self.module, function_type, name=function_name)
         self._builder = ir.IRBuilder(function.append_basic_block("entry"))
         self._locals = {}
         self._local_semantic_types = {}
@@ -44,8 +43,9 @@ class StatementCodegenMixin:
         self._option_locals = []
         self._closure_locals = {}
         self._is_constructor = False
+        self.__dict__["_current_return_type"] = signature.returns
         for parameter, argument, parameter_type in zip(
-            declaration.params, function.args, signature.parameters, strict=True
+            declaration.params, function.args[1:], signature.parameters, strict=True
         ):
             slot = self._builder.alloca(argument.type, name=parameter.name)
             self._builder.store(argument, slot)
@@ -79,8 +79,12 @@ class StatementCodegenMixin:
                 if not statement.children and not is_main:
                     if not self._is_constructor:
                         raise self._error(f"Function '{function_name}' requires a return value")
+                current_return_type = getattr(self, "_current_return_type", None)
                 value = (
-                    self._emit_expression(statement.children[0])
+                    self._emit_expression(
+                        statement.children[0],
+                        current_return_type if isinstance(current_return_type, OptionType) else None,
+                    )
                     if statement.children
                     else (
                         self._builder.load(self._locals["self"], name="implicit_self")
@@ -90,10 +94,11 @@ class StatementCodegenMixin:
                 )
                 if (
                     statement.children
-                    and statement.children[0].type == ASTType.IDENTIFIER
+                    and statement.children[0].type in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}
                     and not (self._is_constructor and statement.children[0].value == "self")
                 ):
-                    self._retain_managed(value, self._local_semantic_types.get(str(statement.children[0].value)))
+                    return_type = getattr(self, "_current_return_type", None)
+                    self._retain_managed(value, return_type)
                 self._release_lists()
                 self._builder.ret(value)
                 return True
@@ -256,6 +261,9 @@ class StatementCodegenMixin:
         elif isinstance(semantic_type, (ClassType, GenericType)):
             name = f"sigil_class_{operation}"
             function_type = ir.FunctionType(ir.VoidType(), (ir.IntType(8).as_pointer(),))
+        elif isinstance(semantic_type, FunctionType):
+            name = f"sigil_closure_{operation}"
+            function_type = ir.FunctionType(ir.VoidType(), (ir.IntType(8).as_pointer(),))
         else:
             return None
         return self.module.globals.get(name) or ir.Function(self.module, function_type, name=name)
@@ -282,7 +290,9 @@ class StatementCodegenMixin:
             continue_block = self._builder.function.append_basic_block("after_retain_option")
             self._builder.cbranch(present, retain_block, continue_block)
             self._builder.position_at_end(retain_block)
-            if isinstance(semantic_type.inner, (ClassType, GenericType)):
+            if isinstance(semantic_type.inner, FunctionType):
+                payload = self._builder.extract_value(payload, 1, name="option_callable_environment_to_retain")
+            elif isinstance(semantic_type.inner, (ClassType, GenericType)):
                 payload = self._builder.bitcast(payload, ir.IntType(8).as_pointer())
             self._builder.call(runtime, (payload,))
             self._builder.branch(continue_block)
@@ -290,6 +300,10 @@ class StatementCodegenMixin:
             return
         runtime = self._managed_runtime(semantic_type, "retain")
         if runtime is None:
+            return
+        if isinstance(semantic_type, FunctionType):
+            value = self._builder.extract_value(value, 1, name="closure_environment_to_retain")
+            self._builder.call(runtime, (value,))
             return
         if isinstance(semantic_type, (ClassType, GenericType)):
             value = self._builder.bitcast(value, ir.IntType(8).as_pointer(), name="class_to_retain")
@@ -307,7 +321,9 @@ class StatementCodegenMixin:
             continue_block = self._builder.function.append_basic_block("after_release_option")
             self._builder.cbranch(present, release_block, continue_block)
             self._builder.position_at_end(release_block)
-            if isinstance(semantic_type.inner, (ClassType, GenericType)):
+            if isinstance(semantic_type.inner, FunctionType):
+                payload = self._builder.extract_value(payload, 1, name="option_callable_environment_to_release")
+            elif isinstance(semantic_type.inner, (ClassType, GenericType)):
                 payload = self._builder.bitcast(payload, ir.IntType(8).as_pointer())
             self._builder.call(runtime, (payload,))
             self._builder.branch(continue_block)
@@ -315,6 +331,10 @@ class StatementCodegenMixin:
             return
         runtime = self._managed_runtime(semantic_type, "release")
         if runtime is None:
+            return
+        if isinstance(semantic_type, FunctionType):
+            value = self._builder.extract_value(value, 1, name="closure_environment_to_release")
+            self._builder.call(runtime, (value,))
             return
         if isinstance(semantic_type, (ClassType, GenericType)):
             value = self._builder.bitcast(value, ir.IntType(8).as_pointer(), name="class_to_release")
@@ -330,6 +350,8 @@ class StatementCodegenMixin:
             self._map_locals.append((slot, semantic_type))
         elif isinstance(semantic_type, ClassType):
             self._class_locals.append((slot, semantic_type))
+        elif isinstance(semantic_type, FunctionType):
+            self._closure_locals[str(len(self._closure_locals))] = slot
         elif (
             isinstance(semantic_type, OptionType) and self._managed_runtime(semantic_type.inner, "release") is not None
         ):
@@ -338,7 +360,7 @@ class StatementCodegenMixin:
     def _emit_declaration(self, node):
         """Emit LLVM for a local declaration."""
         declaration = node.value
-        declared_type = self._analysis["node_types"][id(node)]
+        declared_type = self._substitute_type(self._analysis["node_types"][id(node)], self._type_substitutions)
         value = self._emit_expression(node.children[0], declared_type)
         if node.children[0].type in {
             ASTType.IDENTIFIER,
@@ -356,8 +378,6 @@ class StatementCodegenMixin:
         self._builder.store(value, slot)
         self._locals[declaration.name] = slot
         self._local_semantic_types[declaration.name] = declared_type
-        if node.children[0].type == ASTType.LAMBDA_EXPRESSION and isinstance(value.type, ir.LiteralStructType):
-            self._closure_locals[declaration.name] = slot
         self._track_managed_local(slot, declared_type)
 
     def _emit_assignment(self, node):

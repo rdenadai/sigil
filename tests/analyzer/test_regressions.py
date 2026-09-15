@@ -52,15 +52,18 @@ def test_uninitialized_class_attribute_is_valid() -> None:
     )
 
 
-def test_module_member_call_is_valid() -> None:
-    analyze(
-        """
-        import math
+def test_module_member_call_rejects_bare_callable_result() -> None:
+    with pytest.raises(ExceptionGroup) as error:
+        analyze(
+            """
+            import math
 
-        fn main() -> None:
-            let value: Callable = math.sqrt(4)
-        """
-    )
+            fn main() -> None:
+                let value: Callable = math.sqrt(4)
+            """
+        )
+
+    assert any("Bare Callable" in str(item) for item in error.value.exceptions)
 
 
 def test_try_requires_result_return_type() -> None:
@@ -95,7 +98,7 @@ def test_callable_accepts_function_value() -> None:
         fn identity(value: int32) -> int32:
             return value
 
-        const transform: Callable = identity
+        const transform: Callable[int32, int32] = identity
         """
     )
 

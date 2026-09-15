@@ -213,6 +213,7 @@ postfix_expression = factor, [ increment | decrement ];
 
 factor = literal
        | identifier
+       | explicit_generic_function_value
        | self_expression
        | call_expression
        | member_access
@@ -236,7 +237,8 @@ factor = literal
        | placeholder_expression;
  call_expression = ( explicit_generic_application | identifier | "super" | member_access ), lparen,
                    [ call_argument, { comma, call_argument } ], rparen;
-explicit_generic_application = identifier, lbracket, type, { comma, type }, rbracket;
+ explicit_generic_application = identifier, lbracket, type, { comma, type }, rbracket;
+ explicit_generic_function_value = explicit_generic_application;
 call_argument = expression | identifier, equal, expression;
  member_access = ( identifier | "self" | "super" ),
                  { dot, identifier, [ lbracket, type, { comma, type }, rbracket ] };

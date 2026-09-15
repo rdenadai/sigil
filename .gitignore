@@ -54,6 +54,9 @@ build/
 # Per-developer domain-by-domain split of CODE_REVIEW_PLAN.md. Not committed.
 .code_review/
 
+# --- Superpowers working notes ---
+docs/superpowers/
+
 # --- Misc ---
 *.log
 *.bak

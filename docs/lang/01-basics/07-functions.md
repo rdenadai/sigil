@@ -74,8 +74,25 @@ calls use the same syntax after member access. `**kwargs` and argument splats
 are not supported.
 
 `Callable[T1, T2, R]` describes a callable with parameters `T1`, `T2` and
-return type `R`. Lambdas may capture local values; captured environments use
-reference-counted storage.
+return type `R`; `Callable[R]` describes a zero-argument callable. Typed
+callables can be passed to functions and returned from functions:
+
+```sigil
+fn apply(operation: Callable[int32, int32]) -> int32:
+  return operation(41)
+
+fn make_adder(offset: int32) -> Callable[int32, int32]:
+  return lambda value: int32 -> int32 => value + offset
+
+fn main() -> int32:
+  let result: int32 = apply(make_adder(1))
+  return result
+```
+
+Named functions and lambdas are callable values. Lambdas may capture local
+values; captured environments use reference-counted storage. Bare `Callable`
+is parser-supported for compatibility but semantic analysis rejects it in
+variable declarations and parameters. Use a typed `Callable[...]` signature.
 
 Defaults require an explicit parameter type. Parameters may use earlier
 parameters in their defaults, but cannot refer to themselves, later parameters,
@@ -96,3 +113,6 @@ or caller locals.
 - [Variables](02-variables.md) for bindings that store lambdas.
 - [Primitive types](03-primitive-types.md) for parameter and return annotations.
 - [Operators](04-operators.md) for expression precedence.
+Lambdas defined in class methods cannot capture `self`, directly or through a
+local alias. This prevents an escaping closure from retaining its receiver
+forever through a reference cycle.

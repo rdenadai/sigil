@@ -18,5 +18,7 @@ def test_codegen_lowers_non_capturing_lambda() -> None:
     analysis = SemanticAnalyzer(Parser(tokens).parse()).analyze()
     ir_text = CodeGenerator(analysis).generate()
 
-    assert 'define i32 @"lambda.0"' in ir_text
-    assert 'call i32 %"callable"(i32 2)' in ir_text
+    assert 'define i32 @"lambda.0"(i8*' in ir_text
+    assert "insertvalue {i32 (i8*, i32)*, i8*}" in ir_text
+    assert "call i32 " in ir_text
+    assert '(i8* %"closure_environment", i32 2)' in ir_text

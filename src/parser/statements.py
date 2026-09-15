@@ -161,8 +161,11 @@ class StatementParserMixin:
                 self._match({TokenDelimiter.COLON})
                 if self._looks_like_generic_type():
                     declared_type = self._parse_type()
-                    attr_type = TokenAnnotationTypes.OBJECT
-                    type_name = str(declared_type.value)
+                    if declared_type.value in COLLECTION_ANNOTATIONS:
+                        attr_type = declared_type.value
+                    else:
+                        attr_type = TokenAnnotationTypes.OBJECT
+                        type_name = str(declared_type.value)
                 else:
                     attr_type, type_name = self._define_attribute_type()
             default = self._expression() if self._accept({TokenOperator.EQUAL}) else None

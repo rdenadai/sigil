@@ -19,6 +19,7 @@ from src.analyzer.types import (
     FunctionType,
     MapType,
     OptionType,
+    PrimitiveType,
     RangeType,
     ResultType,
     SemanticType,
@@ -57,14 +58,18 @@ class StatementAnalyzerMixin(AnalyzerBase):
             self._raise_error(f"Variable '{name}' already declared in this scope", node)
 
         value_node = node.children[0] if node.children else ASTNode(type=ASTType.NONE_LITERAL, token=node.token)
-        value = self._safe_visit(value_node)
+        previous_expected = self._expected_expression_type
+        declared_hint = self._declared_type(node.value)
+        self._expected_expression_type = declared_hint if isinstance(declared_hint, FunctionType) else None
+        try:
+            value = self._safe_visit(value_node)
+        finally:
+            self._expected_expression_type = previous_expected
         node.children[0] = value
         value_type = self._node_type(value)
         declared = self._declared_type(node.value)
         if node.value.type_name and node.value.declared_type is None:
             declared = self._validate_named_type(node.value.type_name, node)
-        if declared.name == "callable" and isinstance(value_type, FunctionType):
-            declared = value_type
         if (
             node.value.declared_type is None
             and node.value.var_type == TokenAnnotationTypes.NONE
@@ -74,6 +79,11 @@ class StatementAnalyzerMixin(AnalyzerBase):
                 OptionType(UnknownType("none initializer"))
                 if value_type == self._annotation_type(TokenAnnotationTypes.NONE)
                 else value_type
+            )
+        if isinstance(declared, PrimitiveType) and declared == "Callable":
+            self._raise_error(
+                "Bare Callable is not supported for variable declarations; use Callable[...]",
+                node,
             )
 
         if node.value.declared_type is not None and self._contains_unknown(declared):
@@ -240,6 +250,11 @@ class StatementAnalyzerMixin(AnalyzerBase):
                 if param.declared_type is not None
                 else self._annotation_type(param.value, param.type_name)
             )
+            if isinstance(parameter_type, PrimitiveType) and parameter_type == "Callable":
+                self._raise_error(
+                    "Bare Callable is not supported for parameters; use Callable[...]",
+                    node,
+                )
             if param.type_name and param.declared_type is None:
                 parameter_type = self._validate_named_type(param.type_name, node)
             if param.name == "self" and self._class_stack:

@@ -50,6 +50,7 @@ class CodegenBase:
         binding.initialize_native_asmprinter()
 
         self.module.triple = binding.get_default_triple()
+        self.module.data_layout = str(binding.Target.from_default_triple().create_target_machine().target_data)
         self._string_constants: dict[str, ir.GlobalVariable] = {}
         self._class_types: dict[str, ir.IdentifiedStructType] = {}
         self._class_fields: dict[str, dict[str, int]] = {}
@@ -155,6 +156,14 @@ class CodegenBase:
                     dict(zip(symbol.type_parameters, type_arguments, strict=True)),
                 )
         for node in self._ast.get("body", []):
+            if node.type != ASTType.FUNCTION_DECLARATION:
+                continue
+            declaration = node.value
+            symbol = self._analysis["symbols"].get(declaration.name)
+            if symbol is not None and not getattr(symbol, "type_parameters", ()):
+                if declaration.name not in self.module.globals:
+                    ir.Function(self.module, self._callable_function_type(symbol.type), name=declaration.name)
+        for node in self._ast.get("body", []):
             if node.type == ASTType.CLASS_DECLARATION:
                 symbol = self._analysis["symbols"].get(node.value)
                 type_parameters = getattr(symbol, "type_parameters", ())
@@ -242,7 +251,7 @@ class CodegenBase:
         for call in self._nodes(self._ast):
             arguments = call.metadata.get("resolved_type_arguments")
             signature = call.metadata.get("specialized_signature")
-            if call.type != ASTType.CALL_EXPRESSION or not arguments or signature is None:
+            if call.type not in {ASTType.CALL_EXPRESSION, ASTType.IDENTIFIER} or not arguments or signature is None:
                 continue
             arguments = tuple(arguments)
             if any(isinstance(argument, TypeParameterType) for argument in arguments):
@@ -261,7 +270,11 @@ class CodegenBase:
             for call in self._nodes(declaration):
                 nested_arguments = call.metadata.get("resolved_type_arguments")
                 nested_signature = call.metadata.get("specialized_signature")
-                if call.type != ASTType.CALL_EXPRESSION or not nested_arguments or nested_signature is None:
+                if (
+                    call.type not in {ASTType.CALL_EXPRESSION, ASTType.IDENTIFIER}
+                    or not nested_arguments
+                    or nested_signature is None
+                ):
                     continue
                 concrete_arguments = tuple(
                     self._substitute_type(argument, substitutions) for argument in nested_arguments
@@ -380,11 +393,7 @@ class CodegenBase:
                 ClassType(self._specialized_class_name(semantic_type.base.name, semantic_type.arguments))
             )
         if isinstance(semantic_type, FunctionType):
-            function_type = ir.FunctionType(
-                self._llvm_type(semantic_type.returns),
-                [self._llvm_type(parameter) for parameter in semantic_type.parameters],
-            )
-            return function_type.as_pointer()
+            return self._callable_value_type(semantic_type)
         if isinstance(semantic_type, CollectionType) and semantic_type.name.startswith("array["):
             if length is None:
                 raise CodegenError("Array length is required for LLVM lowering")
@@ -416,3 +425,18 @@ class CodegenBase:
         if isinstance(semantic_type, UnionType):
             return ir.LiteralStructType([ir.IntType(8), ir.IntType(64)])
         raise CodegenError(f"Unsupported LLVM type: {semantic_type}")
+
+    def _callable_function_type(self, signature: FunctionType) -> ir.FunctionType:
+        """Return callable code-pointer type, including its environment argument."""
+        return ir.FunctionType(
+            self._llvm_type(signature.returns),
+            [ir.IntType(8).as_pointer(), *[self._llvm_type(parameter) for parameter in signature.parameters]],
+        )
+
+    def _callable_value_type(self, signature: FunctionType) -> ir.LiteralStructType:
+        """Return the uniform first-class callable pair type."""
+        return ir.LiteralStructType([self._callable_function_type(signature).as_pointer(), ir.IntType(8).as_pointer()])
+
+    @staticmethod
+    def _null_environment() -> ir.Constant:
+        return ir.Constant(ir.IntType(8).as_pointer(), None)

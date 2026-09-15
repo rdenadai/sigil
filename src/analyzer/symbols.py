@@ -27,6 +27,7 @@ class FunctionSymbol(Symbol):
     declaration: Any = None
     is_static: bool = False
     type_parameters: tuple[str, ...] = ()
+    is_builtin: bool = False
 
 
 @dataclass(slots=True)

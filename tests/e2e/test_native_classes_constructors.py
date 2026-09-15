@@ -74,6 +74,25 @@ fn main() -> int32:
     assert result.returncode == 42, result.stderr
 
 
+def test_native_compiler_specializes_typed_callable_default_in_generic_class(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """class Box[T]:
+    operation: Callable[T, T] = lambda value: T -> T => value
+
+    fn get() -> Callable[T, T]:
+        return self.operation
+
+fn main() -> int32:
+    let box: Box[int32] = Box[int32]()
+    let operation: Callable[int32, int32] = box.get()
+    return operation(41)
+""",
+    )
+
+    assert result.returncode == 41, result.stderr
+
+
 def test_native_compiler_initializes_parent_without_constructor(tmp_path: Path) -> None:
     result = run_program(
         tmp_path,

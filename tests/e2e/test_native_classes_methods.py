@@ -65,6 +65,69 @@ fn main() -> int32:
     assert result.returncode == 42, result.stderr
 
 
+def test_native_compiler_returns_callable_class_field(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn increment(value: int32) -> int32:
+    return value + 1
+
+class Factory:
+    operation: Callable[int32, int32] = increment
+
+    fn get() -> Callable[int32, int32]:
+        return self.operation
+
+fn main() -> int32:
+    let factory: Factory = Factory()
+    let operation: Callable[int32, int32] = factory.get()
+    return operation(41)
+""",
+    )
+
+    assert result.returncode == 42, result.stderr
+
+
+def test_native_compiler_rejects_lambda_capturing_class_receiver(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """class Box:
+    value: int32 = 41
+
+    fn operation() -> Callable[int32]:
+        return lambda => self.value
+
+fn main() -> int32:
+    let box: Box = Box()
+    let operation: Callable[int32] = box.operation()
+    return operation()
+""",
+    )
+
+    assert result.returncode == 1
+    assert "uncollectable cycle" in result.stderr
+
+
+def test_native_compiler_rejects_lambda_capturing_receiver_alias(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """class Box:
+    value: int32 = 41
+
+    fn operation() -> Callable[int32]:
+        let alias: Box = self
+        return lambda => alias.value
+
+fn main() -> int32:
+    let box: Box = Box()
+    let operation: Callable[int32] = box.operation()
+    return operation()
+""",
+    )
+
+    assert result.returncode == 1
+    assert "uncollectable cycle" in result.stderr
+
+
 def test_native_compiler_retains_self_return_from_non_constructor_method(tmp_path: Path) -> None:
     result = run_program(
         tmp_path,

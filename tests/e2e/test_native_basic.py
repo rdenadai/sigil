@@ -42,13 +42,113 @@ def test_native_compiler_executes_float_comparison(tmp_path: Path) -> None:
     assert result.returncode == 42, result.stderr
 
 
+def test_native_compiler_passes_named_function_to_hof(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn apply(operation: Callable[int32, int32]) -> int32:
+    return operation(41)
+
+fn increment(value: int32) -> int32:
+    return value + 1
+
+fn main() -> int32:
+    return apply(increment)
+""",
+    )
+
+    assert result.returncode == 42, result.stderr
+
+
+def test_native_compiler_passes_captured_closure_to_hof(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn apply(operation: Callable[int32, int32]) -> int32:
+    return operation(41)
+
+fn main() -> int32:
+    let offset: int32 = 1
+    let operation: Callable[int32, int32] = lambda value: int32 -> int32 => value + offset
+    return apply(operation)
+""",
+    )
+
+    assert result.returncode == 42, result.stderr
+
+
 def test_native_compiler_executes_captured_lambda_and_callable(tmp_path: Path) -> None:
     result = run_program(
         tmp_path,
         """fn main() -> int32:
     let offset: int32 = 1
-    let adjust: Callable = lambda value: int32 -> int32 => value + offset
+    let adjust: Callable[int32, int32] = lambda value: int32 -> int32 => value + offset
     return adjust(41)
+""",
+    )
+
+    assert result.returncode == 42, result.stderr
+
+
+def test_native_compiler_reuses_returned_captured_closure(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn make(offset: int32) -> Callable[int32, int32]:
+    let operation: Callable[int32, int32] = lambda value: int32 -> int32 => value + offset
+    return operation
+
+fn main() -> int32:
+    let operation: Callable[int32, int32] = make(1)
+    let first: int32 = operation(41)
+    let second: int32 = operation(40)
+    return first + second - 83
+""",
+    )
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_native_compiler_executes_lambda_capturing_callable_parameter(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn apply(operation: Callable[int32, int32]) -> int32:
+    let wrapper: Callable[int32, int32] = lambda item: int32 -> int32 => operation(item)
+    return wrapper(41)
+
+fn increment(value: int32) -> int32:
+    return value + 1
+
+fn main() -> int32:
+    return apply(increment)
+""",
+    )
+
+    assert result.returncode == 42, result.stderr
+
+
+def test_native_compiler_executes_direct_returned_capturing_lambda(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn make(offset: int32) -> Callable[int32, int32]:
+    return lambda value: int32 -> int32 => value + offset
+
+fn main() -> int32:
+    let operation: Callable[int32, int32] = make(1)
+    return operation(41)
+""",
+    )
+
+    assert result.returncode == 42, result.stderr
+
+
+def test_native_compiler_executes_nested_capturing_lambda(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn make(offset: int32) -> Callable[int32, Callable[int32, int32]]:
+    return lambda value: int32 => (lambda item: int32 -> int32 => item + value + offset)
+
+fn main() -> int32:
+    let outer: Callable[int32, Callable[int32, int32]] = make(1)
+    let inner: Callable[int32, int32] = outer(40)
+    return inner(1)
 """,
     )
 
