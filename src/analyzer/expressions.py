@@ -350,6 +350,15 @@ class ExpressionAnalyzerMixin(CallableAnalyzerMixin, AnalyzerBase):
     def _visit_LambdaExpression(self, node: ASTNode) -> ASTNode:
         """Analyze a lambda expression in its parameter scope."""
         declaration = node.value
+        descendants = list(node.children)
+        for child in descendants:
+            descendants.extend(child.children)
+        if self._class_stack and any(
+            child.value == "self"
+            for child in descendants
+            if child.type in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}
+        ):
+            self._raise_error("Lambdas cannot capture self because this creates an uncollectable cycle", node)
         expected = self._expected_expression_type
         expected_parameters = expected.parameters if isinstance(expected, FunctionType) else ()
         parameters = tuple(

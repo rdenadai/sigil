@@ -1,5 +1,7 @@
 from textwrap import dedent
 
+import pytest
+
 from src.analyzer import SemanticAnalyzer
 from src.codegen import CodeGenerator
 from src.lexer import Lexer
@@ -39,8 +41,7 @@ def test_codegen_allocates_capture_payload_from_its_llvm_type() -> None:
     analysis = SemanticAnalyzer(Parser(tokens).parse()).analyze()
     ir_text = CodeGenerator(analysis).generate()
 
-    assert 'getelementptr %"sigil.env.lambda.0", %"sigil.env.lambda.0"* null, i32 1' in ir_text
-    assert 'add i64 %"header_size", %"closure_payload_size"' in ir_text
+    assert 'call i8* @"sigil_closure_alloc"(i64 %"closure_payload_size", void (i8*)*' in ir_text
     assert "mul i64" not in ir_text
 
 
@@ -57,8 +58,8 @@ def test_codegen_addresses_closure_destructor_through_typed_header() -> None:
     analysis = SemanticAnalyzer(Parser(tokens).parse()).analyze()
     ir_text = CodeGenerator(analysis).generate()
 
-    assert 'getelementptr {i64, i8*}, {i64, i8*}* %"closure_header", i32 0, i32 1' in ir_text
-    assert 'getelementptr i8, i8* %"closure_alloc", i64 8' not in ir_text
+    assert 'call i8* @"sigil_closure_alloc"' in ir_text
+    assert "getelementptr {i64, i8*}" not in ir_text
 
 
 def test_codegen_invokes_callable_captured_by_lambda() -> None:
@@ -98,7 +99,7 @@ def test_codegen_nested_lambda_captures_outer_capture() -> None:
     assert 'getelementptr %"sigil.env.lambda.0"' in ir_text
 
 
-def test_codegen_lambda_captures_class_receiver_for_field_access() -> None:
+def test_analyzer_rejects_lambda_capturing_class_receiver() -> None:
     source = dedent(
         """
         class Box:
@@ -114,9 +115,6 @@ def test_codegen_lambda_captures_class_receiver_for_field_access() -> None:
         """
     )
     tokens = Lexer("captured_self_lambda.sl", source.splitlines()).tokenize()
-    analysis = SemanticAnalyzer(Parser(tokens).parse()).analyze()
-    ir_text = CodeGenerator(analysis).generate()
-
-    assert '%"sigil.env.lambda.0" = type' in ir_text
-    assert '%"sigil.class.Box"*' in ir_text
-    assert "load i32, i32*" in ir_text
+    with pytest.raises(ExceptionGroup) as error:
+        SemanticAnalyzer(Parser(tokens).parse()).analyze()
+    assert any("uncollectable cycle" in str(item) for item in error.value.exceptions)

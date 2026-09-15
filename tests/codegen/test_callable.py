@@ -54,6 +54,56 @@ def test_codegen_passes_and_returns_typed_callable_values() -> None:
     assert 'call i32 %"closure_function"(i8* %"closure_environment", i32 %"value.1", i32 1)' in ir_text
 
 
+def test_codegen_wraps_named_callable_in_option_return_abi() -> None:
+    source = dedent(
+        """
+        fn add(value: int32) -> int32:
+            return value + 1
+
+        fn factory() -> Option[Callable[int32, int32]]:
+            return add
+        """
+    )
+    tokens = Lexer("option_callable_return.sl", source.splitlines()).tokenize()
+    analysis = SemanticAnalyzer(Parser(tokens).parse()).analyze()
+    ir_text = CodeGenerator(analysis).generate()
+
+    factory_ir = ir_text.split('define {i1, {i32 (i8*, i32)*, i8*}} @"factory"', 1)[1]
+    assert "insertvalue {i1, {i32 (i8*, i32)*, i8*}}" in factory_ir
+    assert "i1 1" in factory_ir
+
+
+def test_codegen_wraps_lambda_in_option_return_abi() -> None:
+    source = dedent(
+        """
+        fn factory() -> Option[Callable[int32, int32]]:
+            return lambda value: int32 -> int32 => value + 1
+        """
+    )
+    tokens = Lexer("option_lambda_return.sl", source.splitlines()).tokenize()
+    analysis = SemanticAnalyzer(Parser(tokens).parse()).analyze()
+    ir_text = CodeGenerator(analysis).generate()
+
+    factory_ir = ir_text.split('define {i1, {i32 (i8*, i32)*, i8*}} @"factory"', 1)[1]
+    assert "insertvalue {i1, {i32 (i8*, i32)*, i8*}}" in factory_ir
+    assert "i1 1" in factory_ir
+
+
+def test_codegen_calls_closure_allocator_for_captured_lambda() -> None:
+    source = dedent(
+        """
+        fn factory(offset: int32) -> Callable[int32, int32]:
+            return lambda value: int32 -> int32 => value + offset
+        """
+    )
+    tokens = Lexer("closure_allocator.sl", source.splitlines()).tokenize()
+    analysis = SemanticAnalyzer(Parser(tokens).parse()).analyze()
+    ir_text = CodeGenerator(analysis).generate()
+
+    assert 'call i8* @"sigil_closure_alloc"(i64 %"closure_payload_size", void (i8*)*' in ir_text
+    assert 'call i8* @"malloc"' not in ir_text
+
+
 def test_codegen_owns_callable_parameters_and_returned_locals() -> None:
     source = dedent(
         """

@@ -43,6 +43,7 @@ class StatementCodegenMixin:
         self._option_locals = []
         self._closure_locals = {}
         self._is_constructor = False
+        self.__dict__["_current_return_type"] = signature.returns
         for parameter, argument, parameter_type in zip(
             declaration.params, function.args[1:], signature.parameters, strict=True
         ):
@@ -78,8 +79,12 @@ class StatementCodegenMixin:
                 if not statement.children and not is_main:
                     if not self._is_constructor:
                         raise self._error(f"Function '{function_name}' requires a return value")
+                current_return_type = getattr(self, "_current_return_type", None)
                 value = (
-                    self._emit_expression(statement.children[0])
+                    self._emit_expression(
+                        statement.children[0],
+                        current_return_type if isinstance(current_return_type, OptionType) else None,
+                    )
                     if statement.children
                     else (
                         self._builder.load(self._locals["self"], name="implicit_self")
@@ -92,7 +97,7 @@ class StatementCodegenMixin:
                     and statement.children[0].type in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}
                     and not (self._is_constructor and statement.children[0].value == "self")
                 ):
-                    return_type = self._analysis["node_types"].get(id(statement.children[0]))
+                    return_type = getattr(self, "_current_return_type", None)
                     self._retain_managed(value, return_type)
                 self._release_lists()
                 self._builder.ret(value)

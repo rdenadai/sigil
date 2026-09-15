@@ -662,18 +662,6 @@ class ExpressionCodegenMixin:
         environment = None
         if capture_names:
             destructor = self._emit_closure_destructor(name, environment_type, capture_types)
-            malloc_type = ir.FunctionType(ir.IntType(8).as_pointer(), (ir.IntType(64),))
-            malloc = self.module.globals.get("malloc")
-            if malloc is None:
-                malloc = ir.Function(self.module, malloc_type, name="malloc")
-            header_type = ir.LiteralStructType([ir.IntType(64), ir.IntType(8).as_pointer()])
-            header_size = self._builder.ptrtoint(
-                self._builder.gep(
-                    ir.Constant(header_type.as_pointer(), None), [ir.Constant(ir.IntType(32), 1)], name="header_end"
-                ),
-                ir.IntType(64),
-                name="header_size",
-            )
             payload_size = self._builder.ptrtoint(
                 self._builder.gep(
                     ir.Constant(environment_type.as_pointer(), None),
@@ -683,25 +671,16 @@ class ExpressionCodegenMixin:
                 ir.IntType(64),
                 name="closure_payload_size",
             )
-            raw_environment = self._builder.call(
-                malloc, (self._builder.add(header_size, payload_size, name="closure_alloc_size"),), name="closure_alloc"
+            destructor_type = ir.FunctionType(ir.VoidType(), (ir.IntType(8).as_pointer(),))
+            allocator_type = ir.FunctionType(ir.IntType(8).as_pointer(), (ir.IntType(64), destructor_type.as_pointer()))
+            allocator = self.module.globals.get("sigil_closure_alloc") or ir.Function(
+                self.module, allocator_type, name="sigil_closure_alloc"
             )
-            header_pointer = self._builder.bitcast(raw_environment, header_type.as_pointer(), name="closure_header")
-            header_refcount = self._builder.gep(
-                header_pointer,
-                [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 0)],
-                name="closure_refcount_slot",
+            environment = self._builder.bitcast(
+                self._builder.call(allocator, (payload_size, destructor), name="closure_alloc"),
+                environment_pointer_type,
+                name="closure_environment",
             )
-            self._builder.store(ir.Constant(ir.IntType(64), 1), header_refcount)
-            header_destructor = self._builder.gep(
-                header_pointer,
-                [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 1)],
-                name="closure_destructor_slot",
-            )
-            destructor_pointer = self._builder.bitcast(destructor, ir.IntType(8).as_pointer())
-            self._builder.store(destructor_pointer, header_destructor)
-            payload = self._builder.gep(raw_environment, [header_size], name="closure_payload")
-            environment = self._builder.bitcast(payload, environment_pointer_type, name="closure_environment")
             for index, capture_name in enumerate(capture_names):
                 field_pointer = self._builder.gep(
                     environment, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), index)], inbounds=True

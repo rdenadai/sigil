@@ -23,6 +23,19 @@ typedef struct {
     sigil_closure_destructor destructor;
 } sigil_closure_header;
 
+void *sigil_closure_alloc(uint64_t payload_size, sigil_closure_destructor destructor) {
+    if (payload_size > SIZE_MAX - sizeof(sigil_closure_header)) {
+        abort();
+    }
+    sigil_closure_header *header = malloc(sizeof(sigil_closure_header) + payload_size);
+    if (header == NULL) {
+        abort();
+    }
+    header->refcount = 1;
+    header->destructor = destructor;
+    return (char *)header + sizeof(sigil_closure_header);
+}
+
 static sigil_closure_header *sigil_closure_header_for(void *environment) {
     return (sigil_closure_header *)((char *)environment - sizeof(sigil_closure_header));
 }

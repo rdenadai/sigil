@@ -65,6 +65,27 @@ def test_typed_hof_rejects_wrong_callable_signature() -> None:
     assert any("expects callable" in str(item).lower() for item in error.value.exceptions)
 
 
+@pytest.mark.parametrize(
+    ("actual_signature", "expected_signature"),
+    [("int32", "Callable[int64, int32]"), ("int32", "Callable[int32, float64]")],
+)
+def test_typed_callable_rejects_numeric_signature_widening(actual_signature: str, expected_signature: str) -> None:
+    source = dedent(
+        f"""
+        fn operation(value: int32) -> {actual_signature}:
+            return value
+
+        fn main() -> None:
+            let selected: {expected_signature} = operation
+        """
+    )
+
+    with pytest.raises(ExceptionGroup) as error:
+        SemanticAnalyzer(Parser(Lexer("exact_callable.sl", source.splitlines()).tokenize()).parse()).analyze()
+
+    assert any("cannot assign" in str(item).lower() for item in error.value.exceptions)
+
+
 def test_function_type_compatibility_is_structural_even_with_same_name() -> None:
     expected = FunctionType("callable", (INT32,), INT32)
     actual = FunctionType("callable", (STRING,), INT32)
@@ -119,3 +140,20 @@ def test_hof_can_return_named_function_or_lambda() -> None:
 
     result = SemanticAnalyzer(Parser(Lexer("returning_hof.sl", source.splitlines()).tokenize()).parse()).analyze()
     assert result["diagnostics"] == []
+
+
+def test_lambda_capturing_self_is_rejected() -> None:
+    source = dedent(
+        """
+        class Box:
+            value: int32 = 1
+
+            fn operation() -> Callable[int32]:
+                return lambda => self.value
+        """
+    )
+
+    with pytest.raises(ExceptionGroup) as error:
+        SemanticAnalyzer(Parser(Lexer("self_capture.sl", source.splitlines()).tokenize()).parse()).analyze()
+
+    assert any("self" in str(item).lower() and "lambda" in str(item).lower() for item in error.value.exceptions)

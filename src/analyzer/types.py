@@ -177,10 +177,10 @@ def can_assign(target: SemanticType, value: SemanticType) -> bool:
         return (
             len(target.parameters) == len(value.parameters)
             and all(
-                can_assign(expected, actual)
+                _same_callable_type(expected, actual)
                 for expected, actual in zip(target.parameters, value.parameters, strict=True)
             )
-            and can_assign(target.returns, value.returns)
+            and _same_callable_type(target.returns, value.returns)
         )
     if target == value:
         return True
@@ -225,6 +225,19 @@ def can_assign(target: SemanticType, value: SemanticType) -> bool:
     if isinstance(value, UnionType):
         return all(can_assign(target, member) for member in value.members)
     return False
+
+
+def _same_callable_type(left: SemanticType, right: SemanticType) -> bool:
+    if isinstance(left, FunctionType) and isinstance(right, FunctionType):
+        return (
+            len(left.parameters) == len(right.parameters)
+            and all(
+                _same_callable_type(expected, actual)
+                for expected, actual in zip(left.parameters, right.parameters, strict=True)
+            )
+            and _same_callable_type(left.returns, right.returns)
+        )
+    return left == right
 
 
 def can_cast(source: SemanticType, target: SemanticType) -> bool:
