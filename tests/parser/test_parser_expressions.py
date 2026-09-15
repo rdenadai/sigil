@@ -67,6 +67,47 @@ def test_typed_callable_declaration(parse: Callable[[str], dict[str, Any]]) -> N
     assert decls[0].value.var_type == "CALLABLE"
 
 
+def test_typed_callable_annotation_preserves_zero_argument_signature(
+    parse: Callable[[str], dict[str, Any]],
+) -> None:
+    ast = parse("fn main() -> None:\n    let f: Callable[int32]\n")
+
+    declaration = find_first(ast, ASTType.VARIABLE_DECLARATION)
+    assert declaration is not None
+    assert declaration.value.var_type == "CALLABLE"
+    assert declaration.value.type_name is None
+    assert declaration.value.declared_type.value == "CALLABLE"
+    assert [child.value for child in declaration.value.declared_type.children] == ["INT32"]
+
+
+def test_typed_callable_annotations_preserve_nested_signature(
+    parse: Callable[[str], dict[str, Any]],
+) -> None:
+    ast = parse(
+        "fn apply(f: Callable[int32, string, bool], nested: Callable[Callable[int32], bool]) "
+        "-> Callable[int32, string]:\n    return f\n"
+    )
+
+    function = find_first(ast, ASTType.FUNCTION_DECLARATION)
+    assert function is not None
+    assert [parameter.value for parameter in function.value.params] == ["CALLABLE", "CALLABLE"]
+    assert function.value.params[0].type_name is None
+    assert function.value.params[1].type_name is None
+    assert function.value.return_type == "CALLABLE"
+    assert function.value.return_type_name is None
+    assert function.value.return_type_node.value == "CALLABLE"
+
+
+def test_empty_callable_arguments_are_rejected(parse: Callable[[str], dict[str, Any]]) -> None:
+    with pytest.raises(ExceptionGroup):
+        parse("fn main() -> None:\n    let f: Callable[]\n")
+
+
+def test_arbitrary_callable_postfix_chaining_remains_rejected(parse: Callable[[str], dict[str, Any]]) -> None:
+    with pytest.raises(ExceptionGroup):
+        parse("fn main() -> None:\n    make_adder(1)(2)\n")
+
+
 def test_call_preserves_named_arguments(parse: Callable[[str], dict[str, Any]]) -> None:
     ast = parse("fn main() -> None:\n    add(right=2, left=40)\n")
     call = find_first(ast, ASTType.CALL_EXPRESSION)

@@ -130,6 +130,14 @@ class ExpressionParserMixin:
                     self._match({TokenDelimiter.COMMA})
                     args.append(self._call_argument())
             self._match({TokenDelimiter.RPAREN})
+            if (next_token := self._current_token()) and next_token.type == TokenDelimiter.LPAREN:
+                raise ParserError(
+                    "Callable expression chaining is not supported",
+                    next_token.type,
+                    next_token.value,
+                    next_token.line,
+                    next_token.column,
+                )
             node = ASTNode(
                 type=ASTType.CALL_EXPRESSION,
                 value=identifier_token.value,
@@ -177,6 +185,9 @@ class ExpressionParserMixin:
         }:
             self._advance()
             node = ASTNode(type=ASTType.IDENTIFIER, value=token.value, token=token)
+            if self._current_token() and self._current_token().type == TokenDelimiter.LBRACKET:
+                if self._looks_like_type_arguments():
+                    node.metadata["type_arguments"] = self._parse_type_arguments()
             # Chain member access (a.b.c)
             nodes = []
             while _ := self._accept({TokenDelimiter.DOT}):

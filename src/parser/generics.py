@@ -8,6 +8,15 @@ from src.parser.schema import ASTNode, ASTType
 class GenericParserMixin:
     """Generic type annotation grammar."""
 
+    def _parse_type_arguments(self) -> tuple[ASTNode, ...]:
+        """Parse explicit type arguments such as ``[int32, string]``."""
+        self._match({TokenDelimiter.LBRACKET})
+        arguments = [self._parse_type()]
+        while self._accept({TokenDelimiter.COMMA}):
+            arguments.append(self._parse_type())
+        self._match({TokenDelimiter.RBRACKET})
+        return tuple(arguments)
+
     def _parse_type_parameters(self) -> tuple[str, ...]:
         """Parse declaration type parameters such as ``[T, E]``."""
         self._match({TokenDelimiter.LBRACKET})
@@ -30,6 +39,15 @@ class GenericParserMixin:
                 if depth == 0:
                     return offset + 1 < len(self.tokens) and self.tokens[offset + 1].type == TokenDelimiter.LPAREN
         return False
+
+    def _looks_like_type_arguments(self) -> bool:
+        """Return whether current tokens begin a non-empty type argument list."""
+        token = self._next_token()
+        return token is not None and token.type in TYPE_ANNOTATIONS | {
+            TokenIdentifier.IDENTIFIER,
+            TokenKeyword.UNION,
+            TokenKeyword.SELF_TYPE,
+        }
 
     def _parse_type(self) -> ASTNode:
         """Parse a type annotation, including generic form ``list[int32]``.
