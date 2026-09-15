@@ -87,6 +87,25 @@ fn main() -> int32:
     assert result.returncode == 42, result.stderr
 
 
+def test_native_compiler_executes_lambda_capturing_class_receiver(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """class Box:
+    value: int32 = 41
+
+    fn operation() -> Callable[int32]:
+        return lambda => self.value
+
+fn main() -> int32:
+    let box: Box = Box()
+    let operation: Callable[int32] = box.operation()
+    return operation()
+""",
+    )
+
+    assert result.returncode == 41, result.stderr
+
+
 def test_native_compiler_retains_self_return_from_non_constructor_method(tmp_path: Path) -> None:
     result = run_program(
         tmp_path,

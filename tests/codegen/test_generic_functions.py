@@ -63,3 +63,23 @@ def test_codegen_lowers_specialized_generic_function_value() -> None:
     )
 
     assert 'insertvalue {i32 (i8*, i32)*, i8*} zeroinitializer, i32 (i8*, i32)* @"identity.int32"' in ir_text
+
+
+def test_codegen_monomorphizes_generic_function_value_inside_generic_function() -> None:
+    ir_text = generate(
+        """
+        fn identity[T](value: T) -> T:
+            return value
+
+        fn apply[T](value: T) -> T:
+            let operation: Callable[T, T] = identity[T]
+            return operation(value)
+
+        fn main() -> None:
+            let value: int32 = apply(41)
+        """
+    )
+
+    assert 'define i32 @"identity.int32"' in ir_text
+    assert 'define i32 @"apply.int32"' in ir_text
+    assert 'i32 (i8*, i32)* @"identity.int32"' in ir_text

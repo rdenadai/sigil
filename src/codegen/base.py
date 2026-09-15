@@ -63,7 +63,6 @@ class CodegenBase:
         self._option_locals: list[tuple[ir.AllocaInstr, object]] = []
         self._closure_locals: dict[str, ir.AllocaInstr] = {}
         self._active_captures: dict[str, tuple[ir.Value, object, int]] = {}
-        self._last_lambda_captures = False
         self._default_values: dict[str, ir.Value] = {}
         self._default_types: dict[str, object] = {}
         self._constructor_owner_index: int | None = None
@@ -156,6 +155,14 @@ class CodegenBase:
                     self._specialized_function_name(declaration.name, type_arguments),
                     dict(zip(symbol.type_parameters, type_arguments, strict=True)),
                 )
+        for node in self._ast.get("body", []):
+            if node.type != ASTType.FUNCTION_DECLARATION:
+                continue
+            declaration = node.value
+            symbol = self._analysis["symbols"].get(declaration.name)
+            if symbol is not None and not getattr(symbol, "type_parameters", ()):
+                if declaration.name not in self.module.globals:
+                    ir.Function(self.module, self._callable_function_type(symbol.type), name=declaration.name)
         for node in self._ast.get("body", []):
             if node.type == ASTType.CLASS_DECLARATION:
                 symbol = self._analysis["symbols"].get(node.value)
@@ -263,7 +270,11 @@ class CodegenBase:
             for call in self._nodes(declaration):
                 nested_arguments = call.metadata.get("resolved_type_arguments")
                 nested_signature = call.metadata.get("specialized_signature")
-                if call.type != ASTType.CALL_EXPRESSION or not nested_arguments or nested_signature is None:
+                if (
+                    call.type not in {ASTType.CALL_EXPRESSION, ASTType.IDENTIFIER}
+                    or not nested_arguments
+                    or nested_signature is None
+                ):
                     continue
                 concrete_arguments = tuple(
                     self._substitute_type(argument, substitutions) for argument in nested_arguments

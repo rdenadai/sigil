@@ -333,11 +333,20 @@ class ExpressionCodegenMixin:
                 return result
         slot = self._locals.get(receiver_name)
         receiver_type = self._local_semantic_types.get(receiver_name)
+        active_capture = self._active_captures.get(receiver_name)
+        if slot is None and active_capture is not None:
+            receiver_type = active_capture[1]
         if slot is None and receiver_name in self._default_values:
             receiver = self._default_values[receiver_name]
             receiver_type = self._default_types.get(receiver_name)
         elif slot is not None:
             receiver = self._builder.load(slot, name=str(node.value))
+        elif receiver_name in self._active_captures:
+            environment, _, index = active_capture
+            field_pointer = self._builder.gep(
+                environment, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), index)], inbounds=True
+            )
+            receiver = self._builder.load(field_pointer, name=str(node.value))
         else:
             raise self._error(f"Cannot lower unresolved class receiver '{node.value}'")
         if isinstance(receiver_type, CollectionType) and member.type == ASTType.CALL_EXPRESSION:
@@ -626,6 +635,11 @@ class ExpressionCodegenMixin:
             for call in body_nodes
             if call.type == ASTType.CALL_EXPRESSION and call.value in self._local_semantic_types
         )
+        captures.update(
+            access.value
+            for access in body_nodes
+            if access.type == ASTType.CLASS_MEMBER_ACCESS and access.value in self._local_semantic_types
+        )
         captures = {
             capture
             for capture in captures
@@ -641,7 +655,6 @@ class ExpressionCodegenMixin:
             else self._active_captures[capture][1]
             for capture in capture_names
         ]
-        self._last_lambda_captures = bool(capture_names)
         environment_type = self.module.context.get_identified_type(f"sigil.env.{name}")
         if environment_type.is_opaque:
             environment_type.set_body(*[self._llvm_type(capture_type) for capture_type in capture_types])
@@ -673,11 +686,17 @@ class ExpressionCodegenMixin:
             raw_environment = self._builder.call(
                 malloc, (self._builder.add(header_size, payload_size, name="closure_alloc_size"),), name="closure_alloc"
             )
-            header_refcount = self._builder.bitcast(raw_environment, ir.IntType(64).as_pointer(), name="closure_header")
+            header_pointer = self._builder.bitcast(raw_environment, header_type.as_pointer(), name="closure_header")
+            header_refcount = self._builder.gep(
+                header_pointer,
+                [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 0)],
+                name="closure_refcount_slot",
+            )
             self._builder.store(ir.Constant(ir.IntType(64), 1), header_refcount)
-            header_destructor = self._builder.bitcast(
-                self._builder.gep(raw_environment, [ir.Constant(ir.IntType(64), 8)], name="closure_destructor_slot"),
-                ir.IntType(8).as_pointer().as_pointer(),
+            header_destructor = self._builder.gep(
+                header_pointer,
+                [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 1)],
+                name="closure_destructor_slot",
             )
             destructor_pointer = self._builder.bitcast(destructor, ir.IntType(8).as_pointer())
             self._builder.store(destructor_pointer, header_destructor)

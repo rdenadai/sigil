@@ -123,3 +123,24 @@ def test_codegen_releases_callable_lambda_parameter_after_returning_it() -> None
 
     lambda_ir = ir_text.split('define {i32 (i8*, i32)*, i8*} @"lambda.0"', 1)[1]
     assert lambda_ir.count('call void @"sigil_closure_release"') == 1
+
+
+def test_codegen_extracts_option_callable_environment_for_ownership() -> None:
+    source = dedent(
+        """
+        fn increment(value: int32) -> int32:
+            return value + 1
+
+        fn clear(operation: Option[Callable[int32, int32]]) -> int32:
+            return 0
+
+        """
+    )
+    tokens = Lexer("option_callable_ownership.sl", source.splitlines()).tokenize()
+    analysis = SemanticAnalyzer(Parser(tokens).parse()).analyze()
+    ir_text = CodeGenerator(analysis).generate()
+
+    clear_ir = ir_text.split('define i32 @"clear"', 1)[1]
+    assert "extractvalue {i1, {i32 (i8*, i32)*, i8*}}" in clear_ir
+    assert 'call void @"sigil_closure_release"(i8* %"option_payload"' not in clear_ir
+    assert 'call void @"sigil_closure_release"(i8* %"option_callable_environment_to_release"' in clear_ir

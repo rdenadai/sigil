@@ -44,6 +44,23 @@ def test_codegen_allocates_capture_payload_from_its_llvm_type() -> None:
     assert "mul i64" not in ir_text
 
 
+def test_codegen_addresses_closure_destructor_through_typed_header() -> None:
+    source = dedent(
+        """
+        fn main() -> None:
+            let offset: int32 = 1
+            let operation: Callable[int32, int32] = lambda value: int32 -> int32 => value + offset
+            let value: int32 = operation(2)
+        """
+    )
+    tokens = Lexer("typed_closure_header.sl", source.splitlines()).tokenize()
+    analysis = SemanticAnalyzer(Parser(tokens).parse()).analyze()
+    ir_text = CodeGenerator(analysis).generate()
+
+    assert 'getelementptr {i64, i8*}, {i64, i8*}* %"closure_header", i32 0, i32 1' in ir_text
+    assert 'getelementptr i8, i8* %"closure_alloc", i64 8' not in ir_text
+
+
 def test_codegen_invokes_callable_captured_by_lambda() -> None:
     source = dedent(
         """
@@ -79,3 +96,27 @@ def test_codegen_nested_lambda_captures_outer_capture() -> None:
     assert 'define {i32 (i8*, i32)*, i8*} @"lambda.0"' in ir_text
     assert 'define i32 @"lambda.1"' in ir_text
     assert 'getelementptr %"sigil.env.lambda.0"' in ir_text
+
+
+def test_codegen_lambda_captures_class_receiver_for_field_access() -> None:
+    source = dedent(
+        """
+        class Box:
+            value: int32 = 41
+
+            fn operation() -> Callable[int32]:
+                return lambda => self.value
+
+        fn main() -> int32:
+            let box: Box = Box()
+            let operation: Callable[int32] = box.operation()
+            return operation()
+        """
+    )
+    tokens = Lexer("captured_self_lambda.sl", source.splitlines()).tokenize()
+    analysis = SemanticAnalyzer(Parser(tokens).parse()).analyze()
+    ir_text = CodeGenerator(analysis).generate()
+
+    assert '%"sigil.env.lambda.0" = type' in ir_text
+    assert '%"sigil.class.Box"*' in ir_text
+    assert "load i32, i32*" in ir_text

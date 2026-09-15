@@ -89,6 +89,32 @@ def test_codegen_monomorphizes_generic_class_constructor_and_field_read() -> Non
     assert "load i32, i32*" in ir_text
 
 
+def test_codegen_lowers_callable_class_default_defined_after_class() -> None:
+    source = dedent(
+        """
+        class Box:
+            operation: Callable[int32, int32] = increment
+
+            fn get() -> Callable[int32, int32]:
+                return self.operation
+
+        fn increment(value: int32) -> int32:
+            return value + 1
+
+        fn main() -> int32:
+            let box: Box = Box()
+            let operation: Callable[int32, int32] = box.get()
+            return operation(41)
+        """
+    )
+    analysis = SemanticAnalyzer(
+        Parser(Lexer("callable-class-default.sl", source.splitlines()).tokenize()).parse()
+    ).analyze()
+    ir_text = CodeGenerator(analysis).generate()
+
+    assert 'insertvalue {i32 (i8*, i32)*, i8*} zeroinitializer, i32 (i8*, i32)* @"increment"' in ir_text
+
+
 def test_codegen_lowers_generic_nested_field_types() -> None:
     source = dedent(
         """

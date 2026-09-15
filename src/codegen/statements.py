@@ -30,7 +30,9 @@ class StatementCodegenMixin:
         signature = signature or symbol.type
         function_name = function_name or declaration.name
         function_type = self._callable_function_type(signature)
-        function = ir.Function(self.module, function_type, name=function_name)
+        function = self.module.globals.get(function_name)
+        if not isinstance(function, ir.Function):
+            function = ir.Function(self.module, function_type, name=function_name)
         self._builder = ir.IRBuilder(function.append_basic_block("entry"))
         self._locals = {}
         self._local_semantic_types = {}
@@ -283,7 +285,9 @@ class StatementCodegenMixin:
             continue_block = self._builder.function.append_basic_block("after_retain_option")
             self._builder.cbranch(present, retain_block, continue_block)
             self._builder.position_at_end(retain_block)
-            if isinstance(semantic_type.inner, (ClassType, GenericType)):
+            if isinstance(semantic_type.inner, FunctionType):
+                payload = self._builder.extract_value(payload, 1, name="option_callable_environment_to_retain")
+            elif isinstance(semantic_type.inner, (ClassType, GenericType)):
                 payload = self._builder.bitcast(payload, ir.IntType(8).as_pointer())
             self._builder.call(runtime, (payload,))
             self._builder.branch(continue_block)
@@ -312,7 +316,9 @@ class StatementCodegenMixin:
             continue_block = self._builder.function.append_basic_block("after_release_option")
             self._builder.cbranch(present, release_block, continue_block)
             self._builder.position_at_end(release_block)
-            if isinstance(semantic_type.inner, (ClassType, GenericType)):
+            if isinstance(semantic_type.inner, FunctionType):
+                payload = self._builder.extract_value(payload, 1, name="option_callable_environment_to_release")
+            elif isinstance(semantic_type.inner, (ClassType, GenericType)):
                 payload = self._builder.bitcast(payload, ir.IntType(8).as_pointer())
             self._builder.call(runtime, (payload,))
             self._builder.branch(continue_block)
@@ -349,7 +355,7 @@ class StatementCodegenMixin:
     def _emit_declaration(self, node):
         """Emit LLVM for a local declaration."""
         declaration = node.value
-        declared_type = self._analysis["node_types"][id(node)]
+        declared_type = self._substitute_type(self._analysis["node_types"][id(node)], self._type_substitutions)
         value = self._emit_expression(node.children[0], declared_type)
         if node.children[0].type in {
             ASTType.IDENTIFIER,
