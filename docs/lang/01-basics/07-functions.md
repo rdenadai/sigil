@@ -113,3 +113,5 @@ or caller locals.
 - [Variables](02-variables.md) for bindings that store lambdas.
 - [Primitive types](03-primitive-types.md) for parameter and return annotations.
 - [Operators](04-operators.md) for expression precedence.
+Lambdas defined in class methods cannot capture `self`. This prevents an escaping
+closure from retaining its receiver forever through a reference cycle.

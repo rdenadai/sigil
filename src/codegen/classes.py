@@ -604,6 +604,7 @@ class ClassCodegenMixin:
         self._option_locals = []
         self._closure_locals = {}
         self._is_constructor = is_constructor
+        self.__dict__["_current_return_type"] = self._substitute_type(symbol.type.returns, substitutions or {})
         layout_source = layout_name.split(".", 1)[0]
         layout_mro = self._analysis["symbols"][layout_source].mro
         self._method_owner_index = layout_mro.index(class_name.split(".", 1)[0])
