@@ -603,6 +603,7 @@ class ClassCodegenMixin:
         self._class_locals = []
         self._option_locals = []
         self._closure_locals = {}
+        self._loop_targets = []
         self._is_constructor = is_constructor
         self.__dict__["_current_return_type"] = self._substitute_type(symbol.type.returns, substitutions or {})
         layout_source = layout_name.split(".", 1)[0]

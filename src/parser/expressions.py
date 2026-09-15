@@ -41,35 +41,40 @@ class ExpressionParserMixin(CallableParserMixin):
         if not token:
             raise ParserError("Unexpected end of input in expression")
 
-        if token.type == TokenLiteral.BYTE:
+        # TokenAnnotationTypes shares several member values with TokenLiteral
+        # (BYTE, COMPLEX, STRING, NONE, ELLIPSIS all collide). Compare by enum
+        # class to keep the literal branch from swallowing annotation tokens.
+        token_type_class = type(token.type)
+
+        if token_type_class is TokenLiteral and token.type == TokenLiteral.BYTE:
             self._advance()
             return ASTNode(type=ASTType.BYTE_LITERAL, value=token.value, token=token)
 
-        if token.type == TokenLiteral.INTEGER:
+        if token_type_class is TokenLiteral and token.type == TokenLiteral.INTEGER:
             self._advance()
             return ASTNode(type=ASTType.INTEGER_LITERAL, value=token.value, token=token)
 
-        if token.type in {TokenLiteral.FLOAT}:
+        if token_type_class is TokenLiteral and token.type in {TokenLiteral.FLOAT}:
             self._advance()
             return ASTNode(type=ASTType.FLOAT_LITERAL, value=token.value, token=token)
 
-        if token.type == TokenLiteral.COMPLEX:
+        if token_type_class is TokenLiteral and token.type == TokenLiteral.COMPLEX:
             self._advance()
             return ASTNode(type=ASTType.COMPLEX_LITERAL, value=token.value, token=token)
 
-        if token.type == TokenLiteral.STRING:
+        if token_type_class is TokenLiteral and token.type == TokenLiteral.STRING:
             self._advance()
             return ASTNode(type=ASTType.STRING_LITERAL, value=token.value, token=token)
 
-        if token.type == TokenLiteral.BOOLEAN:
+        if token_type_class is TokenLiteral and token.type == TokenLiteral.BOOLEAN:
             self._advance()
             return ASTNode(type=ASTType.BOOLEAN_LITERAL, value=token.value, token=token)
 
-        if token.type == TokenLiteral.NONE:
+        if token_type_class is TokenLiteral and token.type == TokenLiteral.NONE:
             self._advance()
-            return ASTNode(type=ASTType.NONE_LITERAL, value=token.value, token=token)
+            return ASTNode(type=ASTType.NONE_LITERAL, value=None, token=token)
 
-        if token.type == TokenLiteral.ELLIPSIS:
+        if token_type_class is TokenLiteral and token.type == TokenLiteral.ELLIPSIS:
             self._advance()
             return ASTNode(type=ASTType.ELLIPSIS_LITERAL, value=token.value, token=token)
 
@@ -82,10 +87,23 @@ class ExpressionParserMixin(CallableParserMixin):
             TokenAnnotationTypes.FLOAT32,
             TokenAnnotationTypes.FLOAT64,
             TokenAnnotationTypes.COMPLEX,
+            TokenAnnotationTypes.STRING,
+            TokenAnnotationTypes.BOOL,
         }
         if token.type in cast_types and self._next_token() and self._next_token().type == TokenDelimiter.LPAREN:
             self._advance()
             self._match({TokenDelimiter.LPAREN})
+            if token.type == TokenAnnotationTypes.COMPLEX:
+                real = self._expression()
+                self._match({TokenDelimiter.COMMA})
+                imag = self._expression()
+                self._match({TokenDelimiter.RPAREN})
+                return ASTNode(
+                    type=ASTType.CAST_EXPRESSION,
+                    value=token.type,
+                    children=[real, imag],
+                    token=token,
+                )
             operand = self._expression()
             self._match({TokenDelimiter.RPAREN})
             return ASTNode(type=ASTType.CAST_EXPRESSION, value=token.type, children=[operand], token=token)
@@ -236,7 +254,7 @@ class ExpressionParserMixin(CallableParserMixin):
             self._advance()
             segments: list[ASTNode] = []
             while (token_s := self._current_token()) and token_s.type != TokenDelimiter.BACKSTICK:
-                if token_s.type == TokenLiteral.STRING:
+                if type(token_s.type) is TokenLiteral and token_s.type == TokenLiteral.STRING:
                     self._advance()
                     segments.append(ASTNode(type=ASTType.STRING_LITERAL, value=token_s.value, token=token_s))
                 elif token_s.type in {

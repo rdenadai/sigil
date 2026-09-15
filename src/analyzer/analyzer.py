@@ -15,6 +15,7 @@ from src.analyzer.types import (
     CALLABLE,
     INT32,
     NONE,
+    STRING,
     ClassType,
     FunctionType,
     GenericType,
@@ -42,12 +43,40 @@ class SemanticAnalyzer(
             FunctionSymbol("print", FunctionType("print", parameters=(CALLABLE,), returns=NONE), is_builtin=True),
         )
         self.current_scope.define(
+            "input",
+            FunctionSymbol("input", FunctionType("input", parameters=(), returns=STRING)),
+        )
+        self.current_scope.define(
+            "range",
+            FunctionSymbol("range", FunctionType("range", parameters=(CALLABLE,), returns=CALLABLE), is_builtin=True),
+        )
+        self.current_scope.define(
             "Ok",
             FunctionSymbol("Ok", FunctionType("Ok", parameters=(CALLABLE,), returns=CALLABLE), is_builtin=True),
         )
         self.current_scope.define(
             "Err",
             FunctionSymbol("Err", FunctionType("Err", parameters=(CALLABLE,), returns=CALLABLE), is_builtin=True),
+        )
+        self.current_scope.define(
+            "len",
+            FunctionSymbol("len", FunctionType("len", parameters=(CALLABLE,), returns=INT32), is_builtin=True),
+        )
+        self.current_scope.define(
+            "abs",
+            FunctionSymbol("abs", FunctionType("abs", parameters=(CALLABLE,), returns=CALLABLE), is_builtin=True),
+        )
+        self.current_scope.define(
+            "min",
+            FunctionSymbol(
+                "min", FunctionType("min", parameters=(CALLABLE, CALLABLE), returns=CALLABLE), is_builtin=True
+            ),
+        )
+        self.current_scope.define(
+            "max",
+            FunctionSymbol(
+                "max", FunctionType("max", parameters=(CALLABLE, CALLABLE), returns=CALLABLE), is_builtin=True
+            ),
         )
         for module_name in ("stdlib.math", "math", "app.math"):
             module = ModuleSymbol(module_name, CALLABLE)

@@ -1,6 +1,7 @@
 """Public LLVM IR code-generator facade."""
 
 from src.codegen.base import CodegenBase, CodegenError
+from src.codegen.casts import CastCodegenMixin
 from src.codegen.classes import ClassCodegenMixin
 from src.codegen.collections import CollectionCodegenMixin
 from src.codegen.expressions import ExpressionCodegenMixin
@@ -12,6 +13,7 @@ class CodeGenerator(
     StatementCodegenMixin,
     ExpressionCodegenMixin,
     CollectionCodegenMixin,
+    CastCodegenMixin,
     CodegenBase,
 ):
     """Generate LLVM IR from analyzed Sigil AST data."""

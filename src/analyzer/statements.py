@@ -468,13 +468,19 @@ class StatementAnalyzerMixin(AnalyzerBase):
         if isinstance(iterable_type, RangeType):
             bindings = (iterable_type.element,)
         elif isinstance(iterable_type, MapType):
-            bindings = (iterable_type.key, iterable_type.value)
+            self._raise_error("map iteration is not supported", iterable, TypeMismatchError)
         elif isinstance(iterable_type, TupleType):
             bindings = (iterable_type,)
         elif isinstance(iterable_type, CollectionType):
-            bindings = (iterable_type.element,)
+            if len(iterators) == 2:
+                bindings = (INT32, iterable_type.element)
+            else:
+                bindings = (iterable_type.element,)
         elif iterable_type == STRING:
-            bindings = (STRING,)
+            if len(iterators) == 2:
+                bindings = (INT32, INT8)
+            else:
+                bindings = (INT8,)
         else:
             self._raise_error("Value is not iterable", iterable, TypeMismatchError)
         if len(iterators) not in {1, 2}:
@@ -498,6 +504,12 @@ class StatementAnalyzerMixin(AnalyzerBase):
     def _visit_BreakStatement(self, node: ASTNode) -> None:
         if self._loop_depth == 0:
             self._raise_error("break outside loop", node)
+
+    def _visit_AssertStatement(self, node: ASTNode) -> None:
+        condition = self._safe_visit(node.children[0])
+        condition_type = self._node_type(condition)
+        if condition_type != BOOL:
+            self._raise_error(f"assert requires bool condition, got {condition_type}", node, TypeMismatchError)
 
     def _visit_ContinueStatement(self, node: ASTNode) -> None:
         if self._loop_depth == 0:

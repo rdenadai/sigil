@@ -9,6 +9,7 @@ from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ModuleSymbol, Vari
 from src.analyzer.types import (
     BOOL,
     BYTE,
+    CALLABLE,
     COMPLEX,
     FLOAT32,
     FLOAT64,
@@ -22,6 +23,7 @@ from src.analyzer.types import (
     UnknownType,
     FunctionType,
     GenericType,
+    CollectionType,
     MapType,
     ResultType,
     OptionType,
@@ -134,9 +136,12 @@ class ExpressionAnalyzerMixin(CallableAnalyzerMixin, AnalyzerBase):
         operator = node.value
         operator_name = operator.value if isinstance(operator, TokenOperator) else str(operator)
         operator_name = operator_name.lower()
-        if operator_name in {"/", "//", "%"} and right.type in {ASTType.INTEGER_LITERAL, ASTType.FLOAT_LITERAL}:
-            if float(str(right.value).replace("_", "")) == 0:
-                self._raise_error("Division by zero", node, TypeMismatchError)
+        if (
+            operator_name in {"/", "//", "%"}
+            and right.type in {ASTType.INTEGER_LITERAL, ASTType.FLOAT_LITERAL}
+            and float(str(right.value).replace("_", "")) == 0
+        ):
+            self._raise_error("Division by zero", node, TypeMismatchError)
         result_type = self._binary_result(operator_name, left_type, right_type, node)
         result = ASTNode(
             type=ASTType.BINARY_EXPRESSION,
@@ -317,11 +322,13 @@ class ExpressionAnalyzerMixin(CallableAnalyzerMixin, AnalyzerBase):
     def _visit_CastExpression(self, node: ASTNode) -> ASTNode:
         from src.analyzer.types import can_cast
 
-        operand = self._safe_visit(node.children[0])
+        for child in node.children:
+            self._safe_visit(child)
+        operands = [self._node_type(child) for child in node.children]
         target = self._annotation_type(node.value)
-        source = self._node_type(operand)
-        if not can_cast(source, target):
-            self._raise_error(f"Cannot cast {source} to {target}", node, TypeMismatchError)
+        for source in operands:
+            if not can_cast(source, target):
+                self._raise_error(f"Cannot cast {source} to {target}", node, TypeMismatchError)
         self._record_type(node, target)
         return node
 
@@ -400,6 +407,160 @@ class ExpressionAnalyzerMixin(CallableAnalyzerMixin, AnalyzerBase):
             ),
         )
         return node
+
+    def _visit_CallExpression_legacy(self, node: ASTNode) -> ASTNode:
+        """Analyze a call expression and bind its arguments."""
+        if node.value == "super":
+            if not self._class_stack or len(self._class_stack[-1].mro) < 2:
+                self._raise_error("super is only valid in a derived constructor", node)
+            if not self._function_return_types or self._current_function_name != "new":
+                self._raise_error("super is only valid in a constructor", node)
+            parent = self.current_scope.lookup(self._class_stack[-1].mro[1])
+            constructor = parent.methods.get("new") if isinstance(parent, ClassSymbol) else None
+            if constructor is None and len(self._class_stack[-1].bases) == 1:
+                self._raise_error("Parent class has no constructor", node)
+            if len(self._class_stack[-1].bases) > 1:
+                self._check_super_pool(node)
+            elif constructor is not None:
+                signature = self._substitute_type(
+                    constructor.type, self._base_type_bindings(self._class_stack[-1], self._class_stack[-1].bases[0])
+                )
+                self._check_call(node, signature, bound=False)
+            self._record_type(node, NONE)
+            return node
+        symbol = self.current_scope.lookup(str(node.value))
+        if isinstance(symbol, ClassSymbol):
+            constructor = symbol.methods.get("new")
+            if constructor is not None:
+                signature = self._specialize_class_call(node, constructor.type, symbol)
+                self._bind_call_arguments(node, signature, bound=True)
+            elif node.children:
+                self._raise_error(f"Constructor '{node.value}' expects 0 arguments, got {len(node.children)}", node)
+            elif any(
+                field.value is None and not isinstance(field.type, OptionType) for field in symbol.attributes.values()
+            ):
+                self._raise_error(f"Class '{node.value}' has required fields but no constructor", node)
+            elif symbol.type_parameters:
+                signature = self._specialize_class_call(node, FunctionType("new"), symbol)
+                self._bind_call_arguments(node, signature, bound=True)
+            arguments = tuple(node.metadata.get("resolved_type_arguments", ()))
+            self._record_type(node, GenericType(symbol.type, arguments) if arguments else symbol.type)
+            return node
+        if symbol is None or not isinstance(symbol, (FunctionSymbol, VariableSymbol)):
+            self._raise_error(f"Unknown callable '{node.value}'", node)
+        signature = symbol.type if isinstance(symbol.type, FunctionType) else symbol.signature
+        if not isinstance(signature, FunctionType):
+            self._raise_error(f"'{node.value}' is not callable", node)
+        arguments = self._visit_call_arguments(node, signature)
+        if node.value in {"Ok", "Err"} and len(arguments) != 1:
+            self._raise_error(f"{node.value} expects one argument", node)
+        if signature.parameters != (CALLABLE,):
+            signature = self._specialize_call(node, signature, symbol)
+        if node.value not in {"print", "min", "max", "abs", "len", "range"} and signature.parameters != (CALLABLE,):
+            self._bind_call_arguments(node, signature)
+        if node.value in {"print", "min", "max", "abs", "len", "range"}:
+            expected = {"print": 1, "min": 2, "max": 2, "abs": 1, "len": 1, "range": -1}[node.value]
+            if expected != -1 and len(arguments) != expected:
+                self._raise_error(f"{node.value} expects {expected} argument(s), got {len(arguments)}", node)
+            if node.value == "range" and len(arguments) not in {1, 2, 3}:
+                self._raise_error(f"range expects 1, 2, or 3 arguments, got {len(arguments)}", node)
+            self._validate_builtin_arguments(node, arguments)
+        if node.value == "Ok" and arguments:
+            result_type = ResultType(self._node_type(arguments[0]), UnknownType("unknown Result error"))
+        elif node.value == "Err" and arguments:
+            result_type = ResultType(UnknownType("unknown Result value"), self._node_type(arguments[0]))
+        elif node.value in {"abs", "min", "max"} and arguments:
+            first_type = self._node_type(arguments[0])
+            result_type = first_type
+        elif node.value == "len":
+            result_type = INT32
+        elif node.value == "range" and arguments:
+            from src.analyzer.types import RangeType
+
+            element = self._node_type(arguments[0])
+            result_type = RangeType(element)
+        else:
+            result_type = signature.returns
+        self._record_type(node, result_type)
+        return node
+
+    def _validate_builtin_arguments(self, node: ASTNode, arguments: tuple[ASTNode, ...]) -> None:
+        name = str(node.value)
+        types = [self._node_type(argument) for argument in arguments]
+
+        if name == "print":
+            return
+        if name == "len":
+            if types and not isinstance(types[0], (CollectionType, MapType)) and types[0] != STRING:
+                self._raise_error(f"len does not support argument type {types[0]}", node)
+            return
+        if name == "range":
+            for argument, argument_type in zip(arguments, types):
+                if argument_type != INT32:
+                    self._raise_error(f"range expects int32 arguments, got {argument_type}", argument)
+            if len(arguments) == 3 and arguments[2].type == ASTType.INTEGER_LITERAL and int(arguments[2].value) == 0:
+                self._raise_error("range step cannot be zero", arguments[2])
+            return
+        if name == "abs":
+            if types and types[0] not in NUMERIC_TYPES - {COMPLEX}:
+                self._raise_error(f"abs expects a numeric argument, got {types[0]}", node)
+            return
+        if name in {"min", "max"} and types:
+            if any(value not in NUMERIC_TYPES - {COMPLEX} for value in types):
+                self._raise_error(f"{name} expects numeric arguments", node)
+            if len(types) == 2 and types[0] != types[1]:
+                self._raise_error(f"{name} expects arguments with the same type", node)
+
+    def _check_super_pool(self, node: ASTNode) -> None:
+        """Validate named values against every constructor in the concrete MRO."""
+        current = self._class_stack[-1]
+        if any(argument.type != ASTType.NAMED_ARGUMENT for argument in node.children):
+            self._raise_error("Multiple-inheritance super requires named arguments", node)
+        names: dict[str, SemanticType] = {}
+        required: set[str] = set()
+        for base_name in current.mro[1:]:
+            base = self.current_scope.lookup(base_name)
+            constructor = base.methods.get("new") if isinstance(base, ClassSymbol) else None
+            if constructor is None:
+                continue
+            declaration = constructor.declaration.value.fn
+            parameters = (
+                declaration.params[1:]
+                if declaration.params and declaration.params[0].name == "self"
+                else declaration.params
+            )
+            expected_types = (
+                constructor.type.parameters[1:] if parameters is not declaration.params else constructor.type.parameters
+            )
+            expected_types = tuple(
+                self._substitute_type(expected, self._base_type_bindings(current, base_name))
+                for expected in expected_types
+            )
+            for parameter, expected in zip(parameters, expected_types, strict=True):
+                if parameter.name in names:
+                    self._raise_error(f"Constructor parameter '{parameter.name}' collides in MRO", node)
+                names[parameter.name] = expected
+                if parameter.default is None:
+                    required.add(parameter.name)
+        bound: list[ASTNode] = []
+        seen: set[str] = set()
+        for argument in node.children:
+            name = str(argument.value)
+            if name not in names:
+                self._raise_error(f"Unknown super argument '{name}'", argument)
+            if name in seen:
+                self._raise_error(f"Argument '{name}' was provided more than once", argument)
+            seen.add(name)
+            value = self._safe_visit(argument.children[0])
+            if not can_assign(names[name], self._node_type(value)):
+                self._raise_error(f"Super argument '{name}' type mismatch", value, TypeMismatchError)
+            bound.append(value)
+        missing = [name for name in required if name not in seen]
+        if missing:
+            self._raise_error(f"Missing required super argument '{missing[0]}'", node)
+        node.metadata["bound_arguments"] = bound
+        node.metadata["bound_argument_names"] = tuple(argument.value for argument in node.children)
+        node.metadata["bound_argument_types"] = tuple(names[name] for name in node.metadata["bound_argument_names"])
 
     def _resolves_to_receiver(self, name: object) -> bool:
         """Check whether a referenced local is an alias of the current receiver."""

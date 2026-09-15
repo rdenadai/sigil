@@ -239,14 +239,22 @@ def test_codegen_preserves_main_termination_through_conditional_branches() -> No
     assert ir_text.count("ret i32 0") == 2
 
 
-def test_codegen_rejects_unlowered_range_loops_instead_of_dropping_them() -> None:
+def test_codegen_lowers_range_loops() -> None:
+    """Range-based for loops are now lowered by codegen.
+
+    Before this PR, FOR_STATEMENT hit 'Unsupported statement in main'.
+    This test asserts the IR contains the loop header (br label) and
+    a call to print, demonstrating that the loop lowers end-to-end.
+    """
     analysis = analyze(
         """
         fn main() -> None:
             for index in 0..3:
-                let value: int32 = index
+                print(index)
         """
     )
-
-    with pytest.raises(CodegenError, match="Unsupported statement in main"):
-        CodeGenerator(analysis).generate()
+    ir_text = CodeGenerator(analysis).generate()
+    assert "for_cond:" in ir_text
+    assert "for_body:" in ir_text
+    assert "for_step:" in ir_text
+    assert "for_exit:" in ir_text

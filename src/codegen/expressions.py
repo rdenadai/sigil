@@ -6,6 +6,7 @@ from llvmlite import ir
 
 from src.analyzer.types import (
     BOOL,
+    BYTE,
     FLOAT64,
     INT32,
     INT64,
@@ -161,6 +162,20 @@ class ExpressionCodegenMixin:
             if node.value in {"Ok", "Err"}:
                 payload = self._emit_expression(node.children[0])
                 return ir.Constant(llvm_type, [ir.Constant(ir.IntType(1), 1 if node.value == "Ok" else 0), payload])
+            if node.value == "print":
+                return self._emit_builtin_print(node)
+            if node.value == "input":
+                return self._emit_builtin_input()
+            if node.value == "range":
+                return self._emit_builtin_range(node)
+            if node.value == "len":
+                return self._emit_builtin_len(node, llvm_type)
+            if node.value == "abs":
+                return self._emit_builtin_abs(node)
+            if node.value == "min":
+                return self._emit_builtin_minmax(node, take_min=True)
+            if node.value == "max":
+                return self._emit_builtin_minmax(node, take_min=False)
             constructor_name = str(node.value)
             resolved_type_arguments = node.metadata.get("resolved_type_arguments")
             if resolved_type_arguments:
@@ -249,6 +264,8 @@ class ExpressionCodegenMixin:
                 raise self._error(f"Unsupported logical operator '{operator}'")
             if isinstance(left.type, ir.FloatType):
                 return self._builder.fcmp_ordered(predicate, left, right, name="comparison")
+            if operator in {"==", "!="} and self._is_complex_value(left) and self._is_complex_value(right):
+                return self._emit_complex_compare(operator, left, right)
             return self._builder.icmp_signed(predicate, left, right, name="comparison")
         if node.type == ASTType.BINARY_EXPRESSION:
             left = self._emit_expression(node.children[0])
@@ -266,10 +283,14 @@ class ExpressionCodegenMixin:
                 return self._builder.fdiv(left, right, name="value")
             if isinstance(llvm_type, ir.IntType) and operator in {"+", "-", "*"}:
                 return self._checked_integer_operation(operator, left, right)
+            if self._is_complex_value(left) and self._is_complex_value(right):
+                return self._emit_complex_binary(operator, left, right)
             operation = operations.get(operator)
             if operation is None:
                 raise self._error(f"Unsupported integer operator '{operator}'")
             return operation(left, right, name="value")
+        if node.type == ASTType.CAST_EXPRESSION:
+            return self._emit_cast_expression(node)
         raise self._error(f"Unsupported main expression: {node.type.value}")
 
     def _emit_empty_class_instance(
@@ -788,3 +809,254 @@ class ExpressionCodegenMixin:
         self._builder.ret_void()
         self._builder = saved_builder
         return function
+
+    def _print_runtime(self, suffix: str, param_type: ir.Type) -> ir.Function:
+        name = f"sigil_print_{suffix}"
+        function = self.module.globals.get(name)
+        if function is None:
+            function = ir.Function(self.module, ir.FunctionType(ir.VoidType(), [param_type]), name=name)
+        return function
+
+    def _emit_builtin_range(self, node) -> ir.Value:
+        """Lower range(stop), range(start, stop), or range(start, stop, step).
+
+        Produces an opaque sigil.range struct {i32, i32, i32} on the stack
+        and returns a pointer to it. The struct is consumed by the for-loop
+        emitter in src/codegen/statements.py, which extracts the fields and
+        branches on the sign of step to drive ascending or descending
+        iteration.
+        """
+        int32 = ir.IntType(32)
+        range_type = self._range_type
+        zero = ir.Constant(int32, 0)
+        one = ir.Constant(int32, 1)
+        if len(node.children) == 1:
+            start = zero
+            stop = self._emit_expression(node.children[0], INT32)
+            step = one
+        elif len(node.children) == 2:
+            start = self._emit_expression(node.children[0], INT32)
+            stop = self._emit_expression(node.children[1], INT32)
+            step = one
+        else:
+            start = self._emit_expression(node.children[0], INT32)
+            stop = self._emit_expression(node.children[1], INT32)
+            step = self._emit_expression(node.children[2], INT32)
+        slot = self._builder.alloca(range_type, name="range")
+        undef = ir.Constant(range_type, None)
+        with_start = self._builder.insert_value(undef, start, 0, name="range_start")
+        with_both = self._builder.insert_value(with_start, stop, 1, name="range_stop")
+        final = self._builder.insert_value(with_both, step, 2, name="range_step")
+        self._builder.store(final, slot)
+        return slot
+
+    def _emit_builtin_print(self, node: ASTNode) -> ir.Value:
+        if not node.children:
+            raise self._error("print requires exactly one argument")
+        value = self._emit_expression(node.children[0])
+        llvm_type = value.type
+        if isinstance(llvm_type, ir.IntType):
+            width = llvm_type.width
+            if width == 1:
+                runtime = self._print_runtime("bool", ir.IntType(32))
+                value = self._builder.zext(value, ir.IntType(32), name="print_bool")
+            elif width == 8:
+                runtime = self._print_runtime("i32", ir.IntType(32))
+                source_type = self._analysis["node_types"].get(id(node.children[0]))
+                extension = "zext" if source_type == BYTE else "sext"
+                value = getattr(self._builder, extension)(value, ir.IntType(32), name="print_byte")
+            elif width == 32:
+                runtime = self._print_runtime("i32", llvm_type)
+            elif width == 64:
+                runtime = self._print_runtime("i64", llvm_type)
+            else:
+                raise self._error(f"print does not support integer width {width}")
+        elif isinstance(llvm_type, ir.FloatType):
+            runtime = self._print_runtime("f32", llvm_type)
+        elif isinstance(llvm_type, ir.DoubleType):
+            runtime = self._print_runtime("f64", llvm_type)
+        elif isinstance(llvm_type, ir.PointerType) and llvm_type.pointee == ir.IntType(8):
+            runtime = self._print_runtime("string", llvm_type)
+        elif self._is_complex_value(value):
+            function_type = ir.FunctionType(ir.VoidType(), [ir.DoubleType(), ir.DoubleType()])
+            runtime = self.module.globals.get("sigil_print_complex") or ir.Function(
+                self.module, function_type, name="sigil_print_complex"
+            )
+            loaded = self._builder.load(value, name="print_complex")
+            real = self._builder.extract_value(loaded, 0, name="print_complex_real")
+            imag = self._builder.extract_value(loaded, 1, name="print_complex_imag")
+            result = self._builder.call(runtime, (real, imag), name="print_complex_call")
+            self._release_call_temporaries([])
+            return result
+        else:
+            raise self._error(f"print does not support argument type {llvm_type}")
+        result = self._builder.call(runtime, (value,), name="print_call")
+        self._release_call_temporaries([])
+        return result
+
+    def _emit_builtin_len(self, node: ASTNode, llvm_type: ir.Type) -> ir.Value:
+        if len(node.children) != 1:
+            raise self._error("len requires exactly one argument")
+        value = self._emit_expression(node.children[0])
+        int64 = ir.IntType(64)
+        int32 = ir.IntType(32)
+        if isinstance(value.type, ir.PointerType) and value.type.pointee == ir.IntType(8):
+            function_type = ir.FunctionType(int64, [value.type])
+            runtime = self.module.globals.get("strlen") or ir.Function(self.module, function_type, name="strlen")
+            raw_length = self._builder.call(runtime, (value,), name="strlen_call")
+            return self._builder.trunc(raw_length, int32, name="string_length")
+        if isinstance(value.type, ir.PointerType) and isinstance(value.type.pointee, ir.IdentifiedStructType):
+            struct_type = value.type.pointee
+            if struct_type.name.startswith(("sigil.list.", "sigil.set.", "sigil.map.")):
+                length_ptr = self._builder.gep(
+                    value, [ir.Constant(int32, 0), ir.Constant(int32, 1)], inbounds=True, name="length_ptr"
+                )
+                raw_length = self._builder.load(length_ptr, name="length_raw")
+                return self._builder.trunc(raw_length, int32, name="collection_length")
+        raise self._error(f"len does not support argument type {value.type}")
+
+    def _emit_builtin_abs(self, node: ASTNode) -> ir.Value:
+        if len(node.children) != 1:
+            raise self._error("abs requires exactly one argument")
+        value = self._emit_expression(node.children[0])
+        llvm_type = value.type
+        if isinstance(llvm_type, ir.IntType):
+            width = llvm_type.width
+            if width not in {8, 32, 64}:
+                raise self._error(f"abs does not support integer width {width}")
+            minimum = ir.Constant(llvm_type, -(2 ** (width - 1)))
+            is_minimum = self._builder.icmp_signed("==", value, minimum, name="abs_int_minimum")
+            trap_block = self._builder.function.append_basic_block("trap_abs_minimum")
+            continue_block = self._builder.function.append_basic_block("after_abs_minimum")
+            self._builder.cbranch(is_minimum, trap_block, continue_block)
+            trap_builder = ir.IRBuilder(trap_block)
+            trap = self.module.globals.get("llvm.trap") or ir.Function(
+                self.module, ir.FunctionType(ir.VoidType(), ()), name="llvm.trap"
+            )
+            trap_builder.call(trap, ())
+            trap_builder.unreachable()
+            self._builder.position_at_end(continue_block)
+            intrinsic_name = f"llvm.abs.i{width}"
+            intrinsic = self.module.globals.get(intrinsic_name) or ir.Function(
+                self.module,
+                ir.FunctionType(llvm_type, [llvm_type, ir.IntType(1)]),
+                name=intrinsic_name,
+            )
+            return self._builder.call(intrinsic, (value, ir.Constant(ir.IntType(1), 0)), name="abs")
+        if isinstance(llvm_type, ir.FloatType):
+            intrinsic_name = "llvm.fabs.f32"
+            intrinsic = self.module.globals.get(intrinsic_name) or ir.Function(
+                self.module, ir.FunctionType(llvm_type, [llvm_type]), name=intrinsic_name
+            )
+            return self._builder.call(intrinsic, (value,), name="abs")
+        if isinstance(llvm_type, ir.DoubleType):
+            intrinsic_name = "llvm.fabs.f64"
+            intrinsic = self.module.globals.get(intrinsic_name) or ir.Function(
+                self.module, ir.FunctionType(llvm_type, [llvm_type]), name=intrinsic_name
+            )
+            return self._builder.call(intrinsic, (value,), name="abs")
+        raise self._error(f"abs does not support argument type {llvm_type}")
+
+    def _emit_builtin_minmax(self, node: ASTNode, *, take_min: bool) -> ir.Value:
+        if len(node.children) != 2:
+            raise self._error("min/max require exactly two arguments")
+        left = self._emit_expression(node.children[0])
+        right = self._emit_expression(node.children[1])
+        if left.type != right.type:
+            raise self._error("min/max arguments must share a type")
+        llvm_type = left.type
+        predicate = "<" if take_min else ">"
+        if isinstance(llvm_type, ir.IntType):
+            cmp = self._builder.icmp_signed(predicate, left, right, name="cmp")
+            return self._builder.select(cmp, left, right, name="minmax")
+        if isinstance(llvm_type, ir.FloatType):
+            intrinsic_name = ("llvm.minnum" if take_min else "llvm.maxnum") + ".f32"
+            intrinsic = self.module.globals.get(intrinsic_name) or ir.Function(
+                self.module, ir.FunctionType(llvm_type, [llvm_type, llvm_type]), name=intrinsic_name
+            )
+            return self._builder.call(intrinsic, (left, right), name="minmax")
+        if isinstance(llvm_type, ir.DoubleType):
+            intrinsic_name = ("llvm.minnum" if take_min else "llvm.maxnum") + ".f64"
+            intrinsic = self.module.globals.get(intrinsic_name) or ir.Function(
+                self.module, ir.FunctionType(llvm_type, [llvm_type, llvm_type]), name=intrinsic_name
+            )
+            return self._builder.call(intrinsic, (left, right), name="minmax")
+        raise self._error(f"min/max do not support argument type {llvm_type}")
+
+    def _is_complex_value(self, value):
+        return (
+            isinstance(value.type, ir.PointerType)
+            and isinstance(value.type.pointee, ir.IdentifiedStructType)
+            and value.type.pointee.name == "sigil.complex"
+        )
+
+    def _emit_complex_binary(self, operator, left, right):
+        complex_type = self._complex_type
+        slot = self._builder.alloca(complex_type, name="c_tmp")
+        left_value = self._builder.load(left, name="c_load_l") if isinstance(left.type, ir.PointerType) else left
+        right_value = self._builder.load(right, name="c_load_r") if isinstance(right.type, ir.PointerType) else right
+        real_l = self._builder.extract_value(left_value, 0, name="c_real_l")
+        imag_l = self._builder.extract_value(left_value, 1, name="c_imag_l")
+        real_r = self._builder.extract_value(right_value, 0, name="c_real_r")
+        imag_r = self._builder.extract_value(right_value, 1, name="c_imag_r")
+        if operator == "+":
+            new_real = self._builder.fadd(real_l, real_r, name="c_add")
+            new_imag = self._builder.fadd(imag_l, imag_r, name="c_add")
+        elif operator == "-":
+            new_real = self._builder.fsub(real_l, real_r, name="c_sub")
+            new_imag = self._builder.fsub(imag_l, imag_r, name="c_sub")
+        elif operator == "*":
+            ac = self._builder.fmul(real_l, real_r, name="c_mul")
+            bd = self._builder.fmul(imag_l, imag_r, name="c_mul")
+            ad = self._builder.fmul(real_l, imag_r, name="c_mul")
+            bc = self._builder.fmul(imag_l, real_r, name="c_mul")
+            new_real = self._builder.fsub(ac, bd, name="c_mul")
+            new_imag = self._builder.fadd(ad, bc, name="c_mul")
+        elif operator == "/":
+            cc = self._builder.fmul(real_r, real_r, name="c_div")
+            dd = self._builder.fmul(imag_r, imag_r, name="c_div")
+            denom = self._builder.fadd(cc, dd, name="c_div")
+            self._guard_complex_nonzero(denom)
+            ac = self._builder.fmul(real_l, real_r, name="c_div")
+            bd = self._builder.fmul(imag_l, imag_r, name="c_div")
+            ad = self._builder.fmul(real_l, imag_r, name="c_div")
+            bc = self._builder.fmul(imag_l, real_r, name="c_div")
+            num_real = self._builder.fadd(ac, bd, name="c_div")
+            num_imag = self._builder.fsub(bc, ad, name="c_div")
+            new_real = self._builder.fdiv(num_real, denom, name="c_div")
+            new_imag = self._builder.fdiv(num_imag, denom, name="c_div")
+        else:
+            raise self._error(f"Unsupported complex operator '{operator}'")
+        result = ir.Constant(complex_type, None)
+        result = self._builder.insert_value(result, new_real, 0, name="c_new")
+        result = self._builder.insert_value(result, new_imag, 1, name="c_new")
+        self._builder.store(result, slot)
+        return slot
+
+    def _emit_complex_compare(self, operator, left, right):
+        left_value = self._builder.load(left, name="c_eq_l") if isinstance(left.type, ir.PointerType) else left
+        right_value = self._builder.load(right, name="c_eq_r") if isinstance(right.type, ir.PointerType) else right
+        real_l = self._builder.extract_value(left_value, 0, name="c_eq")
+        imag_l = self._builder.extract_value(left_value, 1, name="c_eq")
+        real_r = self._builder.extract_value(right_value, 0, name="c_eq")
+        imag_r = self._builder.extract_value(right_value, 1, name="c_eq")
+        real_eq = self._builder.fcmp_ordered("==", real_l, real_r, name="c_eq")
+        imag_eq = self._builder.fcmp_ordered("==", imag_l, imag_r, name="c_eq")
+        both = self._builder.and_(real_eq, imag_eq, name="c_eq")
+        if operator == "==":
+            return both
+        return self._builder.not_(both, name="c_ne")
+
+    def _guard_complex_nonzero(self, denom):
+        zero = ir.Constant(denom.type, 0.0)
+        is_zero = self._builder.fcmp_ordered("==", denom, zero, name="c_divz")
+        trap_block = self._builder.function.append_basic_block("complex_div_zero")
+        continue_block = self._builder.function.append_basic_block("complex_div_continue")
+        self._builder.cbranch(is_zero, trap_block, continue_block)
+        self._builder.position_at_end(trap_block)
+        trap = self.module.globals.get("llvm.trap") or ir.Function(
+            self.module, ir.FunctionType(ir.VoidType(), ()), name="llvm.trap"
+        )
+        self._builder.call(trap, ())
+        self._builder.unreachable()
+        self._builder.position_at_end(continue_block)

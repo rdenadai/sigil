@@ -113,6 +113,7 @@ class ASTType(StrEnum):
     LAMBDA_EXPRESSION = "LambdaExpression"
     RETURN_STATEMENT = "ReturnStatement"
     BREAK_STATEMENT = "BreakStatement"
+    ASSERT_STATEMENT = "AssertStatement"
     CONTINUE_STATEMENT = "ContinueStatement"
     IMPORT_STATEMENT = "ImportStatement"
     NEWLINE = "NewLine"

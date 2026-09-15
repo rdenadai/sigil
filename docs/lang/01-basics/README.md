@@ -9,3 +9,4 @@ Fundamental syntax shared by every Sigil program.
 - [05. Strings and bytes](05-strings.md)
 - [06. Control flow](06-control-flow.md)
 - [07. Functions and lambdas](07-functions.md)
+- [08. Built-in functions](08-builtins.md)
