@@ -29,10 +29,7 @@ class StatementCodegenMixin:
             raise self._error(f"Missing signature for function '{declaration.name}'")
         signature = signature or symbol.type
         function_name = function_name or declaration.name
-        function_type = ir.FunctionType(
-            self._llvm_type(signature.returns),
-            [self._llvm_type(parameter) for parameter in signature.parameters],
-        )
+        function_type = self._callable_function_type(signature)
         function = ir.Function(self.module, function_type, name=function_name)
         self._builder = ir.IRBuilder(function.append_basic_block("entry"))
         self._locals = {}
@@ -45,7 +42,7 @@ class StatementCodegenMixin:
         self._closure_locals = {}
         self._is_constructor = False
         for parameter, argument, parameter_type in zip(
-            declaration.params, function.args, signature.parameters, strict=True
+            declaration.params, function.args[1:], signature.parameters, strict=True
         ):
             slot = self._builder.alloca(argument.type, name=parameter.name)
             self._builder.store(argument, slot)
@@ -356,7 +353,11 @@ class StatementCodegenMixin:
         self._builder.store(value, slot)
         self._locals[declaration.name] = slot
         self._local_semantic_types[declaration.name] = declared_type
-        if node.children[0].type == ASTType.LAMBDA_EXPRESSION and isinstance(value.type, ir.LiteralStructType):
+        if (
+            node.children[0].type == ASTType.LAMBDA_EXPRESSION
+            and isinstance(value.type, ir.LiteralStructType)
+            and self._last_lambda_captures
+        ):
             self._closure_locals[declaration.name] = slot
         self._track_managed_local(slot, declared_type)
 

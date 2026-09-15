@@ -27,10 +27,10 @@ def test_codegen_monomorphizes_generic_identity_and_pair() -> None:
         """
     )
 
-    assert 'define i32 @"identity.int32"(i32' in ir_text
-    assert 'define i32 @"pair.int32"(i32' in ir_text
-    assert 'call i32 @"identity.int32"(i32 41)' in ir_text
-    assert 'call i32 @"pair.int32"(i32 %"first.1", i32 1)' in ir_text
+    assert 'define i32 @"identity.int32"(i8*' in ir_text
+    assert 'define i32 @"pair.int32"(i8*' in ir_text
+    assert 'call i32 @"identity.int32"(i8* null, i32 41)' in ir_text
+    assert 'call i32 @"pair.int32"(i8* null, i32 %"first.1", i32 1)' in ir_text
 
 
 def test_codegen_specializes_nested_generic_calls() -> None:
@@ -47,4 +47,4 @@ def test_codegen_specializes_nested_generic_calls() -> None:
         """
     )
 
-    assert 'call i32 @"identity.int32"' in ir_text
+    assert 'call i32 @"identity.int32"(i8* null' in ir_text

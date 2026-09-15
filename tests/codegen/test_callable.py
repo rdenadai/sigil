@@ -13,7 +13,7 @@ def test_codegen_lowers_named_callable_value_and_indirect_call() -> None:
             return left + right
 
         fn main() -> None:
-            let operation: Callable = add
+            let operation: Callable[int32, int32, int32] = add
             let value: int32 = operation(1, 2)
         """
     )
@@ -21,5 +21,34 @@ def test_codegen_lowers_named_callable_value_and_indirect_call() -> None:
     analysis = SemanticAnalyzer(Parser(tokens).parse()).analyze()
     ir_text = CodeGenerator(analysis).generate()
 
-    assert 'store i32 (i32, i32)* @"add"' in ir_text
-    assert 'call i32 %"callable"(i32 1, i32 2)' in ir_text
+    assert 'define i32 @"add"(i8*' in ir_text
+    assert "insertvalue {i32 (i8*, i32, i32)*, i8*}" in ir_text
+    assert 'call i32 %"closure_function"(i8* %"closure_environment", i32 1, i32 2)' in ir_text
+
+
+def test_codegen_passes_and_returns_typed_callable_values() -> None:
+    source = dedent(
+        """
+        fn add(left: int32, right: int32) -> int32:
+            return left + right
+
+        fn apply(operation: Callable[int32, int32, int32], value: int32) -> int32:
+            return operation(value, 1)
+
+        fn factory() -> Callable[int32, int32, int32]:
+            return add
+
+        fn main() -> None:
+            let first: int32 = apply(add, 2)
+            let operation: Callable[int32, int32, int32] = factory()
+            let second: int32 = operation(2, 1)
+        """
+    )
+    tokens = Lexer("callable_hof_codegen.sl", source.splitlines()).tokenize()
+    analysis = SemanticAnalyzer(Parser(tokens).parse()).analyze()
+    ir_text = CodeGenerator(analysis).generate()
+
+    assert 'define i32 @"apply"(i8*' in ir_text
+    assert 'define {i32 (i8*, i32, i32)*, i8*} @"factory"(i8*' in ir_text
+    assert "extractvalue {i32 (i8*, i32, i32)*, i8*}" in ir_text
+    assert 'call i32 %"closure_function"(i8* %"closure_environment", i32 %"value.1", i32 1)' in ir_text

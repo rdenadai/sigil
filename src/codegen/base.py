@@ -62,6 +62,7 @@ class CodegenBase:
         self._option_locals: list[tuple[ir.AllocaInstr, object]] = []
         self._closure_locals: dict[str, ir.AllocaInstr] = {}
         self._active_captures: dict[str, tuple[ir.Value, object, int]] = {}
+        self._last_lambda_captures = False
         self._default_values: dict[str, ir.Value] = {}
         self._default_types: dict[str, object] = {}
         self._constructor_owner_index: int | None = None
@@ -380,11 +381,7 @@ class CodegenBase:
                 ClassType(self._specialized_class_name(semantic_type.base.name, semantic_type.arguments))
             )
         if isinstance(semantic_type, FunctionType):
-            function_type = ir.FunctionType(
-                self._llvm_type(semantic_type.returns),
-                [self._llvm_type(parameter) for parameter in semantic_type.parameters],
-            )
-            return function_type.as_pointer()
+            return self._callable_value_type(semantic_type)
         if isinstance(semantic_type, CollectionType) and semantic_type.name.startswith("array["):
             if length is None:
                 raise CodegenError("Array length is required for LLVM lowering")
@@ -416,3 +413,18 @@ class CodegenBase:
         if isinstance(semantic_type, UnionType):
             return ir.LiteralStructType([ir.IntType(8), ir.IntType(64)])
         raise CodegenError(f"Unsupported LLVM type: {semantic_type}")
+
+    def _callable_function_type(self, signature: FunctionType) -> ir.FunctionType:
+        """Return callable code-pointer type, including its environment argument."""
+        return ir.FunctionType(
+            self._llvm_type(signature.returns),
+            [ir.IntType(8).as_pointer(), *[self._llvm_type(parameter) for parameter in signature.parameters]],
+        )
+
+    def _callable_value_type(self, signature: FunctionType) -> ir.LiteralStructType:
+        """Return the uniform first-class callable pair type."""
+        return ir.LiteralStructType([self._callable_function_type(signature).as_pointer(), ir.IntType(8).as_pointer()])
+
+    @staticmethod
+    def _null_environment() -> ir.Constant:
+        return ir.Constant(ir.IntType(8).as_pointer(), None)

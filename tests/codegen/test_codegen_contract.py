@@ -117,8 +117,8 @@ def test_codegen_lowers_typed_function_and_call() -> None:
         )
     ).generate()
 
-    assert 'define i32 @"add"(i32 %".1", i32 %".2")' in ir_text
-    assert 'call i32 @"add"(i32 1, i32 2)' in ir_text
+    assert 'define i32 @"add"(i8* %".1", i32 %".2", i32 %".3")' in ir_text
+    assert 'call i32 @"add"(i8* null, i32 1, i32 2)' in ir_text
 
 
 def test_codegen_lowers_assignments_inside_functions() -> None:
@@ -136,7 +136,7 @@ def test_codegen_lowers_assignments_inside_functions() -> None:
         )
     ).generate()
 
-    assert 'define i32 @"update"()' in ir_text
+    assert 'define i32 @"update"(i8* %".1")' in ir_text
     assert "store i32 2" in ir_text
     assert 'load i32, i32* %"value"' in ir_text
 
@@ -156,7 +156,7 @@ def test_codegen_lowers_conditional_inside_function() -> None:
         )
     ).generate()
 
-    assert 'define i32 @"choose"(i1 %".1")' in ir_text
+    assert 'define i32 @"choose"(i8* %".1", i1 %".2")' in ir_text
     assert "br i1" in ir_text
     assert ir_text.count("ret i32") >= 2
 

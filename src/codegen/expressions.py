@@ -121,7 +121,14 @@ class ExpressionCodegenMixin:
                     return self._builder.load(field_pointer, name=str(node.value))
                 function = self.module.globals.get(str(node.value))
                 if isinstance(function, ir.Function):
-                    return function
+                    signature = semantic_type
+                    if not isinstance(signature, FunctionType):
+                        raise self._error(f"Function '{node.value}' is missing a signature")
+                    callable_type = self._callable_value_type(signature)
+                    value = self._builder.insert_value(
+                        ir.Constant(callable_type, None), function, 0, name="callable_function"
+                    )
+                    return self._builder.insert_value(value, self._null_environment(), 1, name="callable")
                 raise self._error(f"Cannot lower unresolved identifier '{node.value}'")
             return self._builder.load(slot, name=str(node.value))
         if node.type == ASTType.CALL_EXPRESSION:
@@ -184,41 +191,21 @@ class ExpressionCodegenMixin:
                 source_indices=node.metadata.get("bound_argument_source_indices"),
             )
             if isinstance(function, ir.Function):
-                result = self._builder.call(function, arguments, name="call")
+                result = self._builder.call(function, [self._null_environment(), *arguments], name="call")
                 self._release_call_temporaries(temporaries)
                 return result
             slot = self._locals.get(str(node.value))
-            closure_slot = self._closure_locals.get(str(node.value))
-            if closure_slot is not None:
-                closure = self._builder.load(closure_slot, name="closure")
+            if slot is not None:
+                signature = self._local_semantic_types.get(str(node.value))
+                if not isinstance(signature, FunctionType):
+                    raise self._error(f"Callable '{node.value}' is missing a signature")
+                closure = self._builder.load(slot, name="closure")
                 function_pointer = self._builder.extract_value(closure, 0, name="closure_function")
                 environment = self._builder.extract_value(closure, 1, name="closure_environment")
-                function = self.module.globals.get(str(node.value))
-                if not isinstance(function, ir.Function):
-                    signature = self._local_semantic_types.get(str(node.value))
-                    if not isinstance(signature, FunctionType):
-                        raise self._error(f"Callable '{node.value}' is missing a signature")
-                    function_type = ir.FunctionType(
-                        self._llvm_type(signature.returns),
-                        [
-                            ir.IntType(8).as_pointer(),
-                            *[self._llvm_type(parameter) for parameter in signature.parameters],
-                        ],
-                    )
-                else:
-                    function_type = ir.FunctionType(
-                        function.function_type.return_type,
-                        [ir.IntType(8).as_pointer(), *list(function.function_type.args)],
-                    )
-                callee = self._builder.bitcast(function_pointer, function_type.as_pointer(), name="closure_callable")
-                result = self._builder.call(callee, [environment, *arguments], name="closure_call")
+                result = self._builder.call(function_pointer, [environment, *arguments], name="closure_call")
                 self._release_call_temporaries(temporaries)
                 return result
-            if slot is None:
-                raise self._error(f"Cannot lower unresolved function '{node.value}'")
-            result = self._builder.call(self._builder.load(slot, name="callable"), arguments, name="indirect_call")
-            self._release_call_temporaries(temporaries)
-            return result
+            raise self._error(f"Cannot lower unresolved function '{node.value}'")
         if node.type == ASTType.LAMBDA_EXPRESSION:
             return self._emit_lambda(node)
         if node.type == ASTType.CLASS_MEMBER_ACCESS:
@@ -626,6 +613,7 @@ class ExpressionCodegenMixin:
         self._lambda_counter += 1
         capture_names = sorted(captures)
         capture_types = [self._local_semantic_types[capture] for capture in capture_names]
+        self._last_lambda_captures = bool(capture_names)
         environment_type = self.module.context.get_identified_type(f"sigil.env.{name}")
         if environment_type.is_opaque:
             environment_type.set_body(*[self._llvm_type(capture_type) for capture_type in capture_types])
@@ -649,10 +637,7 @@ class ExpressionCodegenMixin:
                     raise self._error(f"Cannot capture unresolved identifier '{capture_name}'")
                 self._builder.store(self._builder.load(capture_slot, name=capture_name), field_pointer)
         outer_environment = environment
-        parameter_types = [self._llvm_type(parameter) for parameter in signature.parameters]
-        if capture_names:
-            parameter_types.insert(0, ir.IntType(8).as_pointer())
-        function_type = ir.FunctionType(self._llvm_type(signature.returns), parameter_types)
+        function_type = self._callable_function_type(signature)
         function = ir.Function(self.module, function_type, name=name)
         saved_builder = self._builder
         saved_locals = self._locals
@@ -662,9 +647,9 @@ class ExpressionCodegenMixin:
         self._locals = {}
         self._local_semantic_types = {}
         self._active_captures = {}
-        argument_offset = 0
+        environment_argument = function.args[0]
+        argument_offset = 1
         if capture_names:
-            environment_argument = function.args[0]
             environment = self._builder.bitcast(environment_argument, environment_pointer_type, name="environment")
             self._active_captures = {
                 capture_name: (environment, capture_type, index)
@@ -686,9 +671,11 @@ class ExpressionCodegenMixin:
         self._locals = saved_locals
         self._local_semantic_types = saved_types
         self._active_captures = saved_captures
-        if not capture_names:
-            return function
-        closure_type = ir.LiteralStructType([function_type.as_pointer(), ir.IntType(8).as_pointer()])
+        closure_type = self._callable_value_type(signature)
         closure = self._builder.insert_value(ir.Constant(closure_type, None), function, 0, name="closure_function")
-        closure_environment = self._builder.bitcast(outer_environment, ir.IntType(8).as_pointer())
+        closure_environment = (
+            self._builder.bitcast(outer_environment, ir.IntType(8).as_pointer())
+            if outer_environment is not None
+            else self._null_environment()
+        )
         return self._builder.insert_value(closure, closure_environment, 1, name="closure")
