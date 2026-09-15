@@ -31,7 +31,6 @@ def test_record_declaration_and_named_construction(parse: Callable[[str], dict[s
     assert find_first(ast, "RecordDeclaration") is not None
 
 
-@future("docs/lang/03-advanced/protocols.md: protocol declarations")
 def test_protocol_declaration_with_self_type(parse: Callable[[str], dict[str, Any]]) -> None:
     ast = parse("protocol Comparable:\n    fn compare(self, other: Self) -> int32\n")
     assert find_first(ast, "ProtocolDeclaration") is not None

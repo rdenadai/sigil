@@ -109,6 +109,10 @@ class ASTType(StrEnum):
     CLASS_DECLARATION = "ClassDeclaration"
     CLASS_ATTRIBUTE = "ClassAttribute"
     CLASS_METHOD = "ClassMethod"
+    PROTOCOL_DECLARATION = "ProtocolDeclaration"
+    PROTOCOL_METHOD = "ProtocolMethod"
+    PROTOCOL_ASSOCIATED_TYPE = "ProtocolAssociatedType"
+    PROTOCOL_FIELD = "ProtocolField"
     CLASS_MEMBER_ACCESS = "ClassMemberAccess"
     LAMBDA_EXPRESSION = "LambdaExpression"
     RETURN_STATEMENT = "ReturnStatement"
@@ -220,6 +224,38 @@ class ASTClassMethod:
     is_static: bool
     is_pub: bool
     is_override: bool = False
+
+
+@dataclass(slots=True)
+class ASTProtocolDeclaration:
+    """Protocol declaration metadata."""
+
+    name: str
+    type_parameters: tuple[str, ...] = ()
+
+
+@dataclass(slots=True)
+class ASTProtocolAssociatedType:
+    """Associated type requirement metadata."""
+
+    name: str
+
+
+@dataclass(slots=True)
+class ASTProtocolField:
+    """Typed protocol field requirement metadata."""
+
+    name: str
+    attr_type: str | None
+    type_name: str | None = None
+    declared_type: ASTNode | None = None
+
+
+@dataclass(slots=True)
+class ASTProtocolMethod:
+    """Bodyless protocol method signature metadata."""
+
+    fn: ASTFunctionDeclaration
 
 
 @dataclass(slots=True)

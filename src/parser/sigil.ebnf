@@ -106,8 +106,8 @@ record_field = identifier, [ colon, type ], [ equal, expression ], newline;
 protocol_declaration = "protocol", identifier, [ type_parameters ], colon,
                       protocol_block;
 protocol_block = indent, { protocol_member }, dedent;
-protocol_member = method_signature | associated_type | protocol_field;
-method_signature = function_keyword, identifier, lparen,
+protocol_member = protocol_method_signature | associated_type | protocol_field;
+protocol_method_signature = function_keyword, identifier, lparen,
                    [ method_parameter, { comma, method_parameter } ], rparen,
                    [ arrow, type ], [ effect_clause ], newline;
 associated_type = "type", identifier, newline;
