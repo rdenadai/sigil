@@ -4,7 +4,7 @@ import pytest
 
 from src.analyzer import SemanticAnalyzer
 from src.analyzer.schema import TypeMismatchError
-from src.analyzer.types import INT32, GenericType
+from src.analyzer.types import INT32, STRING, GenericType
 from src.lexer import Lexer
 from src.parser import Parser
 
@@ -172,3 +172,81 @@ def test_generic_class_call_requires_explicit_or_inferable_type_arguments() -> N
         """)
 
     assert any("Could not infer type parameter 'T'" in str(item) for item in error.value.exceptions)
+
+
+def test_generic_instance_method_infers_its_own_type_parameter() -> None:
+    result = analyze(
+        """
+        class Box[T]:
+            value: T
+
+            fn new(value: T):
+                self.value = value
+
+            fn convert[U](value: U) -> U:
+                return value
+
+        fn main() -> None:
+            let box: Box[int32] = Box[int32](1)
+            let value: string = box.convert('x')
+        """
+    )
+
+    member_call = result["body"][1].children[1].children[0].children[0]
+    assert member_call.metadata["resolved_type_arguments"] == (STRING,)
+
+
+def test_generic_class_call_infers_from_expected_result_type() -> None:
+    result = analyze(
+        """
+        class Box[T]:
+            value: int32 = 0
+
+            fn new():
+                return self
+
+        fn make() -> Box[string]:
+            return Box()
+        """
+    )
+
+    call = result["body"][1].children[0].children[0]
+    assert call.metadata["resolved_type_arguments"] == (STRING,)
+
+
+def test_generic_inference_preserves_omitted_default_parameters() -> None:
+    result = analyze("""
+        fn choose[T](first: int32 = 1, second: T) -> T:
+            return second
+
+        fn main() -> None:
+            let value: string = choose(second='x')
+    """)
+
+    call = result["body"][1].children[0].children[0]
+    assert call.metadata["resolved_type_arguments"] == (STRING,)
+
+
+def test_generic_method_substitution_composes_transitive_inheritance() -> None:
+    result = analyze("""
+        class Base[T]:
+            value: T
+
+            fn new(value: T):
+                self.value = value
+
+            fn get(self) -> T:
+                return self.value
+
+        class Mid[U](Base[U]):
+            marker: int32 = 0
+
+        class Child[V](Mid[V]):
+            marker2: int32 = 0
+
+        fn main() -> None:
+            let child: Child[int32] = Child[int32]()
+            let value: int32 = child.get()
+    """)
+
+    assert result["diagnostics"] == []

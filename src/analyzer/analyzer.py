@@ -8,6 +8,7 @@ from src.analyzer.base import AnalyzerBase
 from src.analyzer.collections import CollectionAnalyzerMixin
 from src.analyzer.patterns import PatternAnalyzerMixin
 from src.analyzer.expressions import ExpressionAnalyzerMixin
+from src.analyzer.generics import GenericAnalyzerMixin
 from src.analyzer.statements import StatementAnalyzerMixin
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ModuleSymbol
 from src.analyzer.types import (
@@ -25,6 +26,7 @@ from src.parser.schema import ASTType
 class SemanticAnalyzer(
     CollectionAnalyzerMixin,
     PatternAnalyzerMixin,
+    GenericAnalyzerMixin,
     ExpressionAnalyzerMixin,
     StatementAnalyzerMixin,
     AnalyzerBase,

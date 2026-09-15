@@ -21,7 +21,7 @@ from src.parser.schema import ASTType
 
 
 class StatementCodegenMixin:
-    def _emit_function(self, node, signature=None, function_name=None):
+    def _emit_function(self, node, signature=None, function_name=None, type_substitutions=None):
         """Emit LLVM for a top-level function."""
         declaration = node.value
         symbol = self._analysis["symbols"].get(declaration.name)
@@ -53,7 +53,13 @@ class StatementCodegenMixin:
             self._local_semantic_types[parameter.name] = parameter_type
             self._retain_managed(argument, parameter_type)
             self._track_managed_local(slot, parameter_type)
-        if not self._emit_function_block(node.children, declaration.name):
+        previous_substitutions = self._type_substitutions
+        self._type_substitutions = type_substitutions or {}
+        try:
+            emitted_return = self._emit_function_block(node.children, declaration.name)
+        finally:
+            self._type_substitutions = previous_substitutions
+        if not emitted_return:
             raise self._error(f"Function '{declaration.name}' has no supported return")
 
     def _emit_function_block(self, statements, function_name: str, is_main: bool = False) -> bool:
@@ -276,7 +282,7 @@ class StatementCodegenMixin:
             continue_block = self._builder.function.append_basic_block("after_retain_option")
             self._builder.cbranch(present, retain_block, continue_block)
             self._builder.position_at_end(retain_block)
-            if isinstance(semantic_type.inner, ClassType):
+            if isinstance(semantic_type.inner, (ClassType, GenericType)):
                 payload = self._builder.bitcast(payload, ir.IntType(8).as_pointer())
             self._builder.call(runtime, (payload,))
             self._builder.branch(continue_block)
@@ -285,7 +291,7 @@ class StatementCodegenMixin:
         runtime = self._managed_runtime(semantic_type, "retain")
         if runtime is None:
             return
-        if isinstance(semantic_type, ClassType):
+        if isinstance(semantic_type, (ClassType, GenericType)):
             value = self._builder.bitcast(value, ir.IntType(8).as_pointer(), name="class_to_retain")
         self._builder.call(runtime, (value,))
 
@@ -301,7 +307,7 @@ class StatementCodegenMixin:
             continue_block = self._builder.function.append_basic_block("after_release_option")
             self._builder.cbranch(present, release_block, continue_block)
             self._builder.position_at_end(release_block)
-            if isinstance(semantic_type.inner, ClassType):
+            if isinstance(semantic_type.inner, (ClassType, GenericType)):
                 payload = self._builder.bitcast(payload, ir.IntType(8).as_pointer())
             self._builder.call(runtime, (payload,))
             self._builder.branch(continue_block)
@@ -310,7 +316,7 @@ class StatementCodegenMixin:
         runtime = self._managed_runtime(semantic_type, "release")
         if runtime is None:
             return
-        if isinstance(semantic_type, ClassType):
+        if isinstance(semantic_type, (ClassType, GenericType)):
             value = self._builder.bitcast(value, ir.IntType(8).as_pointer(), name="class_to_release")
         self._builder.call(runtime, (value,))
 

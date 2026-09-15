@@ -47,6 +47,53 @@ def test_invalid_inheritance_is_rejected(source: str, message: str) -> None:
     assert message in str(error.value)
 
 
+def test_generic_base_substitution_reaches_inherited_fields() -> None:
+    result = analyze(
+        """
+        class Box[T]:
+            value: T
+
+            fn new(value: T):
+                self.value = value
+
+        class IntBox(Box[int32]):
+            fn new(value: int32):
+                super(value=value)
+
+        fn main() -> None:
+            let box: IntBox = IntBox(42)
+            let value: int32 = box.value
+        """
+    )
+
+    assert result["diagnostics"] == []
+
+
+def test_generic_base_substitution_reaches_inherited_methods() -> None:
+    result = analyze(
+        """
+        class Box[T]:
+            value: T
+
+            fn new(value: T):
+                self.value = value
+
+            fn get(self, value: T) -> T:
+                return value
+
+        class IntBox(Box[int32]):
+            fn new(value: int32):
+                super(value=value)
+
+        fn main() -> None:
+            let box: IntBox = IntBox(42)
+            let value: int32 = box.get(1)
+        """
+    )
+
+    assert result["diagnostics"] == []
+
+
 def test_c3_mro_orders_diamond_inheritance() -> None:
     result = analyze(
         """
@@ -94,6 +141,26 @@ def test_concrete_generic_inheritance_stores_concrete_substitution() -> None:
     child = result["symbols"]["IntChild"]
     assert child.base_types == (GenericType(result["symbols"]["Base"].type, (INT32,)),)
     assert child.base_substitutions == ({"T": INT32},)
+
+
+def test_generic_inheritance_composes_substitution_through_mro() -> None:
+    result = analyze(
+        """
+        class Base[T]:
+            value: T
+
+            fn get(self) -> T:
+                return self.value
+
+        class Child[U](Base[U]):
+            pass
+
+        class IntChild(Child[int32]):
+            pass
+        """
+    )
+
+    assert result["diagnostics"] == []
 
 
 @pytest.mark.parametrize(

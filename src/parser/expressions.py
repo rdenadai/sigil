@@ -181,6 +181,12 @@ class ExpressionParserMixin:
             nodes = []
             while _ := self._accept({TokenDelimiter.DOT}):
                 member = self._match({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER} | TYPE_ANNOTATIONS)
+                type_arguments = []
+                if self._accept({TokenDelimiter.LBRACKET}):
+                    type_arguments.append(self._parse_type())
+                    while self._accept({TokenDelimiter.COMMA}):
+                        type_arguments.append(self._parse_type())
+                    self._match({TokenDelimiter.RBRACKET})
                 if (token_n := self._current_token()) and token_n.type == TokenDelimiter.LPAREN:
                     # Function call on member
                     self._match({TokenDelimiter.LPAREN})
@@ -191,14 +197,15 @@ class ExpressionParserMixin:
                             self._match({TokenDelimiter.COMMA})
                             args.append(self._call_argument())
                     self._match({TokenDelimiter.RPAREN})
-                    nodes.append(
-                        ASTNode(
-                            type=ASTType.CALL_EXPRESSION,
-                            value=member.value,
-                            children=args,
-                            token=member,
-                        )
+                    call = ASTNode(
+                        type=ASTType.CALL_EXPRESSION,
+                        value=member.value,
+                        children=args,
+                        token=member,
                     )
+                    if type_arguments:
+                        call.metadata["type_arguments"] = tuple(type_arguments)
+                    nodes.append(call)
                 else:
                     nodes.append(
                         ASTNode(

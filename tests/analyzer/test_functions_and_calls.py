@@ -190,6 +190,24 @@ def test_generic_call_infers_type_from_expected_return_context() -> None:
     assert str(result["node_types"][id(call)]) == "Option[string]"
 
 
+def test_generic_call_infers_from_another_call_parameter_context() -> None:
+    result = analyze(
+        """
+        fn make[T]() -> Option[T]:
+            return None
+
+        fn consume(value: Option[string]) -> None:
+            return
+
+        fn main() -> None:
+            consume(make())
+        """
+    )
+
+    nested_call = result["body"][2].children[0].children[0]
+    assert nested_call.metadata["resolved_type_arguments"] == (STRING,)
+
+
 def test_generic_call_rejects_unresolved_type_parameter() -> None:
     with pytest.raises(ExceptionGroup) as error:
         analyze(
@@ -203,3 +221,18 @@ def test_generic_call_rejects_unresolved_type_parameter() -> None:
         )
 
     assert any("could not infer type parameter 't'" in str(item).lower() for item in error.value.exceptions)
+
+
+def test_generic_call_infers_named_arguments_by_parameter_name() -> None:
+    result = analyze(
+        """
+        fn choose[T, U](first: T, second: U) -> T:
+            return first
+
+        fn main() -> None:
+            let value: int32 = choose(second='x', first=1)
+        """
+    )
+
+    call = result["body"][1].children[0].children[0]
+    assert call.metadata["resolved_type_arguments"] == (INT32, STRING)

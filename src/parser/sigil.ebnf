@@ -238,7 +238,8 @@ factor = literal
                    [ call_argument, { comma, call_argument } ], rparen;
 explicit_generic_application = identifier, lbracket, type, { comma, type }, rbracket;
 call_argument = expression | identifier, equal, expression;
-member_access = ( identifier | "self" | "super" ), { dot, identifier };
+ member_access = ( identifier | "self" | "super" ),
+                 { dot, identifier, [ lbracket, type, { comma, type }, rbracket ] };
 self_expression = "self";
 lambda_expression = ( "lambda" | lambda_symbol ), [ parameter_list ],
                     [ arrow, type ], double_arrow, expression;

@@ -21,15 +21,10 @@ from src.analyzer.types import (
     UNKNOWN,
     UnknownType,
     FunctionType,
-    CollectionType,
     GenericType,
     MapType,
     ResultType,
     OptionType,
-    RangeType,
-    TupleType,
-    TypeParameterType,
-    UnionType,
     can_assign,
     common_type,
 )
@@ -373,7 +368,10 @@ class ExpressionAnalyzerMixin(AnalyzerBase):
             if len(self._class_stack[-1].bases) > 1:
                 self._check_super_pool(node)
             elif constructor is not None:
-                self._check_call(node, constructor.type, bound=False)
+                signature = self._substitute_type(
+                    constructor.type, self._base_type_bindings(self._class_stack[-1], self._class_stack[-1].bases[0])
+                )
+                self._check_call(node, signature, bound=False)
             self._record_type(node, NONE)
             return node
         symbol = self.current_scope.lookup(str(node.value))
@@ -399,7 +397,7 @@ class ExpressionAnalyzerMixin(AnalyzerBase):
         signature = symbol.type if isinstance(symbol.type, FunctionType) else symbol.signature
         if not isinstance(signature, FunctionType):
             self._raise_error(f"'{node.value}' is not callable", node)
-        arguments = [self._safe_visit(child) for child in node.children]
+        arguments = self._visit_call_arguments(node, signature)
         if node.value in {"Ok", "Err"} and len(arguments) != 1:
             self._raise_error(f"{node.value} expects one argument", node)
         if signature.parameters != (CALLABLE,):
@@ -413,186 +411,6 @@ class ExpressionAnalyzerMixin(AnalyzerBase):
             result_type = signature.returns
         self._record_type(node, result_type)
         return node
-
-    def _specialize_call(self, node: ASTNode, signature: FunctionType, symbol: object) -> FunctionType:
-        """Resolve generic call arguments and return a concrete signature."""
-        type_parameters = getattr(symbol, "type_parameters", ())
-        explicit_nodes = node.metadata.get("type_arguments", ())
-        if explicit_nodes and len(explicit_nodes) != len(type_parameters):
-            self._raise_error(
-                f"Function '{node.value}' expects {len(type_parameters)} type argument(s), got {len(explicit_nodes)}",
-                node,
-            )
-        if explicit_nodes and not type_parameters:
-            self._raise_error(f"Function '{node.value}' is not generic", node)
-
-        bindings: dict[str, SemanticType] = {}
-        if explicit_nodes:
-            bindings = {
-                name: self._type_from_ast(type_node)
-                for name, type_node in zip(type_parameters, explicit_nodes, strict=True)
-            }
-        inferred: dict[str, SemanticType] = {}
-        parameters = signature.parameters
-        has_receiver = signature.parameter_names and signature.parameter_names[0] == "self"
-        parameters = parameters[1:] if has_receiver else parameters
-        arguments = [
-            self._node_type(argument.children[0])
-            if argument.type == ASTType.NAMED_ARGUMENT
-            else self._node_type(argument)
-            for argument in node.children
-        ]
-        for parameter, argument in zip(parameters, arguments, strict=False):
-            self._infer_type_arguments(parameter, argument, inferred, node)
-        if self._expected_expression_type is not None:
-            self._infer_type_arguments(signature.returns, self._expected_expression_type, inferred, node)
-        for name, inferred_type in inferred.items():
-            bindings.setdefault(name, inferred_type)
-        for name in type_parameters:
-            if name not in bindings or isinstance(bindings[name], (TypeParameterType, UnknownType)):
-                self._raise_error(f"Could not infer type parameter '{name}'", node)
-        specialized = self._substitute_type(signature, bindings)
-        node.metadata["resolved_type_arguments"] = tuple(bindings[name] for name in type_parameters)
-        node.metadata["specialized_signature"] = specialized
-        return specialized
-
-    def _specialize_class_call(self, node: ASTNode, signature: FunctionType, symbol: ClassSymbol) -> FunctionType:
-        """Resolve a generic class application against its constructor."""
-        type_parameters = symbol.type_parameters
-        explicit_nodes = node.metadata.get("type_arguments", ())
-        if explicit_nodes and not type_parameters:
-            self._raise_error(f"Class '{node.value}' is not generic", node)
-        if explicit_nodes and len(explicit_nodes) != len(type_parameters):
-            self._raise_error(
-                f"Class '{node.value}' expects {len(type_parameters)} type argument(s), got {len(explicit_nodes)}",
-                node,
-            )
-
-        bindings: dict[str, SemanticType] = {}
-        if explicit_nodes:
-            bindings = {
-                name: self._type_from_ast(type_node)
-                for name, type_node in zip(type_parameters, explicit_nodes, strict=True)
-            }
-        arguments = [
-            self._node_type(argument.children[0])
-            if argument.type == ASTType.NAMED_ARGUMENT
-            else self._node_type(argument)
-            for argument in (self._safe_visit(child) for child in node.children)
-        ]
-        parameters = (
-            signature.parameters[1:]
-            if signature.parameter_names and signature.parameter_names[0] == "self"
-            else signature.parameters
-        )
-        inferred: dict[str, SemanticType] = {}
-        for parameter, argument in zip(parameters, arguments, strict=False):
-            self._infer_type_arguments(parameter, argument, inferred, node)
-        for name, inferred_type in inferred.items():
-            bindings.setdefault(name, inferred_type)
-        for name in type_parameters:
-            if name not in bindings or isinstance(bindings[name], (TypeParameterType, UnknownType)):
-                self._raise_error(f"Could not infer type parameter '{name}'", node)
-
-        resolved_arguments = tuple(bindings[name] for name in type_parameters)
-        specialized = self._substitute_type(signature, bindings)
-        specialized = FunctionType(
-            specialized.name,
-            specialized.parameters,
-            GenericType(symbol.type, resolved_arguments),
-            specialized.parameter_names,
-            specialized.defaults,
-        )
-        node.metadata["resolved_type_arguments"] = resolved_arguments
-        node.metadata["specialized_signature"] = specialized
-        return specialized
-
-    def _infer_type_arguments(
-        self,
-        expected: SemanticType,
-        actual: SemanticType,
-        bindings: dict[str, SemanticType],
-        node: ASTNode,
-    ) -> None:
-        """Unify a generic signature type with an observed concrete type."""
-        if isinstance(expected, TypeParameterType):
-            previous = bindings.get(expected.name)
-            if previous is not None and previous != actual:
-                self._raise_error(
-                    f"Conflicting inference for type parameter '{expected.name}': {previous} and {actual}", node
-                )
-            bindings[expected.name] = actual
-            return
-        if isinstance(expected, CollectionType) and isinstance(actual, CollectionType):
-            if expected.name.split("[", 1)[0] == actual.name.split("[", 1)[0]:
-                self._infer_type_arguments(expected.element, actual.element, bindings, node)
-            return
-        if isinstance(expected, MapType) and isinstance(actual, MapType):
-            self._infer_type_arguments(expected.key, actual.key, bindings, node)
-            self._infer_type_arguments(expected.value, actual.value, bindings, node)
-            return
-        if isinstance(expected, OptionType) and isinstance(actual, OptionType):
-            self._infer_type_arguments(expected.inner, actual.inner, bindings, node)
-            return
-        if isinstance(expected, ResultType) and isinstance(actual, ResultType):
-            self._infer_type_arguments(expected.success, actual.success, bindings, node)
-            self._infer_type_arguments(expected.error, actual.error, bindings, node)
-            return
-        if isinstance(expected, TupleType) and isinstance(actual, TupleType):
-            for expected_item, actual_item in zip(expected.elements, actual.elements, strict=False):
-                self._infer_type_arguments(expected_item, actual_item, bindings, node)
-            return
-        if isinstance(expected, GenericType) and isinstance(actual, GenericType) and expected.base == actual.base:
-            for expected_item, actual_item in zip(expected.arguments, actual.arguments, strict=True):
-                self._infer_type_arguments(expected_item, actual_item, bindings, node)
-            return
-        if isinstance(expected, FunctionType) and isinstance(actual, FunctionType):
-            for expected_item, actual_item in zip(expected.parameters, actual.parameters, strict=False):
-                self._infer_type_arguments(expected_item, actual_item, bindings, node)
-            self._infer_type_arguments(expected.returns, actual.returns, bindings, node)
-        if isinstance(expected, RangeType) and isinstance(actual, RangeType):
-            self._infer_type_arguments(expected.element, actual.element, bindings, node)
-
-    def _substitute_type(self, semantic_type: SemanticType, bindings: dict[str, SemanticType]) -> SemanticType:
-        """Replace type parameters recursively inside a semantic type."""
-        if isinstance(semantic_type, TypeParameterType):
-            return bindings.get(semantic_type.name, semantic_type)
-        if isinstance(semantic_type, FunctionType):
-            return FunctionType(
-                semantic_type.name,
-                tuple(self._substitute_type(item, bindings) for item in semantic_type.parameters),
-                self._substitute_type(semantic_type.returns, bindings),
-                semantic_type.parameter_names,
-                semantic_type.defaults,
-            )
-        if isinstance(semantic_type, CollectionType):
-            return CollectionType(
-                semantic_type.name.split("[", 1)[0], self._substitute_type(semantic_type.element, bindings)
-            )
-        if isinstance(semantic_type, MapType):
-            return MapType(
-                self._substitute_type(semantic_type.key, bindings), self._substitute_type(semantic_type.value, bindings)
-            )
-        if isinstance(semantic_type, OptionType):
-            return OptionType(self._substitute_type(semantic_type.inner, bindings))
-        if isinstance(semantic_type, ResultType):
-            return ResultType(
-                self._substitute_type(semantic_type.success, bindings),
-                self._substitute_type(semantic_type.error, bindings),
-            )
-        if isinstance(semantic_type, TupleType):
-            return TupleType(
-                tuple(self._substitute_type(item, bindings) for item in semantic_type.elements), semantic_type.variadic
-            )
-        if isinstance(semantic_type, GenericType):
-            return GenericType(
-                semantic_type.base, tuple(self._substitute_type(item, bindings) for item in semantic_type.arguments)
-            )
-        if isinstance(semantic_type, RangeType):
-            return RangeType(self._substitute_type(semantic_type.element, bindings), semantic_type.inclusive)
-        if isinstance(semantic_type, UnionType):
-            return UnionType(tuple(self._substitute_type(item, bindings) for item in semantic_type.members))
-        return semantic_type
 
     def _check_super_pool(self, node: ASTNode) -> None:
         """Validate named values against every constructor in the concrete MRO."""
@@ -614,6 +432,10 @@ class ExpressionAnalyzerMixin(AnalyzerBase):
             )
             expected_types = (
                 constructor.type.parameters[1:] if parameters is not declaration.params else constructor.type.parameters
+            )
+            expected_types = tuple(
+                self._substitute_type(expected, self._base_type_bindings(current, base_name))
+                for expected in expected_types
             )
             for parameter, expected in zip(parameters, expected_types, strict=True):
                 if parameter.name in names:
@@ -800,7 +622,12 @@ class ExpressionAnalyzerMixin(AnalyzerBase):
             if method.is_static and not isinstance(receiver, ClassSymbol):
                 self._raise_error(f"Static method '{member_name}' must be called on its class", member)
             bindings = self._class_type_bindings(receiver_type, class_symbol)
-            method_signature = self._substitute_type(method.type, bindings)
+            method_signature = self._method_signature(class_symbol, receiver_type, member_name, method.type, bindings)
+            member.metadata["resolved_method_owner"] = self._method_owner(class_symbol, member_name)
+            if method.type_parameters:
+                for argument in member.children:
+                    self._safe_visit(argument.children[0] if argument.type == ASTType.NAMED_ARGUMENT else argument)
+                method_signature = self._specialize_call(member, method_signature, method)
             self._check_call(member, method_signature, bound=not method.is_static)
             self._record_type(member, method_signature.returns)
             self._record_type(node, method_signature.returns)
@@ -815,7 +642,7 @@ class ExpressionAnalyzerMixin(AnalyzerBase):
             and member_name not in self._constructor_initialized_fields
         ):
             self._raise_error(f"Field '{member_name}' read before constructor initialization", member)
-        attribute_type = self._substitute_type(attribute.type, self._class_type_bindings(receiver_type, class_symbol))
+        attribute_type = self._member_type(class_symbol, receiver_type, member_name)
         self._record_type(member, attribute_type)
         self._record_type(node, attribute_type)
         return node
@@ -824,6 +651,33 @@ class ExpressionAnalyzerMixin(AnalyzerBase):
         if not isinstance(receiver_type, GenericType):
             return {}
         return dict(zip(class_symbol.type_parameters, receiver_type.arguments, strict=True))
+
+    def _method_owner(self, class_symbol: ClassSymbol, name: str) -> str | None:
+        for owner in class_symbol.mro or (class_symbol.name,):
+            symbol = self.current_scope.lookup(owner)
+            if isinstance(symbol, ClassSymbol) and name in symbol.methods:
+                return owner
+        return None
+
+    def _member_type(self, class_symbol: ClassSymbol, receiver_type: SemanticType, name: str) -> SemanticType:
+        """Resolve member type through one or more parameterized base classes."""
+        bindings = self._class_type_bindings(receiver_type, class_symbol)
+        attribute = class_symbol.attributes.get(name)
+        if attribute is not None:
+            return self._substitute_type(attribute.type, bindings)
+        for index, base_name in enumerate(class_symbol.mro[1:] if class_symbol.mro else class_symbol.bases):
+            base = self.current_scope.lookup(base_name)
+            if not isinstance(base, ClassSymbol):
+                continue
+            base_bindings = dict(bindings)
+            if index < len(class_symbol.base_types):
+                base_type = self._substitute_type(class_symbol.base_types[index], bindings)
+                if isinstance(base_type, GenericType):
+                    base_bindings.update(dict(zip(base.type_parameters, base_type.arguments, strict=True)))
+            attribute = self._find_attribute(base, name)
+            if attribute is not None:
+                return self._substitute_type(attribute.type, base_bindings)
+        return UnknownType(f"unknown member: {name}")
 
     def _find_method(self, class_symbol: ClassSymbol, name: str) -> FunctionSymbol | None:
         """Find a method through a class's MRO."""
@@ -871,7 +725,14 @@ class ExpressionAnalyzerMixin(AnalyzerBase):
         require_named: bool = False,
     ) -> list[ASTNode]:
         """Bind positional and named arguments to a signature."""
-        arguments = [self._safe_visit(child) for child in node.children]
+        arguments = []
+        for child in node.children:
+            value = child.children[0] if child.type == ASTType.NAMED_ARGUMENT else child
+            arguments.append(
+                child
+                if value.type == ASTType.CALL_EXPRESSION and "resolved_type_arguments" in value.metadata
+                else self._safe_visit(child)
+            )
         has_receiver = bound and signature.parameter_names and signature.parameter_names[0] == "self"
         parameters = signature.parameters[1:] if has_receiver and signature.parameters else signature.parameters
         if parameters == (CALLABLE,):

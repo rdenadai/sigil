@@ -58,3 +58,14 @@ def test_generic_application_does_not_change_lists_or_indexing(
     calls = find_all(ast, ASTType.CALL_EXPRESSION)
     assert len(calls) == 1
     assert calls[0].value == "plain"
+
+
+def test_explicit_generic_application_supports_member_calls(
+    parse: Callable[[str], dict[str, Any]],
+) -> None:
+    ast = parse("fn main() -> None:\n    box.convert[string]('x')\n")
+
+    call = find_first(ast, ASTType.CALL_EXPRESSION)
+    assert call is not None
+    assert call.value == "convert"
+    assert call.metadata["type_arguments"][0].value == "STRING"
