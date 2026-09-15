@@ -30,6 +30,29 @@ def test_valid_program_raises_no_group() -> None:
     assert group is None
 
 
+def test_top_level_function_after_main_stays_outside_main() -> None:
+    source = """\
+# Comments and layout
+
+# Indentation-based blocks use four spaces per level.
+fn main() -> None:
+    # Line comments start with `#` and run to end of line.
+    let greeting: string = 'hello'
+    if greeting == 'hello':
+        print(greeting)
+
+# A blank line separates top-level declarations.
+fn other() -> None:
+    return
+"""
+    parser, group = _parse(source)
+
+    assert group is None
+    assert [node.type for node in parser.ast["body"]] == [ASTType.MAIN_DECLARATION, ASTType.FUNCTION_DECLARATION]
+    assert parser.ast["body"][1].value.name == "other"
+    assert all(getattr(child.value, "name", None) != "other" for child in parser.ast["body"][0].children)
+
+
 def test_single_error_wrapped_in_exception_group() -> None:
     _, group = _parse("fn main() -> None:\n    let = 5\n")
     assert group is not None

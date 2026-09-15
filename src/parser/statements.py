@@ -104,6 +104,9 @@ class StatementParserMixin:
         """
         body: list[ASTNode] = []
 
+        # Blank/comment-only lines may precede the first indented statement.
+        while self._current_token() is not None and self._current_token().type == TokenIndentation.NEWLINE:
+            self._advance()
         # Consume leading INDENT but do not emit it.
         self._accept({TokenIndentation.INDENT})
         block_depth = self._indentation_depth()
@@ -799,7 +802,7 @@ class StatementParserMixin:
 
         if token.type in {TokenKeyword.LET, TokenKeyword.CONST}:
             return self._assignment()
-        if token.type == TokenKeyword.FUNCTION:
+        if token.type in {TokenKeyword.FN, TokenKeyword.FUNCTION}:
             return self._function_statement()
         if token.type in {TokenKeyword.IF, TokenKeyword.MATCH, TokenKeyword.LOOP, TokenKeyword.FOR}:
             return self._conditional_statement()
