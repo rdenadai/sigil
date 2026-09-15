@@ -83,6 +83,19 @@ def test_local_generic_function_is_specialized() -> None:
     assert result["diagnostics"] == []
 
 
+def test_local_generic_function_accepts_explicit_type_argument() -> None:
+    result = analyze(
+        """
+        fn main() -> None:
+            fn identity[T](value: T) -> T:
+                return value
+            let text: string = identity[string]('ok')
+        """
+    )
+
+    assert result["diagnostics"] == []
+
+
 def test_local_function_is_not_visible_before_declaration() -> None:
     with pytest.raises(ExceptionGroup) as error:
         analyze(
