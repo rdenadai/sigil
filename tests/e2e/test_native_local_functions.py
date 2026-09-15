@@ -52,6 +52,20 @@ def test_native_local_generic_function(tmp_path: Path) -> None:
     assert result.returncode == 42, result.stderr
 
 
+def test_native_local_generic_function_has_multiple_specializations(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> int32:
+    fn identity[T](value: T) -> T:
+        return value
+    print(identity[string]('ok'))
+    return identity(42)
+""",
+    )
+
+    assert result.returncode == 42, result.stderr
+
+
 def test_native_same_named_local_generics_use_distinct_functions(tmp_path: Path) -> None:
     result = run_program(
         tmp_path,
