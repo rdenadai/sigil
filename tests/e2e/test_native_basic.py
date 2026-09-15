@@ -106,6 +106,55 @@ fn main() -> int32:
     assert result.returncode == 0, result.stderr
 
 
+def test_native_compiler_executes_lambda_capturing_callable_parameter(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn apply(operation: Callable[int32, int32]) -> int32:
+    let wrapper: Callable[int32, int32] = lambda item: int32 -> int32 => operation(item)
+    return wrapper(41)
+
+fn increment(value: int32) -> int32:
+    return value + 1
+
+fn main() -> int32:
+    return apply(increment)
+""",
+    )
+
+    assert result.returncode == 42, result.stderr
+
+
+def test_native_compiler_executes_direct_returned_capturing_lambda(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn make(offset: int32) -> Callable[int32, int32]:
+    return lambda value: int32 -> int32 => value + offset
+
+fn main() -> int32:
+    let operation: Callable[int32, int32] = make(1)
+    return operation(41)
+""",
+    )
+
+    assert result.returncode == 42, result.stderr
+
+
+def test_native_compiler_executes_nested_capturing_lambda(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn make(offset: int32) -> Callable[int32, Callable[int32, int32]]:
+    return lambda value: int32 => (lambda item: int32 -> int32 => item + value + offset)
+
+fn main() -> int32:
+    let outer: Callable[int32, Callable[int32, int32]] = make(1)
+    let inner: Callable[int32, int32] = outer(40)
+    return inner(1)
+""",
+    )
+
+    assert result.returncode == 42, result.stderr
+
+
 def test_native_compiler_executes_bool_list_access(tmp_path: Path) -> None:
     result = run_program(
         tmp_path,

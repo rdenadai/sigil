@@ -120,3 +120,18 @@ def test_inferred_function_value_preserves_named_arguments_and_defaults() -> Non
 
     analysis = SemanticAnalyzer(Parser(Lexer("callable_names.sl", source.splitlines()).tokenize()).parse()).analyze()
     assert analysis["diagnostics"] == []
+
+
+def test_nested_lambda_can_capture_callable_and_value_from_outer_scope() -> None:
+    source = dedent(
+        """
+        fn make(operation: Callable[int32, int32], offset: int32) -> Callable[int32, Callable[int32, int32]]:
+            return lambda value: int32 => (lambda item: int32 -> int32 => operation(item) + value + offset)
+        """
+    )
+
+    analysis = SemanticAnalyzer(
+        Parser(Lexer("nested_callable_capture.sl", source.splitlines()).tokenize()).parse()
+    ).analyze()
+
+    assert analysis["diagnostics"] == []

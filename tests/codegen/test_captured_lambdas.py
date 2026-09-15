@@ -63,3 +63,19 @@ def test_codegen_invokes_callable_captured_by_lambda() -> None:
     ir_text = CodeGenerator(analysis).generate()
 
     assert 'call i32 %"closure_function"(i8* %"closure_environment", i32 %"item.1")' in ir_text
+
+
+def test_codegen_nested_lambda_captures_outer_capture() -> None:
+    source = dedent(
+        """
+        fn make(offset: int32) -> Callable[int32, Callable[int32, int32]]:
+        return lambda value: int32 => (lambda item: int32 -> int32 => item + value + offset)
+        """
+    )
+    tokens = Lexer("nested_captured_lambda.sl", source.splitlines()).tokenize()
+    analysis = SemanticAnalyzer(Parser(tokens).parse()).analyze()
+    ir_text = CodeGenerator(analysis).generate()
+
+    assert 'define {i32 (i8*, i32)*, i8*} @"lambda.0"' in ir_text
+    assert 'define i32 @"lambda.1"' in ir_text
+    assert 'getelementptr %"sigil.env.lambda.0"' in ir_text

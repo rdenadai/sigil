@@ -119,7 +119,15 @@ class ExpressionCodegenMixin:
                         environment, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), index)], inbounds=True
                     )
                     return self._builder.load(field_pointer, name=str(node.value))
-                function = self.module.globals.get(str(node.value))
+                function_name = str(node.value)
+                resolved_type_arguments = node.metadata.get("resolved_type_arguments")
+                if resolved_type_arguments:
+                    resolved_type_arguments = tuple(
+                        self._substitute_type(argument, self._type_substitutions)
+                        for argument in resolved_type_arguments
+                    )
+                    function_name = self._specialized_function_name(function_name, resolved_type_arguments)
+                function = self.module.globals.get(function_name)
                 if isinstance(function, ir.Function):
                     signature = semantic_type
                     if not isinstance(signature, FunctionType):
@@ -619,12 +627,20 @@ class ExpressionCodegenMixin:
             if call.type == ASTType.CALL_EXPRESSION and call.value in self._local_semantic_types
         )
         captures = {
-            capture for capture in captures if capture not in parameter_names and capture in self._local_semantic_types
+            capture
+            for capture in captures
+            if capture not in parameter_names
+            and (capture in self._local_semantic_types or capture in self._active_captures)
         }
         name = f"lambda.{self._lambda_counter}"
         self._lambda_counter += 1
         capture_names = sorted(captures)
-        capture_types = [self._local_semantic_types[capture] for capture in capture_names]
+        capture_types = [
+            self._local_semantic_types[capture]
+            if capture in self._local_semantic_types
+            else self._active_captures[capture][1]
+            for capture in capture_names
+        ]
         self._last_lambda_captures = bool(capture_names)
         environment_type = self.module.context.get_identified_type(f"sigil.env.{name}")
         if environment_type.is_opaque:
@@ -665,17 +681,28 @@ class ExpressionCodegenMixin:
             )
             destructor_pointer = self._builder.bitcast(destructor, ir.IntType(8).as_pointer())
             self._builder.store(destructor_pointer, header_destructor)
-            payload = self._builder.gep(raw_environment, [ir.Constant(ir.IntType(64), 16)], name="closure_payload")
+            payload = self._builder.gep(raw_environment, [header_size], name="closure_payload")
             environment = self._builder.bitcast(payload, environment_pointer_type, name="closure_environment")
             for index, capture_name in enumerate(capture_names):
                 field_pointer = self._builder.gep(
                     environment, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), index)], inbounds=True
                 )
                 capture_slot = self._locals.get(capture_name)
-                if capture_slot is None:
-                    raise self._error(f"Cannot capture unresolved identifier '{capture_name}'")
-                capture = self._builder.load(capture_slot, name=capture_name)
-                self._retain_managed(capture, self._local_semantic_types[capture_name])
+                capture_type = self._local_semantic_types.get(capture_name)
+                if capture_slot is not None:
+                    capture = self._builder.load(capture_slot, name=capture_name)
+                else:
+                    active_capture = self._active_captures.get(capture_name)
+                    if active_capture is None:
+                        raise self._error(f"Cannot capture unresolved identifier '{capture_name}'")
+                    active_environment, capture_type, active_index = active_capture
+                    active_field = self._builder.gep(
+                        active_environment,
+                        [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), active_index)],
+                        inbounds=True,
+                    )
+                    capture = self._builder.load(active_field, name=capture_name)
+                self._retain_managed(capture, capture_type)
                 self._builder.store(capture, field_pointer)
         outer_environment = environment
         function_type = self._callable_function_type(signature)
@@ -704,9 +731,20 @@ class ExpressionCodegenMixin:
             self._builder.store(argument, slot)
             self._locals[parameter.name] = slot
             self._local_semantic_types[parameter.name] = parameter_type
+        managed_parameters = [
+            (self._locals[parameter.name], parameter_type)
+            for parameter, parameter_type in zip(declaration.params, signature.parameters, strict=True)
+            if self._managed_runtime(parameter_type, "release") is not None
+        ]
+        for slot, parameter_type in managed_parameters:
+            self._retain_managed(self._builder.load(slot, name="lambda_parameter"), parameter_type)
         if len(node.children) != 1:
             raise self._error("Only expression-bodied lambdas are lowered")
         value = self._emit_expression(node.children[0])
+        if node.children[0].type in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
+            self._retain_managed(value, self._analysis["node_types"].get(id(node.children[0])))
+        for slot, parameter_type in managed_parameters:
+            self._release_managed(self._builder.load(slot, name="lambda_parameter_to_release"), parameter_type)
         self._builder.ret(value)
         self._builder = saved_builder
         self._locals = saved_locals

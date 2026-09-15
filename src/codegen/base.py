@@ -244,7 +244,7 @@ class CodegenBase:
         for call in self._nodes(self._ast):
             arguments = call.metadata.get("resolved_type_arguments")
             signature = call.metadata.get("specialized_signature")
-            if call.type != ASTType.CALL_EXPRESSION or not arguments or signature is None:
+            if call.type not in {ASTType.CALL_EXPRESSION, ASTType.IDENTIFIER} or not arguments or signature is None:
                 continue
             arguments = tuple(arguments)
             if any(isinstance(argument, TypeParameterType) for argument in arguments):

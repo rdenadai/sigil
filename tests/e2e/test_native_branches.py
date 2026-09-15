@@ -44,7 +44,7 @@ def test_native_compiler_does_not_release_untaken_branch_closure(tmp_path: Path)
         """fn main() -> int32:
     if false:
         let offset: int32 = 1
-        let adjust: Callable = lambda value: int32 -> int32 => value + offset
+        let adjust: Callable[int32, int32] = lambda value: int32 -> int32 => value + offset
         return adjust(41)
     else:
         return 42
@@ -76,7 +76,7 @@ def test_native_compiler_releases_taken_branch_closure(tmp_path: Path) -> None:
         """fn main() -> int32:
     if true:
         let offset: int32 = 1
-        let adjust: Callable = lambda value: int32 -> int32 => value + offset
+        let adjust: Callable[int32, int32] = lambda value: int32 -> int32 => value + offset
         let _ignored: int32 = adjust(40)
     return 42
 """,

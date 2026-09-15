@@ -93,3 +93,33 @@ def test_codegen_releases_callable_created_in_branch() -> None:
     ir_text = CodeGenerator(analysis).generate()
 
     assert 'call void @"sigil_closure_release"' in ir_text
+
+
+def test_codegen_releases_callable_parameter_after_returning_it() -> None:
+    source = dedent(
+        """
+        fn keep(operation: Callable[int32, int32]) -> Callable[int32, int32]:
+            return operation
+        """
+    )
+    tokens = Lexer("callable_return_cleanup.sl", source.splitlines()).tokenize()
+    analysis = SemanticAnalyzer(Parser(tokens).parse()).analyze()
+    ir_text = CodeGenerator(analysis).generate()
+
+    function_ir = ir_text.split('define {i32 (i8*, i32)*, i8*} @"keep"', 1)[1]
+    assert function_ir.count('call void @"sigil_closure_release"') == 1
+
+
+def test_codegen_releases_callable_lambda_parameter_after_returning_it() -> None:
+    source = dedent(
+        """
+        fn make() -> Callable[Callable[int32, int32], Callable[int32, int32]]:
+            return lambda operation => operation
+        """
+    )
+    tokens = Lexer("callable_lambda_return_cleanup.sl", source.splitlines()).tokenize()
+    analysis = SemanticAnalyzer(Parser(tokens).parse()).analyze()
+    ir_text = CodeGenerator(analysis).generate()
+
+    lambda_ir = ir_text.split('define {i32 (i8*, i32)*, i8*} @"lambda.0"', 1)[1]
+    assert lambda_ir.count('call void @"sigil_closure_release"') == 1

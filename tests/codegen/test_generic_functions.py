@@ -48,3 +48,18 @@ def test_codegen_specializes_nested_generic_calls() -> None:
     )
 
     assert 'call i32 @"identity.int32"(i8* null' in ir_text
+
+
+def test_codegen_lowers_specialized_generic_function_value() -> None:
+    ir_text = generate(
+        """
+        fn identity[T](value: T) -> T:
+            return value
+
+        fn main() -> None:
+            let operation: Callable[int32, int32] = identity[int32]
+            let value: int32 = operation(41)
+        """
+    )
+
+    assert 'insertvalue {i32 (i8*, i32)*, i8*} zeroinitializer, i32 (i8*, i32)* @"identity.int32"' in ir_text
