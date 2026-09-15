@@ -181,7 +181,13 @@ class ExpressionCodegenMixin:
                     return result
                 if node.children:
                     raise self._error(f"Class '{node.value}' has no constructor accepting arguments")
-                return self._emit_empty_class_instance(constructor_name, llvm_type)
+                substitutions = {}
+                if isinstance(semantic_type, GenericType):
+                    symbol = self._analysis["symbols"].get(semantic_type.base.name)
+                    substitutions = dict(
+                        zip(getattr(symbol, "type_parameters", ()), semantic_type.arguments, strict=True)
+                    )
+                return self._emit_empty_class_instance(constructor_name, llvm_type, substitutions)
             function_name = str(node.value)
             resolved_type_arguments = node.metadata.get("resolved_type_arguments")
             if resolved_type_arguments:
@@ -266,7 +272,9 @@ class ExpressionCodegenMixin:
             return operation(left, right, name="value")
         raise self._error(f"Unsupported main expression: {node.type.value}")
 
-    def _emit_empty_class_instance(self, class_name: str, llvm_type: ir.Type) -> ir.Value:
+    def _emit_empty_class_instance(
+        self, class_name: str, llvm_type: ir.Type, substitutions: dict[str, object] | None = None
+    ) -> ir.Value:
         """Allocate and initialize an empty class instance."""
         malloc_type = ir.FunctionType(ir.IntType(8).as_pointer(), (ir.IntType(64),))
         malloc = self.module.globals.get("malloc") or ir.Function(self.module, malloc_type, name="malloc")
@@ -283,20 +291,25 @@ class ExpressionCodegenMixin:
             instance, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 1)], inbounds=True
         )
         self._builder.store(self._vtable_globals[class_name], vtable_pointer)
-        for field_name, field_type in self._class_field_types[class_name].items():
-            default = self._class_defaults.get(class_name, {}).get(field_name)
-            if default is None and not isinstance(field_type, OptionType):
-                raise self._error(f"Class '{class_name}' has required field '{field_name}' but no constructor")
-            field_pointer = self._builder.gep(
-                instance,
-                [
-                    ir.Constant(ir.IntType(32), 0),
-                    ir.Constant(ir.IntType(32), self._class_fields[class_name][field_name] + 2),
-                ],
-                inbounds=True,
-            )
-            default_node = default or ASTNode(type=ASTType.NONE_LITERAL, value=None, token=None)
-            self._builder.store(self._emit_expression(default_node, field_type), field_pointer)
+        previous_substitutions = self._type_substitutions
+        self._type_substitutions = substitutions or {}
+        try:
+            for field_name, field_type in self._class_field_types[class_name].items():
+                default = self._class_defaults.get(class_name, {}).get(field_name)
+                if default is None and not isinstance(field_type, OptionType):
+                    raise self._error(f"Class '{class_name}' has required field '{field_name}' but no constructor")
+                field_pointer = self._builder.gep(
+                    instance,
+                    [
+                        ir.Constant(ir.IntType(32), 0),
+                        ir.Constant(ir.IntType(32), self._class_fields[class_name][field_name] + 2),
+                    ],
+                    inbounds=True,
+                )
+                default_node = default or ASTNode(type=ASTType.NONE_LITERAL, value=None, token=None)
+                self._builder.store(self._emit_expression(default_node, field_type), field_pointer)
+        finally:
+            self._type_substitutions = previous_substitutions
         return instance
 
     def _emit_member_access(self, node: ASTNode) -> ir.Value:
@@ -627,6 +640,7 @@ class ExpressionCodegenMixin:
         signature = self._analysis["node_types"].get(id(node))
         if not isinstance(signature, FunctionType):
             raise self._error("Lambda is missing a callable signature")
+        signature = self._substitute_type(signature, self._type_substitutions)
         parameter_names = {parameter.name for parameter in declaration.params}
         body_nodes = list(self._nodes(node.children))
         captures = {identifier.value for identifier in body_nodes if identifier.type == ASTType.IDENTIFIER}

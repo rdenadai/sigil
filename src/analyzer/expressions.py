@@ -354,7 +354,7 @@ class ExpressionAnalyzerMixin(CallableAnalyzerMixin, AnalyzerBase):
         for child in descendants:
             descendants.extend(child.children)
         if self._class_stack and any(
-            child.value == "self"
+            self._resolves_to_receiver(child.value)
             for child in descendants
             if child.type in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}
         ):
@@ -400,6 +400,20 @@ class ExpressionAnalyzerMixin(CallableAnalyzerMixin, AnalyzerBase):
             ),
         )
         return node
+
+    def _resolves_to_receiver(self, name: object) -> bool:
+        """Check whether a referenced local is an alias of the current receiver."""
+        seen: set[str] = set()
+        current = str(name)
+        while current not in seen:
+            if current == "self":
+                return True
+            seen.add(current)
+            symbol = self.current_scope.lookup(current)
+            if not isinstance(symbol, VariableSymbol) or not isinstance(symbol.value, str):
+                return False
+            current = symbol.value
+        return False
 
     def _visit_PipeExpression(self, node: ASTNode) -> ASTNode:
         left = self._safe_visit(node.children[0])

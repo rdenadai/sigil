@@ -89,6 +89,30 @@ def test_codegen_monomorphizes_generic_class_constructor_and_field_read() -> Non
     assert "load i32, i32*" in ir_text
 
 
+def test_codegen_specializes_typed_callable_default_in_generic_class() -> None:
+    source = dedent(
+        """
+        class Box[T]:
+            operation: Callable[T, T] = lambda value: T -> T => value
+
+            fn get() -> Callable[T, T]:
+                return self.operation
+
+        fn main() -> int32:
+            let box: Box[int32] = Box[int32]()
+            let operation: Callable[int32, int32] = box.get()
+            return operation(41)
+        """
+    )
+    analysis = SemanticAnalyzer(
+        Parser(Lexer("generic-callable-default.sl", source.splitlines()).tokenize()).parse()
+    ).analyze()
+    ir_text = CodeGenerator(analysis).generate()
+
+    assert 'define i32 @"lambda.0"(i8*' in ir_text
+    assert 'insertvalue {i32 (i8*, i32)*, i8*} zeroinitializer, i32 (i8*, i32)* @"lambda.0"' in ir_text
+
+
 def test_codegen_lowers_callable_class_default_defined_after_class() -> None:
     source = dedent(
         """

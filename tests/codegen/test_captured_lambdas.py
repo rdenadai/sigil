@@ -118,3 +118,20 @@ def test_analyzer_rejects_lambda_capturing_class_receiver() -> None:
     with pytest.raises(ExceptionGroup) as error:
         SemanticAnalyzer(Parser(tokens).parse()).analyze()
     assert any("uncollectable cycle" in str(item) for item in error.value.exceptions)
+
+
+def test_analyzer_rejects_lambda_capturing_receiver_alias() -> None:
+    source = dedent(
+        """
+        class Box:
+            value: int32 = 41
+
+            fn operation() -> Callable[int32]:
+                let alias: Box = self
+                return lambda => alias.value
+        """
+    )
+    tokens = Lexer("captured_self_alias_lambda.sl", source.splitlines()).tokenize()
+    with pytest.raises(ExceptionGroup) as error:
+        SemanticAnalyzer(Parser(tokens).parse()).analyze()
+    assert any("uncollectable cycle" in str(item) for item in error.value.exceptions)
