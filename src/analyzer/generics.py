@@ -22,16 +22,53 @@ from src.parser.schema import ASTNode, ASTType
 
 
 class GenericAnalyzerMixin:
+    def _bound_protocol(self, bound: object, node: ASTNode) -> tuple[object, tuple[SemanticType, ...]]:
+        if isinstance(bound, ASTNode):
+            bound_type = self._type_from_ast(bound)
+            protocol = self.current_scope.lookup(str(bound.value))
+            arguments = bound_type.arguments if isinstance(bound_type, GenericType) else ()
+        else:
+            protocol = self.current_scope.lookup(bound) if bound else None
+            arguments = ()
+        if protocol is None:
+            self._raise_error(f"Unknown protocol bound '{bound}'", node)
+        if not isinstance(protocol.type, ProtocolType):
+            name = bound.value if isinstance(bound, ASTNode) else bound
+            self._raise_error(f"Type bound '{name}' is not a protocol", node)
+        if protocol.type.type_parameters and not arguments:
+            self._raise_error(
+                f"Generic protocol bound '{protocol.name}' expects {len(protocol.type_parameters)} argument(s), got 0",
+                node,
+            )
+        return protocol, arguments
+
+    def _validate_type_parameter_bound_names(self, symbol: object, node: ASTNode) -> None:
+        for bound in getattr(symbol, "type_parameter_bounds", ()):
+            if bound is None:
+                continue
+            if not isinstance(bound, ASTNode):
+                protocol = self.current_scope.lookup(bound)
+                if protocol is None or not isinstance(protocol.type, ProtocolType):
+                    self._raise_error(f"Unknown protocol bound '{bound}'", node)
+            else:
+                self._bound_protocol(bound, node)
+
     def _validate_type_parameter_bounds(self, symbol: object, bindings: dict[str, SemanticType], node: ASTNode) -> None:
+        self._validate_type_parameter_bound_names(symbol, node)
         for name, bound in zip(
             getattr(symbol, "type_parameters", ()), getattr(symbol, "type_parameter_bounds", ()), strict=False
         ):
             if bound is None:
                 continue
-            protocol = self.current_scope.lookup(bound)
-            if protocol is None or not isinstance(protocol.type, ProtocolType):
-                self._raise_error(f"Unknown protocol bound '{bound}'", node)
-            self._validate_protocol_conformance(protocol.type, bindings[name], node)
+            protocol, arguments = self._bound_protocol(bound, node)
+            value = bindings[name]
+            if isinstance(value, TypeParameterType):
+                source = self._type_parameter_bound_type(value.name)
+                target = GenericType(protocol.type, arguments) if arguments else protocol.type
+                if source is None or source != target:
+                    self._raise_error(f"Type '{value}' does not conform to protocol '{protocol.name}'", node)
+            else:
+                self._validate_protocol_conformance(protocol.type, value, node, arguments)
 
     def _base_type_bindings(
         self, class_symbol: ClassSymbol, base_name: str, receiver_type: SemanticType | None = None

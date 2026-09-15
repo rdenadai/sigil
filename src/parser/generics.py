@@ -17,16 +17,27 @@ class GenericParserMixin:
         self._match({TokenDelimiter.RBRACKET})
         return tuple(arguments)
 
-    def _parse_type_parameters(self) -> tuple[tuple[str, ...], tuple[str | None, ...]]:
+    def _parse_type_parameters(self) -> tuple[tuple[str, ...], tuple[str | ASTNode | None, ...]]:
         """Parse declaration type parameters such as ``[T, E: Sized]``."""
         self._match({TokenDelimiter.LBRACKET})
         parameters = []
-        bounds = []
+        bounds: list[str | ASTNode | None] = []
         while True:
             parameters.append(self._match({TokenIdentifier.IDENTIFIER}).value)
-            bounds.append(
-                self._match({TokenIdentifier.IDENTIFIER}).value if self._accept({TokenDelimiter.COLON}) else None
-            )
+            if self._accept({TokenDelimiter.COLON}):
+                bound = self._match({TokenIdentifier.IDENTIFIER})
+                if self._accept({TokenDelimiter.LBRACKET}):
+                    arguments = [self._parse_type()]
+                    while self._accept({TokenDelimiter.COMMA}):
+                        arguments.append(self._parse_type())
+                    self._match({TokenDelimiter.RBRACKET})
+                    bounds.append(
+                        ASTNode(type=ASTType.GENERIC_TYPE, value=bound.value, children=arguments, token=bound)
+                    )
+                else:
+                    bounds.append(bound.value)
+            else:
+                bounds.append(None)
             if not self._accept({TokenDelimiter.COMMA}):
                 break
         self._match({TokenDelimiter.RBRACKET})

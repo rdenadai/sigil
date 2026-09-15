@@ -187,20 +187,44 @@ class AnalyzerBase(NodeVisitor):
             if name in class_symbol.type_parameters:
                 index = class_symbol.type_parameters.index(name)
                 bound = class_symbol.type_parameter_bounds[index]
-                symbol = self.current_scope.lookup(bound) if bound else None
+                symbol = (
+                    self.current_scope.lookup(bound.value if isinstance(bound, ASTNode) else bound) if bound else None
+                )
                 return symbol if isinstance(symbol, ProtocolSymbol) else None
             method = class_symbol.methods.get(self._current_function_name)
             if method and name in method.type_parameters:
                 index = method.type_parameters.index(name)
                 bound = method.type_parameter_bounds[index]
-                symbol = self.current_scope.lookup(bound) if bound else None
+                symbol = (
+                    self.current_scope.lookup(bound.value if isinstance(bound, ASTNode) else bound) if bound else None
+                )
                 return symbol if isinstance(symbol, ProtocolSymbol) else None
         symbol = self.current_scope.lookup(self._current_function_name)
         if isinstance(symbol, FunctionSymbol) and name in symbol.type_parameters:
             index = symbol.type_parameters.index(name)
             bound = symbol.type_parameter_bounds[index]
-            candidate = self.current_scope.lookup(bound) if bound else None
+            candidate = (
+                self.current_scope.lookup(bound.value if isinstance(bound, ASTNode) else bound) if bound else None
+            )
             return candidate if isinstance(candidate, ProtocolSymbol) else None
+        return None
+
+    def _type_parameter_bound_type(self, name: str) -> SemanticType | None:
+        """Resolve the full protocol bound, including its type arguments."""
+        if self._class_stack:
+            class_symbol = self._class_stack[-1]
+            owner = class_symbol
+            if name not in owner.type_parameters:
+                owner = class_symbol.methods.get(self._current_function_name)
+            if owner is not None and name in owner.type_parameters:
+                index = owner.type_parameters.index(name)
+                bound = owner.type_parameter_bounds[index]
+                return self._type_from_ast(bound) if isinstance(bound, ASTNode) else self._annotation_type(None, bound)
+        symbol = self.current_scope.lookup(self._current_function_name)
+        if isinstance(symbol, FunctionSymbol) and name in symbol.type_parameters:
+            index = symbol.type_parameters.index(name)
+            bound = symbol.type_parameter_bounds[index]
+            return self._type_from_ast(bound) if isinstance(bound, ASTNode) else self._annotation_type(None, bound)
         return None
 
     def _validate_named_type(self, type_name: str, node: ASTNode) -> SemanticType:
@@ -265,6 +289,7 @@ class AnalyzerBase(NodeVisitor):
             for argument, argument_node in zip(args, node.children, strict=True):
                 if isinstance(argument, UnknownType) and argument_node.type == ASTType.IDENTIFIER:
                     self._raise_error(f"Unknown type '{argument_node.value}'", argument_node)
+            self._validate_type_parameter_bounds(symbol, dict(zip(symbol.type_parameters, args, strict=True)), node)
             return GenericType(symbol.type, args)
         if isinstance(symbol, ProtocolSymbol):
             expected = len(symbol.type_parameters)
@@ -278,12 +303,37 @@ class AnalyzerBase(NodeVisitor):
         return UnknownType(f"unknown generic type: {value}")
 
     def _is_assignable(self, target: SemanticType, value: SemanticType, node: ASTNode | None = None) -> bool:
+        if target == value:
+            return True
         if isinstance(target, ProtocolType):
             self._validate_protocol_conformance(target, value, node)
             return True
         if isinstance(target, GenericType) and isinstance(target.base, ProtocolType):
             self._validate_protocol_conformance(target.base, value, node, target.arguments)
             return True
+        if isinstance(target, CollectionType) and isinstance(value, CollectionType):
+            return target.name.split("[", 1)[0] == value.name.split("[", 1)[0] and self._is_assignable(
+                target.element, value.element, node
+            )
+        if isinstance(target, MapType) and isinstance(value, MapType):
+            return self._is_assignable(target.key, value.key, node) and self._is_assignable(
+                target.value, value.value, node
+            )
+        if isinstance(target, OptionType) and isinstance(value, OptionType):
+            return self._is_assignable(target.inner, value.inner, node)
+        if isinstance(target, ResultType) and isinstance(value, ResultType):
+            return self._is_assignable(target.success, value.success, node) and self._is_assignable(
+                target.error, value.error, node
+            )
+        if isinstance(target, TupleType) and isinstance(value, TupleType):
+            return len(target.elements) == len(value.elements) and all(
+                self._is_assignable(expected, actual, node)
+                for expected, actual in zip(target.elements, value.elements, strict=True)
+            )
+        if isinstance(target, UnionType):
+            return any(self._is_assignable(member, value, node) for member in target.members)
+        if isinstance(value, UnionType):
+            return all(self._is_assignable(target, member, node) for member in value.members)
         return can_assign(target, value)
 
     def _validate_protocol_conformance(

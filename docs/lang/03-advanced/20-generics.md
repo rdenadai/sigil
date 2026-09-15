@@ -28,9 +28,10 @@ let box: Box[int32] = Box[int32](42)
 let value: int32 = box.get()
 ```
 
-Type parameters may be bounded by structural protocols. Use `T: Protocol` in
-the type parameter list; parameters without a bound remain unrestricted. This
-form works for functions and classes, with multiple parameters allowed:
+Type parameters may be bounded by structural protocols. Use `T: Protocol` or
+`T: Protocol[Arguments]` in the type parameter list; parameters without a bound
+remain unrestricted. This form works for functions and classes, with multiple
+parameters allowed:
 
 ```sigil
 fn length_of[T: Sized, U](value: T, fallback: U) -> int32:
@@ -38,12 +39,15 @@ fn length_of[T: Sized, U](value: T, fallback: U) -> int32:
 
 class Holder[T: Sized, U]:
     value: T
+
+fn first[T: Container[int32]](value: T) -> int32:
+    return value.get(0)
 ```
 
-At each explicit call or class instantiation, the concrete argument must have
-every required protocol field and method with a matching signature. Protocol
-bounds do not currently enable member lookup through `T` inside a generic body;
-use the bound for validation only.
+At each explicit call, class instantiation, or generic annotation, the concrete
+argument must have every required protocol field and method with a matching
+signature. Protocol bounds enable member lookup through `T` inside a generic
+body.
 
 Generic inheritance composes type arguments through the inheritance chain:
 

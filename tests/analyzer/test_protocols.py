@@ -53,6 +53,26 @@ def test_bare_generic_protocol_annotation_reports_arity_error() -> None:
     )
 
 
+def test_bare_generic_protocol_bound_reports_arity_error() -> None:
+    rejects(
+        """
+        protocol Container[T]:
+            fn get(self) -> T
+
+        class Box:
+            fn get(self) -> int32:
+                return 0
+
+        fn use[U: Container](value: U) -> None:
+            return
+
+        fn main() -> None:
+            use[Box](Box())
+        """,
+        "Generic protocol bound 'Container' expects 1 argument(s), got 0",
+    )
+
+
 def test_class_structurally_conforms_to_protocol() -> None:
     result = analyze(
         """
@@ -559,6 +579,131 @@ def test_generic_protocol_bound_validates_nested_type_arguments() -> None:
             value: int32 = 0
 
         fn use(value: Container[Empty]) -> None:
+            return
+        """,
+        "Protocol 'Sized' requires field 'length'",
+    )
+
+
+def test_parameterized_protocol_bound_is_supported() -> None:
+    result = analyze(
+        """
+        protocol Container[T]:
+            fn get(self, index: int32) -> T
+
+        class Box:
+            fn get(self, index: int32) -> int32:
+                return 0
+
+        fn use[T: Container[int32]](value: T) -> int32:
+            return value.get(0)
+
+        fn main() -> None:
+            use[Box](Box())
+        """
+    )
+
+    assert result["diagnostics"] == []
+
+
+def test_bounded_generic_method_accepts_forwarded_compatible_bound() -> None:
+    result = analyze(
+        """
+        protocol Display:
+            fn show(self) -> string
+
+        class Box:
+            fn show(self) -> string:
+                return ''
+
+        fn inner[U: Display](value: U) -> string:
+            return value.show()
+
+        fn outer[T: Display](value: T) -> string:
+            return inner[T](value)
+        """
+    )
+
+    assert result["diagnostics"] == []
+
+
+def test_structural_protocol_conformance_is_checked_inside_nested_targets() -> None:
+    result = analyze(
+        """
+        protocol Sized:
+            length: int32
+
+        class Box:
+            length: int32 = 0
+
+        fn use_list(value: list[Sized]) -> None:
+            return
+
+        fn use_map(value: map[string, Sized]) -> None:
+            return
+
+        fn use_option(value: option[Sized]) -> None:
+            return
+
+        fn use_tuple(value: tuple[Sized, int32]) -> None:
+            return
+
+        fn use_union(value: union[Sized, string]) -> None:
+            return
+
+        fn use_result(value: result[Sized, string]) -> None:
+            return
+
+        fn main() -> None:
+            let boxes: list[Box] = [Box()]
+            let mapped: map[string, Box] = {'box': Box()}
+            let maybe: option[Box] = Box()
+            let pair: tuple[Box, int32] = (Box(), 0)
+            use_list(boxes)
+            use_map(mapped)
+            use_option(maybe)
+            use_tuple(pair)
+            use_union(Box())
+            use_result(Ok(Box()))
+        """
+    )
+
+    assert result["diagnostics"] == []
+
+
+def test_protocol_typed_receiver_exposes_members_and_validates_callers() -> None:
+    result = analyze(
+        """
+        protocol Sized:
+            length: int32
+
+        class Box:
+            length: int32 = 0
+
+        fn read(value: Sized) -> int32:
+            return value.length
+
+        fn main() -> None:
+            read(Box())
+        """
+    )
+
+    assert result["diagnostics"] == []
+
+
+def test_generic_class_bound_is_checked_in_annotation() -> None:
+    rejects(
+        """
+        protocol Sized:
+            length: int32
+
+        class Holder[T: Sized]:
+            value: T
+
+        class Empty:
+            value: int32 = 0
+
+        fn use(value: Holder[Empty]) -> None:
             return
         """,
         "Protocol 'Sized' requires field 'length'",

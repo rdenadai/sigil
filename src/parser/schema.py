@@ -164,7 +164,7 @@ class ASTFunctionDeclaration:
     return_type_name: str | None = None
     return_type_node: ASTNode | None = None
     type_parameters: tuple[str, ...] = ()
-    type_parameter_bounds: tuple[str | None, ...] = ()
+    type_parameter_bounds: tuple[str | ASTNode | None, ...] = ()
 
 
 @dataclass(slots=True)
@@ -233,7 +233,7 @@ class ASTProtocolDeclaration:
 
     name: str
     type_parameters: tuple[str, ...] = ()
-    type_parameter_bounds: tuple[str | None, ...] = ()
+    type_parameter_bounds: tuple[str | ASTNode | None, ...] = ()
 
 
 @dataclass(slots=True)

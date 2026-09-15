@@ -48,6 +48,14 @@ def test_generic_class_bounds_preserve_bounded_and_unbounded_parameters(
     assert declaration.metadata["type_parameter_bounds"] == (None, "Sized")
 
 
+def test_parameterized_generic_bound_preserves_type_node(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse("protocol Container[T]:\n    value: T\nfn use[U: Container[int32]](value: U) -> None:\n    return\n")
+
+    bound = ast["body"][1].value.type_parameter_bounds[0]
+    assert bound.type == ASTType.GENERIC_TYPE
+    assert bound.value == "Container"
+
+
 def test_generic_class_inheritance_preserves_base_type_arguments(
     parse: Callable[[str], dict[str, Any]],
 ) -> None:
