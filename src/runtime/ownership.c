@@ -16,6 +16,31 @@ void sigil_class_release(void *object) {
     }
 }
 
+typedef void (*sigil_closure_destructor)(void *environment);
+
+typedef struct {
+    uint64_t refcount;
+    sigil_closure_destructor destructor;
+} sigil_closure_header;
+
+static sigil_closure_header *sigil_closure_header_for(void *environment) {
+    return (sigil_closure_header *)((char *)environment - sizeof(sigil_closure_header));
+}
+
+void sigil_closure_retain(void *environment) {
+    if (environment != NULL) {
+        ++sigil_closure_header_for(environment)->refcount;
+    }
+}
+
 void sigil_closure_release(void *environment) {
-    free(environment);
+    if (environment != NULL) {
+        sigil_closure_header *header = sigil_closure_header_for(environment);
+        if (--header->refcount == 0) {
+            if (header->destructor != NULL) {
+                header->destructor(environment);
+            }
+            free(header);
+        }
+    }
 }

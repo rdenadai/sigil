@@ -87,10 +87,11 @@ class StatementCodegenMixin:
                 )
                 if (
                     statement.children
-                    and statement.children[0].type == ASTType.IDENTIFIER
+                    and statement.children[0].type in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}
                     and not (self._is_constructor and statement.children[0].value == "self")
                 ):
-                    self._retain_managed(value, self._local_semantic_types.get(str(statement.children[0].value)))
+                    return_type = self._analysis["node_types"].get(id(statement.children[0]))
+                    self._retain_managed(value, return_type)
                 self._release_lists()
                 self._builder.ret(value)
                 return True
@@ -253,6 +254,9 @@ class StatementCodegenMixin:
         elif isinstance(semantic_type, (ClassType, GenericType)):
             name = f"sigil_class_{operation}"
             function_type = ir.FunctionType(ir.VoidType(), (ir.IntType(8).as_pointer(),))
+        elif isinstance(semantic_type, FunctionType):
+            name = f"sigil_closure_{operation}"
+            function_type = ir.FunctionType(ir.VoidType(), (ir.IntType(8).as_pointer(),))
         else:
             return None
         return self.module.globals.get(name) or ir.Function(self.module, function_type, name=name)
@@ -288,6 +292,10 @@ class StatementCodegenMixin:
         runtime = self._managed_runtime(semantic_type, "retain")
         if runtime is None:
             return
+        if isinstance(semantic_type, FunctionType):
+            value = self._builder.extract_value(value, 1, name="closure_environment_to_retain")
+            self._builder.call(runtime, (value,))
+            return
         if isinstance(semantic_type, (ClassType, GenericType)):
             value = self._builder.bitcast(value, ir.IntType(8).as_pointer(), name="class_to_retain")
         self._builder.call(runtime, (value,))
@@ -313,6 +321,10 @@ class StatementCodegenMixin:
         runtime = self._managed_runtime(semantic_type, "release")
         if runtime is None:
             return
+        if isinstance(semantic_type, FunctionType):
+            value = self._builder.extract_value(value, 1, name="closure_environment_to_release")
+            self._builder.call(runtime, (value,))
+            return
         if isinstance(semantic_type, (ClassType, GenericType)):
             value = self._builder.bitcast(value, ir.IntType(8).as_pointer(), name="class_to_release")
         self._builder.call(runtime, (value,))
@@ -327,6 +339,8 @@ class StatementCodegenMixin:
             self._map_locals.append((slot, semantic_type))
         elif isinstance(semantic_type, ClassType):
             self._class_locals.append((slot, semantic_type))
+        elif isinstance(semantic_type, FunctionType):
+            self._closure_locals[str(len(self._closure_locals))] = slot
         elif (
             isinstance(semantic_type, OptionType) and self._managed_runtime(semantic_type.inner, "release") is not None
         ):
@@ -353,12 +367,6 @@ class StatementCodegenMixin:
         self._builder.store(value, slot)
         self._locals[declaration.name] = slot
         self._local_semantic_types[declaration.name] = declared_type
-        if (
-            node.children[0].type == ASTType.LAMBDA_EXPRESSION
-            and isinstance(value.type, ir.LiteralStructType)
-            and self._last_lambda_captures
-        ):
-            self._closure_locals[declaration.name] = slot
         self._track_managed_local(slot, declared_type)
 
     def _emit_assignment(self, node):

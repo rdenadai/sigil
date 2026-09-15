@@ -47,12 +47,30 @@ def test_native_compiler_executes_captured_lambda_and_callable(tmp_path: Path) -
         tmp_path,
         """fn main() -> int32:
     let offset: int32 = 1
-    let adjust: Callable = lambda value: int32 -> int32 => value + offset
+    let adjust: Callable[int32, int32] = lambda value: int32 -> int32 => value + offset
     return adjust(41)
 """,
     )
 
     assert result.returncode == 42, result.stderr
+
+
+def test_native_compiler_reuses_returned_captured_closure(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn make(offset: int32) -> Callable[int32, int32]:
+    let operation: Callable[int32, int32] = lambda value: int32 -> int32 => value + offset
+    return operation
+
+fn main() -> int32:
+    let operation: Callable[int32, int32] = make(1)
+    let first: int32 = operation(41)
+    let second: int32 = operation(40)
+    return first + second - 83
+""",
+    )
+
+    assert result.returncode == 0, result.stderr
 
 
 def test_native_compiler_executes_bool_list_access(tmp_path: Path) -> None:

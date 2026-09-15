@@ -24,3 +24,42 @@ def test_codegen_reports_captured_lambda_boundary() -> None:
     assert "insertvalue {i32 (i8*, i32)*, i8*}" in ir_text
     assert 'call i32 %"closure_function.1"(i8*' in ir_text
     assert 'call void @"sigil_closure_release"' in ir_text
+
+
+def test_codegen_allocates_capture_payload_from_its_llvm_type() -> None:
+    source = dedent(
+        """
+        fn main() -> None:
+            let offset: int32 = 1
+            let operation: Callable[int32, int32] = lambda value: int32 -> int32 => value + offset
+            let value: int32 = operation(2)
+        """
+    )
+    tokens = Lexer("typed_capture_payload.sl", source.splitlines()).tokenize()
+    analysis = SemanticAnalyzer(Parser(tokens).parse()).analyze()
+    ir_text = CodeGenerator(analysis).generate()
+
+    assert 'getelementptr %"sigil.env.lambda.0", %"sigil.env.lambda.0"* null, i32 1' in ir_text
+    assert 'add i64 %"header_size", %"closure_payload_size"' in ir_text
+    assert "mul i64" not in ir_text
+
+
+def test_codegen_invokes_callable_captured_by_lambda() -> None:
+    source = dedent(
+        """
+        fn apply(operation: Callable[int32, int32], value: int32) -> int32:
+            let wrapper: Callable[int32, int32] = lambda item: int32 -> int32 => operation(item)
+            return wrapper(value)
+
+        fn increment(value: int32) -> int32:
+            return value + 1
+
+        fn main() -> None:
+            let value: int32 = apply(increment, 41)
+        """
+    )
+    tokens = Lexer("captured_callable.sl", source.splitlines()).tokenize()
+    analysis = SemanticAnalyzer(Parser(tokens).parse()).analyze()
+    ir_text = CodeGenerator(analysis).generate()
+
+    assert 'call i32 %"closure_function"(i8* %"closure_environment", i32 %"item.1")' in ir_text

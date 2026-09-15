@@ -50,6 +50,7 @@ class CodegenBase:
         binding.initialize_native_asmprinter()
 
         self.module.triple = binding.get_default_triple()
+        self.module.data_layout = str(binding.Target.from_default_triple().create_target_machine().target_data)
         self._string_constants: dict[str, ir.GlobalVariable] = {}
         self._class_types: dict[str, ir.IdentifiedStructType] = {}
         self._class_fields: dict[str, dict[str, int]] = {}

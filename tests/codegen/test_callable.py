@@ -52,3 +52,44 @@ def test_codegen_passes_and_returns_typed_callable_values() -> None:
     assert 'define {i32 (i8*, i32, i32)*, i8*} @"factory"(i8*' in ir_text
     assert "extractvalue {i32 (i8*, i32, i32)*, i8*}" in ir_text
     assert 'call i32 %"closure_function"(i8* %"closure_environment", i32 %"value.1", i32 1)' in ir_text
+
+
+def test_codegen_owns_callable_parameters_and_returned_locals() -> None:
+    source = dedent(
+        """
+        fn make(offset: int32) -> Callable[int32, int32]:
+            let operation: Callable[int32, int32] = lambda value: int32 -> int32 => value + offset
+            return operation
+
+        fn apply(operation: Callable[int32, int32], value: int32) -> int32:
+            return operation(value)
+
+        fn main() -> None:
+            let operation: Callable[int32, int32] = make(1)
+            let first: int32 = apply(operation, 41)
+            let second: int32 = apply(operation, 40)
+        """
+    )
+    tokens = Lexer("callable_ownership.sl", source.splitlines()).tokenize()
+    analysis = SemanticAnalyzer(Parser(tokens).parse()).analyze()
+    ir_text = CodeGenerator(analysis).generate()
+
+    assert ir_text.count('call void @"sigil_closure_retain"') >= 2
+    assert ir_text.count('call void @"sigil_closure_release"') >= 2
+
+
+def test_codegen_releases_callable_created_in_branch() -> None:
+    source = dedent(
+        """
+        fn main() -> None:
+            let flag: bool = true
+            if flag:
+                let operation: Callable[int32, int32] = lambda value: int32 -> int32 => value + 1
+                operation(41)
+        """
+    )
+    tokens = Lexer("callable_cleanup.sl", source.splitlines()).tokenize()
+    analysis = SemanticAnalyzer(Parser(tokens).parse()).analyze()
+    ir_text = CodeGenerator(analysis).generate()
+
+    assert 'call void @"sigil_closure_release"' in ir_text

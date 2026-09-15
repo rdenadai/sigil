@@ -196,10 +196,19 @@ class ExpressionCodegenMixin:
                 return result
             slot = self._locals.get(str(node.value))
             if slot is not None:
-                signature = self._local_semantic_types.get(str(node.value))
-                if not isinstance(signature, FunctionType):
-                    raise self._error(f"Callable '{node.value}' is missing a signature")
                 closure = self._builder.load(slot, name="closure")
+                function_pointer = self._builder.extract_value(closure, 0, name="closure_function")
+                environment = self._builder.extract_value(closure, 1, name="closure_environment")
+                result = self._builder.call(function_pointer, [environment, *arguments], name="closure_call")
+                self._release_call_temporaries(temporaries)
+                return result
+            capture = self._active_captures.get(str(node.value))
+            if capture is not None:
+                environment, _, index = capture
+                field_pointer = self._builder.gep(
+                    environment, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), index)], inbounds=True
+                )
+                closure = self._builder.load(field_pointer, name="closure")
                 function_pointer = self._builder.extract_value(closure, 0, name="closure_function")
                 environment = self._builder.extract_value(closure, 1, name="closure_environment")
                 result = self._builder.call(function_pointer, [environment, *arguments], name="closure_call")
@@ -602,12 +611,15 @@ class ExpressionCodegenMixin:
         if not isinstance(signature, FunctionType):
             raise self._error("Lambda is missing a callable signature")
         parameter_names = {parameter.name for parameter in declaration.params}
+        body_nodes = list(self._nodes(node.children))
+        captures = {identifier.value for identifier in body_nodes if identifier.type == ASTType.IDENTIFIER}
+        captures.update(
+            call.value
+            for call in body_nodes
+            if call.type == ASTType.CALL_EXPRESSION and call.value in self._local_semantic_types
+        )
         captures = {
-            identifier.value
-            for identifier in self._nodes(node.children)
-            if identifier.type == ASTType.IDENTIFIER
-            and identifier.value not in parameter_names
-            and identifier.value in self._local_semantic_types
+            capture for capture in captures if capture not in parameter_names and capture in self._local_semantic_types
         }
         name = f"lambda.{self._lambda_counter}"
         self._lambda_counter += 1
@@ -620,14 +632,41 @@ class ExpressionCodegenMixin:
         environment_pointer_type = environment_type.as_pointer()
         environment = None
         if capture_names:
+            destructor = self._emit_closure_destructor(name, environment_type, capture_types)
             malloc_type = ir.FunctionType(ir.IntType(8).as_pointer(), (ir.IntType(64),))
             malloc = self.module.globals.get("malloc")
             if malloc is None:
                 malloc = ir.Function(self.module, malloc_type, name="malloc")
-            raw_environment = self._builder.call(
-                malloc, (ir.Constant(ir.IntType(64), max(1, len(capture_names)) * 8),), name="closure_alloc"
+            header_type = ir.LiteralStructType([ir.IntType(64), ir.IntType(8).as_pointer()])
+            header_size = self._builder.ptrtoint(
+                self._builder.gep(
+                    ir.Constant(header_type.as_pointer(), None), [ir.Constant(ir.IntType(32), 1)], name="header_end"
+                ),
+                ir.IntType(64),
+                name="header_size",
             )
-            environment = self._builder.bitcast(raw_environment, environment_pointer_type, name="closure_environment")
+            payload_size = self._builder.ptrtoint(
+                self._builder.gep(
+                    ir.Constant(environment_type.as_pointer(), None),
+                    [ir.Constant(ir.IntType(32), 1)],
+                    name="closure_payload_end",
+                ),
+                ir.IntType(64),
+                name="closure_payload_size",
+            )
+            raw_environment = self._builder.call(
+                malloc, (self._builder.add(header_size, payload_size, name="closure_alloc_size"),), name="closure_alloc"
+            )
+            header_refcount = self._builder.bitcast(raw_environment, ir.IntType(64).as_pointer(), name="closure_header")
+            self._builder.store(ir.Constant(ir.IntType(64), 1), header_refcount)
+            header_destructor = self._builder.bitcast(
+                self._builder.gep(raw_environment, [ir.Constant(ir.IntType(64), 8)], name="closure_destructor_slot"),
+                ir.IntType(8).as_pointer().as_pointer(),
+            )
+            destructor_pointer = self._builder.bitcast(destructor, ir.IntType(8).as_pointer())
+            self._builder.store(destructor_pointer, header_destructor)
+            payload = self._builder.gep(raw_environment, [ir.Constant(ir.IntType(64), 16)], name="closure_payload")
+            environment = self._builder.bitcast(payload, environment_pointer_type, name="closure_environment")
             for index, capture_name in enumerate(capture_names):
                 field_pointer = self._builder.gep(
                     environment, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), index)], inbounds=True
@@ -635,7 +674,9 @@ class ExpressionCodegenMixin:
                 capture_slot = self._locals.get(capture_name)
                 if capture_slot is None:
                     raise self._error(f"Cannot capture unresolved identifier '{capture_name}'")
-                self._builder.store(self._builder.load(capture_slot, name=capture_name), field_pointer)
+                capture = self._builder.load(capture_slot, name=capture_name)
+                self._retain_managed(capture, self._local_semantic_types[capture_name])
+                self._builder.store(capture, field_pointer)
         outer_environment = environment
         function_type = self._callable_function_type(signature)
         function = ir.Function(self.module, function_type, name=name)
@@ -679,3 +720,21 @@ class ExpressionCodegenMixin:
             else self._null_environment()
         )
         return self._builder.insert_value(closure, closure_environment, 1, name="closure")
+
+    def _emit_closure_destructor(self, name, environment_type, capture_types):
+        function = ir.Function(
+            self.module,
+            ir.FunctionType(ir.VoidType(), (ir.IntType(8).as_pointer(),)),
+            name=f"{name}.drop",
+        )
+        saved_builder = self._builder
+        self._builder = ir.IRBuilder(function.append_basic_block("entry"))
+        environment = self._builder.bitcast(function.args[0], environment_type.as_pointer())
+        for index, capture_type in enumerate(capture_types):
+            field_pointer = self._builder.gep(
+                environment, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), index)], inbounds=True
+            )
+            self._release_managed(self._builder.load(field_pointer), capture_type)
+        self._builder.ret_void()
+        self._builder = saved_builder
+        return function
