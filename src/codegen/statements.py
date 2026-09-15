@@ -68,7 +68,9 @@ class StatementCodegenMixin:
     def _emit_function_block(self, statements, function_name: str, is_main: bool = False) -> bool:
         """Emit statements until a terminator is produced."""
         for statement in statements:
-            if statement.type == ASTType.VARIABLE_DECLARATION:
+            if statement.type == ASTType.FUNCTION_DECLARATION:
+                self._emit_local_function_declaration(statement)
+            elif statement.type == ASTType.VARIABLE_DECLARATION:
                 self._emit_declaration(statement)
             elif statement.type == ASTType.ASSIGNMENT_EXPRESSION:
                 self._emit_assignment(statement)
@@ -526,7 +528,9 @@ class StatementCodegenMixin:
         self._loop_targets = []
         self._is_constructor = False
         for statement in node.children:
-            if statement.type == ASTType.VARIABLE_DECLARATION:
+            if statement.type == ASTType.FUNCTION_DECLARATION:
+                self._emit_local_function_declaration(statement)
+            elif statement.type == ASTType.VARIABLE_DECLARATION:
                 self._emit_declaration(statement)
             elif statement.type == ASTType.ASSIGNMENT_EXPRESSION:
                 self._emit_assignment(statement)
@@ -695,6 +699,31 @@ class StatementCodegenMixin:
             else self._llvm_type(declared_type, length=length)
         )
         slot = self._builder.alloca(llvm_type, name=declaration.name)
+        self._builder.store(value, slot)
+        self._locals[declaration.name] = slot
+        self._local_semantic_types[declaration.name] = declared_type
+        self._track_managed_local(slot, declared_type)
+
+    def _emit_local_function_declaration(self, node) -> None:
+        """Emit and bind a named local function closure."""
+        declaration = node.value
+        declared_type = self._substitute_type(self._analysis["node_types"][id(node)], self._type_substitutions)
+        if declaration.type_parameters:
+            specializations = {
+                (tuple(call.metadata["resolved_type_arguments"]), call.metadata["specialized_signature"])
+                for call in self._nodes(self._ast)
+                if call.type == ASTType.CALL_EXPRESSION
+                and call.value == declaration.name
+                and call.metadata.get("function_declaration_id") == id(node)
+                and "resolved_type_arguments" in call.metadata
+                and "specialized_signature" in call.metadata
+            }
+            for type_arguments, signature in specializations:
+                function_name = self._specialized_function_name(f"{declaration.name}.local.{id(node)}", type_arguments)
+                self._emit_local_function(node, signature=signature, function_name=function_name)
+            return
+        value = self._emit_local_function(node)
+        slot = self._builder.alloca(value.type, name=declaration.name)
         self._builder.store(value, slot)
         self._locals[declaration.name] = slot
         self._local_semantic_types[declaration.name] = declared_type

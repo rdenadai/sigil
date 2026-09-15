@@ -68,6 +68,10 @@ class ExpressionAnalyzerMixin(CallableAnalyzerMixin, AnalyzerBase):
         if symbol is None:
             self._raise_error(f"Undefined variable '{node.value}'", node)
         if isinstance(symbol, FunctionSymbol):
+            if isinstance(symbol.declaration, ASTNode):
+                if symbol.declaration.metadata.get("local_function"):
+                    node.metadata["local_function"] = True
+                node.metadata["function_declaration_id"] = id(symbol.declaration)
             if symbol.type_parameters:
                 type_arguments = node.metadata.get("type_arguments", ())
                 if not type_arguments:

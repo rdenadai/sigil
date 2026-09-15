@@ -222,9 +222,10 @@ class StatementAnalyzerMixin(AnalyzerBase):
                 tuple(param.name for param in node.value.params),
                 tuple(param.default for param in node.value.params),
             ),
-            node,
+            declaration=node,
             type_parameters=type_parameters,
         )
+        node.metadata["local_function"] = True
         self.current_scope.define(name, symbol)
         self._record_type(node, symbol.type)
 

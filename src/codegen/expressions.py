@@ -10,6 +10,7 @@ from src.analyzer.types import (
     FLOAT64,
     INT32,
     INT64,
+    NONE,
     STRING,
     ClassType,
     CollectionType,
@@ -120,7 +121,16 @@ class ExpressionCodegenMixin:
                         environment, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), index)], inbounds=True
                     )
                     return self._builder.load(field_pointer, name=str(node.value))
+                recursive = getattr(self, "_recursive_functions", {}).get(str(node.value))
+                if recursive is not None:
+                    function, environment, signature = recursive
+                    value = self._builder.insert_value(
+                        ir.Constant(self._callable_value_type(signature), None), function, 0, name="recursive_function"
+                    )
+                    return self._builder.insert_value(value, environment, 1, name="recursive_closure")
                 function_name = str(node.value)
+                if node.metadata.get("local_function") and node.metadata.get("function_declaration_id") is not None:
+                    function_name = f"{function_name}.local.{node.metadata['function_declaration_id']}"
                 resolved_type_arguments = node.metadata.get("resolved_type_arguments")
                 if resolved_type_arguments:
                     resolved_type_arguments = tuple(
@@ -204,6 +214,8 @@ class ExpressionCodegenMixin:
                     )
                 return self._emit_empty_class_instance(constructor_name, llvm_type, substitutions)
             function_name = str(node.value)
+            if node.metadata.get("local_function") and node.metadata.get("function_declaration_id") is not None:
+                function_name = f"{function_name}.local.{node.metadata['function_declaration_id']}"
             resolved_type_arguments = node.metadata.get("resolved_type_arguments")
             if resolved_type_arguments:
                 resolved_type_arguments = tuple(
@@ -219,6 +231,12 @@ class ExpressionCodegenMixin:
                 argument_types=node.metadata.get("bound_argument_types"),
                 source_indices=node.metadata.get("bound_argument_source_indices"),
             )
+            recursive = getattr(self, "_recursive_functions", {}).get(str(node.value))
+            if recursive is not None:
+                function, environment, _ = recursive
+                result = self._builder.call(function, [environment, *arguments], name="recursive_call")
+                self._release_call_temporaries(temporaries)
+                return result
             if isinstance(function, ir.Function):
                 result = self._builder.call(function, [self._null_environment(), *arguments], name="call")
                 self._release_call_temporaries(temporaries)
@@ -655,6 +673,143 @@ class ExpressionCodegenMixin:
         trap_builder.unreachable()
         self._builder.position_at_end(continue_block)
         return self._builder.extract_value(result, 0, name="value")
+
+    def _emit_local_function(
+        self, node: ASTNode, signature: FunctionType | None = None, function_name: str | None = None
+    ) -> ir.Value:
+        declaration = node.value
+        signature = self._substitute_type(
+            signature or self._analysis["node_types"].get(id(node)), self._type_substitutions
+        )
+        if not isinstance(signature, FunctionType):
+            raise self._error(f"Function '{declaration.name}' is missing a callable signature")
+        parameter_names = {parameter.name for parameter in declaration.params}
+        body_nodes = list(self._nodes(node.children))
+        captures = {
+            identifier.value
+            for identifier in body_nodes
+            if identifier.type == ASTType.IDENTIFIER
+            and identifier.value != declaration.name
+            and identifier.value not in parameter_names
+            and (identifier.value in self._local_semantic_types or identifier.value in self._active_captures)
+        }
+        name = function_name or f"local.{self._lambda_counter}"
+        self._lambda_counter += 1
+        capture_names = sorted(captures)
+        capture_types = [
+            self._local_semantic_types[capture]
+            if capture in self._local_semantic_types
+            else self._active_captures[capture][1]
+            for capture in capture_names
+        ]
+        environment_type = self.module.context.get_identified_type(f"sigil.env.{name}")
+        if environment_type.is_opaque:
+            environment_type.set_body(*[self._llvm_type(capture_type) for capture_type in capture_types])
+        environment = None
+        if capture_names:
+            destructor = self._emit_closure_destructor(name, environment_type, capture_types)
+            payload_size = self._builder.ptrtoint(
+                self._builder.gep(ir.Constant(environment_type.as_pointer(), None), [ir.Constant(ir.IntType(32), 1)]),
+                ir.IntType(64),
+            )
+            allocator_type = ir.FunctionType(
+                ir.IntType(8).as_pointer(),
+                (ir.IntType(64), ir.FunctionType(ir.VoidType(), (ir.IntType(8).as_pointer(),)).as_pointer()),
+            )
+            allocator = self.module.globals.get("sigil_closure_alloc") or ir.Function(
+                self.module, allocator_type, name="sigil_closure_alloc"
+            )
+            environment = self._builder.bitcast(
+                self._builder.call(allocator, (payload_size, destructor)), environment_type.as_pointer()
+            )
+            for index, capture_name in enumerate(capture_names):
+                field_pointer = self._builder.gep(
+                    environment, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), index)], inbounds=True
+                )
+                capture_slot = self._locals.get(capture_name)
+                if capture_slot is not None:
+                    capture = self._builder.load(capture_slot, name=capture_name)
+                else:
+                    active_environment, _, active_index = self._active_captures[capture_name]
+                    active_field = self._builder.gep(
+                        active_environment,
+                        [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), active_index)],
+                        inbounds=True,
+                    )
+                    capture = self._builder.load(active_field, name=capture_name)
+                self._retain_managed(capture, self._local_semantic_types.get(capture_name))
+                self._builder.store(capture, field_pointer)
+        function = ir.Function(self.module, self._callable_function_type(signature), name=name)
+        saved = (
+            self._builder,
+            self._locals,
+            self._local_semantic_types,
+            self._active_captures,
+            self._list_locals,
+            self._set_locals,
+            self._map_locals,
+            self._class_locals,
+            self._option_locals,
+            self._closure_locals,
+            getattr(self, "_current_return_type", None),
+            getattr(self, "_recursive_functions", {}),
+        )
+        self._builder = ir.IRBuilder(function.append_basic_block("entry"))
+        self._locals = {}
+        self._local_semantic_types = {}
+        self._active_captures = {}
+        self._list_locals, self._set_locals, self._map_locals = [], [], []
+        self._class_locals, self._option_locals, self._closure_locals = [], [], {}
+        self._current_return_type = signature.returns
+        if capture_names:
+            environment_argument = function.args[0]
+            self._active_captures = {
+                capture: (
+                    self._builder.bitcast(environment_argument, environment_type.as_pointer()),
+                    capture_type,
+                    index,
+                )
+                for index, (capture, capture_type) in enumerate(zip(capture_names, capture_types, strict=True))
+            }
+        self._recursive_functions = {
+            declaration.name: (function, function.args[0], signature),
+        }
+        offset = 1
+        for parameter, argument, parameter_type in zip(
+            declaration.params, function.args[offset:], signature.parameters, strict=True
+        ):
+            slot = self._builder.alloca(argument.type, name=parameter.name)
+            self._builder.store(argument, slot)
+            self._locals[parameter.name] = slot
+            self._local_semantic_types[parameter.name] = parameter_type
+        emitted = self._emit_function_block(node.children, name)
+        if not emitted:
+            if signature.returns == NONE:
+                self._builder.ret_void()
+            else:
+                raise self._error(f"Function '{declaration.name}' has no supported return")
+        (
+            self._builder,
+            self._locals,
+            self._local_semantic_types,
+            self._active_captures,
+            self._list_locals,
+            self._set_locals,
+            self._map_locals,
+            self._class_locals,
+            self._option_locals,
+            self._closure_locals,
+            self._current_return_type,
+            self._recursive_functions,
+        ) = saved
+        closure_type = self._callable_value_type(signature)
+        closure = self._builder.insert_value(ir.Constant(closure_type, None), function, 0, name="local_function")
+        environment_value = (
+            self._builder.bitcast(environment, ir.IntType(8).as_pointer())
+            if environment is not None
+            else self._null_environment()
+        )
+        return self._builder.insert_value(closure, environment_value, 1, name="local_closure")
 
     def _emit_lambda(self, node: ASTNode) -> ir.Value:
         declaration = node.value
