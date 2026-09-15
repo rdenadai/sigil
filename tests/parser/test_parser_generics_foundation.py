@@ -1,5 +1,6 @@
 from collections.abc import Callable
 from typing import Any
+from pathlib import Path
 
 from conftest import find_all, find_first
 from src.parser import ASTType
@@ -58,6 +59,13 @@ def test_explicit_generic_function_value_preserves_specialization_metadata(
     value = declaration.children[0]
     assert value.type == ASTType.IDENTIFIER
     assert [argument.value for argument in value.metadata["type_arguments"]] == ["INT32"]
+
+
+def test_normative_grammar_allows_standalone_explicit_generic_values() -> None:
+    grammar = Path("src/parser/sigil.ebnf").read_text()
+    factor = grammar.split("factor = ", 1)[1].split("call_expression = ", 1)[0]
+
+    assert "| explicit_generic_function_value" in factor
 
 
 def test_generic_application_does_not_change_lists_or_indexing(

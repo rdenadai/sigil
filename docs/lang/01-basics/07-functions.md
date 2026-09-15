@@ -91,8 +91,8 @@ fn main() -> int32:
 
 Named functions and lambdas are callable values. Lambdas may capture local
 values; captured environments use reference-counted storage. Bare `Callable`
-can store a callable but has no signature and cannot be invoked or used as a
-typed HOF parameter.
+is parser-supported for compatibility but semantic analysis rejects it in
+variable declarations and parameters. Use a typed `Callable[...]` signature.
 
 Defaults require an explicit parameter type. Parameters may use earlier
 parameters in their defaults, but cannot refer to themselves, later parameters,

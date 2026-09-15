@@ -14,7 +14,9 @@ backend concerns.
 The primitive type vocabulary is:
 
 `byte`, `int8`, `int32`, `int64`, `float32`, `float64`, `complex`, `bool`,
-`string`, `None`, `Ellipsis`, `Object`, and `Callable`.
+`string`, `None`, `Ellipsis`, `Object`, and `Callable`. Bare `Callable` is
+recognized by the parser but rejected by semantic analysis for variable
+declarations and parameters because it has no lowerable function signature.
 
 Callable signatures use parameter types followed by return type. For example,
 `Callable[int32, int32, int32]` accepts two `int32` arguments and returns
@@ -50,7 +52,7 @@ let ratio: float64 = 1.5e2
 let imaginary: complex = 3i
 let data: byte = b'X'
 let label: string = 'sigil'
-let callback: Callable = None
+let callback: Callable[int32, int32] = lambda value: int32 -> int32 => value
 ```
 
 ## Numeric casts
