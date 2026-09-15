@@ -22,13 +22,13 @@ from src.analyzer.types import (
     GenericType,
     MapType,
     OptionType,
+    PrimitiveType,
     RangeType,
     ProtocolType,
     ResultType,
+    TypeParameterType,
     UnionType,
     UnknownType,
-    TypeParameterType,
-    PrimitiveType,
 )
 from src.parser.schema import ASTNode, ASTType
 
@@ -67,6 +67,7 @@ class CodegenBase:
         self._class_locals: list[ir.AllocaInstr] = []
         self._option_locals: list[tuple[ir.AllocaInstr, object]] = []
         self._closure_locals: dict[str, ir.AllocaInstr] = {}
+        self._generic_local_slots: dict[tuple[int, tuple[object, ...]], ir.AllocaInstr] = {}
         self._active_captures: dict[str, tuple[ir.Value, object, int]] = {}
         self._default_values: dict[str, ir.Value] = {}
         self._default_types: dict[str, object] = {}

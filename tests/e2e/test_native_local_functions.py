@@ -65,6 +65,21 @@ def test_native_local_generic_function_has_multiple_specializations(tmp_path: Pa
     assert result.returncode == 42, result.stderr
 
 
+def test_native_local_generic_function_captures_value(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> int32:
+    let prefix: string = 'value'
+    fn show[T](value: T) -> None:
+        print(prefix)
+    show(1)
+    return 0
+""",
+    )
+
+    assert result.returncode == 0, result.stderr
+
+
 def test_native_same_named_local_generics_use_distinct_functions(tmp_path: Path) -> None:
     result = run_program(
         tmp_path,

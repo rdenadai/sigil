@@ -724,7 +724,14 @@ class StatementCodegenMixin:
             }
             for type_arguments, signature in specializations:
                 function_name = self._specialized_function_name(f"{declaration.name}.local.{id(node)}", type_arguments)
-                self._emit_local_function(node, signature=signature, function_name=function_name)
+                value = self._emit_local_function(node, signature=signature, function_name=function_name)
+                slot = self._builder.alloca(value.type, name=f"{declaration.name}.local")
+                self._builder.store(value, slot)
+                resolved_arguments = tuple(
+                    self._substitute_type(argument, self._type_substitutions) for argument in type_arguments
+                )
+                self._generic_local_slots[(id(node), resolved_arguments)] = slot
+                self._track_managed_local(slot, signature)
             return
         value = self._emit_local_function(node)
         slot = self._builder.alloca(value.type, name=declaration.name)

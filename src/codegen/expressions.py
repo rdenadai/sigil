@@ -231,6 +231,19 @@ class ExpressionCodegenMixin:
                 argument_types=node.metadata.get("bound_argument_types"),
                 source_indices=node.metadata.get("bound_argument_source_indices"),
             )
+            if node.metadata.get("local_function") and node.metadata.get("function_declaration_id") is not None:
+                type_arguments = tuple(
+                    self._substitute_type(argument, self._type_substitutions)
+                    for argument in node.metadata.get("resolved_type_arguments", ())
+                )
+                slot = self._generic_local_slots.get((node.metadata["function_declaration_id"], type_arguments))
+                if slot is not None:
+                    closure = self._builder.load(slot, name="generic_local_closure")
+                    function_pointer = self._builder.extract_value(closure, 0, name="closure_function")
+                    environment = self._builder.extract_value(closure, 1, name="closure_environment")
+                    result = self._builder.call(function_pointer, [environment, *arguments], name="closure_call")
+                    self._release_call_temporaries(temporaries)
+                    return result
             recursive = getattr(self, "_recursive_functions", {}).get(str(node.value))
             if recursive is not None:
                 function, environment, _ = recursive
@@ -751,6 +764,7 @@ class ExpressionCodegenMixin:
             self._class_locals,
             self._option_locals,
             self._closure_locals,
+            self._generic_local_slots,
             getattr(self, "_current_return_type", None),
             getattr(self, "_recursive_functions", {}),
         )
@@ -760,6 +774,7 @@ class ExpressionCodegenMixin:
         self._active_captures = {}
         self._list_locals, self._set_locals, self._map_locals = [], [], []
         self._class_locals, self._option_locals, self._closure_locals = [], [], {}
+        self._generic_local_slots = {}
         self._current_return_type = signature.returns
         if capture_names:
             environment_argument = function.args[0]
@@ -799,6 +814,7 @@ class ExpressionCodegenMixin:
             self._class_locals,
             self._option_locals,
             self._closure_locals,
+            self._generic_local_slots,
             self._current_return_type,
             self._recursive_functions,
         ) = saved
