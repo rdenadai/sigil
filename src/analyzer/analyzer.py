@@ -10,7 +10,7 @@ from src.analyzer.patterns import PatternAnalyzerMixin
 from src.analyzer.expressions import ExpressionAnalyzerMixin
 from src.analyzer.generics import GenericAnalyzerMixin
 from src.analyzer.statements import StatementAnalyzerMixin
-from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ModuleSymbol
+from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ModuleSymbol, ProtocolSymbol
 from src.analyzer.types import (
     CALLABLE,
     INT32,
@@ -19,6 +19,7 @@ from src.analyzer.types import (
     ClassType,
     FunctionType,
     GenericType,
+    ProtocolType,
     SemanticType,
 )
 from src.parser.schema import ASTType
@@ -143,6 +144,20 @@ class SemanticAnalyzer(
         self._resolve_class_bases()
         self._validate_class_mro()
 
+    def _predeclare_protocols(self) -> None:
+        for node in self._ast.get("body", []):
+            if node.type != ASTType.PROTOCOL_DECLARATION:
+                continue
+            name = node.value.name
+            if self.current_scope.contains_local(name):
+                self._raise_error(f"Protocol '{name}' already declared", node)
+            self.current_scope.define(
+                name,
+                ProtocolSymbol(
+                    name, ProtocolType(name, node.value.type_parameters), type_parameters=node.value.type_parameters
+                ),
+            )
+
     def _resolve_class_bases(self) -> None:
         classes = {
             name: symbol for name, symbol in self.current_scope.symbols.items() if isinstance(symbol, ClassSymbol)
@@ -231,6 +246,7 @@ class SemanticAnalyzer(
 
     def analyze(self):
         self._register_builtins()
+        self._predeclare_protocols()
         self._predeclare_classes()
         self._predeclare_functions()
         return super().analyze()

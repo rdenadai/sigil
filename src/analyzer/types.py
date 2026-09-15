@@ -93,6 +93,11 @@ class ClassType(SemanticType):
 
 
 @dataclass(frozen=True, slots=True, eq=False)
+class ProtocolType(SemanticType):
+    type_parameters: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True, eq=False)
 class FunctionType(SemanticType):
     parameters: tuple[SemanticType, ...] = ()
     returns: SemanticType = SemanticType("none")
@@ -305,6 +310,7 @@ __all__ = [
     "OptionType",
     "MapType",
     "PrimitiveType",
+    "ProtocolType",
     "ResultType",
     "RangeType",
     "STRING",

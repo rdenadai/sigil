@@ -312,7 +312,7 @@ class ExpressionAnalyzerMixin(CallableAnalyzerMixin, AnalyzerBase):
             payload_type = symbol.type.inner if isinstance(symbol.type, OptionType) else symbol.type
             self._binary_result(assignment_operator[:-1], payload_type, right_type, node)
             assigned_type = symbol.type
-        if not can_assign(symbol.type, assigned_type):
+        if not self._is_assignable(symbol.type, assigned_type, node):
             self._raise_error(f"Cannot assign {right_type} to {symbol.type}", node, TypeMismatchError)
         if isinstance(symbol, VariableSymbol):
             symbol.is_initialized = True
@@ -907,7 +907,7 @@ class ExpressionAnalyzerMixin(CallableAnalyzerMixin, AnalyzerBase):
                     self._raise_error(f"Missing required argument '{names[index]}'", node)
                 bound_arguments[index] = default
             argument = bound_arguments[index]
-            if not can_assign(expected, self._node_type(argument)):
+            if not self._is_assignable(expected, self._node_type(argument), argument):
                 self._raise_error(
                     f"Argument {index + 1} expects {expected}, got {self._node_type(argument)}",
                     argument,

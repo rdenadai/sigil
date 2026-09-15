@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any, Callable
 
 from src.analyzer.result import AnalysisResult
-from src.analyzer.symbols import ClassSymbol, SymbolTable
+from src.analyzer.symbols import ClassSymbol, ProtocolSymbol, SymbolTable
 from src.analyzer.types import (
     BOOL,
     BYTE,
@@ -23,6 +23,7 @@ from src.analyzer.types import (
     SemanticType,
     CollectionType,
     ClassType,
+    ProtocolType,
     FunctionType,
     GenericType,
     MapType,
@@ -32,6 +33,7 @@ from src.analyzer.types import (
     UnionType,
     UnknownType,
     TypeParameterType,
+    can_assign,
 )
 from src.analyzer.schema import SemanticError, SemanticExceptionGroup
 from src.lexer.token import TokenAnnotationTypes
@@ -103,6 +105,7 @@ class AnalyzerBase(NodeVisitor):
         self.modules: dict[str, Any] = {}
         self._type_parameters: list[dict[str, TypeParameterType]] = []
         self._expected_expression_type: SemanticType | None = None
+        self._protocol_self_type: SemanticType | None = None
 
     def _raise_error(
         self,
@@ -138,11 +141,16 @@ class AnalyzerBase(NodeVisitor):
         """Resolve an annotation and optional named type to a semantic type."""
         if type_name:
             if type_name == "Self":
+                if self._protocol_self_type is not None:
+                    return self._protocol_self_type
                 return self._class_stack[-1].type if self._class_stack else UnknownType("Self outside class")
             parameter = self._lookup_type_parameter(type_name)
             if parameter is not None:
                 return parameter
-            return ClassType(type_name)
+            symbol = self.current_scope.lookup(type_name)
+            if isinstance(symbol, ProtocolSymbol):
+                return symbol.type
+            return symbol.type if isinstance(symbol, ClassSymbol) else ClassType(type_name)
         if annotation in ANNOTATION_TYPES:
             return ANNOTATION_TYPES[annotation]
         return UnknownType(f"unknown annotation: {annotation}")
@@ -226,10 +234,93 @@ class AnalyzerBase(NodeVisitor):
                 if isinstance(argument, UnknownType) and argument_node.type == ASTType.IDENTIFIER:
                     self._raise_error(f"Unknown type '{argument_node.value}'", argument_node)
             return GenericType(symbol.type, args)
+        if isinstance(symbol, ProtocolSymbol):
+            expected = len(symbol.type_parameters)
+            if len(args) != expected:
+                self._raise_error(f"Generic type '{value}' expects {expected} argument(s), got {len(args)}", node)
+            return GenericType(symbol.type, args)
         if symbol is not None:
             self._raise_error(f"'{value}' is not a generic type", node)
         self._raise_error(f"Unknown generic type '{value}'", node)
         return UnknownType(f"unknown generic type: {value}")
+
+    def _is_assignable(self, target: SemanticType, value: SemanticType, node: ASTNode | None = None) -> bool:
+        if isinstance(target, ProtocolType):
+            self._validate_protocol_conformance(target, value, node)
+            return True
+        if isinstance(target, GenericType) and isinstance(target.base, ProtocolType):
+            self._validate_protocol_conformance(target.base, value, node, target.arguments)
+            return True
+        return can_assign(target, value)
+
+    def _validate_protocol_conformance(
+        self,
+        protocol_type: ProtocolType,
+        value_type: SemanticType,
+        node: ASTNode | None,
+        protocol_arguments: tuple[SemanticType, ...] = (),
+    ) -> None:
+        actual_type = value_type.base if isinstance(value_type, GenericType) else value_type
+        if not isinstance(actual_type, ClassType):
+            self._raise_error(f"Type '{value_type}' does not conform to protocol '{protocol_type.name}'", node)
+        class_symbol = self.current_scope.lookup(actual_type.name)
+        protocol_symbol = self.current_scope.lookup(protocol_type.name)
+        if not isinstance(class_symbol, ClassSymbol) or not isinstance(protocol_symbol, ProtocolSymbol):
+            self._raise_error(f"Type '{value_type}' does not conform to protocol '{protocol_type.name}'", node)
+        bindings = dict(zip(protocol_symbol.type_parameters, protocol_arguments, strict=True))
+        bindings["Self"] = class_symbol.type
+        if isinstance(value_type, GenericType):
+            bindings.update(zip(class_symbol.type_parameters, value_type.arguments, strict=True))
+        for name, field in protocol_symbol.attributes.items():
+            actual = class_symbol.attributes.get(name)
+            if actual is None:
+                self._raise_error(f"Protocol '{protocol_type.name}' requires field '{name}'", node)
+            if not self._protocol_types_match(field.type, actual.type, bindings):
+                self._raise_error(f"Protocol '{protocol_type.name}' field '{name}' has incompatible type", node)
+        for name, method in protocol_symbol.methods.items():
+            actual = class_symbol.methods.get(name)
+            if actual is None:
+                self._raise_error(f"Protocol '{protocol_type.name}' requires method '{name}'", node)
+            expected = self._substitute_protocol_type(method.type, bindings)
+            actual_signature = actual.type
+            if actual.declaration is not None and actual.declaration.value.fn.params:
+                params = list(actual_signature.parameters)
+                if actual.declaration.value.fn.params[0].name == "self":
+                    params[0] = class_symbol.type
+                actual_signature = FunctionType(
+                    actual_signature.name,
+                    tuple(params),
+                    actual_signature.returns,
+                    actual_signature.parameter_names,
+                    actual_signature.defaults,
+                )
+            if not self._protocol_types_match(expected, actual_signature, bindings):
+                self._raise_error(f"Protocol '{protocol_type.name}' method '{name}' has incompatible signature", node)
+
+    def _substitute_protocol_type(self, semantic_type: SemanticType, bindings: dict[str, SemanticType]) -> SemanticType:
+        if isinstance(semantic_type, TypeParameterType):
+            return bindings.get(semantic_type.name, semantic_type)
+        if isinstance(semantic_type, FunctionType):
+            return FunctionType(
+                semantic_type.name,
+                tuple(self._substitute_protocol_type(item, bindings) for item in semantic_type.parameters),
+                self._substitute_protocol_type(semantic_type.returns, bindings),
+                semantic_type.parameter_names,
+                semantic_type.defaults,
+            )
+        if isinstance(semantic_type, GenericType):
+            return GenericType(
+                semantic_type.base,
+                tuple(self._substitute_protocol_type(item, bindings) for item in semantic_type.arguments),
+            )
+        return semantic_type
+
+    def _protocol_types_match(
+        self, expected: SemanticType, actual: SemanticType, bindings: dict[str, SemanticType]
+    ) -> bool:
+        expected = self._substitute_protocol_type(expected, bindings)
+        actual = self._substitute_protocol_type(actual, bindings)
+        return can_assign(expected, actual) and can_assign(actual, expected)
 
     def _safe_visit(self, node: ASTNode) -> Any:
         try:

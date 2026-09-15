@@ -42,6 +42,14 @@ class ClassSymbol(Symbol):
 
 
 @dataclass(slots=True)
+class ProtocolSymbol(Symbol):
+    attributes: dict[str, VariableSymbol] = field(default_factory=dict)
+    methods: dict[str, FunctionSymbol] = field(default_factory=dict)
+    associated_types: set[str] = field(default_factory=set)
+    type_parameters: tuple[str, ...] = ()
+
+
+@dataclass(slots=True)
 class ModuleSymbol(Symbol):
     members: dict[str, Symbol] = field(default_factory=dict)
 
@@ -83,6 +91,7 @@ __all__ = [
     "ClassSymbol",
     "FunctionSymbol",
     "ModuleSymbol",
+    "ProtocolSymbol",
     "Symbol",
     "SymbolTable",
     "VariableSymbol",
