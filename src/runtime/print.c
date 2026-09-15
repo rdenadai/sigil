@@ -37,3 +37,11 @@ void sigil_assert_fail(const char *message) {
     fflush(stderr);
     abort();
 }
+
+void sigil_print_complex(double real, double imag) {
+    if (imag < 0.0) {
+        printf("%g%gi\n", real, imag);
+    } else {
+        printf("%g+%gi\n", real, imag);
+    }
+}

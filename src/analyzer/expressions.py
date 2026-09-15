@@ -317,11 +317,13 @@ class ExpressionAnalyzerMixin(CallableAnalyzerMixin, AnalyzerBase):
     def _visit_CastExpression(self, node: ASTNode) -> ASTNode:
         from src.analyzer.types import can_cast
 
-        operand = self._safe_visit(node.children[0])
+        for child in node.children:
+            self._safe_visit(child)
+        operands = [self._node_type(child) for child in node.children]
         target = self._annotation_type(node.value)
-        source = self._node_type(operand)
-        if not can_cast(source, target):
-            self._raise_error(f"Cannot cast {source} to {target}", node, TypeMismatchError)
+        for source in operands:
+            if not can_cast(source, target):
+                self._raise_error(f"Cannot cast {source} to {target}", node, TypeMismatchError)
         self._record_type(node, target)
         return node
 
@@ -449,13 +451,12 @@ class ExpressionAnalyzerMixin(CallableAnalyzerMixin, AnalyzerBase):
             self._raise_error(f"{node.value} expects one argument", node)
         if signature.parameters != (CALLABLE,):
             signature = self._specialize_call(node, signature, symbol)
-            if node.value not in {"print", "min", "max", "abs", "len"}:
-                self._bind_call_arguments(node, signature)
-        else:
-            if node.value in {"print", "min", "max", "abs", "len"}:
-                expected = {"print": 1, "min": 2, "max": 2, "abs": 1, "len": 1}[node.value]
-                if len(arguments) != expected:
-                    self._raise_error(f"{node.value} expects {expected} argument(s), got {len(arguments)}", node)
+        if node.value not in {"print", "min", "max", "abs", "len"} and signature.parameters != (CALLABLE,):
+            self._bind_call_arguments(node, signature)
+        if node.value in {"print", "min", "max", "abs", "len"}:
+            expected = {"print": 1, "min": 2, "max": 2, "abs": 1, "len": 1}[node.value]
+            if len(arguments) != expected:
+                self._raise_error(f"{node.value} expects {expected} argument(s), got {len(arguments)}", node)
         if node.value == "Ok" and arguments:
             result_type = ResultType(self._node_type(arguments[0]), UnknownType("unknown Result error"))
         elif node.value == "Err" and arguments:

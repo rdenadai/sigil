@@ -8,6 +8,7 @@ from src.analyzer.result import AnalysisResult
 from src.analyzer.types import (
     BOOL,
     BYTE,
+    COMPLEX,
     FLOAT32,
     FLOAT64,
     INT32,
@@ -20,6 +21,7 @@ from src.analyzer.types import (
     GenericType,
     MapType,
     OptionType,
+    RangeType,
     ResultType,
     UnionType,
     UnknownType,
@@ -132,6 +134,9 @@ class CodegenBase:
             self._map_bool_bool_type.set_body(
                 ir.IntType(64), ir.IntType(64), ir.IntType(64), ir.IntType(8).as_pointer(), ir.IntType(8).as_pointer()
             )
+        self._complex_type = self.module.context.get_identified_type("sigil.complex")
+        if self._complex_type.is_opaque:
+            self._complex_type.set_body(ir.DoubleType(), ir.DoubleType())
 
     @staticmethod
     def _error(message: str) -> CodegenError:
@@ -385,6 +390,8 @@ class CodegenBase:
             return ir.VoidType()
         if semantic_type == STRING:
             return ir.IntType(8).as_pointer()
+        if semantic_type == COMPLEX:
+            return self._complex_type.as_pointer()
         if isinstance(semantic_type, ClassType):
             class_type = self._class_types.get(semantic_type.name)
             if class_type is None:

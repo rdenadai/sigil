@@ -17,6 +17,7 @@ from llvmlite import ir
 from src.analyzer.types import (
     BOOL,
     BYTE,
+    COMPLEX,
     FLOAT32,
     FLOAT64,
     INT8,
@@ -58,9 +59,30 @@ class CastCodegenMixin:
             return self._cast_to_bool(source)
         if target_type == STRING:
             return self._cast_to_string(source, node)
-        if target_type in (BYTE, INT8, INT32, INT64, FLOAT32, FLOAT64):
+        if target_type == COMPLEX:
+            return self._cast_to_complex(node, source)
+        if target_type in (INT8, INT32, INT64, FLOAT32, FLOAT64):
             return self._cast_numeric(target_type, source, node)
         raise self._error(f"cast codegen does not support target type {target_type}")
+
+    def _cast_to_complex(self, node: ASTNode, source: ir.Value | None = None) -> ir.Value:
+        """Construct a complex value. `complex(a, b)` carries real and imag;
+        `complex(a)` reuses the source for both real and imag (rare)."""
+        complex_type = self._complex_type
+        slot = self._builder.alloca(complex_type, name="c_tmp")
+        if node is not None and len(node.children) >= 2:
+            real = self._emit_expression(node.children[0], FLOAT64)
+            imag = self._emit_expression(node.children[1], FLOAT64)
+        elif source is not None:
+            real = self._builder.extract_value(source, 0, name="complex_real")
+            imag = self._builder.extract_value(source, 1, name="complex_imag")
+        else:
+            raise self._error("complex cast requires two arguments")
+        value = ir.Constant(complex_type, None)
+        value = self._builder.insert_value(value, real, 0, name="complex_real")
+        value = self._builder.insert_value(value, imag, 1, name="complex_imag")
+        self._builder.store(value, slot)
+        return slot
 
     def _cast_numeric(self, target_type: SemanticType, source: ir.Value, node: ASTNode) -> ir.Value:
         if source.type == ir.IntType(1) and target_type in (BYTE, INT8, INT32, INT64):

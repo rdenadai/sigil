@@ -93,6 +93,17 @@ class ExpressionParserMixin(CallableParserMixin):
         if token.type in cast_types and self._next_token() and self._next_token().type == TokenDelimiter.LPAREN:
             self._advance()
             self._match({TokenDelimiter.LPAREN})
+            if token.type == TokenAnnotationTypes.COMPLEX:
+                real = self._expression()
+                self._match({TokenDelimiter.COMMA})
+                imag = self._expression()
+                self._match({TokenDelimiter.RPAREN})
+                return ASTNode(
+                    type=ASTType.CAST_EXPRESSION,
+                    value=token.type,
+                    children=[real, imag],
+                    token=token,
+                )
             operand = self._expression()
             self._match({TokenDelimiter.RPAREN})
             return ASTNode(type=ASTType.CAST_EXPRESSION, value=token.type, children=[operand], token=token)

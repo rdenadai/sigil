@@ -261,6 +261,8 @@ class ExpressionCodegenMixin:
                 raise self._error(f"Unsupported logical operator '{operator}'")
             if isinstance(left.type, ir.FloatType):
                 return self._builder.fcmp_ordered(predicate, left, right, name="comparison")
+            if operator in {"==", "!="} and self._is_complex_value(left) and self._is_complex_value(right):
+                return self._emit_complex_compare(operator, left, right)
             return self._builder.icmp_signed(predicate, left, right, name="comparison")
         if node.type == ASTType.BINARY_EXPRESSION:
             left = self._emit_expression(node.children[0])
@@ -278,6 +280,8 @@ class ExpressionCodegenMixin:
                 return self._builder.fdiv(left, right, name="value")
             if isinstance(llvm_type, ir.IntType) and operator in {"+", "-", "*"}:
                 return self._checked_integer_operation(operator, left, right)
+            if self._is_complex_value(left) and self._is_complex_value(right):
+                return self._emit_complex_binary(operator, left, right)
             operation = operations.get(operator)
             if operation is None:
                 raise self._error(f"Unsupported integer operator '{operator}'")
@@ -835,6 +839,17 @@ class ExpressionCodegenMixin:
             runtime = self._print_runtime("f64", llvm_type)
         elif isinstance(llvm_type, ir.PointerType) and llvm_type.pointee == ir.IntType(8):
             runtime = self._print_runtime("string", llvm_type)
+        elif self._is_complex_value(value):
+            function_type = ir.FunctionType(ir.VoidType(), [ir.DoubleType(), ir.DoubleType()])
+            runtime = self.module.globals.get("sigil_print_complex") or ir.Function(
+                self.module, function_type, name="sigil_print_complex"
+            )
+            loaded = self._builder.load(value, name="print_complex")
+            real = self._builder.extract_value(loaded, 0, name="print_complex_real")
+            imag = self._builder.extract_value(loaded, 1, name="print_complex_imag")
+            result = self._builder.call(runtime, (real, imag), name="print_complex_call")
+            self._release_call_temporaries([])
+            return result
         else:
             raise self._error(f"print does not support argument type {llvm_type}")
         result = self._builder.call(runtime, (value,), name="print_call")
@@ -917,3 +932,81 @@ class ExpressionCodegenMixin:
             )
             return self._builder.call(intrinsic, (left, right), name="minmax")
         raise self._error(f"min/max do not support argument type {llvm_type}")
+
+    def _is_complex_value(self, value):
+        return (
+            isinstance(value.type, ir.PointerType)
+            and isinstance(value.type.pointee, ir.IdentifiedStructType)
+            and value.type.pointee.name == "sigil.complex"
+        )
+
+    def _emit_complex_binary(self, operator, left, right):
+        complex_type = self._complex_type
+        slot = self._builder.alloca(complex_type, name="c_tmp")
+        left_value = self._builder.load(left, name="c_load_l") if isinstance(left.type, ir.PointerType) else left
+        right_value = self._builder.load(right, name="c_load_r") if isinstance(right.type, ir.PointerType) else right
+        real_l = self._builder.extract_value(left_value, 0, name="c_real_l")
+        imag_l = self._builder.extract_value(left_value, 1, name="c_imag_l")
+        real_r = self._builder.extract_value(right_value, 0, name="c_real_r")
+        imag_r = self._builder.extract_value(right_value, 1, name="c_imag_r")
+        if operator == "+":
+            new_real = self._builder.fadd(real_l, real_r, name="c_add")
+            new_imag = self._builder.fadd(imag_l, imag_r, name="c_add")
+        elif operator == "-":
+            new_real = self._builder.fsub(real_l, real_r, name="c_sub")
+            new_imag = self._builder.fsub(imag_l, imag_r, name="c_sub")
+        elif operator == "*":
+            ac = self._builder.fmul(real_l, real_r, name="c_mul")
+            bd = self._builder.fmul(imag_l, imag_r, name="c_mul")
+            ad = self._builder.fmul(real_l, imag_r, name="c_mul")
+            bc = self._builder.fmul(imag_l, real_r, name="c_mul")
+            new_real = self._builder.fsub(ac, bd, name="c_mul")
+            new_imag = self._builder.fadd(ad, bc, name="c_mul")
+        elif operator == "/":
+            cc = self._builder.fmul(real_r, real_r, name="c_div")
+            dd = self._builder.fmul(imag_r, imag_r, name="c_div")
+            denom = self._builder.fadd(cc, dd, name="c_div")
+            self._guard_complex_nonzero(denom)
+            ac = self._builder.fmul(real_l, real_r, name="c_div")
+            bd = self._builder.fmul(imag_l, imag_r, name="c_div")
+            ad = self._builder.fmul(real_l, imag_r, name="c_div")
+            bc = self._builder.fmul(imag_l, real_r, name="c_div")
+            num_real = self._builder.fadd(ac, bd, name="c_div")
+            num_imag = self._builder.fsub(bc, ad, name="c_div")
+            new_real = self._builder.fdiv(num_real, denom, name="c_div")
+            new_imag = self._builder.fdiv(num_imag, denom, name="c_div")
+        else:
+            raise self._error(f"Unsupported complex operator '{operator}'")
+        result = ir.Constant(complex_type, None)
+        result = self._builder.insert_value(result, new_real, 0, name="c_new")
+        result = self._builder.insert_value(result, new_imag, 1, name="c_new")
+        self._builder.store(result, slot)
+        return slot
+
+    def _emit_complex_compare(self, operator, left, right):
+        left_value = self._builder.load(left, name="c_eq_l") if isinstance(left.type, ir.PointerType) else left
+        right_value = self._builder.load(right, name="c_eq_r") if isinstance(right.type, ir.PointerType) else right
+        real_l = self._builder.extract_value(left_value, 0, name="c_eq")
+        imag_l = self._builder.extract_value(left_value, 1, name="c_eq")
+        real_r = self._builder.extract_value(right_value, 0, name="c_eq")
+        imag_r = self._builder.extract_value(right_value, 1, name="c_eq")
+        real_eq = self._builder.fcmp_ordered("==", real_l, real_r, name="c_eq")
+        imag_eq = self._builder.fcmp_ordered("==", imag_l, imag_r, name="c_eq")
+        both = self._builder.and_(real_eq, imag_eq, name="c_eq")
+        if operator == "==":
+            return both
+        return self._builder.not_(both, name="c_ne")
+
+    def _guard_complex_nonzero(self, denom):
+        zero = ir.Constant(denom.type, 0.0)
+        is_zero = self._builder.fcmp_ordered("==", denom, zero, name="c_divz")
+        trap_block = self._builder.function.append_basic_block("complex_div_zero")
+        continue_block = self._builder.function.append_basic_block("complex_div_continue")
+        self._builder.cbranch(is_zero, trap_block, continue_block)
+        self._builder.position_at_end(trap_block)
+        trap = self.module.globals.get("llvm.trap") or ir.Function(
+            self.module, ir.FunctionType(ir.VoidType(), ()), name="llvm.trap"
+        )
+        self._builder.call(trap, ())
+        self._builder.unreachable()
+        self._builder.position_at_end(continue_block)
