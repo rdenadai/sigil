@@ -3,10 +3,11 @@
 > **Status:** analyzer, code generation, and runtime implemented for `print`,
 > `input`, `len`, `abs`, `min`, `max`, the full cast surface (`int8/32/64`,
 > `float32/64`, `byte`, `bool`, `string`), `assert`, and the `range()` builtin.
-> The `for` loop is fully lowered for ranges, lists, sets, strings, and maps.
+> The `for` loop is fully lowered for ranges, lists, sets, and strings.
 > Complex arithmetic (`+`, `-`, `*`, `/`, `==`, `!=`) is implemented. `print(complex)`
-> formats as `real+imagi`. Builtins work transparently inside generic
-> functions when called with concrete (specialized) argument types.
+> formats as `real+imagi`. `print` and `len` work inside generic functions
+> after specialization; `abs`, `min`, and `max` still require concrete
+> argument types during code generation.
 
 A small set of functions live in every Sigil program's prelude. They have no
 declaration site and no import; they resolve through the analyzer's builtin
@@ -68,7 +69,7 @@ fn main() -> None:
 
 ### `for <iter> in <iterable>`
 
-Loops over a range, collection, string, or map. Step direction for
+Loops over a range, collection, or string. Step direction for
 `..` and `..=` is inferred from the bounds (`start <= stop` means
 ascending). `range(stop)`, `range(start, stop)`, and
 `range(start, stop, step)` cover the function form.
@@ -87,8 +88,6 @@ fn main() -> None:
         print(x)
     for i, x in [10, 20, 30]:    # index + value
         print(x)
-    for k, v in {'a': 1, 'b': 2}: # key + value
-        print(v)
     for c in 'abc':               # byte iteration (97, 98, 99)
         print(c)
 ```
@@ -149,6 +148,10 @@ fn main() -> None:
 
 ## Open items
 
+- `abs(x)`, `min/max(a,b)`, `len(x)`, and `range(x)` require concrete
+  argument types. Unresolved generic type parameters are rejected by the
+  analyzer instead of reaching codegen. Concrete specializations such as
+  `print(value)` in `show[int32]` work.
 - Iterator protocol: there is no general `iter(x)` / `next(x)` for
   manual iteration. The for-loop emitter is the only consumer of
   iterables today. Custom iteration types would require a separate
@@ -157,91 +160,9 @@ fn main() -> None:
   parsed; today the runtime always reports "condition is false".
 - Range struct is opaque and codegen-defined; programs cannot
   construct or pattern-match ranges directly.
-
-## Casts
-
-Casts use the parser's `type(value)` syntax. They are not builtins; the
-parser produces a `CAST_EXPRESSION` node that the codegen lowers via
-`src/codegen/casts.py`. Every numeric, boolean, and string conversion
-the codegen supports is a valid cast.
-
-| Source → Target | Lowering |
-|---|---|
-| int N → int M | `trunc` / `sext` (sign-extend when widening) |
-| int N → float M | `sitofp` |
-| float → int | `fptosi` |
-| float N → float M | `fptrunc` / `fpext` |
-| string → int / float / bool | runtime parse via `sigil_parse_*_value`; aborts on invalid input |
-| int / float / bool → string | runtime format via `sigil_format_*` |
-| int / float → bool | compare to zero (`icmp` / `fcmp`) |
-| string → string | identity (no runtime call) |
-
-`int(x)` and `float(x)` are type aliases for `int32(x)` and `float32(x)`
-(respectively) and go through the same path. Invalid casts are rejected
-at the analyzer level; invalid input is rejected at runtime via `abort`.
-
-## Examples
-
-```sigil
-fn main() -> None:
-    # print covers every primitive the compiler knows about
-    print(42)            # 42
-    print('hello')       # hello
-    print(true)          # true
-    print(3.14)          # 3.14
-
-    # input reads one line from stdin
-    print('what is your name?')
-    let name: string = input()
-    print(name)
-
-    # the typical 'read a number from stdin' pattern
-    let raw: string = input()
-    let n: int32 = int32(raw)
-    print(n)
-
-    # abs preserves the argument type
-    print(abs(7))        # 7
-    print(abs(2.5))      # 2.5
-
-    # min and max pick from two same-typed values
-    print(min(3, 7))     # 3
-    print(max(3, 7))     # 7
-
-    # len works on strings and collections
-    print(len('hello'))                          # 5
-    let xs: list[int32] = [1, 2, 3, 4, 5]
-    print(len(xs))                               # 5
-    let m: map[string, int32] = {'a': 1, 'b': 2}
-    print(len(m))                                # 2
-
-    # casts across types
-    print(string(42))                            # 42
-    print(string(true))                          # true
-    print(int32('7'))                            # 7
-    print(bool(0))                               # false
-    print(int64(42))                             # 42
-```
-
-## Open items
-
-- `abs(x)` and `min/max(a,b)` lower their argument types via
-  `_emit_builtin_*`. When the argument is a generic type parameter `T`,
-  the codegen hits `Unsupported LLVM type: T` because `T` has no concrete
-  LLVM representation. These cases work for concrete types and inside
-  generic functions whose argument types get specialized before the
-  builtin dispatch (e.g. `print(value)` in `fn show[T](v: T)` works when
-  `show[int32]` is called), but builtins that consume the argument as a
-  return value don't yet support the still-generic case. Fixing requires
-  the codegen to specialize builtin call sites before dispatch.
-- Iterator protocol: there is no general `iter(x)` / `next(x)` for
-  manual iteration. The for-loop emitter is the only consumer of
-  iterables today. Custom iteration types would require a separate
-  effort.
-- `assert <condition>, <message>` — a custom message form is not yet
-  parsed; today the runtime always reports "condition is false".
-- Range struct is opaque and codegen-defined; programs cannot
-  construct or pattern-match ranges directly.
+- Strings returned by `input()` and numeric/bool-to-string casts are runtime
+  allocations. String ownership/refcounting is not yet part of the string ABI;
+  these allocations live until process termination.
 
 ## See also
 

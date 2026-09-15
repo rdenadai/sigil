@@ -468,7 +468,7 @@ class StatementAnalyzerMixin(AnalyzerBase):
         if isinstance(iterable_type, RangeType):
             bindings = (iterable_type.element,)
         elif isinstance(iterable_type, MapType):
-            bindings = (iterable_type.key, iterable_type.value)
+            self._raise_error("map iteration is not supported", iterable, TypeMismatchError)
         elif isinstance(iterable_type, TupleType):
             bindings = (iterable_type,)
         elif isinstance(iterable_type, CollectionType):
@@ -480,7 +480,7 @@ class StatementAnalyzerMixin(AnalyzerBase):
             if len(iterators) == 2:
                 bindings = (INT32, INT8)
             else:
-                bindings = (STRING,)
+                bindings = (INT8,)
         else:
             self._raise_error("Value is not iterable", iterable, TypeMismatchError)
         if len(iterators) not in {1, 2}:

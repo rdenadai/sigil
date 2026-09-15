@@ -6,6 +6,8 @@ the resulting LLVM IR for the expected runtime call or intrinsic.
 
 from textwrap import dedent
 
+import pytest
+
 from src.analyzer import SemanticAnalyzer
 from src.codegen import CodeGenerator
 from src.lexer import Lexer
@@ -178,19 +180,16 @@ def test_codegen_lowers_min_double_via_intrinsic() -> None:
 
 
 def test_codegen_rejects_min_mixed_types() -> None:
-    from src.codegen.codegen import CodegenError
+    from src.analyzer.schema import SemanticExceptionGroup
 
-    try:
+    with pytest.raises(SemanticExceptionGroup) as error:
         _generate(
             """
             fn main() -> None:
                 let v: int32 = min(3, 0.5)
             """
         )
-    except CodegenError as exc:
-        assert "min/max" in str(exc)
-    else:
-        raise AssertionError("CodegenError expected for mismatched min args")
+    assert "min" in str(error.value)
 
 
 def test_codegen_lowers_abs_float64_to_fabs() -> None:
@@ -246,20 +245,17 @@ def test_codegen_lowers_abs_zero_uses_intrinsic() -> None:
 
 
 def test_codegen_rejects_len_on_unsupported_type() -> None:
-    """len on a primitive (not string/collection) must error at codegen."""
-    from src.codegen.codegen import CodegenError
+    """len on a primitive (not string/collection) must error semantically."""
+    from src.analyzer.schema import SemanticExceptionGroup
 
-    try:
+    with pytest.raises(SemanticExceptionGroup) as error:
         _generate(
             """
             fn main() -> None:
                 let n: int32 = len(7)
             """
         )
-    except CodegenError as exc:
-        assert "len" in str(exc)
-    else:
-        raise AssertionError("CodegenError expected for len on primitive")
+    assert "len" in str(error.value)
 
 
 def test_codegen_lowers_min_max_negative_int_values() -> None:
@@ -329,3 +325,25 @@ def test_codegen_lowers_print_with_generic_specialized_class() -> None:
     )
     assert 'define %"sigil.class.Box.int32"* @"Box.int32.new"' in ir_text
     assert "ret i32" in ir_text
+
+
+def test_codegen_lowers_abs_int8() -> None:
+    ir_text = _generate(
+        """
+        fn main() -> None:
+            let value: int8 = int8(0 - 3)
+            let result: int8 = abs(value)
+        """
+    )
+    assert 'declare i8 @"llvm.abs.i8"' in ir_text
+
+
+def test_codegen_sign_extends_int8_for_print() -> None:
+    ir_text = _generate(
+        """
+        fn main() -> None:
+            let value: int8 = int8(0 - 42)
+            print(value)
+        """
+    )
+    assert "sext" in ir_text

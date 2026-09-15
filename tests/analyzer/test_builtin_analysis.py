@@ -88,6 +88,108 @@ def test_print_with_no_arguments_is_rejected() -> None:
     assert any(isinstance(item, SemanticError) for item in error.value.exceptions)
 
 
+@pytest.mark.parametrize(
+    ("expression", "expected_type"),
+    (
+        ("len(1)", "len"),
+        ("abs(true)", "abs"),
+        ("range('x')", "range"),
+        ("min(1, true)", "min"),
+    ),
+)
+def test_builtin_rejects_invalid_argument_types(expression: str, expected_type: str) -> None:
+    with pytest.raises(ExceptionGroup) as error:
+        analyze(
+            f"""
+            fn main() -> None:
+                let value = {expression}
+            """
+        )
+    assert any(expected_type in str(item) for item in error.value.exceptions)
+
+
+def test_range_rejects_zero_step() -> None:
+    with pytest.raises(ExceptionGroup) as error:
+        analyze(
+            """
+            fn main() -> None:
+                for value in range(0, 3, 0):
+                    print(value)
+            """
+        )
+    assert any("step" in str(item) for item in error.value.exceptions)
+
+
+@pytest.mark.parametrize("expression", ("string(complex(1.0, 2.0))", "bool(complex(1.0, 2.0))"))
+def test_complex_rejects_unsupported_casts(expression: str) -> None:
+    with pytest.raises(ExceptionGroup) as error:
+        analyze(
+            f"""
+            fn main() -> None:
+                let value = {expression}
+            """
+        )
+    assert any("cast" in str(item).lower() for item in error.value.exceptions)
+
+
+def test_map_iteration_is_rejected_until_codegen_supports_it() -> None:
+    with pytest.raises(ExceptionGroup) as error:
+        analyze(
+            """
+            fn main() -> None:
+                for key, value in {'a': 1}:
+                    print(value)
+            """
+        )
+    assert any("map" in str(item).lower() for item in error.value.exceptions)
+
+
+def test_string_iteration_binds_single_value_as_int8() -> None:
+    analyze(
+        """
+        fn main() -> None:
+            for value in 'abc':
+                let byte_value: int8 = value
+        """
+    )
+
+
+@pytest.mark.parametrize("expression", ("range(int8(3))", "range(int64(3))"))
+def test_range_rejects_non_int32_arguments(expression: str) -> None:
+    with pytest.raises(ExceptionGroup) as error:
+        analyze(
+            f"""
+            fn main() -> None:
+                for value in {expression}:
+                    print(value)
+            """
+        )
+    assert any("int32" in str(item) or "range" in str(item) for item in error.value.exceptions)
+
+
+def test_generic_len_rejects_unconstrained_type_parameter() -> None:
+    with pytest.raises(ExceptionGroup) as error:
+        analyze(
+            """
+            fn length[T](value: T) -> int32:
+                return len(value)
+            """
+        )
+    assert any("len" in str(item) for item in error.value.exceptions)
+
+
+@pytest.mark.parametrize("expression", ("abs(complex(1.0, 2.0))", "min(complex(1.0, 2.0), complex(2.0, 3.0))"))
+def test_complex_rejects_unsupported_numeric_builtins(expression: str) -> None:
+    with pytest.raises(ExceptionGroup) as error:
+        analyze(
+            f"""
+            fn main() -> None:
+                let value = {expression}
+            """
+        )
+    assert any("complex" in str(item).lower() or "numeric" in str(item).lower() for item in error.value.exceptions)
+
+
 def _find_call_node(root, name: str):
     """Walk an AST subtree and return the first node whose value is `name`.
 

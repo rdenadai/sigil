@@ -258,4 +258,73 @@ def test_codegen_lowers_float_alias_float32() -> None:
             let f: float32 = float(1.5)
         """
     )
-    assert "sitofp" not in ir_text or "fptrunc" not in ir_text or "fpext" not in ir_text
+    assert "sitofp" not in ir_text
+    assert "fptrunc" not in ir_text
+    assert "fpext" not in ir_text
+
+
+def test_codegen_lowers_int8_declaration() -> None:
+    ir_text = _generate(
+        """
+        fn main() -> None:
+            let value: int8 = int8(42)
+        """
+    )
+    assert "alloca i8" in ir_text
+
+
+def test_codegen_widens_int8_before_formatting_as_string() -> None:
+    ir_text = _generate(
+        """
+        fn main() -> None:
+            let value: int8 = 42
+            let text: string = string(value)
+        """
+    )
+    assert "sext" in ir_text
+    assert 'call i8* @"sigil_format_i32"' in ir_text
+
+
+def test_codegen_parses_int8_through_i32_runtime_abi() -> None:
+    ir_text = _generate(
+        """
+        fn main() -> None:
+            let raw: string = '42'
+            let value: int8 = int8(raw)
+        """
+    )
+    assert 'declare i32 @"sigil_parse_i32_value"' in ir_text
+    assert "trunc" in ir_text
+
+
+def test_codegen_guards_string_to_int8_range() -> None:
+    ir_text = _generate(
+        """
+        fn main() -> None:
+            let raw: string = '128'
+            let value: int8 = int8(raw)
+        """
+    )
+    assert "cast_int_below_min" in ir_text
+    assert "cast_int_at_max" in ir_text
+
+
+def test_codegen_guards_out_of_range_float_to_int_cast() -> None:
+    ir_text = _generate(
+        """
+        fn main() -> None:
+            let value: int32 = int32(1e10)
+        """
+    )
+    assert 'call void @"llvm.trap"()' in ir_text
+
+
+def test_codegen_uses_unsigned_conversion_for_float_to_byte() -> None:
+    ir_text = _generate(
+        """
+        fn main() -> None:
+            let value: byte = byte(255.0)
+        """
+    )
+    assert "fptoui" in ir_text
+    assert "fptosi" not in ir_text

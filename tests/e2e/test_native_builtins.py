@@ -357,6 +357,8 @@ def test_print_runtime_is_linked(tmp_path: Path) -> None:
         check=True,
     )
     binary = build_dir / "program"
+    if shutil.which("nm") is None:
+        pytest.skip("nm not available")
     symbols = subprocess.run(
         ["nm", str(binary)],
         cwd=ROOT,
@@ -364,14 +366,7 @@ def test_print_runtime_is_linked(tmp_path: Path) -> None:
         text=True,
         check=True,
     )
-    if shutil.which("nm") is None:
-        pytest.skip("nm not available")
     assert "sigil_print_string" in symbols.stdout
-
-
-def test_e2e_requires_toolchain(tmp_path: Path) -> None:
-    if shutil.which("llc") is None or shutil.which("cc") is None:
-        pytest.skip("native compiler toolchain is required")
 
 
 def _run_with_stdin(tmp_path: Path, source: str, stdin_input: str) -> subprocess.CompletedProcess[str]:
@@ -424,6 +419,61 @@ def test_input_strips_trailing_newline(tmp_path: Path) -> None:
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout == "3\n"
+
+
+def test_input_reads_long_line_as_one_value(tmp_path: Path) -> None:
+    result = _run_with_stdin(
+        tmp_path,
+        """fn main() -> None:
+    let first: string = input()
+    let second: string = input()
+    print(len(first))
+    print(second)
+""",
+        "a" * 5000 + "\nsecond\n",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "5000\nsecond\n"
+
+
+def test_for_binding_does_not_overwrite_outer_variable(tmp_path: Path) -> None:
+    result = _run_and_capture(
+        tmp_path,
+        """fn main() -> None:
+    let value: int32 = 99
+    for value in [1]:
+        print(value)
+    print(value)
+""",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "1\n99\n"
+
+
+def test_input_reads_eof_terminated_line(tmp_path: Path) -> None:
+    result = _run_with_stdin(
+        tmp_path,
+        """fn main() -> None:
+    let line: string = input()
+    print(line)
+""",
+        "abc",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "abc\n"
+
+
+def test_input_strips_carriage_return_before_newline(tmp_path: Path) -> None:
+    result = _run_with_stdin(
+        tmp_path,
+        """fn main() -> None:
+    let line: string = input()
+    print(line)
+""",
+        "abc\r\n",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "abc\n"
 
 
 def test_input_empty_on_eof(tmp_path: Path) -> None:
@@ -745,3 +795,146 @@ def test_for_string_chars(tmp_path: Path) -> None:
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout == "97\n98\n99\n"
+
+
+def test_for_break_and_continue_control_flow(tmp_path: Path) -> None:
+    result = _run_with_stdin(
+        tmp_path,
+        """fn main() -> None:
+    for i in 0..5:
+        if i == 1:
+            continue
+        if i == 3:
+            break
+        print(i)
+""",
+        "",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "0\n2\n"
+
+
+def test_int8_values_preserve_signed_behavior(tmp_path: Path) -> None:
+    result = _run_with_stdin(
+        tmp_path,
+        """fn main() -> None:
+    let value: int8 = int8(0 - 42)
+    let text: string = string(value)
+    print(value)
+    print(text)
+    print(abs(value))
+""",
+        "",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "-42\n-42\n42\n"
+
+
+def test_string_to_int8_rejects_out_of_range_value(tmp_path: Path) -> None:
+    result = _run_with_stdin(
+        tmp_path,
+        """fn main() -> None:
+    let value: int8 = int8(input())
+    print(value)
+""",
+        "128\n",
+    )
+    assert result.returncode != 0
+
+
+def test_inclusive_range_terminates_at_int32_max(tmp_path: Path) -> None:
+    result = _run_and_capture(
+        tmp_path,
+        """fn main() -> None:
+    for value in 2147483647..=2147483647:
+        print(value)
+""",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "2147483647\n"
+
+
+def test_float_to_int_cast_rejects_out_of_range_value(tmp_path: Path) -> None:
+    result = _run_and_capture(
+        tmp_path,
+        """fn main() -> None:
+    let value: int32 = int32(1e10)
+    print(value)
+""",
+    )
+    assert result.returncode != 0
+
+
+def test_float_to_int_cast_accepts_signed_int32_bounds(tmp_path: Path) -> None:
+    result = _run_with_stdin(
+        tmp_path,
+        """fn main() -> None:
+    let lower_source: float64 = float64('-2147483648')
+    let upper_source: float64 = float64('2147483647')
+    let lower: int32 = int32(lower_source)
+    let upper: int32 = int32(upper_source)
+    print(lower)
+    print(upper)
+""",
+        "",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "-2147483648\n2147483647\n"
+
+
+def test_float_to_int_cast_rejects_nan_and_infinity(tmp_path: Path) -> None:
+    for text in ("nan\n", "inf\n", "-inf\n"):
+        result = _run_with_stdin(
+            tmp_path,
+            """fn main() -> None:
+    let source: string = input()
+    let value: float64 = float64(source)
+    let result: int32 = int32(value)
+    print(result)
+""",
+            text,
+        )
+        assert result.returncode != 0
+
+
+def test_abs_int32_minimum_does_not_return_wrong_value(tmp_path: Path) -> None:
+    result = _run_and_capture(
+        tmp_path,
+        """fn main() -> None:
+    let minimum: int32 = int32(0 - 2147483647) - 1
+    print(abs(minimum))
+""",
+    )
+    assert result.returncode != 0
+
+
+def test_for_control_flow_works_in_nested_list_loops(tmp_path: Path) -> None:
+    result = _run_and_capture(
+        tmp_path,
+        """fn main() -> None:
+    let values: list[int32] = [1, 2, 3]
+    for outer in values:
+        for inner in values:
+            if inner == 2:
+                continue
+            if outer == 3:
+                break
+            print(inner)
+""",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "1\n3\n1\n3\n"
+
+
+def test_string_arena_handles_repeated_input_allocations(tmp_path: Path) -> None:
+    result = _run_with_stdin(
+        tmp_path,
+        """fn main() -> None:
+    for index in range(100):
+        let value: string = input()
+        print(len(value))
+""",
+        "x\n" * 100,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "1\n" * 100

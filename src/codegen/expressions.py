@@ -6,6 +6,7 @@ from llvmlite import ir
 
 from src.analyzer.types import (
     BOOL,
+    BYTE,
     FLOAT64,
     INT32,
     INT64,
@@ -861,7 +862,9 @@ class ExpressionCodegenMixin:
                 value = self._builder.zext(value, ir.IntType(32), name="print_bool")
             elif width == 8:
                 runtime = self._print_runtime("i32", ir.IntType(32))
-                value = self._builder.zext(value, ir.IntType(32), name="print_byte")
+                source_type = self._analysis["node_types"].get(id(node.children[0]))
+                extension = "zext" if source_type == BYTE else "sext"
+                value = getattr(self._builder, extension)(value, ir.IntType(32), name="print_byte")
             elif width == 32:
                 runtime = self._print_runtime("i32", llvm_type)
             elif width == 64:
@@ -919,8 +922,20 @@ class ExpressionCodegenMixin:
         llvm_type = value.type
         if isinstance(llvm_type, ir.IntType):
             width = llvm_type.width
-            if width not in {32, 64}:
+            if width not in {8, 32, 64}:
                 raise self._error(f"abs does not support integer width {width}")
+            minimum = ir.Constant(llvm_type, -(2 ** (width - 1)))
+            is_minimum = self._builder.icmp_signed("==", value, minimum, name="abs_int_minimum")
+            trap_block = self._builder.function.append_basic_block("trap_abs_minimum")
+            continue_block = self._builder.function.append_basic_block("after_abs_minimum")
+            self._builder.cbranch(is_minimum, trap_block, continue_block)
+            trap_builder = ir.IRBuilder(trap_block)
+            trap = self.module.globals.get("llvm.trap") or ir.Function(
+                self.module, ir.FunctionType(ir.VoidType(), ()), name="llvm.trap"
+            )
+            trap_builder.call(trap, ())
+            trap_builder.unreachable()
+            self._builder.position_at_end(continue_block)
             intrinsic_name = f"llvm.abs.i{width}"
             intrinsic = self.module.globals.get(intrinsic_name) or ir.Function(
                 self.module,

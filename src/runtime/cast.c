@@ -97,10 +97,7 @@ static char *format_value(int kind, void *value) {
         stack[0] = '\0';
         written = 0;
     }
-    char *heap = malloc((size_t)written + 1);
-    if (heap == NULL) {
-        sigil_abort_oom();
-    }
+    char *heap = sigil_string_alloc((size_t)written + 1);
     memcpy(heap, stack, (size_t)written + 1);
     return heap;
 }

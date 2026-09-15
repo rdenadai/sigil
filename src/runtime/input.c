@@ -2,32 +2,36 @@
 
 #include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
 
 static char *read_line_dynamic(void) {
-    char stack_buffer[4096];
-    if (fgets(stack_buffer, sizeof(stack_buffer), stdin) == NULL) {
+    size_t capacity = 256;
+    size_t length = 0;
+    char *line = sigil_string_alloc(capacity);
+    int character;
+    while ((character = fgetc(stdin)) != EOF && character != '\n') {
+        if (length + 1 >= capacity) {
+            if (capacity > (size_t)-1 / 2) {
+                sigil_abort_oom();
+            }
+            capacity *= 2;
+            line = sigil_string_realloc(line, capacity);
+        }
+        line[length++] = (char)character;
+    }
+    if (character == EOF && length == 0) {
         return NULL;
     }
-    size_t length = strlen(stack_buffer);
-    while (length > 0 && (stack_buffer[length - 1] == '\n' || stack_buffer[length - 1] == '\r')) {
-        stack_buffer[--length] = '\0';
+    if (length > 0 && line[length - 1] == '\r') {
+        length--;
     }
-    char *heap = malloc(length + 1);
-    if (heap == NULL) {
-        sigil_abort_oom();
-    }
-    memcpy(heap, stack_buffer, length + 1);
-    return heap;
+    line[length] = '\0';
+    return line;
 }
 
 char *sigil_input_line(void) {
     char *line = read_line_dynamic();
     if (line == NULL) {
-        line = malloc(1);
-        if (line == NULL) {
-            sigil_abort_oom();
-        }
+        line = sigil_string_alloc(1);
         line[0] = '\0';
     }
     return line;

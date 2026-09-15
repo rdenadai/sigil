@@ -11,6 +11,7 @@ from src.analyzer.types import (
     COMPLEX,
     FLOAT32,
     FLOAT64,
+    INT8,
     INT32,
     INT64,
     NONE,
@@ -386,6 +387,8 @@ class CodegenBase:
         if semantic_type == BOOL:
             return ir.IntType(1)
         if semantic_type == BYTE:
+            return ir.IntType(8)
+        if semantic_type == INT8:
             return ir.IntType(8)
         if semantic_type == INT64:
             return ir.IntType(64)

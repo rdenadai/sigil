@@ -114,9 +114,17 @@ class CastCodegenMixin:
         if isinstance(source.type, ir.IntType) and target_type in (BYTE, INT8, INT32, INT64):
             return self._cast_int_to_int(target_type, source, node)
         if isinstance(source.type, ir.FloatType) and target_type in (BYTE, INT8, INT32, INT64):
-            return self._builder.fptosi(source, _CAST_TO_LLVM_TYPE[target_type], name="cast_fptosi")
+            self._guard_float_to_int(target_type, source)
+            conversion = "fptoui" if target_type == BYTE else "fptosi"
+            return getattr(self._builder, conversion)(
+                source, _CAST_TO_LLVM_TYPE[target_type], name=f"cast_{conversion}"
+            )
         if isinstance(source.type, ir.DoubleType) and target_type in (BYTE, INT8, INT32, INT64):
-            return self._builder.fptosi(source, _CAST_TO_LLVM_TYPE[target_type], name="cast_fptosi")
+            self._guard_float_to_int(target_type, source)
+            conversion = "fptoui" if target_type == BYTE else "fptosi"
+            return getattr(self._builder, conversion)(
+                source, _CAST_TO_LLVM_TYPE[target_type], name=f"cast_{conversion}"
+            )
         if isinstance(source.type, (ir.FloatType, ir.DoubleType)) and target_type in (FLOAT32, FLOAT64):
             return self._cast_float_to_float(target_type, source)
         if isinstance(source.type, ir.IntType) and target_type == FLOAT32:
@@ -128,6 +136,31 @@ class CastCodegenMixin:
         if source.type == ir.IntType(8).as_pointer() and target_type in (FLOAT32, FLOAT64):
             return self._cast_string_to_float(target_type, source, node)
         raise self._error(f"cannot cast {source.type} to {target_type}")
+
+    def _guard_float_to_int(self, target_type: SemanticType, source: ir.Value) -> None:
+        limits = {
+            BYTE: (0, 256),
+            INT8: (-128, 128),
+            INT32: (-(2**31), 2**31),
+            INT64: (-(2**63), 2**63),
+        }
+        lower, upper = limits[target_type]
+        lower_value = ir.Constant(source.type, float(lower))
+        upper_value = ir.Constant(source.type, float(upper))
+        is_nan = self._builder.fcmp_unordered("uno", source, source, name="cast_nan")
+        below = self._builder.fcmp_ordered("<", source, lower_value, name="cast_below_min")
+        above = self._builder.fcmp_ordered(">=", source, upper_value, name="cast_at_max_plus_one")
+        invalid = self._builder.or_(is_nan, self._builder.or_(below, above), name="cast_invalid_float")
+        trap_block = self._builder.function.append_basic_block("trap_invalid_float_cast")
+        continue_block = self._builder.function.append_basic_block("after_float_cast_guard")
+        self._builder.cbranch(invalid, trap_block, continue_block)
+        trap_builder = ir.IRBuilder(trap_block)
+        trap = self.module.globals.get("llvm.trap") or ir.Function(
+            self.module, ir.FunctionType(ir.VoidType(), ()), name="llvm.trap"
+        )
+        trap_builder.call(trap, ())
+        trap_builder.unreachable()
+        self._builder.position_at_end(continue_block)
 
     def _cast_int_to_int(self, target_type: SemanticType, source: ir.Value, node: ASTNode) -> ir.Value:
         target_llvm_type = _CAST_TO_LLVM_TYPE[target_type]
@@ -150,10 +183,31 @@ class CastCodegenMixin:
 
     def _cast_string_to_int(self, target_type: SemanticType, source: ir.Value, node: ASTNode) -> ir.Value:
         runtime_name = "sigil_parse_i64_value" if target_type == INT64 else "sigil_parse_i32_value"
-        result_type = _CAST_TO_LLVM_TYPE[target_type]
+        result_type = ir.IntType(64) if target_type == INT64 else ir.IntType(32)
         function_type = ir.FunctionType(result_type, [source.type])
         runtime = self.module.globals.get(runtime_name) or ir.Function(self.module, function_type, name=runtime_name)
-        return self._builder.call(runtime, (source,), name="cast_int_value")
+        parsed = self._builder.call(runtime, (source,), name="cast_int_value")
+        if target_type in (BYTE, INT8):
+            self._guard_parsed_int(target_type, parsed)
+        return (
+            parsed if target_type == INT64 or target_type == INT32 else self._cast_int_to_int(target_type, parsed, node)
+        )
+
+    def _guard_parsed_int(self, target_type: SemanticType, value: ir.Value) -> None:
+        lower, upper = (0, 256) if target_type == BYTE else (-128, 128)
+        below = self._builder.icmp_signed("<", value, ir.Constant(value.type, lower), name="cast_int_below_min")
+        above = self._builder.icmp_signed(">=", value, ir.Constant(value.type, upper), name="cast_int_at_max")
+        invalid = self._builder.or_(below, above, name="cast_invalid_int")
+        trap_block = self._builder.function.append_basic_block("trap_invalid_int_cast")
+        continue_block = self._builder.function.append_basic_block("after_int_cast_guard")
+        self._builder.cbranch(invalid, trap_block, continue_block)
+        trap_builder = ir.IRBuilder(trap_block)
+        trap = self.module.globals.get("llvm.trap") or ir.Function(
+            self.module, ir.FunctionType(ir.VoidType(), ()), name="llvm.trap"
+        )
+        trap_builder.call(trap, ())
+        trap_builder.unreachable()
+        self._builder.position_at_end(continue_block)
 
     def _cast_string_to_float(self, target_type: SemanticType, source: ir.Value, node: ASTNode) -> ir.Value:
         runtime_name = "sigil_parse_f32_value" if target_type == FLOAT32 else "sigil_parse_f64_value"
@@ -191,8 +245,17 @@ class CastCodegenMixin:
             zero_or_one = self._builder.zext(source, ir.IntType(32), name="bool_as_int")
             return self._builder.call(runtime, (zero_or_one,), name="cast_string")
         if isinstance(source.type, ir.IntType):
-            runtime_name = "sigil_format_i32" if source.type.width <= 32 else "sigil_format_i64"
-            function_type = ir.FunctionType(ir.IntType(8).as_pointer(), [source.type])
+            if source.type.width <= 32:
+                runtime_name = "sigil_format_i32"
+                if source.type.width < 32:
+                    source_type = self._analysis["node_types"].get(id(node.children[0]))
+                    extension = "zext" if source_type == BYTE else "sext"
+                    source = getattr(self._builder, extension)(source, ir.IntType(32), name="cast_int_as_i32")
+                argument_type = ir.IntType(32)
+            else:
+                runtime_name = "sigil_format_i64"
+                argument_type = source.type
+            function_type = ir.FunctionType(ir.IntType(8).as_pointer(), [argument_type])
             runtime = self.module.globals.get(runtime_name) or ir.Function(
                 self.module, function_type, name=runtime_name
             )

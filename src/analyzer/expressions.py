@@ -22,6 +22,7 @@ from src.analyzer.types import (
     UnknownType,
     FunctionType,
     GenericType,
+    CollectionType,
     MapType,
     ResultType,
     OptionType,
@@ -459,6 +460,7 @@ class ExpressionAnalyzerMixin(CallableAnalyzerMixin, AnalyzerBase):
                 self._raise_error(f"{node.value} expects {expected} argument(s), got {len(arguments)}", node)
             if node.value == "range" and len(arguments) not in {1, 2, 3}:
                 self._raise_error(f"range expects 1, 2, or 3 arguments, got {len(arguments)}", node)
+            self._validate_builtin_arguments(node, arguments)
         if node.value == "Ok" and arguments:
             result_type = ResultType(self._node_type(arguments[0]), UnknownType("unknown Result error"))
         elif node.value == "Err" and arguments:
@@ -477,6 +479,33 @@ class ExpressionAnalyzerMixin(CallableAnalyzerMixin, AnalyzerBase):
             result_type = signature.returns
         self._record_type(node, result_type)
         return node
+
+    def _validate_builtin_arguments(self, node: ASTNode, arguments: tuple[ASTNode, ...]) -> None:
+        name = str(node.value)
+        types = [self._node_type(argument) for argument in arguments]
+
+        if name == "print":
+            return
+        if name == "len":
+            if types and not isinstance(types[0], (CollectionType, MapType)) and types[0] != STRING:
+                self._raise_error(f"len does not support argument type {types[0]}", node)
+            return
+        if name == "range":
+            for argument, argument_type in zip(arguments, types):
+                if argument_type != INT32:
+                    self._raise_error(f"range expects int32 arguments, got {argument_type}", argument)
+            if len(arguments) == 3 and arguments[2].type == ASTType.INTEGER_LITERAL and int(arguments[2].value) == 0:
+                self._raise_error("range step cannot be zero", arguments[2])
+            return
+        if name == "abs":
+            if types and types[0] not in NUMERIC_TYPES - {COMPLEX}:
+                self._raise_error(f"abs expects a numeric argument, got {types[0]}", node)
+            return
+        if name in {"min", "max"} and types:
+            if any(value not in NUMERIC_TYPES - {COMPLEX} for value in types):
+                self._raise_error(f"{name} expects numeric arguments", node)
+            if len(types) == 2 and types[0] != types[1]:
+                self._raise_error(f"{name} expects arguments with the same type", node)
 
     def _check_super_pool(self, node: ASTNode) -> None:
         """Validate named values against every constructor in the concrete MRO."""

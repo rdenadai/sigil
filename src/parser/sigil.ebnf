@@ -29,8 +29,9 @@ statement = declaration
             | effect_statement
             | handler_statement
             | region_statement
-          | return_statement
-          | break_statement
+           | return_statement
+           | assert_statement
+           | break_statement
           | continue_statement
           | defer_statement
           | errdefer_statement
@@ -172,6 +173,7 @@ identifier_pattern = identifier;
 parenthesized_pattern = lparen, pattern, rparen;
 
 return_statement = "return", [ expression ];
+assert_statement = "assert", expression;
 break_statement = "break";
 continue_statement = "continue";
 defer_statement = "defer", expression;

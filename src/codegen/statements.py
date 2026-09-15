@@ -44,6 +44,7 @@ class StatementCodegenMixin:
         self._class_locals = []
         self._option_locals = []
         self._closure_locals = {}
+        self._loop_targets = []
         self._is_constructor = False
         self.__dict__["_current_return_type"] = signature.returns
         for parameter, argument, parameter_type in zip(
@@ -113,6 +114,22 @@ class StatementCodegenMixin:
                 self._release_managed(value, self._analysis["node_types"].get(id(statement)))
             elif statement.type == ASTType.ASSERT_STATEMENT:
                 self._emit_assert(statement)
+            elif statement.type == ASTType.BREAK_STATEMENT:
+                if not self._loop_targets:
+                    raise self._error("break outside loop")
+                cleanup_snapshot = self._loop_targets[-1][2]
+                self._release_tracked_since(cleanup_snapshot)
+                self._discard_tracked_since(cleanup_snapshot)
+                self._builder.branch(self._loop_targets[-1][1])
+                return True
+            elif statement.type == ASTType.CONTINUE_STATEMENT:
+                if not self._loop_targets:
+                    raise self._error("continue outside loop")
+                cleanup_snapshot = self._loop_targets[-1][2]
+                self._release_tracked_since(cleanup_snapshot)
+                self._discard_tracked_since(cleanup_snapshot)
+                self._builder.branch(self._loop_targets[-1][0])
+                return True
             elif statement.type == ASTType.FOR_STATEMENT:
                 if self._emit_for(statement, function_name, is_main):
                     return True
@@ -126,6 +143,8 @@ class StatementCodegenMixin:
         iterable_node = node.children[iterable_index]
         iterable_type = self._analysis["node_types"].get(id(iterable_node))
         snapshot = self._cleanup_snapshot()
+        previous_locals = self._locals.copy()
+        previous_semantic_types = self._local_semantic_types.copy()
         if isinstance(iterable_type, RangeType):
             terminated = self._emit_for_range(iterators, iterable_node, node, iterable_index, function_name, is_main)
         elif isinstance(iterable_type, CollectionType):
@@ -134,7 +153,9 @@ class StatementCodegenMixin:
             terminated = self._emit_for_string(iterators, iterable_node, node, iterable_index)
         else:
             raise self._error(f"for-loop codegen does not support iterable type {iterable_type}")
-        self._release_tracked_since(snapshot)
+        self._discard_tracked_since(snapshot)
+        self._locals = previous_locals
+        self._local_semantic_types = previous_semantic_types
         return terminated
 
     def _emit_for_range(self, iterators, iterable_node, node, iterable_index, function_name, is_main) -> bool:
@@ -158,21 +179,49 @@ class StatementCodegenMixin:
             stop = self._builder.extract_value(range_struct_value, 1, name="range_stop")
             step = self._builder.extract_value(range_struct_value, 2, name="range_step")
             return self._emit_for_range_dispatch(
-                iterators, iterable_node, node, iterable_index, function_name, is_main, element_type, start, stop, step
+                iterators,
+                iterable_node,
+                node,
+                iterable_index,
+                function_name,
+                is_main,
+                element_type,
+                start,
+                stop,
+                step,
+                inclusive,
             )
         is_negative = self._builder.icmp_signed(">", start, stop, name="range_neg")
         default_step_neg = ir.Constant(start.type, -1)
         default_step_pos = ir.Constant(start.type, 1)
         step = self._builder.select(is_negative, default_step_neg, default_step_pos, name="range_step")
-        if inclusive:
-            stop_adjusted = self._builder.add(stop, ir.Constant(stop.type, 1), name="range_stop_inclusive")
-            stop = stop_adjusted
         return self._emit_for_range_dispatch(
-            iterators, iterable_node, node, iterable_index, function_name, is_main, element_type, start, stop, step
+            iterators,
+            iterable_node,
+            node,
+            iterable_index,
+            function_name,
+            is_main,
+            element_type,
+            start,
+            stop,
+            step,
+            inclusive,
         )
 
     def _emit_for_range_dispatch(
-        self, iterators, iterable_node, node, iterable_index, function_name, is_main, element_type, start, stop, step
+        self,
+        iterators,
+        iterable_node,
+        node,
+        iterable_index,
+        function_name,
+        is_main,
+        element_type,
+        start,
+        stop,
+        step,
+        inclusive=False,
     ) -> bool:
         iterator = iterators[0]
         slot = self._builder.alloca(start.type, name=iterator.value)
@@ -185,18 +234,49 @@ class StatementCodegenMixin:
         exit_block = self._builder.function.append_basic_block("for_exit")
         self._builder.branch(cond_block)
         self._builder.position_at_end(cond_block)
+        step_zero = self._builder.icmp_signed("==", step, ir.Constant(step.type, 0), name="step_zero")
+        cond_eval_block = self._builder.function.append_basic_block("for_cond_eval")
+        zero_step_block = self._builder.function.append_basic_block("trap_zero_step")
+        self._builder.cbranch(step_zero, zero_step_block, cond_eval_block)
+        trap_builder = ir.IRBuilder(zero_step_block)
+        trap = self.module.globals.get("llvm.trap") or ir.Function(
+            self.module, ir.FunctionType(ir.VoidType(), ()), name="llvm.trap"
+        )
+        trap_builder.call(trap, ())
+        trap_builder.unreachable()
+        self._builder.position_at_end(cond_eval_block)
         current = self._builder.load(slot, name="for_current")
         step_positive = self._builder.icmp_signed(">", step, ir.Constant(step.type, 0), name="step_pos")
-        cond_pos = self._builder.icmp_signed("<", current, stop, name="for_cond_pos")
-        cond_neg = self._builder.icmp_signed(">", current, stop, name="for_cond_neg")
+        positive_operator = "<=" if inclusive else "<"
+        negative_operator = ">=" if inclusive else ">"
+        cond_pos = self._builder.icmp_signed(positive_operator, current, stop, name="for_cond_pos")
+        cond_neg = self._builder.icmp_signed(negative_operator, current, stop, name="for_cond_neg")
         cond = self._builder.select(step_positive, cond_pos, cond_neg, name="for_cond")
         self._builder.cbranch(cond, body_block, exit_block)
         self._builder.position_at_end(body_block)
+        body_snapshot = self._cleanup_snapshot()
+        self._loop_targets.append((step_block, exit_block, body_snapshot))
         body_terminated = self._emit_function_block(node.children[iterable_index + 1 :], function_name, is_main)
+        self._loop_targets.pop()
         if not body_terminated:
+            self._release_tracked_since(body_snapshot)
+            self._discard_tracked_since(body_snapshot)
             self._builder.branch(step_block)
+        else:
+            self._discard_tracked_since(body_snapshot)
         self._builder.position_at_end(step_block)
-        incremented = self._builder.add(self._builder.load(slot, name="for_current"), step, name="for_step_value")
+        current_for_step = self._builder.load(slot, name="for_current")
+        overflow_type = ir.LiteralStructType([current_for_step.type, ir.IntType(1)])
+        add_name = f"llvm.sadd.with.overflow.i{current_for_step.type.width}"
+        add_runtime = self.module.globals.get(add_name) or ir.Function(
+            self.module, ir.FunctionType(overflow_type, (current_for_step.type, current_for_step.type)), name=add_name
+        )
+        stepped = self._builder.call(add_runtime, (current_for_step, step), name="for_step_result")
+        incremented = self._builder.extract_value(stepped, 0, name="for_step_value")
+        overflowed = self._builder.extract_value(stepped, 1, name="for_step_overflow")
+        next_block = self._builder.function.append_basic_block("for_step_next")
+        self._builder.cbranch(overflowed, exit_block, next_block)
+        self._builder.position_at_end(next_block)
         self._builder.store(incremented, slot)
         self._builder.branch(cond_block)
         self._builder.position_at_end(exit_block)
@@ -256,9 +336,16 @@ class StatementCodegenMixin:
             )
             self._builder.store(element, self._locals[iterators[0].value])
             self._local_semantic_types[iterators[0].value] = element_type.element
+        body_snapshot = self._cleanup_snapshot()
+        self._loop_targets.append((step_block, exit_block, body_snapshot))
         body_terminated = self._emit_function_block(node.children[iterable_index + 1 :], None, is_main=False)
+        self._loop_targets.pop()
         if not body_terminated:
+            self._release_tracked_since(body_snapshot)
+            self._discard_tracked_since(body_snapshot)
             self._builder.branch(step_block)
+        else:
+            self._discard_tracked_since(body_snapshot)
         self._builder.position_at_end(step_block)
         incremented = self._builder.add(current_index, ir.Constant(ir.IntType(32), 1), name="for_step_value")
         self._builder.store(incremented, index_slot)
@@ -287,6 +374,8 @@ class StatementCodegenMixin:
         cond = self._builder.icmp_signed("<", current_index, length_trunc, name="for_cond")
         self._builder.cbranch(cond, body_block, exit_block)
         self._builder.position_at_end(body_block)
+        body_snapshot = self._cleanup_snapshot()
+        self._loop_targets.append((step_block, exit_block, body_snapshot))
         byte_ptr = self._builder.gep(string_value, [current_index], inbounds=True, name="for_byte_ptr")
         byte = self._builder.load(byte_ptr, name="for_byte")
         if len(iterators) == 2:
@@ -303,8 +392,13 @@ class StatementCodegenMixin:
             self._builder.store(byte, self._locals[iterators[0].value])
             self._local_semantic_types[iterators[0].value] = self._analysis["node_types"][id(iterable_node)]
         body_terminated = self._emit_function_block(node.children[iterable_index + 1 :], None, is_main=False)
+        self._loop_targets.pop()
         if not body_terminated:
+            self._release_tracked_since(body_snapshot)
+            self._discard_tracked_since(body_snapshot)
             self._builder.branch(step_block)
+        else:
+            self._discard_tracked_since(body_snapshot)
         self._builder.position_at_end(step_block)
         incremented = self._builder.add(current_index, ir.Constant(ir.IntType(32), 1), name="for_step_value")
         self._builder.store(incremented, index_slot)
@@ -429,6 +523,7 @@ class StatementCodegenMixin:
         self._class_locals = []
         self._option_locals = []
         self._closure_locals = {}
+        self._loop_targets = []
         self._is_constructor = False
         for statement in node.children:
             if statement.type == ASTType.VARIABLE_DECLARATION:

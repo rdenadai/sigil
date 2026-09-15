@@ -21,4 +21,7 @@ static inline void sigil_abort_oom(void) {
     abort();
 }
 
+char *sigil_string_alloc(size_t size);
+char *sigil_string_realloc(char *value, size_t size);
+
 #endif

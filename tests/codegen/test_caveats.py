@@ -3,6 +3,8 @@ assert statement, FOR_STATEMENT lowering, and the range() builtin)."""
 
 from textwrap import dedent
 
+from llvmlite import binding
+
 from src.analyzer import SemanticAnalyzer
 from src.codegen import CodeGenerator
 from src.lexer import Lexer
@@ -26,6 +28,45 @@ def test_codegen_byte_roundtrip() -> None:
         """
     )
     assert "trunc" in ir_text
+
+
+def test_codegen_lowers_break_and_continue_in_for_loop() -> None:
+    ir_text = _generate(
+        """
+        fn main() -> None:
+            for value in range(3):
+                if value == 1:
+                    continue
+                if value == 2:
+                    break
+                print(value)
+        """
+    )
+    assert 'br label %"for_step"' in ir_text
+    assert 'br label %"for_exit"' in ir_text
+
+
+def test_codegen_handles_managed_local_in_empty_loop() -> None:
+    ir_text = _generate(
+        """
+        fn main() -> None:
+            for value in range(0):
+                let values: list[int32] = [value]
+        """
+    )
+    binding.parse_assembly(ir_text).verify()
+
+
+def test_codegen_exits_after_inclusive_range_endpoint_overflow() -> None:
+    ir_text = _generate(
+        """
+        fn main() -> None:
+            for value in 2147483647..=2147483647:
+                print(value)
+        """
+    )
+    binding.parse_assembly(ir_text).verify()
+    assert 'br i1 %"for_step_overflow", label %"for_exit", label %"for_step_next"' in ir_text
 
 
 def test_codegen_complex_add() -> None:
