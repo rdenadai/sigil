@@ -2,21 +2,21 @@
 
 from __future__ import annotations
 
+from src.analyzer.schema import TypeMismatchError
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, VariableSymbol
 from src.analyzer.types import (
-    NONE,
     CALLABLE,
     INT32,
-    GenericType,
+    NONE,
     FunctionType,
+    GenericType,
     OptionType,
+    PrimitiveType,
     ResultType,
     SemanticType,
     UnknownType,
     can_assign,
-    PrimitiveType,
 )
-from src.analyzer.schema import TypeMismatchError
 from src.parser.schema import ASTNode, ASTType
 
 

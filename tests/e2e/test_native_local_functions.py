@@ -6,7 +6,6 @@ import pytest
 
 from tests.e2e.native_harness import E2E_SKIP, run_program
 
-
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
 

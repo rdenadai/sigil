@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 from copy import deepcopy
-from src.analyzer.base import AnalyzerBase, LITERAL_TYPES
+
+from src.analyzer.base import LITERAL_TYPES, AnalyzerBase
 from src.analyzer.callables import CallableAnalyzerMixin
+from src.analyzer.schema import TypeMismatchError
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ModuleSymbol, ProtocolSymbol, VariableSymbol
 from src.analyzer.types import (
     BOOL,
@@ -18,24 +20,22 @@ from src.analyzer.types import (
     INT64,
     NONE,
     STRING,
-    SemanticType,
     UNKNOWN,
-    UnknownType,
+    CollectionType,
     FunctionType,
     GenericType,
-    CollectionType,
     ProtocolType,
     TypeParameterType,
     MapType,
-    ResultType,
     OptionType,
+    ResultType,
+    SemanticType,
+    UnknownType,
     can_assign,
     common_type,
 )
-from src.analyzer.schema import TypeMismatchError
 from src.lexer.token import TokenAnnotationTypes, TokenKeyword, TokenOperator
 from src.parser.schema import ASTNode, ASTType
-
 
 NUMERIC_TYPES = {INT8, INT32, INT64, FLOAT32, FLOAT64, COMPLEX}
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from llvmlite import ir
 
+from src.analyzer.symbols import ClassSymbol
 from src.analyzer.types import (
     BOOL,
     BYTE,
@@ -20,7 +21,6 @@ from src.analyzer.types import (
     OptionType,
     UnionType,
 )
-from src.analyzer.symbols import ClassSymbol
 from src.parser.schema import ASTNode, ASTType
 
 
