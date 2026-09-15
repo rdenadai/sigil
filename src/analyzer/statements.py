@@ -57,14 +57,18 @@ class StatementAnalyzerMixin(AnalyzerBase):
             self._raise_error(f"Variable '{name}' already declared in this scope", node)
 
         value_node = node.children[0] if node.children else ASTNode(type=ASTType.NONE_LITERAL, token=node.token)
-        value = self._safe_visit(value_node)
+        previous_expected = self._expected_expression_type
+        declared_hint = self._declared_type(node.value)
+        self._expected_expression_type = declared_hint if isinstance(declared_hint, FunctionType) else None
+        try:
+            value = self._safe_visit(value_node)
+        finally:
+            self._expected_expression_type = previous_expected
         node.children[0] = value
         value_type = self._node_type(value)
         declared = self._declared_type(node.value)
         if node.value.type_name and node.value.declared_type is None:
             declared = self._validate_named_type(node.value.type_name, node)
-        if declared.name == "callable" and isinstance(value_type, FunctionType):
-            declared = value_type
         if (
             node.value.declared_type is None
             and node.value.var_type == TokenAnnotationTypes.NONE

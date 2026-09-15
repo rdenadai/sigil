@@ -1,5 +1,7 @@
 from textwrap import dedent
 
+import pytest
+
 from src.analyzer import SemanticAnalyzer
 from src.analyzer.types import FunctionType
 from src.lexer import Lexer
@@ -22,3 +24,76 @@ def test_parameterized_callable_checks_signature() -> None:
 
     assert isinstance(operation.type, FunctionType)
     assert operation.type.parameters == analysis["symbols"]["add"].type.parameters
+
+
+def test_typed_hof_accepts_named_function_and_lambda_values() -> None:
+    source = dedent(
+        """
+        fn apply(operation: Callable[int32, int32]) -> int32:
+            return operation(1)
+
+        fn add(value: int32) -> int32:
+            return value + 1
+
+        fn main() -> None:
+            let first: int32 = apply(add)
+            let second: int32 = apply(lambda value: int32 -> int32 => value + 1)
+        """
+    )
+
+    result = SemanticAnalyzer(Parser(Lexer("typed_hof.sl", source.splitlines()).tokenize()).parse()).analyze()
+    assert result["diagnostics"] == []
+
+
+def test_typed_hof_rejects_wrong_callable_signature() -> None:
+    source = dedent(
+        """
+        fn apply(operation: Callable[int32, int32]) -> int32:
+            return operation(1)
+
+        fn wrong(value: string) -> int32:
+            return 1
+
+        fn main() -> None:
+            let value: int32 = apply(wrong)
+        """
+    )
+
+    with pytest.raises(ExceptionGroup) as error:
+        SemanticAnalyzer(Parser(Lexer("typed_hof.sl", source.splitlines()).tokenize()).parse()).analyze()
+
+    assert any("expects callable" in str(item).lower() for item in error.value.exceptions)
+
+
+def test_typed_hof_accepts_capturing_lambda() -> None:
+    source = dedent(
+        """
+        fn apply(operation: Callable[int32, int32]) -> int32:
+            return operation(1)
+
+        fn main() -> None:
+            let offset: int32 = 2
+            let value: int32 = apply(lambda value: int32 -> int32 => value + offset)
+        """
+    )
+
+    result = SemanticAnalyzer(Parser(Lexer("capturing_hof.sl", source.splitlines()).tokenize()).parse()).analyze()
+    assert result["diagnostics"] == []
+
+
+def test_hof_can_return_named_function_or_lambda() -> None:
+    source = dedent(
+        """
+        fn increment(value: int32) -> int32:
+            return value + 1
+
+        fn named() -> Callable[int32, int32]:
+            return increment
+
+        fn anonymous() -> Callable[int32, int32]:
+            return lambda value: int32 -> int32 => value + 1
+        """
+    )
+
+    result = SemanticAnalyzer(Parser(Lexer("returning_hof.sl", source.splitlines()).tokenize()).parse()).analyze()
+    assert result["diagnostics"] == []

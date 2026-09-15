@@ -25,11 +25,12 @@ from src.analyzer.types import (
     MapType,
     ResultType,
     OptionType,
+    PrimitiveType,
     can_assign,
     common_type,
 )
 from src.analyzer.schema import TypeMismatchError
-from src.lexer.token import TokenKeyword, TokenOperator
+from src.lexer.token import TokenAnnotationTypes, TokenKeyword, TokenOperator
 from src.parser.schema import ASTNode, ASTType
 
 
@@ -63,6 +64,34 @@ class ExpressionAnalyzerMixin(AnalyzerBase):
         symbol = self.current_scope.lookup(node.value)
         if symbol is None:
             self._raise_error(f"Undefined variable '{node.value}'", node)
+        if isinstance(symbol, FunctionSymbol):
+            if symbol.type_parameters:
+                type_arguments = node.metadata.get("type_arguments", ())
+                if not type_arguments:
+                    self._raise_error(f"Generic function '{node.value}' requires explicit specialization", node)
+                if len(type_arguments) != len(symbol.type_parameters):
+                    self._raise_error(
+                        f"Function '{node.value}' expects {len(symbol.type_parameters)} type argument(s), "
+                        f"got {len(type_arguments)}",
+                        node,
+                    )
+                self._push_type_parameters(symbol.type_parameters)
+                try:
+                    bindings = {
+                        name: self._type_from_ast(type_node)
+                        for name, type_node in zip(symbol.type_parameters, type_arguments, strict=True)
+                    }
+                finally:
+                    self._pop_type_parameters()
+                signature = self._substitute_type(symbol.type, bindings)
+                node.metadata["resolved_type_arguments"] = tuple(bindings[name] for name in symbol.type_parameters)
+                node.metadata["specialized_signature"] = signature
+                self._record_type(node, signature)
+                return node
+            if node.metadata.get("type_arguments"):
+                self._raise_error(f"Function '{node.value}' is not generic", node)
+            self._record_type(node, symbol.type)
+            return node
         self._record_type(node, symbol.type)
         return node
 
@@ -324,13 +353,25 @@ class ExpressionAnalyzerMixin(AnalyzerBase):
     def _visit_LambdaExpression(self, node: ASTNode) -> ASTNode:
         """Analyze a lambda expression in its parameter scope."""
         declaration = node.value
+        expected = self._expected_expression_type
+        expected_parameters = expected.parameters if isinstance(expected, FunctionType) else ()
         parameters = tuple(
             self._type_from_ast(param.declared_type)
             if param.declared_type is not None
-            else self._annotation_type(param.value, param.type_name)
-            for param in declaration.params
+            else (
+                expected_parameters[index]
+                if index < len(expected_parameters)
+                else self._annotation_type(param.value, param.type_name)
+            )
+            for index, param in enumerate(declaration.params)
         )
-        return_type = self._annotation_type(declaration.return_type, declaration.return_type_name)
+        return_type = (
+            expected.returns
+            if isinstance(expected, FunctionType)
+            and declaration.return_type_name is None
+            and declaration.return_type in {None, TokenAnnotationTypes.NONE}
+            else self._annotation_type(declaration.return_type, declaration.return_type_name)
+        )
         previous_scope = self.current_scope
         self._enter_scope()
         for param, parameter_type in zip(declaration.params, parameters, strict=True):
@@ -394,13 +435,15 @@ class ExpressionAnalyzerMixin(AnalyzerBase):
             return node
         if symbol is None or not isinstance(symbol, (FunctionSymbol, VariableSymbol)):
             self._raise_error(f"Unknown callable '{node.value}'", node)
+        if isinstance(symbol, VariableSymbol) and isinstance(symbol.type, PrimitiveType) and symbol.type == CALLABLE:
+            self._raise_error(f"Callable '{node.value}' is missing a signature", node, TypeMismatchError)
         signature = symbol.type if isinstance(symbol.type, FunctionType) else symbol.signature
         if not isinstance(signature, FunctionType):
             self._raise_error(f"'{node.value}' is not callable", node)
         arguments = self._visit_call_arguments(node, signature)
         if node.value in {"Ok", "Err"} and len(arguments) != 1:
             self._raise_error(f"{node.value} expects one argument", node)
-        if signature.parameters != (CALLABLE,):
+        if not (isinstance(symbol, FunctionSymbol) and symbol.is_builtin):
             signature = self._specialize_call(node, signature, symbol)
             self._bind_call_arguments(node, signature)
         if node.value == "Ok" and arguments:
@@ -547,7 +590,11 @@ class ExpressionAnalyzerMixin(AnalyzerBase):
             if symbol is None:
                 self._raise_error(f"Unknown member '{member_name}' on module '{receiver.name}'", member)
             if isinstance(member, ASTNode) and member.type == ASTType.CALL_EXPRESSION:
-                self._check_call(member, symbol.type, bound=False)
+                if isinstance(symbol, FunctionSymbol) and symbol.is_builtin:
+                    for argument in member.children:
+                        self._safe_visit(argument.children[0] if argument.type == ASTType.NAMED_ARGUMENT else argument)
+                else:
+                    self._check_call(member, symbol.type, bound=False)
             self._record_type(node, symbol.type.returns if isinstance(symbol.type, FunctionType) else symbol.type)
             return node
         receiver_type = receiver.type
@@ -735,8 +782,6 @@ class ExpressionAnalyzerMixin(AnalyzerBase):
             )
         has_receiver = bound and signature.parameter_names and signature.parameter_names[0] == "self"
         parameters = signature.parameters[1:] if has_receiver and signature.parameters else signature.parameters
-        if parameters == (CALLABLE,):
-            return arguments
         names = signature.parameter_names[1:] if has_receiver else signature.parameter_names
         defaults = signature.defaults[1:] if has_receiver else signature.defaults
         if len(names) != len(parameters):

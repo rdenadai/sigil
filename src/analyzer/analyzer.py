@@ -39,23 +39,23 @@ class SemanticAnalyzer(
     def _register_builtins(self) -> None:
         self.current_scope.define(
             "print",
-            FunctionSymbol("print", FunctionType("print", parameters=(CALLABLE,), returns=NONE)),
+            FunctionSymbol("print", FunctionType("print", parameters=(CALLABLE,), returns=NONE), is_builtin=True),
         )
         self.current_scope.define(
             "Ok",
-            FunctionSymbol("Ok", FunctionType("Ok", parameters=(CALLABLE,), returns=CALLABLE)),
+            FunctionSymbol("Ok", FunctionType("Ok", parameters=(CALLABLE,), returns=CALLABLE), is_builtin=True),
         )
         self.current_scope.define(
             "Err",
-            FunctionSymbol("Err", FunctionType("Err", parameters=(CALLABLE,), returns=CALLABLE)),
+            FunctionSymbol("Err", FunctionType("Err", parameters=(CALLABLE,), returns=CALLABLE), is_builtin=True),
         )
         for module_name in ("stdlib.math", "math", "app.math"):
             module = ModuleSymbol(module_name, CALLABLE)
             module.members["sqrt"] = FunctionSymbol(
-                "sqrt", FunctionType("sqrt", parameters=(CALLABLE,), returns=CALLABLE)
+                "sqrt", FunctionType("sqrt", parameters=(CALLABLE,), returns=CALLABLE), is_builtin=True
             )
             module.members["pow"] = FunctionSymbol(
-                "pow", FunctionType("pow", parameters=(CALLABLE, CALLABLE), returns=CALLABLE)
+                "pow", FunctionType("pow", parameters=(CALLABLE, CALLABLE), returns=CALLABLE), is_builtin=True
             )
             self.modules[module_name] = module
 

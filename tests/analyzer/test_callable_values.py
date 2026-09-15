@@ -1,7 +1,10 @@
 from textwrap import dedent
 
+import pytest
+
 from src.analyzer import SemanticAnalyzer
-from src.analyzer.types import FunctionType
+from src.analyzer.schema import TypeMismatchError
+from src.analyzer.types import CALLABLE, INT32, FunctionType
 from src.lexer import Lexer
 from src.parser import Parser
 
@@ -22,7 +25,7 @@ def test_function_typed_variable_can_be_called() -> None:
     assert analysis["body"]
 
 
-def test_callable_annotation_preserves_function_signature() -> None:
+def test_bare_callable_annotation_remains_opaque() -> None:
     source = dedent(
         """
         fn add(left: int32, right: int32) -> int32:
@@ -30,12 +33,90 @@ def test_callable_annotation_preserves_function_signature() -> None:
 
         fn main() -> None:
             let operation: Callable = add
-            let value: int32 = operation(1, 2)
         """
     )
     analysis = SemanticAnalyzer(Parser(Lexer("callable.sl", source.splitlines()).tokenize()).parse()).analyze()
 
     operation = next(scope.symbols["operation"] for scope in analysis["scopes"] if "operation" in scope.symbols)
-    assert isinstance(operation.type, FunctionType)
-    assert len(operation.type.parameters) == 2
-    assert str(operation.type.returns) == "int32"
+    assert operation.type == CALLABLE
+
+
+def test_bare_callable_parameter_cannot_be_invoked() -> None:
+    source = dedent(
+        """
+        fn apply(operation: Callable) -> int32:
+            return operation(1)
+        """
+    )
+
+    with pytest.raises(ExceptionGroup) as error:
+        SemanticAnalyzer(Parser(Lexer("bare_callable.sl", source.splitlines()).tokenize()).parse()).analyze()
+
+    assert any("missing a signature" in str(item) for item in error.value.exceptions)
+
+
+def test_user_callable_parameter_validates_non_callable_argument() -> None:
+    source = dedent(
+        """
+        fn apply(operation: Callable) -> None:
+            return
+
+        fn main() -> None:
+            apply(1)
+        """
+    )
+
+    with pytest.raises(ExceptionGroup) as error:
+        SemanticAnalyzer(Parser(Lexer("callable_argument.sl", source.splitlines()).tokenize()).parse()).analyze()
+
+    assert any(isinstance(item, TypeMismatchError) for item in error.value.exceptions)
+
+
+def test_explicitly_specialized_generic_function_can_be_a_value() -> None:
+    source = dedent(
+        """
+        fn identity[T](value: T) -> T:
+            return value
+
+        fn main() -> None:
+            let operation: Callable[int32, int32] = identity[int32]
+            let value: int32 = operation(1)
+        """
+    )
+    analysis = SemanticAnalyzer(Parser(Lexer("generic_callable.sl", source.splitlines()).tokenize()).parse()).analyze()
+
+    operation = next(scope.symbols["operation"] for scope in analysis["scopes"] if "operation" in scope.symbols)
+    assert operation.type == FunctionType("callable", (INT32,), INT32)
+
+
+def test_unspecialized_generic_function_cannot_be_a_value() -> None:
+    source = dedent(
+        """
+        fn identity[T](value: T) -> T:
+            return value
+
+        fn main() -> None:
+            let operation = identity
+        """
+    )
+
+    with pytest.raises(ExceptionGroup) as error:
+        SemanticAnalyzer(Parser(Lexer("generic_callable.sl", source.splitlines()).tokenize()).parse()).analyze()
+
+    assert any("specialization" in str(item).lower() for item in error.value.exceptions)
+
+
+def test_inferred_function_value_preserves_named_arguments_and_defaults() -> None:
+    source = dedent(
+        """
+        fn add(left: int32, right: int32 = 1) -> int32:
+            return left + right
+
+        fn main() -> None:
+            let operation = add
+            let value: int32 = operation(right=2, left=1)
+        """
+    )
+
+    analysis = SemanticAnalyzer(Parser(Lexer("callable_names.sl", source.splitlines()).tokenize()).parse()).analyze()
+    assert analysis["diagnostics"] == []

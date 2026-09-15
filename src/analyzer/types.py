@@ -189,7 +189,7 @@ def can_assign(target: SemanticType, value: SemanticType) -> bool:
         return True
     if target == OBJECT and isinstance(value, ClassType):
         return True
-    if target == CALLABLE and isinstance(value, FunctionType):
+    if isinstance(target, PrimitiveType) and target == CALLABLE and isinstance(value, FunctionType):
         return True
     if isinstance(target, FunctionType) and isinstance(value, FunctionType):
         return target.parameters == value.parameters and target.returns == value.returns
