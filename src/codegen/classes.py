@@ -584,9 +584,12 @@ class ClassCodegenMixin:
         argument_types = [self._llvm_type(parameter) for parameter in method_types]
         if not is_static:
             argument_types.insert(0, class_type.as_pointer())
-        function_type = ir.FunctionType(
-            self._llvm_type(self._substitute_type(symbol.type.returns, substitutions or {})), argument_types
+        return_type = (
+            class_type.as_pointer()
+            if is_constructor
+            else self._llvm_type(self._substitute_type(symbol.type.returns, substitutions or {}))
         )
+        function_type = ir.FunctionType(return_type, argument_types)
         function_name = function_name or (
             f"{layout_name}.__construct" if is_constructor else f"{layout_name}.{declaration.name}"
         )
