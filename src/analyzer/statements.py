@@ -17,6 +17,7 @@ from src.analyzer.types import (
     ClassType,
     CollectionType,
     FunctionType,
+    GenericType,
     MapType,
     OptionType,
     PrimitiveType,
@@ -547,6 +548,18 @@ class StatementAnalyzerMixin(AnalyzerBase):
         self._class_stack.append(class_symbol)
         self._enter_scope()
         self._push_type_parameters(class_symbol.type_parameters)
+        for base_type in class_symbol.base_types:
+            if not isinstance(base_type, GenericType) or any(
+                isinstance(argument, TypeParameterType) for argument in base_type.arguments
+            ):
+                continue
+            base_symbol = self.current_scope.lookup(base_type.base.name)
+            if isinstance(base_symbol, ClassSymbol):
+                self._validate_type_parameter_bounds(
+                    base_symbol,
+                    dict(zip(base_symbol.type_parameters, base_type.arguments, strict=True)),
+                    node,
+                )
         for name in class_symbol.type_parameters:
             self.current_scope.define(name, VariableSymbol(name, self._lookup_type_parameter(name)))
         self.current_scope.define(

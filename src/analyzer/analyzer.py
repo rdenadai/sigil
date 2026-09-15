@@ -198,6 +198,11 @@ class SemanticAnalyzer(
                     for argument, argument_node in zip(arguments, base_node.children, strict=True):
                         if argument.name == "Unknown" and argument_node.type == ASTType.IDENTIFIER:
                             self._raise_error(f"Unknown type '{argument_node.value}'", argument_node)
+                    self._validate_type_parameter_bounds(
+                        base_symbol,
+                        dict(zip(base_symbol.type_parameters, arguments, strict=True)),
+                        base_node,
+                    )
                     base_types.append(GenericType(base_symbol.type, arguments) if arguments else base_symbol.type)
                     substitutions.append(dict(zip(base_symbol.type_parameters, arguments, strict=True)))
                 symbol.base_types = tuple(base_types)

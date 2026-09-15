@@ -272,17 +272,54 @@ class AnalyzerBase(NodeVisitor):
         if isinstance(value_type, GenericType):
             bindings.update(zip(class_symbol.type_parameters, value_type.arguments, strict=True))
         for name, field in protocol_symbol.attributes.items():
-            actual = class_symbol.attributes.get(name)
+            actual = next(
+                (
+                    owner.attributes[name]
+                    for owner_name in (class_symbol.name,) + class_symbol.mro[1:]
+                    if isinstance(owner := self.current_scope.lookup(owner_name), ClassSymbol)
+                    and name in owner.attributes
+                ),
+                None,
+            )
             if actual is None:
                 self._raise_error(f"Protocol '{protocol_type.name}' requires field '{name}'", node)
-            if not self._protocol_types_match(field.type, actual.type, bindings):
+            owner_name = next(
+                (
+                    owner_name
+                    for owner_name in (class_symbol.name,) + class_symbol.mro[1:]
+                    if isinstance(owner := self.current_scope.lookup(owner_name), ClassSymbol)
+                    and name in owner.attributes
+                ),
+                class_symbol.name,
+            )
+            actual_type = self._substitute_type(
+                actual.type, self._base_type_bindings(class_symbol, owner_name, value_type)
+            )
+            if not self._protocol_types_match(field.type, actual_type, bindings):
                 self._raise_error(f"Protocol '{protocol_type.name}' field '{name}' has incompatible type", node)
         for name, method in protocol_symbol.methods.items():
-            actual = class_symbol.methods.get(name)
+            actual = next(
+                (
+                    owner.methods[name]
+                    for owner_name in (class_symbol.name,) + class_symbol.mro[1:]
+                    if isinstance(owner := self.current_scope.lookup(owner_name), ClassSymbol) and name in owner.methods
+                ),
+                None,
+            )
             if actual is None:
                 self._raise_error(f"Protocol '{protocol_type.name}' requires method '{name}'", node)
             expected = self._substitute_protocol_type(method.type, bindings)
-            actual_signature = actual.type
+            owner_name = next(
+                (
+                    owner_name
+                    for owner_name in (class_symbol.name,) + class_symbol.mro[1:]
+                    if isinstance(owner := self.current_scope.lookup(owner_name), ClassSymbol) and name in owner.methods
+                ),
+                class_symbol.name,
+            )
+            actual_signature = self._substitute_type(
+                actual.type, self._base_type_bindings(class_symbol, owner_name, value_type)
+            )
             if actual.declaration is not None and actual.declaration.value.fn.params:
                 params = list(actual_signature.parameters)
                 if actual.declaration.value.fn.params[0].name == "self":
@@ -298,22 +335,7 @@ class AnalyzerBase(NodeVisitor):
                 self._raise_error(f"Protocol '{protocol_type.name}' method '{name}' has incompatible signature", node)
 
     def _substitute_protocol_type(self, semantic_type: SemanticType, bindings: dict[str, SemanticType]) -> SemanticType:
-        if isinstance(semantic_type, TypeParameterType):
-            return bindings.get(semantic_type.name, semantic_type)
-        if isinstance(semantic_type, FunctionType):
-            return FunctionType(
-                semantic_type.name,
-                tuple(self._substitute_protocol_type(item, bindings) for item in semantic_type.parameters),
-                self._substitute_protocol_type(semantic_type.returns, bindings),
-                semantic_type.parameter_names,
-                semantic_type.defaults,
-            )
-        if isinstance(semantic_type, GenericType):
-            return GenericType(
-                semantic_type.base,
-                tuple(self._substitute_protocol_type(item, bindings) for item in semantic_type.arguments),
-            )
-        return semantic_type
+        return self._substitute_type(semantic_type, bindings)
 
     def _protocol_types_match(
         self, expected: SemanticType, actual: SemanticType, bindings: dict[str, SemanticType]

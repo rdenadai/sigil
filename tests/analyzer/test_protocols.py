@@ -55,6 +55,162 @@ def test_class_structurally_conforms_to_protocol() -> None:
     assert result["diagnostics"] == []
 
 
+def test_protocol_conformance_finds_inherited_members() -> None:
+    result = analyze(
+        """
+        protocol Sized:
+            length: int32
+
+        class Base:
+            length: int32 = 0
+
+        class Child(Base):
+            marker: int32 = 0
+
+        fn use(value: Sized) -> None:
+            return
+
+        fn main() -> None:
+            use(Child())
+        """
+    )
+
+    assert result["diagnostics"] == []
+
+
+def test_protocol_conformance_substitutes_inherited_generic_members() -> None:
+    result = analyze(
+        """
+        protocol Container[T]:
+            fn get(self, value: T) -> T
+
+        class Base[U]:
+            fn get(self, value: U) -> U:
+                return value
+
+        class Child[V](Base[V]):
+            marker: int32 = 0
+
+        fn use(value: Container[int32]) -> None:
+            return
+
+        fn main() -> None:
+            use(Child[int32]())
+        """
+    )
+
+    assert result["diagnostics"] == []
+
+
+def test_generic_base_arguments_must_satisfy_bounds() -> None:
+    rejects(
+        """
+        protocol Sized:
+            length: int32
+
+        class Base[T: Sized]:
+            value: T
+
+        class Empty:
+            value: int32 = 0
+
+        class Child(Base[Empty]):
+            marker: int32 = 0
+        """,
+        "Protocol 'Sized' requires field 'length'",
+    )
+
+
+def test_protocol_conformance_rejects_nested_generic_field_mismatch() -> None:
+    rejects(
+        """
+        protocol Container[T]:
+            items: list[option[T]]
+
+        class Wrong:
+            items: list[option[string]]
+
+            fn new(items: list[option[string]]):
+                self.items = items
+
+        fn use(value: Container[int32]) -> None:
+            return
+
+        fn main() -> None:
+            use(Wrong([None]))
+        """,
+        "Protocol 'Container' field 'items' has incompatible type",
+    )
+
+
+def test_protocol_conformance_rejects_incompatible_field_signature() -> None:
+    rejects(
+        """
+        protocol Sized:
+            length: int32
+
+        class Wrong:
+            length: string = ''
+
+        fn use(value: Sized) -> None:
+            return
+
+        fn main() -> None:
+            use(Wrong())
+        """,
+        "Protocol 'Sized' field 'length' has incompatible type",
+    )
+
+
+def test_protocol_conformance_rejects_incompatible_method_signature() -> None:
+    rejects(
+        """
+        protocol Comparable:
+            fn compare(self, other: Self) -> int32
+
+        class Wrong:
+            fn compare(self, other: Self) -> string:
+                return ''
+
+        fn use(value: Comparable) -> None:
+            return
+
+        fn main() -> None:
+            use(Wrong())
+        """,
+        "Protocol 'Comparable' method 'compare' has incompatible signature",
+    )
+
+
+def test_generic_base_unknown_bound_is_rejected() -> None:
+    rejects(
+        """
+        class Base[T: Missing]:
+            value: T
+
+        class Child(Base[int32]):
+            marker: int32 = 0
+        """,
+        "Unknown protocol bound 'Missing'",
+    )
+
+
+def test_generic_base_non_protocol_bound_is_rejected() -> None:
+    rejects(
+        """
+        class NotProtocol:
+            value: int32 = 0
+
+        class Base[T: NotProtocol]:
+            value: T
+
+        class Child(Base[int32]):
+            marker: int32 = 0
+        """,
+        "Unknown protocol bound 'NotProtocol'",
+    )
+
+
 def test_generic_protocol_conformance_matches_class_type_arguments() -> None:
     result = analyze(
         """
