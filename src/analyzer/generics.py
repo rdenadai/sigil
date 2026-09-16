@@ -64,6 +64,14 @@ class GenericAnalyzerMixin:
             value = bindings[name]
             if isinstance(value, TypeParameterType):
                 source = self._type_parameter_bound_type(value.name)
+                if source is None:
+                    forwarded = getattr(self, "_forwarded_type_parameter_bounds", {}).get(value.name)
+                    if forwarded is not None:
+                        source = (
+                            self._type_from_ast(forwarded)
+                            if isinstance(forwarded, ASTNode)
+                            else self._annotation_type(None, forwarded)
+                        )
                 target = GenericType(protocol.type, arguments) if arguments else protocol.type
                 if source is None or source != target:
                     self._raise_error(f"Type '{value}' does not conform to protocol '{protocol.name}'", node)

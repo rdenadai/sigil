@@ -52,3 +52,29 @@ def test_declarations_preserve_bounded_type_parameter_metadata(parse) -> None:
     assert cls.metadata["type_parameter_bounds"] == ("Sized",)
     assert protocol.value.type_parameters == ("T",)
     assert protocol.metadata["type_parameter_bounds"] == ("Sized",)
+
+
+def test_declarations_preserve_parameterized_bound_metadata(parse) -> None:
+    ast = parse(
+        "protocol Container[T]:\n    value: T\n\nfn use[U: Container[int32]](value: U) -> U:\n    return value\n"
+    )
+
+    function = ast["body"][1]
+    bound = function.value.type_parameter_bounds[0]
+    assert bound.type == ASTType.GENERIC_TYPE
+    assert bound.value == "Container"
+    assert bound.children[0].value == TokenAnnotationTypes.INT32
+
+
+def test_declarations_parse_type_expression_bounds(parse) -> None:
+    ast = parse(
+        "protocol Sized:\n"
+        "    length: int32\n"
+        "\n"
+        "fn use[T: union[Sized, string]](value: T) -> T:\n"
+        "    return value\n"
+    )
+
+    bound = ast["body"][1].value.type_parameter_bounds[0]
+    assert bound.type == ASTType.GENERIC_TYPE
+    assert bound.value == "union"

@@ -184,17 +184,17 @@ class AnalyzerBase(NodeVisitor):
         """Find protocol bound declared by the active function or class."""
         if self._class_stack:
             class_symbol = self._class_stack[-1]
-            if name in class_symbol.type_parameters:
-                index = class_symbol.type_parameters.index(name)
-                bound = class_symbol.type_parameter_bounds[index]
-                symbol = (
-                    self.current_scope.lookup(bound.value if isinstance(bound, ASTNode) else bound) if bound else None
-                )
-                return symbol if isinstance(symbol, ProtocolSymbol) else None
             method = class_symbol.methods.get(self._current_function_name)
             if method and name in method.type_parameters:
                 index = method.type_parameters.index(name)
                 bound = method.type_parameter_bounds[index]
+                symbol = (
+                    self.current_scope.lookup(bound.value if isinstance(bound, ASTNode) else bound) if bound else None
+                )
+                return symbol if isinstance(symbol, ProtocolSymbol) else None
+            if name in class_symbol.type_parameters:
+                index = class_symbol.type_parameters.index(name)
+                bound = class_symbol.type_parameter_bounds[index]
                 symbol = (
                     self.current_scope.lookup(bound.value if isinstance(bound, ASTNode) else bound) if bound else None
                 )
@@ -213,10 +213,9 @@ class AnalyzerBase(NodeVisitor):
         """Resolve the full protocol bound, including its type arguments."""
         if self._class_stack:
             class_symbol = self._class_stack[-1]
-            owner = class_symbol
-            if name not in owner.type_parameters:
-                owner = class_symbol.methods.get(self._current_function_name)
-            if owner is not None and name in owner.type_parameters:
+            method = class_symbol.methods.get(self._current_function_name)
+            owner = method if method is not None and name in method.type_parameters else class_symbol
+            if name in owner.type_parameters:
                 index = owner.type_parameters.index(name)
                 bound = owner.type_parameter_bounds[index]
                 return self._type_from_ast(bound) if isinstance(bound, ASTNode) else self._annotation_type(None, bound)
@@ -331,7 +330,13 @@ class AnalyzerBase(NodeVisitor):
                 for expected, actual in zip(target.elements, value.elements, strict=True)
             )
         if isinstance(target, UnionType):
-            return any(self._is_assignable(member, value, node) for member in target.members)
+            for member in target.members:
+                try:
+                    if self._is_assignable(member, value, node):
+                        return True
+                except SemanticError:
+                    continue
+            return False
         if isinstance(value, UnionType):
             return all(self._is_assignable(target, member, node) for member in value.members)
         return can_assign(target, value)
@@ -352,8 +357,6 @@ class AnalyzerBase(NodeVisitor):
             self._raise_error(f"Type '{value_type}' does not conform to protocol '{protocol_type.name}'", node)
         bindings = dict(zip(protocol_symbol.type_parameters, protocol_arguments, strict=True))
         bindings["Self"] = class_symbol.type
-        if isinstance(value_type, GenericType):
-            bindings.update(zip(class_symbol.type_parameters, value_type.arguments, strict=True))
         for name, field in protocol_symbol.attributes.items():
             actual = next(
                 (
@@ -424,7 +427,11 @@ class AnalyzerBase(NodeVisitor):
         self, expected: SemanticType, actual: SemanticType, bindings: dict[str, SemanticType]
     ) -> bool:
         expected = self._substitute_protocol_type(expected, bindings)
-        actual = self._substitute_protocol_type(actual, bindings)
+        if isinstance(expected, ProtocolType) or (isinstance(expected, GenericType) and isinstance(expected.base, ProtocolType)):
+            try:
+                return self._is_assignable(expected, actual)
+            except SemanticError:
+                return False
         return can_assign(expected, actual) and can_assign(actual, expected)
 
     def _safe_visit(self, node: ASTNode) -> Any:

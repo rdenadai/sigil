@@ -25,17 +25,11 @@ class GenericParserMixin:
         while True:
             parameters.append(self._match({TokenIdentifier.IDENTIFIER}).value)
             if self._accept({TokenDelimiter.COLON}):
-                bound = self._match({TokenIdentifier.IDENTIFIER})
-                if self._accept({TokenDelimiter.LBRACKET}):
-                    arguments = [self._parse_type()]
-                    while self._accept({TokenDelimiter.COMMA}):
-                        arguments.append(self._parse_type())
-                    self._match({TokenDelimiter.RBRACKET})
-                    bounds.append(
-                        ASTNode(type=ASTType.GENERIC_TYPE, value=bound.value, children=arguments, token=bound)
-                    )
-                else:
+                bound = self._parse_type()
+                if bound.type == ASTType.IDENTIFIER:
                     bounds.append(bound.value)
+                else:
+                    bounds.append(bound)
             else:
                 bounds.append(None)
             if not self._accept({TokenDelimiter.COMMA}):

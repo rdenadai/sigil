@@ -54,6 +54,21 @@ def test_codegen_rejects_missing_node_type() -> None:
         CodeGenerator(analysis).generate()
 
 
+def test_codegen_reports_unsupported_protocol_values() -> None:
+    analysis = analyze(
+        """
+        protocol Sized:
+            length: int32
+
+        fn read(value: Sized) -> int32:
+            return 0
+        """
+    )
+
+    with pytest.raises(CodegenError, match="Protocol values are not supported"):
+        CodeGenerator(analysis).generate()
+
+
 def test_codegen_rejects_unknown_semantic_type() -> None:
     analysis = analyze("let value = None")
 

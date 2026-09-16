@@ -722,6 +722,7 @@ class StatementAnalyzerMixin(AnalyzerBase):
             type_parameters=method_parameters,
             type_parameter_bounds=function.type_parameter_bounds,
         )
+        self._validate_type_parameter_bound_names(symbol, node)
         inherited_method = None
         for base_name in class_symbol.mro[1:] if class_symbol.mro else class_symbol.bases:
             base = self.current_scope.lookup(base_name)

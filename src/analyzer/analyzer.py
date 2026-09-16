@@ -129,6 +129,11 @@ class SemanticAnalyzer(
                     type_parameter_bounds=node.value.type_parameter_bounds,
                 ),
             )
+        for node in self._ast.get("body", []):
+            if node.type in {ASTType.FUNCTION_DECLARATION, ASTType.MAIN_DECLARATION}:
+                symbol = self.current_scope.lookup(node.value.name)
+                assert isinstance(symbol, FunctionSymbol)
+                self._validate_type_parameter_bound_names(symbol, node)
 
     def _predeclare_classes(self) -> None:
         for node in self._ast.get("body", []):
@@ -163,12 +168,13 @@ class SemanticAnalyzer(
             name = node.value.name
             if self.current_scope.contains_local(name):
                 self._raise_error(f"Protocol '{name}' already declared", node)
+            type_parameters = self._type_parameter_names(node.value.type_parameters, node)
             self.current_scope.define(
                 name,
                 ProtocolSymbol(
                     name,
-                    ProtocolType(name, node.value.type_parameters),
-                    type_parameters=node.value.type_parameters,
+                    ProtocolType(name, type_parameters),
+                    type_parameters=type_parameters,
                     type_parameter_bounds=node.value.type_parameter_bounds,
                 ),
             )
@@ -186,6 +192,9 @@ class SemanticAnalyzer(
         for name, symbol in classes.items():
             node = nodes[name]
             self._push_type_parameters(symbol.type_parameters)
+            self._forwarded_type_parameter_bounds = dict(
+                zip(symbol.type_parameters, symbol.type_parameter_bounds, strict=True)
+            )
             try:
                 base_types: list[SemanticType] = []
                 substitutions: list[dict[str, SemanticType]] = []
@@ -221,6 +230,7 @@ class SemanticAnalyzer(
                 symbol.base_types = tuple(base_types)
                 symbol.base_substitutions = tuple(substitutions)
             finally:
+                self._forwarded_type_parameter_bounds = {}
                 self._pop_type_parameters()
 
     def _validate_class_mro(self) -> None:

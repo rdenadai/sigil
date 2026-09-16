@@ -648,10 +648,10 @@ class ExpressionAnalyzerMixin(CallableAnalyzerMixin, AnalyzerBase):
             self._record_type(member, method.type.returns)
             self._record_type(node, method.type.returns)
             return node
-        receiver = self.current_scope.lookup(str(node.value))
-        if receiver is None and node.value == "self" and self._class_stack:
+        receiver = None if "receiver_type" in node.metadata else self.current_scope.lookup(str(node.value))
+        if receiver is None and "receiver_type" not in node.metadata and node.value == "self" and self._class_stack:
             receiver = self._class_stack[-1]
-        if receiver is None:
+        if receiver is None and "receiver_type" not in node.metadata:
             self._raise_error(f"Undefined variable '{node.value}'", node)
         if isinstance(receiver, ModuleSymbol):
             if not node.children:
@@ -670,7 +670,7 @@ class ExpressionAnalyzerMixin(CallableAnalyzerMixin, AnalyzerBase):
                     self._check_call(member, symbol.type, bound=False)
             self._record_type(node, symbol.type.returns if isinstance(symbol.type, FunctionType) else symbol.type)
             return node
-        receiver_type = receiver.type
+        receiver_type = receiver.type if "receiver_type" not in node.metadata else node.metadata["receiver_type"]
         from src.analyzer.types import CollectionType
 
         if isinstance(receiver_type, MapType) and node.children:
@@ -740,6 +740,8 @@ class ExpressionAnalyzerMixin(CallableAnalyzerMixin, AnalyzerBase):
                 if method is None:
                     self._raise_error(f"Unknown member '{member_name}' on '{protocol.name}'", member)
                 signature_bindings = {"Self": receiver_type}
+                if isinstance(receiver_type, GenericType) and isinstance(receiver_type.base, ProtocolType):
+                    signature_bindings.update(zip(protocol_type.type_parameters, receiver_type.arguments, strict=True))
                 bound_type = self._type_parameter_bound_type(receiver_type.name)
                 if isinstance(bound_type, GenericType) and isinstance(bound_type.base, ProtocolType):
                     signature_bindings.update(zip(bound_type.base.type_parameters, bound_type.arguments, strict=True))
@@ -751,8 +753,23 @@ class ExpressionAnalyzerMixin(CallableAnalyzerMixin, AnalyzerBase):
             attribute = protocol.attributes.get(member_name)
             if attribute is None:
                 self._raise_error(f"Unknown member '{member_name}' on '{protocol.name}'", member)
-            self._record_type(member, attribute.type)
-            self._record_type(node, attribute.type)
+            attribute_type = self._substitute_type(
+                attribute.type,
+                {
+                    **({"Self": receiver_type}),
+                    **(
+                        dict(zip(protocol_type.type_parameters, receiver_type.arguments, strict=True))
+                        if isinstance(receiver_type, GenericType)
+                        else {}
+                    ),
+                },
+            )
+            if member.children:
+                member.metadata["receiver_type"] = attribute_type
+                self._safe_visit(member)
+                attribute_type = self._node_type(member)
+            self._record_type(member, attribute_type)
+            self._record_type(node, attribute_type)
             return node
         if isinstance(receiver_type, TypeParameterType):
             protocol = self._type_parameter_bound(receiver_type.name)
@@ -779,8 +796,17 @@ class ExpressionAnalyzerMixin(CallableAnalyzerMixin, AnalyzerBase):
             attribute = protocol.attributes.get(member_name)
             if attribute is None:
                 self._raise_error(f"Unknown member '{member_name}' on '{protocol.name}'", member)
-            self._record_type(member, attribute.type)
-            self._record_type(node, attribute.type)
+            signature_bindings = {"Self": receiver_type}
+            bound_type = self._type_parameter_bound_type(receiver_type.name)
+            if isinstance(bound_type, GenericType) and isinstance(bound_type.base, ProtocolType):
+                signature_bindings.update(zip(bound_type.base.type_parameters, bound_type.arguments, strict=True))
+            attribute_type = self._substitute_type(attribute.type, signature_bindings)
+            if member.children:
+                member.metadata["receiver_type"] = attribute_type
+                self._safe_visit(member)
+                attribute_type = self._node_type(member)
+            self._record_type(member, attribute_type)
+            self._record_type(node, attribute_type)
             return node
         class_name = receiver_type.base.name if isinstance(receiver_type, GenericType) else receiver_type.name
         class_symbol = self.current_scope.lookup(class_name) if hasattr(receiver_type, "name") else None
@@ -821,6 +847,10 @@ class ExpressionAnalyzerMixin(CallableAnalyzerMixin, AnalyzerBase):
         ):
             self._raise_error(f"Field '{member_name}' read before constructor initialization", member)
         attribute_type = self._member_type(class_symbol, receiver_type, member_name)
+        if member.children:
+            member.metadata["receiver_type"] = attribute_type
+            self._safe_visit(member)
+            attribute_type = self._node_type(member)
         self._record_type(member, attribute_type)
         self._record_type(node, attribute_type)
         return node

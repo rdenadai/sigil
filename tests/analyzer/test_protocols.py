@@ -34,6 +34,173 @@ def test_protocol_is_registered_with_generic_signature_requirements() -> None:
     assert protocol.methods["get"].type.returns == "T"
 
 
+def test_parameterized_protocol_members_use_concrete_type_arguments() -> None:
+    result = analyze(
+        """
+        protocol Container[T]:
+            value: T
+            fn get(self) -> T
+
+        fn use(value: Container[int32]) -> int32:
+            return value.get()
+
+        class Box:
+            value: int32 = 0
+
+            fn get(self) -> int32:
+                return self.value
+
+        fn main() -> None:
+            use(Box())
+        """
+    )
+
+    assert result["diagnostics"] == []
+
+
+def test_parameterized_protocol_fields_use_concrete_type_arguments() -> None:
+    result = analyze(
+        """
+        protocol Container[T]:
+            value: T
+
+        fn use(value: Container[int32]) -> int32:
+            return value.value
+
+        class Box:
+            value: int32 = 0
+
+        fn main() -> None:
+            use(Box())
+        """
+    )
+
+    assert result["diagnostics"] == []
+
+
+def test_parameterized_protocol_rejects_mismatched_implementation_arguments() -> None:
+    rejects(
+        """
+        protocol Container[T]:
+            fn get(self) -> T
+
+        class Box[T]:
+            fn get(self) -> string:
+                return 'value'
+
+        fn use(value: Container[int32]) -> None:
+            return
+
+        fn main() -> None:
+            let value: Container[int32] = Box[string]()
+        """,
+        "Protocol 'Container' method 'get' has incompatible signature",
+    )
+
+
+def test_protocol_union_checks_non_protocol_alternatives() -> None:
+    result = analyze(
+        """
+        protocol Sized:
+            length: int32
+
+        fn use(value: union[Sized, string]) -> None:
+            return
+
+        fn main() -> None:
+            use('value')
+        """
+    )
+
+    assert result["diagnostics"] == []
+
+
+def test_invalid_bounds_are_rejected_when_function_is_declared() -> None:
+    rejects(
+        "fn unused[T: Missing](value: T) -> None:\n    return",
+        "Unknown protocol bound 'Missing'",
+    )
+
+
+def test_method_type_parameter_shadows_class_type_parameter() -> None:
+    result = analyze(
+        """
+        protocol Sized:
+            length: int32
+
+        protocol Display:
+            fn show(self) -> string
+
+        class Box[T: Sized]:
+            fn format[T: Display](value: T) -> string:
+                return value.show()
+        """
+    )
+
+    assert result["diagnostics"] == []
+
+
+def test_bounded_protocol_member_access_through_class_field() -> None:
+    result = analyze(
+        """
+        protocol Sized:
+            length: int32
+
+        class Holder[T: Sized]:
+            value: T
+
+            fn read(self) -> int32:
+                return self.value.length
+        """
+    )
+
+    assert result["diagnostics"] == []
+
+
+def test_parameterized_bound_fields_use_concrete_type_arguments() -> None:
+    result = analyze(
+        """
+        protocol Container[T]:
+            value: T
+
+        fn read[U: Container[int32]](value: U) -> int32:
+            return value.value
+
+        class Box:
+            value: int32 = 0
+
+        fn main() -> None:
+            read[Box](Box())
+        """
+    )
+
+    assert result["diagnostics"] == []
+
+
+def test_bounded_type_parameter_can_forward_through_generic_base() -> None:
+    result = analyze(
+        """
+        protocol Sized:
+            length: int32
+
+        class Base[T: Sized]:
+            value: T
+
+        class Child[U: Sized](Base[U]):
+            pass
+        """
+    )
+
+    assert result["diagnostics"] == []
+
+
+def test_duplicate_protocol_type_parameters_are_rejected() -> None:
+    rejects(
+        "protocol Pair[T, T]:\n    value: T",
+        "Duplicate type parameter 'T'",
+    )
+
+
 def test_bare_generic_protocol_annotation_reports_arity_error() -> None:
     rejects(
         """

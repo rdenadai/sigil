@@ -284,7 +284,7 @@ custom_type = "Self" | identifier;
 effect_type = identifier, [ lbracket, type, { comma, type }, rbracket ];
 type_parameters = lbracket, type_parameter, { comma, type_parameter }, rbracket;
 type_parameter = identifier | bounded_type_parameter;
-bounded_type_parameter = identifier, colon, identifier;
+bounded_type_parameter = identifier, colon, type;
 
 literal = integer_literal | float_literal | complex_literal
         | boolean_literal | string_literal | byte_literal
