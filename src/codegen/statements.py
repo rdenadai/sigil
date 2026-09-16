@@ -10,6 +10,7 @@ from src.analyzer.types import (
     INT8,
     INT32,
     INT64,
+    NONE,
     STRING,
     ClassType,
     CollectionType,
@@ -23,6 +24,12 @@ from src.parser.schema import ASTType
 
 
 class StatementCodegenMixin:
+    def _save_local_scope(self):
+        return dict(self._locals), dict(self._local_semantic_types), dict(self._generic_local_slots)
+
+    def _restore_local_scope(self, saved_scope) -> None:
+        self._locals, self._local_semantic_types, self._generic_local_slots = saved_scope
+
     def _emit_function(self, node, signature=None, function_name=None, type_substitutions=None):
         """Emit LLVM for a top-level function."""
         declaration = node.value
@@ -68,7 +75,9 @@ class StatementCodegenMixin:
     def _emit_function_block(self, statements, function_name: str, is_main: bool = False) -> bool:
         """Emit statements until a terminator is produced."""
         for statement in statements:
-            if statement.type == ASTType.VARIABLE_DECLARATION:
+            if statement.type == ASTType.FUNCTION_DECLARATION:
+                self._emit_local_function_declaration(statement)
+            elif statement.type == ASTType.VARIABLE_DECLARATION:
                 self._emit_declaration(statement)
             elif statement.type == ASTType.ASSIGNMENT_EXPRESSION:
                 self._emit_assignment(statement)
@@ -79,10 +88,13 @@ class StatementCodegenMixin:
                 if self._constructor_inline:
                     self._builder.branch(self._constructor_inline_exit)
                     return True
-                if not statement.children and not is_main:
-                    if not self._is_constructor:
-                        raise self._error(f"Function '{function_name}' requires a return value")
                 current_return_type = getattr(self, "_current_return_type", None)
+                if not statement.children and not is_main and current_return_type != NONE and not self._is_constructor:
+                    raise self._error(f"Function '{function_name}' requires a return value")
+                if not statement.children and current_return_type == NONE:
+                    self._release_lists()
+                    self._builder.ret_void()
+                    return True
                 value = (
                     self._emit_expression(
                         statement.children[0],
@@ -255,9 +267,11 @@ class StatementCodegenMixin:
         self._builder.cbranch(cond, body_block, exit_block)
         self._builder.position_at_end(body_block)
         body_snapshot = self._cleanup_snapshot()
+        saved_scope = self._save_local_scope()
         self._loop_targets.append((step_block, exit_block, body_snapshot))
         body_terminated = self._emit_function_block(node.children[iterable_index + 1 :], function_name, is_main)
         self._loop_targets.pop()
+        self._restore_local_scope(saved_scope)
         if not body_terminated:
             self._release_tracked_since(body_snapshot)
             self._discard_tracked_since(body_snapshot)
@@ -337,9 +351,11 @@ class StatementCodegenMixin:
             self._builder.store(element, self._locals[iterators[0].value])
             self._local_semantic_types[iterators[0].value] = element_type.element
         body_snapshot = self._cleanup_snapshot()
+        saved_scope = self._save_local_scope()
         self._loop_targets.append((step_block, exit_block, body_snapshot))
         body_terminated = self._emit_function_block(node.children[iterable_index + 1 :], None, is_main=False)
         self._loop_targets.pop()
+        self._restore_local_scope(saved_scope)
         if not body_terminated:
             self._release_tracked_since(body_snapshot)
             self._discard_tracked_since(body_snapshot)
@@ -375,6 +391,7 @@ class StatementCodegenMixin:
         self._builder.cbranch(cond, body_block, exit_block)
         self._builder.position_at_end(body_block)
         body_snapshot = self._cleanup_snapshot()
+        saved_scope = self._save_local_scope()
         self._loop_targets.append((step_block, exit_block, body_snapshot))
         byte_ptr = self._builder.gep(string_value, [current_index], inbounds=True, name="for_byte_ptr")
         byte = self._builder.load(byte_ptr, name="for_byte")
@@ -393,6 +410,7 @@ class StatementCodegenMixin:
             self._local_semantic_types[iterators[0].value] = self._analysis["node_types"][id(iterable_node)]
         body_terminated = self._emit_function_block(node.children[iterable_index + 1 :], None, is_main=False)
         self._loop_targets.pop()
+        self._restore_local_scope(saved_scope)
         if not body_terminated:
             self._release_tracked_since(body_snapshot)
             self._discard_tracked_since(body_snapshot)
@@ -436,7 +454,9 @@ class StatementCodegenMixin:
             if branch.type == ASTType.ELSE_STATEMENT:
                 has_else = True
                 snapshot = self._cleanup_snapshot()
+                saved_scope = self._save_local_scope()
                 terminated = self._emit_function_block(branch.children, function_name, is_main)
+                self._restore_local_scope(saved_scope)
                 branch_terminations.append(terminated)
                 if not terminated:
                     self._release_tracked_since(snapshot)
@@ -451,7 +471,9 @@ class StatementCodegenMixin:
 
             self._builder.position_at_end(then_block)
             snapshot = self._cleanup_snapshot()
+            saved_scope = self._save_local_scope()
             terminated = self._emit_function_block(branch.children, function_name, is_main)
+            self._restore_local_scope(saved_scope)
             branch_terminations.append(terminated)
             if not terminated:
                 self._release_tracked_since(snapshot)
@@ -526,7 +548,9 @@ class StatementCodegenMixin:
         self._loop_targets = []
         self._is_constructor = False
         for statement in node.children:
-            if statement.type == ASTType.VARIABLE_DECLARATION:
+            if statement.type == ASTType.FUNCTION_DECLARATION:
+                self._emit_local_function_declaration(statement)
+            elif statement.type == ASTType.VARIABLE_DECLARATION:
                 self._emit_declaration(statement)
             elif statement.type == ASTType.ASSIGNMENT_EXPRESSION:
                 self._emit_assignment(statement)
@@ -695,6 +719,38 @@ class StatementCodegenMixin:
             else self._llvm_type(declared_type, length=length)
         )
         slot = self._builder.alloca(llvm_type, name=declaration.name)
+        self._builder.store(value, slot)
+        self._locals[declaration.name] = slot
+        self._local_semantic_types[declaration.name] = declared_type
+        self._track_managed_local(slot, declared_type)
+
+    def _emit_local_function_declaration(self, node) -> None:
+        """Emit and bind a named local function closure."""
+        declaration = node.value
+        declared_type = self._substitute_type(self._analysis["node_types"][id(node)], self._type_substitutions)
+        if declaration.type_parameters:
+            specializations = {
+                (tuple(call.metadata["resolved_type_arguments"]), call.metadata["specialized_signature"])
+                for call in self._nodes(self._ast)
+                if call.type in {ASTType.CALL_EXPRESSION, ASTType.IDENTIFIER}
+                and call.value == declaration.name
+                and call.metadata.get("function_declaration_id") == id(node)
+                and "resolved_type_arguments" in call.metadata
+                and "specialized_signature" in call.metadata
+            }
+            for type_arguments, signature in specializations:
+                function_name = self._specialized_function_name(f"{declaration.name}.local.{id(node)}", type_arguments)
+                value = self._emit_local_function(node, signature=signature, function_name=function_name)
+                slot = self._builder.alloca(value.type, name=f"{declaration.name}.local")
+                self._builder.store(value, slot)
+                resolved_arguments = tuple(
+                    self._substitute_type(argument, self._type_substitutions) for argument in type_arguments
+                )
+                self._generic_local_slots[(id(node), resolved_arguments)] = slot
+                self._track_managed_local(slot, signature)
+            return
+        value = self._emit_local_function(node)
+        slot = self._builder.alloca(value.type, name=declaration.name)
         self._builder.store(value, slot)
         self._locals[declaration.name] = slot
         self._local_semantic_types[declaration.name] = declared_type

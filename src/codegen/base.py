@@ -22,13 +22,13 @@ from src.analyzer.types import (
     GenericType,
     MapType,
     OptionType,
-    RangeType,
+    PrimitiveType,
     ProtocolType,
+    RangeType,
     ResultType,
+    TypeParameterType,
     UnionType,
     UnknownType,
-    TypeParameterType,
-    PrimitiveType,
 )
 from src.parser.schema import ASTNode, ASTType
 
@@ -67,6 +67,7 @@ class CodegenBase:
         self._class_locals: list[ir.AllocaInstr] = []
         self._option_locals: list[tuple[ir.AllocaInstr, object]] = []
         self._closure_locals: dict[str, ir.AllocaInstr] = {}
+        self._generic_local_slots: dict[tuple[int, tuple[object, ...]], ir.AllocaInstr] = {}
         self._active_captures: dict[str, tuple[ir.Value, object, int]] = {}
         self._default_values: dict[str, ir.Value] = {}
         self._default_types: dict[str, object] = {}
@@ -171,9 +172,12 @@ class CodegenBase:
                 continue
             declaration = node.value
             symbol = self._analysis["symbols"].get(declaration.name)
-            if symbol is not None and not getattr(symbol, "type_parameters", ()):
-                if declaration.name not in self.module.globals:
-                    ir.Function(self.module, self._callable_function_type(symbol.type), name=declaration.name)
+            if (
+                symbol is not None
+                and not getattr(symbol, "type_parameters", ())
+                and declaration.name not in self.module.globals
+            ):
+                ir.Function(self.module, self._callable_function_type(symbol.type), name=declaration.name)
         for node in self._ast.get("body", []):
             if node.type == ASTType.CLASS_DECLARATION:
                 symbol = self._analysis["symbols"].get(node.value)

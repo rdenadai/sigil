@@ -183,10 +183,51 @@ class StatementAnalyzerMixin(AnalyzerBase):
         return None
 
     def _visit_FunctionDeclaration(self, node: ASTNode) -> None:
+        if self._function_return_types:
+            self._register_local_function(node)
         self._visit_function_body(node)
 
     def _visit_MainDeclaration(self, node: ASTNode) -> None:
+        if self._function_return_types:
+            self._raise_error("Nested main declarations are not allowed", node)
         self._visit_function_body(node)
+
+    def _register_local_function(self, node: ASTNode) -> None:
+        """Register a local function before analyzing its body for recursion."""
+        name = node.value.name
+        if self.current_scope.contains_local(name):
+            self._raise_error(f"Function '{name}' already declared", node)
+        type_parameters = self._type_parameter_names(node.value.type_parameters, node)
+        self._push_type_parameters(type_parameters)
+        try:
+            parameters = tuple(
+                self._type_from_ast(param.declared_type)
+                if param.declared_type is not None
+                else self._annotation_type(param.value, param.type_name)
+                for param in node.value.params
+            )
+            returns = (
+                self._type_from_ast(node.value.return_type_node)
+                if node.value.return_type_node is not None
+                else self._annotation_type(node.value.return_type, node.value.return_type_name)
+            )
+        finally:
+            self._pop_type_parameters()
+        symbol = FunctionSymbol(
+            name,
+            FunctionType(
+                name,
+                parameters,
+                returns,
+                tuple(param.name for param in node.value.params),
+                tuple(param.default for param in node.value.params),
+            ),
+            declaration=node,
+            type_parameters=type_parameters,
+        )
+        node.metadata["local_function"] = True
+        self.current_scope.define(name, symbol)
+        self._record_type(node, symbol.type)
 
     def _visit_function_body(self, node: ASTNode) -> None:
         """Analyze a function body within its local scope."""

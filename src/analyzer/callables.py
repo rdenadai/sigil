@@ -2,21 +2,21 @@
 
 from __future__ import annotations
 
+from src.analyzer.schema import TypeMismatchError
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, VariableSymbol
 from src.analyzer.types import (
-    NONE,
     CALLABLE,
     INT32,
-    GenericType,
+    NONE,
     FunctionType,
+    GenericType,
     OptionType,
+    PrimitiveType,
     ResultType,
     SemanticType,
     UnknownType,
     can_assign,
-    PrimitiveType,
 )
-from src.analyzer.schema import TypeMismatchError
 from src.parser.schema import ASTNode, ASTType
 
 
@@ -63,6 +63,10 @@ class CallableAnalyzerMixin:
             return node
         if symbol is None or not isinstance(symbol, (FunctionSymbol, VariableSymbol)):
             self._raise_error(f"Unknown callable '{node.value}'", node)
+        if isinstance(symbol, FunctionSymbol) and isinstance(symbol.declaration, ASTNode):
+            if symbol.declaration.metadata.get("local_function"):
+                node.metadata["local_function"] = True
+            node.metadata["function_declaration_id"] = id(symbol.declaration)
         if isinstance(symbol, VariableSymbol) and isinstance(symbol.type, PrimitiveType) and symbol.type == CALLABLE:
             self._raise_error(f"Callable '{node.value}' is missing a signature", node, TypeMismatchError)
         signature = symbol.type if isinstance(symbol.type, FunctionType) else symbol.signature

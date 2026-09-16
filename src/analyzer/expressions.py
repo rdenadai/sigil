@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 from copy import deepcopy
-from src.analyzer.base import AnalyzerBase, LITERAL_TYPES
+
+from src.analyzer.base import LITERAL_TYPES, AnalyzerBase
 from src.analyzer.callables import CallableAnalyzerMixin
+from src.analyzer.schema import TypeMismatchError
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ModuleSymbol, ProtocolSymbol, VariableSymbol
 from src.analyzer.types import (
     BOOL,
@@ -18,24 +20,22 @@ from src.analyzer.types import (
     INT64,
     NONE,
     STRING,
-    SemanticType,
     UNKNOWN,
-    UnknownType,
+    CollectionType,
     FunctionType,
     GenericType,
-    CollectionType,
-    ProtocolType,
-    TypeParameterType,
     MapType,
-    ResultType,
     OptionType,
+    ProtocolType,
+    ResultType,
+    SemanticType,
+    TypeParameterType,
+    UnknownType,
     can_assign,
     common_type,
 )
-from src.analyzer.schema import TypeMismatchError
 from src.lexer.token import TokenAnnotationTypes, TokenKeyword, TokenOperator
 from src.parser.schema import ASTNode, ASTType
-
 
 NUMERIC_TYPES = {INT8, INT32, INT64, FLOAT32, FLOAT64, COMPLEX}
 
@@ -68,6 +68,10 @@ class ExpressionAnalyzerMixin(CallableAnalyzerMixin, AnalyzerBase):
         if symbol is None:
             self._raise_error(f"Undefined variable '{node.value}'", node)
         if isinstance(symbol, FunctionSymbol):
+            if isinstance(symbol.declaration, ASTNode):
+                if symbol.declaration.metadata.get("local_function"):
+                    node.metadata["local_function"] = True
+                node.metadata["function_declaration_id"] = id(symbol.declaration)
             if symbol.type_parameters:
                 type_arguments = node.metadata.get("type_arguments", ())
                 if not type_arguments:
@@ -670,7 +674,9 @@ class ExpressionAnalyzerMixin(CallableAnalyzerMixin, AnalyzerBase):
                     self._check_call(member, symbol.type, bound=False)
             self._record_type(node, symbol.type.returns if isinstance(symbol.type, FunctionType) else symbol.type)
             return node
-        receiver_type = receiver.type if "receiver_type" not in node.metadata else node.metadata["receiver_type"]
+        receiver_type = node.metadata.get("receiver_type")
+        if receiver_type is None:
+            receiver_type = receiver.type
         from src.analyzer.types import CollectionType
 
         if isinstance(receiver_type, MapType) and node.children:
@@ -756,7 +762,7 @@ class ExpressionAnalyzerMixin(CallableAnalyzerMixin, AnalyzerBase):
             attribute_type = self._substitute_type(
                 attribute.type,
                 {
-                    **({"Self": receiver_type}),
+                    "Self": receiver_type,
                     **(
                         dict(zip(protocol_type.type_parameters, receiver_type.arguments, strict=True))
                         if isinstance(receiver_type, GenericType)

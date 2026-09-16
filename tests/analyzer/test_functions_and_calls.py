@@ -40,6 +40,89 @@ def test_unknown_function_call_is_semantic_error() -> None:
     assert any(isinstance(item, SemanticError) for item in error.value.exceptions)
 
 
+def test_local_function_captures_lexical_value() -> None:
+    result = analyze(
+        """
+        fn main() -> None:
+            let base: int32 = 10
+            fn add(value: int32) -> int32:
+                return value + base
+            let result: int32 = add(2)
+        """
+    )
+
+    assert result["diagnostics"] == []
+
+
+def test_local_function_can_call_itself() -> None:
+    result = analyze(
+        """
+        fn main() -> None:
+            fn countdown(n: int32) -> int32:
+                if n == 0:
+                    return 0
+                return countdown(n - 1)
+            let result: int32 = countdown(3)
+        """
+    )
+
+    assert result["diagnostics"] == []
+
+
+def test_local_generic_function_is_specialized() -> None:
+    result = analyze(
+        """
+        fn main() -> None:
+            fn identity[T](value: T) -> T:
+                return value
+            let number: int32 = identity(4)
+            let text: string = identity[string]('ok')
+        """
+    )
+
+    assert result["diagnostics"] == []
+
+
+def test_local_generic_function_accepts_explicit_type_argument() -> None:
+    result = analyze(
+        """
+        fn main() -> None:
+            fn identity[T](value: T) -> T:
+                return value
+            let text: string = identity[string]('ok')
+        """
+    )
+
+    assert result["diagnostics"] == []
+
+
+def test_local_function_is_not_visible_before_declaration() -> None:
+    with pytest.raises(ExceptionGroup) as error:
+        analyze(
+            """
+            fn main() -> None:
+                let result: int32 = add(2)
+                fn add(value: int32) -> int32:
+                    return value + 1
+            """
+        )
+
+    assert any("unknown callable 'add'" in str(item).lower() for item in error.value.exceptions)
+
+
+def test_nested_main_is_rejected() -> None:
+    with pytest.raises(ExceptionGroup) as error:
+        analyze(
+            """
+            fn main() -> None:
+                fn main() -> None:
+                    return
+            """
+        )
+
+    assert any("nested main" in str(item).lower() for item in error.value.exceptions)
+
+
 def test_function_argument_type_mismatch_is_reported() -> None:
     with pytest.raises(ExceptionGroup) as error:
         analyze(
