@@ -56,6 +56,8 @@ build/
 
 # --- Superpowers working notes ---
 docs/superpowers/
+.worktrees/
+.worktree/
 
 # --- Misc ---
 *.log
