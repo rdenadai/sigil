@@ -14,7 +14,6 @@ from src.codegen import CodeGenerator
 from src.lexer.lexer import Lexer
 from src.parser.parser import Parser
 
-
 EXAMPLES_DIR = Path("docs/examples")
 
 # Reserved keywords: parser rejects the feature. xfail until promoted.
