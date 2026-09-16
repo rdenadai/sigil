@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from src.analyzer.symbols import ClassSymbol
 from src.analyzer.types import (
+    AssociatedType,
     CollectionType,
     FunctionType,
     GenericType,
@@ -76,7 +77,12 @@ class GenericAnalyzerMixin:
                 if source is None or source != target:
                     self._raise_error(f"Type '{value}' does not conform to protocol '{protocol.name}'", node)
             else:
-                self._validate_protocol_conformance(protocol.type, value, node, arguments)
+                associated_bindings = {}
+                if isinstance(bound, ASTNode):
+                    bound_type = self._type_from_ast(bound)
+                    if isinstance(bound_type, GenericType):
+                        associated_bindings = dict(bound_type.associated_bindings)
+                self._validate_protocol_conformance(protocol.type, value, node, arguments, associated_bindings)
 
     def _base_type_bindings(
         self, class_symbol: ClassSymbol, base_name: str, receiver_type: SemanticType | None = None
@@ -245,9 +251,14 @@ class GenericAnalyzerMixin:
     def _infer_type_arguments(
         self, expected: SemanticType, actual: SemanticType, bindings: dict[str, SemanticType], node: ASTNode
     ) -> None:
-        if isinstance(expected, TypeParameterType):
+        if isinstance(expected, (TypeParameterType, AssociatedType)):
             previous = bindings.get(expected.name)
             if previous is not None and previous != actual:
+                if isinstance(expected, AssociatedType):
+                    self._raise_error(
+                        f"Associated type '{expected.name}' has conflicting inferred bindings: {previous} and {actual}",
+                        node,
+                    )
                 self._raise_error(
                     f"Conflicting inference for type parameter '{expected.name}': {previous} and {actual}", node
                 )
@@ -279,6 +290,8 @@ class GenericAnalyzerMixin:
     def _substitute_type(self, semantic_type: SemanticType, bindings: dict[str, SemanticType]) -> SemanticType:
         if isinstance(semantic_type, TypeParameterType):
             return bindings.get(semantic_type.name, semantic_type)
+        if isinstance(semantic_type, AssociatedType):
+            return bindings.get(semantic_type.name, semantic_type)
         if isinstance(semantic_type, FunctionType):
             return FunctionType(
                 semantic_type.name,
@@ -308,7 +321,11 @@ class GenericAnalyzerMixin:
             )
         if isinstance(semantic_type, GenericType):
             return GenericType(
-                semantic_type.base, tuple(self._substitute_type(item, bindings) for item in semantic_type.arguments)
+                semantic_type.base,
+                tuple(self._substitute_type(item, bindings) for item in semantic_type.arguments),
+                tuple(
+                    (name, self._substitute_type(value, bindings)) for name, value in semantic_type.associated_bindings
+                ),
             )
         if isinstance(semantic_type, RangeType):
             return RangeType(self._substitute_type(semantic_type.element, bindings), semantic_type.inclusive)

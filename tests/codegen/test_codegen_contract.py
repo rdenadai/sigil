@@ -1,3 +1,4 @@
+import re
 from textwrap import dedent
 
 import pytest
@@ -54,19 +55,301 @@ def test_codegen_rejects_missing_node_type() -> None:
         CodeGenerator(analysis).generate()
 
 
-def test_codegen_reports_unsupported_protocol_values() -> None:
+def test_codegen_lowers_protocol_parameter_and_witness_dispatch() -> None:
     analysis = analyze(
         """
         protocol Sized:
             length: int32
 
+        class Box:
+            implements Sized
+            length: int32 = 41
+
         fn read(value: Sized) -> int32:
+            return value.length
+        """
+    )
+
+    ir_text = CodeGenerator(analysis).generate()
+
+    binding.parse_assembly(ir_text).verify()
+    assert "sigil.protocol.Sized" in ir_text
+    assert "sigil.witness.Sized.Box" in ir_text
+    assert 'define i32 @"read"' in ir_text
+    assert "protocol_field_read" in ir_text
+
+
+def test_codegen_lowers_parameterized_protocol_value_with_witness_dispatch() -> None:
+    analysis = analyze(
+        """
+        protocol Container[T]:
+            value: T
+            fn get(self) -> T
+
+        class Box:
+            implements Container[int32]
+            value: int32 = 41
+
+            fn get(self) -> int32:
+                return self.value
+
+        fn read(value: Container[int32]) -> int32:
+            return value.get() + value.value
+        """
+    )
+
+    ir_text = CodeGenerator(analysis).generate()
+
+    binding.parse_assembly(ir_text).verify()
+    assert "sigil.witness.Container.Box" in ir_text
+    assert "protocol_method" in ir_text
+    assert "protocol_field_read" in ir_text
+
+
+def test_codegen_boxes_concrete_return_as_protocol_value() -> None:
+    analysis = analyze(
+        """
+        protocol Sized:
+            fn value(self) -> int32
+
+        class Box:
+            implements Sized
+
+            fn value(self) -> int32:
+                return 41
+
+        fn make() -> Sized:
+            return Box()
+        """
+    )
+
+    ir_text = CodeGenerator(analysis).generate()
+
+    binding.parse_assembly(ir_text).verify()
+
+
+def test_codegen_lowers_associated_option_return_without_reboxing() -> None:
+    analysis = analyze(
+        """
+        protocol Producer:
+            type Item
+            fn get(self) -> Option[Item]
+
+        class Box:
+            implements Producer[Item=int32]
+
+            fn get(self) -> Option[int32]:
+                return 41
+        """
+    )
+
+    ir_text = CodeGenerator(analysis).generate()
+
+    binding.parse_assembly(ir_text).verify()
+
+
+def test_codegen_lowers_compound_protocol_field_assignment() -> None:
+    analysis = analyze(
+        """
+        protocol Counter:
+            value: int32
+
+        class Box:
+            implements Counter
+            value: int32 = 1
+
+        fn increment(counter: Counter) -> int32:
+            counter.value += 1
+            return counter.value
+        """
+    )
+
+    ir_text = CodeGenerator(analysis).generate()
+
+    binding.parse_assembly(ir_text).verify()
+
+
+def test_codegen_preserves_associated_protocol_binding_in_witness_signature() -> None:
+    analysis = analyze(
+        """
+        protocol Producer:
+            type Item
+            fn get(self) -> Item
+
+        class Box:
+            implements Producer[Item=int32]
+
+            fn get(self) -> int32:
+                return 42
+
+        fn read(value: Producer[Item=int32]) -> int32:
+            return value.get()
+        """
+    )
+
+    ir_text = CodeGenerator(analysis).generate()
+
+    binding.parse_assembly(ir_text).verify()
+    assert "sigil.witness.Producer.Box" in ir_text
+    assert 'define i32 @"sigil.protocol.Producer.Box.get"' in ir_text
+
+
+def test_codegen_lowers_protocol_field_assignment() -> None:
+    analysis = analyze(
+        """
+        protocol Sized:
+            length: int32
+
+        class Box:
+            implements Sized
+            length: int32 = 1
+
+        fn update(value: Sized) -> int32:
+            value.length := 42
+            return value.length
+        """
+    )
+
+    ir_text = CodeGenerator(analysis).generate()
+
+    binding.parse_assembly(ir_text).verify()
+    assert "sigil.protocol.Sized.Box.length.write" in ir_text
+
+
+def test_codegen_checks_protocol_self_arguments_at_erased_boundary() -> None:
+    analysis = analyze(
+        """
+        protocol Comparable:
+            fn compare(self, other: Self) -> int32
+
+        class Number:
+            implements Comparable
+
+            fn compare(self, other: Self) -> int32:
+                return 0
+        """
+    )
+
+    ir_text = CodeGenerator(analysis).generate()
+
+    binding.parse_assembly(ir_text).verify()
+    assert "self_mismatch" in ir_text
+
+
+def test_codegen_reboxes_protocol_self_return() -> None:
+    analysis = analyze(
+        """
+        protocol Cloneable:
+            fn clone(self) -> Self
+
+        class Box:
+            implements Cloneable
+            value: int32 = 42
+
+            fn clone(self) -> Box:
+                return self
+        """
+    )
+
+    ir_text = CodeGenerator(analysis).generate()
+
+    binding.parse_assembly(ir_text).verify()
+    assert "sigil.protocol.Cloneable.Box.clone" in ir_text
+
+
+def test_codegen_lowers_protocol_option_self_return() -> None:
+    analysis = analyze(
+        """
+        protocol Cloneable:
+            fn clone(self) -> Option[Self]
+
+        class Box:
+            implements Cloneable
+
+            fn clone(self) -> Option[Box]:
+                return self
+
+        fn read(value: Cloneable) -> Option[Cloneable]:
+            return value.clone()
+        """
+    )
+
+    ir_text = CodeGenerator(analysis).generate()
+
+    binding.parse_assembly(ir_text).verify()
+
+
+def test_codegen_lowers_protocol_bound_generic_receiver() -> None:
+    analysis = analyze(
+        """
+        protocol Producer:
+            type Item
+            fn get(self) -> Item
+
+        class Box:
+            implements Producer[Item=int32]
+
+            fn get(self) -> int32:
+                return 41
+
+        fn read[T: Producer[Item=int32]](value: T) -> int32:
+            return value.get()
+
+        fn main() -> int32:
+            return read(Box())
+        """
+    )
+
+    ir_text = CodeGenerator(analysis).generate()
+
+    binding.parse_assembly(ir_text).verify()
+
+
+def test_codegen_selects_unique_witness_for_bare_associated_protocol() -> None:
+    analysis = analyze(
+        """
+        protocol Producer:
+            type Item
+            fn get(self) -> Item
+
+        class Box:
+            fn get(self) -> int32:
+                return 41
+
+        fn consume(value: Producer) -> int32:
+            return 0
+
+        fn main() -> int32:
+            return consume(Box())
+        """
+    )
+
+    ir_text = CodeGenerator(analysis).generate()
+
+    binding.parse_assembly(ir_text).verify()
+
+
+def test_codegen_passes_protocol_data_and_witness_for_option_ownership() -> None:
+    analysis = analyze(
+        """
+        protocol Sized:
+            length: int32
+
+        class Box:
+            implements Sized
+            length: int32 = 42
+
+        fn keep(value: Option[Sized]) -> int32:
+            let copy: Option[Sized] = value
             return 0
         """
     )
 
-    with pytest.raises(CodegenError, match="Protocol values are not supported"):
-        CodeGenerator(analysis).generate()
+    ir_text = CodeGenerator(analysis).generate()
+
+    binding.parse_assembly(ir_text).verify()
+    assert re.search(r'call void @"sigil_protocol_retain"\(i8\* [^,]+, i8\*', ir_text)
+    assert re.search(r'call void @"sigil_protocol_release"\(i8\* [^,]+, i8\*', ir_text)
 
 
 def test_codegen_rejects_unknown_semantic_type() -> None:

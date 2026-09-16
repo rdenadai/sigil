@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from src.analyzer.base import AnalyzerBase
-from src.analyzer.schema import TypeMismatchError
+from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ProtocolSymbol, VariableSymbol
 from src.analyzer.types import (
     BOOL,
@@ -611,6 +611,8 @@ class StatementAnalyzerMixin(AnalyzerBase):
                 self._visit_ClassAttribute(member, class_symbol)
             elif member.type == ASTType.CLASS_METHOD:
                 self._visit_ClassMethod(member, class_symbol)
+        self._record_implicit_protocol_implementations(node, class_symbol)
+        self._validate_class_implements(node, class_symbol)
         self._leave_scope(previous_scope)
         self._pop_type_parameters()
         self._class_stack.pop()
@@ -621,10 +623,14 @@ class StatementAnalyzerMixin(AnalyzerBase):
         if not isinstance(protocol, ProtocolSymbol):
             self._raise_error(f"Protocol '{node.value.name}' already declared", node)
         self._protocol_self_type = TypeParameterType("Self")
+        self._protocol_associated_types = tuple(
+            member.value.name for member in node.children if member.type == ASTType.PROTOCOL_ASSOCIATED_TYPE
+        )
         self._push_type_parameters(node.value.type_parameters)
         try:
             protocol.type_parameters = node.value.type_parameters
             protocol.type_parameter_bounds = node.value.type_parameter_bounds
+            protocol.associated_types = self._protocol_associated_types
             for member in node.children:
                 if member.type == ASTType.PROTOCOL_FIELD:
                     declaration = member.value
@@ -633,7 +639,12 @@ class StatementAnalyzerMixin(AnalyzerBase):
                         if declaration.declared_type is not None
                         else self._annotation_type(declaration.attr_type, declaration.type_name)
                     )
-                    protocol.attributes[declaration.name] = VariableSymbol(declaration.name, field_type)
+                    self._validate_protocol_self_type(
+                        protocol.name, "field", declaration.name, field_type, allow_direct_self=False, node=member
+                    )
+                    protocol.attributes[declaration.name] = VariableSymbol(
+                        declaration.name, field_type, is_mutable=True
+                    )
                 elif member.type == ASTType.PROTOCOL_METHOD:
                     function = member.value.fn
                     parameters = tuple(
@@ -651,22 +662,144 @@ class StatementAnalyzerMixin(AnalyzerBase):
                         if function.return_type_node is not None
                         else self._annotation_type(function.return_type, function.return_type_name)
                     )
+                    signature = FunctionType(
+                        function.name,
+                        parameters,
+                        returns,
+                        tuple(parameter.name for parameter in function.params),
+                        tuple(parameter.default for parameter in function.params),
+                    )
+                    self._validate_protocol_method_self_types(protocol.name, function.name, signature, node=member)
                     protocol.methods[function.name] = FunctionSymbol(
                         function.name,
-                        FunctionType(
-                            function.name,
-                            parameters,
-                            returns,
-                            tuple(parameter.name for parameter in function.params),
-                            tuple(parameter.default for parameter in function.params),
-                        ),
+                        signature,
                         declaration=member,
                     )
-                elif member.type == ASTType.PROTOCOL_ASSOCIATED_TYPE:
-                    protocol.associated_types.add(member.value.name)
         finally:
             self._pop_type_parameters()
             self._protocol_self_type = None
+            self._protocol_associated_types = ()
+
+    def _validate_class_implements(self, node: ASTNode, class_symbol: ClassSymbol) -> None:
+        implemented_protocols: set[str] = set()
+        for implementation in node.metadata.get("implements", ()):
+            protocol = self.current_scope.lookup(str(implementation.value))
+            if not isinstance(protocol, ProtocolSymbol):
+                self._raise_error(f"Unknown protocol '{implementation.value}'", implementation)
+            if protocol.name in implemented_protocols:
+                self._raise_error(f"Protocol '{protocol.name}' is implemented more than once", implementation)
+            implemented_protocols.add(protocol.name)
+            positional: list[SemanticType] = []
+            bindings: dict[str, SemanticType] = {}
+            for argument in implementation.children:
+                value = argument.children[0] if argument.type == ASTType.NAMED_ARGUMENT else argument
+                argument_type = self._type_from_ast(value)
+                if isinstance(argument_type, UnknownType) and value.type == ASTType.IDENTIFIER:
+                    self._raise_error(f"Unknown type '{value.value}'", value)
+                if argument.type == ASTType.NAMED_ARGUMENT:
+                    name = str(argument.value)
+                    if name not in protocol.associated_types:
+                        self._raise_error(f"Unknown associated type '{name}' on protocol '{protocol.name}'", argument)
+                    if name in bindings:
+                        self._raise_error(f"Duplicate associated type binding '{name}'", argument)
+                    bindings[name] = argument_type
+                else:
+                    positional.append(argument_type)
+            if len(positional) != len(protocol.type_parameters):
+                self._raise_error(
+                    f"Generic protocol '{protocol.name}' expects {len(protocol.type_parameters)} argument(s), "
+                    f"got {len(positional)}",
+                    implementation,
+                )
+            bindings.update(zip(protocol.type_parameters, positional, strict=True))
+            bindings["Self"] = class_symbol.type
+            self._infer_implemented_associated_types(protocol, class_symbol, node, bindings)
+            missing = [name for name in protocol.associated_types if name not in bindings]
+            if missing:
+                self._raise_error(
+                    f"Protocol '{protocol.name}' requires explicit associated type binding '{missing[0]}'", node
+                )
+            self._validate_protocol_conformance(protocol.type, class_symbol.type, node, tuple(positional), bindings)
+
+    def _record_implicit_protocol_implementations(self, node: ASTNode, class_symbol: ClassSymbol) -> None:
+        scope = self.current_scope.enclosing_scope or self.current_scope
+        for protocol in scope.symbols.values():
+            if not isinstance(protocol, ProtocolSymbol) or protocol.type_parameters:
+                continue
+            bindings: dict[str, SemanticType] = {}
+            if protocol.associated_types:
+                try:
+                    self._infer_implemented_associated_types(protocol, class_symbol, node, bindings)
+                except SemanticError:
+                    continue
+                if any(name not in bindings for name in protocol.associated_types):
+                    continue
+            try:
+                self._validate_protocol_conformance(protocol.type, class_symbol.type, node, (), bindings)
+            except SemanticError:
+                continue
+            implementation = (
+                GenericType(protocol.type, (), tuple((name, bindings[name]) for name in protocol.associated_types))
+                if protocol.associated_types
+                else protocol.type
+            )
+            class_symbol.protocol_implementations.setdefault(protocol.name, implementation)
+
+    def _infer_implemented_associated_types(
+        self, protocol: ProtocolSymbol, class_symbol: ClassSymbol, node: ASTNode, bindings: dict[str, SemanticType]
+    ) -> None:
+        receiver_type = (
+            GenericType(
+                class_symbol.type,
+                tuple(
+                    self._lookup_type_parameter(name) or TypeParameterType(name)
+                    for name in class_symbol.type_parameters
+                ),
+            )
+            if class_symbol.type_parameters
+            else class_symbol.type
+        )
+        for name, requirement in protocol.attributes.items():
+            actual = self._class_member(class_symbol, name, "attributes")
+            if actual is not None:
+                owner = self._member_owner(class_symbol, name, "attributes")
+                actual_type = self._substitute_type(
+                    actual.type, self._base_type_bindings(class_symbol, owner, receiver_type)
+                )
+                self._infer_type_arguments(requirement.type, actual_type, bindings, node)
+        for name, requirement in protocol.methods.items():
+            actual = self._class_member(class_symbol, name, "methods")
+            if actual is not None:
+                owner = self._member_owner(class_symbol, name, "methods")
+                actual_type = self._substitute_type(
+                    actual.type, self._base_type_bindings(class_symbol, owner, receiver_type)
+                )
+                if actual.declaration is not None and actual.declaration.value.fn.params:
+                    parameters = list(actual_type.parameters)
+                    if actual.declaration.value.fn.params[0].name == "self":
+                        parameters[0] = class_symbol.type
+                    actual_type = FunctionType(
+                        actual_type.name,
+                        tuple(parameters),
+                        actual_type.returns,
+                        actual_type.parameter_names,
+                        actual_type.defaults,
+                    )
+                self._infer_type_arguments(requirement.type, actual_type, bindings, node)
+
+    def _class_member(self, class_symbol: ClassSymbol, name: str, kind: str):
+        for owner_name in (class_symbol.name,) + class_symbol.mro[1:]:
+            owner = self.current_scope.lookup(owner_name)
+            if isinstance(owner, ClassSymbol) and name in getattr(owner, kind):
+                return getattr(owner, kind)[name]
+        return None
+
+    def _member_owner(self, class_symbol: ClassSymbol, name: str, kind: str) -> str:
+        for owner_name in (class_symbol.name,) + class_symbol.mro[1:]:
+            owner = self.current_scope.lookup(owner_name)
+            if isinstance(owner, ClassSymbol) and name in getattr(owner, kind):
+                return owner_name
+        return class_symbol.name
 
     def _visit_ClassAttribute(self, node: ASTNode, class_symbol: ClassSymbol) -> None:
         """Analyze and register a class attribute."""

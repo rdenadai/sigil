@@ -98,7 +98,9 @@ class StatementCodegenMixin:
                 value = (
                     self._emit_expression(
                         statement.children[0],
-                        current_return_type if isinstance(current_return_type, OptionType) else None,
+                        current_return_type
+                        if isinstance(current_return_type, OptionType) or self._protocol_value_type(current_return_type)
+                        else None,
                     )
                     if statement.children
                     else (
@@ -122,8 +124,8 @@ class StatementCodegenMixin:
                 if statement.value != "super":
                     self._release_managed(value, self._analysis["node_types"].get(id(statement)))
             elif statement.type == ASTType.CLASS_MEMBER_ACCESS:
-                value = self._emit_expression(statement)
-                self._release_managed(value, self._analysis["node_types"].get(id(statement)))
+                # Field reads borrow the value owned by their receiver.
+                self._emit_expression(statement)
             elif statement.type == ASTType.ASSERT_STATEMENT:
                 self._emit_assert(statement)
             elif statement.type == ASTType.BREAK_STATEMENT:
@@ -556,7 +558,9 @@ class StatementCodegenMixin:
                 self._emit_assignment(statement)
             elif statement.type in {ASTType.CLASS_MEMBER_ACCESS, ASTType.CALL_EXPRESSION}:
                 value = self._emit_expression(statement)
-                self._release_managed(value, self._analysis["node_types"].get(id(statement)))
+                semantic_type = self._analysis["node_types"].get(id(statement))
+                if statement.type != ASTType.CLASS_MEMBER_ACCESS:
+                    self._release_managed(value, semantic_type)
             elif statement.type == ASTType.CONDITIONAL_STATEMENT:
                 if self._emit_conditional(statement, "main", is_main=True):
                     return
@@ -602,6 +606,9 @@ class StatementCodegenMixin:
                 return None
             name = f"sigil_map_{self._map_suffix(semantic_type)}_{operation}"
             function_type = ir.FunctionType(ir.VoidType(), (map_type.as_pointer(),))
+        elif self._protocol_value_type(semantic_type):
+            name = f"sigil_protocol_{operation}"
+            function_type = ir.FunctionType(ir.VoidType(), (ir.IntType(8).as_pointer(), ir.IntType(8).as_pointer()))
         elif isinstance(semantic_type, (ClassType, GenericType)):
             name = f"sigil_class_{operation}"
             function_type = ir.FunctionType(ir.VoidType(), (ir.IntType(8).as_pointer(),))
@@ -634,11 +641,19 @@ class StatementCodegenMixin:
             continue_block = self._builder.function.append_basic_block("after_retain_option")
             self._builder.cbranch(present, retain_block, continue_block)
             self._builder.position_at_end(retain_block)
-            if isinstance(semantic_type.inner, FunctionType):
+            if self._protocol_value_type(semantic_type.inner):
+                payload_data = self._builder.extract_value(payload, 0, name="option_protocol_data_to_retain")
+                payload_witness = self._builder.bitcast(
+                    self._builder.extract_value(payload, 1, name="option_protocol_witness_to_retain"),
+                    ir.IntType(8).as_pointer(),
+                )
+                self._builder.call(runtime, (payload_data, payload_witness))
+            elif isinstance(semantic_type.inner, FunctionType):
                 payload = self._builder.extract_value(payload, 1, name="option_callable_environment_to_retain")
             elif isinstance(semantic_type.inner, (ClassType, GenericType)):
                 payload = self._builder.bitcast(payload, ir.IntType(8).as_pointer())
-            self._builder.call(runtime, (payload,))
+            if not self._protocol_value_type(semantic_type.inner):
+                self._builder.call(runtime, (payload,))
             self._builder.branch(continue_block)
             self._builder.position_at_end(continue_block)
             return
@@ -648,6 +663,10 @@ class StatementCodegenMixin:
         if isinstance(semantic_type, FunctionType):
             value = self._builder.extract_value(value, 1, name="closure_environment_to_retain")
             self._builder.call(runtime, (value,))
+            return
+        if self._protocol_value_type(semantic_type):
+            witness = self._builder.bitcast(self._builder.extract_value(value, 1), ir.IntType(8).as_pointer())
+            self._builder.call(runtime, (self._builder.extract_value(value, 0), witness))
             return
         if isinstance(semantic_type, (ClassType, GenericType)):
             value = self._builder.bitcast(value, ir.IntType(8).as_pointer(), name="class_to_retain")
@@ -665,11 +684,19 @@ class StatementCodegenMixin:
             continue_block = self._builder.function.append_basic_block("after_release_option")
             self._builder.cbranch(present, release_block, continue_block)
             self._builder.position_at_end(release_block)
-            if isinstance(semantic_type.inner, FunctionType):
+            if self._protocol_value_type(semantic_type.inner):
+                payload_data = self._builder.extract_value(payload, 0, name="option_protocol_data_to_release")
+                payload_witness = self._builder.bitcast(
+                    self._builder.extract_value(payload, 1, name="option_protocol_witness_to_release"),
+                    ir.IntType(8).as_pointer(),
+                )
+                self._builder.call(runtime, (payload_data, payload_witness))
+            elif isinstance(semantic_type.inner, FunctionType):
                 payload = self._builder.extract_value(payload, 1, name="option_callable_environment_to_release")
             elif isinstance(semantic_type.inner, (ClassType, GenericType)):
                 payload = self._builder.bitcast(payload, ir.IntType(8).as_pointer())
-            self._builder.call(runtime, (payload,))
+            if not self._protocol_value_type(semantic_type.inner):
+                self._builder.call(runtime, (payload,))
             self._builder.branch(continue_block)
             self._builder.position_at_end(continue_block)
             return
@@ -679,6 +706,10 @@ class StatementCodegenMixin:
         if isinstance(semantic_type, FunctionType):
             value = self._builder.extract_value(value, 1, name="closure_environment_to_release")
             self._builder.call(runtime, (value,))
+            return
+        if self._protocol_value_type(semantic_type):
+            witness = self._builder.bitcast(self._builder.extract_value(value, 1), ir.IntType(8).as_pointer())
+            self._builder.call(runtime, (self._builder.extract_value(value, 0), witness))
             return
         if isinstance(semantic_type, (ClassType, GenericType)):
             value = self._builder.bitcast(value, ir.IntType(8).as_pointer(), name="class_to_release")
@@ -694,6 +725,8 @@ class StatementCodegenMixin:
             self._map_locals.append((slot, semantic_type))
         elif isinstance(semantic_type, ClassType):
             self._class_locals.append((slot, semantic_type))
+        elif self._protocol_value_type(semantic_type):
+            self._option_locals.append((slot, semantic_type))
         elif isinstance(semantic_type, FunctionType):
             self._closure_locals[str(len(self._closure_locals))] = slot
         elif (
@@ -763,7 +796,53 @@ class StatementCodegenMixin:
             receiver_slot = self._locals.get(str(target.value))
             receiver_type = self._local_semantic_types.get(str(target.value))
             member = target.children[0]
-            if receiver_slot is None or not isinstance(receiver_type, (ClassType, GenericType)):
+            if receiver_slot is None:
+                raise self._error("Cannot lower unresolved class field assignment")
+            if self._protocol_value_type(receiver_type):
+                protocol_name = self._protocol_global_name(receiver_type)
+                field_name = str(member.value)
+                field = self._analysis["symbols"][protocol_name].attributes.get(field_name)
+                if field is None:
+                    raise self._error(f"Unknown protocol field '{field_name}'")
+                field_type = field.type
+                if isinstance(receiver_type, GenericType):
+                    bindings = dict(
+                        zip(
+                            self._analysis["symbols"][protocol_name].type_parameters,
+                            receiver_type.arguments,
+                            strict=True,
+                        )
+                    )
+                    bindings.update(dict(receiver_type.associated_bindings))
+                    field_type = self._substitute_type(field_type, bindings)
+                operator = node.token.value if node.token is not None else "="
+                receiver = self._builder.load(receiver_slot, name=str(target.value))
+                data = self._builder.extract_value(receiver, 0, name="protocol_data")
+                witness = self._builder.extract_value(receiver, 1, name="protocol_witness")
+                read_slot = self._protocol_slots[protocol_name][f"{field_name}.read"]
+                read_pointer = self._builder.gep(
+                    witness, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), read_slot)]
+                )
+                read_type = ir.FunctionType(self._llvm_type(field_type), (ir.IntType(8).as_pointer(),))
+                read_callee = self._builder.bitcast(self._builder.load(read_pointer), read_type.as_pointer())
+                current = self._builder.call(read_callee, (data,), name="protocol_field_read")
+                if operator not in {"=", ":="}:
+                    right_type = field_type.inner if isinstance(field_type, OptionType) else field_type
+                    right = self._emit_expression(node.children[1], right_type)
+                    value = self._emit_compound_value(operator, current, right, field_type)
+                else:
+                    value = self._emit_expression(node.children[1], field_type)
+                write_slot = self._protocol_slots[protocol_name][f"{field_name}.write"]
+                write_pointer = self._builder.gep(
+                    witness, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), write_slot)]
+                )
+                write_type = ir.FunctionType(ir.VoidType(), (ir.IntType(8).as_pointer(), self._llvm_type(field_type)))
+                write_callee = self._builder.bitcast(self._builder.load(write_pointer), write_type.as_pointer())
+                self._builder.call(write_callee, (data, value), name="protocol_field_write")
+                if node.children[1].type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
+                    self._release_managed(value, field_type)
+                return value
+            if not isinstance(receiver_type, (ClassType, GenericType)):
                 raise self._error("Cannot lower unresolved class field assignment")
             layout_name = (
                 self._specialized_class_name(receiver_type.base.name, receiver_type.arguments)

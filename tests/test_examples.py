@@ -10,6 +10,8 @@ import pytest
 
 from src.lexer.lexer import Lexer
 from src.parser.parser import Parser
+from src.analyzer import SemanticAnalyzer
+from src.codegen import CodeGenerator
 
 
 EXAMPLES_DIR = Path("docs/examples")
@@ -56,3 +58,12 @@ def _example_cases() -> list[pytest.param]:
 def test_example_parses(path: Path) -> None:
     src = path.read_text(encoding="utf-8").splitlines()
     Parser(Lexer(filename=str(path), lines=src).tokenize()).parse()
+
+
+def test_protocol_example_analyzes_and_generates() -> None:
+    path = EXAMPLES_DIR / "03-advanced/16-protocols.sl"
+    src = path.read_text(encoding="utf-8").splitlines()
+    ast = Parser(Lexer(filename=str(path), lines=src).tokenize()).parse()
+    analysis = SemanticAnalyzer(ast).analyze()
+
+    CodeGenerator(analysis).generate()

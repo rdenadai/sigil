@@ -16,6 +16,16 @@ void sigil_class_release(void *object) {
     }
 }
 
+void sigil_protocol_retain(void *object, void *witness) {
+    (void)witness;
+    sigil_class_retain(object);
+}
+
+void sigil_protocol_release(void *object, void *witness) {
+    (void)witness;
+    sigil_class_release(object);
+}
+
 typedef void (*sigil_closure_destructor)(void *environment);
 
 typedef struct {

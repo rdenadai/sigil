@@ -74,3 +74,25 @@ def test_declarations_parse_type_expression_bounds(parse) -> None:
     bound = ast["body"][1].value.type_parameter_bounds[0]
     assert bound.type == ASTType.GENERIC_TYPE
     assert bound.value == "union"
+
+
+def test_class_preserves_protocol_implementations_and_associated_bindings(parse) -> None:
+    ast = parse("class Box:\n    implements Iterator[Item = int32], Comparable\n    value: int32\n")
+
+    declaration = ast["body"][0]
+    implementations = declaration.metadata["implements"]
+    assert [implementation.value for implementation in implementations] == ["Iterator", "Comparable"]
+    iterator = implementations[0]
+    assert iterator.type == ASTType.GENERIC_TYPE
+    binding = iterator.children[0]
+    assert binding.type == ASTType.NAMED_ARGUMENT
+    assert binding.value == "Item"
+    assert binding.children[0].value == TokenAnnotationTypes.INT32
+
+
+def test_class_preserves_positional_protocol_type_arguments(parse) -> None:
+    ast = parse("class Box:\n    implements Container[int32]\n")
+
+    implementation = ast["body"][0].metadata["implements"][0]
+    assert implementation.type == ASTType.GENERIC_TYPE
+    assert [argument.value for argument in implementation.children] == [TokenAnnotationTypes.INT32]

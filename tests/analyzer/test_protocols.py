@@ -34,6 +34,414 @@ def test_protocol_is_registered_with_generic_signature_requirements() -> None:
     assert protocol.methods["get"].type.returns == "T"
 
 
+def test_protocol_associated_types_preserve_declaration_order() -> None:
+    result = analyze(
+        """
+        protocol Pair:
+            type Key
+            type Value
+            first: Key
+            second: Value
+        """
+    )
+
+    assert result["symbols"]["Pair"].associated_types == ("Key", "Value")
+
+
+def test_class_implements_protocol_with_inferred_associated_type() -> None:
+    result = analyze(
+        """
+        protocol SizedValue:
+            type Value
+            value: Value
+            fn get(self) -> Value
+
+        class Box:
+            implements SizedValue
+            value: int32 = 0
+
+            fn get(self) -> int32:
+                return self.value
+        """
+    )
+
+    assert result["diagnostics"] == []
+
+
+def test_class_implements_protocol_accepts_explicit_associated_binding() -> None:
+    result = analyze(
+        """
+        protocol SizedValue:
+            type Value
+            value: Value
+
+        class Box:
+            implements SizedValue[Value=int32]
+            value: int32 = 0
+        """
+    )
+
+    assert result["diagnostics"] == []
+
+
+def test_protocol_fields_are_writable_requirements() -> None:
+    result = analyze(
+        """
+        protocol Counter:
+            value: int32
+        """
+    )
+
+    assert result["symbols"]["Counter"].attributes["value"].is_mutable is True
+
+
+def test_class_implements_protocol_rejects_const_field_for_writable_requirement() -> None:
+    rejects(
+        """
+        protocol Counter:
+            value: int32
+
+        class Box:
+            implements Counter
+            const value: int32 = 0
+        """,
+        "Protocol 'Counter' field 'value' must be mutable",
+    )
+
+
+def test_class_implements_protocol_rejects_duplicate_associated_bindings() -> None:
+    rejects(
+        """
+        protocol Producer:
+            type Item
+            fn get(self) -> Item
+
+        class Box:
+            implements Producer[Item=int32, Item=string]
+            fn get(self) -> int32:
+                return 1
+        """,
+        "Duplicate associated type binding 'Item'",
+    )
+
+
+def test_duplicate_protocol_implementations_are_rejected() -> None:
+    rejects(
+        """
+        protocol Marker:
+            type Item
+
+        class Box:
+            implements Marker[Item=int32], Marker[Item=string]
+        """,
+        "Protocol 'Marker' is implemented more than once",
+    )
+
+
+def test_protocol_annotation_rejects_duplicate_associated_bindings() -> None:
+    rejects(
+        """
+        protocol Producer:
+            type Item
+
+        fn read(value: Producer[Item=int32, Item=string]) -> None:
+            return
+        """,
+        "Duplicate associated type binding 'Item'",
+    )
+
+
+def test_protocol_annotation_rejects_unknown_associated_type_binding() -> None:
+    rejects(
+        """
+        protocol Producer:
+            type Item
+
+        fn read(value: Producer[Missing=int32]) -> None:
+            return
+        """,
+        "Unknown associated type 'Missing' on protocol 'Producer'",
+    )
+
+
+def test_protocol_rejects_duplicate_associated_type_declarations() -> None:
+    rejects(
+        """
+        protocol Producer:
+            type Item
+            type Item
+        """,
+        "Duplicate associated type 'Item'",
+    )
+
+
+def test_associated_bindings_are_canonicalized_by_protocol_order() -> None:
+    result = analyze(
+        """
+        protocol Pair:
+            type Left
+            type Right
+            left: Left
+            right: Right
+
+        class Box:
+            left: int32 = 1
+            right: string = 'ok'
+
+        fn read(value: Pair[Right=string, Left=int32]) -> int32:
+            return value.left
+
+        fn main() -> int32:
+            return read(Box())
+        """
+    )
+
+    assert result["symbols"]["Box"].protocol_implementations["Pair"].associated_bindings == (
+        ("Left", "int32"),
+        ("Right", "string"),
+    )
+
+
+def test_protocol_annotation_rejects_unknown_type_arguments() -> None:
+    rejects(
+        """
+        protocol Container[T]:
+            value: T
+
+        fn read(value: Container[Missing]) -> None:
+            return
+        """,
+        "Unknown type 'Missing'",
+    )
+
+
+def test_implements_rejects_unknown_type_arguments() -> None:
+    rejects(
+        """
+        protocol Marker[T]:
+            value: T
+
+        class Box:
+            implements Marker[Missing]
+        """,
+        "Unknown type 'Missing'",
+    )
+
+
+def test_implements_rejects_unknown_associated_type_binding() -> None:
+    rejects(
+        """
+        protocol Producer:
+            type Item
+
+        class Box:
+            implements Producer[Item=Missing]
+        """,
+        "Unknown type 'Missing'",
+    )
+
+
+def test_generic_associated_protocol_is_not_implicitly_registered() -> None:
+    result = analyze(
+        """
+        protocol Producer[T]:
+            type Item
+            fn get(self) -> Item
+
+        class Box:
+            fn get(self) -> int32:
+                return 1
+        """
+    )
+
+    assert "Producer" not in result["symbols"]["Box"].protocol_implementations
+
+
+def test_protocol_self_field_is_rejected_with_source_location() -> None:
+    rejects(
+        """
+        protocol Link:
+            next: Self
+        """,
+        "uses unsupported nested Self type",
+    )
+
+
+def test_partial_structural_match_does_not_register_protocol_implementation() -> None:
+    result = analyze(
+        """
+        protocol Producer:
+            type Item
+            fn get(self) -> Item
+            fn reset(self) -> None
+
+        class Broken:
+            fn get(self) -> int32:
+                return 1
+        """
+    )
+
+    assert "Producer" not in result["symbols"]["Broken"].protocol_implementations
+
+
+def test_conflicting_structural_protocol_views_are_rejected() -> None:
+    rejects(
+        """
+        protocol Producer:
+            type Item
+            fn get(self) -> Item
+
+        class Box:
+            fn get(self) -> int32:
+                return 1
+
+        fn read_int(value: Producer[Item=int32]) -> int32:
+            return value.get()
+
+        fn read_string(value: Producer[Item=string]) -> string:
+            return value.get()
+
+        fn main() -> int32:
+            let text: string = read_string(Box())
+            return read_int(Box())
+        """,
+        "conflicting associated type bindings",
+    )
+
+
+def test_class_implements_protocol_requires_binding_when_associated_type_is_ambiguous() -> None:
+    rejects(
+        """
+        protocol Pair:
+            type Value
+            first: Value
+            second: Value
+
+        class Box:
+            implements Pair
+            first: int32 = 0
+            second: string = ''
+        """,
+        "Associated type 'Value' has conflicting inferred bindings",
+    )
+
+
+def test_class_implements_protocol_requires_explicit_binding_when_not_inferable() -> None:
+    rejects(
+        """
+        protocol Marker:
+            type Value
+
+        class Box:
+            implements Marker
+        """,
+        "requires explicit associated type binding 'Value'",
+    )
+
+
+def test_protocol_associated_type_is_substituted_in_generic_member() -> None:
+    result = analyze(
+        """
+        protocol Producer:
+            type Value
+            fn values(self) -> list[Value]
+
+        class Box:
+            implements Producer
+
+            fn values(self) -> list[int32]:
+                return [1]
+        """
+    )
+
+    assert result["diagnostics"] == []
+
+
+def test_protocol_annotation_accepts_named_associated_binding() -> None:
+    result = analyze(
+        """
+        protocol Producer:
+            type Value
+            fn values(self) -> Value
+
+        class Box:
+            fn values(self) -> int32:
+                return 1
+
+        fn use(value: Producer[Value=int32]) -> int32:
+            return value.values()
+
+        fn main() -> None:
+            use(Box())
+        """
+    )
+
+    assert result["diagnostics"] == []
+
+
+def test_structural_associated_protocol_conformance_records_inferred_binding() -> None:
+    result = analyze(
+        """
+        protocol Producer:
+            type Item
+            fn get(self) -> Item
+
+        class Box:
+            fn get(self) -> int32:
+                return 1
+
+        fn read(value: Producer[Item=int32]) -> int32:
+            return value.get()
+
+        fn main() -> None:
+            read(Box())
+        """
+    )
+
+    implementation = result["symbols"]["Box"].protocol_implementations["Producer"]
+    assert str(implementation) == "Producer[Item=int32]"
+    assert implementation.associated_bindings == (("Item", "int32"),)
+
+
+def test_class_records_unique_implicit_associated_protocol_implementation() -> None:
+    result = analyze(
+        """
+        protocol Producer:
+            type Item
+            fn get(self) -> Item
+
+        class Box:
+            fn get(self) -> int32:
+                return 1
+        """
+    )
+
+    implementation = result["symbols"]["Box"].protocol_implementations["Producer"]
+    assert implementation.associated_bindings == (("Item", "int32"),)
+
+
+def test_protocol_bound_accepts_named_associated_binding() -> None:
+    result = analyze(
+        """
+        protocol Producer:
+            type Value
+            fn values(self) -> Value
+
+        fn use[T: Producer[Value=int32]](value: T) -> int32:
+            return value.values()
+
+        class Box:
+            fn values(self) -> int32:
+                return 1
+
+        fn main() -> None:
+            use(Box())
+        """
+    )
+
+    assert result["diagnostics"] == []
+
+
 def test_parameterized_protocol_members_use_concrete_type_arguments() -> None:
     result = analyze(
         """
@@ -535,6 +943,79 @@ def test_protocol_self_resolves_to_implementing_class() -> None:
     )
 
     assert result["diagnostics"] == []
+
+
+def test_protocol_self_is_substituted_inside_option_return() -> None:
+    result = analyze(
+        """
+        protocol Clonable:
+            fn clone(self) -> Option[Self]
+
+        class Number:
+            fn clone(self) -> Option[Self]:
+                return self
+
+        fn use(value: Clonable) -> None:
+            return
+
+        fn main() -> None:
+            use(Number())
+        """
+    )
+
+    assert result["diagnostics"] == []
+
+
+def test_protocol_associated_type_substitutions_survive_callable_and_option_wrappers() -> None:
+    result = analyze(
+        """
+        protocol Transformer:
+            type Value
+            fn apply(self, operation: Callable[Value, Value]) -> Option[Value]
+
+        class Number:
+            fn apply(self, operation: Callable[int32, int32]) -> Option[int32]:
+                return operation(1)
+
+        fn use(value: Transformer[Value=int32]) -> None:
+            return
+
+        fn main() -> None:
+            use(Number())
+        """
+    )
+
+    assert result["diagnostics"] == []
+
+
+def test_protocol_rejects_collection_self_in_method_signature() -> None:
+    rejects(
+        """
+        protocol Batch:
+            fn merge(self, values: list[Self]) -> Self
+        """,
+        "Protocol 'Batch' method 'merge' uses unsupported nested Self type 'list[Self]'",
+    )
+
+
+def test_protocol_rejects_collection_self_in_field() -> None:
+    rejects(
+        """
+        protocol Batch:
+            values: list[Self]
+        """,
+        "Protocol 'Batch' field 'values' uses unsupported nested Self type 'list[Self]'",
+    )
+
+
+def test_protocol_rejects_callable_self_in_method_signature() -> None:
+    rejects(
+        """
+        protocol Transformer:
+            fn apply(self, operation: Callable[Self, Self]) -> Self
+        """,
+        "Protocol 'Transformer' method 'apply' uses unsupported nested Self type 'Callable[Self, Self]'",
+    )
 
 
 def test_bounded_generic_call_accepts_structural_protocol_argument() -> None:

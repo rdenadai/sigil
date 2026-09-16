@@ -32,6 +32,417 @@ fn main() -> int32:
     assert result.returncode == 42, result.stderr
 
 
+def test_native_compiler_dispatches_protocol_method_and_field(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """protocol Sized:
+    length: int32
+    fn value(self) -> int32
+
+class Box:
+    implements Sized
+    length: int32 = 41
+
+    fn value(self) -> int32:
+        return self.length + 1
+
+fn read(value: Sized) -> int32:
+    return value.value() + value.length
+
+fn main() -> int32:
+    return read(Box())
+""",
+    )
+
+    assert result.returncode == 83, result.stderr
+
+
+def test_native_compiler_dispatches_inherited_protocol_method(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """protocol Sized:
+    fn value(self) -> int32
+
+class Base:
+    fn value(self) -> int32:
+        return 41
+
+class Child(Base):
+    implements Sized
+
+fn read(value: Sized) -> int32:
+    return value.value()
+
+fn main() -> int32:
+    return read(Child())
+""",
+    )
+
+    assert result.returncode == 41, result.stderr
+
+
+def test_native_compiler_dispatches_inherited_protocol_method_with_multiple_bases(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """protocol Sized:
+    fn value(self) -> int32
+
+class Left:
+    left: int32 = 40
+
+    fn value(self) -> int32:
+        return self.left
+
+class Base:
+    padding: int32 = 7
+
+class Child(Left, Base):
+    implements Sized
+
+fn read(value: Sized) -> int32:
+    return value.value()
+
+fn main() -> int32:
+    return read(Child())
+""",
+    )
+
+    assert result.returncode == 40, result.stderr
+
+
+def test_native_compiler_dispatches_protocol_self_argument(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """protocol Comparable:
+    fn compare(self, other: Self) -> int32
+
+class Box:
+    implements Comparable
+
+    fn compare(self, other: Self) -> int32:
+        return 42
+
+fn read(value: Comparable) -> int32:
+    return value.compare(value)
+
+fn main() -> int32:
+    return read(Box())
+""",
+    )
+
+    assert result.returncode == 42, result.stderr
+
+
+def test_native_compiler_dispatches_nested_protocol_field_access(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """protocol Inner:
+    value: int32
+
+protocol Outer:
+    child: Inner
+
+class Leaf:
+    implements Inner
+    value: int32 = 42
+
+class Box:
+    implements Outer
+    child: Inner
+
+    fn new(child: Inner):
+        self.child = child
+
+fn read(value: Outer) -> int32:
+    return value.child.value
+
+fn main() -> int32:
+    return read(Box(Leaf()))
+""",
+    )
+
+    assert result.returncode == 42, result.stderr
+
+
+def test_native_compiler_dispatches_inherited_protocol_field(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """protocol Sized:
+    value: int32
+
+class Base:
+    value: int32 = 42
+
+class Child(Base):
+    implements Sized
+
+fn read(value: Sized) -> int32:
+    return value.value
+
+fn main() -> int32:
+    return read(Child())
+""",
+    )
+
+    assert result.returncode == 42, result.stderr
+
+
+def test_native_compiler_dispatches_structural_associated_protocols(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """protocol Producer:
+    type Item
+    fn get(self) -> Item
+
+class Box:
+    fn get(self) -> int32:
+        return 41
+
+fn read(value: Producer[Item=int32]) -> int32:
+    return value.get()
+
+fn main() -> int32:
+    return read(Box())
+""",
+    )
+
+    assert result.returncode == 41, result.stderr
+
+
+def test_native_compiler_reboxes_protocol_self_return(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """protocol Cloneable:
+    fn clone(self) -> Self
+    value: int32
+
+class Box:
+    implements Cloneable
+    value: int32 = 42
+
+    fn clone(self) -> Box:
+        return self
+
+fn main() -> int32:
+    let value: Cloneable = Box()
+    let copy: Cloneable = value.clone()
+    return copy.value
+""",
+    )
+
+    assert result.returncode == 42, result.stderr
+
+
+def test_native_compiler_reboxes_protocol_option_self_return(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """protocol Cloneable:
+    fn clone(self) -> Option[Self]
+
+class Box:
+    implements Cloneable
+
+    fn clone(self) -> Option[Box]:
+        return self
+
+fn main() -> int32:
+    let value: Cloneable = Box()
+    let copy: Option[Cloneable] = value.clone()
+    return 42
+""",
+    )
+
+    assert result.returncode == 42, result.stderr
+
+
+def test_native_compiler_owns_managed_protocol_field_replacement(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """protocol Buffer:
+    values: list[int32]
+
+class Box:
+    implements Buffer
+    values: list[int32]
+
+    fn new(values: list[int32]):
+        self.values = values
+
+fn replace(value: Buffer) -> int32:
+    value.values := [42]
+    return value.values.get(0)
+
+fn main() -> int32:
+    return replace(Box([1]))
+""",
+    )
+
+    assert result.returncode == 42, result.stderr
+
+
+def test_native_compiler_preserves_managed_protocol_field_argument(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """protocol Buffer:
+    values: list[int32]
+
+class Box:
+    implements Buffer
+    values: list[int32]
+
+    fn new(values: list[int32]):
+        self.values = values
+
+fn first(values: list[int32]) -> int32:
+    return values.get(0)
+
+fn read(value: Buffer) -> int32:
+    return first(value.values)
+
+fn main() -> int32:
+    return read(Box([42]))
+""",
+    )
+
+    assert result.returncode == 42, result.stderr
+
+
+def test_native_compiler_returns_concrete_value_as_protocol(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """protocol Sized:
+    fn value(self) -> int32
+
+class Box:
+    implements Sized
+
+    fn value(self) -> int32:
+        return 42
+
+fn make() -> Sized:
+    return Box()
+
+fn main() -> int32:
+    let value: Sized = make()
+    return value.value()
+""",
+    )
+
+    assert result.returncode == 42, result.stderr
+
+
+def test_native_compiler_updates_protocol_field_with_compound_assignment(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """protocol Counter:
+    value: int32
+
+class Box:
+    implements Counter
+    value: int32 = 1
+
+fn increment(counter: Counter) -> int32:
+    counter.value += 1
+    return counter.value
+
+fn main() -> int32:
+    return increment(Box())
+""",
+    )
+
+    assert result.returncode == 2, result.stderr
+
+
+def test_native_compiler_dispatches_associated_option_return(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """protocol Producer:
+    type Item
+    fn get(self) -> Option[Item]
+
+class Box:
+    implements Producer[Item=int32]
+
+    fn get(self) -> Option[int32]:
+        return 41
+
+fn read(value: Producer[Item=int32]) -> int32:
+    let result: Option[int32] = value.get()
+    result += 0
+    return 41
+
+fn main() -> int32:
+    return read(Box())
+""",
+    )
+
+    assert result.returncode == 41, result.stderr
+
+
+def test_native_compiler_dispatches_distinct_generic_protocol_specializations(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """protocol Producer:
+    type Item
+    fn get(self) -> Item
+
+class Box[T]:
+    implements Producer[Item=T]
+    value: T
+
+    fn new(value: T):
+        self.value = value
+
+    fn get(self) -> T:
+        return self.value
+
+fn read_int(value: Producer[Item=int32]) -> int32:
+    return value.get()
+
+fn read_string(value: Producer[Item=string]) -> int32:
+    let text: string = value.get()
+    return len(text)
+
+fn main() -> int32:
+    let number: Box[int32] = Box[int32](41)
+    let text: Box[string] = Box[string]('ok')
+    return read_int(number) + read_string(text) - 41
+""",
+    )
+
+    assert result.returncode == 2, result.stderr
+
+
+def test_native_compiler_dispatches_structural_generic_protocol_specialization(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """protocol Producer:
+    type Item
+    fn get(self) -> Item
+
+class Box[T]:
+    value: T
+
+    fn new(value: T):
+        self.value = value
+
+    fn get(self) -> T:
+        return self.value
+
+fn read(value: Producer[Item=int32]) -> int32:
+    return value.get()
+
+fn read_string(value: Producer[Item=string]) -> int32:
+    return len(value.get())
+
+fn main() -> int32:
+    return read(Box[int32](41)) + read_string(Box[string]('ok')) - 41
+""",
+    )
+
+    assert result.returncode == 2, result.stderr
+
+
 def test_native_compiler_executes_static_method(tmp_path: Path) -> None:
     result = run_program(
         tmp_path,

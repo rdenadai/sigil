@@ -19,6 +19,7 @@ from src.analyzer.types import (
     GenericType,
     MapType,
     OptionType,
+    TypeParameterType,
     UnionType,
 )
 from src.parser.schema import ASTNode, ASTType
@@ -51,6 +52,12 @@ class ExpressionCodegenMixin:
             semantic_type = self._local_semantic_types.get(str(node.value), semantic_type)
         if semantic_type is not None and self._type_substitutions:
             semantic_type = self._substitute_type(semantic_type, self._type_substitutions)
+        if expected_type is not None and self._protocol_value_type(expected_type):
+            actual_type = self._analysis["node_types"].get(id(node))
+            if self._protocol_value_type(actual_type):
+                return self._emit_expression(node)
+            if actual_type != expected_type:
+                return self._emit_protocol_value(node, expected_type)
         length = len(node.children) if node.type == ASTType.ARRAY_LITERAL else None
         llvm_type = self._llvm_type(semantic_type, length=length)
         if (
@@ -372,7 +379,7 @@ class ExpressionCodegenMixin:
             self._type_substitutions = previous_substitutions
         return instance
 
-    def _emit_member_access(self, node: ASTNode) -> ir.Value:
+    def _emit_member_access(self, node: ASTNode, receiver_override=None, receiver_type_override=None) -> ir.Value:
         """Emit LLVM for member access and method dispatch."""
         receiver_name = "self" if node.value == "super" else str(node.value)
         member = node.children[0]
@@ -405,23 +412,101 @@ class ExpressionCodegenMixin:
                 self._release_call_temporaries(temporaries)
                 return result
         slot = self._locals.get(receiver_name)
-        receiver_type = self._local_semantic_types.get(receiver_name)
+        receiver_type = receiver_type_override or self._local_semantic_types.get(receiver_name)
+        if receiver_type_override is None and receiver_type is not None and self._type_substitutions:
+            receiver_type = self._substitute_type(receiver_type, self._type_substitutions)
         active_capture = self._active_captures.get(receiver_name)
-        if slot is None and active_capture is not None:
-            receiver_type = active_capture[1]
-        if slot is None and receiver_name in self._default_values:
-            receiver = self._default_values[receiver_name]
-            receiver_type = self._default_types.get(receiver_name)
-        elif slot is not None:
-            receiver = self._builder.load(slot, name=str(node.value))
-        elif receiver_name in self._active_captures:
-            environment, _, index = active_capture
-            field_pointer = self._builder.gep(
-                environment, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), index)], inbounds=True
-            )
-            receiver = self._builder.load(field_pointer, name=str(node.value))
+        if receiver_override is not None:
+            receiver = receiver_override
         else:
-            raise self._error(f"Cannot lower unresolved class receiver '{node.value}'")
+            if slot is None and active_capture is not None:
+                receiver_type = active_capture[1]
+            if slot is None and receiver_name in self._default_values:
+                receiver = self._default_values[receiver_name]
+                receiver_type = self._default_types.get(receiver_name)
+            elif slot is not None:
+                receiver = self._builder.load(slot, name=str(node.value))
+            elif receiver_name in self._active_captures:
+                environment, _, index = active_capture
+                field_pointer = self._builder.gep(
+                    environment, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), index)], inbounds=True
+                )
+                receiver = self._builder.load(field_pointer, name=str(node.value))
+            else:
+                raise self._error(f"Cannot lower unresolved class receiver '{node.value}'")
+        if self._protocol_value_type(receiver_type):
+            protocol_name = self._protocol_global_name(receiver_type)
+            protocol = self._analysis["symbols"][protocol_name]
+            data = self._builder.extract_value(receiver, 0, name="protocol_data")
+            witness = self._builder.extract_value(receiver, 1, name="protocol_witness")
+            if member.type != ASTType.CALL_EXPRESSION:
+                field = protocol.attributes.get(str(member.value))
+                if field is None:
+                    raise self._error(f"Unknown protocol field '{member.value}'")
+                bindings = (
+                    dict(zip(protocol.type_parameters, receiver_type.arguments, strict=True))
+                    if isinstance(receiver_type, GenericType)
+                    else {}
+                )
+                if isinstance(receiver_type, GenericType):
+                    bindings.update(dict(receiver_type.associated_bindings))
+                field_type = self._substitute_type(field.type, bindings)
+                slot = self._protocol_slots[protocol_name][f"{member.value}.read"]
+                slot_pointer = self._builder.gep(
+                    witness, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), slot)]
+                )
+                pointer = self._builder.load(slot_pointer, name="protocol_field_read")
+                function_type = ir.FunctionType(self._llvm_type(field_type), (ir.IntType(8).as_pointer(),))
+                callee = self._builder.bitcast(pointer, function_type.as_pointer(), name="protocol_field_reader")
+                field_value = self._builder.call(callee, (data,), name="protocol_field_read")
+                if member.type == ASTType.CLASS_MEMBER_ACCESS and member.children:
+                    return self._emit_member_access(member, field_value, field_type)
+                return field_value
+            method = protocol.methods.get(str(member.value))
+            if method is None:
+                raise self._error(f"Unknown protocol method '{member.value}'")
+            bindings = (
+                dict(zip(protocol.type_parameters, receiver_type.arguments, strict=True))
+                if isinstance(receiver_type, GenericType)
+                else {}
+            )
+            if isinstance(receiver_type, GenericType):
+                bindings.update(dict(receiver_type.associated_bindings))
+            signature = self._substitute_type(method.type, bindings)
+            if not signature.parameters or not isinstance(signature.parameters[0], TypeParameterType):
+                raise self._error(f"Protocol method '{protocol_name}.{member.value}' must declare Self")
+            argument_types = tuple(
+                receiver_type if isinstance(parameter, TypeParameterType) else parameter
+                for parameter in signature.parameters[1:]
+            )
+            arguments, temporaries = self._emit_call_arguments(
+                member.children,
+                member.metadata.get("bound_arguments"),
+                member.metadata.get("bound_argument_names"),
+                member.metadata.get("bound_argument_defaults"),
+                argument_types=argument_types,
+                source_indices=member.metadata.get("bound_argument_source_indices"),
+            )
+            slot = self._protocol_slots[protocol_name][str(member.value)]
+            slot_pointer = self._builder.gep(
+                witness, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), slot)]
+            )
+            pointer = self._builder.load(slot_pointer, name="protocol_method_pointer")
+            return_type = signature.returns
+            if isinstance(signature.returns, TypeParameterType):
+                return_type = receiver_type
+            elif isinstance(signature.returns, OptionType) and isinstance(signature.returns.inner, TypeParameterType):
+                return_type = OptionType(receiver_type)
+            function_type = ir.FunctionType(
+                self._protocol_return_llvm_type(signature.returns, protocol.type)
+                if isinstance(signature.returns, (TypeParameterType, OptionType))
+                else self._llvm_type(return_type),
+                [ir.IntType(8).as_pointer(), *[self._llvm_type(parameter) for parameter in argument_types]],
+            )
+            callee = self._builder.bitcast(pointer, function_type.as_pointer(), name="protocol_method")
+            result = self._builder.call(callee, [data, *arguments], name="protocol_call")
+            self._release_call_temporaries(temporaries)
+            return result
         if isinstance(receiver_type, CollectionType) and member.type == ASTType.CALL_EXPRESSION:
             call_arguments = member.metadata.get("bound_arguments", member.children)
             if receiver_type.name.startswith("list[") and member.value == "append":
@@ -619,7 +704,7 @@ class ExpressionCodegenMixin:
             if parameter_index >= len(evaluated):
                 evaluated.extend([None] * (parameter_index + 1 - len(evaluated)))
             evaluated[parameter_index] = argument
-            if node.type != ASTType.IDENTIFIER:
+            if node.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
                 semantic_type = (
                     argument_types[parameter_index]
                     if argument_types is not None and parameter_index < len(argument_types)
@@ -635,7 +720,7 @@ class ExpressionCodegenMixin:
                     expected_type = argument_types[index] if argument_types is not None else None
                     argument = self._emit_expression(node, expected_type)
                     evaluated[index] = argument
-                    if node.type != ASTType.IDENTIFIER:
+                    if node.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
                         semantic_type = (
                             argument_types[index]
                             if argument_types is not None

@@ -3,6 +3,7 @@
 from src.codegen.base import CodegenBase, CodegenError
 from src.codegen.casts import CastCodegenMixin
 from src.codegen.classes import ClassCodegenMixin
+from src.codegen.protocols import ProtocolCodegenMixin
 from src.codegen.collections import CollectionCodegenMixin
 from src.codegen.expressions import ExpressionCodegenMixin
 from src.codegen.statements import StatementCodegenMixin
@@ -10,6 +11,7 @@ from src.codegen.statements import StatementCodegenMixin
 
 class CodeGenerator(
     ClassCodegenMixin,
+    ProtocolCodegenMixin,
     StatementCodegenMixin,
     ExpressionCodegenMixin,
     CollectionCodegenMixin,

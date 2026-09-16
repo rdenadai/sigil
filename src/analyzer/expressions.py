@@ -24,6 +24,7 @@ from src.analyzer.types import (
     CollectionType,
     FunctionType,
     GenericType,
+    AssociatedType,
     MapType,
     OptionType,
     ProtocolType,
@@ -241,6 +242,50 @@ class ExpressionAnalyzerMixin(CallableAnalyzerMixin, AnalyzerBase):
             self._safe_visit(left)
             self._checking_assignment_target = previous_target
             receiver = self.current_scope.lookup(str(left.value))
+            receiver_type = receiver.type if receiver is not None else None
+            if isinstance(receiver_type, TypeParameterType):
+                receiver_type = self._type_parameter_bound_type(receiver_type.name) or receiver_type
+            if (
+                receiver_type is not None
+                and (
+                    isinstance(receiver_type, ProtocolType)
+                    or isinstance(receiver_type, GenericType)
+                    and isinstance(receiver_type.base, ProtocolType)
+                )
+                and left.children
+            ):
+                if isinstance(receiver, VariableSymbol) and not receiver.is_mutable:
+                    self._raise_error(f"Cannot assign through constant variable '{left.value}'", left)
+                protocol_type = receiver_type.base if isinstance(receiver_type, GenericType) else receiver_type
+                protocol = self.current_scope.lookup(protocol_type.name)
+                attribute = (
+                    protocol.attributes.get(str(left.children[0].value))
+                    if isinstance(protocol, ProtocolSymbol)
+                    else None
+                )
+                if attribute is None:
+                    self._raise_error(f"Unknown protocol field '{left.children[0].value}'", left)
+                if not attribute.is_mutable:
+                    self._raise_error(f"Cannot assign to constant protocol field '{left.children[0].value}'", left)
+                bindings = (
+                    dict(zip(protocol.type_parameters, receiver_type.arguments, strict=True))
+                    if isinstance(receiver_type, GenericType)
+                    else {}
+                )
+                if isinstance(receiver_type, GenericType):
+                    bindings.update(dict(receiver_type.associated_bindings))
+                attribute_type = self._substitute_type(attribute.type, bindings)
+                if assignment_operator not in {"=", ":="}:
+                    if assignment_operator == "**=":
+                        self._raise_error("Compound operator '**=' is not supported", node)
+                    self._binary_result(assignment_operator[:-1], attribute_type, right_type, node)
+                    right_type = attribute_type
+                if not self._is_assignable(attribute_type, right_type, node):
+                    self._raise_error(
+                        f"Cannot assign {self._node_type(right)} to {attribute_type}", node, TypeMismatchError
+                    )
+                self._record_type(node, attribute_type)
+                return node
             class_symbol = receiver if isinstance(receiver, ClassSymbol) else None
             if receiver is not None:
                 receiver_type = receiver.type
@@ -748,10 +793,17 @@ class ExpressionAnalyzerMixin(CallableAnalyzerMixin, AnalyzerBase):
                 signature_bindings = {"Self": receiver_type}
                 if isinstance(receiver_type, GenericType) and isinstance(receiver_type.base, ProtocolType):
                     signature_bindings.update(zip(protocol_type.type_parameters, receiver_type.arguments, strict=True))
+                    signature_bindings.update(dict(receiver_type.associated_bindings))
                 bound_type = self._type_parameter_bound_type(receiver_type.name)
                 if isinstance(bound_type, GenericType) and isinstance(bound_type.base, ProtocolType):
                     signature_bindings.update(zip(bound_type.base.type_parameters, bound_type.arguments, strict=True))
+                    signature_bindings.update(dict(bound_type.associated_bindings))
                 signature = self._substitute_type(method.type, signature_bindings)
+                if isinstance(signature.returns, AssociatedType):
+                    self._raise_error(
+                        f"Protocol '{protocol.name}' requires an associated type binding for '{signature.returns.name}'",
+                        member,
+                    )
                 self._check_call(member, signature, bound=True)
                 self._record_type(member, signature.returns)
                 self._record_type(node, signature.returns)
@@ -768,8 +820,14 @@ class ExpressionAnalyzerMixin(CallableAnalyzerMixin, AnalyzerBase):
                         if isinstance(receiver_type, GenericType)
                         else {}
                     ),
+                    **(dict(receiver_type.associated_bindings) if isinstance(receiver_type, GenericType) else {}),
                 },
             )
+            if isinstance(attribute_type, AssociatedType):
+                self._raise_error(
+                    f"Protocol '{protocol.name}' requires an associated type binding for '{attribute_type.name}'",
+                    member,
+                )
             if member.children:
                 member.metadata["receiver_type"] = attribute_type
                 self._safe_visit(member)
@@ -794,6 +852,7 @@ class ExpressionAnalyzerMixin(CallableAnalyzerMixin, AnalyzerBase):
                 bound_type = self._type_parameter_bound_type(receiver_type.name)
                 if isinstance(bound_type, GenericType) and isinstance(bound_type.base, ProtocolType):
                     signature_bindings.update(zip(bound_type.base.type_parameters, bound_type.arguments, strict=True))
+                    signature_bindings.update(dict(bound_type.associated_bindings))
                 signature = self._substitute_type(method.type, signature_bindings)
                 self._check_call(member, signature, bound=True)
                 self._record_type(member, signature.returns)
@@ -806,6 +865,7 @@ class ExpressionAnalyzerMixin(CallableAnalyzerMixin, AnalyzerBase):
             bound_type = self._type_parameter_bound_type(receiver_type.name)
             if isinstance(bound_type, GenericType) and isinstance(bound_type.base, ProtocolType):
                 signature_bindings.update(zip(bound_type.base.type_parameters, bound_type.arguments, strict=True))
+                signature_bindings.update(dict(bound_type.associated_bindings))
             attribute_type = self._substitute_type(attribute.type, signature_bindings)
             if member.children:
                 member.metadata["receiver_type"] = attribute_type
