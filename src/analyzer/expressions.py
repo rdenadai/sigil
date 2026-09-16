@@ -24,12 +24,12 @@ from src.analyzer.types import (
     CollectionType,
     FunctionType,
     GenericType,
-    ProtocolType,
-    TypeParameterType,
     MapType,
     OptionType,
+    ProtocolType,
     ResultType,
     SemanticType,
+    TypeParameterType,
     UnknownType,
     can_assign,
     common_type,
@@ -674,7 +674,9 @@ class ExpressionAnalyzerMixin(CallableAnalyzerMixin, AnalyzerBase):
                     self._check_call(member, symbol.type, bound=False)
             self._record_type(node, symbol.type.returns if isinstance(symbol.type, FunctionType) else symbol.type)
             return node
-        receiver_type = receiver.type if "receiver_type" not in node.metadata else node.metadata["receiver_type"]
+        receiver_type = node.metadata.get("receiver_type")
+        if receiver_type is None:
+            receiver_type = receiver.type
         from src.analyzer.types import CollectionType
 
         if isinstance(receiver_type, MapType) and node.children:
@@ -760,7 +762,7 @@ class ExpressionAnalyzerMixin(CallableAnalyzerMixin, AnalyzerBase):
             attribute_type = self._substitute_type(
                 attribute.type,
                 {
-                    **({"Self": receiver_type}),
+                    "Self": receiver_type,
                     **(
                         dict(zip(protocol_type.type_parameters, receiver_type.arguments, strict=True))
                         if isinstance(receiver_type, GenericType)

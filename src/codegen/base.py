@@ -23,8 +23,8 @@ from src.analyzer.types import (
     MapType,
     OptionType,
     PrimitiveType,
-    RangeType,
     ProtocolType,
+    RangeType,
     ResultType,
     TypeParameterType,
     UnionType,
@@ -172,9 +172,12 @@ class CodegenBase:
                 continue
             declaration = node.value
             symbol = self._analysis["symbols"].get(declaration.name)
-            if symbol is not None and not getattr(symbol, "type_parameters", ()):
-                if declaration.name not in self.module.globals:
-                    ir.Function(self.module, self._callable_function_type(symbol.type), name=declaration.name)
+            if (
+                symbol is not None
+                and not getattr(symbol, "type_parameters", ())
+                and declaration.name not in self.module.globals
+            ):
+                ir.Function(self.module, self._callable_function_type(symbol.type), name=declaration.name)
         for node in self._ast.get("body", []):
             if node.type == ASTType.CLASS_DECLARATION:
                 symbol = self._analysis["symbols"].get(node.value)
