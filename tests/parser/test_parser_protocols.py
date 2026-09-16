@@ -68,11 +68,7 @@ def test_declarations_preserve_parameterized_bound_metadata(parse) -> None:
 
 def test_declarations_parse_type_expression_bounds(parse) -> None:
     ast = parse(
-        "protocol Sized:\n"
-        "    length: int32\n"
-        "\n"
-        "fn use[T: union[Sized, string]](value: T) -> T:\n"
-        "    return value\n"
+        "protocol Sized:\n    length: int32\n\nfn use[T: union[Sized, string]](value: T) -> T:\n    return value\n"
     )
 
     bound = ast["body"][1].value.type_parameter_bounds[0]

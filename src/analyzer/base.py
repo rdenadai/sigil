@@ -427,7 +427,9 @@ class AnalyzerBase(NodeVisitor):
         self, expected: SemanticType, actual: SemanticType, bindings: dict[str, SemanticType]
     ) -> bool:
         expected = self._substitute_protocol_type(expected, bindings)
-        if isinstance(expected, ProtocolType) or (isinstance(expected, GenericType) and isinstance(expected.base, ProtocolType)):
+        if isinstance(expected, ProtocolType) or (
+            isinstance(expected, GenericType) and isinstance(expected.base, ProtocolType)
+        ):
             try:
                 return self._is_assignable(expected, actual)
             except SemanticError:
