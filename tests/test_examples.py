@@ -51,55 +51,53 @@ CODEGEN_FAILURES: dict[str, str] = {
 }
 
 
-def _example_cases() -> list[pytest.param]:
+def _failure_for_stage(name: str, stage: str) -> tuple[str, str] | None:
+    if name in RESERVED_FEATURES:
+        return "reserved", RESERVED_FEATURES[name]
+    if stage in {"semantic", "codegen"} and name in SEMANTIC_FAILURES:
+        return "semantic", SEMANTIC_FAILURES[name]
+    if stage == "codegen" and name in CODEGEN_FAILURES:
+        return "codegen", CODEGEN_FAILURES[name]
+    return None
+
+
+def _example_cases(stage: str) -> list[pytest.param]:
     cases: list[pytest.param] = []
     for path in sorted(EXAMPLES_DIR.rglob("*.sl")):
-        rel = path.relative_to(EXAMPLES_DIR)
-        case_id = str(rel)
-        name = path.name
-        if name in RESERVED_FEATURES:
-            feature = RESERVED_FEATURES[name]
-            cases.append(
-                pytest.param(
-                    path,
-                    id=case_id,
-                    marks=pytest.mark.xfail(
-                        strict=True,
-                        reason=f"reserved: {feature}",
-                    ),
-                )
-            )
-        elif name in SEMANTIC_FAILURES:
-            cases.append(
-                pytest.param(
-                    path,
-                    id=case_id,
-                    marks=pytest.mark.xfail(
-                        strict=True,
-                        reason=f"semantic: {SEMANTIC_FAILURES[name]}",
-                    ),
-                )
-            )
-        elif name in CODEGEN_FAILURES:
-            cases.append(
-                pytest.param(
-                    path,
-                    id=case_id,
-                    marks=pytest.mark.xfail(
-                        strict=True,
-                        reason=f"codegen: {CODEGEN_FAILURES[name]}",
-                    ),
-                )
-            )
-        else:
-            cases.append(pytest.param(path, id=case_id))
+        case_id = str(path.relative_to(EXAMPLES_DIR))
+        failure = _failure_for_stage(path.name, stage)
+        mark = pytest.mark.xfail(strict=True, reason=f"{failure[0]}: {failure[1]}") if failure else ()
+        cases.append(pytest.param(path, id=case_id, marks=mark))
     return cases
 
 
-@pytest.mark.parametrize("path", _example_cases())
-def test_example_compiles_to_verified_llvm(path: Path) -> None:
+def _parse_example(path: Path):
     src = path.read_text(encoding="utf-8").splitlines()
-    ast = Parser(Lexer(filename=str(path), lines=src).tokenize()).parse()
-    analysis = SemanticAnalyzer(ast).analyze()
+    return Parser(Lexer(filename=str(path), lines=src).tokenize()).parse()
+
+
+@pytest.mark.parametrize("path", _example_cases(stage="parse"))
+def test_example_parses(path: Path) -> None:
+    _parse_example(path)
+
+
+@pytest.mark.parametrize("path", _example_cases(stage="semantic"))
+def test_example_analyzes(path: Path) -> None:
+    SemanticAnalyzer(_parse_example(path)).analyze()
+
+
+@pytest.mark.parametrize("path", _example_cases(stage="codegen"))
+def test_example_compiles_to_verified_llvm(path: Path) -> None:
+    analysis = SemanticAnalyzer(_parse_example(path)).analyze()
     llvm_ir = CodeGenerator(analysis).generate()
     binding.parse_assembly(llvm_ir).verify()
+
+
+def test_example_failure_marks_are_scoped_to_pipeline_stage() -> None:
+    parse_cases = {case.id: case for case in _example_cases(stage="parse")}
+    semantic_cases = {case.id: case for case in _example_cases(stage="semantic")}
+    codegen_cases = {case.id: case for case in _example_cases(stage="codegen")}
+
+    assert not parse_cases["01-basics/02-variables.sl"].marks
+    assert semantic_cases["02-intermediate/08-collections.sl"].marks
+    assert codegen_cases["01-basics/02-variables.sl"].marks
