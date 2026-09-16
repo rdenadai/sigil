@@ -24,6 +24,12 @@ from src.parser.schema import ASTType
 
 
 class StatementCodegenMixin:
+    def _save_local_scope(self):
+        return dict(self._locals), dict(self._local_semantic_types), dict(self._generic_local_slots)
+
+    def _restore_local_scope(self, saved_scope) -> None:
+        self._locals, self._local_semantic_types, self._generic_local_slots = saved_scope
+
     def _emit_function(self, node, signature=None, function_name=None, type_substitutions=None):
         """Emit LLVM for a top-level function."""
         declaration = node.value
@@ -261,9 +267,11 @@ class StatementCodegenMixin:
         self._builder.cbranch(cond, body_block, exit_block)
         self._builder.position_at_end(body_block)
         body_snapshot = self._cleanup_snapshot()
+        saved_scope = self._save_local_scope()
         self._loop_targets.append((step_block, exit_block, body_snapshot))
         body_terminated = self._emit_function_block(node.children[iterable_index + 1 :], function_name, is_main)
         self._loop_targets.pop()
+        self._restore_local_scope(saved_scope)
         if not body_terminated:
             self._release_tracked_since(body_snapshot)
             self._discard_tracked_since(body_snapshot)
@@ -343,9 +351,11 @@ class StatementCodegenMixin:
             self._builder.store(element, self._locals[iterators[0].value])
             self._local_semantic_types[iterators[0].value] = element_type.element
         body_snapshot = self._cleanup_snapshot()
+        saved_scope = self._save_local_scope()
         self._loop_targets.append((step_block, exit_block, body_snapshot))
         body_terminated = self._emit_function_block(node.children[iterable_index + 1 :], None, is_main=False)
         self._loop_targets.pop()
+        self._restore_local_scope(saved_scope)
         if not body_terminated:
             self._release_tracked_since(body_snapshot)
             self._discard_tracked_since(body_snapshot)
@@ -381,6 +391,7 @@ class StatementCodegenMixin:
         self._builder.cbranch(cond, body_block, exit_block)
         self._builder.position_at_end(body_block)
         body_snapshot = self._cleanup_snapshot()
+        saved_scope = self._save_local_scope()
         self._loop_targets.append((step_block, exit_block, body_snapshot))
         byte_ptr = self._builder.gep(string_value, [current_index], inbounds=True, name="for_byte_ptr")
         byte = self._builder.load(byte_ptr, name="for_byte")
@@ -399,6 +410,7 @@ class StatementCodegenMixin:
             self._local_semantic_types[iterators[0].value] = self._analysis["node_types"][id(iterable_node)]
         body_terminated = self._emit_function_block(node.children[iterable_index + 1 :], None, is_main=False)
         self._loop_targets.pop()
+        self._restore_local_scope(saved_scope)
         if not body_terminated:
             self._release_tracked_since(body_snapshot)
             self._discard_tracked_since(body_snapshot)
@@ -442,7 +454,9 @@ class StatementCodegenMixin:
             if branch.type == ASTType.ELSE_STATEMENT:
                 has_else = True
                 snapshot = self._cleanup_snapshot()
+                saved_scope = self._save_local_scope()
                 terminated = self._emit_function_block(branch.children, function_name, is_main)
+                self._restore_local_scope(saved_scope)
                 branch_terminations.append(terminated)
                 if not terminated:
                     self._release_tracked_since(snapshot)
@@ -457,7 +471,9 @@ class StatementCodegenMixin:
 
             self._builder.position_at_end(then_block)
             snapshot = self._cleanup_snapshot()
+            saved_scope = self._save_local_scope()
             terminated = self._emit_function_block(branch.children, function_name, is_main)
+            self._restore_local_scope(saved_scope)
             branch_terminations.append(terminated)
             if not terminated:
                 self._release_tracked_since(snapshot)
@@ -716,7 +732,7 @@ class StatementCodegenMixin:
             specializations = {
                 (tuple(call.metadata["resolved_type_arguments"]), call.metadata["specialized_signature"])
                 for call in self._nodes(self._ast)
-                if call.type == ASTType.CALL_EXPRESSION
+                if call.type in {ASTType.CALL_EXPRESSION, ASTType.IDENTIFIER}
                 and call.value == declaration.name
                 and call.metadata.get("function_declaration_id") == id(node)
                 and "resolved_type_arguments" in call.metadata

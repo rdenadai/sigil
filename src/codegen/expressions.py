@@ -112,6 +112,14 @@ class ExpressionCodegenMixin:
         if node.type == ASTType.IDENTIFIER:
             if str(node.value) in self._default_values:
                 return self._default_values[str(node.value)]
+            if node.metadata.get("local_function") and node.metadata.get("function_declaration_id") is not None:
+                type_arguments = tuple(
+                    self._substitute_type(argument, self._type_substitutions)
+                    for argument in node.metadata.get("resolved_type_arguments", ())
+                )
+                slot = self._generic_local_slots.get((node.metadata["function_declaration_id"], type_arguments))
+                if slot is not None:
+                    return self._builder.load(slot, name=str(node.value))
             slot = self._locals.get(str(node.value))
             if slot is None:
                 capture = self._active_captures.get(str(node.value))
@@ -706,6 +714,13 @@ class ExpressionCodegenMixin:
             and identifier.value not in parameter_names
             and (identifier.value in self._local_semantic_types or identifier.value in self._active_captures)
         }
+        captures.update(
+            call.value
+            for call in body_nodes
+            if call.type == ASTType.CALL_EXPRESSION
+            and call.value != declaration.name
+            and (call.value in self._local_semantic_types or call.value in self._active_captures)
+        )
         name = function_name or f"local.{self._lambda_counter}"
         self._lambda_counter += 1
         capture_names = sorted(captures)
@@ -750,7 +765,10 @@ class ExpressionCodegenMixin:
                         inbounds=True,
                     )
                     capture = self._builder.load(active_field, name=capture_name)
-                self._retain_managed(capture, self._local_semantic_types.get(capture_name))
+                capture_type = self._local_semantic_types.get(capture_name)
+                if capture_type is None:
+                    capture_type = self._active_captures[capture_name][1]
+                self._retain_managed(capture, capture_type)
                 self._builder.store(capture, field_pointer)
         function = ir.Function(self.module, self._callable_function_type(signature), name=name)
         saved = (
