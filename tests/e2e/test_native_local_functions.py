@@ -23,6 +23,20 @@ def test_native_local_function_captures_value(tmp_path: Path) -> None:
     assert result.returncode == 12, result.stderr
 
 
+def test_native_local_function_captures_member_access_receiver(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> int32:
+    let values: list[int32] = [42]
+    fn first() -> int32:
+        return values.get(0)
+    return first()
+""",
+    )
+
+    assert result.returncode == 42, result.stderr
+
+
 def test_native_local_function_recurses(tmp_path: Path) -> None:
     result = run_program(
         tmp_path,

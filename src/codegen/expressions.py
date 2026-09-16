@@ -721,6 +721,12 @@ class ExpressionCodegenMixin:
             and call.value != declaration.name
             and (call.value in self._local_semantic_types or call.value in self._active_captures)
         )
+        captures.update(
+            access.value
+            for access in body_nodes
+            if access.type == ASTType.CLASS_MEMBER_ACCESS
+            and (access.value in self._local_semantic_types or access.value in self._active_captures)
+        )
         name = function_name or f"local.{self._lambda_counter}"
         self._lambda_counter += 1
         capture_names = sorted(captures)
