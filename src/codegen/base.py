@@ -23,6 +23,7 @@ from src.analyzer.types import (
     MapType,
     OptionType,
     RangeType,
+    ProtocolType,
     ResultType,
     UnionType,
     UnknownType,
@@ -400,6 +401,10 @@ class CodegenBase:
             return self._complex_type.as_pointer()
         if isinstance(semantic_type, RangeType):
             return self._range_type.as_pointer()
+        if isinstance(semantic_type, ProtocolType) or (
+            isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, ProtocolType)
+        ):
+            raise CodegenError("Protocol values are not supported by code generation")
         if isinstance(semantic_type, ClassType):
             class_type = self._class_types.get(semantic_type.name)
             if class_type is None:

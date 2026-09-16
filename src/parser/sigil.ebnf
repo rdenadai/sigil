@@ -106,8 +106,8 @@ record_field = identifier, [ colon, type ], [ equal, expression ], newline;
 protocol_declaration = "protocol", identifier, [ type_parameters ], colon,
                       protocol_block;
 protocol_block = indent, { protocol_member }, dedent;
-protocol_member = method_signature | associated_type | protocol_field;
-method_signature = function_keyword, identifier, lparen,
+protocol_member = protocol_method_signature | associated_type | protocol_field;
+protocol_method_signature = function_keyword, identifier, lparen,
                    [ method_parameter, { comma, method_parameter } ], rparen,
                    [ arrow, type ], [ effect_clause ], newline;
 associated_type = "type", identifier, newline;
@@ -282,7 +282,9 @@ primitive_type = "byte" | "int8" | "int32" | "int64"
                | "None" | "Ellipsis" | "Object" | "Callable";
 custom_type = "Self" | identifier;
 effect_type = identifier, [ lbracket, type, { comma, type }, rbracket ];
-type_parameters = lbracket, identifier, { comma, identifier }, rbracket;
+type_parameters = lbracket, type_parameter, { comma, type_parameter }, rbracket;
+type_parameter = identifier | bounded_type_parameter;
+bounded_type_parameter = identifier, colon, type;
 
 literal = integer_literal | float_literal | complex_literal
         | boolean_literal | string_literal | byte_literal

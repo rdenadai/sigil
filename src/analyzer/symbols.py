@@ -27,6 +27,7 @@ class FunctionSymbol(Symbol):
     declaration: Any = None
     is_static: bool = False
     type_parameters: tuple[str, ...] = ()
+    type_parameter_bounds: tuple[str | Any | None, ...] = ()
     is_builtin: bool = False
 
 
@@ -39,6 +40,16 @@ class ClassSymbol(Symbol):
     attributes: dict[str, VariableSymbol] = field(default_factory=dict)
     methods: dict[str, FunctionSymbol] = field(default_factory=dict)
     type_parameters: tuple[str, ...] = ()
+    type_parameter_bounds: tuple[str | Any | None, ...] = ()
+
+
+@dataclass(slots=True)
+class ProtocolSymbol(Symbol):
+    attributes: dict[str, VariableSymbol] = field(default_factory=dict)
+    methods: dict[str, FunctionSymbol] = field(default_factory=dict)
+    associated_types: set[str] = field(default_factory=set)
+    type_parameters: tuple[str, ...] = ()
+    type_parameter_bounds: tuple[str | Any | None, ...] = ()
 
 
 @dataclass(slots=True)
@@ -83,6 +94,7 @@ __all__ = [
     "ClassSymbol",
     "FunctionSymbol",
     "ModuleSymbol",
+    "ProtocolSymbol",
     "Symbol",
     "SymbolTable",
     "VariableSymbol",

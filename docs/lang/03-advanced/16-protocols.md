@@ -33,13 +33,16 @@ protocol Container[T]:
 Implementations are expected to satisfy every required member. Method
 signatures contain no body. `Self` is resolved per implementing receiver, not
 as a globally fixed type. Dispatch, bounds, and associated-type equality are
-type-system concerns rather than parser concerns.
+type-system concerns rather than parser concerns. Generic declarations can use a
+protocol as a structural bound, for example `fn use[T: Sized](value: T) ->
+None:` or `class Holder[T: Sized]:`.
 
 ## Status
 
-Protocol dispatch, bounds, associated types, and parser support are not yet
-implemented. The grammar records declaration shape, but current parsing
-rejects protocol declarations.
+Protocol declarations, structural conformance, and generic protocol bounds are
+implemented for semantic checking. Bounds are checked at generic function calls
+and class instantiations. They do not yet provide member lookup for a bounded
+type parameter inside a generic body, and associated types remain metadata only.
 
 ## Edge cases
 

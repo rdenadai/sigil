@@ -27,6 +27,10 @@ from src.parser.schema import (
     ASTDeclaration,
     ASTFunctionDeclaration,
     ASTNode,
+    ASTProtocolAssociatedType,
+    ASTProtocolDeclaration,
+    ASTProtocolField,
+    ASTProtocolMethod,
     ASTType,
     ASTTypeValue,
     ParserError,
@@ -453,8 +457,9 @@ class StatementParserMixin:
             func_name_token = self._match({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER})
 
         type_parameters = ()
+        type_parameter_bounds = ()
         if self._current_token() and self._current_token().type == TokenDelimiter.LBRACKET:
-            type_parameters = self._parse_type_parameters()
+            type_parameters, type_parameter_bounds = self._parse_type_parameters()
 
         self._match({TokenDelimiter.LPAREN})
 
@@ -500,6 +505,7 @@ class StatementParserMixin:
                 return_type_name=return_type_name,
                 return_type_node=return_type_node,
                 type_parameters=type_parameters,
+                type_parameter_bounds=type_parameter_bounds,
             ),
             children=body,
             token=token_f,
@@ -626,8 +632,9 @@ class StatementParserMixin:
         class_name = self._match({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER})
 
         type_parameters = ()
+        type_parameter_bounds = ()
         if self._current_token() and self._current_token().type == TokenDelimiter.LBRACKET:
-            type_parameters = self._parse_type_parameters()
+            type_parameters, type_parameter_bounds = self._parse_type_parameters()
 
         # Handle inheritance: class Person(Human, Animal)
         inheritance = []
@@ -686,7 +693,102 @@ class StatementParserMixin:
                 "bases": tuple(type_node.value for type_node in inheritance),
                 "base_type_arguments": tuple(inheritance),
                 "type_parameters": type_parameters,
+                "type_parameter_bounds": type_parameter_bounds,
             },
+        )
+
+    def _protocol_method_signature(self) -> ASTNode:
+        """Parse a bodyless protocol method signature."""
+        token_f = self._match({TokenKeyword.FN, TokenKeyword.FUNCTION})
+        name = self._match({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER})
+        self._match({TokenDelimiter.LPAREN})
+        params = []
+        if (token := self._current_token()) and token.type != TokenDelimiter.RPAREN:
+            params = self._get_wrapped_params(allow_self=True)
+        self._match({TokenDelimiter.RPAREN})
+
+        return_type = TokenAnnotationTypes.NONE
+        return_type_name = None
+        return_type_node = None
+        if self._accept({TokenOperator.ARROW}):
+            if self._looks_like_generic_type():
+                return_type_node = self._parse_type()
+                return_type = TokenAnnotationTypes.OBJECT
+                return_type_name = str(return_type_node.value)
+            else:
+                return_type, return_type_name = self._define_attribute_type()
+        self._match({TokenIndentation.NEWLINE})
+        return ASTNode(
+            type=ASTType.PROTOCOL_METHOD,
+            value=ASTProtocolMethod(
+                fn=ASTFunctionDeclaration(
+                    name=name.value,
+                    params=params,
+                    return_type=return_type,
+                    return_type_name=return_type_name,
+                    return_type_node=return_type_node,
+                )
+            ),
+            token=token_f,
+        )
+
+    def _protocol_field(self) -> ASTNode:
+        """Parse a typed protocol field requirement."""
+        name = self._match({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER})
+        self._match({TokenDelimiter.COLON})
+        if self._looks_like_generic_type():
+            declared_type = self._parse_type()
+            attr_type = TokenAnnotationTypes.OBJECT
+            type_name = str(declared_type.value)
+        else:
+            declared_type = None
+            attr_type, type_name = self._define_attribute_type()
+        self._match({TokenIndentation.NEWLINE})
+        return ASTNode(
+            type=ASTType.PROTOCOL_FIELD,
+            value=ASTProtocolField(name.value, attr_type, type_name, declared_type),
+            token=name,
+        )
+
+    def _protocol_statement(self) -> ASTNode:
+        """Parse a protocol declaration and its indented requirements."""
+        token_p = self._match({TokenKeyword.PROTOCOL})
+        name = self._match({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER})
+        type_parameters = ()
+        type_parameter_bounds = ()
+        if self._current_token() and self._current_token().type == TokenDelimiter.LBRACKET:
+            type_parameters, type_parameter_bounds = self._parse_type_parameters()
+        self._match({TokenDelimiter.COLON})
+        self._match({TokenIndentation.NEWLINE})
+        self._match({TokenIndentation.INDENT})
+
+        members: list[ASTNode] = []
+        while (token := self._current_token()) and token.type != TokenIndentation.DEDENT:
+            if token.type == TokenIndentation.NEWLINE:
+                self._advance()
+                continue
+            if token.type in {TokenKeyword.FN, TokenKeyword.FUNCTION}:
+                members.append(self._protocol_method_signature())
+            elif token.type == TokenKeyword.TYPE:
+                self._advance()
+                associated_name = self._match({TokenIdentifier.IDENTIFIER})
+                self._match({TokenIndentation.NEWLINE})
+                members.append(
+                    ASTNode(
+                        type=ASTType.PROTOCOL_ASSOCIATED_TYPE,
+                        value=ASTProtocolAssociatedType(associated_name.value),
+                        token=associated_name,
+                    )
+                )
+            else:
+                members.append(self._protocol_field())
+        self._match({TokenIndentation.DEDENT})
+        return ASTNode(
+            type=ASTType.PROTOCOL_DECLARATION,
+            value=ASTProtocolDeclaration(name.value, type_parameters, type_parameter_bounds),
+            children=members,
+            token=token_p,
+            metadata={"type_parameter_bounds": type_parameter_bounds},
         )
 
     def _statement(self) -> ASTNode | None:
@@ -715,6 +817,8 @@ class StatementParserMixin:
             return self._decorated_statement()
         if token.type == TokenKeyword.CLASS:
             return self._class_statement()
+        if token.type == TokenKeyword.PROTOCOL:
+            return self._protocol_statement()
 
         # Consume layout tokens silently before falling back to expression.
         if token.type in {

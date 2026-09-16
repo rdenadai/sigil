@@ -9,6 +9,7 @@ from src.analyzer.types import (
     GenericType,
     MapType,
     OptionType,
+    ProtocolType,
     RangeType,
     ResultType,
     SemanticType,
@@ -21,6 +22,62 @@ from src.parser.schema import ASTNode, ASTType
 
 
 class GenericAnalyzerMixin:
+    def _bound_protocol(self, bound: object, node: ASTNode) -> tuple[object, tuple[SemanticType, ...]]:
+        if isinstance(bound, ASTNode):
+            bound_type = self._type_from_ast(bound)
+            protocol = self.current_scope.lookup(str(bound.value))
+            arguments = bound_type.arguments if isinstance(bound_type, GenericType) else ()
+        else:
+            protocol = self.current_scope.lookup(bound) if bound else None
+            arguments = ()
+        if protocol is None:
+            self._raise_error(f"Unknown protocol bound '{bound}'", node)
+        if not isinstance(protocol.type, ProtocolType):
+            name = bound.value if isinstance(bound, ASTNode) else bound
+            self._raise_error(f"Type bound '{name}' is not a protocol", node)
+        if protocol.type.type_parameters and not arguments:
+            self._raise_error(
+                f"Generic protocol bound '{protocol.name}' expects {len(protocol.type_parameters)} argument(s), got 0",
+                node,
+            )
+        return protocol, arguments
+
+    def _validate_type_parameter_bound_names(self, symbol: object, node: ASTNode) -> None:
+        for bound in getattr(symbol, "type_parameter_bounds", ()):
+            if bound is None:
+                continue
+            if not isinstance(bound, ASTNode):
+                protocol = self.current_scope.lookup(bound)
+                if protocol is None or not isinstance(protocol.type, ProtocolType):
+                    self._raise_error(f"Unknown protocol bound '{bound}'", node)
+            else:
+                self._bound_protocol(bound, node)
+
+    def _validate_type_parameter_bounds(self, symbol: object, bindings: dict[str, SemanticType], node: ASTNode) -> None:
+        self._validate_type_parameter_bound_names(symbol, node)
+        for name, bound in zip(
+            getattr(symbol, "type_parameters", ()), getattr(symbol, "type_parameter_bounds", ()), strict=False
+        ):
+            if bound is None:
+                continue
+            protocol, arguments = self._bound_protocol(bound, node)
+            value = bindings[name]
+            if isinstance(value, TypeParameterType):
+                source = self._type_parameter_bound_type(value.name)
+                if source is None:
+                    forwarded = getattr(self, "_forwarded_type_parameter_bounds", {}).get(value.name)
+                    if forwarded is not None:
+                        source = (
+                            self._type_from_ast(forwarded)
+                            if isinstance(forwarded, ASTNode)
+                            else self._annotation_type(None, forwarded)
+                        )
+                target = GenericType(protocol.type, arguments) if arguments else protocol.type
+                if source is None or source != target:
+                    self._raise_error(f"Type '{value}' does not conform to protocol '{protocol.name}'", node)
+            else:
+                self._validate_protocol_conformance(protocol.type, value, node, arguments)
+
     def _base_type_bindings(
         self, class_symbol: ClassSymbol, base_name: str, receiver_type: SemanticType | None = None
     ) -> dict[str, SemanticType]:
@@ -91,6 +148,7 @@ class GenericAnalyzerMixin:
         for name in type_parameters:
             if name not in bindings or isinstance(bindings[name], UnknownType):
                 self._raise_error(f"Could not infer type parameter '{name}'", node)
+        self._validate_type_parameter_bounds(symbol, bindings, node)
         specialized = self._substitute_type(signature, bindings)
         node.metadata["resolved_type_arguments"] = tuple(bindings[name] for name in type_parameters)
         node.metadata["specialized_signature"] = specialized
@@ -131,6 +189,7 @@ class GenericAnalyzerMixin:
         for name in type_parameters:
             if name not in bindings or isinstance(bindings[name], (TypeParameterType, UnknownType)):
                 self._raise_error(f"Could not infer type parameter '{name}'", node)
+        self._validate_type_parameter_bounds(symbol, bindings, node)
         resolved = tuple(bindings[name] for name in type_parameters)
         specialized = self._substitute_type(signature, bindings)
         specialized = FunctionType(

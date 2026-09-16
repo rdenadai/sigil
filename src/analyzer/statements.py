@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from src.analyzer.base import AnalyzerBase
 from src.analyzer.schema import TypeMismatchError
-from src.analyzer.symbols import ClassSymbol, FunctionSymbol, VariableSymbol
+from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ProtocolSymbol, VariableSymbol
 from src.analyzer.types import (
     BOOL,
     FLOAT32,
@@ -17,6 +17,7 @@ from src.analyzer.types import (
     ClassType,
     CollectionType,
     FunctionType,
+    GenericType,
     MapType,
     OptionType,
     PrimitiveType,
@@ -24,8 +25,8 @@ from src.analyzer.types import (
     ResultType,
     SemanticType,
     TupleType,
+    TypeParameterType,
     UnknownType,
-    can_assign,
 )
 from src.lexer.token import TokenAnnotationTypes
 from src.parser.schema import ASTNode, ASTType
@@ -110,7 +111,7 @@ class StatementAnalyzerMixin(AnalyzerBase):
             number = self._constant_integer(value)
             if number is not None:
                 constant_narrowing = True
-        if not can_assign(declared, value_type) and not constant_narrowing:
+        if not self._is_assignable(declared, value_type, node) and not constant_narrowing:
             self._raise_error(f"Cannot assign {value_type} to {declared}", node, TypeMismatchError)
         self._validate_literal_range(declared, value, node)
         self.current_scope.define(
@@ -263,7 +264,7 @@ class StatementAnalyzerMixin(AnalyzerBase):
                 self._raise_error(f"Parameter '{param.name}' already declared", node)
             if param.default is not None:
                 default = self._safe_visit(param.default)
-                if not can_assign(parameter_type, self._node_type(default)):
+                if not self._is_assignable(parameter_type, self._node_type(default), param.default):
                     self._raise_error(
                         f"Default for parameter '{param.name}' expects {parameter_type}, got {self._node_type(default)}",
                         param.default,
@@ -383,7 +384,7 @@ class StatementAnalyzerMixin(AnalyzerBase):
             valid_return = (
                 actual == expected
                 if self._class_stack and self._current_function_name == "new"
-                else can_assign(expected, actual)
+                else self._is_assignable(expected, actual, node)
             )
         if not valid_return:
             self._raise_error(f"Cannot return {actual} from function returning {expected}", node, TypeMismatchError)
@@ -547,6 +548,18 @@ class StatementAnalyzerMixin(AnalyzerBase):
         self._class_stack.append(class_symbol)
         self._enter_scope()
         self._push_type_parameters(class_symbol.type_parameters)
+        for base_type in class_symbol.base_types:
+            if not isinstance(base_type, GenericType) or any(
+                isinstance(argument, TypeParameterType) for argument in base_type.arguments
+            ):
+                continue
+            base_symbol = self.current_scope.lookup(base_type.base.name)
+            if isinstance(base_symbol, ClassSymbol):
+                self._validate_type_parameter_bounds(
+                    base_symbol,
+                    dict(zip(base_symbol.type_parameters, base_type.arguments, strict=True)),
+                    node,
+                )
         for name in class_symbol.type_parameters:
             self.current_scope.define(name, VariableSymbol(name, self._lookup_type_parameter(name)))
         self.current_scope.define(
@@ -562,6 +575,58 @@ class StatementAnalyzerMixin(AnalyzerBase):
         self._class_stack.pop()
         self._record_type(node, class_symbol.type)
 
+    def _visit_ProtocolDeclaration(self, node: ASTNode) -> None:
+        protocol = self.current_scope.lookup(node.value.name)
+        if not isinstance(protocol, ProtocolSymbol):
+            self._raise_error(f"Protocol '{node.value.name}' already declared", node)
+        self._protocol_self_type = TypeParameterType("Self")
+        self._push_type_parameters(node.value.type_parameters)
+        try:
+            protocol.type_parameters = node.value.type_parameters
+            protocol.type_parameter_bounds = node.value.type_parameter_bounds
+            for member in node.children:
+                if member.type == ASTType.PROTOCOL_FIELD:
+                    declaration = member.value
+                    field_type = (
+                        self._type_from_ast(declaration.declared_type)
+                        if declaration.declared_type is not None
+                        else self._annotation_type(declaration.attr_type, declaration.type_name)
+                    )
+                    protocol.attributes[declaration.name] = VariableSymbol(declaration.name, field_type)
+                elif member.type == ASTType.PROTOCOL_METHOD:
+                    function = member.value.fn
+                    parameters = tuple(
+                        TypeParameterType("Self")
+                        if parameter.name == "self"
+                        else (
+                            self._type_from_ast(parameter.declared_type)
+                            if parameter.declared_type is not None
+                            else self._annotation_type(parameter.value, parameter.type_name)
+                        )
+                        for parameter in function.params
+                    )
+                    returns = (
+                        self._type_from_ast(function.return_type_node)
+                        if function.return_type_node is not None
+                        else self._annotation_type(function.return_type, function.return_type_name)
+                    )
+                    protocol.methods[function.name] = FunctionSymbol(
+                        function.name,
+                        FunctionType(
+                            function.name,
+                            parameters,
+                            returns,
+                            tuple(parameter.name for parameter in function.params),
+                            tuple(parameter.default for parameter in function.params),
+                        ),
+                        declaration=member,
+                    )
+                elif member.type == ASTType.PROTOCOL_ASSOCIATED_TYPE:
+                    protocol.associated_types.add(member.value.name)
+        finally:
+            self._pop_type_parameters()
+            self._protocol_self_type = None
+
     def _visit_ClassAttribute(self, node: ASTNode, class_symbol: ClassSymbol) -> None:
         """Analyze and register a class attribute."""
         declaration = node.value
@@ -576,7 +641,7 @@ class StatementAnalyzerMixin(AnalyzerBase):
         synthetic_none = value is not None and value.type == ASTType.NONE_LITERAL and value.token is None
         value_type = self._node_type(value) if value is not None else NONE
         expected_type = attr_type.inner if isinstance(attr_type, OptionType) and not synthetic_none else attr_type
-        if value is not None and not synthetic_none and not can_assign(expected_type, value_type):
+        if value is not None and not synthetic_none and not self._is_assignable(expected_type, value_type, node):
             self._raise_error(f"Cannot assign {self._node_type(value)} to {attr_type}", node, TypeMismatchError)
         inherited = next(
             (
@@ -655,7 +720,9 @@ class StatementAnalyzerMixin(AnalyzerBase):
             declaration=node,
             is_static=node.value.is_static,
             type_parameters=method_parameters,
+            type_parameter_bounds=function.type_parameter_bounds,
         )
+        self._validate_type_parameter_bound_names(symbol, node)
         inherited_method = None
         for base_name in class_symbol.mro[1:] if class_symbol.mro else class_symbol.bases:
             base = self.current_scope.lookup(base_name)

@@ -10,7 +10,7 @@ from src.analyzer.patterns import PatternAnalyzerMixin
 from src.analyzer.expressions import ExpressionAnalyzerMixin
 from src.analyzer.generics import GenericAnalyzerMixin
 from src.analyzer.statements import StatementAnalyzerMixin
-from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ModuleSymbol
+from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ModuleSymbol, ProtocolSymbol
 from src.analyzer.types import (
     CALLABLE,
     INT32,
@@ -19,6 +19,7 @@ from src.analyzer.types import (
     ClassType,
     FunctionType,
     GenericType,
+    ProtocolType,
     SemanticType,
 )
 from src.parser.schema import ASTType
@@ -125,8 +126,14 @@ class SemanticAnalyzer(
                     ),
                     node,
                     type_parameters=type_parameters,
+                    type_parameter_bounds=node.value.type_parameter_bounds,
                 ),
             )
+        for node in self._ast.get("body", []):
+            if node.type in {ASTType.FUNCTION_DECLARATION, ASTType.MAIN_DECLARATION}:
+                symbol = self.current_scope.lookup(node.value.name)
+                assert isinstance(symbol, FunctionSymbol)
+                self._validate_type_parameter_bound_names(symbol, node)
 
     def _predeclare_classes(self) -> None:
         for node in self._ast.get("body", []):
@@ -138,10 +145,44 @@ class SemanticAnalyzer(
             bases = tuple(node.metadata.get("bases", ()))
             self.current_scope.define(
                 node.value,
-                ClassSymbol(node.value, ClassType(node.value, bases), bases=bases, type_parameters=type_parameters),
+                ClassSymbol(
+                    node.value,
+                    ClassType(node.value, bases),
+                    bases=bases,
+                    type_parameters=type_parameters,
+                    type_parameter_bounds=node.metadata.get("type_parameter_bounds", ()),
+                ),
             )
+        for node in self._ast.get("body", []):
+            if node.type == ASTType.CLASS_DECLARATION:
+                symbol = self.current_scope.lookup(node.value)
+                assert isinstance(symbol, ClassSymbol)
+                self._validate_type_parameter_bound_names(symbol, node)
         self._resolve_class_bases()
         self._validate_class_mro()
+
+    def _predeclare_protocols(self) -> None:
+        for node in self._ast.get("body", []):
+            if node.type != ASTType.PROTOCOL_DECLARATION:
+                continue
+            name = node.value.name
+            if self.current_scope.contains_local(name):
+                self._raise_error(f"Protocol '{name}' already declared", node)
+            type_parameters = self._type_parameter_names(node.value.type_parameters, node)
+            self.current_scope.define(
+                name,
+                ProtocolSymbol(
+                    name,
+                    ProtocolType(name, type_parameters),
+                    type_parameters=type_parameters,
+                    type_parameter_bounds=node.value.type_parameter_bounds,
+                ),
+            )
+        for node in self._ast.get("body", []):
+            if node.type == ASTType.PROTOCOL_DECLARATION:
+                symbol = self.current_scope.lookup(node.value.name)
+                assert isinstance(symbol, ProtocolSymbol)
+                self._validate_type_parameter_bound_names(symbol, node)
 
     def _resolve_class_bases(self) -> None:
         classes = {
@@ -151,6 +192,9 @@ class SemanticAnalyzer(
         for name, symbol in classes.items():
             node = nodes[name]
             self._push_type_parameters(symbol.type_parameters)
+            self._forwarded_type_parameter_bounds = dict(
+                zip(symbol.type_parameters, symbol.type_parameter_bounds, strict=True)
+            )
             try:
                 base_types: list[SemanticType] = []
                 substitutions: list[dict[str, SemanticType]] = []
@@ -176,11 +220,17 @@ class SemanticAnalyzer(
                     for argument, argument_node in zip(arguments, base_node.children, strict=True):
                         if argument.name == "Unknown" and argument_node.type == ASTType.IDENTIFIER:
                             self._raise_error(f"Unknown type '{argument_node.value}'", argument_node)
+                    self._validate_type_parameter_bounds(
+                        base_symbol,
+                        dict(zip(base_symbol.type_parameters, arguments, strict=True)),
+                        base_node,
+                    )
                     base_types.append(GenericType(base_symbol.type, arguments) if arguments else base_symbol.type)
                     substitutions.append(dict(zip(base_symbol.type_parameters, arguments, strict=True)))
                 symbol.base_types = tuple(base_types)
                 symbol.base_substitutions = tuple(substitutions)
             finally:
+                self._forwarded_type_parameter_bounds = {}
                 self._pop_type_parameters()
 
     def _validate_class_mro(self) -> None:
@@ -231,6 +281,7 @@ class SemanticAnalyzer(
 
     def analyze(self):
         self._register_builtins()
+        self._predeclare_protocols()
         self._predeclare_classes()
         self._predeclare_functions()
         return super().analyze()
