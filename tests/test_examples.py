@@ -40,7 +40,6 @@ SEMANTIC_FAILURES: dict[str, str] = {
 }
 
 CODEGEN_FAILURES: dict[str, str] = {
-    "02-variables.sl": "constant declarations",
     "03-primitive-types.sl": "character literal codegen",
     "04-operators.sl": "unary expression codegen",
     "05-strings-and-interpolation.sl": "string template codegen",
@@ -99,4 +98,4 @@ def test_example_failure_marks_are_scoped_to_pipeline_stage() -> None:
 
     assert not parse_cases["01-basics/02-variables.sl"].marks
     assert semantic_cases["02-intermediate/08-collections.sl"].marks
-    assert codegen_cases["01-basics/02-variables.sl"].marks
+    assert not codegen_cases["01-basics/02-variables.sl"].marks

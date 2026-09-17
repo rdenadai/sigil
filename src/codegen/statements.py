@@ -77,7 +77,7 @@ class StatementCodegenMixin:
         for statement in statements:
             if statement.type == ASTType.FUNCTION_DECLARATION:
                 self._emit_local_function_declaration(statement)
-            elif statement.type == ASTType.VARIABLE_DECLARATION:
+            elif statement.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}:
                 self._emit_declaration(statement)
             elif statement.type == ASTType.ASSIGNMENT_EXPRESSION:
                 self._emit_assignment(statement)
@@ -552,7 +552,7 @@ class StatementCodegenMixin:
         for statement in node.children:
             if statement.type == ASTType.FUNCTION_DECLARATION:
                 self._emit_local_function_declaration(statement)
-            elif statement.type == ASTType.VARIABLE_DECLARATION:
+            elif statement.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}:
                 self._emit_declaration(statement)
             elif statement.type == ASTType.ASSIGNMENT_EXPRESSION:
                 self._emit_assignment(statement)
