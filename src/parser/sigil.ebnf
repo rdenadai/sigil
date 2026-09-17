@@ -275,8 +275,9 @@ map_entry_or_expression = expression, [ colon, expression ];
 type = [ type_qualifier ], base_type;
 type_qualifier = "linear" | "affine" | "count" | "at_least";
 base_type = generic_type | function_type | primitive_type | custom_type;
-  generic_type = ( "array" | "list" | "set" | "map" ), lbracket,
-                type, { comma, type }, rbracket
+  generic_type = "array", lbracket, type, comma, expression, rbracket
+                 | ( "list" | "set" | "map" ), lbracket,
+                   type, { comma, type }, rbracket
                 | identifier, lbracket, type_argument,
                   { comma, type_argument }, rbracket
                 | tuple_type;

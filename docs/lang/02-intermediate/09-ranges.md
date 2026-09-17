@@ -1,6 +1,6 @@
 # Ranges
 
-> **Status:** parser-only
+> **Status:** analyzer and LLVM lowering for integer iteration
 
 ## Overview
 
@@ -21,8 +21,12 @@ on both sides, subject to its normal expression rules.
 ## Semantics
 
 `..` records an exclusive endpoint and `..=` records an inclusive endpoint.
-The parser does not enumerate values, select a step, validate bound types, or
-define descending iteration. Those are analyzer or runtime responsibilities.
+The analyzer validates integer bounds, and codegen supports ascending and
+descending iteration, selecting a positive or negative default step from the
+bounds. The parser does not enumerate values; execution remains a codegen
+responsibility.
+Materializing a range as a fixed array, such as `array(range(N))`, is deferred
+until iterable materialization is specified.
 
 ## Examples
 

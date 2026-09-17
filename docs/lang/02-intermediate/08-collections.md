@@ -11,7 +11,7 @@ shape identifies the value at expression level.
 
 | Type | Annotation | Literal | Example |
 |---|---|---|---|
-| Array | `array[T]` | `![...]` | `![1, 2, 3]` |
+| Array | `array[T, N]` | `![...]` | `![1, 2, 3]` |
 | List | `list[T]` | `[...]` | `[1, 2, 3]` |
 | Tuple, variable length | `tuple[T, ...]` | `(...)` | `(1, 2, 3)` |
 | Tuple, fixed shape | `tuple[T, U]` | `(...)` | `(1, 'ok')` |
@@ -25,19 +25,48 @@ language rule, not an optimization detail.
 
 ## Arrays
 
-Arrays use the `![...]` literal form and one element type:
+Arrays use the `![...]` literal form and a compile-time length:
 
 ```sigil
-let fixed: array[int32] = ![1, 2, 3]
-let bytes: array[byte] = ![b'a', b'b', b'c']
+let fixed: array[int32, 3] = ![1, 2, 3]
+let bytes: array[byte, 3] = ![b'a', b'b', b'c']
 ```
 
 The `!` distinguishes an array literal from a list literal. An empty array
 needs an annotation so the element type is known:
 
 ```sigil
-let empty: array[int32] = ![]
+let empty: array[int32, 0] = ![]
 ```
+
+`N` is part of the array type and must be known at compile time. Integer
+literals, bindings with a currently known integer value, and supported integer
+expressions are allowed. The analyzer resolves the value when it reads the
+annotation; later rebinding does not change the resolved type:
+
+```sigil
+let a: int8 = 8
+let N = a
+let values: array[int8, N] = ![0, 1, 2, 3, 4, 5, 6, 7]
+a := 16
+```
+
+Parameters, input, function calls, and other runtime values cannot be used for
+`N`. Arrays with different lengths are different types. Converting an iterable
+such as `range(N)` to an array is planned separately.
+
+Static arrays support these operations:
+
+| Method | Return | Notes |
+|---|---|---|
+| `len()` | `int64` | returns the declared element count |
+| `get(index)` | `T` | returns an element; invalid indexes trap |
+| `set(index, value)` | `None` | replaces an element; requires a mutable array |
+| `contains(value)` | `bool` | performs scalar value equality |
+
+Arrays can also be iterated directly, with either `for value in values` or
+`for index, value in values`. Array length is fixed; `set` changes an element
+without changing the length.
 
 `!` is reserved for the array literal prefix; the parser rejects `!value`
 as a unary expression. See [Operators](../01-basics/04-operators.md).
@@ -208,7 +237,7 @@ print(counts.get('zzz', 0))     # 0 (fallback)
 Collection types can be nested:
 
 ```sigil
-let matrix: list[array[int32]] = [
+let matrix: list[array[int32, 2]] = [
   ![1, 2],
   ![3, 4],
 ]

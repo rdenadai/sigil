@@ -148,3 +148,114 @@ fn main() -> int32:
     )
 
     assert result.returncode == 42, result.stderr
+
+
+def test_native_compiler_executes_static_array_get_set_and_contains(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> int32:
+    let values: array[int32, 2] = ![7, 35]
+    values.set(0, 42)
+    if values.contains(35):
+        return values.get(0)
+    return 1
+""",
+    )
+
+    assert result.returncode == 42, result.stderr
+
+
+def test_native_compiler_iterates_static_array(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> int32:
+    let values: array[int32, 2] = ![7, 35]
+    let total: int32 = 0
+    for value in values:
+        total += value
+    return total
+""",
+    )
+
+    assert result.returncode == 42, result.stderr
+
+
+def test_native_compiler_returns_static_array_value(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn make_values() -> array[int32, 2]:
+    return ![7, 35]
+
+fn main() -> int32:
+    let values: array[int32, 2] = make_values()
+    return values.get(1)
+""",
+    )
+
+    assert result.returncode == 35, result.stderr
+
+
+def test_native_compiler_manages_static_array_class_elements(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """class Counter:
+    value: int32
+
+    fn new(value: int32):
+        self.value = value
+
+fn main() -> int32:
+    let counter: Counter = Counter(42)
+    let values: array[Counter, 1] = ![counter]
+    let copy: Counter = values.get(0)
+    return copy.value
+""",
+    )
+
+    assert result.returncode == 42, result.stderr
+
+
+def test_native_compiler_executes_static_array_len_and_contains_false(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> int32:
+    let values: array[int32, 2] = ![7, 35]
+    let size: int64 = values.len()
+    let one: int64 = 1
+    if values.contains(99):
+        return 1
+    return values.get(size - one)
+""",
+    )
+
+    assert result.returncode == 35, result.stderr
+
+
+def test_native_compiler_executes_indexed_static_array_iteration(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> int32:
+    let values: array[int32, 2] = ![7, 35]
+    let total: int32 = 0
+    for index, value in values:
+        total += index + value
+    return total
+""",
+    )
+
+    assert result.returncode == 43, result.stderr
+
+
+@pytest.mark.parametrize("operation", ["get", "set"])
+def test_native_compiler_traps_invalid_static_array_index(tmp_path: Path, operation: str) -> None:
+    value = "values.get(-1)" if operation == "get" else "values.set(2, 0)"
+    result = run_program(
+        tmp_path,
+        f"""fn main() -> int32:
+    let values: array[int32, 2] = ![7, 35]
+    {value}
+    return 0
+""",
+    )
+
+    assert result.returncode != 0

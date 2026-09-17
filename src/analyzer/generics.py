@@ -5,6 +5,7 @@ from __future__ import annotations
 from src.analyzer.symbols import ClassSymbol
 from src.analyzer.types import (
     AssociatedType,
+    ArrayType,
     CollectionType,
     FunctionType,
     GenericType,
@@ -279,6 +280,8 @@ class GenericAnalyzerMixin:
         if isinstance(expected, TupleType) and isinstance(actual, TupleType):
             for left, right in zip(expected.elements, actual.elements, strict=False):
                 self._infer_type_arguments(left, right, bindings, node)
+        elif isinstance(expected, ArrayType) and isinstance(actual, ArrayType) and expected.length == actual.length:
+            self._infer_type_arguments(expected.element, actual.element, bindings, node)
         elif isinstance(expected, GenericType) and isinstance(actual, GenericType) and expected.base == actual.base:
             for left, right in zip(expected.arguments, actual.arguments, strict=True):
                 self._infer_type_arguments(left, right, bindings, node)
@@ -300,6 +303,8 @@ class GenericAnalyzerMixin:
                 semantic_type.parameter_names,
                 semantic_type.defaults,
             )
+        if isinstance(semantic_type, ArrayType):
+            return ArrayType(self._substitute_type(semantic_type.element, bindings), semantic_type.length)
         if isinstance(semantic_type, CollectionType):
             return CollectionType(
                 semantic_type.name.split("[", 1)[0], self._substitute_type(semantic_type.element, bindings)

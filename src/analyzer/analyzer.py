@@ -292,8 +292,18 @@ class SemanticAnalyzer(
         self._register_builtins()
         self._predeclare_protocols()
         self._predeclare_classes()
+        self._predeclare_compile_time_values()
         self._predeclare_functions()
         return super().analyze()
+
+    def _predeclare_compile_time_values(self) -> None:
+        """Snapshot top-level integer bindings before function signatures resolve."""
+        for node in self._ast.get("body", []):
+            if node.type not in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION} or not node.children:
+                continue
+            value = self._constant_integer(node.children[0])
+            if value is not None:
+                self._top_level_compile_time_values[node.value.name] = value
 
 
 __all__ = ["SemanticAnalyzer"]

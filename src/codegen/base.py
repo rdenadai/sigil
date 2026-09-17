@@ -7,6 +7,7 @@ from llvmlite import binding, ir
 from src.analyzer.result import AnalysisResult
 from src.analyzer.types import (
     BOOL,
+    ArrayType,
     BYTE,
     COMPLEX,
     FLOAT32,
@@ -421,10 +422,8 @@ class CodegenBase:
             )
         if isinstance(semantic_type, FunctionType):
             return self._callable_value_type(semantic_type)
-        if isinstance(semantic_type, CollectionType) and semantic_type.name.startswith("array["):
-            if length is None:
-                raise CodegenError("Array length is required for LLVM lowering")
-            return ir.ArrayType(self._llvm_type(semantic_type.element), length)
+        if isinstance(semantic_type, ArrayType):
+            return ir.ArrayType(self._llvm_type(semantic_type.element), semantic_type.length)
         if isinstance(semantic_type, CollectionType) and semantic_type.name.startswith("list["):
             return self._collection_abi(semantic_type.element, "list")[0].as_pointer()
         if isinstance(semantic_type, CollectionType) and semantic_type.name.startswith("set["):

@@ -442,10 +442,20 @@ def test_list_literal_parses(parse: Callable[[str], dict[str, Any]]) -> None:
 
 
 def test_array_literal_parses(parse: Callable[[str], dict[str, Any]]) -> None:
-    ast = parse("fn main() -> None:\n    let arr: array[int32] = ![1, 2, 3]\n")
+    ast = parse("fn main() -> None:\n    let arr: array[int32, 3] = ![1, 2, 3]\n")
     arr = find_first(ast, ASTType.ARRAY_LITERAL)
     assert arr is not None
     assert len(arr.children) == 3
+
+
+def test_static_array_type_parses_length_expression(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse("fn main() -> None:\n    let arr: array[int8, N + 1] = ![1, 2, 3]\n")
+    annotation = ast["body"][0].children[0].value.declared_type
+
+    assert annotation is not None
+    assert annotation.value.name == "ARRAY"
+    assert len(annotation.children) == 2
+    assert annotation.children[1].type == ASTType.BINARY_EXPRESSION
 
 
 def test_tuple_literal_parses(parse: Callable[[str], dict[str, Any]]) -> None:
@@ -504,8 +514,8 @@ def test_empty_list_literal_keeps_generic_declaration(parse: Callable[[str], dic
 
 
 def test_nested_generic_type_annotation(parse: Callable[[str], dict[str, Any]]) -> None:
-    """`list[array[int32]]` should produce nested ``GENERIC_TYPE`` nodes."""
-    ast = parse("fn main() -> None:\n    let xs: list[array[int32]] = []\n")
+    """`list[array[int32, 2]]` should produce nested ``GENERIC_TYPE`` nodes."""
+    ast = parse("fn main() -> None:\n    let xs: list[array[int32, 2]] = []\n")
     decls = find_all(ast, ASTType.VARIABLE_DECLARATION)
     assert len(decls) == 1
     gen = decls[0].value.declared_type
@@ -532,7 +542,7 @@ def test_grouped_parenthesized_expression_distinguished_from_tuple(
 
 def test_unary_minus_inside_array(parse: Callable[[str], dict[str, Any]]) -> None:
     """`-1` inside `![-1, -2, -3]` still produces a unary expression."""
-    ast = parse("fn main() -> None:\n    let arr: array[int32] = ![-1, -2, -3]\n")
+    ast = parse("fn main() -> None:\n    let arr: array[int32, 3] = ![-1, -2, -3]\n")
     arr = find_first(ast, ASTType.ARRAY_LITERAL)
     assert arr is not None
     assert len(arr.children) == 3
@@ -754,7 +764,7 @@ def test_array_literal_bang_prefix(parse: Callable[[str], dict[str, Any]]) -> No
 
 
 def test_empty_array_literal_with_annotation(parse: Callable[[str], dict[str, Any]]) -> None:
-    ast = parse("fn main() -> None:\n    let arr: array[int32] = ![]\n")
+    ast = parse("fn main() -> None:\n    let arr: array[int32, 0] = ![]\n")
     node = find_first(ast, ASTType.ARRAY_LITERAL)
     assert node is not None
     assert node.children == []

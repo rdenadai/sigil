@@ -70,13 +70,17 @@ class CallableParserMixin:
         params: list[Any]
         return_type_token: TokenAnnotationTypes = TokenAnnotationTypes.NONE
         return_type_name = None
+        return_type_node = None
         cur = self._current_token()
         if cur is not None and cur.type == TokenOperator.DOUBLE_ARROW:
             params = []
         else:
             params = self._get_wrapped_params()
             if self._accept({TokenOperator.ARROW}):
-                return_type_token, return_type_name = self._define_attribute_type()
+                if self._looks_like_generic_type():
+                    return_type_node = self._parse_type()
+                else:
+                    return_type_token, return_type_name = self._define_attribute_type()
         self._match({TokenOperator.DOUBLE_ARROW})
         body = (
             self._get_wrapped_block()
@@ -86,7 +90,11 @@ class CallableParserMixin:
         return ASTNode(
             type=ASTType.LAMBDA_EXPRESSION,
             value=ASTFunctionDeclaration(
-                name="<lambda>", params=params, return_type=return_type_token, return_type_name=return_type_name
+                name="<lambda>",
+                params=params,
+                return_type=return_type_token,
+                return_type_name=return_type_name,
+                return_type_node=return_type_node,
             ),
             children=body,
             token=token,

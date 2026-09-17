@@ -9,6 +9,7 @@ from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ProtocolSymbol, Sy
 from src.analyzer.types import (
     BOOL,
     AssociatedType,
+    ArrayType,
     BYTE,
     CALLABLE,
     COMPLEX,
@@ -108,6 +109,7 @@ class AnalyzerBase(NodeVisitor):
         self._expected_expression_type: SemanticType | None = None
         self._protocol_self_type: SemanticType | None = None
         self._protocol_associated_types: tuple[str, ...] = ()
+        self._top_level_compile_time_values: dict[str, int] = {}
 
     def _raise_error(
         self,
@@ -256,7 +258,18 @@ class AnalyzerBase(NodeVisitor):
             if str(value) == "Self":
                 if self._protocol_self_type is not None:
                     return self._protocol_self_type
-                return self._class_stack[-1].type if self._class_stack else UnknownType("Self outside class")
+                if not self._class_stack:
+                    return UnknownType("Self outside class")
+                class_symbol = self._class_stack[-1]
+                if not class_symbol.type_parameters:
+                    return class_symbol.type
+                return GenericType(
+                    class_symbol.type,
+                    tuple(
+                        self._lookup_type_parameter(name) or TypeParameterType(name)
+                        for name in class_symbol.type_parameters
+                    ),
+                )
             if value in ANNOTATION_TYPES:
                 return self._annotation_type(value)
             if str(value).lower() in {"option", "result", "union"}:
@@ -287,7 +300,15 @@ class AnalyzerBase(NodeVisitor):
             self._raise_error(f"Duplicate associated type binding '{duplicate}'", node)
         args = tuple(self._type_from_ast(child) for child in node.children if child.type != ASTType.NAMED_ARGUMENT)
         positional_nodes = tuple(child for child in node.children if child.type != ASTType.NAMED_ARGUMENT)
-        if name in {"list", "array", "set"} and len(args) == 1:
+        if name == "array":
+            if len(node.children) != 2:
+                self._raise_error("Array type expects an element type and compile-time length", node)
+            element = self._type_from_ast(node.children[0])
+            length = self._constant_integer(node.children[1])
+            if length is None or length < 0 or length > 9223372036854775807:
+                self._raise_error("Array length must be a non-negative compile-time integer", node)
+            return ArrayType(element, length)
+        if name in {"list", "set"} and len(args) == 1:
             return CollectionType(name, args[0])
         if name == "map" and len(args) == 2:
             return MapType(args[0], args[1])
@@ -303,6 +324,8 @@ class AnalyzerBase(NodeVisitor):
             return FunctionType("callable", args[:-1], args[-1])
         symbol = self.current_scope.lookup(str(value))
         if isinstance(symbol, ClassSymbol) and symbol.type_parameters:
+            if named_associated:
+                self._raise_error(f"Generic class '{symbol.name}' does not accept associated type bindings", node)
             expected = len(symbol.type_parameters)
             if len(args) != expected:
                 self._raise_error(f"Generic type '{value}' expects {expected} argument(s), got {len(args)}", node)
@@ -415,6 +438,8 @@ class AnalyzerBase(NodeVisitor):
             return target.name.split("[", 1)[0] == value.name.split("[", 1)[0] and self._is_assignable(
                 target.element, value.element, node
             )
+        if isinstance(target, ArrayType) and isinstance(value, ArrayType):
+            return target.length == value.length and self._is_assignable(target.element, value.element, node)
         if isinstance(target, MapType) and isinstance(value, MapType):
             return self._is_assignable(target.key, value.key, node) and self._is_assignable(
                 target.value, value.value, node
@@ -460,7 +485,18 @@ class AnalyzerBase(NodeVisitor):
         bindings = dict(zip(protocol_symbol.type_parameters, protocol_arguments, strict=True))
         if associated_bindings:
             bindings.update(associated_bindings)
-        bindings["Self"] = class_symbol.type
+        bindings["Self"] = (
+            value_type
+            if isinstance(value_type, GenericType)
+            else (
+                GenericType(
+                    class_symbol.type,
+                    tuple(TypeParameterType(name) for name in class_symbol.type_parameters),
+                )
+                if class_symbol.type_parameters
+                else class_symbol.type
+            )
+        )
         inferred_bindings: dict[str, SemanticType] = {}
         if protocol_symbol.associated_types and not associated_bindings:
             self._infer_implemented_associated_types(protocol_symbol, class_symbol, node, inferred_bindings)
@@ -547,7 +583,7 @@ class AnalyzerBase(NodeVisitor):
             if actual.declaration is not None and actual.declaration.value.fn.params:
                 params = list(actual_signature.parameters)
                 if actual.declaration.value.fn.params[0].name == "self":
-                    params[0] = class_symbol.type
+                    params[0] = value_type if isinstance(value_type, GenericType) else class_symbol.type
                 actual_signature = FunctionType(
                     actual_signature.name,
                     tuple(params),
@@ -575,6 +611,21 @@ class AnalyzerBase(NodeVisitor):
         self, expected: SemanticType, actual: SemanticType, bindings: dict[str, SemanticType]
     ) -> bool:
         expected = self._substitute_protocol_type(expected, bindings)
+        if isinstance(expected, FunctionType) and isinstance(actual, FunctionType):
+            return (
+                len(expected.parameters) == len(actual.parameters)
+                and all(
+                    self._protocol_types_match(expected_parameter, actual_parameter, bindings)
+                    for expected_parameter, actual_parameter in zip(expected.parameters, actual.parameters, strict=True)
+                )
+                and self._protocol_types_match(expected.returns, actual.returns, bindings)
+            )
+        if isinstance(expected, GenericType) and isinstance(actual, ClassType) and expected.base == actual:
+            return True
+        if expected == actual:
+            return True
+        if isinstance(expected, TypeParameterType) and expected.name == "Self":
+            return isinstance(actual, (ClassType, GenericType))
         if isinstance(expected, ProtocolType) or (
             isinstance(expected, GenericType) and isinstance(expected.base, ProtocolType)
         ):

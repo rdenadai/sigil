@@ -7,8 +7,8 @@ fn main() -> None:
     let precise: list[float64] = [1.5, 2.5]
     let flags: list[bool] = [true, false]
 
-    # Arrays: fixed-size homogeneous collection with `![...]`.
-    let fixed: array[int32] = ![10, 20, 30]
+    # Arrays: compile-time-sized homogeneous collection with `![...]`.
+    let fixed: array[int32, 3] = ![10, 20, 30]
 
     # Tuples: heterogeneous positional values.
     let fixed_tuple: tuple[int32, int32] = (10, 20)

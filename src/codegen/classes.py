@@ -8,6 +8,7 @@ from llvmlite import ir
 
 from src.analyzer.types import (
     AssociatedType,
+    ArrayType,
     ClassType,
     CollectionType,
     FunctionType,
@@ -396,6 +397,10 @@ class ClassCodegenMixin:
     def _substitute_type(semantic_type: SemanticType, substitutions: dict[str, SemanticType]) -> SemanticType:
         if isinstance(semantic_type, (TypeParameterType, AssociatedType)):
             return substitutions.get(semantic_type.name, semantic_type)
+        if isinstance(semantic_type, ArrayType):
+            return ArrayType(
+                ClassCodegenMixin._substitute_type(semantic_type.element, substitutions), semantic_type.length
+            )
         if isinstance(semantic_type, CollectionType):
             return CollectionType(
                 semantic_type.name.split("[", 1)[0],

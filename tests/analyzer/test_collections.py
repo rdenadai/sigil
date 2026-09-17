@@ -53,7 +53,7 @@ def test_array_tuple_set_and_map_literals_are_typed() -> None:
     result = analyze(
         """
         fn main() -> None:
-            let fixed: array[int32] = ![1, 2]
+            let fixed: array[int32, 2] = ![1, 2]
             let pair: tuple[int32, string] = (1, 'one')
             let tags: set[string] = {'one', 'two'}
             let users: map[int32, string] = {1: 'one'}

@@ -473,6 +473,14 @@ def test_lambda_custom_param_and_return(parse: Callable[[str], dict[str, Any]]) 
     assert lam.value.return_type_name == "Person"
 
 
+def test_lambda_static_array_return_type_parses(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse("fn main() -> None:\n    let f = lambda x: int8 -> array[int8, 2] => ![x, x]\n")
+    lam = find_first(ast, ASTType.LAMBDA_EXPRESSION)
+
+    assert lam is not None
+    assert lam.value.return_type_node is not None
+
+
 def test_placeholder_rejected_as_type_annotation(parse: Callable[[str], dict[str, Any]]) -> None:
     """`let x: _ = 1` raises a parser error naming the placeholder, not
     a raw KeyError. The message is distinct from the missing-annotation

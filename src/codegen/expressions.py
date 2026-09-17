@@ -7,6 +7,7 @@ from llvmlite import ir
 from src.analyzer.symbols import ClassSymbol
 from src.analyzer.types import (
     BOOL,
+    ArrayType,
     BYTE,
     FLOAT64,
     INT32,
@@ -35,6 +36,7 @@ class ExpressionCodegenMixin:
                 node.type
                 in {
                     ASTType.NONE_LITERAL,
+                    ASTType.ARRAY_LITERAL,
                     ASTType.LIST_LITERAL,
                     ASTType.SET_LITERAL,
                     ASTType.MAP_LITERAL,
@@ -58,8 +60,7 @@ class ExpressionCodegenMixin:
                 return self._emit_expression(node)
             if actual_type != expected_type:
                 return self._emit_protocol_value(node, expected_type)
-        length = len(node.children) if node.type == ASTType.ARRAY_LITERAL else None
-        llvm_type = self._llvm_type(semantic_type, length=length)
+        llvm_type = self._llvm_type(semantic_type)
         if (
             isinstance(semantic_type, OptionType)
             and node.type != ASTType.NONE_LITERAL
@@ -89,7 +90,14 @@ class ExpressionCodegenMixin:
         if node.type == ASTType.STRING_LITERAL:
             return self._emit_string(str(node.value))
         if node.type == ASTType.ARRAY_LITERAL:
-            return ir.Constant(llvm_type, [self._emit_expression(child) for child in node.children])
+            value = ir.Constant(llvm_type, None)
+            element_type = semantic_type.element if isinstance(semantic_type, ArrayType) else INT32
+            for index, child in enumerate(node.children):
+                element = self._emit_expression(child, element_type)
+                if child.type in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS, ASTType.ASSIGNMENT_EXPRESSION}:
+                    self._retain_managed(element, element_type)
+                value = self._builder.insert_value(value, element, index, name=f"array_element_{index}")
+            return value
         if node.type == ASTType.LIST_LITERAL:
             collection_type = semantic_type
             return self._emit_list(
@@ -379,7 +387,9 @@ class ExpressionCodegenMixin:
             self._type_substitutions = previous_substitutions
         return instance
 
-    def _emit_member_access(self, node: ASTNode, receiver_override=None, receiver_type_override=None) -> ir.Value:
+    def _emit_member_access(
+        self, node: ASTNode, receiver_override=None, receiver_type_override=None, receiver_slot_override=None
+    ) -> ir.Value:
         """Emit LLVM for member access and method dispatch."""
         receiver_name = "self" if node.value == "super" else str(node.value)
         member = node.children[0]
@@ -413,7 +423,7 @@ class ExpressionCodegenMixin:
                 return result
         slot = self._locals.get(receiver_name)
         receiver_type = receiver_type_override or self._local_semantic_types.get(receiver_name)
-        if receiver_type_override is None and receiver_type is not None and self._type_substitutions:
+        if receiver_type is not None and self._type_substitutions:
             receiver_type = self._substitute_type(receiver_type, self._type_substitutions)
         active_capture = self._active_captures.get(receiver_name)
         if receiver_override is not None:
@@ -507,6 +517,86 @@ class ExpressionCodegenMixin:
             result = self._builder.call(callee, [data, *arguments], name="protocol_call")
             self._release_call_temporaries(temporaries)
             return result
+        if isinstance(receiver_type, ArrayType) and member.type == ASTType.CALL_EXPRESSION:
+            call_arguments = member.metadata.get("bound_arguments", member.children)
+            if member.value == "contains":
+                needle = self._emit_expression(call_arguments[0], receiver_type.element)
+                found = ir.Constant(ir.IntType(1), 0)
+                for index in range(receiver_type.length):
+                    element = self._builder.extract_value(receiver, index, name="array_contains_element")
+                    if isinstance(element.type, (ir.FloatType, ir.DoubleType)):
+                        match = self._builder.fcmp_ordered("==", element, needle, name="array_contains_match")
+                    elif isinstance(element.type, (ir.IntType, ir.PointerType)):
+                        match = self._builder.icmp_signed("==", element, needle, name="array_contains_match")
+                    else:
+                        raise self._error(f"array.contains does not support element type {receiver_type.element}")
+                    found = self._builder.or_(found, match, name="array_contains_result")
+                return found
+            if member.value == "len":
+                if call_arguments:
+                    raise self._error("array.len expects no arguments")
+                return ir.Constant(ir.IntType(64), receiver_type.length)
+            if member.value == "get":
+                array_slot = self._builder.alloca(self._llvm_type(receiver_type), name="array_get_value")
+                self._builder.store(receiver, array_slot)
+                index = self._emit_expression(call_arguments[0], INT64)
+                is_negative = self._builder.icmp_signed(
+                    "<", index, ir.Constant(ir.IntType(64), 0), name="array_index_negative"
+                )
+                is_too_large = self._builder.icmp_signed(
+                    ">=", index, ir.Constant(ir.IntType(64), receiver_type.length), name="array_index_too_large"
+                )
+                out_of_bounds = self._builder.or_(is_negative, is_too_large, name="array_index_out_of_bounds")
+                trap_block = self._builder.function.append_basic_block("array_get_trap")
+                continue_block = self._builder.function.append_basic_block("array_get_continue")
+                self._builder.cbranch(out_of_bounds, trap_block, continue_block)
+                trap_builder = ir.IRBuilder(trap_block)
+                trap = self.module.globals.get("llvm.trap") or ir.Function(
+                    self.module, ir.FunctionType(ir.VoidType(), ()), name="llvm.trap"
+                )
+                trap_builder.call(trap, ())
+                trap_builder.unreachable()
+                self._builder.position_at_end(continue_block)
+                element_ptr = self._builder.gep(
+                    array_slot, [ir.Constant(ir.IntType(64), 0), index], inbounds=True, name="array_element_ptr"
+                )
+                element = self._builder.load(element_ptr, name="array_element")
+                self._retain_managed(element, receiver_type.element)
+                return element
+            if member.value == "set":
+                array_slot = receiver_slot_override or self._locals.get(str(node.value))
+                if array_slot is None:
+                    raise self._error("array.set requires a local array receiver")
+                index = self._emit_expression(call_arguments[0], INT64)
+                value = self._emit_expression(call_arguments[1], receiver_type.element)
+                is_negative = self._builder.icmp_signed(
+                    "<", index, ir.Constant(ir.IntType(64), 0), name="array_index_negative"
+                )
+                is_too_large = self._builder.icmp_signed(
+                    ">=", index, ir.Constant(ir.IntType(64), receiver_type.length), name="array_index_too_large"
+                )
+                out_of_bounds = self._builder.or_(is_negative, is_too_large, name="array_index_out_of_bounds")
+                trap_block = self._builder.function.append_basic_block("array_set_trap")
+                continue_block = self._builder.function.append_basic_block("array_set_continue")
+                self._builder.cbranch(out_of_bounds, trap_block, continue_block)
+                trap_builder = ir.IRBuilder(trap_block)
+                trap = self.module.globals.get("llvm.trap") or ir.Function(
+                    self.module, ir.FunctionType(ir.VoidType(), ()), name="llvm.trap"
+                )
+                trap_builder.call(trap, ())
+                trap_builder.unreachable()
+                self._builder.position_at_end(continue_block)
+                element_ptr = self._builder.gep(
+                    array_slot, [ir.Constant(ir.IntType(64), 0), index], inbounds=True, name="array_element_ptr"
+                )
+                self._retain_managed(value, receiver_type.element)
+                self._release_managed(
+                    self._builder.load(element_ptr, name="array_element_to_replace"), receiver_type.element
+                )
+                self._builder.store(value, element_ptr)
+                if call_arguments[1].type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
+                    self._release_managed(value, receiver_type.element)
+                return ir.Constant(ir.IntType(1), 0)
         if isinstance(receiver_type, CollectionType) and member.type == ASTType.CALL_EXPRESSION:
             call_arguments = member.metadata.get("bound_arguments", member.children)
             if receiver_type.name.startswith("list[") and member.value == "append":
@@ -590,7 +680,11 @@ class ExpressionCodegenMixin:
             field_pointer = self._builder.gep(
                 receiver, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), field_index + 2)], inbounds=True
             )
-            return self._builder.load(field_pointer, name=str(member.value))
+            field_value = self._builder.load(field_pointer, name=str(member.value))
+            field_type = self._class_field_types[layout_name][str(member.value)]
+            if member.type == ASTType.CLASS_MEMBER_ACCESS and member.children:
+                return self._emit_member_access(member, field_value, field_type, field_pointer)
+            return field_value
         receiver_class_name = receiver_type.base.name if isinstance(receiver_type, GenericType) else receiver_type.name
         owner = (
             self._method_owner(self._current_class, str(member.value))
@@ -1177,6 +1271,9 @@ class ExpressionCodegenMixin:
     def _emit_builtin_len(self, node: ASTNode, llvm_type: ir.Type) -> ir.Value:
         if len(node.children) != 1:
             raise self._error("len requires exactly one argument")
+        semantic_type = self._analysis["node_types"].get(id(node.children[0]))
+        if isinstance(semantic_type, ArrayType):
+            return ir.Constant(ir.IntType(32), semantic_type.length)
         value = self._emit_expression(node.children[0])
         int64 = ir.IntType(64)
         int32 = ir.IntType(32)

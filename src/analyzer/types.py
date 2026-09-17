@@ -131,6 +131,17 @@ class CollectionType(SemanticType):
 
 
 @dataclass(frozen=True, slots=True, eq=False)
+class ArrayType(SemanticType):
+    element: SemanticType
+    length: int
+
+    def __init__(self, element: SemanticType, length: int) -> None:
+        object.__setattr__(self, "name", f"array[{element}, {length}]")
+        object.__setattr__(self, "element", element)
+        object.__setattr__(self, "length", length)
+
+
+@dataclass(frozen=True, slots=True, eq=False)
 class MapType(SemanticType):
     key: SemanticType
     value: SemanticType
@@ -319,6 +330,7 @@ __all__ = [
     "FunctionType",
     "GenericType",
     "AssociatedType",
+    "ArrayType",
     "INT8",
     "INT32",
     "INT64",

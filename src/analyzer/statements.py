@@ -7,6 +7,7 @@ from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ProtocolSymbol, VariableSymbol
 from src.analyzer.types import (
     BOOL,
+    ArrayType,
     FLOAT32,
     FLOAT64,
     INT8,
@@ -28,7 +29,7 @@ from src.analyzer.types import (
     TypeParameterType,
     UnknownType,
 )
-from src.lexer.token import TokenAnnotationTypes
+from src.lexer.token import TokenAnnotationTypes, TokenOperator
 from src.parser.schema import ASTNode, ASTType
 
 INTEGER_LIMITS = {
@@ -105,6 +106,20 @@ class StatementAnalyzerMixin(AnalyzerBase):
             and id(value) not in self._error_nodes
         ):
             self._raise_error("Inferred value has no concrete type (Unknown)", node)
+        if isinstance(declared, ArrayType) and value.type == ASTType.ARRAY_LITERAL:
+            if len(value.children) != declared.length:
+                self._raise_error(f"Array literal has length {len(value.children)}, expected {declared.length}", node)
+            for element in value.children:
+                element_type = self._node_type(element)
+                constant_narrowing = False
+                if declared.element in INTEGER_LIMITS and element_type in {INT8, INT32, INT64}:
+                    number = self._constant_integer(element)
+                    lower, upper = INTEGER_LIMITS[declared.element]
+                    constant_narrowing = number is not None and lower <= number <= upper
+                if not self._is_assignable(declared.element, element_type, element) and not constant_narrowing:
+                    self._raise_error(f"Cannot assign {element_type} to {declared.element}", element, TypeMismatchError)
+            self._record_type(value, declared)
+            value_type = declared
 
         constant_narrowing = False
         if declared in INTEGER_LIMITS and value_type in {INT8, INT32, INT64}:
@@ -114,12 +129,14 @@ class StatementAnalyzerMixin(AnalyzerBase):
         if not self._is_assignable(declared, value_type, node) and not constant_narrowing:
             self._raise_error(f"Cannot assign {value_type} to {declared}", node, TypeMismatchError)
         self._validate_literal_range(declared, value, node)
+        compile_time_integer = self._constant_integer(value)
         self.current_scope.define(
             name,
             VariableSymbol(
                 name=name,
                 type=declared,
                 value=value.value,
+                compile_time_integer=compile_time_integer,
                 is_mutable=is_mutable,
                 is_initialized=True,
             ),
@@ -152,6 +169,20 @@ class StatementAnalyzerMixin(AnalyzerBase):
     def _constant_integer(self, node: ASTNode) -> int | None:
         if node.type == ASTType.INTEGER_LITERAL:
             return int(str(node.value).replace("_", ""), 0)
+        if node.type == ASTType.IDENTIFIER:
+            symbol = self.current_scope.lookup(str(node.value))
+            if isinstance(symbol, VariableSymbol):
+                return symbol.compile_time_integer
+            return self._top_level_compile_time_values.get(str(node.value))
+        if node.type == ASTType.UNARY_EXPRESSION and len(node.children) == 1:
+            value = self._constant_integer(node.children[0])
+            if value is None:
+                return None
+            if node.value == TokenOperator.MINUS:
+                return -value
+            if node.value == TokenOperator.PLUS:
+                return value
+            return None
         if node.type != ASTType.BINARY_EXPRESSION or len(node.children) != 2:
             return None
         left = self._constant_integer(node.children[0])
@@ -167,12 +198,20 @@ class StatementAnalyzerMixin(AnalyzerBase):
         if operator == "-":
             return left - right
         if operator == "*":
-            return left * right
-        if operator in {"/", "//"}:
+            result = left * right
+        elif operator == "//":
             if right == 0:
-                self._raise_error("Division by zero", node)
-            return left // right
-        return None
+                return None
+            result = left // right
+        elif operator == "%":
+            if right == 0:
+                return None
+            result = left % right
+        else:
+            return None
+        if not INTEGER_LIMITS[INT64][0] <= result <= INTEGER_LIMITS[INT64][1]:
+            return None
+        return result
 
     def _constant_float(self, node: ASTNode) -> float | None:
         if node.type in {ASTType.INTEGER_LITERAL, ASTType.FLOAT_LITERAL}:
@@ -513,7 +552,7 @@ class StatementAnalyzerMixin(AnalyzerBase):
             self._raise_error("map iteration is not supported", iterable, TypeMismatchError)
         elif isinstance(iterable_type, TupleType):
             bindings = (iterable_type,)
-        elif isinstance(iterable_type, CollectionType):
+        elif isinstance(iterable_type, (CollectionType, ArrayType)):
             if len(iterators) == 2:
                 bindings = (INT32, iterable_type.element)
             else:
@@ -626,6 +665,13 @@ class StatementAnalyzerMixin(AnalyzerBase):
         self._protocol_associated_types = tuple(
             member.value.name for member in node.children if member.type == ASTType.PROTOCOL_ASSOCIATED_TYPE
         )
+        duplicate_names = set(self._protocol_associated_types) & set(node.value.type_parameters)
+        if duplicate_names:
+            self._raise_error(
+                f"Protocol '{protocol.name}' associated type conflicts with type parameter "
+                f"'{next(iter(duplicate_names))}'",
+                node,
+            )
         self._push_type_parameters(node.value.type_parameters)
         try:
             protocol.type_parameters = node.value.type_parameters
@@ -844,8 +890,21 @@ class StatementAnalyzerMixin(AnalyzerBase):
             self._raise_error("Constructor 'new' cannot be static", node)
         method_parameters = self._type_parameter_names(function.type_parameters, node)
         self._push_type_parameters(tuple(class_symbol.type_parameters) + method_parameters)
+        class_self_type = (
+            GenericType(
+                class_symbol.type,
+                tuple(
+                    self._lookup_type_parameter(name) or TypeParameterType(name)
+                    for name in class_symbol.type_parameters
+                ),
+            )
+            if class_symbol.type_parameters
+            else class_symbol.type
+        )
         parameters = tuple(
-            self._type_from_ast(param.declared_type)
+            class_self_type
+            if param.name == "self" or param.type_name == "Self"
+            else self._type_from_ast(param.declared_type)
             if param.declared_type is not None
             else self._annotation_type(param.value, param.type_name)
             for param in function.params
@@ -861,8 +920,8 @@ class StatementAnalyzerMixin(AnalyzerBase):
                 and function.return_type_name is None
                 or function.return_type_name == "Self"
             ):
-                returns = class_symbol.type
-            elif returns != class_symbol.type:
+                returns = class_self_type
+            elif returns != class_self_type:
                 self._raise_error("Constructor 'new' must return its class type", node)
         if function.name == "new":
             parameters_by_name = {
@@ -903,8 +962,15 @@ class StatementAnalyzerMixin(AnalyzerBase):
             inherited = base.methods.get(function.name) if isinstance(base, ClassSymbol) else None
             if inherited is not None:
                 inherited_method = inherited
+                inherited_signature = self._substitute_type(
+                    inherited.type, self._base_type_bindings(class_symbol, base_name)
+                )
+                inherited_parameters = (
+                    inherited_signature.parameters if inherited.is_static else inherited_signature.parameters[1:]
+                )
+                overriding_parameters = symbol.type.parameters if symbol.is_static else symbol.type.parameters[1:]
                 if function.name != "new" and (
-                    inherited.type.parameters != symbol.type.parameters or inherited.type.returns != symbol.type.returns
+                    inherited_parameters != overriding_parameters or inherited_signature.returns != symbol.type.returns
                 ):
                     self._raise_error(f"Override '{function.name}' has incompatible signature", node)
         if function.name != "new" and node.value.is_override != (inherited_method is not None):

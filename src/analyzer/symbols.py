@@ -17,6 +17,7 @@ class Symbol:
 @dataclass(slots=True)
 class VariableSymbol(Symbol):
     value: Any = None
+    compile_time_integer: int | None = None
     is_mutable: bool = False
     is_initialized: bool = False
 

@@ -10,6 +10,7 @@ from src.analyzer.schema import TypeMismatchError
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ModuleSymbol, ProtocolSymbol, VariableSymbol
 from src.analyzer.types import (
     BOOL,
+    ArrayType,
     BYTE,
     CALLABLE,
     COMPLEX,
@@ -22,11 +23,13 @@ from src.analyzer.types import (
     STRING,
     UNKNOWN,
     CollectionType,
+    ClassType,
     FunctionType,
     GenericType,
     AssociatedType,
     MapType,
     OptionType,
+    PrimitiveType,
     ProtocolType,
     ResultType,
     SemanticType,
@@ -43,6 +46,27 @@ NUMERIC_TYPES = {INT8, INT32, INT64, FLOAT32, FLOAT64, COMPLEX}
 
 class ExpressionAnalyzerMixin(CallableAnalyzerMixin, AnalyzerBase):
     """Expression visitors mixed into ``SemanticAnalyzer``."""
+
+    def _unbound_associated_type(self, semantic_type: SemanticType) -> AssociatedType | None:
+        if isinstance(semantic_type, AssociatedType):
+            return semantic_type
+        for attribute in ("inner", "element", "key", "value", "returns"):
+            nested = getattr(semantic_type, attribute, None)
+            if isinstance(nested, SemanticType):
+                found = self._unbound_associated_type(nested)
+                if found is not None:
+                    return found
+        for attribute in ("parameters", "elements", "arguments"):
+            for nested in getattr(semantic_type, attribute, ()):
+                if isinstance(nested, SemanticType):
+                    found = self._unbound_associated_type(nested)
+                    if found is not None:
+                        return found
+        for _, nested in getattr(semantic_type, "associated_bindings", ()):
+            found = self._unbound_associated_type(nested)
+            if found is not None:
+                return found
+        return None
 
     def _visit_NamedArgument(self, node: ASTNode) -> ASTNode:
         """Analyze and record the type of a named argument."""
@@ -202,11 +226,11 @@ class ExpressionAnalyzerMixin(CallableAnalyzerMixin, AnalyzerBase):
         return left
 
     def _is_membership(self, item: SemanticType, container: SemanticType) -> bool:
-        from src.analyzer.types import CollectionType, MapType, RangeType
+        from src.analyzer.types import ArrayType, CollectionType, MapType, RangeType
 
         if container == STRING:
             return item == STRING
-        if isinstance(container, CollectionType):
+        if isinstance(container, (CollectionType, ArrayType)):
             return can_assign(container.element, item)
         if isinstance(container, MapType):
             return can_assign(container.key, item) or can_assign(container.value, item)
@@ -364,10 +388,17 @@ class ExpressionAnalyzerMixin(CallableAnalyzerMixin, AnalyzerBase):
             payload_type = symbol.type.inner if isinstance(symbol.type, OptionType) else symbol.type
             self._binary_result(assignment_operator[:-1], payload_type, right_type, node)
             assigned_type = symbol.type
-        if not self._is_assignable(symbol.type, assigned_type, node):
+        constant_narrowing = False
+        if symbol.type in {INT8, INT32, INT64} and right_type in {INT8, INT32, INT64}:
+            number = self._constant_integer(right)
+            constant_narrowing = number is not None
+            if constant_narrowing:
+                self._validate_literal_range(symbol.type, right, node)
+        if not self._is_assignable(symbol.type, assigned_type, node) and not constant_narrowing:
             self._raise_error(f"Cannot assign {right_type} to {symbol.type}", node, TypeMismatchError)
         if isinstance(symbol, VariableSymbol):
             symbol.is_initialized = True
+            symbol.compile_time_integer = self._constant_integer(right) if assignment_operator in {"=", ":="} else None
         self._record_type(node, symbol.type)
         return node
 
@@ -430,13 +461,16 @@ class ExpressionAnalyzerMixin(CallableAnalyzerMixin, AnalyzerBase):
             )
             for index, param in enumerate(declaration.params)
         )
-        return_type = (
-            expected.returns
-            if isinstance(expected, FunctionType)
+        if declaration.return_type_node is not None:
+            return_type = self._type_from_ast(declaration.return_type_node)
+        elif (
+            isinstance(expected, FunctionType)
             and declaration.return_type_name is None
             and declaration.return_type in {None, TokenAnnotationTypes.NONE}
-            else self._annotation_type(declaration.return_type, declaration.return_type_name)
-        )
+        ):
+            return_type = expected.returns
+        else:
+            return_type = self._annotation_type(declaration.return_type, declaration.return_type_name)
         previous_scope = self.current_scope
         self._enter_scope()
         for param, parameter_type in zip(declaration.params, parameters, strict=True):
@@ -543,7 +577,7 @@ class ExpressionAnalyzerMixin(CallableAnalyzerMixin, AnalyzerBase):
         if name == "print":
             return
         if name == "len":
-            if types and not isinstance(types[0], (CollectionType, MapType)) and types[0] != STRING:
+            if types and not isinstance(types[0], (ArrayType, CollectionType, MapType)) and types[0] != STRING:
                 self._raise_error(f"len does not support argument type {types[0]}", node)
             return
         if name == "range":
@@ -749,6 +783,43 @@ class ExpressionAnalyzerMixin(CallableAnalyzerMixin, AnalyzerBase):
             self._record_type(node, result_type)
             return node
 
+        if isinstance(receiver_type, ArrayType) and node.children:
+            member = node.children[0]
+            if member.type != ASTType.CALL_EXPRESSION or str(member.value) not in {"contains", "get", "set", "len"}:
+                self._raise_error(f"Unknown array member '{member.value}'", member)
+            arguments = [self._safe_visit(child) for child in member.children]
+            if member.value == "contains":
+                if not isinstance(receiver_type.element, (PrimitiveType, ClassType)):
+                    self._raise_error(
+                        f"array.contains does not support element type {receiver_type.element}",
+                        member,
+                        TypeMismatchError,
+                    )
+                self._check_call(
+                    member,
+                    FunctionType("array.contains", (receiver_type.element,), parameter_names=("value",)),
+                    bound=False,
+                )
+                result_type = BOOL
+            elif member.value == "get":
+                self._check_call(member, FunctionType("array.get", (INT64,), parameter_names=("index",)), bound=False)
+                result_type = receiver_type.element
+            elif member.value == "set":
+                if isinstance(receiver, VariableSymbol) and not receiver.is_mutable:
+                    self._raise_error(f"Cannot mutate constant array '{node.value}'", node)
+                self._check_call(
+                    member,
+                    FunctionType("array.set", (INT64, receiver_type.element), parameter_names=("index", "value")),
+                    bound=False,
+                )
+                result_type = NONE
+            else:
+                if arguments:
+                    self._raise_error("array.len expects no arguments", member)
+                result_type = INT64
+            self._record_type(member, result_type)
+            self._record_type(node, result_type)
+            return node
         if isinstance(receiver_type, CollectionType) and node.children:
             member = node.children[0]
             if member.type != ASTType.CALL_EXPRESSION or str(member.value) not in {"append", "get", "len"}:
@@ -799,9 +870,10 @@ class ExpressionAnalyzerMixin(CallableAnalyzerMixin, AnalyzerBase):
                     signature_bindings.update(zip(bound_type.base.type_parameters, bound_type.arguments, strict=True))
                     signature_bindings.update(dict(bound_type.associated_bindings))
                 signature = self._substitute_type(method.type, signature_bindings)
-                if isinstance(signature.returns, AssociatedType):
+                unbound = self._unbound_associated_type(signature.returns)
+                if unbound is not None:
                     self._raise_error(
-                        f"Protocol '{protocol.name}' requires an associated type binding for '{signature.returns.name}'",
+                        f"Protocol '{protocol.name}' requires an associated type binding for '{unbound.name}'",
                         member,
                     )
                 self._check_call(member, signature, bound=True)
@@ -823,9 +895,10 @@ class ExpressionAnalyzerMixin(CallableAnalyzerMixin, AnalyzerBase):
                     **(dict(receiver_type.associated_bindings) if isinstance(receiver_type, GenericType) else {}),
                 },
             )
-            if isinstance(attribute_type, AssociatedType):
+            unbound = self._unbound_associated_type(attribute_type)
+            if unbound is not None:
                 self._raise_error(
-                    f"Protocol '{protocol.name}' requires an associated type binding for '{attribute_type.name}'",
+                    f"Protocol '{protocol.name}' requires an associated type binding for '{unbound.name}'",
                     member,
                 )
             if member.children:
