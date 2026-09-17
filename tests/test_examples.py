@@ -37,7 +37,6 @@ SEMANTIC_FAILURES: dict[str, str] = {
     "09-ranges.sl": "range semantic analysis",
     "13-decorators.sl": "decorator semantic analysis",
     "14-match.sl": "match semantic analysis",
-    "16-protocols.sl": "protocol semantic analysis",
 }
 
 CODEGEN_FAILURES: dict[str, str] = {

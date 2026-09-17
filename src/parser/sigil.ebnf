@@ -75,13 +75,16 @@ effect_clause = ampersand, lbrace, effect_type, { comma, effect_type }, rbrace;
 class_declaration = [ "abstract" ], "class", identifier,
                      [ type_parameters ], [ parent_list ], colon, class_block;
 parent_list = lparen, base_type_reference, { comma, base_type_reference }, rparen;
-base_type_reference = identifier, [ lbracket, type, { comma, type }, rbracket ];
+base_type_reference = identifier, [ lbracket, type_argument,
+                                    { comma, type_argument }, rbracket ];
+type_argument = [ identifier, equal ], type;
 (* Parent order is significant. Semantic analysis computes C3 linearization,
    rejects duplicate/cyclic/inconsistent hierarchies, and resolves `super`
    through the active MRO rather than a hard-coded direct parent. *)
 class_block = indent, { class_member }, dedent;
-class_member = [ "static" ], [ "pub" ], [ "const" ], identifier,
-               [ colon, type ], [ equal, expression ], newline
+class_member = implements_declaration
+              | [ "static" ], [ "pub" ], [ "const" ], identifier,
+                [ colon, type ], [ equal, expression ], newline
              | [ "static" ], [ "pub" ], method_declaration
              | abstract_method_signature;
 (* Class attributes and methods are private by default. `pub` explicitly opts
@@ -98,6 +101,8 @@ abstract_method_signature = function_keyword, identifier, lparen,
    concrete subclass must implement every inherited abstract method. *)
 (* Constructors are ordinary methods named `new`. `super(...)` continues
    cooperative construction through the concrete C3 MRO. *)
+implements_declaration = "implements", base_type_reference,
+                        { comma, base_type_reference }, newline;
 
 record_declaration = "record", identifier, [ type_parameters ], colon,
                     record_block;
@@ -239,7 +244,8 @@ factor = literal
        | placeholder_expression;
  call_expression = ( explicit_generic_application | identifier | "super" | member_access ), lparen,
                    [ call_argument, { comma, call_argument } ], rparen;
- explicit_generic_application = identifier, lbracket, type, { comma, type }, rbracket;
+  explicit_generic_application = identifier, lbracket, type_argument,
+                                { comma, type_argument }, rbracket;
  explicit_generic_function_value = explicit_generic_application;
 call_argument = expression | identifier, equal, expression;
  member_access = ( identifier | "self" | "super" ),
@@ -269,8 +275,11 @@ map_entry_or_expression = expression, [ colon, expression ];
 type = [ type_qualifier ], base_type;
 type_qualifier = "linear" | "affine" | "count" | "at_least";
 base_type = generic_type | function_type | primitive_type | custom_type;
-generic_type = ( "array" | "list" | "set" | "map" ), lbracket,
-               type, { comma, type }, rbracket | tuple_type;
+  generic_type = ( "array" | "list" | "set" | "map" ), lbracket,
+                type, { comma, type }, rbracket
+                | identifier, lbracket, type_argument,
+                  { comma, type_argument }, rbracket
+                | tuple_type;
 tuple_type = "tuple", lbracket,
              ( type, comma, ellipsis
              | type, { comma, type } ), rbracket;

@@ -654,10 +654,19 @@ class StatementParserMixin:
         # do not emit layout nodes.
         self._match({TokenIndentation.INDENT})
         members: list[ASTNode] = []
+        implementations: list[ASTNode] = []
         while (token := self._current_token()) and token.type != TokenIndentation.DEDENT:
             if token.type in TOKEN_INDENTATION_TYPES:
                 # Consume stray newlines/indents but do not emit them.
                 self._advance()
+                continue
+
+            if token.type == TokenKeyword.IMPLEMENTS:
+                self._advance()
+                implementations.append(self._parse_type())
+                while self._accept({TokenDelimiter.COMMA}):
+                    implementations.append(self._parse_type())
+                self._match({TokenIndentation.NEWLINE})
                 continue
 
             # Parse attributes and methods with visibility modifiers
@@ -695,6 +704,7 @@ class StatementParserMixin:
             metadata={
                 "bases": tuple(type_node.value for type_node in inheritance),
                 "base_type_arguments": tuple(inheritance),
+                "implements": tuple(implementations),
                 "type_parameters": type_parameters,
                 "type_parameter_bounds": type_parameter_bounds,
             },

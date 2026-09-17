@@ -152,6 +152,7 @@ class CodegenBase:
         """Return LLVM IR after validating semantic metadata."""
         self._validate_types()
         self._declare_class_types()
+        self._declare_protocol_types()
         self._collect_generic_method_specializations()
         for node in self._ast.get("body", []):
             if node.type != ASTType.FUNCTION_DECLARATION:
@@ -161,12 +162,9 @@ class CodegenBase:
             if not getattr(symbol, "type_parameters", ()):
                 continue
             for type_arguments, signature in self._generic_function_specializations(declaration.name).items():
-                self._emit_function(
-                    node,
-                    signature,
-                    self._specialized_function_name(declaration.name, type_arguments),
-                    dict(zip(symbol.type_parameters, type_arguments, strict=True)),
-                )
+                function_name = self._specialized_function_name(declaration.name, type_arguments)
+                if function_name not in self.module.globals:
+                    ir.Function(self.module, self._callable_function_type(signature), name=function_name)
         for node in self._ast.get("body", []):
             if node.type != ASTType.FUNCTION_DECLARATION:
                 continue
@@ -210,6 +208,7 @@ class CodegenBase:
                 }
                 for type_arguments in class_specializations:
                     self._emit_vtable(self._specialized_class_name(node.value, type_arguments))
+        self._emit_protocol_witnesses()
         for node in self._ast.get("body", []):
             if node.type == ASTType.FUNCTION_DECLARATION:
                 declaration = node.value
@@ -221,7 +220,8 @@ class CodegenBase:
                 specializations = self._generic_function_specializations(declaration.name)
                 for type_arguments, signature in specializations.items():
                     function_name = self._specialized_function_name(declaration.name, type_arguments)
-                    if function_name not in self.module.globals:
+                    function = self.module.globals.get(function_name)
+                    if not isinstance(function, ir.Function) or not function.blocks:
                         self._emit_function(
                             node,
                             signature,
@@ -408,7 +408,7 @@ class CodegenBase:
         if isinstance(semantic_type, ProtocolType) or (
             isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, ProtocolType)
         ):
-            raise CodegenError("Protocol values are not supported by code generation")
+            return self._protocol_llvm_type(semantic_type)
         if isinstance(semantic_type, ClassType):
             class_type = self._class_types.get(semantic_type.name)
             if class_type is None:

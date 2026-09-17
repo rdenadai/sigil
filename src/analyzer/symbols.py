@@ -41,13 +41,15 @@ class ClassSymbol(Symbol):
     methods: dict[str, FunctionSymbol] = field(default_factory=dict)
     type_parameters: tuple[str, ...] = ()
     type_parameter_bounds: tuple[str | Any | None, ...] = ()
+    protocol_implementations: dict[str, SemanticType] = field(default_factory=dict)
+    protocol_specializations: dict[str, dict[tuple[SemanticType, ...], SemanticType]] = field(default_factory=dict)
 
 
 @dataclass(slots=True)
 class ProtocolSymbol(Symbol):
     attributes: dict[str, VariableSymbol] = field(default_factory=dict)
     methods: dict[str, FunctionSymbol] = field(default_factory=dict)
-    associated_types: set[str] = field(default_factory=set)
+    associated_types: tuple[str, ...] = ()
     type_parameters: tuple[str, ...] = ()
     type_parameter_bounds: tuple[str | Any | None, ...] = ()
 

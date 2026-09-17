@@ -3,10 +3,10 @@
 Runnable Sigil examples organized from basics to expert. The numbering
 mirrors `docs/lang/` so each example has a matching reference page.
 
-Examples 01-17 must parse today. Examples 18-25 use keywords or
-syntax that the current parser rejects; they are documented in
-`docs/lang/` and re-enabled as parser support lands. The expected
-state is enforced by `tests/test_examples.py`.
+Implemented examples must parse today. Examples listed in
+`tests/test_examples.py::RESERVED_FEATURES` use keywords or syntax that the
+current parser rejects; they are documented in `docs/lang/` and re-enabled as
+parser support lands. The expected state is enforced by that test.
 
 ## Layout
 

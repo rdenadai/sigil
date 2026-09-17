@@ -1,6 +1,6 @@
 """Generic type grammar for the parser."""
 
-from src.lexer import TokenDelimiter, TokenIdentifier, TokenKeyword
+from src.lexer import TokenDelimiter, TokenIdentifier, TokenKeyword, TokenOperator
 from src.parser.constants import TYPE_ANNOTATIONS
 from src.parser.schema import ASTNode, ASTType
 
@@ -11,11 +11,25 @@ class GenericParserMixin:
     def _parse_type_arguments(self) -> tuple[ASTNode, ...]:
         """Parse explicit type arguments such as ``[int32, string]``."""
         self._match({TokenDelimiter.LBRACKET})
-        arguments = [self._parse_type()]
+        arguments = [self._parse_type_argument()]
         while self._accept({TokenDelimiter.COMMA}):
-            arguments.append(self._parse_type())
+            arguments.append(self._parse_type_argument())
         self._match({TokenDelimiter.RBRACKET})
         return tuple(arguments)
+
+    def _parse_type_argument(self) -> ASTNode:
+        """Parse positional or named type arguments."""
+        token = self._current_token()
+        if (
+            token is not None
+            and token.type == TokenIdentifier.IDENTIFIER
+            and self._next_token() is not None
+            and self._next_token().type == TokenOperator.EQUAL
+        ):
+            self._advance()
+            self._match({TokenOperator.EQUAL})
+            return ASTNode(type=ASTType.NAMED_ARGUMENT, value=token.value, children=[self._parse_type()], token=token)
+        return self._parse_type()
 
     def _parse_type_parameters(self) -> tuple[tuple[str, ...], tuple[str | ASTNode | None, ...]]:
         """Parse declaration type parameters such as ``[T, E: Sized]``."""
@@ -80,9 +94,9 @@ class GenericParserMixin:
         if not self._accept({TokenDelimiter.LBRACKET}):
             return ASTNode(type=ASTType.IDENTIFIER, value=type_name, token=token)
 
-        args = [self._parse_type()]
+        args = [self._parse_type_argument()]
         while self._accept({TokenDelimiter.COMMA}):
-            args.append(self._parse_type())
+            args.append(self._parse_type_argument())
 
         self._match({TokenDelimiter.RBRACKET})
         return ASTNode(type=ASTType.GENERIC_TYPE, value=type_name, children=args, token=token)

@@ -7,6 +7,7 @@ from dataclasses import replace
 from llvmlite import ir
 
 from src.analyzer.types import (
+    AssociatedType,
     ClassType,
     CollectionType,
     FunctionType,
@@ -393,7 +394,7 @@ class ClassCodegenMixin:
 
     @staticmethod
     def _substitute_type(semantic_type: SemanticType, substitutions: dict[str, SemanticType]) -> SemanticType:
-        if isinstance(semantic_type, TypeParameterType):
+        if isinstance(semantic_type, (TypeParameterType, AssociatedType)):
             return substitutions.get(semantic_type.name, semantic_type)
         if isinstance(semantic_type, CollectionType):
             return CollectionType(
@@ -438,6 +439,10 @@ class ClassCodegenMixin:
                 semantic_type.base,
                 tuple(
                     ClassCodegenMixin._substitute_type(argument, substitutions) for argument in semantic_type.arguments
+                ),
+                tuple(
+                    (name, ClassCodegenMixin._substitute_type(value, substitutions))
+                    for name, value in semantic_type.associated_bindings
                 ),
             )
         return semantic_type

@@ -123,6 +123,7 @@ class TokenKeyword(TokenType):
     RAISE = "RAISE"
     STATIC = "STATIC"
     ABSTRACT = "ABSTRACT"
+    IMPLEMENTS = "IMPLEMENTS"
     EXPORT = "EXPORT"
     GLOBAL = "GLOBAL"
     LOCAL = "LOCAL"

@@ -45,16 +45,32 @@ class TypeParameterType(SemanticType):
 
 
 @dataclass(frozen=True, slots=True, eq=False)
+class AssociatedType(SemanticType):
+    """An associated type requirement declared by a protocol."""
+
+
+@dataclass(frozen=True, slots=True, eq=False)
 class GenericType(SemanticType):
     """A user-defined generic type applied to concrete type arguments."""
 
     base: SemanticType
     arguments: tuple[SemanticType, ...]
+    associated_bindings: tuple[tuple[str, SemanticType], ...]
 
-    def __init__(self, base: SemanticType, arguments: tuple[SemanticType, ...]) -> None:
-        object.__setattr__(self, "name", f"{base}[{', '.join(map(str, arguments))}]")
+    def __init__(
+        self,
+        base: SemanticType,
+        arguments: tuple[SemanticType, ...],
+        associated_bindings: tuple[tuple[str, SemanticType], ...] = (),
+    ) -> None:
+        argument_text = ", ".join(map(str, arguments))
+        if associated_bindings:
+            bindings_text = ", ".join(f"{name}={value}" for name, value in associated_bindings)
+            argument_text = ", ".join(part for part in (argument_text, bindings_text) if part)
+        object.__setattr__(self, "name", f"{base}[{argument_text}]")
         object.__setattr__(self, "base", base)
         object.__setattr__(self, "arguments", arguments)
+        object.__setattr__(self, "associated_bindings", associated_bindings)
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -302,6 +318,7 @@ __all__ = [
     "FLOAT64",
     "FunctionType",
     "GenericType",
+    "AssociatedType",
     "INT8",
     "INT32",
     "INT64",

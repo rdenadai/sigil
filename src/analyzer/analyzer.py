@@ -169,6 +169,14 @@ class SemanticAnalyzer(
             if self.current_scope.contains_local(name):
                 self._raise_error(f"Protocol '{name}' already declared", node)
             type_parameters = self._type_parameter_names(node.value.type_parameters, node)
+            associated_types = tuple(
+                member.value.name for member in node.children if member.type == ASTType.PROTOCOL_ASSOCIATED_TYPE
+            )
+            if len(set(associated_types)) != len(associated_types):
+                duplicate = next(
+                    name for index, name in enumerate(associated_types) if name in associated_types[:index]
+                )
+                self._raise_error(f"Duplicate associated type '{duplicate}'", node)
             self.current_scope.define(
                 name,
                 ProtocolSymbol(
@@ -176,6 +184,7 @@ class SemanticAnalyzer(
                     ProtocolType(name, type_parameters),
                     type_parameters=type_parameters,
                     type_parameter_bounds=node.value.type_parameter_bounds,
+                    associated_types=associated_types,
                 ),
             )
         for node in self._ast.get("body", []):
