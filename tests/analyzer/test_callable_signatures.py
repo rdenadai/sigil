@@ -142,6 +142,18 @@ def test_hof_can_return_named_function_or_lambda() -> None:
     assert result["diagnostics"] == []
 
 
+def test_lambda_preserves_explicit_static_array_return_annotation() -> None:
+    source = dedent(
+        """
+        fn make() -> Callable[int32, array[int8, 2]]:
+            return lambda value: int32 -> array[int8, 2] => ![1, 2]
+        """
+    )
+
+    result = SemanticAnalyzer(Parser(Lexer("array_lambda.sl", source.splitlines()).tokenize()).parse()).analyze()
+    assert result["diagnostics"] == []
+
+
 def test_lambda_capturing_self_is_rejected() -> None:
     source = dedent(
         """

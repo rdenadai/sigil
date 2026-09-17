@@ -6,6 +6,7 @@ from llvmlite import ir
 
 from src.analyzer.types import (
     BOOL,
+    ArrayType,
     FLOAT64,
     INT8,
     INT32,
@@ -99,7 +100,8 @@ class StatementCodegenMixin:
                     self._emit_expression(
                         statement.children[0],
                         current_return_type
-                        if isinstance(current_return_type, OptionType) or self._protocol_value_type(current_return_type)
+                        if isinstance(current_return_type, (ArrayType, OptionType))
+                        or self._protocol_value_type(current_return_type)
                         else None,
                     )
                     if statement.children
@@ -161,6 +163,8 @@ class StatementCodegenMixin:
         previous_semantic_types = self._local_semantic_types.copy()
         if isinstance(iterable_type, RangeType):
             terminated = self._emit_for_range(iterators, iterable_node, node, iterable_index, function_name, is_main)
+        elif isinstance(iterable_type, ArrayType):
+            terminated = self._emit_for_array(iterators, iterable_node, node, iterable_index)
         elif isinstance(iterable_type, CollectionType):
             terminated = self._emit_for_collection(iterators, iterable_node, node, iterable_index)
         elif iterable_type == STRING:
@@ -355,6 +359,58 @@ class StatementCodegenMixin:
         body_snapshot = self._cleanup_snapshot()
         saved_scope = self._save_local_scope()
         self._loop_targets.append((step_block, exit_block, body_snapshot))
+        body_terminated = self._emit_function_block(node.children[iterable_index + 1 :], None, is_main=False)
+        self._loop_targets.pop()
+        self._restore_local_scope(saved_scope)
+        if not body_terminated:
+            self._release_tracked_since(body_snapshot)
+            self._discard_tracked_since(body_snapshot)
+            self._builder.branch(step_block)
+        else:
+            self._discard_tracked_since(body_snapshot)
+        self._builder.position_at_end(step_block)
+        incremented = self._builder.add(current_index, ir.Constant(ir.IntType(32), 1), name="for_step_value")
+        self._builder.store(incremented, index_slot)
+        self._builder.branch(cond_block)
+        self._builder.position_at_end(exit_block)
+        return False
+
+    def _emit_for_array(self, iterators, iterable_node, node, iterable_index) -> bool:
+        array_type = self._substitute_type(self._analysis["node_types"][id(iterable_node)], self._type_substitutions)
+        array_value = self._emit_expression(iterable_node, array_type)
+        array_slot = self._builder.alloca(self._llvm_type(array_type), name="for_array")
+        self._builder.store(array_value, array_slot)
+        index_slot = self._builder.alloca(ir.IntType(32), name="for_index")
+        self._builder.store(ir.Constant(ir.IntType(32), 0), index_slot)
+        cond_block = self._builder.function.append_basic_block("for_cond")
+        body_block = self._builder.function.append_basic_block("for_body")
+        step_block = self._builder.function.append_basic_block("for_step")
+        exit_block = self._builder.function.append_basic_block("for_exit")
+        self._builder.branch(cond_block)
+        self._builder.position_at_end(cond_block)
+        current_index = self._builder.load(index_slot, name="for_idx")
+        condition = self._builder.icmp_unsigned("<", current_index, ir.Constant(ir.IntType(32), array_type.length))
+        self._builder.cbranch(condition, body_block, exit_block)
+        self._builder.position_at_end(body_block)
+        body_snapshot = self._cleanup_snapshot()
+        saved_scope = self._save_local_scope()
+        self._loop_targets.append((step_block, exit_block, body_snapshot))
+        element_ptr = self._builder.gep(array_slot, [ir.Constant(ir.IntType(32), 0), current_index], inbounds=True)
+        element = self._builder.load(element_ptr, name="for_elem")
+        if len(iterators) == 2:
+            idx_slot = self._builder.alloca(ir.IntType(32), name=iterators[0].value)
+            self._builder.store(current_index, idx_slot)
+            self._locals[iterators[0].value] = idx_slot
+            self._local_semantic_types[iterators[0].value] = INT32
+            value_name = iterators[1].value
+        else:
+            value_name = iterators[0].value
+        value_slot = self._builder.alloca(self._llvm_type(array_type.element), name=value_name)
+        self._builder.store(element, value_slot)
+        self._locals[value_name] = value_slot
+        self._local_semantic_types[value_name] = array_type.element
+        self._retain_managed(element, array_type.element)
+        self._track_managed_local(value_slot, array_type.element)
         body_terminated = self._emit_function_block(node.children[iterable_index + 1 :], None, is_main=False)
         self._loop_targets.pop()
         self._restore_local_scope(saved_scope)
@@ -631,6 +687,12 @@ class StatementCodegenMixin:
 
     def _retain_managed(self, value, semantic_type) -> None:
         """Retain a managed value when its runtime supports it."""
+        if isinstance(semantic_type, ArrayType):
+            for index in range(semantic_type.length):
+                self._retain_managed(
+                    self._builder.extract_value(value, index, name="array_element_to_retain"), semantic_type.element
+                )
+            return
         if isinstance(semantic_type, OptionType):
             runtime = self._managed_runtime(semantic_type.inner, "retain")
             if runtime is None:
@@ -674,6 +736,12 @@ class StatementCodegenMixin:
 
     def _release_managed(self, value, semantic_type) -> None:
         """Release a managed value when its runtime supports it."""
+        if isinstance(semantic_type, ArrayType):
+            for index in range(semantic_type.length):
+                self._release_managed(
+                    self._builder.extract_value(value, index, name="array_element_to_release"), semantic_type.element
+                )
+            return
         if isinstance(semantic_type, OptionType):
             runtime = self._managed_runtime(semantic_type.inner, "release")
             if runtime is None:
@@ -725,6 +793,8 @@ class StatementCodegenMixin:
             self._map_locals.append((slot, semantic_type))
         elif isinstance(semantic_type, ClassType):
             self._class_locals.append((slot, semantic_type))
+        elif isinstance(semantic_type, ArrayType):
+            self._option_locals.append((slot, semantic_type))
         elif self._protocol_value_type(semantic_type):
             self._option_locals.append((slot, semantic_type))
         elif isinstance(semantic_type, FunctionType):
@@ -889,8 +959,10 @@ class StatementCodegenMixin:
             value = self._emit_compound_value(operator, current, right, target_type)
         else:
             value = self._emit_expression(node.children[1], target_type)
-        target_owned = self._managed_runtime(target_type, "release") is not None or (
-            isinstance(target_type, OptionType) and self._managed_runtime(target_type.inner, "release") is not None
+        target_owned = (
+            self._managed_runtime(target_type, "release") is not None
+            or (isinstance(target_type, OptionType) and self._managed_runtime(target_type.inner, "release") is not None)
+            or isinstance(target_type, ArrayType)
         )
         if node.children[1].type in {
             ASTType.IDENTIFIER,

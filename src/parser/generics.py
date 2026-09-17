@@ -1,6 +1,6 @@
 """Generic type grammar for the parser."""
 
-from src.lexer import TokenDelimiter, TokenIdentifier, TokenKeyword, TokenOperator
+from src.lexer import TokenAnnotationTypes, TokenDelimiter, TokenIdentifier, TokenKeyword, TokenOperator
 from src.parser.constants import TYPE_ANNOTATIONS
 from src.parser.schema import ASTNode, ASTType
 
@@ -93,6 +93,13 @@ class GenericParserMixin:
         )
         if not self._accept({TokenDelimiter.LBRACKET}):
             return ASTNode(type=ASTType.IDENTIFIER, value=type_name, token=token)
+
+        if type_name == TokenAnnotationTypes.ARRAY:
+            element = self._parse_type()
+            self._match({TokenDelimiter.COMMA})
+            length = self._expression()
+            self._match({TokenDelimiter.RBRACKET})
+            return ASTNode(type=ASTType.GENERIC_TYPE, value=type_name, children=[element, length], token=token)
 
         args = [self._parse_type_argument()]
         while self._accept({TokenDelimiter.COMMA}):

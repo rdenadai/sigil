@@ -94,6 +94,24 @@ def test_generic_base_substitution_reaches_inherited_methods() -> None:
     assert result["diagnostics"] == []
 
 
+def test_generic_base_substitution_validates_overrides() -> None:
+    result = analyze(
+        """
+        class Box[T]:
+            value: T
+
+            fn get(self) -> T:
+                return self.value
+
+        class IntBox(Box[int32]):
+            override fn get(self) -> int32:
+                return 1
+        """
+    )
+
+    assert result["diagnostics"] == []
+
+
 def test_c3_mro_orders_diamond_inheritance() -> None:
     result = analyze(
         """

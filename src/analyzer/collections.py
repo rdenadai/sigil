@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from src.analyzer.base import AnalyzerBase
 from src.analyzer.types import (
+    ArrayType,
     CollectionType,
     INT8,
     INT32,
@@ -38,7 +39,7 @@ class CollectionAnalyzerMixin(AnalyzerBase):
     def _visit_ArrayLiteral(self, node: ASTNode) -> ASTNode:
         elements = self._element_types(node.children)
         element_type = self._common_elements(elements)
-        self._record_type(node, CollectionType("array", element_type))
+        self._record_type(node, ArrayType(element_type, len(node.children)))
         return node
 
     def _visit_SetLiteral(self, node: ASTNode) -> ASTNode:

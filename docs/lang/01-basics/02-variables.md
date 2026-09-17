@@ -42,6 +42,15 @@ const limit: int32 = 100
 age := age + 1
 ```
 
+Compile-time array lengths may use the current known value of a binding. The
+array keeps that value even if the binding is reassigned later:
+
+```sigil
+let length: int8 = 2
+let values: array[int8, length] = ![10, 20]
+length := 3
+```
+
 ## Edge cases
 
 - `let` and `const` are lowercase reserved words.
