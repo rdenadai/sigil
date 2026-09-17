@@ -84,6 +84,21 @@ filesystem.
      bundle a split into a feature, fix, or doc PR.**
 10. One logical change per commit. Subject is for humans, body explains
     *why* (the diff shows *what*).
+11. Every change lives in a worktree. New features, fixes, refactors, and
+    docs changes branch off `main` (or the active release branch) in their
+    own worktree. Use the helper:
+
+    ```sh
+    bash ~/.config/opencode/skills/ce-worktree/scripts/worktree-manager.sh \
+        create <branch-name> main
+    ```
+
+    - Branch name follows the conventional commit scope:
+      `feat/<area>-<thing>`, `fix/<area>-<thing>`, `chore/<thing>`.
+    - One worktree per concern. Never mix uncommitted WIP on a branch that
+      already has an open PR.
+    - Push and PR from the worktree. After merge, remove with
+      `git worktree remove .worktrees/<branch>`.
 
 ## Commits (semantic / Conventional Commits)
 
