@@ -69,3 +69,4 @@ methods, and recursive layouts remain deferred.
 - [Classes](../02-intermediate/11-classes.md)
 - [Collections](../02-intermediate/08-collections.md)
 - [Primitive types](../01-basics/03-primitive-types.md)
+- [Generic records as protocol values](../../examples/03-advanced/15b-generic-records-as-protocol-values.sl)

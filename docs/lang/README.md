@@ -55,6 +55,22 @@ be present in the normative EBNF while still being `reserved` or `proposed`.
 - Runnable syntax examples: `docs/examples/`.
 - Project implementation status: the status block on each feature page.
 
-The current compiler backend is a stub. Syntax documentation does not imply
-that an example compiles to a runnable program. Examples marked `reserved` or
-`proposed` are language-design examples, not parser input.
+## Current pipeline coverage
+
+The native backend compiles a meaningful subset of the language:
+
+- Lexer, parser, analyzer, and LLVM IR generation for primitives, tuples,
+  arrays, lists, sets, and maps.
+- Records, including generic specialization, hashing, and structural equality.
+- Classes with single and multiple inheritance, C3 linearization, abstract
+  classes, abstract methods, cooperative `super`, and managed destruction.
+- Protocols with structural conformance, associated-type inference, generic
+  bounds, dynamic witness dispatch, and field read/write dispatch.
+- Generic functions, classes, records, and protocol-bounded type parameters.
+- Control flow: `if`, `else if`, `else`, ternary, `loop`, `break`,
+  `continue`, `for` over ranges, arrays, lists, sets, strings, and `match`.
+- Builtins: `print`, `input`, `len`, `abs`, `min`, `max`, `range`, `assert`.
+
+Examples marked `reserved` or `proposed` are language-design examples, not
+parser input. Status blocks on each feature page describe the per-feature
+pipeline coverage.

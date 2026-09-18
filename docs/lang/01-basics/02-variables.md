@@ -1,6 +1,9 @@
 # Variables and Constants
 
-> **Status:** parser and semantic analysis
+> **Status:** parser, analyzer, and native code generation implemented for
+> `let`, `const`, `=`, `:=`, and the compound assignment operators listed on
+> the operators page. The example file `02-variables.sl` exercises these
+> forms end-to-end through codegen.
 
 ## Overview
 

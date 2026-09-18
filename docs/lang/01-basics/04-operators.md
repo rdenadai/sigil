@@ -1,13 +1,18 @@
 # Operators and Assignment
 
-> **Status:** parser, analyzer, and native code generation implemented.
+> **Status:** parser, analyzer, and native code generation implemented for
+> arithmetic, comparison, logical, bitwise, shift, and compound assignment
+> operators on the integer, float, byte, and complex primitive types.
+> Postfix `x++` and `x--`, and the compound operator `**=`, are parsed but
+> not lowered; `04-operators.sl` remains a strict codegen xfail until those
+> forms lower.
 
 ## Reserved operators
 
 The compound operator `**=` is lexed but rejected by the semantic analyzer.
-The binary operator `**` is accepted by the analyzer but not yet lowered
-by the native code generator. Multiply the value in a loop until exponentiation
-support is added.
+Postfix `x++` and `x--` are accepted by the parser but not yet lowered by the
+native code generator. Rewrite them as `x := x + 1` and `x := x - 1` until
+postfix lowering lands.
 
 ## Overview
 

@@ -306,3 +306,5 @@ are frozen recursively. See [Collections](08-collections.md).
   arguments, and default parameter values.
 - [Decorators](13-decorators.md) for `@decorator` syntax above class
   declarations.
+- [Abstract classes](../../examples/02-intermediate/11b-abstract-classes.sl)
+  for an end-to-end example using abstract methods and concrete subclasses.
