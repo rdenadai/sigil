@@ -12,7 +12,6 @@ from src.analyzer.types import (
     ArrayType,
     BYTE,
     COMPLEX,
-    FLOAT64,
     INT32,
     INT64,
     NONE,
