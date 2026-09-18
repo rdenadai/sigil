@@ -9,9 +9,8 @@ protocol SizedValue:
 protocol Comparable:
     fn compare(self, other: Self) -> int32
 
-# Associated type can be named explicitly.
+# Associated type is inferred at protocol use sites.
 class ExplicitBox:
-    implements SizedValue[Value=int32], Comparable
     value: int32 = 10
 
     fn get(self) -> int32:
@@ -22,7 +21,6 @@ class ExplicitBox:
 
 # Associated type can be inferred from the required field and method.
 class InferredBox:
-    implements SizedValue
     value: int32 = 20
 
     fn get(self) -> int32:

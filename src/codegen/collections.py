@@ -4,31 +4,17 @@ from __future__ import annotations
 
 from llvmlite import ir
 
-from src.analyzer.types import BOOL, FLOAT32, FLOAT64, INT32, INT64, STRING, CollectionType
-from src.parser.schema import ASTNode
+from src.analyzer.types import BOOL
+from src.parser.schema import ASTNode, ASTType
 
 
 class CollectionCodegenMixin:
-    def _collection_abi(self, element: object, kind: str) -> tuple[ir.IdentifiedStructType, ir.Type, str]:
-        entries = {
-            INT32: (self._list_i32_type, ir.IntType(32), "i32"),
-            INT64: (self._list_i64_type, ir.IntType(64), "i64"),
-            FLOAT32: (self._list_f32_type, ir.FloatType(), "f32"),
-            FLOAT64: (self._list_f64_type, ir.DoubleType(), "f64"),
-            BOOL: (self._list_bool_type, ir.IntType(8), "bool"),
-        }
-        if kind == "set":
-            entries.update(
-                {
-                    INT32: (self._set_i32_type, ir.IntType(32), "i32"),
-                    FLOAT64: (self._set_f64_type, ir.DoubleType(), "f64"),
-                    BOOL: (self._set_bool_type, ir.IntType(8), "bool"),
-                }
-            )
-        entry = entries.get(element)
-        if entry is None:
-            raise self._error(f"Unsupported {kind} primitive type: {element}")
-        return entry
+    def _collection_element_llvm_type(self, element: object) -> ir.Type:
+        return ir.IntType(8) if element == BOOL else self._llvm_type(element)
+
+    def _void_pointer(self, value: ir.Value) -> ir.Value:
+        pointer = ir.IntType(8).as_pointer()
+        return value if value.type == pointer else self._builder.bitcast(value, pointer)
 
     def _emit_string(self, value: str) -> ir.Value:
         global_value = self._string_constants.get(value)
@@ -44,131 +30,134 @@ class CollectionCodegenMixin:
         return self._builder.gep(global_value, [zero, zero], inbounds=True, name="string")
 
     def _emit_list(self, node: ASTNode, element: object) -> ir.Value:
-        list_type, element_type, suffix = self._collection_abi(element, "list")
+        element_type = self._collection_element_llvm_type(element)
         values = [self._emit_expression(child, element) for child in node.children]
-        if element == BOOL:
-            values = [self._builder.zext(value, element_type, name="bool_value") for value in values]
-        array_type = ir.ArrayType(element_type, len(values))
-        storage = self._builder.alloca(array_type, name="list_values")
+        values = [
+            self._builder.zext(value, element_type, name="bool_value") if element == BOOL else value for value in values
+        ]
+        storage = self._builder.alloca(ir.ArrayType(element_type, len(values)), name="list_values")
         for index, value in enumerate(values):
             position = [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), index)]
             self._builder.store(value, self._builder.gep(storage, position, inbounds=True))
-        runtime_type = ir.FunctionType(list_type.as_pointer(), (element_type.as_pointer(), ir.IntType(64)))
-        runtime = self.module.globals.get(f"sigil_list_{suffix}_new")
-        if runtime is None:
-            runtime = ir.Function(self.module, runtime_type, name=f"sigil_list_{suffix}_new")
         data = self._builder.gep(
             storage, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 0)], inbounds=True
         )
-        return self._builder.call(runtime, (data, ir.Constant(ir.IntType(64), len(values))), name="list")
-
-    def _emit_list_i32(self, node: ASTNode) -> ir.Value:
-        return self._emit_list(node, INT32)
-
-    def _emit_list_f32(self, node: ASTNode) -> ir.Value:
-        return self._emit_list(node, FLOAT32)
+        runtime_type = ir.FunctionType(
+            ir.IntType(8).as_pointer(), (ir.IntType(8).as_pointer(), ir.IntType(8).as_pointer(), ir.IntType(64))
+        )
+        runtime = self.module.globals.get("sigil_list_new") or ir.Function(
+            self.module, runtime_type, name="sigil_list_new"
+        )
+        result = self._builder.call(
+            runtime,
+            (
+                self._void_pointer(self._type_ops_descriptor(element)),
+                self._void_pointer(data),
+                ir.Constant(ir.IntType(64), len(values)),
+            ),
+            name="list",
+        )
+        for child, value in zip(node.children, values, strict=True):
+            if child.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS, ASTType.ASSIGNMENT_EXPRESSION}:
+                self._release_managed(value, element)
+        return result
 
     def _emit_set(self, node: ASTNode, element: object) -> ir.Value:
-        set_type, element_type, suffix = self._collection_abi(element, "set")
+        element_type = self._collection_element_llvm_type(element)
         values = [self._emit_expression(child, element) for child in node.children]
-        if element == BOOL:
-            values = [self._builder.zext(value, element_type, name="bool_value") for value in values]
-        array_type = ir.ArrayType(element_type, len(values))
-        storage = self._builder.alloca(array_type, name="set_values")
+        values = [
+            self._builder.zext(value, element_type, name="bool_value") if element == BOOL else value for value in values
+        ]
+        storage = self._builder.alloca(ir.ArrayType(element_type, len(values)), name="set_values")
         for index, value in enumerate(values):
             position = [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), index)]
             self._builder.store(value, self._builder.gep(storage, position, inbounds=True))
-        runtime_type = ir.FunctionType(set_type.as_pointer(), (element_type.as_pointer(), ir.IntType(64)))
-        runtime = self.module.globals.get(f"sigil_set_{suffix}_new")
-        if runtime is None:
-            runtime = ir.Function(self.module, runtime_type, name=f"sigil_set_{suffix}_new")
         data = self._builder.gep(
             storage, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 0)], inbounds=True
         )
-        return self._builder.call(runtime, (data, ir.Constant(ir.IntType(64), len(values))), name="set")
-
-    def _emit_set_i32(self, node: ASTNode) -> ir.Value:
-        return self._emit_set(node, INT32)
-
-    def _emit_map_string_i32(self, node: ASTNode) -> ir.Value:
-        return self._emit_map(node, self._map_string_i32_type, ir.IntType(8).as_pointer(), "sigil_map_string_i32_new")
-
-    def _emit_map_i32_i32(self, node: ASTNode) -> ir.Value:
-        return self._emit_map(node, self._map_i32_i32_type, ir.IntType(32), "sigil_map_i32_i32_new")
-
-    def _emit_map(self, node: ASTNode, map_type: ir.Type, element_type: ir.Type, runtime_name: str) -> ir.Value:
-        entries = [(entry.children[0], entry.children[1]) for entry in node.children]
-        key_storage = self._builder.alloca(ir.ArrayType(element_type, len(entries)), name="map_keys")
-        value_storage = self._builder.alloca(
-            ir.ArrayType(ir.IntType(32) if runtime_name == "sigil_map_string_i32_new" else element_type, len(entries)),
-            name="map_values",
-        )
-        for index, (key, value) in enumerate(entries):
-            position = [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), index)]
-            self._builder.store(self._emit_expression(key), self._builder.gep(key_storage, position, inbounds=True))
-            self._builder.store(self._emit_expression(value), self._builder.gep(value_storage, position, inbounds=True))
-        value_type = ir.IntType(32) if runtime_name == "sigil_map_string_i32_new" else element_type
         runtime_type = ir.FunctionType(
-            map_type.as_pointer(), (element_type.as_pointer(), value_type.as_pointer(), ir.IntType(64))
+            ir.IntType(8).as_pointer(), (ir.IntType(8).as_pointer(), ir.IntType(8).as_pointer(), ir.IntType(64))
         )
-        runtime = self.module.globals.get(runtime_name)
-        if runtime is None:
-            runtime = ir.Function(self.module, runtime_type, name=runtime_name)
-        zero = ir.Constant(ir.IntType(32), 0)
-        keys = self._builder.gep(key_storage, [zero, zero], inbounds=True)
-        values = self._builder.gep(value_storage, [zero, zero], inbounds=True)
-        return self._builder.call(runtime, (keys, values, ir.Constant(ir.IntType(64), len(entries))), name="map")
+        runtime = self.module.globals.get("sigil_set_new") or ir.Function(
+            self.module, runtime_type, name="sigil_set_new"
+        )
+        result = self._builder.call(
+            runtime,
+            (
+                self._void_pointer(self._type_ops_descriptor(element)),
+                self._void_pointer(data),
+                ir.Constant(ir.IntType(64), len(values)),
+            ),
+            name="set",
+        )
+        for child, value in zip(node.children, values, strict=True):
+            if child.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS, ASTType.ASSIGNMENT_EXPRESSION}:
+                self._release_managed(value, element)
+        return result
 
-    def _emit_map_primitive(self, node: ASTNode, element: object) -> ir.Value:
-        map_types = {
-            INT64: (self._map_i64_i64_type, ir.IntType(64), "i64_i64"),
-            FLOAT64: (self._map_f64_f64_type, ir.DoubleType(), "f64_f64"),
-            BOOL: (self._map_bool_bool_type, ir.IntType(8), "bool_bool"),
-        }
-        map_type, element_type, suffix = map_types[element]
+    def _emit_map(self, node: ASTNode, key_type: object, value_type: object) -> ir.Value:
+        key_llvm = self._collection_element_llvm_type(key_type)
+        value_llvm = self._collection_element_llvm_type(value_type)
         entries = [(entry.children[0], entry.children[1]) for entry in node.children]
-        key_storage = self._builder.alloca(ir.ArrayType(element_type, len(entries)), name="map_keys")
-        value_storage = self._builder.alloca(ir.ArrayType(element_type, len(entries)), name="map_values")
+        key_storage = self._builder.alloca(ir.ArrayType(key_llvm, len(entries)), name="map_keys")
+        value_storage = self._builder.alloca(ir.ArrayType(value_llvm, len(entries)), name="map_values")
+        owned_values = []
         for index, (key, value) in enumerate(entries):
             position = [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), index)]
-            key_value = self._emit_expression(key, element)
-            value_value = self._emit_expression(value, element)
-            if element == BOOL:
-                key_value = self._builder.zext(key_value, element_type, name="bool_key")
-                value_value = self._builder.zext(value_value, element_type, name="bool_value")
+            key_value = self._emit_expression(key, key_type)
+            value_value = self._emit_expression(value, value_type)
+            if key_type == BOOL:
+                key_value = self._builder.zext(key_value, key_llvm, name="bool_key")
+            if value_type == BOOL:
+                value_value = self._builder.zext(value_value, value_llvm, name="bool_value")
+            owned_values.append((key, value, key_value, value_value))
             self._builder.store(key_value, self._builder.gep(key_storage, position, inbounds=True))
             self._builder.store(value_value, self._builder.gep(value_storage, position, inbounds=True))
-        runtime_type = ir.FunctionType(
-            map_type.as_pointer(), (element_type.as_pointer(), element_type.as_pointer(), ir.IntType(64))
-        )
-        runtime_name = f"sigil_map_{suffix}_new"
-        runtime = self.module.globals.get(runtime_name)
-        if runtime is None:
-            runtime = ir.Function(self.module, runtime_type, name=runtime_name)
         zero = ir.Constant(ir.IntType(32), 0)
-        keys = self._builder.gep(key_storage, [zero, zero], inbounds=True)
-        values = self._builder.gep(value_storage, [zero, zero], inbounds=True)
-        return self._builder.call(runtime, (keys, values, ir.Constant(ir.IntType(64), len(entries))), name="map")
+        runtime_type = ir.FunctionType(
+            ir.IntType(8).as_pointer(),
+            (
+                ir.IntType(8).as_pointer(),
+                ir.IntType(8).as_pointer(),
+                ir.IntType(8).as_pointer(),
+                ir.IntType(8).as_pointer(),
+                ir.IntType(64),
+            ),
+        )
+        runtime = self.module.globals.get("sigil_map_new") or ir.Function(
+            self.module, runtime_type, name="sigil_map_new"
+        )
+        result = self._builder.call(
+            runtime,
+            (
+                self._void_pointer(self._type_ops_descriptor(key_type)),
+                self._void_pointer(self._type_ops_descriptor(value_type)),
+                self._void_pointer(self._builder.gep(key_storage, [zero, zero], inbounds=True)),
+                self._void_pointer(self._builder.gep(value_storage, [zero, zero], inbounds=True)),
+                ir.Constant(ir.IntType(64), len(entries)),
+            ),
+            name="map",
+        )
+        for key, value, key_value, value_value in owned_values:
+            if key.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS, ASTType.ASSIGNMENT_EXPRESSION}:
+                self._release_managed(key_value, key_type)
+            if value.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS, ASTType.ASSIGNMENT_EXPRESSION}:
+                self._release_managed(value_value, value_type)
+        return result
 
     def _release_lists(self) -> None:
-        for slot, semantic_type in self._list_locals:
-            element = semantic_type.element if isinstance(semantic_type, CollectionType) else INT32
-            list_type, _, suffix = self._collection_abi(element, "list")
-            runtime_name = f"sigil_list_{suffix}_release"
-            runtime = self.module.globals.get(runtime_name) or ir.Function(
-                self.module, ir.FunctionType(ir.VoidType(), (list_type.as_pointer(),)), name=runtime_name
-            )
+        runtime = self.module.globals.get("sigil_list_release") or ir.Function(
+            self.module, ir.FunctionType(ir.VoidType(), (ir.IntType(8).as_pointer(),)), name="sigil_list_release"
+        )
+        for slot, _ in self._list_locals:
             self._builder.call(runtime, (self._builder.load(slot, name="list_to_release"),))
         self._release_sets()
 
     def _release_sets(self) -> None:
-        """Release tracked set locals before releasing maps."""
-        for slot, semantic_type in self._set_locals:
-            set_type, _, suffix = self._collection_abi(semantic_type.element, "set")
-            runtime_name = f"sigil_set_{suffix}_release"
-            runtime = self.module.globals.get(runtime_name) or ir.Function(
-                self.module, ir.FunctionType(ir.VoidType(), (set_type.as_pointer(),)), name=runtime_name
-            )
+        runtime = self.module.globals.get("sigil_set_release") or ir.Function(
+            self.module, ir.FunctionType(ir.VoidType(), (ir.IntType(8).as_pointer(),)), name="sigil_set_release"
+        )
+        for slot, _ in self._set_locals:
             self._builder.call(runtime, (self._builder.load(slot, name="set_to_release"),))
         self._release_maps()
         self._release_classes()
@@ -177,18 +166,10 @@ class CollectionCodegenMixin:
         self._release_closures()
 
     def _release_maps(self) -> None:
-        map_types = {
-            (STRING, INT32): (self._map_string_i32_type, "sigil_map_string_i32_release"),
-            (INT32, INT32): (self._map_i32_i32_type, "sigil_map_i32_i32_release"),
-            (INT64, INT64): (self._map_i64_i64_type, "sigil_map_i64_i64_release"),
-            (FLOAT64, FLOAT64): (self._map_f64_f64_type, "sigil_map_f64_f64_release"),
-            (BOOL, BOOL): (self._map_bool_bool_type, "sigil_map_bool_bool_release"),
-        }
-        for slot, semantic_type in self._map_locals:
-            map_type, runtime_name = map_types[(semantic_type.key, semantic_type.value)]
-            runtime = self.module.globals.get(runtime_name) or ir.Function(
-                self.module, ir.FunctionType(ir.VoidType(), (map_type.as_pointer(),)), name=runtime_name
-            )
+        runtime = self.module.globals.get("sigil_map_release") or ir.Function(
+            self.module, ir.FunctionType(ir.VoidType(), (ir.IntType(8).as_pointer(),)), name="sigil_map_release"
+        )
+        for slot, _ in self._map_locals:
             self._builder.call(runtime, (self._builder.load(slot, name="map_to_release"),))
 
     def _release_closures(self) -> None:

@@ -1,10 +1,10 @@
 # Records
 
-> **Status:** reserved
+> **Status:** implemented
 
 ## Overview
 
-Records describe structural values with named fields. A field may have a type,
+Records describe nominal immutable values with named fields. A field may have a type,
 an initializer, or both. The intended value model is immutable, with no
 methods or inheritance, and value-based comparison.
 
@@ -24,10 +24,18 @@ generic record declarations such as `record Box[T]:`.
 
 ## Semantics
 
-Fields without defaults are required by the intended constructor. Defaults are
-evaluated when a field is omitted. Records do not inherit from classes or
-implement methods in their body. Structural comparison uses corresponding
-field names and values.
+Fields without defaults are required. Defaults are evaluated when a field is
+omitted. Construction is named-only, and generic arguments can be inferred from
+field values or an expected record type. Records do not inherit from classes or
+implement methods in their body. A record can satisfy a field-only protocol,
+including generic field requirements, when used as a protocol value. Equality
+compares corresponding fields in declaration order.
+
+Records accept primitives, strings, records, tuples, options, arrays,
+and collections when all nested values are record-storable. Result and union
+fields remain unsupported until their value ABIs are complete. Classes, protocol
+values, functions, closures, and recursive record values are rejected. Record
+construction deep-copies and freezes supported nested values.
 
 Open row types are a separate planned type notation. For example:
 
@@ -37,20 +45,23 @@ fn greet(person: { name: string, age: int8, ... }) -> string:
 ```
 
 This notation is illustrative only: current `type` grammar does not include
-row types or record construction expressions.
+row types.
 
 ## Status
 
-The vocabulary is reserved by the lexer; parser currently rejects record
-declarations. Construction, defaults, comparison, and row types have no
-implemented type-checker or runtime semantics.
+The parser, analyzer, and native code generator support records, defaults,
+generic specialization, field access, field-only protocol witnesses,
+immutability, and structural equality. A record protocol witness reads boxed
+fields; writes trap because records are immutable. Records are hashable only
+when every field is hashable. Methods, inheritance, protocol witnesses with
+methods, and recursive layouts remain deferred.
 
 ## Edge cases
 
 - A field initializer does not make the field untyped; its declared type still
   controls the field value.
 - Empty records are not represented by a special grammar production; a record
-  block still requires declaration layout supported by the future parser.
+  block still requires declaration layout.
 - `record`, `struct`, and `union` are distinct declaration forms in the grammar.
 
 ## See also

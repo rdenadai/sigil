@@ -124,6 +124,7 @@ class TokenKeyword(TokenType):
     STATIC = "STATIC"
     ABSTRACT = "ABSTRACT"
     IMPLEMENTS = "IMPLEMENTS"
+    IMPL = "IMPL"
     EXPORT = "EXPORT"
     GLOBAL = "GLOBAL"
     LOCAL = "LOCAL"

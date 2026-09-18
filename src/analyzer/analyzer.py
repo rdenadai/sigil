@@ -7,12 +7,15 @@ from typing import Any
 from src.analyzer.base import AnalyzerBase
 from src.analyzer.collections import CollectionAnalyzerMixin
 from src.analyzer.patterns import PatternAnalyzerMixin
+from src.analyzer.records import RecordAnalyzerMixin
 from src.analyzer.expressions import ExpressionAnalyzerMixin
 from src.analyzer.generics import GenericAnalyzerMixin
 from src.analyzer.statements import StatementAnalyzerMixin
-from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ModuleSymbol, ProtocolSymbol
+from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ModuleSymbol, ProtocolSymbol, RecordSymbol
 from src.analyzer.types import (
     CALLABLE,
+    ArrayType,
+    CollectionType,
     INT32,
     NONE,
     STRING,
@@ -20,13 +23,20 @@ from src.analyzer.types import (
     FunctionType,
     GenericType,
     ProtocolType,
+    RecordType,
+    MapType,
+    OptionType,
+    ResultType,
     SemanticType,
+    TupleType,
+    UnionType,
 )
 from src.parser.schema import ASTType
 
 
 class SemanticAnalyzer(
     CollectionAnalyzerMixin,
+    RecordAnalyzerMixin,
     PatternAnalyzerMixin,
     GenericAnalyzerMixin,
     ExpressionAnalyzerMixin,
@@ -151,6 +161,7 @@ class SemanticAnalyzer(
                     bases=bases,
                     type_parameters=type_parameters,
                     type_parameter_bounds=node.metadata.get("type_parameter_bounds", ()),
+                    is_abstract=bool(node.metadata.get("is_abstract", False)),
                 ),
             )
         for node in self._ast.get("body", []):
@@ -160,6 +171,28 @@ class SemanticAnalyzer(
                 self._validate_type_parameter_bound_names(symbol, node)
         self._resolve_class_bases()
         self._validate_class_mro()
+
+    def _predeclare_records(self) -> None:
+        for node in self._ast.get("body", []):
+            if node.type != ASTType.RECORD_DECLARATION:
+                continue
+            if self.current_scope.contains_local(node.value):
+                self._raise_error(f"Record '{node.value}' already declared", node)
+            type_parameters = self._type_parameter_names(node.metadata.get("type_parameters", ()), node)
+            self.current_scope.define(
+                node.value,
+                RecordSymbol(
+                    node.value,
+                    RecordType(node.value),
+                    type_parameters=type_parameters,
+                    type_parameter_bounds=node.metadata.get("type_parameter_bounds", ()),
+                ),
+            )
+        for node in self._ast.get("body", []):
+            if node.type == ASTType.RECORD_DECLARATION:
+                symbol = self.current_scope.lookup(node.value)
+                assert isinstance(symbol, RecordSymbol)
+                self._validate_type_parameter_bound_names(symbol, node)
 
     def _predeclare_protocols(self) -> None:
         for node in self._ast.get("body", []):
@@ -291,10 +324,82 @@ class SemanticAnalyzer(
     def analyze(self):
         self._register_builtins()
         self._predeclare_protocols()
+        self._predeclare_records()
         self._predeclare_classes()
         self._predeclare_compile_time_values()
         self._predeclare_functions()
-        return super().analyze()
+        result = super().analyze()
+        self._validate_record_cycles()
+        for node in self._ast.get("body", []):
+            if node.type != ASTType.CLASS_DECLARATION:
+                continue
+            class_symbol = self.current_scope.lookup(node.value)
+            if isinstance(class_symbol, ClassSymbol):
+                self._record_implicit_protocol_implementations(node, class_symbol)
+        self._validate_abstract_classes()
+        return result
+
+    def _validate_record_cycles(self) -> None:
+        records = {
+            name: symbol for name, symbol in self.current_scope.symbols.items() if isinstance(symbol, RecordSymbol)
+        }
+        nodes = {node.value: node for node in self._ast.get("body", []) if node.type == ASTType.RECORD_DECLARATION}
+
+        def record_edges(semantic_type: SemanticType) -> tuple[str, ...]:
+            if isinstance(semantic_type, RecordType):
+                return (semantic_type.name,)
+            if isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, RecordType):
+                return (
+                    semantic_type.base.name,
+                    *tuple(edge for argument in semantic_type.arguments for edge in record_edges(argument)),
+                )
+            if isinstance(
+                semantic_type, (ArrayType, CollectionType, OptionType, ResultType, MapType, TupleType, UnionType)
+            ):
+                values: list[SemanticType] = []
+                for attribute in ("element", "inner", "success", "error", "key", "value", "elements"):
+                    nested = getattr(semantic_type, attribute, None)
+                    if attribute == "elements" and isinstance(semantic_type, UnionType):
+                        nested = semantic_type.members
+                    values.extend(nested if isinstance(nested, tuple) else (nested,) if nested is not None else ())
+                return tuple(edge for value in values for edge in record_edges(value))
+            return ()
+
+        def visit(name: str, path: tuple[str, ...]) -> None:
+            if name in path:
+                self._raise_error(f"Recursive record field involving '{name}'", nodes[name])
+            symbol = records.get(name)
+            if symbol is None:
+                return
+            for field in symbol.fields.values():
+                for child in record_edges(field.type):
+                    visit(child, (*path, name))
+
+        for name in records:
+            visit(name, ())
+
+    def _validate_abstract_classes(self) -> None:
+        """Reject concrete classes that retain abstract methods."""
+        nodes = {node.value: node for node in self._ast.get("body", []) if node.type == ASTType.CLASS_DECLARATION}
+        for name, symbol in self.current_scope.symbols.items():
+            if not isinstance(symbol, ClassSymbol) or symbol.is_abstract:
+                continue
+            abstract_methods: dict[str, FunctionSymbol] = {}
+            for owner_name in reversed(symbol.mro or (name,)):
+                owner = self.current_scope.lookup(owner_name)
+                if not isinstance(owner, ClassSymbol):
+                    continue
+                for method_name, method in owner.methods.items():
+                    if method.is_abstract:
+                        abstract_methods[method_name] = method
+                    else:
+                        abstract_methods.pop(method_name, None)
+            if abstract_methods:
+                missing = next(iter(abstract_methods))
+                self._raise_error(
+                    f"Concrete class '{name}' does not implement abstract method '{missing}'",
+                    nodes.get(name),
+                )
 
     def _predeclare_compile_time_values(self) -> None:
         """Snapshot top-level integer bindings before function signatures resolve."""

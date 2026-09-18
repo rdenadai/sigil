@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any, Callable
 
 from src.analyzer.result import AnalysisResult
-from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ProtocolSymbol, SymbolTable
+from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ProtocolSymbol, RecordSymbol, SymbolTable
 from src.analyzer.types import (
     BOOL,
     AssociatedType,
@@ -32,6 +32,7 @@ from src.analyzer.types import (
     TupleType,
     OptionType,
     ResultType,
+    RecordType,
     UnionType,
     UnknownType,
     TypeParameterType,
@@ -141,6 +142,29 @@ class AnalyzerBase(NodeVisitor):
                 return True
         return False
 
+    def _contains_type_parameter(self, semantic_type: SemanticType) -> bool:
+        if isinstance(semantic_type, TypeParameterType):
+            return True
+        for attribute in (
+            "inner",
+            "success",
+            "error",
+            "element",
+            "key",
+            "value",
+            "members",
+            "elements",
+            "arguments",
+            "parameters",
+            "returns",
+        ):
+            value = getattr(semantic_type, attribute, None)
+            if isinstance(value, tuple) and any(self._contains_type_parameter(item) for item in value):
+                return True
+            if isinstance(value, SemanticType) and self._contains_type_parameter(value):
+                return True
+        return False
+
     def _annotation_type(self, annotation: Any, type_name: str | None = None) -> SemanticType:
         """Resolve an annotation and optional named type to a semantic type."""
         if type_name:
@@ -161,7 +185,12 @@ class AnalyzerBase(NodeVisitor):
                         node=None,
                     )
                 return symbol.type
-            return symbol.type if isinstance(symbol, ClassSymbol) else ClassType(type_name)
+            if isinstance(symbol, RecordSymbol) and symbol.type_parameters:
+                self._raise_error(
+                    f"Generic type '{type_name}' expects {len(symbol.type_parameters)} argument(s), got 0",
+                    node=None,
+                )
+            return symbol.type if isinstance(symbol, (ClassSymbol, RecordSymbol)) else ClassType(type_name)
         if annotation in ANNOTATION_TYPES:
             return ANNOTATION_TYPES[annotation]
         return UnknownType(f"unknown annotation: {annotation}")
@@ -280,6 +309,10 @@ class AnalyzerBase(NodeVisitor):
             if str(value) in self._protocol_associated_types:
                 return AssociatedType(str(value))
             symbol = self.current_scope.lookup(str(value))
+            if isinstance(symbol, RecordSymbol) and symbol.type_parameters:
+                self._raise_error(
+                    f"Generic type '{value}' expects {len(symbol.type_parameters)} argument(s), got 0", node
+                )
             if isinstance(symbol, ProtocolSymbol) and symbol.type_parameters:
                 self._raise_error(
                     f"Generic type '{value}' expects {len(symbol.type_parameters)} argument(s), got 0", node
@@ -311,6 +344,7 @@ class AnalyzerBase(NodeVisitor):
         if name in {"list", "set"} and len(args) == 1:
             return CollectionType(name, args[0])
         if name == "map" and len(args) == 2:
+            self._validate_hashable_key(args[0], node)
             return MapType(args[0], args[1])
         if name == "tuple":
             return TupleType(args, variadic=False)
@@ -323,6 +357,17 @@ class AnalyzerBase(NodeVisitor):
         if name == "callable" and len(args) >= 1:
             return FunctionType("callable", args[:-1], args[-1])
         symbol = self.current_scope.lookup(str(value))
+        if isinstance(symbol, RecordSymbol):
+            expected = len(symbol.type_parameters)
+            if len(args) != expected:
+                self._raise_error(f"Generic type '{value}' expects {expected} argument(s), got {len(args)}", node)
+            for argument, argument_node in zip(args, positional_nodes, strict=True):
+                if isinstance(argument, UnknownType) and argument_node.type == ASTType.IDENTIFIER:
+                    self._raise_error(f"Unknown type '{argument_node.value}'", argument_node)
+            self._validate_type_parameter_bounds(symbol, dict(zip(symbol.type_parameters, args, strict=True)), node)
+            result = GenericType(symbol.type, args)
+            self._validate_record_application_type(result, node)
+            return result
         if isinstance(symbol, ClassSymbol) and symbol.type_parameters:
             if named_associated:
                 self._raise_error(f"Generic class '{symbol.name}' does not accept associated type bindings", node)
@@ -424,8 +469,31 @@ class AnalyzerBase(NodeVisitor):
         )
 
     def _is_assignable(self, target: SemanticType, value: SemanticType, node: ASTNode | None = None) -> bool:
+        if isinstance(target, MapType):
+            self._validate_hashable_key(target.key, node)
         if target == value:
             return True
+        if isinstance(target, GenericType) and isinstance(target.base, ClassType):
+            actual = value.base if isinstance(value, GenericType) else value
+            if isinstance(actual, ClassType):
+                class_symbol = self.current_scope.lookup(actual.name)
+                if isinstance(class_symbol, ClassSymbol) and target.base.name in class_symbol.mro:
+                    bindings = self._base_type_bindings(
+                        class_symbol, target.base.name, value if isinstance(value, GenericType) else actual
+                    )
+                    actual_arguments = tuple(
+                        bindings[name]
+                        for name in getattr(self.current_scope.lookup(target.base.name), "type_parameters", ())
+                    )
+                    return len(actual_arguments) == len(target.arguments) and all(
+                        self._is_assignable(expected, actual_argument, node)
+                        for expected, actual_argument in zip(target.arguments, actual_arguments, strict=True)
+                    )
+                if isinstance(value, GenericType) and actual.name == target.base.name:
+                    return len(target.arguments) == len(value.arguments) and all(
+                        self._is_assignable(expected, actual_argument, node)
+                        for expected, actual_argument in zip(target.arguments, value.arguments, strict=True)
+                    )
         if isinstance(target, ProtocolType):
             self._validate_protocol_conformance(target, value, node)
             return True
@@ -467,6 +535,29 @@ class AnalyzerBase(NodeVisitor):
             return all(self._is_assignable(target, member, node) for member in value.members)
         return can_assign(target, value)
 
+    def _validate_hashable_key(self, semantic_type: SemanticType, node: ASTNode | None = None) -> None:
+        if isinstance(semantic_type, (CollectionType, MapType)):
+            self._raise_error(f"Map key type '{semantic_type}' is not hashable", node)
+        if isinstance(semantic_type, ArrayType):
+            self._validate_hashable_key(semantic_type.element, node)
+        elif isinstance(semantic_type, OptionType):
+            self._validate_hashable_key(semantic_type.inner, node)
+        elif isinstance(semantic_type, TupleType):
+            for element in semantic_type.elements:
+                self._validate_hashable_key(element, node)
+        elif isinstance(semantic_type, RecordType) or (
+            isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, RecordType)
+        ):
+            record_type = semantic_type.base if isinstance(semantic_type, GenericType) else semantic_type
+            symbol = self.current_scope.lookup(record_type.name)
+            bindings = (
+                dict(zip(symbol.type_parameters, semantic_type.arguments, strict=True))
+                if isinstance(semantic_type, GenericType)
+                else {}
+            )
+            for field in getattr(symbol, "fields", {}).values():
+                self._validate_hashable_key(self._substitute_type(field.type, bindings), node)
+
     def _validate_protocol_conformance(
         self,
         protocol_type: ProtocolType,
@@ -476,6 +567,11 @@ class AnalyzerBase(NodeVisitor):
         associated_bindings: dict[str, SemanticType] | None = None,
     ) -> None:
         actual_type = value_type.base if isinstance(value_type, GenericType) else value_type
+        if isinstance(actual_type, RecordType):
+            self._validate_record_protocol_conformance(
+                protocol_type, value_type, node, protocol_arguments, associated_bindings or {}
+            )
+            return
         if not isinstance(actual_type, ClassType):
             self._raise_error(f"Type '{value_type}' does not conform to protocol '{protocol_type.name}'", node)
         class_symbol = self.current_scope.lookup(actual_type.name)
@@ -602,6 +698,57 @@ class AnalyzerBase(NodeVisitor):
                     protocol_arguments,
                     tuple((name, concrete_bindings[name]) for name in protocol_symbol.associated_types),
                 )
+            )
+
+    def _validate_record_protocol_conformance(
+        self,
+        protocol_type: ProtocolType,
+        value_type: SemanticType,
+        node: ASTNode | None,
+        protocol_arguments: tuple[SemanticType, ...],
+        associated_bindings: dict[str, SemanticType],
+    ) -> None:
+        record_type = value_type.base if isinstance(value_type, GenericType) else value_type
+        record_symbol = self.current_scope.lookup(record_type.name)
+        protocol_symbol = self.current_scope.lookup(protocol_type.name)
+        if not isinstance(record_symbol, RecordSymbol) or not isinstance(protocol_symbol, ProtocolSymbol):
+            self._raise_error(f"Type '{value_type}' does not conform to protocol '{protocol_type.name}'", node)
+        if protocol_symbol.methods:
+            self._raise_error(
+                f"Record '{record_type.name}' cannot conform to protocol '{protocol_type.name}' with methods", node
+            )
+        bindings = dict(zip(protocol_symbol.type_parameters, protocol_arguments, strict=True))
+        bindings.update(associated_bindings)
+        if isinstance(value_type, GenericType):
+            bindings.update(dict(zip(record_symbol.type_parameters, value_type.arguments, strict=True)))
+        inferred: dict[str, SemanticType] = {}
+        for name, requirement in protocol_symbol.attributes.items():
+            actual = record_symbol.fields.get(name)
+            if actual is None:
+                self._raise_error(f"Protocol '{protocol_type.name}' requires field '{name}'", node)
+            self._infer_type_arguments(requirement.type, self._substitute_type(actual.type, bindings), inferred, node)
+        bindings.update(inferred)
+        missing = [name for name in protocol_symbol.associated_types if name not in bindings]
+        if missing:
+            self._raise_error(
+                f"Protocol '{protocol_type.name}' requires explicit associated type binding '{missing[0]}'", node
+            )
+        for name, requirement in protocol_symbol.attributes.items():
+            actual = record_symbol.fields[name]
+            if not self._protocol_types_match(requirement.type, self._substitute_type(actual.type, bindings), bindings):
+                self._raise_error(f"Protocol '{protocol_type.name}' field '{name}' has incompatible type", node)
+        implementation_bindings = {
+            name: bindings[name] for name in protocol_symbol.associated_types if name in bindings
+        }
+        implementation = (
+            GenericType(protocol_symbol.type, protocol_arguments, tuple(implementation_bindings.items()))
+            if protocol_arguments or implementation_bindings
+            else protocol_symbol.type
+        )
+        record_symbol.protocol_implementations[protocol_symbol.name] = implementation
+        if isinstance(value_type, GenericType):
+            record_symbol.protocol_specializations.setdefault(protocol_symbol.name, {})[value_type.arguments] = (
+                implementation
             )
 
     def _substitute_protocol_type(self, semantic_type: SemanticType, bindings: dict[str, SemanticType]) -> SemanticType:

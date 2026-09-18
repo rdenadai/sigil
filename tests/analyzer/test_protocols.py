@@ -48,7 +48,7 @@ def test_protocol_associated_types_preserve_declaration_order() -> None:
     assert result["symbols"]["Pair"].associated_types == ("Key", "Value")
 
 
-def test_class_implements_protocol_with_inferred_associated_type() -> None:
+def test_class_conforms_to_protocol_with_inferred_associated_type() -> None:
     result = analyze(
         """
         protocol SizedValue:
@@ -57,7 +57,6 @@ def test_class_implements_protocol_with_inferred_associated_type() -> None:
             fn get(self) -> Value
 
         class Box:
-            implements SizedValue
             value: int32 = 0
 
             fn get(self) -> int32:
@@ -68,7 +67,22 @@ def test_class_implements_protocol_with_inferred_associated_type() -> None:
     assert result["diagnostics"] == []
 
 
-def test_class_implements_protocol_accepts_explicit_associated_binding() -> None:
+def test_class_before_protocol_is_not_registered_from_empty_protocol() -> None:
+    result = analyze(
+        """
+        class Box:
+            value: int32 = 0
+
+        protocol SizedValue:
+            value: int32
+            fn get(self) -> int32
+        """
+    )
+
+    assert "SizedValue" not in result["symbols"]["Box"].protocol_implementations
+
+
+def test_protocol_associated_type_can_be_bound_at_use_site() -> None:
     result = analyze(
         """
         protocol SizedValue:
@@ -76,7 +90,6 @@ def test_class_implements_protocol_accepts_explicit_associated_binding() -> None
             value: Value
 
         class Box:
-            implements SizedValue[Value=int32]
             value: int32 = 0
         """
     )
@@ -95,46 +108,22 @@ def test_protocol_fields_are_writable_requirements() -> None:
     assert result["symbols"]["Counter"].attributes["value"].is_mutable is True
 
 
-def test_class_implements_protocol_rejects_const_field_for_writable_requirement() -> None:
+def test_protocol_use_rejects_read_only_field_conformance() -> None:
     rejects(
         """
         protocol Counter:
             value: int32
 
-        class Box:
-            implements Counter
+        class ReadOnlyCounter:
             const value: int32 = 0
+
+        fn read(value: Counter) -> int32:
+            return value.value
+
+        fn main() -> None:
+            read(ReadOnlyCounter())
         """,
         "Protocol 'Counter' field 'value' must be mutable",
-    )
-
-
-def test_class_implements_protocol_rejects_duplicate_associated_bindings() -> None:
-    rejects(
-        """
-        protocol Producer:
-            type Item
-            fn get(self) -> Item
-
-        class Box:
-            implements Producer[Item=int32, Item=string]
-            fn get(self) -> int32:
-                return 1
-        """,
-        "Duplicate associated type binding 'Item'",
-    )
-
-
-def test_duplicate_protocol_implementations_are_rejected() -> None:
-    rejects(
-        """
-        protocol Marker:
-            type Item
-
-        class Box:
-            implements Marker[Item=int32], Marker[Item=string]
-        """,
-        "Protocol 'Marker' is implemented more than once",
     )
 
 
@@ -215,32 +204,6 @@ def test_protocol_annotation_rejects_unknown_type_arguments() -> None:
     )
 
 
-def test_implements_rejects_unknown_type_arguments() -> None:
-    rejects(
-        """
-        protocol Marker[T]:
-            value: T
-
-        class Box:
-            implements Marker[Missing]
-        """,
-        "Unknown type 'Missing'",
-    )
-
-
-def test_implements_rejects_unknown_associated_type_binding() -> None:
-    rejects(
-        """
-        protocol Producer:
-            type Item
-
-        class Box:
-            implements Producer[Item=Missing]
-        """,
-        "Unknown type 'Missing'",
-    )
-
-
 def test_generic_associated_protocol_is_not_implicitly_registered() -> None:
     result = analyze(
         """
@@ -305,56 +268,8 @@ def test_conflicting_structural_protocol_views_are_rejected() -> None:
             let text: string = read_string(Box())
             return read_int(Box())
         """,
-        "conflicting associated type bindings",
+        "Protocol 'Producer' method 'get' has incompatible signature",
     )
-
-
-def test_class_implements_protocol_requires_binding_when_associated_type_is_ambiguous() -> None:
-    rejects(
-        """
-        protocol Pair:
-            type Value
-            first: Value
-            second: Value
-
-        class Box:
-            implements Pair
-            first: int32 = 0
-            second: string = ''
-        """,
-        "Associated type 'Value' has conflicting inferred bindings",
-    )
-
-
-def test_class_implements_protocol_requires_explicit_binding_when_not_inferable() -> None:
-    rejects(
-        """
-        protocol Marker:
-            type Value
-
-        class Box:
-            implements Marker
-        """,
-        "requires explicit associated type binding 'Value'",
-    )
-
-
-def test_protocol_associated_type_is_substituted_in_generic_member() -> None:
-    result = analyze(
-        """
-        protocol Producer:
-            type Value
-            fn values(self) -> list[Value]
-
-        class Box:
-            implements Producer
-
-            fn values(self) -> list[int32]:
-                return [1]
-        """
-    )
-
-    assert result["diagnostics"] == []
 
 
 def test_protocol_annotation_accepts_named_associated_binding() -> None:

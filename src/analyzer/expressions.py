@@ -8,7 +8,7 @@ from copy import deepcopy
 from src.analyzer.base import LITERAL_TYPES, AnalyzerBase
 from src.analyzer.callables import CallableAnalyzerMixin
 from src.analyzer.schema import TypeMismatchError
-from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ModuleSymbol, ProtocolSymbol, VariableSymbol
+from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ModuleSymbol, ProtocolSymbol, RecordSymbol, VariableSymbol
 from src.analyzer.types import (
     BOOL,
     ArrayType,
@@ -32,6 +32,7 @@ from src.analyzer.types import (
     OptionType,
     PrimitiveType,
     ProtocolType,
+    RecordType,
     ResultType,
     SemanticType,
     TypeParameterType,
@@ -293,6 +294,14 @@ class ExpressionAnalyzerMixin(CallableAnalyzerMixin, AnalyzerBase):
             self._checking_assignment_target = previous_target
             receiver = self.current_scope.lookup(str(left.value))
             receiver_type = receiver.type if receiver is not None else None
+            if isinstance(receiver, VariableSymbol) and isinstance(receiver_type, (RecordType, GenericType)):
+                record_type = receiver_type.base if isinstance(receiver_type, GenericType) else receiver_type
+                record = self.current_scope.lookup(record_type.name)
+                if isinstance(record, RecordSymbol) and left.children:
+                    field_name = str(left.children[0].value)
+                    if field_name not in record.fields:
+                        self._raise_error(f"Unknown record field '{field_name}'", left)
+                    self._raise_error(f"Cannot assign to immutable record field '{field_name}'", left)
             if isinstance(receiver_type, TypeParameterType):
                 receiver_type = self._type_parameter_bound_type(receiver_type.name) or receiver_type
             if (
@@ -547,6 +556,8 @@ class ExpressionAnalyzerMixin(CallableAnalyzerMixin, AnalyzerBase):
             return node
         symbol = self.current_scope.lookup(str(node.value))
         if isinstance(symbol, ClassSymbol):
+            if symbol.is_abstract:
+                self._raise_error(f"Cannot construct abstract class '{symbol.name}'", node)
             constructor = symbol.methods.get("new")
             if constructor is not None:
                 signature = self._specialize_class_call(node, constructor.type, symbol)
@@ -978,6 +989,28 @@ class ExpressionAnalyzerMixin(CallableAnalyzerMixin, AnalyzerBase):
             self._record_type(member, attribute_type)
             self._record_type(node, attribute_type)
             return node
+        record_type = receiver_type.base if isinstance(receiver_type, GenericType) else receiver_type
+        if isinstance(record_type, RecordType):
+            record = self.current_scope.lookup(record_type.name)
+            if not isinstance(record, RecordSymbol):
+                self._raise_error(f"Type '{receiver_type}' has no members", node)
+            member = node.children[0]
+            attribute = record.fields.get(str(member.value))
+            if attribute is None:
+                self._raise_error(f"Unknown member '{member.value}' on '{record.name}'", member)
+            bindings = (
+                dict(zip(record.type_parameters, receiver_type.arguments, strict=True))
+                if isinstance(receiver_type, GenericType)
+                else {}
+            )
+            attribute_type = self._substitute_type(attribute.type, bindings)
+            if member.children:
+                member.metadata["receiver_type"] = attribute_type
+                self._safe_visit(member)
+                attribute_type = self._node_type(member)
+            self._record_type(member, attribute_type)
+            self._record_type(node, attribute_type)
+            return node
         class_name = receiver_type.base.name if isinstance(receiver_type, GenericType) else receiver_type.name
         class_symbol = self.current_scope.lookup(class_name) if hasattr(receiver_type, "name") else None
         if not isinstance(class_symbol, ClassSymbol):
@@ -990,6 +1023,8 @@ class ExpressionAnalyzerMixin(CallableAnalyzerMixin, AnalyzerBase):
         if isinstance(member, ASTNode) and member.type == ASTType.CALL_EXPRESSION:
             if member_name == "new" and not isinstance(receiver, ClassSymbol):
                 self._raise_error("Constructor 'new' must be called on its class", member)
+            if member_name == "new" and class_symbol.is_abstract:
+                self._raise_error(f"Cannot construct abstract class '{class_symbol.name}'", member)
             method = self._find_method(class_symbol, member_name)
             if method is None:
                 self._raise_error(f"Unknown member '{member_name}' on '{class_symbol.name}'", member)
@@ -998,10 +1033,13 @@ class ExpressionAnalyzerMixin(CallableAnalyzerMixin, AnalyzerBase):
             bindings = self._class_type_bindings(receiver_type, class_symbol)
             method_signature = self._method_signature(class_symbol, receiver_type, member_name, method.type, bindings)
             member.metadata["resolved_method_owner"] = self._method_owner(class_symbol, member_name)
+            member.metadata["receiver_class"] = class_name
             if method.type_parameters:
                 for argument in member.children:
                     self._safe_visit(argument.children[0] if argument.type == ASTType.NAMED_ARGUMENT else argument)
                 method_signature = self._specialize_call(member, method_signature, method)
+                root = self._virtual_method_root(class_symbol, member_name)
+                member.metadata["virtual_slot_root"] = root
             self._check_call(member, method_signature, bound=not method.is_static)
             self._record_type(member, method_signature.returns)
             self._record_type(node, method_signature.returns)
@@ -1036,6 +1074,14 @@ class ExpressionAnalyzerMixin(CallableAnalyzerMixin, AnalyzerBase):
             if isinstance(symbol, ClassSymbol) and name in symbol.methods:
                 return owner
         return None
+
+    def _virtual_method_root(self, class_symbol: ClassSymbol, name: str) -> str:
+        """Return the oldest declaration that owns a virtual method slot."""
+        for owner in reversed(class_symbol.mro or (class_symbol.name,)):
+            symbol = self.current_scope.lookup(owner)
+            if isinstance(symbol, ClassSymbol) and name in symbol.methods:
+                return owner
+        return class_symbol.name
 
     def _member_type(self, class_symbol: ClassSymbol, receiver_type: SemanticType, name: str) -> SemanticType:
         """Resolve member type through one or more parameterized base classes."""

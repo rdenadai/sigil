@@ -1,0 +1,121 @@
+from src.analyzer import SemanticAnalyzer
+from src.codegen import CodeGenerator
+from src.lexer import Lexer
+from src.parser import Parser
+
+
+def _generate(source: str) -> str:
+    ast = Parser(Lexer("abstract_codegen.sl", source.splitlines()).tokenize()).parse()
+    analysis = SemanticAnalyzer(ast).analyze()
+    return CodeGenerator(analysis).generate()
+
+
+def test_abstract_class_does_not_emit_abstract_method_body() -> None:
+    ir_text = _generate("""abstract class Shape:
+    fn area(self) -> float64:
+        pass
+""")
+
+    assert 'define double @"Shape.area"' not in ir_text
+    assert '@"sigil.vtable.Shape" = internal constant' not in ir_text
+
+
+def test_concrete_subclass_emits_override_for_inherited_slot() -> None:
+    ir_text = _generate("""abstract class Shape:
+    fn area(self) -> float64:
+        pass
+
+class Circle(Shape):
+    radius: float64
+
+    override fn area(self) -> float64:
+        return self.radius
+""")
+
+    assert 'define double @"Circle.area"' in ir_text
+    assert '@"sigil.vtable.Circle" = internal constant' in ir_text
+
+
+def test_abstract_typed_dispatch_has_slot_signature_without_body() -> None:
+    ir_text = _generate("""abstract class Shape:
+    fn area(self) -> float64:
+        pass
+
+fn area_of(shape: Shape) -> float64:
+    return shape.area()
+""")
+
+    assert 'declare double @"Shape.area"' in ir_text
+    assert 'define double @"Shape.area"' not in ir_text
+
+
+def test_concrete_subclass_can_inherit_concrete_method_from_abstract_base() -> None:
+    ir_text = _generate("""abstract class Shape:
+    fn area(self) -> float64:
+        pass
+
+    fn describe(self) -> string:
+        return 'shape'
+
+class Circle(Shape):
+    radius: float64
+
+    override fn area(self) -> float64:
+        return self.radius
+""")
+
+    assert 'define double @"Circle.area"' in ir_text
+    assert 'define i8* @"Shape.describe"' in ir_text
+    assert 'i8* bitcast (i8* (%"sigil.class.Shape"*)* @"Shape.describe" to i8*)' in ir_text
+
+
+def test_abstract_class_constructor_does_not_emit_constructible_factory() -> None:
+    ir_text = _generate("""abstract class Shape:
+    value: int32 = 0
+
+    fn new(value: int32) -> Shape:
+        self.value := value
+        return self
+
+    fn area(self) -> float64:
+        pass
+""")
+
+    assert 'define %"sigil.class.Shape"* @"Shape.__construct"' not in ir_text
+
+
+def test_generic_abstract_method_dispatches_through_specialized_vtable_slot() -> None:
+    ir_text = _generate("""abstract class Mapper[T]:
+    fn transform[U](self, value: U) -> U:
+        pass
+
+class IntMapper(Mapper[int32]):
+    override fn transform[U](self, value: U) -> U:
+        return value
+
+fn use(mapper: Mapper[int32]) -> int32:
+    return mapper.transform[int32](7)
+""")
+
+    assert 'define i32 @"IntMapper.transform.int32"' in ir_text
+    assert 'call i32 %"virtual_method"' in ir_text
+
+
+def test_same_named_generic_methods_use_only_their_class_specializations() -> None:
+    ir_text = _generate("""class First:
+    fn convert[T](self, value: T) -> T:
+        return value
+
+class Second:
+    fn convert[T, U](self, value: T, other: U) -> T:
+        return value
+
+fn use_first(value: First) -> int32:
+    return value.convert[int32](1)
+
+fn use_second(value: Second) -> int32:
+    return value.convert[int32, string](1, 'unused')
+""")
+
+    assert 'define i32 @"First.convert.int32"' in ir_text
+    assert 'define i32 @"Second.convert.int32.string"' in ir_text

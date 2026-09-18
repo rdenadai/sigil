@@ -109,6 +109,9 @@ class ASTType(StrEnum):
     CLASS_DECLARATION = "ClassDeclaration"
     CLASS_ATTRIBUTE = "ClassAttribute"
     CLASS_METHOD = "ClassMethod"
+    RECORD_DECLARATION = "RecordDeclaration"
+    RECORD_FIELD = "RecordField"
+    RECORD_LITERAL = "RecordLiteral"
     PROTOCOL_DECLARATION = "ProtocolDeclaration"
     PROTOCOL_METHOD = "ProtocolMethod"
     PROTOCOL_ASSOCIATED_TYPE = "ProtocolAssociatedType"
@@ -225,6 +228,19 @@ class ASTClassMethod:
     is_static: bool
     is_pub: bool
     is_override: bool = False
+    is_abstract: bool = False
+    is_abstract_stub: bool = False
+
+
+@dataclass(slots=True)
+class ASTRecordField:
+    """Record field metadata, including an optional default expression."""
+
+    name: str
+    attr_type: str | None
+    type_name: str | None = None
+    declared_type: ASTNode | None = None
+    default: ASTNode | None = None
 
 
 @dataclass(slots=True)

@@ -11,6 +11,7 @@ from src.parser.schema import (
     ASTProtocolDeclaration as ASTProtocolDeclaration,
     ASTProtocolField as ASTProtocolField,
     ASTProtocolMethod as ASTProtocolMethod,
+    ASTRecordField as ASTRecordField,
     ASTType as ASTType,
     ASTTypeValue as ASTTypeValue,
     ParserError as ParserError,

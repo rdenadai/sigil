@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from llvmlite import ir
 
-from src.analyzer.symbols import ClassSymbol, ProtocolSymbol
-from src.analyzer.types import ClassType, GenericType, OptionType, ProtocolType, TypeParameterType
+from src.analyzer.symbols import ClassSymbol, ProtocolSymbol, RecordSymbol
+from src.analyzer.types import ClassType, GenericType, OptionType, ProtocolType, RecordType, TypeParameterType
 from src.parser.schema import ASTNode, ASTType
 
 
@@ -37,6 +37,18 @@ class ProtocolCodegenMixin:
                     for operation, offset in (("read", 0), ("write", 1))
                 },
             }
+        for layout_name, record_type in self._record_types.items():
+            vtable_type = self.module.context.get_identified_type(f"sigil.record.vtable.{layout_name}")
+            if vtable_type.is_opaque:
+                vtable_type.set_body(ir.IntType(8).as_pointer())
+            box_type = self.module.context.get_identified_type(f"sigil.record.box.{layout_name}")
+            if box_type.is_opaque:
+                box_type.set_body(ir.IntType(64), vtable_type.as_pointer(), record_type)
+            vtable = ir.GlobalVariable(self.module, vtable_type, name=f"sigil.record.vtable.{layout_name}")
+            vtable.global_constant = True
+            vtable.linkage = "internal"
+            self._record_box_types[layout_name] = box_type
+            self._record_box_vtables[layout_name] = vtable
 
     def _protocol_llvm_type(self, semantic_type: object) -> ir.Type:
         protocol = semantic_type if isinstance(semantic_type, ProtocolType) else semantic_type.base
@@ -62,6 +74,7 @@ class ProtocolCodegenMixin:
         return f"{semantic_type}|{bindings}" if bindings else str(semantic_type)
 
     def _emit_protocol_witnesses(self) -> None:
+        self._emit_record_protocol_witnesses()
         for node in self._ast.get("body", []):
             if node.type != ASTType.CLASS_DECLARATION:
                 continue
@@ -137,6 +150,142 @@ class ProtocolCodegenMixin:
                             )
                         )
                     global_value.initializer = ir.Constant(witness_type, values)
+
+    def _emit_record_protocol_witnesses(self) -> None:
+        for record_name, symbol in self._analysis["symbols"].items():
+            if not isinstance(symbol, RecordSymbol):
+                continue
+            layouts = [name for name in self._record_types if name == record_name or name.startswith(f"{record_name}.")]
+            for layout_name in layouts:
+                arguments = ()
+                if "." in layout_name:
+                    for specializations in symbol.protocol_specializations.values():
+                        for record_arguments in specializations:
+                            if self._specialized_record_name(record_name, record_arguments) == layout_name:
+                                arguments = record_arguments
+                    if not arguments:
+                        continue
+                bindings = dict(zip(symbol.type_parameters, arguments, strict=True))
+                for protocol_name, template in symbol.protocol_implementations.items():
+                    protocol = self._analysis["symbols"].get(protocol_name)
+                    if not isinstance(protocol, ProtocolSymbol):
+                        continue
+                    implementation = symbol.protocol_specializations.get(protocol_name, {}).get(arguments)
+                    implementation = implementation or self._substitute_type(template, bindings)
+                    instance_key = self._protocol_instance_key(implementation)
+                    witness_type = self._protocol_witness_types[protocol_name]
+                    global_value = ir.GlobalVariable(
+                        self.module,
+                        witness_type,
+                        name=f"sigil.witness.{protocol_name}.{layout_name}.{instance_key}",
+                    )
+                    global_value.global_constant = True
+                    global_value.linkage = "internal"
+                    values = []
+                    for field_name, field in protocol.attributes.items():
+                        values.append(
+                            self._emit_record_protocol_field_adapter(
+                                layout_name, protocol, field_name, field.type, False, implementation
+                            )
+                        )
+                        values.append(
+                            self._emit_record_protocol_field_adapter(
+                                layout_name, protocol, field_name, field.type, True, implementation
+                            )
+                        )
+                    global_value.initializer = ir.Constant(witness_type, values)
+                    self._protocol_witness_globals[(protocol_name, layout_name, instance_key)] = global_value
+
+    def _emit_record_protocol_field_adapter(
+        self, layout_name, protocol, field_name, field_type, write, implementation_type
+    ):
+        bindings = {}
+        if isinstance(implementation_type, GenericType):
+            bindings.update(dict(zip(protocol.type_parameters, implementation_type.arguments, strict=True)))
+            bindings.update(dict(implementation_type.associated_bindings))
+        field_type = self._substitute_type(field_type, bindings)
+        llvm_field_type = self._llvm_type(field_type)
+        parameters = [ir.IntType(8).as_pointer()]
+        return_type = ir.VoidType() if write else llvm_field_type
+        if write:
+            parameters.append(llvm_field_type)
+        suffix = "write" if write else "read"
+        adapter = ir.Function(
+            self.module,
+            ir.FunctionType(return_type, parameters),
+            name=f"sigil.protocol.{protocol.name}.{layout_name}.{field_name}.{suffix}",
+        )
+        builder = ir.IRBuilder(adapter.append_basic_block("entry"))
+        box = self._record_box_types[layout_name]
+        receiver = builder.bitcast(adapter.args[0], box.as_pointer())
+        index = self._record_fields[layout_name].get(field_name)
+        if index is None:
+            raise self._error(f"Missing protocol field '{layout_name}.{field_name}'")
+        pointer = builder.gep(
+            receiver,
+            [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 2), ir.Constant(ir.IntType(32), index)],
+        )
+        if write:
+            trap = self.module.globals.get("llvm.trap") or ir.Function(
+                self.module, ir.FunctionType(ir.VoidType(), ()), name="llvm.trap"
+            )
+            builder.call(trap, ())
+            builder.unreachable()
+        else:
+            builder.ret(builder.load(pointer, name="record_protocol_field"))
+        return adapter.bitcast(ir.IntType(8).as_pointer())
+
+    def _ensure_record_box_vtable(self, layout_name: str) -> None:
+        vtable = self._record_box_vtables[layout_name]
+        if vtable.initializer is not None:
+            return
+        function = ir.Function(
+            self.module,
+            ir.FunctionType(ir.VoidType(), (ir.IntType(8).as_pointer(),)),
+            name=f"sigil.record.{layout_name}.destroy",
+        )
+        builder = ir.IRBuilder(function.append_basic_block("entry"))
+        box = builder.bitcast(function.args[0], self._record_box_types[layout_name].as_pointer())
+        payload = builder.load(builder.gep(box, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 2)]))
+        previous = self._builder
+        self._builder = builder
+        try:
+            for field_name, field_type in self._record_field_types[layout_name].items():
+                self._release_managed(
+                    builder.extract_value(payload, self._record_fields[layout_name][field_name]), field_type
+                )
+        finally:
+            self._builder = previous
+        builder.ret_void()
+        vtable.initializer = ir.Constant(vtable.type.pointee, [function.bitcast(ir.IntType(8).as_pointer())])
+
+    def _box_record_value(self, value, layout_name: str, node: ASTNode):
+        self._ensure_record_box_vtable(layout_name)
+        box_type = self._record_box_types[layout_name]
+        malloc = self.module.globals.get("malloc") or ir.Function(
+            self.module, ir.FunctionType(ir.IntType(8).as_pointer(), (ir.IntType(64),)), name="malloc"
+        )
+        size = self._builder.ptrtoint(
+            self._builder.gep(ir.Constant(box_type.as_pointer(), None), [ir.Constant(ir.IntType(32), 1)]),
+            ir.IntType(64),
+        )
+        box = self._builder.bitcast(self._builder.call(malloc, (size,)), box_type.as_pointer())
+        self._builder.store(
+            ir.Constant(ir.IntType(64), 1),
+            self._builder.gep(box, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 0)]),
+        )
+        self._builder.store(
+            self._record_box_vtables[layout_name],
+            self._builder.gep(box, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 1)]),
+        )
+        if node.type in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS, ASTType.ASSIGNMENT_EXPRESSION}:
+            for field_name, field_type in self._record_field_types[layout_name].items():
+                self._retain_managed(
+                    self._builder.extract_value(value, self._record_fields[layout_name][field_name]), field_type
+                )
+        payload_pointer = self._builder.gep(box, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 2)])
+        self._builder.store(value, payload_pointer)
+        return self._builder.bitcast(box, ir.IntType(8).as_pointer())
 
     def _protocol_method_adapter(self, class_name, class_symbol, protocol, method_name, method, implementation_type):
         bindings = (
@@ -301,6 +450,22 @@ class ProtocolCodegenMixin:
 
     def _emit_protocol_value(self, node: ASTNode, protocol_type: object) -> ir.Value:
         actual_type = self._analysis["node_types"].get(id(node))
+        if isinstance(actual_type, RecordType) or (
+            isinstance(actual_type, GenericType) and isinstance(actual_type.base, RecordType)
+        ):
+            layout_name = self._record_layout_name(actual_type)
+            value = self._emit_expression(node, actual_type)
+            data = self._box_record_value(value, layout_name, node)
+            witness = self._protocol_witness_globals.get(
+                (self._protocol_global_name(protocol_type), layout_name, self._protocol_instance_key(protocol_type))
+            )
+            if witness is None:
+                raise self._error(
+                    f"Record '{layout_name}' has no witness for protocol '{self._protocol_global_name(protocol_type)}'"
+                )
+            result = ir.Constant(self._protocol_llvm_type(protocol_type), None)
+            result = self._builder.insert_value(result, data, 0)
+            return self._builder.insert_value(result, witness, 1)
         if not isinstance(actual_type, (ClassType, GenericType)) or (
             isinstance(actual_type, GenericType) and not isinstance(actual_type.base, ClassType)
         ):

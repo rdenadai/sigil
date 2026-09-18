@@ -125,11 +125,23 @@ class ClassCodegenMixin:
         self._class_fields[class_name] = {name: index for index, name in enumerate(attributes)}
         self._class_field_types[class_name] = {name: attribute.type for name, attribute in attributes.items()}
         self._class_defaults[class_name] = self._class_layout_defaults(source_name, symbol, substitutions)
-        vtable_global = ir.GlobalVariable(self.module, vtable_type, name=f"sigil.vtable.{class_name}")
-        vtable_global.global_constant = True
-        vtable_global.linkage = "internal"
-        vtable_global.initializer = ir.Constant(vtable_type, None)
-        self._vtable_globals[class_name] = vtable_global
+        for method_name, method in symbol.methods.items():
+            if not method.is_abstract or method.is_static or method_name == "new":
+                continue
+            method_type = self._substitute_type(method.type, substitutions)
+            if method.type_parameters:
+                continue
+            function_type = ir.FunctionType(
+                self._llvm_type(method_type.returns),
+                [class_type.as_pointer(), *[self._llvm_type(parameter) for parameter in method_type.parameters[1:]]],
+            )
+            ir.Function(self.module, function_type, name=f"{class_name}.{method_name}")
+        if not getattr(symbol, "is_abstract", False):
+            vtable_global = ir.GlobalVariable(self.module, vtable_type, name=f"sigil.vtable.{class_name}")
+            vtable_global.global_constant = True
+            vtable_global.linkage = "internal"
+            vtable_global.initializer = ir.Constant(vtable_type, None)
+            self._vtable_globals[class_name] = vtable_global
         self._emit_class_destructor(class_name, class_type)
         specialized_inheritance = bool(
             type_arguments or any(isinstance(base_type, GenericType) for base_type in getattr(symbol, "base_types", ()))
@@ -148,7 +160,11 @@ class ClassCodegenMixin:
                 if owner_node is None:
                     continue
                 for member in owner_node.children:
-                    if member.type == ASTType.CLASS_METHOD and member.value.fn.name != "new":
+                    if (
+                        member.type == ASTType.CLASS_METHOD
+                        and member.value.fn.name != "new"
+                        and not member.value.is_abstract
+                    ):
                         self._emit_class_method(
                             owner_name,
                             member,
@@ -206,7 +222,11 @@ class ClassCodegenMixin:
             for member in owner_node.children:
                 if member.type != ASTType.CLASS_METHOD:
                     continue
+                if member.value.is_abstract:
+                    continue
                 method = member.value.fn
+                if owner_name == source_name and getattr(symbol, "is_abstract", False) and method.name == "new":
+                    continue
                 method_symbol = owner_symbol.methods.get(method.name)
                 if method_symbol is None or not method_symbol.type_parameters:
                     if owner_name == source_name:
@@ -217,10 +237,11 @@ class ClassCodegenMixin:
                 emitted_specializations: set[tuple[SemanticType, ...]] = set()
                 for call in self._nodes(self._ast):
                     arguments = tuple(call.metadata.get("resolved_type_arguments", ()))
+                    receiver_class = call.metadata.get("receiver_class")
                     if (
                         call.type != ASTType.CALL_EXPRESSION
                         or call.value != method.name
-                        or call.metadata.get("resolved_method_owner") != owner_name
+                        or receiver_class not in (getattr(symbol, "mro", ()) or (source_name,))
                         or not arguments
                     ):
                         continue
@@ -262,13 +283,29 @@ class ClassCodegenMixin:
     def _class_method_order(self, symbol: object) -> list[str]:
         """Return unique method names in concrete MRO order."""
         methods: list[str] = []
-        for owner in getattr(symbol, "mro", ()) or (getattr(symbol, "name", ""),):
+        for owner in reversed(getattr(symbol, "mro", ()) or (getattr(symbol, "name", ""),)):
             owner_symbol = self._analysis["symbols"].get(owner)
             if owner_symbol is None:
                 continue
             for method_name, method in owner_symbol.methods.items():
-                if method_name != "new" and not method.type_parameters and method_name not in methods:
-                    methods.append(method_name)
+                if method_name == "new":
+                    continue
+                if not method.type_parameters:
+                    if method_name not in methods:
+                        methods.append(method_name)
+                    continue
+                for call in self._nodes(self._ast):
+                    if call.type != ASTType.CALL_EXPRESSION or call.value != method_name:
+                        continue
+                    receiver_class = call.metadata.get("receiver_class")
+                    if receiver_class not in (getattr(symbol, "mro", ()) or (getattr(symbol, "name", ""),)):
+                        continue
+                    arguments = tuple(call.metadata.get("resolved_type_arguments", ()))
+                    if arguments and not any(isinstance(argument, TypeParameterType) for argument in arguments):
+                        root = call.metadata.get("virtual_slot_root", owner)
+                        slot = f"{root}::{method_name}.{self._specialized_function_suffix(arguments)}"
+                        if slot not in methods:
+                            methods.append(slot)
         return methods
 
     def _emit_vtable(self, class_name: str) -> None:
@@ -281,22 +318,32 @@ class ClassCodegenMixin:
         if not isinstance(destructor, ir.Function):
             raise self._error(f"Missing class destructor '{class_name}.__destroy'")
         values.append(destructor.bitcast(byte_pointer))
-        for method_name in self._vtable_slots[class_name]:
+        for method_key in self._vtable_slots[class_name]:
+            root, separator, method_key = method_key.partition("::")
+            if not separator:
+                method_key = root
+            method_name, _, method_suffix = method_key.partition(".")
             owner = self._method_owner(source_name, method_name)
             specialized = (
                 f"{class_name}.__{owner}.{method_name}"
                 if owner and owner != source_name and len(self._analysis["symbols"][source_name].bases) > 1
                 else None
             )
-            layout_function = self.module.globals.get(f"{class_name}.{method_name}")
+            layout_function = self.module.globals.get(
+                f"{class_name}.{method_name}.{method_suffix}" if method_suffix else f"{class_name}.{method_name}"
+            )
             specialized_layout = class_name != source_name or any(
                 isinstance(base_type, GenericType) for base_type in self._analysis["symbols"][source_name].base_types
             )
             function_name = (
-                f"{class_name}.{method_name}"
+                f"{class_name}.{method_name}.{method_suffix}"
+                if method_suffix
+                else f"{class_name}.{method_name}"
                 if isinstance(layout_function, ir.Function) and (owner == source_name or specialized_layout)
                 else f"{owner}.{method_name}"
             )
+            if method_suffix and owner and not specialized:
+                function_name = f"{class_name}.{method_name}.{method_suffix}"
             function = self.module.globals.get(specialized or function_name) if owner else None
             if not isinstance(function, ir.Function):
                 raise self._error(f"Missing vtable method '{class_name}.{method_name}'")

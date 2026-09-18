@@ -31,6 +31,7 @@ from src.parser.schema import (
     ASTProtocolDeclaration,
     ASTProtocolField,
     ASTProtocolMethod,
+    ASTRecordField,
     ASTType,
     ASTTypeValue,
     ParserError,
@@ -631,6 +632,7 @@ class StatementParserMixin:
 
     def _class_statement(self) -> ASTNode:
         """Parse class declarations with inheritance and members."""
+        is_abstract = bool(self._accept({TokenKeyword.ABSTRACT}))
         token_c = self._match({TokenKeyword.CLASS})
         class_name = self._match({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER})
 
@@ -654,19 +656,10 @@ class StatementParserMixin:
         # do not emit layout nodes.
         self._match({TokenIndentation.INDENT})
         members: list[ASTNode] = []
-        implementations: list[ASTNode] = []
         while (token := self._current_token()) and token.type != TokenIndentation.DEDENT:
             if token.type in TOKEN_INDENTATION_TYPES:
                 # Consume stray newlines/indents but do not emit them.
                 self._advance()
-                continue
-
-            if token.type == TokenKeyword.IMPLEMENTS:
-                self._advance()
-                implementations.append(self._parse_type())
-                while self._accept({TokenDelimiter.COMMA}):
-                    implementations.append(self._parse_type())
-                self._match({TokenIndentation.NEWLINE})
                 continue
 
             # Parse attributes and methods with visibility modifiers
@@ -685,6 +678,8 @@ class StatementParserMixin:
                         is_static=is_static,
                         is_pub=is_pub,
                         is_override=is_override,
+                        is_abstract=is_abstract and self._is_abstract_stub(func.children),
+                        is_abstract_stub=self._is_abstract_stub(func.children),
                     ),
                     children=func.children,
                     token=func.token,
@@ -704,10 +699,22 @@ class StatementParserMixin:
             metadata={
                 "bases": tuple(type_node.value for type_node in inheritance),
                 "base_type_arguments": tuple(inheritance),
-                "implements": tuple(implementations),
+                "is_abstract": is_abstract,
                 "type_parameters": type_parameters,
                 "type_parameter_bounds": type_parameter_bounds,
             },
+        )
+
+    @staticmethod
+    def _is_abstract_stub(body: list[ASTNode]) -> bool:
+        """Recognize explicit no-body markers allowed in abstract methods."""
+        if len(body) != 1:
+            return False
+        statement = body[0]
+        return (
+            (statement.type == ASTType.IDENTIFIER and statement.value == "pass")
+            or (statement.type == ASTType.ELLIPSIS_LITERAL)
+            or (statement.type == ASTType.RETURN_STATEMENT and not statement.children)
         )
 
     def _protocol_method_signature(self) -> ASTNode:
@@ -804,6 +811,58 @@ class StatementParserMixin:
             metadata={"type_parameter_bounds": type_parameter_bounds},
         )
 
+    def _record_statement(self) -> ASTNode:
+        """Parse an immutable record declaration and its fields."""
+        token_r = self._match({TokenKeyword.RECORD})
+        name = self._match({TokenIdentifier.IDENTIFIER})
+        type_parameters = ()
+        type_parameter_bounds = ()
+        if self._current_token() and self._current_token().type == TokenDelimiter.LBRACKET:
+            type_parameters, type_parameter_bounds = self._parse_type_parameters()
+        self._match({TokenDelimiter.COLON})
+        self._match({TokenIndentation.NEWLINE})
+        self._match({TokenIndentation.INDENT})
+
+        fields: list[ASTNode] = []
+        while (token := self._current_token()) and token.type != TokenIndentation.DEDENT:
+            if token.type == TokenIndentation.NEWLINE:
+                self._advance()
+                continue
+            field_token = self._match({TokenIdentifier.IDENTIFIER})
+            attr_type = TokenAnnotationTypes.NONE
+            type_name = None
+            declared_type = None
+            if self._accept({TokenDelimiter.COLON}):
+                if self._looks_like_generic_type():
+                    declared_type = self._parse_type()
+                    attr_type = TokenAnnotationTypes.OBJECT
+                    type_name = str(declared_type.value)
+                else:
+                    attr_type, type_name = self._define_attribute_type()
+            default = None
+            if self._accept({TokenOperator.EQUAL}):
+                default = self._expression()
+            self._match({TokenIndentation.NEWLINE})
+            fields.append(
+                ASTNode(
+                    type=ASTType.RECORD_FIELD,
+                    value=ASTRecordField(field_token.value, attr_type, type_name, declared_type, default),
+                    children=[default] if default is not None else [],
+                    token=field_token,
+                )
+            )
+        self._match({TokenIndentation.DEDENT})
+        return ASTNode(
+            type=ASTType.RECORD_DECLARATION,
+            value=name.value,
+            children=fields,
+            token=token_r,
+            metadata={
+                "type_parameters": type_parameters,
+                "type_parameter_bounds": type_parameter_bounds,
+            },
+        )
+
     def _statement(self) -> ASTNode | None:
         """General statement parser."""
         token = self._current_token()
@@ -828,10 +887,12 @@ class StatementParserMixin:
             return self._import_statement()
         if token.type == TokenOperator.AT:
             return self._decorated_statement()
-        if token.type == TokenKeyword.CLASS:
+        if token.type in {TokenKeyword.CLASS, TokenKeyword.ABSTRACT}:
             return self._class_statement()
         if token.type == TokenKeyword.PROTOCOL:
             return self._protocol_statement()
+        if token.type == TokenKeyword.RECORD:
+            return self._record_statement()
 
         # Consume layout tokens silently before falling back to expression.
         if token.type in {

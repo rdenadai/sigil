@@ -45,6 +45,8 @@ class CallableAnalyzerMixin:
             return node
         symbol = self.current_scope.lookup(str(node.value))
         if isinstance(symbol, ClassSymbol):
+            if symbol.is_abstract:
+                self._raise_error(f"Cannot construct abstract class '{symbol.name}'", node)
             constructor = symbol.methods.get("new")
             if constructor is not None:
                 signature = self._specialize_class_call(node, constructor.type, symbol)

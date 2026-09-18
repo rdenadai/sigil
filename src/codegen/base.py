@@ -25,8 +25,11 @@ from src.analyzer.types import (
     OptionType,
     PrimitiveType,
     ProtocolType,
+    RecordType,
     RangeType,
     ResultType,
+    SemanticType,
+    TupleType,
     TypeParameterType,
     UnionType,
     UnknownType,
@@ -62,6 +65,12 @@ class CodegenBase:
         self._class_fields: dict[str, dict[str, int]] = {}
         self._class_field_types: dict[str, dict[str, object]] = {}
         self._class_defaults: dict[str, dict[str, ASTNode]] = {}
+        self._record_types: dict[str, ir.IdentifiedStructType] = {}
+        self._record_fields: dict[str, dict[str, int]] = {}
+        self._record_field_types: dict[str, dict[str, object]] = {}
+        self._record_defaults: dict[str, dict[str, ASTNode]] = {}
+        self._record_box_types: dict[str, ir.IdentifiedStructType] = {}
+        self._record_box_vtables: dict[str, ir.GlobalVariable] = {}
         self._vtable_types: dict[str, ir.IdentifiedStructType] = {}
         self._vtable_slots: dict[str, dict[str, int]] = {}
         self._vtable_globals: dict[str, ir.GlobalVariable] = {}
@@ -81,63 +90,9 @@ class CodegenBase:
         self._method_owner_index: int | None = None
         self._lambda_counter = 0
         self._extra_generic_specializations: dict[str, dict[tuple[object, ...], FunctionType]] = {}
-        self._list_i32_type = self.module.context.get_identified_type("sigil.list.i32")
-        if self._list_i32_type.is_opaque:
-            self._list_i32_type.set_body(ir.IntType(64), ir.IntType(64), ir.IntType(64), ir.IntType(32).as_pointer())
-        self._list_f32_type = self.module.context.get_identified_type("sigil.list.f32")
-        if self._list_f32_type.is_opaque:
-            self._list_f32_type.set_body(ir.IntType(64), ir.IntType(64), ir.IntType(64), ir.FloatType().as_pointer())
-        self._list_i64_type = self.module.context.get_identified_type("sigil.list.i64")
-        if self._list_i64_type.is_opaque:
-            self._list_i64_type.set_body(ir.IntType(64), ir.IntType(64), ir.IntType(64), ir.IntType(64).as_pointer())
-        self._list_f64_type = self.module.context.get_identified_type("sigil.list.f64")
-        if self._list_f64_type.is_opaque:
-            self._list_f64_type.set_body(ir.IntType(64), ir.IntType(64), ir.IntType(64), ir.DoubleType().as_pointer())
-        self._list_bool_type = self.module.context.get_identified_type("sigil.list.bool")
-        if self._list_bool_type.is_opaque:
-            self._list_bool_type.set_body(ir.IntType(64), ir.IntType(64), ir.IntType(64), ir.IntType(8).as_pointer())
-        self._set_i32_type = self.module.context.get_identified_type("sigil.set.i32")
-        if self._set_i32_type.is_opaque:
-            self._set_i32_type.set_body(ir.IntType(64), ir.IntType(64), ir.IntType(64), ir.IntType(32).as_pointer())
-        self._set_f64_type = self.module.context.get_identified_type("sigil.set.f64")
-        if self._set_f64_type.is_opaque:
-            self._set_f64_type.set_body(ir.IntType(64), ir.IntType(64), ir.IntType(64), ir.DoubleType().as_pointer())
-        self._set_bool_type = self.module.context.get_identified_type("sigil.set.bool")
-        if self._set_bool_type.is_opaque:
-            self._set_bool_type.set_body(ir.IntType(64), ir.IntType(64), ir.IntType(64), ir.IntType(8).as_pointer())
-        self._map_string_i32_type = self.module.context.get_identified_type("sigil.map.string.i32")
-        if self._map_string_i32_type.is_opaque:
-            self._map_string_i32_type.set_body(
-                ir.IntType(64),
-                ir.IntType(64),
-                ir.IntType(64),
-                ir.IntType(8).as_pointer().as_pointer(),
-                ir.IntType(32).as_pointer(),
-            )
-        self._map_i32_i32_type = self.module.context.get_identified_type("sigil.map.i32.i32")
-        if self._map_i32_i32_type.is_opaque:
-            self._map_i32_i32_type.set_body(
-                ir.IntType(64), ir.IntType(64), ir.IntType(64), ir.IntType(32).as_pointer(), ir.IntType(32).as_pointer()
-            )
-        self._map_i64_i64_type = self.module.context.get_identified_type("sigil.map.i64.i64")
-        if self._map_i64_i64_type.is_opaque:
-            self._map_i64_i64_type.set_body(
-                ir.IntType(64), ir.IntType(64), ir.IntType(64), ir.IntType(64).as_pointer(), ir.IntType(64).as_pointer()
-            )
-        self._map_f64_f64_type = self.module.context.get_identified_type("sigil.map.f64.f64")
-        if self._map_f64_f64_type.is_opaque:
-            self._map_f64_f64_type.set_body(
-                ir.IntType(64),
-                ir.IntType(64),
-                ir.IntType(64),
-                ir.DoubleType().as_pointer(),
-                ir.DoubleType().as_pointer(),
-            )
-        self._map_bool_bool_type = self.module.context.get_identified_type("sigil.map.bool.bool")
-        if self._map_bool_bool_type.is_opaque:
-            self._map_bool_bool_type.set_body(
-                ir.IntType(64), ir.IntType(64), ir.IntType(64), ir.IntType(8).as_pointer(), ir.IntType(8).as_pointer()
-            )
+        self._type_ops_type: ir.IdentifiedStructType | None = None
+        self._type_ops_cache: dict[object, ir.GlobalVariable] = {}
+        self._type_ops_callbacks_cache: dict[object, tuple[ir.Function, ...]] = {}
         self._complex_type = self.module.context.get_identified_type("sigil.complex")
         if self._complex_type.is_opaque:
             self._complex_type.set_body(ir.DoubleType(), ir.DoubleType())
@@ -153,6 +108,7 @@ class CodegenBase:
         """Return LLVM IR after validating semantic metadata."""
         self._validate_types()
         self._declare_class_types()
+        self._declare_record_types()
         self._declare_protocol_types()
         self._collect_generic_method_specializations()
         for node in self._ast.get("body", []):
@@ -184,29 +140,19 @@ class CodegenBase:
                 if not type_parameters:
                     self._emit_class(node)
                     continue
-                class_specializations = {
-                    tuple(call.metadata["resolved_type_arguments"])
-                    for call in self._nodes(self._ast)
-                    if call.type == ASTType.CALL_EXPRESSION
-                    and call.value == node.value
-                    and "resolved_type_arguments" in call.metadata
-                }
+                class_specializations = self._class_specializations(node.value)
                 for type_arguments in class_specializations:
                     self._emit_class(node, type_arguments=type_arguments)
         for node in self._ast.get("body", []):
             if node.type == ASTType.CLASS_DECLARATION:
                 symbol = self._analysis["symbols"].get(node.value)
+                if getattr(symbol, "is_abstract", False):
+                    continue
                 type_parameters = getattr(symbol, "type_parameters", ())
                 if not type_parameters:
                     self._emit_vtable(node.value)
                     continue
-                class_specializations = {
-                    tuple(call.metadata["resolved_type_arguments"])
-                    for call in self._nodes(self._ast)
-                    if call.type == ASTType.CALL_EXPRESSION
-                    and call.value == node.value
-                    and "resolved_type_arguments" in call.metadata
-                }
+                class_specializations = self._class_specializations(node.value)
                 for type_arguments in class_specializations:
                     self._emit_vtable(self._specialized_class_name(node.value, type_arguments))
         self._emit_protocol_witnesses()
@@ -242,16 +188,34 @@ class CodegenBase:
             symbol = self._analysis["symbols"].get(node.value)
             specializations: set[tuple[object, ...]] = {()}
             if getattr(symbol, "type_parameters", ()):
-                specializations = {
-                    tuple(call.metadata["resolved_type_arguments"])
-                    for call in self._nodes(self._ast)
-                    if call.type == ASTType.CALL_EXPRESSION
-                    and call.value == node.value
-                    and "resolved_type_arguments" in call.metadata
-                }
+                specializations = self._class_specializations(node.value)
             for arguments in specializations:
                 name = self._specialized_class_name(str(node.value), arguments) if arguments else str(node.value)
                 self._class_types.setdefault(name, self.module.context.get_identified_type(f"sigil.class.{name}"))
+
+    def _class_specializations(self, class_name: str) -> set[tuple[SemanticType, ...]]:
+        """Collect generic class arguments from calls, annotations, and bases."""
+        specializations: set[tuple[SemanticType, ...]] = set()
+        for call in self._nodes(self._ast):
+            if call.type == ASTType.CALL_EXPRESSION and call.value == class_name:
+                arguments = call.metadata.get("resolved_type_arguments")
+                if arguments:
+                    specializations.add(tuple(arguments))
+        for node in self._nodes(self._ast):
+            semantic_type = self._analysis["node_types"].get(id(node))
+            if isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, ClassType):
+                if semantic_type.base.name == class_name:
+                    arguments = tuple(semantic_type.arguments)
+                    if not any(isinstance(argument, TypeParameterType) for argument in arguments):
+                        specializations.add(arguments)
+        for symbol in self._analysis["symbols"].values():
+            for base_type in getattr(symbol, "base_types", ()):
+                if isinstance(base_type, GenericType) and isinstance(base_type.base, ClassType):
+                    if base_type.base.name == class_name:
+                        arguments = tuple(base_type.arguments)
+                        if not any(isinstance(argument, TypeParameterType) for argument in arguments):
+                            specializations.add(arguments)
+        return specializations
 
     def _generic_function_specializations(self, function_name: str) -> dict[tuple[object, ...], FunctionType]:
         """Collect concrete specializations, including nested generic calls."""
@@ -331,6 +295,14 @@ class CodegenBase:
             raise CodegenError("AnalysisResult is missing node type metadata")
         if any(self._has_unknown(semantic_type) for semantic_type in node_types.values()):
             raise CodegenError("Unknown semantic type in analysis metadata")
+        skipped_nodes = {
+            id(child)
+            for declaration in self._ast.get("body", [])
+            if declaration.type == ASTType.CLASS_DECLARATION
+            for member in declaration.children
+            if member.type == ASTType.CLASS_METHOD and member.value.is_abstract
+            for child in member.children
+        }
         for node in self._nodes(self._ast):
             if (
                 node.type
@@ -354,6 +326,7 @@ class CodegenBase:
                     ASTType.CALLABLE_LITERAL,
                 }
                 and id(node) not in node_types
+                and id(node) not in skipped_nodes
             ):
                 raise CodegenError(f"Missing semantic type for {node.type.value}")
             semantic_type = node_types.get(id(node))
@@ -416,7 +389,11 @@ class CodegenBase:
                 class_type = self.module.context.get_identified_type(f"sigil.class.{semantic_type.name}")
                 self._class_types[semantic_type.name] = class_type
             return class_type.as_pointer()
+        if isinstance(semantic_type, RecordType):
+            return self._record_llvm_type(semantic_type)
         if isinstance(semantic_type, GenericType):
+            if isinstance(semantic_type.base, RecordType):
+                return self._record_llvm_type(semantic_type)
             return self._llvm_type(
                 ClassType(self._specialized_class_name(semantic_type.base.name, semantic_type.arguments))
             )
@@ -424,22 +401,14 @@ class CodegenBase:
             return self._callable_value_type(semantic_type)
         if isinstance(semantic_type, ArrayType):
             return ir.ArrayType(self._llvm_type(semantic_type.element), semantic_type.length)
+        if isinstance(semantic_type, TupleType):
+            return ir.LiteralStructType([self._llvm_type(element) for element in semantic_type.elements])
         if isinstance(semantic_type, CollectionType) and semantic_type.name.startswith("list["):
-            return self._collection_abi(semantic_type.element, "list")[0].as_pointer()
+            return ir.IntType(8).as_pointer()
         if isinstance(semantic_type, CollectionType) and semantic_type.name.startswith("set["):
-            return self._collection_abi(semantic_type.element, "set")[0].as_pointer()
+            return ir.IntType(8).as_pointer()
         if isinstance(semantic_type, MapType):
-            map_types = {
-                (STRING, INT32): self._map_string_i32_type,
-                (INT32, INT32): self._map_i32_i32_type,
-                (INT64, INT64): self._map_i64_i64_type,
-                (FLOAT64, FLOAT64): self._map_f64_f64_type,
-                (BOOL, BOOL): self._map_bool_bool_type,
-            }
-            map_type = map_types.get((semantic_type.key, semantic_type.value))
-            if map_type is None:
-                raise CodegenError("Unsupported primitive map type")
-            return map_type.as_pointer()
+            return ir.IntType(8).as_pointer()
         if isinstance(semantic_type, OptionType):
             return ir.LiteralStructType([ir.IntType(1), self._llvm_type(semantic_type.inner)])
         if isinstance(semantic_type, ResultType):

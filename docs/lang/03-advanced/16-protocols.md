@@ -5,9 +5,9 @@
 ## Overview
 
 Protocols define structural behavior requirements. `Self` names the concrete
-receiver type in a protocol method signature. Classes opt into named protocol
-implementations with a class-body `implements` declaration; structural
-conformance is also checked when a class is used as a protocol value.
+receiver type in a protocol method signature. Conformance is checked at
+protocol use sites when a class or field-compatible record is used as a
+protocol value.
 
 ## Syntax
 
@@ -29,19 +29,20 @@ protocol Container[T]:
   fn get(self, index: int32) -> T
 ```
 
-Classes may bind associated types explicitly, or let the analyzer infer a
-binding from required fields and method signatures:
+The analyzer infers associated types from required fields and method signatures
+when a class is used as a protocol value. Field-only protocols also accept
+records.
 
 ```sigil
 class ExplicitBox:
-  implements Container[int32, Item=int32]
+  # Conformance is inferred when value is passed to a Container parameter.
   value: int32 = 1
 
   fn get(self, index: int32) -> int32:
     return self.value
 
 class InferredBox:
-  implements Container[int32]
+  # Conformance is inferred when value is passed to a Container parameter.
   value: int32 = 1
 
   fn get(self, index: int32) -> int32:
@@ -52,22 +53,25 @@ class InferredBox:
 
 Implementations must satisfy every required field and method. Method signatures
 contain no body. `Self` is resolved per implementing receiver, not as a
-globally fixed type. Generic declarations can use a protocol as a structural
-bound, for example `fn use[T: Sized](value: T) -> None:` or
+globally fixed type. Records may conform only to protocols without methods;
+their protocol fields are read-only and a dispatched write traps. Generic
+declarations can use a protocol as a structural bound, for example
+`fn use[T: Sized](value: T) -> None:` or
 `class Holder[T: Sized]:`.
 
 Protocol-typed values are dynamically dispatched through a fat value containing
 the object and its witness table. Protocol methods and fields support dynamic
-dispatch; fields support both reads and `:=` writes. Protocol values retain and
-release their object through the ownership runtime. A `Self` argument crossing
+dispatch; class-backed fields support both reads and `:=` writes. Record-backed
+fields support reads and trap on writes. Protocol values retain and release
+their object through the ownership runtime. A `Self` argument crossing
 an erased protocol boundary is checked against the receiver witness; a mismatch
 traps rather than invoking an incompatible implementation.
 
 ## Status
 
-Protocol declarations, class-body implementations, structural conformance,
-associated-type inference, explicit named associated-type bindings, generic
-protocol bounds, dynamic witness dispatch, field read/write dispatch, `Self`
+Protocol declarations, structural conformance, associated-type inference,
+named associated-type bindings at protocol use sites, generic protocol bounds,
+dynamic witness dispatch, field read/write dispatch, `Self`
 identity checks, and protocol-value ownership are implemented. Bounds and
 conformance are checked at declarations and uses, and bounded type parameters
 provide protocol member lookup inside generic bodies.
@@ -81,7 +85,7 @@ and other existing `for` forms are unrelated to protocol conformance.
   also allowed by the method-parameter grammar.
 - `Self` is a type name in signatures, not a call or member-access expression.
 - A protocol member has a newline-terminated signature and no body.
-- `implements` is a class-body declaration, not a protocol base class.
+- Protocol conformance is implicit; `impl` and `implements` are rejected.
 
 ## See also
 

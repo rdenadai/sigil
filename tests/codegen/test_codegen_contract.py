@@ -62,7 +62,6 @@ def test_codegen_lowers_protocol_parameter_and_witness_dispatch() -> None:
             length: int32
 
         class Box:
-            implements Sized
             length: int32 = 41
 
         fn read(value: Sized) -> int32:
@@ -87,7 +86,6 @@ def test_codegen_lowers_parameterized_protocol_value_with_witness_dispatch() -> 
             fn get(self) -> T
 
         class Box:
-            implements Container[int32]
             value: int32 = 41
 
             fn get(self) -> int32:
@@ -95,6 +93,9 @@ def test_codegen_lowers_parameterized_protocol_value_with_witness_dispatch() -> 
 
         fn read(value: Container[int32]) -> int32:
             return value.get() + value.value
+
+        fn main() -> int32:
+            return read(Box())
         """
     )
 
@@ -113,8 +114,6 @@ def test_codegen_boxes_concrete_return_as_protocol_value() -> None:
             fn value(self) -> int32
 
         class Box:
-            implements Sized
-
             fn value(self) -> int32:
                 return 41
 
@@ -136,8 +135,6 @@ def test_codegen_lowers_associated_option_return_without_reboxing() -> None:
             fn get(self) -> Option[Item]
 
         class Box:
-            implements Producer[Item=int32]
-
             fn get(self) -> Option[int32]:
                 return 41
         """
@@ -155,7 +152,6 @@ def test_codegen_lowers_compound_protocol_field_assignment() -> None:
             value: int32
 
         class Box:
-            implements Counter
             value: int32 = 1
 
         fn increment(counter: Counter) -> int32:
@@ -177,13 +173,14 @@ def test_codegen_preserves_associated_protocol_binding_in_witness_signature() ->
             fn get(self) -> Item
 
         class Box:
-            implements Producer[Item=int32]
-
             fn get(self) -> int32:
                 return 42
 
         fn read(value: Producer[Item=int32]) -> int32:
             return value.get()
+
+        fn main() -> int32:
+            return read(Box())
         """
     )
 
@@ -201,7 +198,6 @@ def test_codegen_lowers_protocol_field_assignment() -> None:
             length: int32
 
         class Box:
-            implements Sized
             length: int32 = 1
 
         fn update(value: Sized) -> int32:
@@ -223,8 +219,6 @@ def test_codegen_checks_protocol_self_arguments_at_erased_boundary() -> None:
             fn compare(self, other: Self) -> int32
 
         class Number:
-            implements Comparable
-
             fn compare(self, other: Self) -> int32:
                 return 0
         """
@@ -243,7 +237,6 @@ def test_codegen_reboxes_protocol_self_return() -> None:
             fn clone(self) -> Self
 
         class Box:
-            implements Cloneable
             value: int32 = 42
 
             fn clone(self) -> Box:
@@ -264,8 +257,6 @@ def test_codegen_lowers_protocol_option_self_return() -> None:
             fn clone(self) -> Option[Self]
 
         class Box:
-            implements Cloneable
-
             fn clone(self) -> Option[Box]:
                 return self
 
@@ -287,8 +278,6 @@ def test_codegen_lowers_protocol_bound_generic_receiver() -> None:
             fn get(self) -> Item
 
         class Box:
-            implements Producer[Item=int32]
-
             fn get(self) -> int32:
                 return 41
 
@@ -336,7 +325,6 @@ def test_codegen_passes_protocol_data_and_witness_for_option_ownership() -> None
             length: int32
 
         class Box:
-            implements Sized
             length: int32 = 42
 
         fn keep(value: Option[Sized]) -> int32:

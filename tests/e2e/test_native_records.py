@@ -1,0 +1,287 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from tests.e2e.native_harness import E2E_SKIP, run_program
+
+
+pytestmark = [pytest.mark.e2e, E2E_SKIP]
+
+
+def test_native_compiler_executes_record_default_and_field_read(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """record Point:
+    x: int32
+    y: int32 = 7
+
+fn main() -> int32:
+    let point: Point = Point { x: 5 }
+    return point.y
+""",
+    )
+
+    assert result.returncode == 7, result.stderr
+
+
+def test_native_compiler_executes_generic_record_equality(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """record Box[T]:
+    value: T
+
+fn main() -> int32:
+    let left: Box[int32] = Box[int32] { value: 3 }
+    let right: Box[int32] = Box[int32] { value: 3 }
+    if left == right:
+        return left.value
+    return 0
+""",
+    )
+
+    assert result.returncode == 3, result.stderr
+
+
+def test_native_compiler_hashes_equal_record_keys_identically(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """record Point:
+    x: int32
+
+fn main() -> int32:
+    let values: map[Point, int32] = {Point { x: 3 }: 42}
+    let same: Point = Point { x: 3 }
+    return values.get(same, 0)
+""",
+    )
+
+    assert result.returncode == 42, result.stderr
+
+
+def test_native_compares_unequal_records_and_supports_not_equal(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """record Pair:
+    left: int32
+    right: int32
+
+fn main() -> int32:
+    let first = Pair { left: 1, right: 2 }
+    let second = Pair { left: 1, right: 3 }
+    if first == second:
+        return 1
+    if first != second:
+        return 42
+    return 2
+""",
+    )
+
+    assert result.returncode == 42, result.stderr
+
+
+def test_native_compiler_executes_nested_record_field_access(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """record Inner:
+    value: int32
+
+record Outer:
+    inner: Inner
+
+fn main() -> int32:
+    let outer: Outer = Outer { inner: Inner { value: 11 } }
+    return outer.inner.value
+""",
+    )
+
+    assert result.returncode == 11, result.stderr
+
+
+def test_native_record_collection_field_is_copied_and_frozen(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """record Holder:
+    values: list[int32]
+
+fn main() -> int32:
+    let source: list[int32] = [1]
+    let holder: Holder = Holder { values: source }
+    source.append(2)
+    holder.values.append(3)
+    return holder.values.len()
+""",
+    )
+
+    assert result.returncode == 1, result.stderr
+
+
+def test_native_record_collection_equality_is_structural(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """record Holder:
+    values: list[int32]
+
+fn main() -> int32:
+    let left: Holder = Holder { values: [1, 2] }
+    let right: Holder = Holder { values: [1, 2] }
+    if left == right:
+        return 42
+    return 0
+""",
+    )
+
+    assert result.returncode == 42, result.stderr
+
+
+def test_native_record_nested_collection_isolated(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """record Holder:
+    values: list[list[int32]]
+
+fn main() -> int32:
+    let inner: list[int32] = [1]
+    let source: list[list[int32]] = [inner]
+    let holder: Holder = Holder { values: source }
+    inner.append(2)
+    return holder.values.get(0).len()
+""",
+    )
+
+    assert result.returncode == 1, result.stderr
+
+
+def test_native_record_reads_field_through_protocol(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """protocol Sized:
+    length: int32
+
+record Dimensions:
+    length: int32
+
+fn read(value: Sized) -> int32:
+    return value.length
+
+fn main() -> int32:
+    return read(Dimensions { length: 9 })
+""",
+    )
+
+    assert result.returncode == 9, result.stderr
+
+
+def test_native_record_protocol_field_write_traps(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """protocol Sized:
+    length: int32
+
+record Dimensions:
+    length: int32
+
+fn write(value: Sized) -> int32:
+    value.length = 3
+    return 0
+
+fn main() -> int32:
+    return write(Dimensions { length: 9 })
+""",
+    )
+
+    assert result.returncode != 0
+
+
+def test_native_generic_record_reads_field_through_generic_protocol(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """protocol Boxed[T]:
+    value: T
+
+record Holder[T]:
+    value: T
+
+fn read(value: Boxed[int32]) -> int32:
+    return value.value
+
+fn main() -> int32:
+    return read(Holder { value: 12 })
+""",
+    )
+
+    assert result.returncode == 12, result.stderr
+
+
+def test_native_record_protocol_box_releases_managed_fields(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """protocol Named:
+    name: string
+
+record Person:
+    name: string
+
+fn read(value: Named) -> int32:
+    return len(value.name)
+
+fn main() -> int32:
+    return read(Person { name: 'sigil' })
+""",
+    )
+
+    assert result.returncode == 5, result.stderr
+
+
+def test_native_record_optional_collection_copy_handles_none(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """record Holder:
+    values: Option[list[int32]]
+
+fn main() -> int32:
+    let holder: Holder = Holder { values: None }
+    return 0
+""",
+    )
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_native_generic_record_protocol_associated_field(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """protocol Producer:
+    type Item
+    value: Item
+
+record Box[T]:
+    value: T
+
+fn read(value: Producer[Item=int32]) -> int32:
+    return value.value
+
+fn main() -> int32:
+    return read(Box { value: 13 })
+""",
+    )
+
+    assert result.returncode == 13, result.stderr
+
+
+def test_native_generic_record_hashes_map_keys(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """record Key[T]:
+    value: T
+
+fn main() -> int32:
+    let values: map[Key[int32], int32] = {Key { value: 1 }: 10}
+    values.set(Key { value: 1 }, 20)
+    let unique: set[Key[int32]] = {Key { value: 1 }, Key { value: 1 }}
+    return values.get(Key { value: 1 }, 0) + len(unique)
+""",
+    )
+
+    assert result.returncode == 21, result.stderr

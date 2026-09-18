@@ -17,7 +17,7 @@ def test_codegen_lowers_int32_map() -> None:
     analysis = SemanticAnalyzer(Parser(tokens).parse()).analyze()
     ir_text = CodeGenerator(analysis).generate()
 
-    assert 'call %"sigil.map.i32.i32"* @"sigil_map_i32_i32_new"' in ir_text
+    assert 'call i8* @"sigil_map_new"' in ir_text
 
 
 def test_codegen_lowers_int32_map_get_and_set() -> None:
@@ -32,5 +32,5 @@ def test_codegen_lowers_int32_map_get_and_set() -> None:
     analysis = SemanticAnalyzer(Parser(Lexer("numeric_map_ops.sl", source.splitlines()).tokenize()).parse()).analyze()
     ir_text = CodeGenerator(analysis).generate()
 
-    assert '@"sigil_map_i32_i32_get"' in ir_text
-    assert '@"sigil_map_i32_i32_set"' in ir_text
+    assert '@"sigil_map_get"' in ir_text
+    assert '@"sigil_map_set"' in ir_text
