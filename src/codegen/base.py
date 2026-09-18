@@ -81,63 +81,9 @@ class CodegenBase:
         self._method_owner_index: int | None = None
         self._lambda_counter = 0
         self._extra_generic_specializations: dict[str, dict[tuple[object, ...], FunctionType]] = {}
-        self._list_i32_type = self.module.context.get_identified_type("sigil.list.i32")
-        if self._list_i32_type.is_opaque:
-            self._list_i32_type.set_body(ir.IntType(64), ir.IntType(64), ir.IntType(64), ir.IntType(32).as_pointer())
-        self._list_f32_type = self.module.context.get_identified_type("sigil.list.f32")
-        if self._list_f32_type.is_opaque:
-            self._list_f32_type.set_body(ir.IntType(64), ir.IntType(64), ir.IntType(64), ir.FloatType().as_pointer())
-        self._list_i64_type = self.module.context.get_identified_type("sigil.list.i64")
-        if self._list_i64_type.is_opaque:
-            self._list_i64_type.set_body(ir.IntType(64), ir.IntType(64), ir.IntType(64), ir.IntType(64).as_pointer())
-        self._list_f64_type = self.module.context.get_identified_type("sigil.list.f64")
-        if self._list_f64_type.is_opaque:
-            self._list_f64_type.set_body(ir.IntType(64), ir.IntType(64), ir.IntType(64), ir.DoubleType().as_pointer())
-        self._list_bool_type = self.module.context.get_identified_type("sigil.list.bool")
-        if self._list_bool_type.is_opaque:
-            self._list_bool_type.set_body(ir.IntType(64), ir.IntType(64), ir.IntType(64), ir.IntType(8).as_pointer())
-        self._set_i32_type = self.module.context.get_identified_type("sigil.set.i32")
-        if self._set_i32_type.is_opaque:
-            self._set_i32_type.set_body(ir.IntType(64), ir.IntType(64), ir.IntType(64), ir.IntType(32).as_pointer())
-        self._set_f64_type = self.module.context.get_identified_type("sigil.set.f64")
-        if self._set_f64_type.is_opaque:
-            self._set_f64_type.set_body(ir.IntType(64), ir.IntType(64), ir.IntType(64), ir.DoubleType().as_pointer())
-        self._set_bool_type = self.module.context.get_identified_type("sigil.set.bool")
-        if self._set_bool_type.is_opaque:
-            self._set_bool_type.set_body(ir.IntType(64), ir.IntType(64), ir.IntType(64), ir.IntType(8).as_pointer())
-        self._map_string_i32_type = self.module.context.get_identified_type("sigil.map.string.i32")
-        if self._map_string_i32_type.is_opaque:
-            self._map_string_i32_type.set_body(
-                ir.IntType(64),
-                ir.IntType(64),
-                ir.IntType(64),
-                ir.IntType(8).as_pointer().as_pointer(),
-                ir.IntType(32).as_pointer(),
-            )
-        self._map_i32_i32_type = self.module.context.get_identified_type("sigil.map.i32.i32")
-        if self._map_i32_i32_type.is_opaque:
-            self._map_i32_i32_type.set_body(
-                ir.IntType(64), ir.IntType(64), ir.IntType(64), ir.IntType(32).as_pointer(), ir.IntType(32).as_pointer()
-            )
-        self._map_i64_i64_type = self.module.context.get_identified_type("sigil.map.i64.i64")
-        if self._map_i64_i64_type.is_opaque:
-            self._map_i64_i64_type.set_body(
-                ir.IntType(64), ir.IntType(64), ir.IntType(64), ir.IntType(64).as_pointer(), ir.IntType(64).as_pointer()
-            )
-        self._map_f64_f64_type = self.module.context.get_identified_type("sigil.map.f64.f64")
-        if self._map_f64_f64_type.is_opaque:
-            self._map_f64_f64_type.set_body(
-                ir.IntType(64),
-                ir.IntType(64),
-                ir.IntType(64),
-                ir.DoubleType().as_pointer(),
-                ir.DoubleType().as_pointer(),
-            )
-        self._map_bool_bool_type = self.module.context.get_identified_type("sigil.map.bool.bool")
-        if self._map_bool_bool_type.is_opaque:
-            self._map_bool_bool_type.set_body(
-                ir.IntType(64), ir.IntType(64), ir.IntType(64), ir.IntType(8).as_pointer(), ir.IntType(8).as_pointer()
-            )
+        self._type_ops_type: ir.IdentifiedStructType | None = None
+        self._type_ops_cache: dict[object, ir.GlobalVariable] = {}
+        self._type_ops_callbacks_cache: dict[object, tuple[ir.Function, ...]] = {}
         self._complex_type = self.module.context.get_identified_type("sigil.complex")
         if self._complex_type.is_opaque:
             self._complex_type.set_body(ir.DoubleType(), ir.DoubleType())
@@ -425,21 +371,11 @@ class CodegenBase:
         if isinstance(semantic_type, ArrayType):
             return ir.ArrayType(self._llvm_type(semantic_type.element), semantic_type.length)
         if isinstance(semantic_type, CollectionType) and semantic_type.name.startswith("list["):
-            return self._collection_abi(semantic_type.element, "list")[0].as_pointer()
+            return ir.IntType(8).as_pointer()
         if isinstance(semantic_type, CollectionType) and semantic_type.name.startswith("set["):
-            return self._collection_abi(semantic_type.element, "set")[0].as_pointer()
+            return ir.IntType(8).as_pointer()
         if isinstance(semantic_type, MapType):
-            map_types = {
-                (STRING, INT32): self._map_string_i32_type,
-                (INT32, INT32): self._map_i32_i32_type,
-                (INT64, INT64): self._map_i64_i64_type,
-                (FLOAT64, FLOAT64): self._map_f64_f64_type,
-                (BOOL, BOOL): self._map_bool_bool_type,
-            }
-            map_type = map_types.get((semantic_type.key, semantic_type.value))
-            if map_type is None:
-                raise CodegenError("Unsupported primitive map type")
-            return map_type.as_pointer()
+            return ir.IntType(8).as_pointer()
         if isinstance(semantic_type, OptionType):
             return ir.LiteralStructType([ir.IntType(1), self._llvm_type(semantic_type.inner)])
         if isinstance(semantic_type, ResultType):

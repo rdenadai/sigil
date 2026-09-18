@@ -17,8 +17,8 @@ def test_codegen_lowers_string_int_map_through_runtime_abi() -> None:
     analysis = SemanticAnalyzer(Parser(tokens).parse()).analyze()
     ir_text = CodeGenerator(analysis).generate()
 
-    assert 'call %"sigil.map.string.i32"* @"sigil_map_string_i32_new"' in ir_text
-    assert 'call void @"sigil_map_string_i32_release"' in ir_text
+    assert 'call i8* @"sigil_map_new"' in ir_text
+    assert 'call void @"sigil_map_release"' in ir_text
 
 
 def test_codegen_lowers_wider_primitive_maps() -> None:
@@ -34,9 +34,7 @@ def test_codegen_lowers_wider_primitive_maps() -> None:
     analysis = SemanticAnalyzer(Parser(tokens).parse()).analyze()
     ir_text = CodeGenerator(analysis).generate()
 
-    assert 'call %"sigil.map.i64.i64"* @"sigil_map_i64_i64_new"' in ir_text
-    assert 'call %"sigil.map.f64.f64"* @"sigil_map_f64_f64_new"' in ir_text
-    assert 'call %"sigil.map.bool.bool"* @"sigil_map_bool_bool_new"' in ir_text
+    assert ir_text.count('call i8* @"sigil_map_new"') == 3
 
 
 def test_codegen_lowers_string_int_map_get_and_set() -> None:
@@ -52,5 +50,21 @@ def test_codegen_lowers_string_int_map_get_and_set() -> None:
     analysis = SemanticAnalyzer(Parser(tokens).parse()).analyze()
     ir_text = CodeGenerator(analysis).generate()
 
-    assert 'call i32 @"sigil_map_string_i32_get"' in ir_text
-    assert 'call void @"sigil_map_string_i32_set"' in ir_text
+    assert 'call i8 @"sigil_map_get"' in ir_text
+    assert 'call i8 @"sigil_map_set"' in ir_text
+
+
+def test_codegen_lowers_mixed_map_types_from_declared_type() -> None:
+    source = dedent(
+        """
+        fn main() -> None:
+            let values: map[int32, int64] = {1: 2147483648}
+        """
+    )
+    tokens = Lexer("mixed_maps.sl", source.splitlines()).tokenize()
+    analysis = SemanticAnalyzer(Parser(tokens).parse()).analyze()
+
+    ir_text = CodeGenerator(analysis).generate()
+
+    assert '@".sigil.typeops.int64" = internal constant' in ir_text
+    assert "alloca [1 x i64]" in ir_text

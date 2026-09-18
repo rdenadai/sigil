@@ -36,6 +36,93 @@ def test_native_compiler_executes_list_mutation_and_access(tmp_path: Path) -> No
     assert result.returncode == 42, result.stderr
 
 
+def test_native_compiler_executes_nested_list_access(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> int32:
+    let values: list[list[int32]] = [[7], [35]]
+    let inner: list[int32] = values.get(1)
+    return inner.get(0)
+""",
+    )
+
+    assert result.returncode == 35, result.stderr
+
+
+def test_native_compiler_executes_float32_list_operations(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> int32:
+    let values: list[float32] = [7.0]
+    values.append(35.0)
+    if values.get(1) == 35.0:
+        return 42
+    return 1
+""",
+    )
+
+    assert result.returncode == 42, result.stderr
+
+
+def test_native_compiler_copies_array_elements_in_generic_list(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> int32:
+    let values: list[array[int32, 2]] = [![7, 35]]
+    let item: array[int32, 2] = values.get(0)
+    return item.get(1)
+""",
+    )
+
+    assert result.returncode == 35, result.stderr
+
+
+def test_native_compiler_deduplicates_option_values_in_set(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> int32:
+    let values: set[Option[string]] = {'present', 'present'}
+    if len(values) == 1:
+        return 42
+    return 1
+""",
+    )
+
+    assert result.returncode == 42, result.stderr
+
+
+def test_native_compiler_manages_class_elements_in_generic_list(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """class Counter:
+    value: int32
+
+    fn new(value: int32):
+        self.value = value
+
+fn main() -> int32:
+    let counter: Counter = Counter(42)
+    let values: list[Counter] = [counter]
+    let copy: Counter = values.get(0)
+    return copy.value
+""",
+    )
+
+    assert result.returncode == 42, result.stderr
+
+
+def test_native_compiler_traps_invalid_list_get(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> int32:
+    let values: list[int32] = [42]
+    return values.get(1)
+""",
+    )
+
+    assert result.returncode != 0
+
+
 def test_native_compiler_executes_string_map_growth_and_fallback(tmp_path: Path) -> None:
     result = run_program(
         tmp_path,
@@ -93,6 +180,21 @@ fn main() -> int32:
     assert result.returncode == 42, result.stderr
 
 
+def test_native_compiler_iterates_set(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> int32:
+    let values: set[int32] = {7, 35}
+    let total: int32 = 0
+    for value in values:
+        total += value
+    return total
+""",
+    )
+
+    assert result.returncode == 42, result.stderr
+
+
 def test_native_compiler_links_all_map_retain_variants(tmp_path: Path) -> None:
     result = run_program(
         tmp_path,
@@ -103,6 +205,52 @@ def test_native_compiler_links_all_map_retain_variants(tmp_path: Path) -> None:
     )
 
     assert result.returncode == 3, result.stderr
+
+
+def test_native_compiler_uses_scalar_typeops_for_float_map(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> int32:
+    let values: map[float64, bool] = {1.5: true}
+    if values.get(1.5, false) == true:
+        return 42
+    return 1
+""",
+    )
+
+    assert result.returncode == 42, result.stderr
+
+
+def test_native_compiler_sets_mixed_map_value_type(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> int32:
+    let values: map[float64, bool] = {1.5: false}
+    values.set(2.5, true)
+    if values.get(2.5, false) == true:
+        return 42
+    return 1
+""",
+    )
+
+    assert result.returncode == 42, result.stderr
+
+
+def test_native_compiler_uses_scalar_typeops_for_bool_set_and_map(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> int32:
+    let values: set[bool] = {true, true, false}
+    let flags: map[bool, bool] = {true: false}
+    let expected: int32 = 2
+    if len(values) == expected:
+        if flags.get(true, true) == false:
+            return 42
+    return 1
+""",
+    )
+
+    assert result.returncode == 42, result.stderr
 
 
 def test_native_compiler_retains_aliased_map(tmp_path: Path) -> None:

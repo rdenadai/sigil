@@ -5,6 +5,7 @@ from src.codegen.casts import CastCodegenMixin
 from src.codegen.classes import ClassCodegenMixin
 from src.codegen.protocols import ProtocolCodegenMixin
 from src.codegen.collections import CollectionCodegenMixin
+from src.codegen.typeops import TypeOpsCodegenMixin
 from src.codegen.expressions import ExpressionCodegenMixin
 from src.codegen.statements import StatementCodegenMixin
 
@@ -15,6 +16,7 @@ class CodeGenerator(
     StatementCodegenMixin,
     ExpressionCodegenMixin,
     CollectionCodegenMixin,
+    TypeOpsCodegenMixin,
     CastCodegenMixin,
     CodegenBase,
 ):

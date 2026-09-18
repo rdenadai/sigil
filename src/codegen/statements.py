@@ -7,10 +7,8 @@ from llvmlite import ir
 from src.analyzer.types import (
     BOOL,
     ArrayType,
-    FLOAT64,
     INT8,
     INT32,
-    INT64,
     NONE,
     STRING,
     ClassType,
@@ -309,6 +307,9 @@ class StatementCodegenMixin:
     def _emit_for_collection(self, iterators, iterable_node, node, iterable_index) -> bool:
         """Lower `for x in list[T]` or `for idx, val in list[T]`."""
         element_type = self._analysis["node_types"].get(id(iterable_node))
+        collection_kind = "set" if element_type.name.startswith("set[") else "list"
+        if not element_type.name.startswith(("list[", "set[")):
+            raise self._error("Collection iteration requires list or set")
         collection_ptr = self._emit_expression(iterable_node, element_type)
         index_slot = self._builder.alloca(ir.IntType(32), name="for_index")
         self._builder.store(ir.Constant(ir.IntType(32), 0), index_slot)
@@ -319,14 +320,10 @@ class StatementCodegenMixin:
         self._builder.branch(cond_block)
         self._builder.position_at_end(cond_block)
         current_index = self._builder.load(index_slot, name="for_idx")
-        length_call_name = (
-            f"sigil_list_{self._element_suffix(element_type.element)}_len"
-            if element_type.name.startswith("list[")
-            else f"sigil_set_{self._element_suffix(element_type.element)}_len"
-        )
+        length_call_name = f"sigil_{collection_kind}_len"
         length_runtime = self.module.globals.get(length_call_name) or ir.Function(
             self.module,
-            ir.FunctionType(ir.IntType(64), [collection_ptr.type]),
+            ir.FunctionType(ir.IntType(64), [ir.IntType(8).as_pointer()]),
             name=length_call_name,
         )
         length = self._builder.call(length_runtime, (collection_ptr,), name="for_len")
@@ -334,17 +331,19 @@ class StatementCodegenMixin:
         cond = self._builder.icmp_signed("<", current_index, length_trunc, name="for_cond")
         self._builder.cbranch(cond, body_block, exit_block)
         self._builder.position_at_end(body_block)
-        if element_type.name.startswith("list["):
-            get_call_name = f"sigil_list_{self._element_suffix(element_type.element)}_get"
-        else:
-            get_call_name = f"sigil_set_{self._element_suffix(element_type.element)}_get"
+        get_call_name = f"sigil_{collection_kind}_get"
+        element_llvm_type = self._collection_element_llvm_type(element_type.element)
         get_runtime = self.module.globals.get(get_call_name) or ir.Function(
             self.module,
-            ir.FunctionType(self._llvm_type(element_type.element), [collection_ptr.type, ir.IntType(64)]),
+            ir.FunctionType(ir.IntType(8), [ir.IntType(8).as_pointer(), ir.IntType(64), ir.IntType(8).as_pointer()]),
             name=get_call_name,
         )
         length_for_call = self._builder.sext(current_index, ir.IntType(64), name="for_idx_i64")
-        element = self._builder.call(get_runtime, (collection_ptr, length_for_call), name="for_elem")
+        element_slot = self._builder.alloca(element_llvm_type, name="for_elem_storage")
+        self._builder.call(get_runtime, (collection_ptr, length_for_call, self._void_pointer(element_slot)))
+        element = self._builder.load(element_slot, name="for_elem")
+        if element_type.element == BOOL:
+            element = self._builder.trunc(element, ir.IntType(1), name="bool_element")
         if len(iterators) == 2:
             idx_slot = self._builder.alloca(ir.IntType(32), name=iterators[0].value)
             self._builder.store(current_index, idx_slot)
@@ -711,22 +710,11 @@ class StatementCodegenMixin:
             if not semantic_type.name.startswith(("list[", "set[")):
                 return None
             kind = "set" if semantic_type.name.startswith("set[") else "list"
-            collection_type, _, suffix = self._collection_abi(semantic_type.element, kind)
-            name = f"sigil_{kind}_{suffix}_{operation}"
-            function_type = ir.FunctionType(ir.VoidType(), (collection_type.as_pointer(),))
+            name = f"sigil_{kind}_{operation}"
+            function_type = ir.FunctionType(ir.VoidType(), (ir.IntType(8).as_pointer(),))
         elif isinstance(semantic_type, MapType):
-            map_types = {
-                (STRING, INT32): self._map_string_i32_type,
-                (INT32, INT32): self._map_i32_i32_type,
-                (INT64, INT64): self._map_i64_i64_type,
-                (FLOAT64, FLOAT64): self._map_f64_f64_type,
-                (BOOL, BOOL): self._map_bool_bool_type,
-            }
-            map_type = map_types.get((semantic_type.key, semantic_type.value))
-            if map_type is None:
-                return None
-            name = f"sigil_map_{self._map_suffix(semantic_type)}_{operation}"
-            function_type = ir.FunctionType(ir.VoidType(), (map_type.as_pointer(),))
+            name = f"sigil_map_{operation}"
+            function_type = ir.FunctionType(ir.VoidType(), (ir.IntType(8).as_pointer(),))
         elif self._protocol_value_type(semantic_type):
             name = f"sigil_protocol_{operation}"
             function_type = ir.FunctionType(ir.VoidType(), (ir.IntType(8).as_pointer(), ir.IntType(8).as_pointer()))
@@ -739,16 +727,6 @@ class StatementCodegenMixin:
         else:
             return None
         return self.module.globals.get(name) or ir.Function(self.module, function_type, name=name)
-
-    def _map_suffix(self, semantic_type: MapType) -> str:
-        suffixes = {
-            (STRING, INT32): "string_i32",
-            (INT32, INT32): "i32_i32",
-            (INT64, INT64): "i64_i64",
-            (FLOAT64, FLOAT64): "f64_f64",
-            (BOOL, BOOL): "bool_bool",
-        }
-        return suffixes[(semantic_type.key, semantic_type.value)]
 
     def _retain_managed(self, value, semantic_type) -> None:
         """Retain a managed value when its runtime supports it."""

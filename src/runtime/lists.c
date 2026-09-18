@@ -1,250 +1,222 @@
 #include "runtime_internal.h"
 
-typedef struct {
+struct sigil_list {
     uint64_t refcount;
     uint64_t length;
     uint64_t capacity;
-    int32_t *data;
-} sigil_list_i32;
+    uint8_t frozen;
+    sigil_type_ops ops;
+    uint8_t *data;
+};
 
-sigil_list_i32 *sigil_list_i32_new(const int32_t *values, uint64_t length) {
-    sigil_list_i32 *list = malloc(sizeof(*list));
-    if (list == NULL) {
-        sigil_abort_oom();
+static uint8_t *sigil_list_at(const sigil_list *list, uint64_t index) {
+    return list->data + index * list->ops.size;
+}
+
+static void sigil_value_copy(const sigil_type_ops *ops, void *destination, const void *source) {
+    if (ops->copy != NULL) {
+        ops->copy(destination, source);
+    } else {
+        memcpy(destination, source, (size_t)ops->size);
     }
-    if (!sigil_allocation_fits(length, sizeof(*list->data))) {
-        free(list);
+    if (ops->retain != NULL) {
+        ops->retain(destination);
+    }
+}
+
+static void sigil_value_release(const sigil_type_ops *ops, void *value) {
+    if (ops->release != NULL) {
+        ops->release(value);
+    }
+}
+
+static uint8_t sigil_value_equals(const sigil_type_ops *ops, const void *left, const void *right) {
+    return ops->equals != NULL ? ops->equals(left, right) : memcmp(left, right, (size_t)ops->size) == 0;
+}
+
+static uint8_t sigil_values_freeze(const sigil_type_ops *ops, void *value) {
+    return ops->freeze == NULL || ops->freeze(value);
+}
+
+static uint8_t *sigil_payload_alloc(const sigil_type_ops *ops, uint64_t capacity) {
+    return sigil_alloc_payload(capacity, (size_t)ops->size, ops->alignment);
+}
+
+static uint8_t sigil_list_grow(sigil_list *list) {
+    uint64_t capacity;
+    if (!sigil_next_capacity(list->capacity, &capacity) || !sigil_allocation_fits(capacity, (size_t)list->ops.size)) {
+        return 0;
+    }
+    uint8_t *data = sigil_payload_alloc(&list->ops, capacity);
+    if (data == NULL) {
+        return 0;
+    }
+    if (list->length != 0) {
+        memcpy(data, list->data, (size_t)(list->length * list->ops.size));
+    }
+    free(list->data);
+    list->data = data;
+    list->capacity = capacity;
+    return 1;
+}
+
+sigil_list *sigil_list_new(const sigil_type_ops *ops, const void *values, uint64_t length) {
+    if (ops == NULL || ops->size == 0 || ops->alignment == 0 || (length != 0 && values == NULL)) {
         return NULL;
     }
-    list->data = malloc(length * sizeof(*list->data));
-    if (list->data == NULL && length != 0) {
-        sigil_abort_oom();
+    sigil_list *list = calloc(1, sizeof(*list));
+    if (list == NULL) {
+        return NULL;
     }
-    if (length != 0) {
-        memcpy(list->data, values, length * sizeof(*list->data));
-    }
+    list->ops = *ops;
     list->refcount = 1;
-    list->length = length;
-    list->capacity = length;
+    if (length != 0) {
+        list->data = sigil_payload_alloc(ops, length);
+        if (list->data == NULL) {
+            free(list);
+            return NULL;
+        }
+        list->capacity = length;
+        for (uint64_t i = 0; i < length; ++i) {
+            sigil_value_copy(ops, sigil_list_at(list, i), (const uint8_t *)values + i * ops->size);
+            list->length = i + 1;
+        }
+    }
     return list;
 }
 
-void sigil_list_i32_retain(sigil_list_i32 *list) {
+void sigil_list_retain(sigil_list *list) {
     if (list != NULL) {
         ++list->refcount;
     }
 }
 
-void sigil_list_i32_append(sigil_list_i32 *list, int32_t value) {
-    if (list == NULL) {
+void sigil_list_release(sigil_list *list) {
+    if (list == NULL || --list->refcount != 0) {
         return;
     }
-    if (list->length == list->capacity) {
-        uint64_t capacity;
-        if (!sigil_next_capacity(list->capacity, &capacity) || !sigil_allocation_fits(capacity, sizeof(*list->data))) {
-            return;
-        }
-        int32_t *data = realloc(list->data, capacity * sizeof(*data));
-        if (data == NULL) {
-            sigil_abort_oom();
-        }
-        list->data = data;
-        list->capacity = capacity;
+    for (uint64_t i = 0; i < list->length; ++i) {
+        sigil_value_release(&list->ops, sigil_list_at(list, i));
     }
-    list->data[list->length++] = value;
+    free(list->data);
+    free(list);
 }
 
-uint64_t sigil_list_i32_len(const sigil_list_i32 *list) {
+uint64_t sigil_list_len(const sigil_list *list) {
     return list == NULL ? 0 : list->length;
 }
 
-int32_t sigil_list_i32_get(const sigil_list_i32 *list, uint64_t index) {
-    if (list == NULL || index >= list->length) {
-        abort();
+uint8_t sigil_list_get(const sigil_list *list, uint64_t index, void *destination) {
+    if (list == NULL || destination == NULL || index >= list->length) {
+        return 0;
     }
-    return list->data[index];
+    sigil_value_copy(&list->ops, destination, sigil_list_at(list, index));
+    return 1;
 }
 
-typedef struct {
+uint8_t sigil_list_pop(sigil_list *list, uint64_t index, void *destination) {
+    if (list == NULL || destination == NULL || list->frozen || index >= list->length) return 0;
+    uint8_t *removed = sigil_list_at(list, index);
+    memcpy(destination, removed, (size_t)list->ops.size);
+    if (index + 1 < list->length) {
+        memmove(removed, sigil_list_at(list, index + 1), (size_t)((list->length - index - 1) * list->ops.size));
+    }
+    --list->length;
+    return 1;
+}
+
+uint8_t sigil_list_append(sigil_list *list, const void *value) {
+    if (list == NULL || value == NULL || list->frozen) {
+        return 0;
+    }
+    uint8_t *temporary = sigil_alloc_payload(1, (size_t)list->ops.size, list->ops.alignment);
+    if (temporary == NULL) return 0;
+    sigil_value_copy(&list->ops, temporary, value);
+    if (list->length == list->capacity && !sigil_list_grow(list)) {
+        sigil_value_release(&list->ops, temporary);
+        free(temporary);
+        return 0;
+    }
+    memcpy(sigil_list_at(list, list->length), temporary, (size_t)list->ops.size);
+    free(temporary);
+    ++list->length;
+    return 1;
+}
+
+uint8_t sigil_list_freeze(sigil_list *list) {
+    if (list == NULL || list->frozen) {
+        return list != NULL;
+    }
+    for (uint64_t i = 0; i < list->length; ++i) {
+        if (!sigil_values_freeze(&list->ops, sigil_list_at(list, i))) {
+            return 0;
+        }
+    }
+    list->frozen = 1;
+    return 1;
+}
+
+struct sigil_set {
     uint64_t refcount;
-    uint64_t length;
-    uint64_t capacity;
-    float *data;
-} sigil_list_f32;
+    sigil_list *list;
+};
 
-sigil_list_f32 *sigil_list_f32_new(const float *values, uint64_t length) {
-    sigil_list_f32 *list = malloc(sizeof(*list));
-    if (list == NULL) {
-        sigil_abort_oom();
-    }
-    if (!sigil_allocation_fits(length, sizeof(*list->data))) {
-        free(list);
-        return NULL;
-    }
-    list->data = malloc(length * sizeof(*list->data));
-    if (list->data == NULL && length != 0) {
-        sigil_abort_oom();
-    }
-    if (length != 0) {
-        memcpy(list->data, values, length * sizeof(*list->data));
-    }
-    list->refcount = 1;
-    list->length = length;
-    list->capacity = length;
-    return list;
-}
-
-void sigil_list_f32_retain(sigil_list_f32 *list) {
-    if (list != NULL) {
-        ++list->refcount;
-    }
-}
-
-void sigil_list_f32_release(sigil_list_f32 *list) {
-    if (list != NULL && --list->refcount == 0) {
-        free(list->data);
-        free(list);
-    }
-}
-
-void sigil_list_f32_append(sigil_list_f32 *list, float value) {
-    if (list == NULL) {
-        return;
-    }
-    if (list->length == list->capacity) {
-        uint64_t capacity;
-        if (!sigil_next_capacity(list->capacity, &capacity) || !sigil_allocation_fits(capacity, sizeof(*list->data))) {
-            return;
-        }
-        float *data = realloc(list->data, capacity * sizeof(*data));
-        if (data == NULL) {
-            sigil_abort_oom();
-        }
-        list->data = data;
-        list->capacity = capacity;
-    }
-    list->data[list->length++] = value;
-}
-
-uint64_t sigil_list_f32_len(const sigil_list_f32 *list) {
-    return list == NULL ? 0 : list->length;
-}
-
-float sigil_list_f32_get(const sigil_list_f32 *list, uint64_t index) {
-    if (list == NULL || index >= list->length) {
-        abort();
-    }
-    return list->data[index];
-}
-
-void sigil_list_i32_release(sigil_list_i32 *list) {
-    if (list != NULL && --list->refcount == 0) {
-        free(list->data);
-        free(list);
-    }
-}
-
-#define SIGIL_DEFINE_LIST(NAME, TYPE) \
-    typedef struct { \
-        uint64_t refcount; \
-        uint64_t length; \
-        uint64_t capacity; \
-        TYPE *data; \
-    } sigil_list_##NAME; \
-    sigil_list_##NAME *sigil_list_##NAME##_new(const TYPE *values, uint64_t length) { \
-    sigil_list_##NAME *list = malloc(sizeof(*list)); \
-    if (list == NULL) sigil_abort_oom(); \
-    if (!sigil_allocation_fits(length, sizeof(*list->data))) { free(list); return NULL; } \
-    list->data = malloc(length * sizeof(*list->data)); \
-    if (list->data == NULL && length != 0) { sigil_abort_oom(); } \
-        if (length != 0) memcpy(list->data, values, length * sizeof(*list->data)); \
-        list->refcount = 1; list->length = length; list->capacity = length; \
-        return list; \
-    } \
-    void sigil_list_##NAME##_retain(sigil_list_##NAME *list) { \
-        if (list != NULL) ++list->refcount; \
-    } \
-    void sigil_list_##NAME##_release(sigil_list_##NAME *list) { \
-        if (list != NULL && --list->refcount == 0) { free(list->data); free(list); } \
-    } \
-    void sigil_list_##NAME##_append(sigil_list_##NAME *list, TYPE value) { \
-        if (list == NULL) return; \
-        if (list->length == list->capacity) { \
-            uint64_t capacity; \
-            if (!sigil_next_capacity(list->capacity, &capacity) || !sigil_allocation_fits(capacity, sizeof(*list->data))) return; \
-            TYPE *data = realloc(list->data, capacity * sizeof(*data)); \
-            if (data == NULL) sigil_abort_oom(); \
-            list->data = data; list->capacity = capacity; \
-        } \
-        list->data[list->length++] = value; \
-    } \
-    uint64_t sigil_list_##NAME##_len(const sigil_list_##NAME *list) { \
-        return list == NULL ? 0 : list->length; \
-    } \
-    TYPE sigil_list_##NAME##_get(const sigil_list_##NAME *list, uint64_t index) { \
-        if (list == NULL || index >= list->length) abort(); \
-        return list->data[index]; \
-    }
-
-SIGIL_DEFINE_LIST(i64, int64_t)
-SIGIL_DEFINE_LIST(f64, double)
-SIGIL_DEFINE_LIST(bool, uint8_t)
-
-#undef SIGIL_DEFINE_LIST
-
-typedef sigil_list_i32 sigil_set_i32;
-
-sigil_set_i32 *sigil_set_i32_new(const int32_t *values, uint64_t length) {
-    sigil_set_i32 *set = sigil_list_i32_new(NULL, 0);
+sigil_set *sigil_set_new(const sigil_type_ops *ops, const void *values, uint64_t length) {
+    if (ops == NULL || (length != 0 && values == NULL)) return NULL;
+    sigil_set *set = calloc(1, sizeof(*set));
     if (set == NULL) {
-        sigil_abort_oom();
+        return NULL;
+    }
+    set->refcount = 1;
+    set->list = sigil_list_new(ops, NULL, 0);
+    if (set->list == NULL) {
+        free(set);
+        return NULL;
     }
     for (uint64_t i = 0; i < length; ++i) {
-        uint64_t j = 0;
-        while (j < set->length && set->data[j] != values[i]) {
-            ++j;
-        }
-        if (j == set->length) {
-            if (set->length == SIZE_MAX || !sigil_allocation_fits(set->length + 1, sizeof(*set->data))) {
-                sigil_list_i32_release(set);
-                return NULL;
-            }
-            int32_t *data = realloc(set->data, (set->length + 1) * sizeof(*set->data));
-            if (data == NULL) {
-                sigil_abort_oom();
-            }
-            set->data = data;
-            set->data[set->length++] = values[i];
-            set->capacity = set->length;
+        const uint8_t *value = (const uint8_t *)values + i * ops->size;
+        if (!sigil_set_contains(set, value) && !sigil_set_insert(set, value)) {
+            sigil_set_release(set);
+            return NULL;
         }
     }
     return set;
 }
 
-void sigil_set_i32_release(sigil_set_i32 *set) {
-    sigil_list_i32_release(set);
+void sigil_set_retain(sigil_set *set) { if (set != NULL) ++set->refcount; }
+void sigil_set_release(sigil_set *set) {
+    if (set != NULL && --set->refcount == 0) {
+        sigil_list_release(set->list);
+        free(set);
+    }
+}
+uint64_t sigil_set_len(const sigil_set *set) { return set == NULL ? 0 : sigil_list_len(set->list); }
+
+uint8_t sigil_set_get(const sigil_set *set, uint64_t index, void *destination) {
+    return set == NULL ? 0 : sigil_list_get(set->list, index, destination);
 }
 
-void sigil_set_i32_retain(sigil_set_i32 *set) {
-    sigil_list_i32_retain(set);
+uint8_t sigil_set_contains(const sigil_set *set, const void *value) {
+    if (set == NULL || value == NULL) return 0;
+    for (uint64_t i = 0; i < set->list->length; ++i) {
+        if (sigil_value_equals(&set->list->ops, sigil_list_at(set->list, i), value)) return 1;
+    }
+    return 0;
 }
 
-#define SIGIL_DEFINE_SET(NAME, TYPE) \
-    typedef sigil_list_##NAME sigil_set_##NAME; \
-    sigil_set_##NAME *sigil_set_##NAME##_new(const TYPE *values, uint64_t length) { \
-        sigil_set_##NAME *set = sigil_list_##NAME##_new(NULL, 0); \
-        if (set == NULL) sigil_abort_oom(); \
-        for (uint64_t i = 0; i < length; ++i) { \
-            uint64_t j = 0; \
-            while (j < set->length && set->data[j] != values[i]) ++j; \
-            if (j == set->length) sigil_list_##NAME##_append(set, values[i]); \
-        } \
-        return set; \
-    } \
-    void sigil_set_##NAME##_retain(sigil_set_##NAME *set) { sigil_list_##NAME##_retain(set); } \
-    void sigil_set_##NAME##_release(sigil_set_##NAME *set) { sigil_list_##NAME##_release(set); }
+uint8_t sigil_set_remove(sigil_set *set, const void *value, void *destination) {
+    if (set == NULL || value == NULL || destination == NULL || set->list->frozen) return 0;
+    for (uint64_t i = 0; i < set->list->length; ++i) {
+        if (sigil_value_equals(&set->list->ops, sigil_list_at(set->list, i), value)) {
+            return sigil_list_pop(set->list, i, destination);
+        }
+    }
+    return 0;
+}
 
-SIGIL_DEFINE_SET(f64, double)
-SIGIL_DEFINE_SET(bool, uint8_t)
+uint8_t sigil_set_insert(sigil_set *set, const void *value) {
+    if (set == NULL || value == NULL || set->list->frozen || sigil_set_contains(set, value)) return 0;
+    return sigil_list_append(set->list, value);
+}
 
-#undef SIGIL_DEFINE_SET
+uint8_t sigil_set_freeze(sigil_set *set) { return set != NULL && sigil_list_freeze(set->list); }

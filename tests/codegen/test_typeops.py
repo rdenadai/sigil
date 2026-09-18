@@ -1,0 +1,71 @@
+from textwrap import dedent
+
+import pytest
+from llvmlite import binding
+
+from src.analyzer import SemanticAnalyzer
+from src.analyzer.types import ArrayType, INT8, INT32, OptionType, TupleType
+from src.codegen import CodeGenerator
+from src.lexer import Lexer
+from src.parser import Parser
+
+
+def test_codegen_emits_typeops_descriptor_for_list_element() -> None:
+    source = dedent(
+        """
+        fn main() -> None:
+            let values: list[int32] = [1, 2]
+        """
+    )
+    ast = Parser(Lexer("typeops.sl", source.splitlines()).tokenize()).parse()
+    analysis = SemanticAnalyzer(ast).analyze()
+
+    ir_text = CodeGenerator(analysis).generate()
+
+    binding.parse_assembly(ir_text).verify()
+    assert '%"sigil.type_ops" = type' in ir_text
+    assert '@".sigil.typeops.int32" = internal constant %"sigil.type_ops"' in ir_text
+
+
+@pytest.mark.parametrize(
+    ("element_type", "size", "alignment", "child_callback"),
+    [
+        (ArrayType(INT32, 2), 8, 4, ".sigil.typeops.int32"),
+        (OptionType(INT32), 8, 4, ".sigil.typeops.int32"),
+        (TupleType((INT8, INT32)), 8, 4, ".sigil.typeops.int8"),
+    ],
+)
+def test_codegen_emits_recursive_typeops_for_compound_list_elements(
+    element_type: object, size: int, alignment: int, child_callback: str
+) -> None:
+    source = "fn main() -> None:\n    let values: list[int32] = [1]\n"
+    ast = Parser(Lexer("typeops-compound.sl", source.splitlines()).tokenize()).parse()
+    analysis = SemanticAnalyzer(ast).analyze()
+
+    generator = CodeGenerator(analysis)
+    generator._type_ops_descriptor(element_type)
+    ir_text = str(generator.module)
+
+    binding.parse_assembly(ir_text).verify()
+    marker = f'@".sigil.typeops.{element_type}" = internal constant %"sigil.type_ops"'
+    assert marker in ir_text
+    descriptor_ir = ir_text[ir_text.index(marker) :]
+    assert f"i64 {size}, i64 {alignment}" in descriptor_ir
+    for operation in ("copy", "retain", "release", "freeze", "equal"):
+        assert f"{child_callback}.{operation}" in ir_text
+
+
+def test_codegen_does_not_reemit_shared_typeops_callbacks() -> None:
+    source = "fn main() -> None:\n    let values: list[int32] = [1]\n"
+    ast = Parser(Lexer("typeops-cache.sl", source.splitlines()).tokenize()).parse()
+    analysis = SemanticAnalyzer(ast).analyze()
+    generator = CodeGenerator(analysis)
+
+    generator._type_ops_descriptor(ArrayType(INT32, 2))
+    generator._type_ops_descriptor(TupleType((INT32, INT32)))
+
+    ir_text = str(generator.module)
+    callback = 'define void @".sigil.typeops.int32.copy"'
+    callback_ir = ir_text[ir_text.index(callback) :]
+    callback_ir = callback_ir[: callback_ir.find("\ndefine ", 1)]
+    assert callback_ir.count("entry:") == 1

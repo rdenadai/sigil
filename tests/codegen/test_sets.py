@@ -17,8 +17,8 @@ def test_codegen_lowers_set_i32_through_runtime_abi() -> None:
     analysis = SemanticAnalyzer(Parser(tokens).parse()).analyze()
     ir_text = CodeGenerator(analysis).generate()
 
-    assert 'call %"sigil.set.i32"* @"sigil_set_i32_new"' in ir_text
-    assert 'call void @"sigil_set_i32_release"' in ir_text
+    assert 'call i8* @"sigil_set_new"' in ir_text
+    assert 'call void @"sigil_set_release"' in ir_text
 
 
 def test_codegen_lowers_float64_and_bool_sets() -> None:
@@ -33,5 +33,4 @@ def test_codegen_lowers_float64_and_bool_sets() -> None:
     analysis = SemanticAnalyzer(Parser(tokens).parse()).analyze()
     ir_text = CodeGenerator(analysis).generate()
 
-    assert 'call %"sigil.set.f64"* @"sigil_set_f64_new"' in ir_text
-    assert 'call %"sigil.set.bool"* @"sigil_set_bool_new"' in ir_text
+    assert ir_text.count('call i8* @"sigil_set_new"') == 2

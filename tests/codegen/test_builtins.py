@@ -88,7 +88,7 @@ def test_codegen_lowers_len_string_via_strlen() -> None:
     assert "call i64 @" in ir_text and "strlen" in ir_text
 
 
-def test_codegen_lowers_len_list_via_struct_field() -> None:
+def test_codegen_lowers_len_list_via_generic_runtime() -> None:
     ir_text = _generate(
         """
         fn main() -> None:
@@ -96,12 +96,10 @@ def test_codegen_lowers_len_list_via_struct_field() -> None:
             let n: int32 = len(xs)
         """
     )
-    assert "getelementptr" in ir_text
-    assert "sigil.list.i32" in ir_text
-    assert "load" in ir_text
+    assert 'call i64 @"sigil_list_len"' in ir_text
 
 
-def test_codegen_lowers_len_map_via_struct_field() -> None:
+def test_codegen_lowers_len_map_via_generic_runtime() -> None:
     ir_text = _generate(
         """
         fn main() -> None:
@@ -109,7 +107,7 @@ def test_codegen_lowers_len_map_via_struct_field() -> None:
             let n: int32 = len(m)
         """
     )
-    assert "sigil.map.string.i32" in ir_text
+    assert 'call i64 @"sigil_map_len"' in ir_text
 
 
 def test_codegen_lowers_abs_int32_to_intrinsic() -> None:
@@ -203,7 +201,7 @@ def test_codegen_lowers_abs_float64_to_fabs() -> None:
     assert "llvm.fabs.f64" in ir_text
 
 
-def test_codegen_lowers_len_set_via_struct_field() -> None:
+def test_codegen_lowers_len_set_via_generic_runtime() -> None:
     ir_text = _generate(
         """
         fn main() -> None:
@@ -211,8 +209,7 @@ def test_codegen_lowers_len_set_via_struct_field() -> None:
             let n: int32 = len(s)
         """
     )
-    assert "sigil.set.i32" in ir_text
-    assert "load" in ir_text
+    assert 'call i64 @"sigil_set_len"' in ir_text
 
 
 def test_codegen_lowers_min_max_float32_via_intrinsic() -> None:

@@ -16,7 +16,6 @@ from src.analyzer.types import (
     INT32,
     INT64,
     NONE,
-    STRING,
     ClassType,
     CollectionType,
     FunctionType,
@@ -118,15 +117,9 @@ class ExpressionCodegenMixin:
             return self._emit_set(node, semantic_type.element if isinstance(semantic_type, CollectionType) else INT32)
         if node.type == ASTType.MAP_LITERAL:
             map_type = semantic_type
-            if isinstance(map_type, MapType) and map_type.key == INT32:
-                return self._emit_map_i32_i32(node)
-            if (
-                isinstance(map_type, MapType)
-                and map_type.key == map_type.value
-                and map_type.key in {INT64, FLOAT64, BOOL}
-            ):
-                return self._emit_map_primitive(node, map_type.key)
-            return self._emit_map_string_i32(node)
+            if isinstance(map_type, MapType):
+                return self._emit_map(node, map_type.key, map_type.value)
+            raise self._error("Map literal has no map semantic type")
         if node.type == ASTType.NONE_LITERAL:
             payload_type = llvm_type.elements[1]
             payload = (
@@ -701,70 +694,101 @@ class ExpressionCodegenMixin:
         if isinstance(receiver_type, CollectionType) and member.type == ASTType.CALL_EXPRESSION:
             call_arguments = member.metadata.get("bound_arguments", member.children)
             if receiver_type.name.startswith("list[") and member.value == "append":
-                list_type, element_type, suffix = self._collection_abi(receiver_type.element, "list")
-                runtime_type = ir.FunctionType(ir.VoidType(), (list_type.as_pointer(), element_type))
-                runtime = self.module.globals.get(f"sigil_list_{suffix}_append") or ir.Function(
-                    self.module, runtime_type, name=f"sigil_list_{suffix}_append"
+                element_type = self._collection_element_llvm_type(receiver_type.element)
+                runtime_type = ir.FunctionType(ir.IntType(8), (ir.IntType(8).as_pointer(), ir.IntType(8).as_pointer()))
+                runtime = self.module.globals.get("sigil_list_append") or ir.Function(
+                    self.module, runtime_type, name="sigil_list_append"
                 )
                 value = self._emit_expression(call_arguments[0], receiver_type.element)
                 if receiver_type.element == BOOL:
                     value = self._builder.zext(value, element_type, name="bool_value")
-                self._builder.call(runtime, (receiver, value))
+                value_slot = self._builder.alloca(element_type, name="list_append_value")
+                self._builder.store(value, value_slot)
+                self._builder.call(runtime, (receiver, self._void_pointer(value_slot)))
                 return ir.Constant(ir.IntType(1), 0)
             if receiver_type.name.startswith("list[") and member.value == "len":
-                list_type, _, suffix = self._collection_abi(receiver_type.element, "list")
-                runtime_type = ir.FunctionType(ir.IntType(64), (list_type.as_pointer(),))
-                runtime = self.module.globals.get(f"sigil_list_{suffix}_len") or ir.Function(
-                    self.module, runtime_type, name=f"sigil_list_{suffix}_len"
+                runtime_type = ir.FunctionType(ir.IntType(64), (ir.IntType(8).as_pointer(),))
+                runtime = self.module.globals.get("sigil_list_len") or ir.Function(
+                    self.module, runtime_type, name="sigil_list_len"
                 )
                 return self._builder.call(runtime, (receiver,), name="length")
             if receiver_type.name.startswith("list[") and member.value == "get":
-                list_type, element_type, suffix = self._collection_abi(receiver_type.element, "list")
-                runtime_type = ir.FunctionType(element_type, (list_type.as_pointer(), ir.IntType(64)))
-                runtime = self.module.globals.get(f"sigil_list_{suffix}_get") or ir.Function(
-                    self.module, runtime_type, name=f"sigil_list_{suffix}_get"
+                element_type = self._collection_element_llvm_type(receiver_type.element)
+                runtime_type = ir.FunctionType(
+                    ir.IntType(8), (ir.IntType(8).as_pointer(), ir.IntType(64), ir.IntType(8).as_pointer())
                 )
-                index = self._emit_expression(call_arguments[0])
+                runtime = self.module.globals.get("sigil_list_get") or ir.Function(
+                    self.module, runtime_type, name="sigil_list_get"
+                )
+                index = self._emit_expression(call_arguments[0], INT64)
                 if index.type.width != 64:
                     index = self._builder.sext(index, ir.IntType(64), name="index")
-                value = self._builder.call(runtime, (receiver, index), name="element")
+                value_slot = self._builder.alloca(element_type, name="list_get_value")
+                found = self._builder.call(
+                    runtime, (receiver, index, self._void_pointer(value_slot)), name="list_get_found"
+                )
+                found = self._builder.icmp_unsigned("!=", found, ir.Constant(ir.IntType(8), 0), name="list_get_ok")
+                trap_block = self._builder.function.append_basic_block("list_get_trap")
+                continue_block = self._builder.function.append_basic_block("list_get_continue")
+                self._builder.cbranch(found, continue_block, trap_block)
+                self._builder.position_at_end(trap_block)
+                trap = self.module.globals.get("llvm.trap") or ir.Function(
+                    self.module, ir.FunctionType(ir.VoidType(), ()), name="llvm.trap"
+                )
+                self._builder.call(trap, ())
+                self._builder.unreachable()
+                self._builder.position_at_end(continue_block)
+                value = self._builder.load(value_slot, name="element")
                 if receiver_type.element == BOOL:
-                    return self._builder.trunc(value, ir.IntType(1), name="bool_element")
+                    value = self._builder.trunc(value, ir.IntType(1), name="bool_element")
                 return value
         if isinstance(receiver_type, MapType) and member.type == ASTType.CALL_EXPRESSION:
             call_arguments = member.metadata.get("bound_arguments", member.children)
-            map_types = {
-                (STRING, INT32): (self._map_string_i32_type, "string_i32", STRING, INT32),
-                (INT32, INT32): (self._map_i32_i32_type, "i32_i32", INT32, INT32),
-            }
-            map_info = map_types.get((receiver_type.key, receiver_type.value))
-            if map_info is None:
-                raise self._error("Only map[string, int32] and map[int32, int32] operations are lowered")
-            map_type, suffix, key_type, value_type = map_info
+            key_type, value_type = receiver_type.key, receiver_type.value
+            key_llvm_type = self._collection_element_llvm_type(key_type)
+            value_llvm_type = self._collection_element_llvm_type(value_type)
             if member.value == "get":
                 runtime_type = ir.FunctionType(
-                    self._llvm_type(value_type),
-                    (map_type.as_pointer(), self._llvm_type(key_type), self._llvm_type(value_type)),
+                    ir.IntType(8),
+                    (ir.IntType(8).as_pointer(), ir.IntType(8).as_pointer(), ir.IntType(8).as_pointer()),
                 )
-                runtime_name = f"sigil_map_{suffix}_get"
+                runtime_name = "sigil_map_get"
                 runtime = self.module.globals.get(runtime_name) or ir.Function(
                     self.module, runtime_type, name=runtime_name
                 )
                 key = self._emit_expression(call_arguments[0], key_type)
                 fallback = self._emit_expression(call_arguments[1], value_type)
-                return self._builder.call(runtime, (receiver, key, fallback), name="map_value")
+                if key_type == BOOL:
+                    key = self._builder.zext(key, key_llvm_type, name="bool_key")
+                if value_type == BOOL:
+                    fallback = self._builder.zext(fallback, value_llvm_type, name="bool_fallback")
+                key_slot = self._builder.alloca(key_llvm_type, name="map_get_key")
+                value_slot = self._builder.alloca(value_llvm_type, name="map_get_value")
+                self._builder.store(key, key_slot)
+                self._builder.store(fallback, value_slot)
+                self._builder.call(runtime, (receiver, self._void_pointer(key_slot), self._void_pointer(value_slot)))
+                value = self._builder.load(value_slot, name="map_value")
+                return self._builder.trunc(value, ir.IntType(1), name="bool_map_value") if value_type == BOOL else value
             if member.value == "set":
                 runtime_type = ir.FunctionType(
-                    ir.VoidType(),
-                    (map_type.as_pointer(), self._llvm_type(key_type), self._llvm_type(value_type)),
+                    ir.IntType(8),
+                    (ir.IntType(8).as_pointer(), ir.IntType(8).as_pointer(), ir.IntType(8).as_pointer()),
                 )
-                runtime_name = f"sigil_map_{suffix}_set"
+                runtime_name = "sigil_map_set"
                 runtime = self.module.globals.get(runtime_name) or ir.Function(
                     self.module, runtime_type, name=runtime_name
                 )
                 key = self._emit_expression(call_arguments[0], key_type)
                 value = self._emit_expression(call_arguments[1], value_type)
-                self._builder.call(runtime, (receiver, key, value))
+                if key_type == BOOL:
+                    key = self._builder.zext(key, key_llvm_type, name="bool_key")
+                if value_type == BOOL:
+                    value = self._builder.zext(value, value_llvm_type, name="bool_value")
+                key_slot = self._builder.alloca(key_llvm_type, name="map_set_key")
+                value_slot = self._builder.alloca(value_llvm_type, name="map_set_value")
+                self._builder.store(key, key_slot)
+                self._builder.store(value, value_slot)
+                self._builder.call(runtime, (receiver, self._void_pointer(key_slot), self._void_pointer(value_slot)))
                 return ir.Constant(ir.IntType(1), 0)
             raise self._error(f"Unknown map member '{member.value}'")
         if not isinstance(receiver_type, (ClassType, GenericType)):
@@ -1472,19 +1496,26 @@ class ExpressionCodegenMixin:
         value = self._emit_expression(node.children[0])
         int64 = ir.IntType(64)
         int32 = ir.IntType(32)
+        collection_type = self._analysis["node_types"].get(id(node.children[0]))
+        if isinstance(collection_type, CollectionType):
+            kind = "set" if collection_type.name.startswith("set[") else "list"
+            runtime_name = f"sigil_{kind}_len"
+            runtime = self.module.globals.get(runtime_name) or ir.Function(
+                self.module, ir.FunctionType(int64, (ir.IntType(8).as_pointer(),)), name=runtime_name
+            )
+            raw_length = self._builder.call(runtime, (value,), name="collection_length_raw")
+            return self._builder.trunc(raw_length, int32, name="collection_length")
+        if isinstance(collection_type, MapType):
+            runtime = self.module.globals.get("sigil_map_len") or ir.Function(
+                self.module, ir.FunctionType(int64, (ir.IntType(8).as_pointer(),)), name="sigil_map_len"
+            )
+            raw_length = self._builder.call(runtime, (value,), name="collection_length_raw")
+            return self._builder.trunc(raw_length, int32, name="collection_length")
         if isinstance(value.type, ir.PointerType) and value.type.pointee == ir.IntType(8):
             function_type = ir.FunctionType(int64, [value.type])
             runtime = self.module.globals.get("strlen") or ir.Function(self.module, function_type, name="strlen")
             raw_length = self._builder.call(runtime, (value,), name="strlen_call")
             return self._builder.trunc(raw_length, int32, name="string_length")
-        if isinstance(value.type, ir.PointerType) and isinstance(value.type.pointee, ir.IdentifiedStructType):
-            struct_type = value.type.pointee
-            if struct_type.name.startswith(("sigil.list.", "sigil.set.", "sigil.map.")):
-                length_ptr = self._builder.gep(
-                    value, [ir.Constant(int32, 0), ir.Constant(int32, 1)], inbounds=True, name="length_ptr"
-                )
-                raw_length = self._builder.load(length_ptr, name="length_raw")
-                return self._builder.trunc(raw_length, int32, name="collection_length")
         raise self._error(f"len does not support argument type {value.type}")
 
     def _emit_builtin_abs(self, node: ASTNode) -> ir.Value:

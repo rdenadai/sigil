@@ -17,6 +17,7 @@ def test_codegen_lowers_list_i32_through_runtime_abi() -> None:
     analysis = SemanticAnalyzer(Parser(tokens).parse()).analyze()
     ir_text = CodeGenerator(analysis).generate()
 
-    assert 'call %"sigil.list.i32"* @"sigil_list_i32_new"' in ir_text
-    assert 'call void @"sigil_list_i32_release"' in ir_text
+    assert 'call i8* @"sigil_list_new"' in ir_text
+    assert 'call void @"sigil_list_release"' in ir_text
+    assert 'bitcast (void (i8*, i8*)* @".sigil.typeops.int32.copy" to i8*)' in ir_text
     assert "i64 3" in ir_text
