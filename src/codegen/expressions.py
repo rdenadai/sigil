@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import ast
+
 from llvmlite import ir
 
 from src.analyzer.symbols import ClassSymbol
@@ -9,6 +11,7 @@ from src.analyzer.types import (
     BOOL,
     ArrayType,
     BYTE,
+    COMPLEX,
     FLOAT64,
     INT32,
     INT64,
@@ -77,16 +80,24 @@ class ExpressionCodegenMixin:
                 raise self._error("Union literal does not match any member")
             tag = semantic_type.members.index(actual_type)
             if node.type in {ASTType.INTEGER_LITERAL, ASTType.BYTE_LITERAL}:
-                payload = ir.Constant(ir.IntType(64), int(str(node.value).replace("_", ""), 0))
+                payload = ir.Constant(ir.IntType(64), self._integer_literal_value(node))
             else:
                 raise self._error("Only integer Union payloads are lowered")
             return ir.Constant(llvm_type, [ir.Constant(ir.IntType(8), tag), payload])
         if node.type in {ASTType.INTEGER_LITERAL, ASTType.BYTE_LITERAL}:
-            return ir.Constant(llvm_type, int(str(node.value).replace("_", ""), 0))
+            return ir.Constant(llvm_type, self._integer_literal_value(node))
         if node.type == ASTType.BOOLEAN_LITERAL:
             return ir.Constant(llvm_type, str(node.value).lower() == "true")
         if node.type == ASTType.FLOAT_LITERAL:
             return ir.Constant(llvm_type, float(str(node.value).replace("_", "")))
+        if node.type == ASTType.COMPLEX_LITERAL:
+            slot = self._builder.alloca(self._complex_type, name="complex_literal")
+            value = ir.Constant(self._complex_type, None)
+            value = self._builder.insert_value(value, ir.Constant(ir.DoubleType(), 0.0), 0, name="complex_real")
+            imaginary = float(str(node.value)[:-1].replace("_", ""))
+            value = self._builder.insert_value(value, ir.Constant(ir.DoubleType(), imaginary), 1, name="complex_imag")
+            self._builder.store(value, slot)
+            return slot
         if node.type == ASTType.STRING_LITERAL:
             return self._emit_string(str(node.value))
         if node.type == ASTType.ARRAY_LITERAL:
@@ -316,10 +327,21 @@ class ExpressionCodegenMixin:
             predicate = comparisons.get(operator)
             if predicate is None:
                 raise self._error(f"Unsupported logical operator '{operator}'")
+            left_semantic_type = self._analysis["node_types"].get(id(node.children[0]))
+            right_semantic_type = self._analysis["node_types"].get(id(node.children[1]))
+            if operator in {"==", "!="} and (left_semantic_type == COMPLEX or right_semantic_type == COMPLEX):
+                if not self._is_complex_value(left):
+                    left = self._promote_to_complex(left, node.children[0])
+                if not self._is_complex_value(right):
+                    right = self._promote_to_complex(right, node.children[1])
             if isinstance(left.type, ir.FloatType):
                 return self._builder.fcmp_ordered(predicate, left, right, name="comparison")
             if operator in {"==", "!="} and self._is_complex_value(left) and self._is_complex_value(right):
                 return self._emit_complex_compare(operator, left, right)
+            left_type = self._analysis["node_types"].get(id(node.children[0]))
+            right_type = self._analysis["node_types"].get(id(node.children[1]))
+            if left_type == BYTE and right_type == BYTE:
+                return self._builder.icmp_unsigned(predicate, left, right, name="comparison")
             return self._builder.icmp_signed(predicate, left, right, name="comparison")
         if node.type == ASTType.BINARY_EXPRESSION:
             left = self._emit_expression(node.children[0])
@@ -329,14 +351,58 @@ class ExpressionCodegenMixin:
                 if isinstance(node.value, list) and len(node.value) == 3
                 else (node.value.value if hasattr(node.value, "value") else str(node.value))
             )
-            operations = {"+": self._builder.add, "-": self._builder.sub, "*": self._builder.mul}
+            complex_operands = {
+                self._analysis["node_types"].get(id(node.children[0])),
+                self._analysis["node_types"].get(id(node.children[1])),
+            }
+            if self._analysis["node_types"].get(id(node)) == COMPLEX or COMPLEX in complex_operands:
+                if not self._is_complex_value(left):
+                    left = self._promote_to_complex(left, node.children[0])
+                if not self._is_complex_value(right):
+                    right = self._promote_to_complex(right, node.children[1])
+            if operator in {"==", "!="} and self._is_complex_value(left) and self._is_complex_value(right):
+                return self._emit_complex_compare(operator, left, right)
+            if isinstance(llvm_type, ir.IntType):
+                left = self._promote_integer_operand(left, node.children[0], llvm_type)
+                right = self._promote_integer_operand(right, node.children[1], llvm_type)
+            operations = {
+                "+": self._builder.add,
+                "-": self._builder.sub,
+                "*": self._builder.mul,
+                "&": self._builder.and_,
+                "|": self._builder.or_,
+                "^": self._builder.xor,
+                "<<": self._builder.shl,
+                ">>": self._builder.lshr,
+            }
             if operator == "//":
                 self._guard_nonzero(right)
                 return self._builder.sdiv(left, right, name="value")
-            if isinstance(llvm_type, ir.FloatType) and operator == "/":
+            if operator == "%":
+                self._guard_nonzero(right)
+                return self._builder.srem(left, right, name="value")
+            if isinstance(llvm_type, (ir.FloatType, ir.DoubleType)) and operator == "/":
+                left = self._promote_float_operand(left, node.children[0], llvm_type)
+                right = self._promote_float_operand(right, node.children[1], llvm_type)
                 return self._builder.fdiv(left, right, name="value")
+            if isinstance(llvm_type, ir.IntType) and operator in {"<<", ">>"}:
+                shift_width = (
+                    32
+                    if BYTE
+                    in {
+                        self._analysis["node_types"].get(id(node.children[0])),
+                        self._analysis["node_types"].get(id(node.children[1])),
+                    }
+                    else llvm_type.width
+                )
+                self._guard_shift_count(right, shift_width)
+                return operations[operator](left, right, name="value")
+            if isinstance(llvm_type, ir.IntType) and operator == "**":
+                return self._emit_integer_power(left, right)
             if isinstance(llvm_type, ir.IntType) and operator in {"+", "-", "*"}:
                 return self._checked_integer_operation(operator, left, right)
+            if isinstance(llvm_type, ir.IntType) and operator in {"&", "|", "^"}:
+                return operations[operator](left, right, name="value")
             if self._is_complex_value(left) and self._is_complex_value(right):
                 return self._emit_complex_binary(operator, left, right)
             operation = operations.get(operator)
@@ -346,6 +412,41 @@ class ExpressionCodegenMixin:
         if node.type == ASTType.CAST_EXPRESSION:
             return self._emit_cast_expression(node)
         raise self._error(f"Unsupported main expression: {node.type.value}")
+
+    @staticmethod
+    def _integer_literal_value(node: ASTNode) -> int:
+        if node.type == ASTType.BYTE_LITERAL:
+            decoded = ast.literal_eval(f"b'{node.value}'")
+            if not isinstance(decoded, bytes) or len(decoded) != 1:
+                raise ValueError("byte literal must decode to exactly one byte")
+            return decoded[0]
+        return int(str(node.value).replace("_", ""), 0)
+
+    def _promote_integer_operand(self, value: ir.Value, node: ASTNode, target: ir.IntType) -> ir.Value:
+        if not isinstance(value.type, ir.IntType) or value.type.width >= target.width:
+            return value
+        source_type = self._analysis["node_types"].get(id(node))
+        extension = "zext" if source_type == BYTE else "sext"
+        return getattr(self._builder, extension)(value, target, name="promoted_integer")
+
+    def _promote_float_operand(self, value: ir.Value, node: ASTNode, target: ir.Type) -> ir.Value:
+        if isinstance(value.type, ir.IntType):
+            source_type = self._analysis["node_types"].get(id(node))
+            conversion = "uitofp" if source_type == BYTE else "sitofp"
+            return getattr(self._builder, conversion)(value, target, name="promoted_float")
+        if isinstance(value.type, ir.FloatType) and isinstance(target, ir.DoubleType):
+            return self._builder.fpext(value, target, name="promoted_float")
+        return value
+
+    def _promote_to_complex(self, value: ir.Value, node: ASTNode) -> ir.Value:
+        component = self._promote_float_operand(value, node, ir.DoubleType())
+        complex_type = self._complex_type
+        result = ir.Constant(complex_type, None)
+        result = self._builder.insert_value(result, component, 0, name="complex_real")
+        result = self._builder.insert_value(result, ir.Constant(ir.DoubleType(), 0.0), 1, name="complex_imag")
+        slot = self._builder.alloca(complex_type, name="complex_promoted")
+        self._builder.store(result, slot)
+        return slot
 
     def _emit_empty_class_instance(
         self, class_name: str, llvm_type: ir.Type, substitutions: dict[str, object] | None = None
@@ -848,6 +949,100 @@ class ExpressionCodegenMixin:
         trap_builder.call(trap, ())
         trap_builder.unreachable()
         self._builder.position_at_end(continue_block)
+
+    def _guard_shift_count(self, value: ir.Value, width: int) -> None:
+        zero = ir.Constant(value.type, 0)
+        limit = ir.Constant(value.type, width)
+        invalid = self._builder.or_(
+            self._builder.icmp_signed("<", value, zero, name="negative_shift"),
+            self._builder.icmp_signed(">=", value, limit, name="large_shift"),
+            name="invalid_shift",
+        )
+        trap_block = self._builder.function.append_basic_block("trap_invalid_shift")
+        continue_block = self._builder.function.append_basic_block("after_shift_guard")
+        self._builder.cbranch(invalid, trap_block, continue_block)
+        trap_builder = ir.IRBuilder(trap_block)
+        trap = self.module.globals.get("llvm.trap") or ir.Function(
+            self.module, ir.FunctionType(ir.VoidType(), ()), name="llvm.trap"
+        )
+        trap_builder.call(trap, ())
+        trap_builder.unreachable()
+        self._builder.position_at_end(continue_block)
+
+    def _emit_integer_power(self, base: ir.Value, exponent: ir.Value) -> ir.Value:
+        function = self._builder.function
+        trap_block = function.append_basic_block("trap_negative_exponent")
+        initial_block = function.append_basic_block("power_initial")
+        loop_block = function.append_basic_block("power_loop")
+        result_block = function.append_basic_block("power_result")
+        even_block = function.append_basic_block("power_even")
+        odd_block = function.append_basic_block("power_odd")
+        join_block = function.append_basic_block("power_join")
+        square_block = function.append_basic_block("power_square")
+        done_block = function.append_basic_block("power_done")
+
+        negative = self._builder.icmp_signed("<", exponent, ir.Constant(exponent.type, 0), name="negative_exponent")
+        self._builder.cbranch(negative, trap_block, initial_block)
+        trap_builder = ir.IRBuilder(trap_block)
+        trap = self.module.globals.get("llvm.trap") or ir.Function(
+            self.module, ir.FunctionType(ir.VoidType(), ()), name="llvm.trap"
+        )
+        trap_builder.call(trap, ())
+        trap_builder.unreachable()
+
+        initial_builder = ir.IRBuilder(initial_block)
+        initial_builder.branch(loop_block)
+
+        self._builder.position_at_end(loop_block)
+        current_base = self._builder.phi(base.type, name="power_base")
+        current_exponent = self._builder.phi(exponent.type, name="power_exponent")
+        current_result = self._builder.phi(base.type, name="power_result")
+        current_base.add_incoming(base, initial_block)
+        current_exponent.add_incoming(exponent, initial_block)
+        current_result.add_incoming(ir.Constant(base.type, 1), initial_block)
+        is_done = self._builder.icmp_signed(
+            "==", current_exponent, ir.Constant(exponent.type, 0), name="power_complete"
+        )
+        self._builder.cbranch(is_done, done_block, result_block)
+
+        self._builder.position_at_end(result_block)
+        odd = self._builder.icmp_unsigned(
+            "==", self._builder.and_(current_exponent, ir.Constant(exponent.type, 1)), ir.Constant(exponent.type, 1)
+        )
+        self._builder.cbranch(odd, odd_block, even_block)
+
+        self._builder.position_at_end(odd_block)
+        odd_result = self._checked_integer_operation("*", current_result, current_base)
+        odd_continue = self._builder.block
+        self._builder.branch(join_block)
+
+        self._builder.position_at_end(even_block)
+        self._builder.branch(join_block)
+
+        self._builder.position_at_end(join_block)
+        next_result = self._builder.phi(base.type, name="next_result")
+        next_result.add_incoming(odd_result, odd_continue)
+        next_result.add_incoming(current_result, even_block)
+        next_exponent = self._builder.lshr(current_exponent, ir.Constant(exponent.type, 1), name="next_exponent")
+        no_square = self._builder.icmp_signed(
+            "==", next_exponent, ir.Constant(exponent.type, 0), name="power_no_square"
+        )
+        self._builder.cbranch(no_square, done_block, square_block)
+
+        self._builder.position_at_end(square_block)
+        squared_base = self._checked_integer_operation("*", current_base, current_base)
+        square_continue = self._builder.block
+        self._builder.branch(loop_block)
+
+        current_base.add_incoming(squared_base, square_continue)
+        current_exponent.add_incoming(next_exponent, square_continue)
+        current_result.add_incoming(next_result, square_continue)
+
+        self._builder.position_at_end(done_block)
+        final_result = self._builder.phi(base.type, name="power_value")
+        final_result.add_incoming(current_result, loop_block)
+        final_result.add_incoming(next_result, join_block)
+        return final_result
 
     def _checked_integer_operation(self, operator: str, left: ir.Value, right: ir.Value) -> ir.Value:
         intrinsic_name = {

@@ -7,6 +7,8 @@ analyzer but had no lowering. Both are now covered here.
 
 from textwrap import dedent
 
+import pytest
+
 from src.analyzer import SemanticAnalyzer
 from src.codegen import CodeGenerator
 from src.lexer import Lexer
@@ -61,6 +63,143 @@ def test_codegen_lowers_int_to_float() -> None:
         """
     )
     assert "sitofp" in ir_text
+
+
+def test_codegen_lowers_byte_literal_to_i8_constant() -> None:
+    ir_text = _generate(
+        """
+        fn main() -> None:
+            let value: byte = b'A'
+        """
+    )
+    assert "i8 65" in ir_text
+
+
+def test_codegen_converts_complex_components_to_float64() -> None:
+    ir_text = _generate(
+        """
+        fn main() -> None:
+            let integer: int32 = 3
+            let fraction: float32 = 4.0
+            let value: complex = complex(integer, fraction)
+        """
+    )
+    assert "sitofp" in ir_text
+    assert "fpext" in ir_text
+
+
+def test_codegen_checks_integer_to_byte_range_before_truncation() -> None:
+    ir_text = _generate(
+        """
+        fn main() -> None:
+            let value: int32 = 42
+            let narrowed: byte = byte(value)
+        """
+    )
+    assert "cast_invalid_int" in ir_text
+    assert "trunc" in ir_text
+
+
+def test_codegen_promotes_byte_as_unsigned() -> None:
+    ir_text = _generate(
+        """
+        fn main() -> None:
+            let value: byte = b'A'
+            let widened: float64 = float64(value)
+        """
+    )
+    assert "uitofp" in ir_text
+
+
+def test_codegen_promotes_byte_arithmetic_to_int32() -> None:
+    ir_text = _generate(
+        """
+        fn main() -> None:
+            let value: int32 = b'A' + 1
+        """
+    )
+    assert "zext" in ir_text
+    assert "llvm.sadd.with.overflow.i32" in ir_text
+
+
+def test_codegen_widens_byte_as_unsigned_integer() -> None:
+    ir_text = _generate(
+        """
+        fn main() -> None:
+            let value: byte = b'\\xff'
+            let widened: int32 = int32(value)
+        """
+    )
+    assert "zext i8" in ir_text
+    assert "sext i8" not in ir_text
+
+
+def test_codegen_checks_equal_width_int8_to_byte_cast() -> None:
+    ir_text = _generate(
+        """
+        fn main() -> None:
+            let value: int8 = int8(0 - 1)
+            let narrowed: byte = byte(value)
+        """
+    )
+    assert "cast_invalid_int" in ir_text
+
+
+def test_codegen_lowers_mixed_complex_arithmetic() -> None:
+    ir_text = _generate(
+        """
+        fn main() -> None:
+            let value: complex = complex(1) + 2
+        """
+    )
+    assert "fadd" in ir_text
+
+
+def test_codegen_lowers_mixed_complex_equality() -> None:
+    ir_text = _generate(
+        """
+        fn main() -> None:
+            let value: bool = complex(1) == 1
+        """
+    )
+    assert "fcmp" in ir_text
+
+
+@pytest.mark.parametrize(
+    ("operator", "instruction"),
+    [("&", "and i32"), ("|", "or i32"), ("^", "xor i32"), ("<<", "shl i32"), (">>", "lshr i32")],
+)
+def test_codegen_lowers_byte_bitwise_and_shift_operations(operator: str, instruction: str) -> None:
+    ir_text = _generate(
+        f"""
+        fn main() -> None:
+            let value: int32 = b'A' {operator} 1
+        """
+    )
+    assert instruction in ir_text
+
+
+def test_codegen_lowers_escaped_byte_literals() -> None:
+    ir_text = _generate(
+        """
+        fn main() -> None:
+            print(b'\\x0a')
+            print(b'\\n')
+            print(b'\\\\')
+        """
+    )
+    assert ir_text.count("zext i8 10 to i32") == 2
+    assert "zext i8 92 to i32" in ir_text
+
+
+def test_codegen_lowers_integer_power() -> None:
+    ir_text = _generate(
+        """
+        fn main() -> None:
+            let value: int32 = b'A' ** 2
+        """
+    )
+    assert "llvm.smul.with.overflow.i32" in ir_text
 
 
 def test_codegen_lowers_float_to_int() -> None:

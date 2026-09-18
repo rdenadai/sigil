@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 from copy import deepcopy
 
 from src.analyzer.base import LITERAL_TYPES, AnalyzerBase
@@ -37,11 +38,12 @@ from src.analyzer.types import (
     UnknownType,
     can_assign,
     common_type,
+    promote_numeric,
 )
 from src.lexer.token import TokenAnnotationTypes, TokenKeyword, TokenOperator
 from src.parser.schema import ASTNode, ASTType
 
-NUMERIC_TYPES = {INT8, INT32, INT64, FLOAT32, FLOAT64, COMPLEX}
+NUMERIC_TYPES = {BYTE, INT8, INT32, INT64, FLOAT32, FLOAT64, COMPLEX}
 
 
 class ExpressionAnalyzerMixin(CallableAnalyzerMixin, AnalyzerBase):
@@ -75,6 +77,13 @@ class ExpressionAnalyzerMixin(CallableAnalyzerMixin, AnalyzerBase):
         return node
 
     def _visit_literal(self, node: ASTNode) -> ASTNode:
+        if node.type == ASTType.BYTE_LITERAL:
+            try:
+                decoded = ast.literal_eval(f"b'{node.value}'")
+            except (SyntaxError, ValueError):
+                decoded = None
+            if not isinstance(decoded, bytes) or len(decoded) != 1:
+                self._raise_error("byte literal must decode to exactly one byte", node)
         return self._record_type(node, LITERAL_TYPES[node.type]) and node
 
     _visit_BooleanLiteral = _visit_literal
@@ -186,7 +195,7 @@ class ExpressionAnalyzerMixin(CallableAnalyzerMixin, AnalyzerBase):
         return result
 
     def _binary_result(self, operator: str, left: SemanticType, right: SemanticType, node: ASTNode) -> SemanticType:
-        integers = {INT8, INT32, INT64}
+        integers = {BYTE, INT8, INT32, INT64}
         numeric = integers | {FLOAT32, FLOAT64, COMPLEX}
         if operator in {"and", "or"}:
             if left != BOOL or right != BOOL:
@@ -206,10 +215,27 @@ class ExpressionAnalyzerMixin(CallableAnalyzerMixin, AnalyzerBase):
             if left != right or left not in integers | {FLOAT32, FLOAT64}:
                 self._raise_error(f"Cannot compare {left} with {right}", node, TypeMismatchError)
             return BOOL
-        if operator in {"+", "-", "*", "/", "**"} and (
+        if operator in {"+", "-", "*", "/"} and (
             left == COMPLEX and right in numeric or right == COMPLEX and left in numeric
         ):
             return COMPLEX
+        if (
+            operator in {"+", "-", "*", "/", "//", "%", "**", "&", "|", "^", "<<", ">>"}
+            and left in integers
+            and right in integers
+            and (left == BYTE or right == BYTE)
+        ):
+            promoted = promote_numeric(left, right)
+            if promoted in {BYTE, INT8}:
+                promoted = INT32
+            if operator == "/":
+                if promoted in {BYTE, INT8, INT32}:
+                    return FLOAT32
+                if promoted == INT64:
+                    return FLOAT64
+            return promoted
+        if operator == "**" and (left == COMPLEX or right == COMPLEX):
+            self._raise_error("Cannot perform operation '**' with complex operands", node, TypeMismatchError)
         if left != right or left not in numeric:
             self._raise_error(
                 f"Cannot perform operation '{operator}' between {left} and {right}", node, TypeMismatchError
@@ -410,6 +436,8 @@ class ExpressionAnalyzerMixin(CallableAnalyzerMixin, AnalyzerBase):
         operands = [self._node_type(child) for child in node.children]
         target = self._annotation_type(node.value)
         for source in operands:
+            if target == COMPLEX and source == COMPLEX:
+                self._raise_error("Cannot use complex as a complex component", node, TypeMismatchError)
             if not can_cast(source, target):
                 self._raise_error(f"Cannot cast {source} to {target}", node, TypeMismatchError)
         self._record_type(node, target)

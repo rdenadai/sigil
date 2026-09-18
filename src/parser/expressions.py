@@ -78,6 +78,14 @@ class ExpressionParserMixin(CallableParserMixin):
             self._advance()
             return ASTNode(type=ASTType.ELLIPSIS_LITERAL, value=token.value, token=token)
 
+        # Complex has constructor semantics in addition to ordinary casts.
+        if (
+            token.type == TokenAnnotationTypes.COMPLEX
+            and self._next_token()
+            and self._next_token().type == TokenDelimiter.LPAREN
+        ):
+            return self._complex_constructor(token)
+
         # Explicit numeric cast. The target is a type token, not a callable.
         cast_types = {
             TokenAnnotationTypes.BYTE,
@@ -86,24 +94,12 @@ class ExpressionParserMixin(CallableParserMixin):
             TokenAnnotationTypes.INT64,
             TokenAnnotationTypes.FLOAT32,
             TokenAnnotationTypes.FLOAT64,
-            TokenAnnotationTypes.COMPLEX,
             TokenAnnotationTypes.STRING,
             TokenAnnotationTypes.BOOL,
         }
         if token.type in cast_types and self._next_token() and self._next_token().type == TokenDelimiter.LPAREN:
             self._advance()
             self._match({TokenDelimiter.LPAREN})
-            if token.type == TokenAnnotationTypes.COMPLEX:
-                real = self._expression()
-                self._match({TokenDelimiter.COMMA})
-                imag = self._expression()
-                self._match({TokenDelimiter.RPAREN})
-                return ASTNode(
-                    type=ASTType.CAST_EXPRESSION,
-                    value=token.type,
-                    children=[real, imag],
-                    token=token,
-                )
             operand = self._expression()
             self._match({TokenDelimiter.RPAREN})
             return ASTNode(type=ASTType.CAST_EXPRESSION, value=token.type, children=[operand], token=token)
@@ -272,6 +268,46 @@ class ExpressionParserMixin(CallableParserMixin):
             return ASTNode(type=ASTType.STRING_TEMPLATE, children=segments, token=token)
 
         raise ParserError("Unexpected token in expression", token.type, token.value, token.line, token.column)
+
+    def _complex_constructor(self, token: object) -> ASTNode:
+        """Parse complex components and normalize them to real then imag."""
+        self._advance()
+        self._match({TokenDelimiter.LPAREN})
+        current = self._current_token()
+        if current is not None and current.type == TokenDelimiter.RPAREN:
+            raise ParserError(
+                "complex requires at least one component", current.type, current.value, current.line, current.column
+            )
+
+        arguments = [self._call_argument()]
+        while (current := self._current_token()) and current.type == TokenDelimiter.COMMA:
+            self._match({TokenDelimiter.COMMA})
+            arguments.append(self._call_argument())
+        self._match({TokenDelimiter.RPAREN})
+
+        named = [argument for argument in arguments if argument.type == ASTType.NAMED_ARGUMENT]
+        positional = [argument for argument in arguments if argument.type != ASTType.NAMED_ARGUMENT]
+        if named and positional:
+            raise ParserError("complex cannot mix positional and named components", token.type, token.value)
+        if positional:
+            if len(positional) > 2:
+                raise ParserError("complex accepts at most two components", token.type, token.value)
+            components = positional + [self._zero_float()] * (2 - len(positional))
+        else:
+            components = [self._zero_float(), self._zero_float()]
+            for argument in named:
+                if argument.value not in {"real", "imag"}:
+                    raise ParserError(f"unknown complex component: {argument.value}", token.type, argument.value)
+                index = 0 if argument.value == "real" else 1
+                if components[index].token is not None:
+                    raise ParserError(f"duplicate complex component: {argument.value}", token.type, argument.value)
+                components[index] = argument.children[0]
+
+        return ASTNode(type=ASTType.CAST_EXPRESSION, value=token.type, children=components, token=token)
+
+    @staticmethod
+    def _zero_float() -> ASTNode:
+        return ASTNode(type=ASTType.FLOAT_LITERAL, value="0.0", token=None)
 
     def _unary(self) -> ASTNode:
         """Parses unary operators."""

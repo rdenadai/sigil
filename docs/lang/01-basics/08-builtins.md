@@ -36,21 +36,34 @@ the codegen supports is a valid cast.
 
 | Source → Target | Lowering |
 |---|---|
-| int N → int M | `trunc` / `sext` (sign-extend when widening) |
-| int N → float M | `sitofp` |
-| float → int | `fptosi` |
+| int N -> int M | `trunc` / `sext` (sign-extend when widening); `byte` uses `zext` |
+| int N -> float M | `sitofp`; `byte` uses unsigned `uitofp` |
+| float -> int | `fptosi`; `byte` uses checked `fptoui` |
 | float N → float M | `fptrunc` / `fpext` |
 | string → int / float / bool | runtime parse via `sigil_parse_*_value`; aborts on invalid input |
 | int / float / bool → string | runtime format via `sigil_format_*` |
 | int / float → bool | compare to zero (`icmp` / `fcmp`) |
 | string → string | identity (no runtime call) |
-| complex(real, imag) | construct from two floats; stored as struct {double, double} |
+| complex(real) | construct with imaginary component `0.0`; stored as struct {double, double} |
+| complex(real, imag) | construct from two real numeric components; stored as struct {double, double} |
+| complex(real=..., imag=...) | construct named components in either order; missing component is `0.0` |
 | complex + / - / * / / | extracted from struct, computed field-by-field; division traps on zero denominator |
 | complex == / != | both fields compared via fcmp |
 
+| Byte operators | Result |
+|---|---|
+| `+`, `-`, `*`, `//`, `%`, `&`, `|`, `^`, `<<`, `>>`, `**` | `int32` |
+| `/` with byte and integer operands | `float32` or `float64` after numeric promotion |
+
+Byte arithmetic promotes operands to `int32`. Bitwise operators use integer
+LLVM operations; shifts are logical for byte-derived values and trap when the
+shift count is negative or at least `32`. Integer `**` uses checked
+exponentiation and traps for negative exponents or overflow.
+
 `int(x)` and `float(x)` are type aliases for `int32(x)` and `float32(x)`
 (respectively) and go through the same path. Invalid casts are rejected
-at the analyzer level; invalid input is rejected at runtime via `abort`.
+at the analyzer level; invalid input is rejected at runtime via `abort` or an
+LLVM trap. `byte(x)` traps outside `0..255`.
 
 ## Statements
 

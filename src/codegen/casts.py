@@ -75,6 +75,8 @@ class CastCodegenMixin:
 
     def _emit_cast_expression(self, node: ASTNode) -> ir.Value:
         target_type: SemanticType | None = self._analysis["node_types"].get(id(node))
+        if target_type == COMPLEX:
+            return self._cast_to_complex(node)
         source_value = self._emit_expression(node.children[0])
         return self._lower_cast(target_type, source_value, node)
 
@@ -85,28 +87,32 @@ class CastCodegenMixin:
             return self._cast_to_bool(source)
         if target_type == STRING:
             return self._cast_to_string(source, node)
-        if target_type == COMPLEX:
-            return self._cast_to_complex(node, source)
         if target_type in (BYTE, INT8, INT32, INT64, FLOAT32, FLOAT64):
             return self._cast_numeric(target_type, source, node)
         raise self._error(f"cast codegen does not support target type {target_type}")
 
-    def _cast_to_complex(self, node: ASTNode, source: ir.Value | None = None) -> ir.Value:
+    def _cast_to_complex(self, node: ASTNode) -> ir.Value:
         complex_type = self._complex_type
         slot = self._builder.alloca(complex_type, name="c_tmp")
-        if node is not None and len(node.children) >= 2:
-            real = self._emit_expression(node.children[0], FLOAT64)
-            imag = self._emit_expression(node.children[1], FLOAT64)
-        elif source is not None:
-            real = self._builder.extract_value(source, 0, name="complex_real")
-            imag = self._builder.extract_value(source, 1, name="complex_imag")
-        else:
-            raise self._error("complex cast requires two arguments")
+        real = self._cast_complex_component(node.children[0])
+        imag = self._cast_complex_component(node.children[1])
         value = ir.Constant(complex_type, None)
         value = self._builder.insert_value(value, real, 0, name="complex_real")
         value = self._builder.insert_value(value, imag, 1, name="complex_imag")
         self._builder.store(value, slot)
         return slot
+
+    def _cast_complex_component(self, node: ASTNode) -> ir.Value:
+        source = self._emit_expression(node)
+        source_type = self._analysis["node_types"].get(id(node))
+        if isinstance(source.type, ir.IntType):
+            conversion = "uitofp" if source_type == BYTE else "sitofp"
+            return getattr(self._builder, conversion)(source, ir.DoubleType(), name="complex_component")
+        if isinstance(source.type, ir.FloatType):
+            return self._builder.fpext(source, ir.DoubleType(), name="complex_component")
+        if isinstance(source.type, ir.DoubleType):
+            return source
+        raise self._error(f"complex component must be numeric, got {source.type}")
 
     def _cast_numeric(self, target_type: SemanticType, source: ir.Value, node: ASTNode) -> ir.Value:
         if source.type == ir.IntType(1) and target_type in (BYTE, INT8, INT32, INT64):
@@ -128,9 +134,11 @@ class CastCodegenMixin:
         if isinstance(source.type, (ir.FloatType, ir.DoubleType)) and target_type in (FLOAT32, FLOAT64):
             return self._cast_float_to_float(target_type, source)
         if isinstance(source.type, ir.IntType) and target_type == FLOAT32:
-            return self._builder.sitofp(source, ir.FloatType(), name="cast_sitofp")
+            conversion = "uitofp" if self._analysis["node_types"].get(id(node.children[0])) == BYTE else "sitofp"
+            return getattr(self._builder, conversion)(source, ir.FloatType(), name="cast_int_to_float")
         if isinstance(source.type, ir.IntType) and target_type == FLOAT64:
-            return self._builder.sitofp(source, ir.DoubleType(), name="cast_sitofp")
+            conversion = "uitofp" if self._analysis["node_types"].get(id(node.children[0])) == BYTE else "sitofp"
+            return getattr(self._builder, conversion)(source, ir.DoubleType(), name="cast_int_to_float")
         if source.type == ir.IntType(8).as_pointer() and target_type in (BYTE, INT8, INT32, INT64):
             return self._cast_string_to_int(target_type, source, node)
         if source.type == ir.IntType(8).as_pointer() and target_type in (FLOAT32, FLOAT64):
@@ -166,13 +174,35 @@ class CastCodegenMixin:
         target_llvm_type = _CAST_TO_LLVM_TYPE[target_type]
         source_width = source.type.width
         target_width = target_llvm_type.width
+        source_type = self._analysis["node_types"].get(id(node.children[0]))
+        if target_type == BYTE and source_type != BYTE:
+            self._guard_int_to_byte(source)
         if source_width == target_width:
             return source
         if source_width < target_width:
+            if source_type == BYTE:
+                return self._builder.zext(source, target_llvm_type, name="cast_zext")
             if target_type in (BYTE, INT8):
                 return source
             return self._builder.sext(source, target_llvm_type, name="cast_sext")
         return self._builder.trunc(source, target_llvm_type, name="cast_trunc")
+
+    def _guard_int_to_byte(self, source: ir.Value) -> None:
+        below = self._builder.icmp_signed("<", source, ir.Constant(source.type, 0), name="cast_invalid_int")
+        invalid = below
+        if source.type.width > 8:
+            above = self._builder.icmp_signed(">=", source, ir.Constant(source.type, 256), name="cast_byte_at_max")
+            invalid = self._builder.or_(below, above, name="cast_invalid_int")
+        trap_block = self._builder.function.append_basic_block("trap_invalid_byte_cast")
+        continue_block = self._builder.function.append_basic_block("after_byte_cast_guard")
+        self._builder.cbranch(invalid, trap_block, continue_block)
+        trap_builder = ir.IRBuilder(trap_block)
+        trap = self.module.globals.get("llvm.trap") or ir.Function(
+            self.module, ir.FunctionType(ir.VoidType(), ()), name="llvm.trap"
+        )
+        trap_builder.call(trap, ())
+        trap_builder.unreachable()
+        self._builder.position_at_end(continue_block)
 
     def _cast_float_to_float(self, target_type: SemanticType, source: ir.Value) -> ir.Value:
         if isinstance(source.type, ir.FloatType) and target_type == FLOAT64:

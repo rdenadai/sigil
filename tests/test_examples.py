@@ -40,7 +40,6 @@ SEMANTIC_FAILURES: dict[str, str] = {
 }
 
 CODEGEN_FAILURES: dict[str, str] = {
-    "03-primitive-types.sl": "character literal codegen",
     "04-operators.sl": "unary expression codegen",
     "05-strings-and-interpolation.sl": "string template codegen",
     "06-control-flow.sl": "loop codegen",
