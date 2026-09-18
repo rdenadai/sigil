@@ -628,6 +628,7 @@ class StatementAnalyzerMixin(AnalyzerBase):
             self.current_scope.define(node.value, class_symbol)
         previous_scope = self.current_scope
         class_symbol.bases = tuple(node.metadata.get("bases", ()))
+        class_symbol.is_abstract = bool(node.metadata.get("is_abstract", False))
         self._class_stack.append(class_symbol)
         self._enter_scope()
         self._push_type_parameters(class_symbol.type_parameters)
@@ -653,8 +654,6 @@ class StatementAnalyzerMixin(AnalyzerBase):
                 self._visit_ClassAttribute(member, class_symbol)
             elif member.type == ASTType.CLASS_METHOD:
                 self._visit_ClassMethod(member, class_symbol)
-        self._record_implicit_protocol_implementations(node, class_symbol)
-        self._validate_class_implements(node, class_symbol)
         self._leave_scope(previous_scope)
         self._pop_type_parameters()
         self._class_stack.pop()
@@ -728,47 +727,6 @@ class StatementAnalyzerMixin(AnalyzerBase):
             self._pop_type_parameters()
             self._protocol_self_type = None
             self._protocol_associated_types = ()
-
-    def _validate_class_implements(self, node: ASTNode, class_symbol: ClassSymbol) -> None:
-        implemented_protocols: set[str] = set()
-        for implementation in node.metadata.get("implements", ()):
-            protocol = self.current_scope.lookup(str(implementation.value))
-            if not isinstance(protocol, ProtocolSymbol):
-                self._raise_error(f"Unknown protocol '{implementation.value}'", implementation)
-            if protocol.name in implemented_protocols:
-                self._raise_error(f"Protocol '{protocol.name}' is implemented more than once", implementation)
-            implemented_protocols.add(protocol.name)
-            positional: list[SemanticType] = []
-            bindings: dict[str, SemanticType] = {}
-            for argument in implementation.children:
-                value = argument.children[0] if argument.type == ASTType.NAMED_ARGUMENT else argument
-                argument_type = self._type_from_ast(value)
-                if isinstance(argument_type, UnknownType) and value.type == ASTType.IDENTIFIER:
-                    self._raise_error(f"Unknown type '{value.value}'", value)
-                if argument.type == ASTType.NAMED_ARGUMENT:
-                    name = str(argument.value)
-                    if name not in protocol.associated_types:
-                        self._raise_error(f"Unknown associated type '{name}' on protocol '{protocol.name}'", argument)
-                    if name in bindings:
-                        self._raise_error(f"Duplicate associated type binding '{name}'", argument)
-                    bindings[name] = argument_type
-                else:
-                    positional.append(argument_type)
-            if len(positional) != len(protocol.type_parameters):
-                self._raise_error(
-                    f"Generic protocol '{protocol.name}' expects {len(protocol.type_parameters)} argument(s), "
-                    f"got {len(positional)}",
-                    implementation,
-                )
-            bindings.update(zip(protocol.type_parameters, positional, strict=True))
-            bindings["Self"] = class_symbol.type
-            self._infer_implemented_associated_types(protocol, class_symbol, node, bindings)
-            missing = [name for name in protocol.associated_types if name not in bindings]
-            if missing:
-                self._raise_error(
-                    f"Protocol '{protocol.name}' requires explicit associated type binding '{missing[0]}'", node
-                )
-            self._validate_protocol_conformance(protocol.type, class_symbol.type, node, tuple(positional), bindings)
 
     def _record_implicit_protocol_implementations(self, node: ASTNode, class_symbol: ClassSymbol) -> None:
         scope = self.current_scope.enclosing_scope or self.current_scope
@@ -955,16 +913,26 @@ class StatementAnalyzerMixin(AnalyzerBase):
             ),
             declaration=node,
             is_static=node.value.is_static,
+            is_abstract=node.value.is_abstract,
             type_parameters=method_parameters,
             type_parameter_bounds=function.type_parameter_bounds,
         )
         self._validate_type_parameter_bound_names(symbol, node)
+        if node.value.is_abstract_stub and not class_symbol.is_abstract:
+            self._raise_error("Bodyless methods are only valid in abstract classes", node)
+        if symbol.is_abstract:
+            if symbol.is_static:
+                self._raise_error("Abstract methods cannot be static", node)
+            if function.name == "new":
+                self._raise_error("Constructor 'new' cannot be abstract", node)
         inherited_method = None
         for base_name in class_symbol.mro[1:] if class_symbol.mro else class_symbol.bases:
             base = self.current_scope.lookup(base_name)
             inherited = base.methods.get(function.name) if isinstance(base, ClassSymbol) else None
             if inherited is not None:
                 inherited_method = inherited
+                if inherited.is_static != symbol.is_static:
+                    self._raise_error(f"Override '{function.name}' changes static dispatch", node)
                 inherited_signature = self._substitute_type(
                     inherited.type, self._base_type_bindings(class_symbol, base_name)
                 )
@@ -973,7 +941,12 @@ class StatementAnalyzerMixin(AnalyzerBase):
                 )
                 overriding_parameters = symbol.type.parameters if symbol.is_static else symbol.type.parameters[1:]
                 if function.name != "new" and (
-                    inherited_parameters != overriding_parameters or inherited_signature.returns != symbol.type.returns
+                    len(inherited.type_parameters) != len(symbol.type_parameters)
+                    or inherited.type_parameter_bounds != symbol.type_parameter_bounds
+                    or inherited_parameters != overriding_parameters
+                    or inherited_signature.returns != symbol.type.returns
+                    or inherited_signature.parameter_names[1 if not inherited.is_static else 0 :]
+                    != symbol.type.parameter_names[1 if not symbol.is_static else 0 :]
                 ):
                     self._raise_error(f"Override '{function.name}' has incompatible signature", node)
         if function.name != "new" and node.value.is_override != (inherited_method is not None):
@@ -983,5 +956,6 @@ class StatementAnalyzerMixin(AnalyzerBase):
         method_node = ASTNode(
             type=ASTType.FUNCTION_DECLARATION, value=function, children=node.children, token=node.token
         )
-        self._visit_function_body(method_node)
+        if not symbol.is_abstract:
+            self._visit_function_body(method_node)
         self._pop_type_parameters()

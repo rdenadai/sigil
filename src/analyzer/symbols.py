@@ -27,6 +27,7 @@ class FunctionSymbol(Symbol):
     signature: FunctionType = field(default_factory=lambda: FunctionType("callable"))
     declaration: Any = None
     is_static: bool = False
+    is_abstract: bool = False
     type_parameters: tuple[str, ...] = ()
     type_parameter_bounds: tuple[str | Any | None, ...] = ()
     is_builtin: bool = False
@@ -44,6 +45,7 @@ class ClassSymbol(Symbol):
     type_parameter_bounds: tuple[str | Any | None, ...] = ()
     protocol_implementations: dict[str, SemanticType] = field(default_factory=dict)
     protocol_specializations: dict[str, dict[tuple[SemanticType, ...], SemanticType]] = field(default_factory=dict)
+    is_abstract: bool = False
 
 
 @dataclass(slots=True)

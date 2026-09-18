@@ -82,27 +82,22 @@ type_argument = [ identifier, equal ], type;
    rejects duplicate/cyclic/inconsistent hierarchies, and resolves `super`
    through the active MRO rather than a hard-coded direct parent. *)
 class_block = indent, { class_member }, dedent;
-class_member = implements_declaration
-              | [ "static" ], [ "pub" ], [ "const" ], identifier,
+class_member = [ "static" ], [ "pub" ], [ "const" ], identifier,
                 [ colon, type ], [ equal, expression ], newline
              | [ "static" ], [ "pub" ], method_declaration
-             | abstract_method_signature;
+              | method_declaration;
 (* Class attributes and methods are private by default. `pub` explicitly opts
    a member into the public interface; there is no `private` modifier. *)
 method_declaration = [ "override" ], [ async ], [ reloadable ], function_keyword,
                      identifier, lparen, [ method_parameter,
                      { comma, method_parameter } ], rparen,
                       [ arrow, type ], [ effect_clause ], colon, block;
-abstract_method_signature = function_keyword, identifier, lparen,
-                           [ method_parameter,
-                           { comma, method_parameter } ], rparen,
-                           [ arrow, type ], [ effect_clause ], newline;
-(* A bodyless method signature is valid only inside an abstract class. A
-   concrete subclass must implement every inherited abstract method. *)
+(* An abstract method uses the normal colon-and-block form. A single `pass`,
+   `...`, or bare `return` statement marks it as declaration-only. A concrete
+   subclass must implement every inherited abstract method. *)
 (* Constructors are ordinary methods named `new`. `super(...)` continues
    cooperative construction through the concrete C3 MRO. *)
-implements_declaration = "implements", base_type_reference,
-                        { comma, base_type_reference }, newline;
+(* Protocol conformance is implicit; `impl` and `implements` are reserved and rejected. *)
 
 record_declaration = "record", identifier, [ type_parameters ], colon,
                     record_block;

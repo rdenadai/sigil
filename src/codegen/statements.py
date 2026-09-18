@@ -151,6 +151,8 @@ class StatementCodegenMixin:
                 self._emit_loop(statement, function_name, is_main)
                 if self._builder.block.is_terminated:
                     return True
+            elif statement.type in {ASTType.ELLIPSIS_LITERAL}:
+                continue
             elif statement.type not in {ASTType.NEWLINE}:
                 raise self._error(f"Unsupported statement in function: {statement.type}")
         return False

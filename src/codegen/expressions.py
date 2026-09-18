@@ -64,6 +64,12 @@ class ExpressionCodegenMixin:
                 return self._emit_protocol_value(node, expected_type)
         llvm_type = self._llvm_type(semantic_type)
         if (
+            expected_type is not None
+            and node.type == ASTType.CALL_EXPRESSION
+            and isinstance(expected_type, (ClassType, GenericType))
+        ):
+            llvm_type = self._llvm_type(expected_type)
+        if (
             isinstance(semantic_type, OptionType)
             and node.type != ASTType.NONE_LITERAL
             and self._analysis["node_types"].get(id(node)) != semantic_type
@@ -230,6 +236,12 @@ class ExpressionCodegenMixin:
                     )
                     result = self._builder.call(constructor, arguments, name="constructor_call")
                     self._release_call_temporaries(temporaries)
+                    if (
+                        result.type != llvm_type
+                        and isinstance(result.type, ir.PointerType)
+                        and isinstance(llvm_type, ir.PointerType)
+                    ):
+                        result = self._builder.bitcast(result, llvm_type, name="base_constructor_result")
                     return result
                 if node.children:
                     raise self._error(f"Class '{node.value}' has no constructor accepting arguments")
@@ -239,7 +251,16 @@ class ExpressionCodegenMixin:
                     substitutions = dict(
                         zip(getattr(symbol, "type_parameters", ()), semantic_type.arguments, strict=True)
                     )
-                return self._emit_empty_class_instance(constructor_name, llvm_type, substitutions)
+                result = self._emit_empty_class_instance(
+                    constructor_name, self._llvm_type(semantic_type), substitutions
+                )
+                if (
+                    result.type != llvm_type
+                    and isinstance(result.type, ir.PointerType)
+                    and isinstance(llvm_type, ir.PointerType)
+                ):
+                    result = self._builder.bitcast(result, llvm_type, name="base_constructor_result")
+                return result
             function_name = str(node.value)
             if node.metadata.get("local_function") and node.metadata.get("function_declaration_id") is not None:
                 function_name = f"{function_name}.local.{node.metadata['function_declaration_id']}"
@@ -846,7 +867,21 @@ class ExpressionCodegenMixin:
         )
         function = self.module.globals.get(specialized) if specialized else None
         if function is None and owner:
-            function = self.module.globals.get(f"{owner}.{member.value}")
+            function = self.module.globals.get(
+                f"{owner}.{member.value}.{method_suffix}" if method_suffix else f"{owner}.{member.value}"
+            )
+        if function is None and method_suffix:
+            return_type = self._analysis["node_types"].get(id(member))
+            parameter_types = tuple(member.metadata.get("bound_argument_types", ()))
+            if return_type is not None:
+                function = ir.Function(
+                    self.module,
+                    ir.FunctionType(
+                        self._llvm_type(return_type),
+                        [receiver.type, *[self._llvm_type(parameter) for parameter in parameter_types]],
+                    ),
+                    name=f"{layout_name}.{member.value}.{method_suffix}",
+                )
         if not isinstance(function, ir.Function):
             raise self._error(f"Cannot lower unresolved method '{member.value}'")
         if receiver.type != function.function_type.args[0]:
@@ -862,12 +897,16 @@ class ExpressionCodegenMixin:
             source_indices=member.metadata.get("bound_argument_source_indices"),
         )
         arguments = [receiver, *arguments]
-        if method_suffix and node.value != "super":
+        slot_key = str(member.value)
+        if method_suffix:
+            root = member.metadata.get("virtual_slot_root", owner)
+            slot_key = f"{root}::{member.value}.{method_suffix}"
+        if method_suffix and node.value != "super" and slot_key not in self._vtable_slots.get(layout_name, {}):
             result = self._builder.call(function, arguments, name="generic_method_call")
             self._release_call_temporaries(temporaries)
             return result
         if node.value != "super":
-            slot_index = self._vtable_slots[layout_name][str(member.value)]
+            slot_index = self._vtable_slots[layout_name][slot_key]
             vtable_pointer = self._builder.gep(
                 self._builder.load(
                     self._builder.gep(
@@ -920,6 +959,11 @@ class ExpressionCodegenMixin:
                 parameter_index = source_indices[source_index] if source_indices is not None else source_index
             expected_type = argument_types[parameter_index] if argument_types is not None else None
             argument = self._emit_expression(node, expected_type)
+            if expected_type is not None and not isinstance(expected_type, TypeParameterType):
+                expected_llvm_type = self._llvm_type(expected_type)
+                if isinstance(argument.type, ir.PointerType) and isinstance(expected_llvm_type, ir.PointerType):
+                    if argument.type != expected_llvm_type:
+                        argument = self._builder.bitcast(argument, expected_llvm_type, name="argument_cast")
             if parameter_index >= len(evaluated):
                 evaluated.extend([None] * (parameter_index + 1 - len(evaluated)))
             evaluated[parameter_index] = argument

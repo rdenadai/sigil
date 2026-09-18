@@ -426,6 +426,27 @@ class AnalyzerBase(NodeVisitor):
     def _is_assignable(self, target: SemanticType, value: SemanticType, node: ASTNode | None = None) -> bool:
         if target == value:
             return True
+        if isinstance(target, GenericType) and isinstance(target.base, ClassType):
+            actual = value.base if isinstance(value, GenericType) else value
+            if isinstance(actual, ClassType):
+                class_symbol = self.current_scope.lookup(actual.name)
+                if isinstance(class_symbol, ClassSymbol) and target.base.name in class_symbol.mro:
+                    bindings = self._base_type_bindings(
+                        class_symbol, target.base.name, value if isinstance(value, GenericType) else actual
+                    )
+                    actual_arguments = tuple(
+                        bindings[name]
+                        for name in getattr(self.current_scope.lookup(target.base.name), "type_parameters", ())
+                    )
+                    return len(actual_arguments) == len(target.arguments) and all(
+                        self._is_assignable(expected, actual_argument, node)
+                        for expected, actual_argument in zip(target.arguments, actual_arguments, strict=True)
+                    )
+                if isinstance(value, GenericType) and actual.name == target.base.name:
+                    return len(target.arguments) == len(value.arguments) and all(
+                        self._is_assignable(expected, actual_argument, node)
+                        for expected, actual_argument in zip(target.arguments, value.arguments, strict=True)
+                    )
         if isinstance(target, ProtocolType):
             self._validate_protocol_conformance(target, value, node)
             return True

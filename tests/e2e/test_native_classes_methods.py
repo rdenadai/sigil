@@ -40,7 +40,6 @@ def test_native_compiler_dispatches_protocol_method_and_field(tmp_path: Path) ->
     fn value(self) -> int32
 
 class Box:
-    implements Sized
     length: int32 = 41
 
     fn value(self) -> int32:
@@ -68,8 +67,7 @@ class Base:
         return 41
 
 class Child(Base):
-    implements Sized
-
+    marker: int32 = 0
 fn read(value: Sized) -> int32:
     return value.value()
 
@@ -97,8 +95,7 @@ class Base:
     padding: int32 = 7
 
 class Child(Left, Base):
-    implements Sized
-
+    marker: int32 = 0
 fn read(value: Sized) -> int32:
     return value.value()
 
@@ -117,8 +114,6 @@ def test_native_compiler_dispatches_protocol_self_argument(tmp_path: Path) -> No
     fn compare(self, other: Self) -> int32
 
 class Box:
-    implements Comparable
-
     fn compare(self, other: Self) -> int32:
         return 42
 
@@ -143,11 +138,9 @@ protocol Outer:
     child: Inner
 
 class Leaf:
-    implements Inner
     value: int32 = 42
 
 class Box:
-    implements Outer
     child: Inner
 
     fn new(child: Inner):
@@ -174,8 +167,7 @@ class Base:
     value: int32 = 42
 
 class Child(Base):
-    implements Sized
-
+    marker: int32 = 0
 fn read(value: Sized) -> int32:
     return value.value
 
@@ -217,7 +209,6 @@ def test_native_compiler_reboxes_protocol_self_return(tmp_path: Path) -> None:
     value: int32
 
 class Box:
-    implements Cloneable
     value: int32 = 42
 
     fn clone(self) -> Box:
@@ -240,8 +231,6 @@ def test_native_compiler_reboxes_protocol_option_self_return(tmp_path: Path) -> 
     fn clone(self) -> Option[Self]
 
 class Box:
-    implements Cloneable
-
     fn clone(self) -> Option[Box]:
         return self
 
@@ -262,7 +251,6 @@ def test_native_compiler_owns_managed_protocol_field_replacement(tmp_path: Path)
     values: list[int32]
 
 class Box:
-    implements Buffer
     values: list[int32]
 
     fn new(values: list[int32]):
@@ -287,7 +275,6 @@ def test_native_compiler_preserves_managed_protocol_field_argument(tmp_path: Pat
     values: list[int32]
 
 class Box:
-    implements Buffer
     values: list[int32]
 
     fn new(values: list[int32]):
@@ -314,8 +301,6 @@ def test_native_compiler_returns_concrete_value_as_protocol(tmp_path: Path) -> N
     fn value(self) -> int32
 
 class Box:
-    implements Sized
-
     fn value(self) -> int32:
         return 42
 
@@ -338,7 +323,6 @@ def test_native_compiler_updates_protocol_field_with_compound_assignment(tmp_pat
     value: int32
 
 class Box:
-    implements Counter
     value: int32 = 1
 
 fn increment(counter: Counter) -> int32:
@@ -361,8 +345,6 @@ def test_native_compiler_dispatches_associated_option_return(tmp_path: Path) -> 
     fn get(self) -> Option[Item]
 
 class Box:
-    implements Producer[Item=int32]
-
     fn get(self) -> Option[int32]:
         return 41
 
@@ -387,7 +369,6 @@ def test_native_compiler_dispatches_distinct_generic_protocol_specializations(tm
     fn get(self) -> Item
 
 class Box[T]:
-    implements Producer[Item=T]
     value: T
 
     fn new(value: T):

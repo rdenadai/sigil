@@ -45,3 +45,19 @@ def test_override_keyword_requires_inherited_method() -> None:
     with pytest.raises(ExceptionGroup) as error:
         SemanticAnalyzer(Parser(Lexer("override.sl", source.splitlines()).tokenize()).parse()).analyze()
     assert any("only valid" in str(item) for item in error.value.exceptions)
+
+
+def test_override_parameter_names_must_match() -> None:
+    source = """
+    class Base:
+        fn get(self, value: int32) -> int32:
+            return value
+
+    class Child(Base):
+        override fn get(self, other: int32) -> int32:
+            return other
+    """
+    with pytest.raises(ExceptionGroup) as error:
+        SemanticAnalyzer(Parser(Lexer("override_parameter_name.sl", source.splitlines()).tokenize()).parse()).analyze()
+
+    assert any("incompatible signature" in str(item) for item in error.value.exceptions)

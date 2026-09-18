@@ -225,6 +225,8 @@ class ASTClassMethod:
     is_static: bool
     is_pub: bool
     is_override: bool = False
+    is_abstract: bool = False
+    is_abstract_stub: bool = False
 
 
 @dataclass(slots=True)

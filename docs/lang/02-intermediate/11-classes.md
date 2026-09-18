@@ -98,13 +98,14 @@ analyzer rule; the parser records the choice in the member's `is_pub` metadata.
 
 ## Abstract Classes
 
-An abstract class may contain concrete methods and bodyless method signatures.
+An abstract class may contain concrete methods and methods marked as abstract.
 Every concrete subclass must implement inherited abstract methods before it can
 be instantiated:
 
 ```sigil
 abstract class Shape:
-  fn area(self) -> float64
+  fn area(self) -> float64:
+    pass
 
   fn describe(self) -> string:
     return 'shape'
@@ -131,9 +132,9 @@ let shape = Shape()
 ```
 
 An abstract class can still define state, constructors, and concrete behavior.
-An abstract method is a declaration-only member and must omit its colon and
-indented body. Abstract members are currently reserved by the lexer and
-normative grammar; parser and analyzer support remain pending.
+An abstract method must use a colon and indented block. A block containing only
+`pass`, `...`, or bare `return` marks the method as declaration-only. Methods
+without this colon-and-block form are invalid.
 
 `main()` and `main() -> None` represent a no-value entry point. `return`,
 `return None`, or no return all generate native status code `0`. To return a

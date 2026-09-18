@@ -36,10 +36,52 @@ def test_protocol_declaration_with_self_type(parse: Callable[[str], dict[str, An
     assert find_first(ast, "ProtocolDeclaration") is not None
 
 
-@future("docs/lang/02-intermediate/11-classes.md: abstract class declarations")
 def test_abstract_class_declaration(parse: Callable[[str], dict[str, Any]]) -> None:
-    ast = parse("abstract class Shape:\n    fn area(self) -> float64\n")
-    assert find_first(ast, "AbstractClassDeclaration") is not None
+    ast = parse("abstract class Shape:\n    fn area(self) -> float64:\n        pass\n")
+    declaration = find_first(ast, "ClassDeclaration")
+    assert declaration is not None
+    assert declaration.metadata["is_abstract"] is True
+    assert declaration.children[0].value.is_abstract is True
+
+
+def test_abstract_method_requires_body_marker_and_preserves_typed_signature(
+    parse: Callable[[str], dict[str, Any]],
+) -> None:
+    ast = parse("abstract class Shape:\n    fn scale(self, factor: float64) -> float64:\n        ...\n")
+    declaration = find_first(ast, "ClassDeclaration")
+    assert declaration is not None
+    method = declaration.children[0].value.fn
+    assert method.params[1].name == "factor"
+    assert method.params[1].value == "FLOAT64"
+    assert declaration.children[0].value.is_abstract is True
+
+
+def test_parser_rejects_explicit_protocol_implementation_syntax(parse: Callable[[str], dict[str, Any]]) -> None:
+    with pytest.raises(ExceptionGroup):
+        parse("class User:\n    implements Named\n")
+    with pytest.raises(ExceptionGroup):
+        parse("class User:\n    impl Named\n")
+
+
+def test_abstract_class_allows_concrete_method_body(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse("abstract class Shape:\n    fn scale(self, factor: float64) -> float64:\n        return factor\n")
+    declaration = find_first(ast, "ClassDeclaration")
+    assert declaration is not None
+    assert declaration.children[0].value.is_abstract is False
+
+
+def test_abstract_method_requires_colon_and_body(parse: Callable[[str], dict[str, Any]]) -> None:
+    with pytest.raises(ExceptionGroup):
+        parse("abstract class Shape:\n    fn area(self) -> float64\n")
+
+
+def test_abstract_method_preserves_method_type_parameters(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse("abstract class Mapper:\n    fn transform[U](self, value: U) -> U:\n        ...\n")
+    declaration = find_first(ast, "ClassDeclaration")
+    assert declaration is not None
+    method = declaration.children[0].value.fn
+    assert method.type_parameters == ("U",)
+    assert method.params[1].type_name == "U"
 
 
 def test_multiple_inheritance_parser_preserves_declared_base_order(parse: Callable[[str], dict[str, Any]]) -> None:

@@ -547,6 +547,8 @@ class ExpressionAnalyzerMixin(CallableAnalyzerMixin, AnalyzerBase):
             return node
         symbol = self.current_scope.lookup(str(node.value))
         if isinstance(symbol, ClassSymbol):
+            if symbol.is_abstract:
+                self._raise_error(f"Cannot construct abstract class '{symbol.name}'", node)
             constructor = symbol.methods.get("new")
             if constructor is not None:
                 signature = self._specialize_class_call(node, constructor.type, symbol)
@@ -990,6 +992,8 @@ class ExpressionAnalyzerMixin(CallableAnalyzerMixin, AnalyzerBase):
         if isinstance(member, ASTNode) and member.type == ASTType.CALL_EXPRESSION:
             if member_name == "new" and not isinstance(receiver, ClassSymbol):
                 self._raise_error("Constructor 'new' must be called on its class", member)
+            if member_name == "new" and class_symbol.is_abstract:
+                self._raise_error(f"Cannot construct abstract class '{class_symbol.name}'", member)
             method = self._find_method(class_symbol, member_name)
             if method is None:
                 self._raise_error(f"Unknown member '{member_name}' on '{class_symbol.name}'", member)
@@ -998,10 +1002,13 @@ class ExpressionAnalyzerMixin(CallableAnalyzerMixin, AnalyzerBase):
             bindings = self._class_type_bindings(receiver_type, class_symbol)
             method_signature = self._method_signature(class_symbol, receiver_type, member_name, method.type, bindings)
             member.metadata["resolved_method_owner"] = self._method_owner(class_symbol, member_name)
+            member.metadata["receiver_class"] = class_name
             if method.type_parameters:
                 for argument in member.children:
                     self._safe_visit(argument.children[0] if argument.type == ASTType.NAMED_ARGUMENT else argument)
                 method_signature = self._specialize_call(member, method_signature, method)
+                root = self._virtual_method_root(class_symbol, member_name)
+                member.metadata["virtual_slot_root"] = root
             self._check_call(member, method_signature, bound=not method.is_static)
             self._record_type(member, method_signature.returns)
             self._record_type(node, method_signature.returns)
@@ -1036,6 +1043,14 @@ class ExpressionAnalyzerMixin(CallableAnalyzerMixin, AnalyzerBase):
             if isinstance(symbol, ClassSymbol) and name in symbol.methods:
                 return owner
         return None
+
+    def _virtual_method_root(self, class_symbol: ClassSymbol, name: str) -> str:
+        """Return the oldest declaration that owns a virtual method slot."""
+        for owner in reversed(class_symbol.mro or (class_symbol.name,)):
+            symbol = self.current_scope.lookup(owner)
+            if isinstance(symbol, ClassSymbol) and name in symbol.methods:
+                return owner
+        return class_symbol.name
 
     def _member_type(self, class_symbol: ClassSymbol, receiver_type: SemanticType, name: str) -> SemanticType:
         """Resolve member type through one or more parameterized base classes."""

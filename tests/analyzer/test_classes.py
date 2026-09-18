@@ -3,6 +3,7 @@ from pathlib import Path
 import pytest
 
 from src.analyzer import SemanticAnalyzer
+from src.analyzer.schema import SemanticError
 from src.lexer import Lexer
 from src.parser import Parser
 
@@ -60,3 +61,194 @@ fn main() -> None:
     with pytest.raises(ExceptionGroup) as excinfo:
         SemanticAnalyzer(ast).analyze()
     assert "must be called on its class" in str(excinfo.value.exceptions[0])
+
+
+def test_abstract_class_may_declare_bodyless_method() -> None:
+    source = """abstract class Shape:
+    fn area(self) -> float64:
+        pass
+
+fn area_of(shape: Shape) -> float64:
+    return shape.area()
+"""
+    ast = Parser(Lexer("abstract.sl", source.splitlines()).tokenize()).parse()
+
+    result = SemanticAnalyzer(ast).analyze()
+
+    assert result["diagnostics"] == []
+
+
+def test_concrete_class_must_implement_abstract_method() -> None:
+    source = """abstract class Shape:
+    fn area(self) -> float64:
+        ...
+
+class Circle(Shape):
+    radius: float64
+"""
+    ast = Parser(Lexer("missing_abstract.sl", source.splitlines()).tokenize()).parse()
+
+    with pytest.raises(SemanticError) as excinfo:
+        SemanticAnalyzer(ast).analyze()
+    assert "does not implement abstract method 'area'" in str(excinfo.value)
+
+
+def test_concrete_class_rejects_bodyless_method() -> None:
+    source = """class Shape:
+    fn area(self) -> float64:
+        pass
+"""
+    ast = Parser(Lexer("concrete_stub.sl", source.splitlines()).tokenize()).parse()
+
+    with pytest.raises(ExceptionGroup) as excinfo:
+        SemanticAnalyzer(ast).analyze()
+
+    assert "only valid in abstract classes" in str(excinfo.value.exceptions[0])
+
+
+def test_abstract_class_can_be_completed_by_concrete_override() -> None:
+    source = """abstract class Shape:
+    fn area(self) -> float64:
+        return
+
+class Circle(Shape):
+    radius: float64
+
+    override fn area(self) -> float64:
+        return self.radius
+"""
+    ast = Parser(Lexer("complete_abstract.sl", source.splitlines()).tokenize()).parse()
+
+    result = SemanticAnalyzer(ast).analyze()
+
+    assert result["diagnostics"] == []
+
+
+def test_abstract_subclass_may_defer_obligation_to_concrete_descendant() -> None:
+    source = """abstract class Shape:
+    fn area(self) -> float64:
+        pass
+
+abstract class PartialShape(Shape):
+    fn describe(self) -> string:
+        return 'partial'
+
+class Circle(PartialShape):
+    radius: float64
+
+    override fn area(self) -> float64:
+        return self.radius
+"""
+    ast = Parser(Lexer("abstract_chain.sl", source.splitlines()).tokenize()).parse()
+
+    result = SemanticAnalyzer(ast).analyze()
+
+    assert result["diagnostics"] == []
+
+
+def test_abstract_class_cannot_be_constructed() -> None:
+    source = """abstract class Shape:
+    fn area(self) -> float64:
+        pass
+
+fn main() -> None:
+    let shape = Shape()
+"""
+    ast = Parser(Lexer("construct_abstract.sl", source.splitlines()).tokenize()).parse()
+
+    with pytest.raises(ExceptionGroup) as excinfo:
+        SemanticAnalyzer(ast).analyze()
+    assert "abstract" in str(excinfo.value.exceptions[0]).lower()
+
+
+def test_abstract_class_new_cannot_be_called() -> None:
+    source = """abstract class Shape:
+    fn new() -> Shape:
+        return self
+
+    fn area(self) -> float64:
+        pass
+
+fn main() -> None:
+    let shape = Shape.new()
+"""
+    ast = Parser(Lexer("abstract_new.sl", source.splitlines()).tokenize()).parse()
+
+    with pytest.raises(ExceptionGroup) as excinfo:
+        SemanticAnalyzer(ast).analyze()
+    assert "abstract" in str(excinfo.value.exceptions[0]).lower()
+
+
+def test_abstract_static_method_is_rejected() -> None:
+    source = """abstract class Shape:
+    static fn area() -> float64:
+        pass
+"""
+    ast = Parser(Lexer("abstract_static.sl", source.splitlines()).tokenize()).parse()
+
+    with pytest.raises(ExceptionGroup) as excinfo:
+        SemanticAnalyzer(ast).analyze()
+    assert "cannot be static" in str(excinfo.value.exceptions[0])
+
+
+def test_abstract_constructor_stub_is_rejected() -> None:
+    source = """abstract class Shape:
+    fn new() -> Shape:
+        pass
+"""
+    ast = Parser(Lexer("abstract_constructor.sl", source.splitlines()).tokenize()).parse()
+
+    with pytest.raises(ExceptionGroup) as excinfo:
+        SemanticAnalyzer(ast).analyze()
+    assert "Constructor 'new' cannot be abstract" in str(excinfo.value.exceptions[0])
+
+
+def test_generic_abstract_method_is_allowed() -> None:
+    source = """abstract class Mapper:
+    fn transform[T](self, value: T) -> T:
+        pass
+"""
+    ast = Parser(Lexer("generic_abstract.sl", source.splitlines()).tokenize()).parse()
+
+    result = SemanticAnalyzer(ast).analyze()
+
+    assert result["diagnostics"] == []
+
+
+def test_generic_abstract_method_override_and_assignment_are_valid() -> None:
+    source = """abstract class Mapper[T]:
+    fn transform[U](self, value: U) -> U:
+        pass
+
+class IntMapper(Mapper[int32]):
+    override fn transform[U](self, value: U) -> U:
+        return value
+
+fn use(mapper: Mapper[int32]) -> int32:
+    return mapper.transform[int32](7)
+
+fn main() -> int32:
+    let mapper: Mapper[int32] = IntMapper()
+    return use(mapper)
+"""
+    ast = Parser(Lexer("generic_abstract_complete.sl", source.splitlines()).tokenize()).parse()
+
+    result = SemanticAnalyzer(ast).analyze()
+
+    assert result["diagnostics"] == []
+
+
+def test_generic_abstract_method_cannot_be_overridden_by_nongeneric_method() -> None:
+    source = """abstract class Base:
+    fn convert[T](self) -> int32:
+        pass
+
+class Invalid(Base):
+    override fn convert(self) -> int32:
+        return 1
+"""
+    ast = Parser(Lexer("generic_override_mismatch.sl", source.splitlines()).tokenize()).parse()
+
+    with pytest.raises(ExceptionGroup) as excinfo:
+        SemanticAnalyzer(ast).analyze()
+    assert "incompatible signature" in str(excinfo.value.exceptions[0])

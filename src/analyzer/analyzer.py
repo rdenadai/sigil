@@ -151,6 +151,7 @@ class SemanticAnalyzer(
                     bases=bases,
                     type_parameters=type_parameters,
                     type_parameter_bounds=node.metadata.get("type_parameter_bounds", ()),
+                    is_abstract=bool(node.metadata.get("is_abstract", False)),
                 ),
             )
         for node in self._ast.get("body", []):
@@ -294,7 +295,38 @@ class SemanticAnalyzer(
         self._predeclare_classes()
         self._predeclare_compile_time_values()
         self._predeclare_functions()
-        return super().analyze()
+        result = super().analyze()
+        for node in self._ast.get("body", []):
+            if node.type != ASTType.CLASS_DECLARATION:
+                continue
+            class_symbol = self.current_scope.lookup(node.value)
+            if isinstance(class_symbol, ClassSymbol):
+                self._record_implicit_protocol_implementations(node, class_symbol)
+        self._validate_abstract_classes()
+        return result
+
+    def _validate_abstract_classes(self) -> None:
+        """Reject concrete classes that retain abstract methods."""
+        nodes = {node.value: node for node in self._ast.get("body", []) if node.type == ASTType.CLASS_DECLARATION}
+        for name, symbol in self.current_scope.symbols.items():
+            if not isinstance(symbol, ClassSymbol) or symbol.is_abstract:
+                continue
+            abstract_methods: dict[str, FunctionSymbol] = {}
+            for owner_name in reversed(symbol.mro or (name,)):
+                owner = self.current_scope.lookup(owner_name)
+                if not isinstance(owner, ClassSymbol):
+                    continue
+                for method_name, method in owner.methods.items():
+                    if method.is_abstract:
+                        abstract_methods[method_name] = method
+                    else:
+                        abstract_methods.pop(method_name, None)
+            if abstract_methods:
+                missing = next(iter(abstract_methods))
+                self._raise_error(
+                    f"Concrete class '{name}' does not implement abstract method '{missing}'",
+                    nodes.get(name),
+                )
 
     def _predeclare_compile_time_values(self) -> None:
         """Snapshot top-level integer bindings before function signatures resolve."""
