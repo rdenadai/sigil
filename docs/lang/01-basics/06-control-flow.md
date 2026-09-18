@@ -1,12 +1,16 @@
 # Control Flow
 
-> **Status:** parser-only
+> **Status:** executable loop and jump statements; for-loop iteration across
+> ranges, arrays, lists, sets, and strings. Tuples and maps remain
+> parser-only for iteration.
 
 ## Overview
 
-Conditional and loop statements are parsed into AST nodes. The parser supports
-`if`, `else if`, `else`, `loop`, `for`, `break`, and `continue`. Execution,
-loop-context checks, and condition typing are outside the parser.
+Sigil lowers `if`, `else if`, `else`, `loop`, `for`, `break`, and `continue`
+through the full pipeline. Conditions must be `bool`; the analyzer rejects
+non-boolean loop conditions and jump statements that escape their enclosing
+loop. The codegen reuses a single `_loop_targets` stack to resolve `break`
+and `continue` against the nearest enclosing loop.
 
 ## Syntax
 
@@ -19,48 +23,109 @@ for_statement   = 'for', binding, [ ',', binding ], 'in', expression, ':', block
 binding         = identifier | '_'
 ```
 
-Each block starts on the following indented line. A `loop` without a condition
-is syntactically valid. A `for` statement accepts one or two bindings.
+A `loop` without a condition runs until `break` or a function return.
+Conditional loops re-evaluate the condition before every iteration; a
+condition that starts as `false` runs the body zero times.
 
 ## Semantics
 
-The parser preserves the condition on an `if` or conditional `loop`, the
-iterable on a `for`, and the statements in each indented body. `break` and
-`continue` are standalone statement nodes. The parser does not determine
-truthiness, iteration order, scope, or whether a jump occurs inside a loop.
+### `loop`
+
+```sigil
+loop:
+    body
+
+loop condition:
+    body
+```
+
+- `loop:` is infinite unless `break` or `return` exits the body.
+- `loop condition:` re-evaluates `condition` before every iteration.
+- The condition must have type `bool`. Truthiness conversion is not
+  performed.
+- `continue` jumps back to the condition recheck and re-evaluates it.
+- `break` exits the nearest enclosing loop and resumes after the loop.
+- A conditional loop whose condition is initially `false` executes zero
+  times.
+- Managed values allocated inside one body iteration are released on
+  normal fallthrough, `continue`, and `break`.
+
+### `for`
+
+```sigil
+for binding in iterable:
+    body
+
+for index, value in iterable:
+    body
+```
+
+`for` supports the following iterable categories with one or two bindings:
+
+| Iterable | One binding | Two bindings |
+|---|---|---|
+| `RangeType` (`a..b`, `a..=b`, `range(n)`, `range(a, b)`, `range(a, b, s)`); integer element type only | current value | rejected |
+| `array[T, N]` | element | `index, element` |
+| `list[T]` where `T` is `int32`, `int64`, `float32`, `float64`, or `bool` | element | `index, element` |
+| `set[T]` where `T` is `int32`, `float64`, or `bool` | element | `index, element` (order not guaranteed) |
+| `string` | `int8` byte | `index, byte` |
+
+Other element types (for example `string` or `complex`) currently raise a
+codegen error at `for` lowering time.
+
+`break` and `continue` target the nearest enclosing loop. The loop body
+runs in a fresh lexical scope; bindings do not overwrite outer variables
+after the loop exits. Two bindings reject iterables that cannot provide a
+meaningful index/value pair.
+
+Ranges use exclusive `..` and inclusive `..=`. Descending bounds iterate
+downwards. The loop step is selected from the bounds (positive or
+negative). A zero step traps with `llvm.trap`. The inclusive endpoint
+range `2147483647..=2147483647` exits after a single iteration because
+the next step would overflow.
+
+### Jump targets
+
+`break` and `continue` always target the nearest enclosing loop. The
+analyzer rejects `break` or `continue` outside any loop and rejects jumps
+that escape a function, local function, method, or lambda boundary. A
+nested callable declared inside a loop body starts with its own loop
+context; jumps inside that callable do not escape into the outer loop.
 
 ## Examples
 
 ```sigil
-if score > 0:
-  print('positive')
-else if score == 0:
-  print('zero')
-else:
-  print('negative')
+loop x > 0:
+    if x == 2:
+        x -= 1
+        continue
+    if x == 1:
+        break
+    x -= 1
 
-loop:
-  break
-
-let items: list[Option[int32]] = [None]
 for item in items:
-  if item == None:
-    continue
-  print(item)
-```
+    if item == None:
+        continue
+    print(item)
 
-Indexed iteration is represented by the two bindings supplied by the source;
-the meaning of the index is a runtime responsibility.
+for index, value in values:
+    if index == 0:
+        continue
+    print(value)
+```
 
 ## Edge cases
 
 - A missing `:` or indented body is a parse error.
 - A third binding in a `for` header is invalid.
-- `break` and `continue` parse even when semantic loop validation is not run.
-- `else` must follow an `if` chain; `else if` is parsed as part of that chain.
+- `break` and `continue` outside any loop are semantic errors.
+- `else` must follow an `if` chain; `else if` is parsed as part of that
+  chain.
 
 ## See also
 
 - [Comments and layout](01-comments-and-layout.md) for indentation rules.
 - [Ranges](../02-intermediate/09-ranges.md) for a common `for` iterable.
+- [Collections](../02-intermediate/08-collections.md) for collection
+  iteration.
 - [Operators](04-operators.md) for conditions and assignment expressions.

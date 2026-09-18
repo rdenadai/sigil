@@ -1156,3 +1156,159 @@ def test_string_arena_handles_repeated_input_allocations(tmp_path: Path) -> None
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout == "1\n" * 100
+
+
+def test_loop_with_false_condition_runs_zero_times(tmp_path: Path) -> None:
+    """A `loop` whose condition is initially false executes zero times."""
+    result = _run_and_capture(
+        tmp_path,
+        """fn main() -> None:
+    let x: int32 = 0
+    loop x > 0:
+        print(1)
+    print(2)
+""",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "2\n"
+
+
+def test_loop_condition_re_evaluates_each_iteration(tmp_path: Path) -> None:
+    """Conditional `loop` re-evaluates the condition before each iteration."""
+    result = _run_and_capture(
+        tmp_path,
+        """fn main() -> None:
+    let x: int32 = 3
+    loop x > 0:
+        print(x)
+        x -= 1
+""",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "3\n2\n1\n"
+
+
+def test_loop_break_terminates_immediately(tmp_path: Path) -> None:
+    """Unconditional `loop:` exits on the first `break`."""
+    result = _run_and_capture(
+        tmp_path,
+        """fn main() -> None:
+    let x: int32 = 0
+    loop:
+        x += 1
+        if x == 3:
+            break
+    print(x)
+""",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "3\n"
+
+
+def test_loop_continue_rechecks_condition(tmp_path: Path) -> None:
+    """`continue` re-evaluates the condition before re-entering the body."""
+    result = _run_and_capture(
+        tmp_path,
+        """fn main() -> None:
+    let x: int32 = 5
+    loop x > 0:
+        x -= 1
+        if x == 3:
+            continue
+        print(x)
+""",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "4\n2\n1\n0\n"
+
+
+def test_loop_nested_break_targets_inner_loop_only(tmp_path: Path) -> None:
+    """An inner `break` does not exit the outer loop."""
+    result = _run_and_capture(
+        tmp_path,
+        """fn main() -> None:
+    for outer in 0..3:
+        for inner in 0..3:
+            if inner == 2:
+                break
+            print(inner)
+        print(outer)
+""",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "0\n1\n0\n0\n1\n1\n0\n1\n2\n"
+
+
+def test_infinite_loop_with_return_propagates_termination(tmp_path: Path) -> None:
+    """An unconditional `loop:` whose body always returns compiles and returns
+    the value via the loop body rather than falling through to dead code."""
+    result = _run_and_capture(
+        tmp_path,
+        """fn pick(choice: int32) -> int32:
+    loop:
+        if choice == 7:
+            return 42
+        return choice
+
+fn main() -> None:
+    print(pick(7))
+    print(pick(3))
+""",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "42\n3\n"
+
+
+def test_loop_continue_releases_managed_local_each_iteration(tmp_path: Path) -> None:
+    """Managed locals declared before a conditional `continue` must be released
+    on both the continue path and the fallthrough path."""
+    result = _run_and_capture(
+        tmp_path,
+        """fn main() -> None:
+    let x: int32 = 5
+    loop x > 0:
+        let items: list[int32] = [x]
+        if x == 5:
+            x := 4
+            continue
+        x -= 1
+""",
+    )
+    assert result.returncode == 0, result.stderr
+
+
+def test_loop_break_releases_managed_local_each_iteration(tmp_path: Path) -> None:
+    """Managed locals declared before a conditional `break` must be released
+    on both the break path and the fallthrough path."""
+    result = _run_and_capture(
+        tmp_path,
+        """fn main() -> None:
+    let x: int32 = 0
+    loop x < 5:
+        let items: list[int32] = [x]
+        if x == 3:
+            break
+        x += 1
+""",
+    )
+    assert result.returncode == 0, result.stderr
+
+
+def test_loop_nested_managed_locals_cleanup(tmp_path: Path) -> None:
+    """Nested managed locals inside if branches inside a loop body must be
+    released exactly once on every exit path (continue, break, fallthrough)."""
+    result = _run_and_capture(
+        tmp_path,
+        """fn main() -> None:
+    let x: int32 = 3
+    loop x > 0:
+        let outer: list[int32] = [x]
+        if x == 3:
+            x := 2
+            continue
+        if x == 1:
+            break
+        x -= 1
+""",
+    )
+    assert result.returncode == 0, result.stderr

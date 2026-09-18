@@ -149,6 +149,10 @@ class StatementCodegenMixin:
             elif statement.type == ASTType.FOR_STATEMENT:
                 if self._emit_for(statement, function_name, is_main):
                     return True
+            elif statement.type == ASTType.LOOP_STATEMENT:
+                self._emit_loop(statement, function_name, is_main)
+                if self._builder.block.is_terminated:
+                    return True
             elif statement.type not in {ASTType.NEWLINE}:
                 raise self._error(f"Unsupported statement in function: {statement.type}")
         return False
@@ -482,6 +486,63 @@ class StatementCodegenMixin:
         self._builder.position_at_end(exit_block)
         return False
 
+    def _emit_loop(self, node, function_name: str, is_main: bool = False) -> bool:
+        """Lower a `loop:` or `loop <bool>:` statement.
+
+        The CFG has three blocks: ``loop_cond`` (optional), ``loop_body``,
+        and ``loop_exit``. ``break`` and ``continue`` target the nearest
+        loop via ``_loop_targets``. The optional condition is re-evaluated
+        at the top of every iteration; ``continue`` jumps straight back to
+        the condition recheck.
+
+        Returns ``True`` when the body always exits via ``return`` (an
+        unconditional loop with a body that guarantees return propagates
+        termination to the enclosing function).
+        """
+        body_block = self._builder.function.append_basic_block("loop_body")
+        exit_block = self._builder.function.append_basic_block("loop_exit")
+        if node.value is None:
+            condition_block = body_block
+            self._builder.branch(body_block)
+        else:
+            condition_block = self._builder.function.append_basic_block("loop_cond")
+            self._builder.branch(condition_block)
+            self._builder.position_at_end(condition_block)
+            condition = self._emit_expression(node.value)
+            self._builder.cbranch(condition, body_block, exit_block)
+        self._builder.position_at_end(body_block)
+        body_snapshot = self._cleanup_snapshot()
+        saved_scope = self._save_local_scope()
+        previous_targets = list(self._loop_targets)
+        self._loop_targets.append((condition_block, exit_block, body_snapshot))
+        try:
+            body_terminated = self._emit_function_block(node.children, function_name, is_main)
+        finally:
+            self._loop_targets.pop()
+            self._loop_targets[:] = previous_targets
+            self._restore_local_scope(saved_scope)
+        if body_terminated:
+            self._discard_tracked_since(body_snapshot)
+            if node.value is None:
+                is_reachable = any(
+                    block.terminator is not None and exit_block in block.terminator.operands
+                    for block in self._builder.function.basic_blocks
+                    if block is not exit_block
+                )
+                if is_reachable:
+                    self._builder.position_at_end(exit_block)
+                else:
+                    self._builder.position_at_end(exit_block)
+                    self._builder.unreachable()
+                return True
+            self._builder.position_at_end(exit_block)
+            return False
+        self._release_tracked_since(body_snapshot)
+        self._discard_tracked_since(body_snapshot)
+        self._builder.branch(condition_block)
+        self._builder.position_at_end(exit_block)
+        return False
+
     def _element_suffix(self, element_type) -> str:
         from src.analyzer.types import (
             BOOL,
@@ -635,6 +696,10 @@ class StatementCodegenMixin:
                 self._emit_assert(statement)
             elif statement.type == ASTType.FOR_STATEMENT:
                 if self._emit_for(statement, "main", is_main=True):
+                    return
+            elif statement.type == ASTType.LOOP_STATEMENT:
+                self._emit_loop(statement, "main", is_main=True)
+                if self._builder.block.is_terminated:
                     return
             elif statement.type not in {ASTType.NEWLINE}:
                 raise self._error(f"Unsupported statement in main: {statement.type}")

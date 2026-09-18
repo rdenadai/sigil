@@ -10,11 +10,10 @@ fn main() -> None:
     # `else if` and `else` chain alternatives.
     if x == 0:
         print('zero')
+    else if x < 0:
+        print('negative')
     else:
-        if x < 0:
-            print('negative')
-        else:
-            print('positive (else branch)')
+        print('positive (else branch)')
 
     # `loop` checks its condition before each iteration.
     loop x > 0:
@@ -26,3 +25,7 @@ fn main() -> None:
             # `break` exits the loop.
             break
         x -= 1
+
+    # `for` iterates over ranges, arrays, lists, sets, and strings.
+    for i in 0..3:
+        print(i)

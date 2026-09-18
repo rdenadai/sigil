@@ -500,15 +500,18 @@ class ExpressionAnalyzerMixin(CallableAnalyzerMixin, AnalyzerBase):
         else:
             return_type = self._annotation_type(declaration.return_type, declaration.return_type_name)
         previous_scope = self.current_scope
+        previous_loop_depth = self._loop_depth
         self._enter_scope()
         for param, parameter_type in zip(declaration.params, parameters, strict=True):
             self.current_scope.define(
                 param.name, VariableSymbol(param.name, parameter_type, is_mutable=True, is_initialized=True)
             )
         self._function_return_types.append(return_type)
+        self._loop_depth = 0
         for child in node.children:
             self._safe_visit(child)
         self._function_return_types.pop()
+        self._loop_depth = previous_loop_depth
         self._leave_scope(previous_scope)
         self._record_type(
             node,
