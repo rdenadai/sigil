@@ -1,0 +1,577 @@
+"""Expression lowering mixin."""
+
+from __future__ import annotations
+
+
+from llvmlite import ir
+
+from src.analyzer.symbols import ClassSymbol
+from src.analyzer.types import (
+    BOOL,
+    ArrayType,
+    INT64,
+    ClassType,
+    CollectionType,
+    GenericType,
+    RecordType,
+    MapType,
+    OptionType,
+    TypeParameterType,
+)
+from src.parser.schema import ASTNode, ASTType
+
+
+class CallsCodegenMixin:
+    def _emit_member_access(
+        self, node: ASTNode, receiver_override=None, receiver_type_override=None, receiver_slot_override=None
+    ) -> ir.Value:
+        """Emit LLVM for member access and method dispatch."""
+        receiver_name = "self" if node.value == "super" else str(node.value)
+        member = node.children[0]
+        class_symbol = self._analysis["symbols"].get(receiver_name)
+        if isinstance(class_symbol, ClassSymbol) and member.type == ASTType.CALL_EXPRESSION:
+            method = class_symbol.methods.get(str(member.value))
+            owner_name = class_symbol.name
+            for base_name in class_symbol.mro[1:] if class_symbol.mro else class_symbol.bases:
+                base = self._analysis["symbols"].get(base_name)
+                if method is None and isinstance(base, ClassSymbol) and str(member.value) in base.methods:
+                    method = base.methods[str(member.value)]
+                    owner_name = base_name
+            if method is not None and method.is_static:
+                owner = self._method_owner(owner_name, str(member.value))
+                method_arguments = tuple(member.metadata.get("resolved_type_arguments", ()))
+                suffix = self._specialized_function_suffix(method_arguments) if method_arguments else None
+                function_name = f"{owner}.{member.value}.{suffix}" if suffix else f"{owner}.{member.value}"
+                function = self.module.globals.get(function_name) if owner else None
+                if not isinstance(function, ir.Function):
+                    raise self._error(f"Cannot lower unresolved static method '{member.value}'")
+                arguments, temporaries = self._emit_call_arguments(
+                    member.children,
+                    member.metadata.get("bound_arguments"),
+                    member.metadata.get("bound_argument_names"),
+                    member.metadata.get("bound_argument_defaults"),
+                    argument_types=member.metadata.get("bound_argument_types"),
+                    source_indices=member.metadata.get("bound_argument_source_indices"),
+                )
+                result = self._builder.call(function, arguments, name="static_call")
+                self._release_call_temporaries(temporaries)
+                return result
+        slot = self._locals.get(receiver_name)
+        receiver_type = receiver_type_override or self._local_semantic_types.get(receiver_name)
+        if receiver_type is not None and self._type_substitutions:
+            receiver_type = self._substitute_type(receiver_type, self._type_substitutions)
+        active_capture = self._active_captures.get(receiver_name)
+        if receiver_override is not None:
+            receiver = receiver_override
+        else:
+            if slot is None and active_capture is not None:
+                receiver_type = active_capture[1]
+            if slot is None and receiver_name in self._default_values:
+                receiver = self._default_values[receiver_name]
+                receiver_type = self._default_types.get(receiver_name)
+            elif slot is not None:
+                receiver = self._builder.load(slot, name=str(node.value))
+            elif receiver_name in self._active_captures:
+                environment, _, index = active_capture
+                field_pointer = self._builder.gep(
+                    environment, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), index)], inbounds=True
+                )
+                receiver = self._builder.load(field_pointer, name=str(node.value))
+            else:
+                raise self._error(f"Cannot lower unresolved class receiver '{node.value}'")
+        if self._protocol_value_type(receiver_type):
+            protocol_name = self._protocol_global_name(receiver_type)
+            protocol = self._analysis["symbols"][protocol_name]
+            data = self._builder.extract_value(receiver, 0, name="protocol_data")
+            witness = self._builder.extract_value(receiver, 1, name="protocol_witness")
+            if member.type != ASTType.CALL_EXPRESSION:
+                field = protocol.attributes.get(str(member.value))
+                if field is None:
+                    raise self._error(f"Unknown protocol field '{member.value}'")
+                bindings = (
+                    dict(zip(protocol.type_parameters, receiver_type.arguments, strict=True))
+                    if isinstance(receiver_type, GenericType)
+                    else {}
+                )
+                if isinstance(receiver_type, GenericType):
+                    bindings.update(dict(receiver_type.associated_bindings))
+                field_type = self._substitute_type(field.type, bindings)
+                slot = self._protocol_slots[protocol_name][f"{member.value}.read"]
+                slot_pointer = self._builder.gep(
+                    witness, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), slot)]
+                )
+                pointer = self._builder.load(slot_pointer, name="protocol_field_read")
+                function_type = ir.FunctionType(self._llvm_type(field_type), (ir.IntType(8).as_pointer(),))
+                callee = self._builder.bitcast(pointer, function_type.as_pointer(), name="protocol_field_reader")
+                field_value = self._builder.call(callee, (data,), name="protocol_field_read")
+                if member.type == ASTType.CLASS_MEMBER_ACCESS and member.children:
+                    return self._emit_member_access(member, field_value, field_type)
+                return field_value
+            method = protocol.methods.get(str(member.value))
+            if method is None:
+                raise self._error(f"Unknown protocol method '{member.value}'")
+            bindings = (
+                dict(zip(protocol.type_parameters, receiver_type.arguments, strict=True))
+                if isinstance(receiver_type, GenericType)
+                else {}
+            )
+            if isinstance(receiver_type, GenericType):
+                bindings.update(dict(receiver_type.associated_bindings))
+            signature = self._substitute_type(method.type, bindings)
+            if not signature.parameters or not isinstance(signature.parameters[0], TypeParameterType):
+                raise self._error(f"Protocol method '{protocol_name}.{member.value}' must declare Self")
+            argument_types = tuple(
+                receiver_type if isinstance(parameter, TypeParameterType) else parameter
+                for parameter in signature.parameters[1:]
+            )
+            arguments, temporaries = self._emit_call_arguments(
+                member.children,
+                member.metadata.get("bound_arguments"),
+                member.metadata.get("bound_argument_names"),
+                member.metadata.get("bound_argument_defaults"),
+                argument_types=argument_types,
+                source_indices=member.metadata.get("bound_argument_source_indices"),
+            )
+            slot = self._protocol_slots[protocol_name][str(member.value)]
+            slot_pointer = self._builder.gep(
+                witness, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), slot)]
+            )
+            pointer = self._builder.load(slot_pointer, name="protocol_method_pointer")
+            return_type = signature.returns
+            if isinstance(signature.returns, TypeParameterType):
+                return_type = receiver_type
+            elif isinstance(signature.returns, OptionType) and isinstance(signature.returns.inner, TypeParameterType):
+                return_type = OptionType(receiver_type)
+            function_type = ir.FunctionType(
+                self._protocol_return_llvm_type(signature.returns, protocol.type)
+                if isinstance(signature.returns, (TypeParameterType, OptionType))
+                else self._llvm_type(return_type),
+                [ir.IntType(8).as_pointer(), *[self._llvm_type(parameter) for parameter in argument_types]],
+            )
+            callee = self._builder.bitcast(pointer, function_type.as_pointer(), name="protocol_method")
+            result = self._builder.call(callee, [data, *arguments], name="protocol_call")
+            self._release_call_temporaries(temporaries)
+            return result
+        if isinstance(receiver_type, ArrayType) and member.type == ASTType.CALL_EXPRESSION:
+            call_arguments = member.metadata.get("bound_arguments", member.children)
+            if member.value == "contains":
+                needle = self._emit_expression(call_arguments[0], receiver_type.element)
+                found = ir.Constant(ir.IntType(1), 0)
+                for index in range(receiver_type.length):
+                    element = self._builder.extract_value(receiver, index, name="array_contains_element")
+                    if isinstance(element.type, (ir.FloatType, ir.DoubleType)):
+                        match = self._builder.fcmp_ordered("==", element, needle, name="array_contains_match")
+                    elif isinstance(element.type, (ir.IntType, ir.PointerType)):
+                        match = self._builder.icmp_signed("==", element, needle, name="array_contains_match")
+                    else:
+                        raise self._error(f"array.contains does not support element type {receiver_type.element}")
+                    found = self._builder.or_(found, match, name="array_contains_result")
+                return found
+            if member.value == "len":
+                if call_arguments:
+                    raise self._error("array.len expects no arguments")
+                return ir.Constant(ir.IntType(64), receiver_type.length)
+            if member.value == "get":
+                array_slot = self._builder.alloca(self._llvm_type(receiver_type), name="array_get_value")
+                self._builder.store(receiver, array_slot)
+                index = self._emit_expression(call_arguments[0], INT64)
+                is_negative = self._builder.icmp_signed(
+                    "<", index, ir.Constant(ir.IntType(64), 0), name="array_index_negative"
+                )
+                is_too_large = self._builder.icmp_signed(
+                    ">=", index, ir.Constant(ir.IntType(64), receiver_type.length), name="array_index_too_large"
+                )
+                out_of_bounds = self._builder.or_(is_negative, is_too_large, name="array_index_out_of_bounds")
+                trap_block = self._builder.function.append_basic_block("array_get_trap")
+                continue_block = self._builder.function.append_basic_block("array_get_continue")
+                self._builder.cbranch(out_of_bounds, trap_block, continue_block)
+                trap_builder = ir.IRBuilder(trap_block)
+                trap = self.module.globals.get("llvm.trap") or ir.Function(
+                    self.module, ir.FunctionType(ir.VoidType(), ()), name="llvm.trap"
+                )
+                trap_builder.call(trap, ())
+                trap_builder.unreachable()
+                self._builder.position_at_end(continue_block)
+                element_ptr = self._builder.gep(
+                    array_slot, [ir.Constant(ir.IntType(64), 0), index], inbounds=True, name="array_element_ptr"
+                )
+                element = self._builder.load(element_ptr, name="array_element")
+                self._retain_managed(element, receiver_type.element)
+                return element
+            if member.value == "set":
+                array_slot = receiver_slot_override or self._locals.get(str(node.value))
+                if array_slot is None:
+                    raise self._error("array.set requires a local array receiver")
+                index = self._emit_expression(call_arguments[0], INT64)
+                value = self._emit_expression(call_arguments[1], receiver_type.element)
+                is_negative = self._builder.icmp_signed(
+                    "<", index, ir.Constant(ir.IntType(64), 0), name="array_index_negative"
+                )
+                is_too_large = self._builder.icmp_signed(
+                    ">=", index, ir.Constant(ir.IntType(64), receiver_type.length), name="array_index_too_large"
+                )
+                out_of_bounds = self._builder.or_(is_negative, is_too_large, name="array_index_out_of_bounds")
+                trap_block = self._builder.function.append_basic_block("array_set_trap")
+                continue_block = self._builder.function.append_basic_block("array_set_continue")
+                self._builder.cbranch(out_of_bounds, trap_block, continue_block)
+                trap_builder = ir.IRBuilder(trap_block)
+                trap = self.module.globals.get("llvm.trap") or ir.Function(
+                    self.module, ir.FunctionType(ir.VoidType(), ()), name="llvm.trap"
+                )
+                trap_builder.call(trap, ())
+                trap_builder.unreachable()
+                self._builder.position_at_end(continue_block)
+                element_ptr = self._builder.gep(
+                    array_slot, [ir.Constant(ir.IntType(64), 0), index], inbounds=True, name="array_element_ptr"
+                )
+                self._retain_managed(value, receiver_type.element)
+                self._release_managed(
+                    self._builder.load(element_ptr, name="array_element_to_replace"), receiver_type.element
+                )
+                self._builder.store(value, element_ptr)
+                if call_arguments[1].type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
+                    self._release_managed(value, receiver_type.element)
+                return ir.Constant(ir.IntType(1), 0)
+        if isinstance(receiver_type, CollectionType) and member.type == ASTType.CALL_EXPRESSION:
+            call_arguments = member.metadata.get("bound_arguments", member.children)
+            if receiver_type.name.startswith("list[") and member.value == "append":
+                element_type = self._collection_element_llvm_type(receiver_type.element)
+                runtime_type = ir.FunctionType(ir.IntType(8), (ir.IntType(8).as_pointer(), ir.IntType(8).as_pointer()))
+                runtime = self.module.globals.get("sigil_list_append") or ir.Function(
+                    self.module, runtime_type, name="sigil_list_append"
+                )
+                value = self._emit_expression(call_arguments[0], receiver_type.element)
+                if receiver_type.element == BOOL:
+                    value = self._builder.zext(value, element_type, name="bool_value")
+                value_slot = self._builder.alloca(element_type, name="list_append_value")
+                self._builder.store(value, value_slot)
+                success = self._builder.call(runtime, (receiver, self._void_pointer(value_slot)))
+                self._trap_on_runtime_failure(success, "list_append")
+                if call_arguments[0].type not in {
+                    ASTType.IDENTIFIER,
+                    ASTType.CLASS_MEMBER_ACCESS,
+                    ASTType.ASSIGNMENT_EXPRESSION,
+                }:
+                    self._release_managed(value, receiver_type.element)
+                return ir.Constant(ir.IntType(1), 0)
+            if receiver_type.name.startswith("list[") and member.value == "len":
+                runtime_type = ir.FunctionType(ir.IntType(64), (ir.IntType(8).as_pointer(),))
+                runtime = self.module.globals.get("sigil_list_len") or ir.Function(
+                    self.module, runtime_type, name="sigil_list_len"
+                )
+                return self._builder.call(runtime, (receiver,), name="length")
+            if receiver_type.name.startswith("list[") and member.value == "get":
+                element_type = self._collection_element_llvm_type(receiver_type.element)
+                runtime_type = ir.FunctionType(
+                    ir.IntType(8), (ir.IntType(8).as_pointer(), ir.IntType(64), ir.IntType(8).as_pointer())
+                )
+                runtime = self.module.globals.get("sigil_list_get") or ir.Function(
+                    self.module, runtime_type, name="sigil_list_get"
+                )
+                index = self._emit_expression(call_arguments[0], INT64)
+                if index.type.width != 64:
+                    index = self._builder.sext(index, ir.IntType(64), name="index")
+                value_slot = self._builder.alloca(element_type, name="list_get_value")
+                found = self._builder.call(
+                    runtime, (receiver, index, self._void_pointer(value_slot)), name="list_get_found"
+                )
+                found = self._builder.icmp_unsigned("!=", found, ir.Constant(ir.IntType(8), 0), name="list_get_ok")
+                trap_block = self._builder.function.append_basic_block("list_get_trap")
+                continue_block = self._builder.function.append_basic_block("list_get_continue")
+                self._builder.cbranch(found, continue_block, trap_block)
+                self._builder.position_at_end(trap_block)
+                trap = self.module.globals.get("llvm.trap") or ir.Function(
+                    self.module, ir.FunctionType(ir.VoidType(), ()), name="llvm.trap"
+                )
+                self._builder.call(trap, ())
+                self._builder.unreachable()
+                self._builder.position_at_end(continue_block)
+                value = self._builder.load(value_slot, name="element")
+                if receiver_type.element == BOOL:
+                    value = self._builder.trunc(value, ir.IntType(1), name="bool_element")
+                return value
+        if isinstance(receiver_type, MapType) and member.type == ASTType.CALL_EXPRESSION:
+            call_arguments = member.metadata.get("bound_arguments", member.children)
+            key_type, value_type = receiver_type.key, receiver_type.value
+            key_llvm_type = self._collection_element_llvm_type(key_type)
+            value_llvm_type = self._collection_element_llvm_type(value_type)
+            if member.value == "get":
+                runtime_type = ir.FunctionType(
+                    ir.IntType(8),
+                    (ir.IntType(8).as_pointer(), ir.IntType(8).as_pointer(), ir.IntType(8).as_pointer()),
+                )
+                runtime_name = "sigil_map_get"
+                runtime = self.module.globals.get(runtime_name) or ir.Function(
+                    self.module, runtime_type, name=runtime_name
+                )
+                key = self._emit_expression(call_arguments[0], key_type)
+                fallback = self._emit_expression(call_arguments[1], value_type)
+                if key_type == BOOL:
+                    key = self._builder.zext(key, key_llvm_type, name="bool_key")
+                if value_type == BOOL:
+                    fallback = self._builder.zext(fallback, value_llvm_type, name="bool_fallback")
+                key_slot = self._builder.alloca(key_llvm_type, name="map_get_key")
+                value_slot = self._builder.alloca(value_llvm_type, name="map_get_value")
+                self._builder.store(key, key_slot)
+                if call_arguments[1].type in {
+                    ASTType.IDENTIFIER,
+                    ASTType.CLASS_MEMBER_ACCESS,
+                    ASTType.ASSIGNMENT_EXPRESSION,
+                }:
+                    self._retain_managed(fallback, value_type)
+                self._builder.store(fallback, value_slot)
+                self._builder.call(runtime, (receiver, self._void_pointer(key_slot), self._void_pointer(value_slot)))
+                value = self._builder.load(value_slot, name="map_value")
+                return self._builder.trunc(value, ir.IntType(1), name="bool_map_value") if value_type == BOOL else value
+            if member.value == "set":
+                runtime_type = ir.FunctionType(
+                    ir.IntType(8),
+                    (ir.IntType(8).as_pointer(), ir.IntType(8).as_pointer(), ir.IntType(8).as_pointer()),
+                )
+                runtime_name = "sigil_map_set"
+                runtime = self.module.globals.get(runtime_name) or ir.Function(
+                    self.module, runtime_type, name=runtime_name
+                )
+                key = self._emit_expression(call_arguments[0], key_type)
+                value = self._emit_expression(call_arguments[1], value_type)
+                if key_type == BOOL:
+                    key = self._builder.zext(key, key_llvm_type, name="bool_key")
+                if value_type == BOOL:
+                    value = self._builder.zext(value, value_llvm_type, name="bool_value")
+                key_slot = self._builder.alloca(key_llvm_type, name="map_set_key")
+                value_slot = self._builder.alloca(value_llvm_type, name="map_set_value")
+                self._builder.store(key, key_slot)
+                self._builder.store(value, value_slot)
+                success = self._builder.call(
+                    runtime, (receiver, self._void_pointer(key_slot), self._void_pointer(value_slot))
+                )
+                self._trap_on_runtime_failure(success, "map_set")
+                if call_arguments[0].type not in {
+                    ASTType.IDENTIFIER,
+                    ASTType.CLASS_MEMBER_ACCESS,
+                    ASTType.ASSIGNMENT_EXPRESSION,
+                }:
+                    self._release_managed(key, key_type)
+                if call_arguments[1].type not in {
+                    ASTType.IDENTIFIER,
+                    ASTType.CLASS_MEMBER_ACCESS,
+                    ASTType.ASSIGNMENT_EXPRESSION,
+                }:
+                    self._release_managed(value, value_type)
+                return ir.Constant(ir.IntType(1), 0)
+            raise self._error(f"Unknown map member '{member.value}'")
+
+        if isinstance(receiver_type, (RecordType, GenericType)) and (
+            isinstance(receiver_type, RecordType) or isinstance(receiver_type.base, RecordType)
+        ):
+            layout_name = self._record_layout_name(receiver_type)
+            field_name = str(member.value)
+            field_type = self._record_field_types[layout_name][field_name]
+            field_value = self._emit_record_field_access(receiver, receiver_type, field_name)
+            if member.type == ASTType.CLASS_MEMBER_ACCESS and member.children:
+                return self._emit_member_access(member, field_value, field_type)
+            return field_value
+        if not isinstance(receiver_type, (ClassType, GenericType)):
+            raise self._error("Class member receiver is not a class")
+        if member.type != ASTType.CALL_EXPRESSION:
+            layout_name = (
+                self._specialized_class_name(receiver_type.base.name, receiver_type.arguments)
+                if isinstance(receiver_type, GenericType)
+                else receiver_type.name
+            )
+            field_index = self._class_fields.get(layout_name, {}).get(str(member.value))
+            if field_index is None:
+                raise self._error(f"Unknown lowered field '{member.value}'")
+            field_pointer = self._builder.gep(
+                receiver, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), field_index + 2)], inbounds=True
+            )
+            field_value = self._builder.load(field_pointer, name=str(member.value))
+            field_type = self._class_field_types[layout_name][str(member.value)]
+            if member.type == ASTType.CLASS_MEMBER_ACCESS and member.children:
+                return self._emit_member_access(member, field_value, field_type, field_pointer)
+            return field_value
+        receiver_class_name = receiver_type.base.name if isinstance(receiver_type, GenericType) else receiver_type.name
+        owner = (
+            self._method_owner(self._current_class, str(member.value))
+            if node.value == "super" and self._current_class
+            else self._method_owner(receiver_class_name, str(member.value))
+        )
+        if node.value == "super":
+            current_symbol = self._analysis["symbols"].get(self._current_class)
+            owner_index = self._method_owner_index if self._method_owner_index is not None else 0
+            if current_symbol:
+                owner = next(
+                    (
+                        candidate
+                        for candidate in current_symbol.mro[owner_index + 1 :]
+                        if isinstance(self._analysis["symbols"].get(candidate), ClassSymbol)
+                        and str(member.value) in self._analysis["symbols"][candidate].methods
+                    ),
+                    owner,
+                )
+        layout_name = (
+            self._specialized_class_name(receiver_type.base.name, receiver_type.arguments)
+            if isinstance(receiver_type, GenericType)
+            else receiver_type.name
+        )
+        method_arguments = tuple(member.metadata.get("resolved_type_arguments", ()))
+        method_suffix = self._specialized_function_suffix(method_arguments) if method_arguments else None
+        layout_function = self.module.globals.get(
+            f"{layout_name}.{member.value}.{method_suffix}" if method_suffix else f"{layout_name}.{member.value}"
+        )
+        specialized = (
+            f"{self._current_class}.__{owner}.{member.value}"
+            if node.value == "super" and owner and current_symbol is not None and len(current_symbol.bases) > 1
+            else (layout_function.name if node.value != "super" and isinstance(layout_function, ir.Function) else None)
+        )
+        function = self.module.globals.get(specialized) if specialized else None
+        if function is None and owner:
+            function = self.module.globals.get(
+                f"{owner}.{member.value}.{method_suffix}" if method_suffix else f"{owner}.{member.value}"
+            )
+        if function is None and method_suffix:
+            return_type = self._analysis["node_types"].get(id(member))
+            parameter_types = tuple(member.metadata.get("bound_argument_types", ()))
+            if return_type is not None:
+                function = ir.Function(
+                    self.module,
+                    ir.FunctionType(
+                        self._llvm_type(return_type),
+                        [receiver.type, *[self._llvm_type(parameter) for parameter in parameter_types]],
+                    ),
+                    name=f"{layout_name}.{member.value}.{method_suffix}",
+                )
+        if not isinstance(function, ir.Function):
+            raise self._error(f"Cannot lower unresolved method '{member.value}'")
+        if receiver.type != function.function_type.args[0]:
+            receiver = self._builder.bitcast(receiver, function.function_type.args[0], name="base_receiver")
+        arguments, temporaries = self._emit_call_arguments(
+            member.children,
+            member.metadata.get("bound_arguments"),
+            member.metadata.get("bound_argument_names"),
+            member.metadata.get("bound_argument_defaults"),
+            receiver,
+            receiver_type,
+            argument_types=member.metadata.get("bound_argument_types"),
+            source_indices=member.metadata.get("bound_argument_source_indices"),
+        )
+        arguments = [receiver, *arguments]
+        slot_key = str(member.value)
+        if method_suffix:
+            root = member.metadata.get("virtual_slot_root", owner)
+            slot_key = f"{root}::{member.value}.{method_suffix}"
+        if method_suffix and node.value != "super" and slot_key not in self._vtable_slots.get(layout_name, {}):
+            result = self._builder.call(function, arguments, name="generic_method_call")
+            self._release_call_temporaries(temporaries)
+            return result
+        if node.value != "super":
+            slot_index = self._vtable_slots[layout_name][slot_key]
+            vtable_pointer = self._builder.gep(
+                self._builder.load(
+                    self._builder.gep(
+                        receiver, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 1)], inbounds=True
+                    ),
+                    name="vtable",
+                ),
+                [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), slot_index)],
+                inbounds=True,
+            )
+            method_pointer = self._builder.load(vtable_pointer, name="method")
+            method_address = self._builder.ptrtoint(method_pointer, ir.IntType(64), name="method_address")
+            callee = self._builder.inttoptr(method_address, function.function_type.as_pointer(), name="virtual_method")
+            result = self._builder.call(callee, arguments, name="virtual_call")
+        else:
+            result = self._builder.call(function, arguments, name="method_call")
+        self._release_call_temporaries(temporaries)
+        return result
+
+    def _trap_on_runtime_failure(self, result, name: str) -> None:
+        success = self._builder.icmp_unsigned("!=", result, ir.Constant(result.type, 0), name=f"{name}_ok")
+        trap_block = self._builder.function.append_basic_block(f"{name}_trap")
+        continue_block = self._builder.function.append_basic_block(f"{name}_continue")
+        self._builder.cbranch(success, continue_block, trap_block)
+        self._builder.position_at_end(trap_block)
+        trap = self.module.globals.get("llvm.trap") or ir.Function(
+            self.module, ir.FunctionType(ir.VoidType(), ()), name="llvm.trap"
+        )
+        self._builder.call(trap, ())
+        self._builder.unreachable()
+        self._builder.position_at_end(continue_block)
+
+    def _emit_call_arguments(
+        self,
+        nodes: list[ASTNode],
+        bound_arguments: list[ASTNode] | None = None,
+        bound_names: tuple[str, ...] | None = None,
+        bound_defaults: list[bool] | None = None,
+        default_receiver: ir.Value | None = None,
+        default_receiver_type: object | None = None,
+        argument_types: tuple[object, ...] | None = None,
+        source_indices: list[int] | None = None,
+    ) -> tuple[list[ir.Value], list[tuple[ir.Value, object]]]:
+        """Emit call arguments in their bound parameter order."""
+        arguments = []
+        temporaries = []
+        source_nodes = nodes
+        if bound_arguments is not None and source_indices is None:
+            source_nodes = bound_arguments
+        previous_defaults = self._default_values
+        previous_default_types = self._default_types
+        self._default_values = {}
+        self._default_types = {}
+        if default_receiver is not None:
+            self._default_values["self"] = default_receiver
+            self._default_types["self"] = default_receiver_type
+        evaluated: list[ir.Value | None] = [None] * len(bound_arguments or source_nodes)
+        for source_index, node in enumerate(source_nodes):
+            if node.type == ASTType.NAMED_ARGUMENT:
+                parameter_index = source_indices[source_index] if source_indices is not None else source_index
+                node = node.children[0]
+            else:
+                parameter_index = source_indices[source_index] if source_indices is not None else source_index
+            expected_type = argument_types[parameter_index] if argument_types is not None else None
+            argument = self._emit_expression(node, expected_type)
+            if expected_type is not None and not isinstance(expected_type, TypeParameterType):
+                expected_llvm_type = self._llvm_type(expected_type)
+                if isinstance(argument.type, ir.PointerType) and isinstance(expected_llvm_type, ir.PointerType):
+                    if argument.type != expected_llvm_type:
+                        argument = self._builder.bitcast(argument, expected_llvm_type, name="argument_cast")
+            if parameter_index >= len(evaluated):
+                evaluated.extend([None] * (parameter_index + 1 - len(evaluated)))
+            evaluated[parameter_index] = argument
+            if node.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
+                semantic_type = (
+                    argument_types[parameter_index]
+                    if argument_types is not None and parameter_index < len(argument_types)
+                    else self._analysis["node_types"].get(id(node))
+                )
+                if self._managed_runtime(semantic_type, "release") is not None:
+                    temporaries.append((argument, semantic_type))
+            if bound_names is not None and parameter_index < len(bound_names):
+                self._default_values[bound_names[parameter_index]] = argument
+        if bound_arguments is not None:
+            for index, node in enumerate(bound_arguments):
+                if evaluated[index] is None:
+                    expected_type = argument_types[index] if argument_types is not None else None
+                    argument = self._emit_expression(node, expected_type)
+                    evaluated[index] = argument
+                    if node.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
+                        semantic_type = (
+                            argument_types[index]
+                            if argument_types is not None
+                            else self._analysis["node_types"].get(id(node))
+                        )
+                        if self._managed_runtime(semantic_type, "release") is not None:
+                            temporaries.append((argument, semantic_type))
+                    if bound_names is not None and index < len(bound_names):
+                        self._default_values[bound_names[index]] = argument
+                arguments.append(evaluated[index])
+        else:
+            arguments = [value for value in evaluated if value is not None]
+        self._default_values = previous_defaults
+        self._default_types = previous_default_types
+        return arguments, temporaries
+
+    def _release_call_temporaries(self, temporaries: list[tuple[ir.Value, object]]) -> None:
+        for value, semantic_type in temporaries:
+            self._release_managed(value, semantic_type)

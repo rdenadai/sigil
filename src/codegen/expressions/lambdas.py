@@ -1,0 +1,324 @@
+"""Expression lowering mixin."""
+
+from __future__ import annotations
+
+
+from llvmlite import ir
+
+from src.analyzer.types import (
+    NONE,
+    FunctionType,
+)
+from src.parser.schema import ASTNode, ASTType
+
+
+class LambdasCodegenMixin:
+    def _emit_local_function(
+        self, node: ASTNode, signature: FunctionType | None = None, function_name: str | None = None
+    ) -> ir.Value:
+        declaration = node.value
+        signature = self._substitute_type(
+            signature or self._analysis["node_types"].get(id(node)), self._type_substitutions
+        )
+        if not isinstance(signature, FunctionType):
+            raise self._error(f"Function '{declaration.name}' is missing a callable signature")
+        parameter_names = {parameter.name for parameter in declaration.params}
+        body_nodes = list(self._nodes(node.children))
+        captures = {
+            identifier.value
+            for identifier in body_nodes
+            if identifier.type == ASTType.IDENTIFIER
+            and identifier.value != declaration.name
+            and identifier.value not in parameter_names
+            and (identifier.value in self._local_semantic_types or identifier.value in self._active_captures)
+        }
+        captures.update(
+            call.value
+            for call in body_nodes
+            if call.type == ASTType.CALL_EXPRESSION
+            and call.value != declaration.name
+            and (call.value in self._local_semantic_types or call.value in self._active_captures)
+        )
+        captures.update(
+            access.value
+            for access in body_nodes
+            if access.type == ASTType.CLASS_MEMBER_ACCESS
+            and (access.value in self._local_semantic_types or access.value in self._active_captures)
+        )
+        name = function_name or f"local.{self._lambda_counter}"
+        self._lambda_counter += 1
+        capture_names = sorted(captures)
+        capture_types = [
+            self._local_semantic_types[capture]
+            if capture in self._local_semantic_types
+            else self._active_captures[capture][1]
+            for capture in capture_names
+        ]
+        environment_type = self.module.context.get_identified_type(f"sigil.env.{name}")
+        if environment_type.is_opaque:
+            environment_type.set_body(*[self._llvm_type(capture_type) for capture_type in capture_types])
+        environment = None
+        if capture_names:
+            destructor = self._emit_closure_destructor(name, environment_type, capture_types)
+            payload_size = self._builder.ptrtoint(
+                self._builder.gep(ir.Constant(environment_type.as_pointer(), None), [ir.Constant(ir.IntType(32), 1)]),
+                ir.IntType(64),
+            )
+            allocator_type = ir.FunctionType(
+                ir.IntType(8).as_pointer(),
+                (ir.IntType(64), ir.FunctionType(ir.VoidType(), (ir.IntType(8).as_pointer(),)).as_pointer()),
+            )
+            allocator = self.module.globals.get("sigil_closure_alloc") or ir.Function(
+                self.module, allocator_type, name="sigil_closure_alloc"
+            )
+            environment = self._builder.bitcast(
+                self._builder.call(allocator, (payload_size, destructor)), environment_type.as_pointer()
+            )
+            for index, capture_name in enumerate(capture_names):
+                field_pointer = self._builder.gep(
+                    environment, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), index)], inbounds=True
+                )
+                capture_slot = self._locals.get(capture_name)
+                if capture_slot is not None:
+                    capture = self._builder.load(capture_slot, name=capture_name)
+                else:
+                    active_environment, _, active_index = self._active_captures[capture_name]
+                    active_field = self._builder.gep(
+                        active_environment,
+                        [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), active_index)],
+                        inbounds=True,
+                    )
+                    capture = self._builder.load(active_field, name=capture_name)
+                capture_type = self._local_semantic_types.get(capture_name)
+                if capture_type is None:
+                    capture_type = self._active_captures[capture_name][1]
+                self._retain_managed(capture, capture_type)
+                self._builder.store(capture, field_pointer)
+        function = ir.Function(self.module, self._callable_function_type(signature), name=name)
+        saved = (
+            self._builder,
+            self._locals,
+            self._local_semantic_types,
+            self._active_captures,
+            self._list_locals,
+            self._set_locals,
+            self._map_locals,
+            self._class_locals,
+            self._option_locals,
+            self._closure_locals,
+            self._generic_local_slots,
+            getattr(self, "_current_return_type", None),
+            getattr(self, "_recursive_functions", {}),
+        )
+        self._builder = ir.IRBuilder(function.append_basic_block("entry"))
+        self._locals = {}
+        self._local_semantic_types = {}
+        self._active_captures = {}
+        self._list_locals, self._set_locals, self._map_locals = [], [], []
+        self._class_locals, self._option_locals, self._closure_locals = [], [], {}
+        self._generic_local_slots = {}
+        self._current_return_type = signature.returns
+        if capture_names:
+            environment_argument = function.args[0]
+            self._active_captures = {
+                capture: (
+                    self._builder.bitcast(environment_argument, environment_type.as_pointer()),
+                    capture_type,
+                    index,
+                )
+                for index, (capture, capture_type) in enumerate(zip(capture_names, capture_types, strict=True))
+            }
+        self._recursive_functions = {
+            declaration.name: (function, function.args[0], signature),
+        }
+        offset = 1
+        for parameter, argument, parameter_type in zip(
+            declaration.params, function.args[offset:], signature.parameters, strict=True
+        ):
+            slot = self._builder.alloca(argument.type, name=parameter.name)
+            self._builder.store(argument, slot)
+            self._locals[parameter.name] = slot
+            self._local_semantic_types[parameter.name] = parameter_type
+        emitted = self._emit_function_block(node.children, name)
+        if not emitted:
+            if signature.returns == NONE:
+                self._builder.ret_void()
+            else:
+                raise self._error(f"Function '{declaration.name}' has no supported return")
+        (
+            self._builder,
+            self._locals,
+            self._local_semantic_types,
+            self._active_captures,
+            self._list_locals,
+            self._set_locals,
+            self._map_locals,
+            self._class_locals,
+            self._option_locals,
+            self._closure_locals,
+            self._generic_local_slots,
+            self._current_return_type,
+            self._recursive_functions,
+        ) = saved
+        closure_type = self._callable_value_type(signature)
+        closure = self._builder.insert_value(ir.Constant(closure_type, None), function, 0, name="local_function")
+        environment_value = (
+            self._builder.bitcast(environment, ir.IntType(8).as_pointer())
+            if environment is not None
+            else self._null_environment()
+        )
+        return self._builder.insert_value(closure, environment_value, 1, name="local_closure")
+
+    def _emit_lambda(self, node: ASTNode) -> ir.Value:
+        declaration = node.value
+        signature = self._analysis["node_types"].get(id(node))
+        if not isinstance(signature, FunctionType):
+            raise self._error("Lambda is missing a callable signature")
+        signature = self._substitute_type(signature, self._type_substitutions)
+        parameter_names = {parameter.name for parameter in declaration.params}
+        body_nodes = list(self._nodes(node.children))
+        captures = {identifier.value for identifier in body_nodes if identifier.type == ASTType.IDENTIFIER}
+        captures.update(
+            call.value
+            for call in body_nodes
+            if call.type == ASTType.CALL_EXPRESSION and call.value in self._local_semantic_types
+        )
+        captures.update(
+            access.value
+            for access in body_nodes
+            if access.type == ASTType.CLASS_MEMBER_ACCESS and access.value in self._local_semantic_types
+        )
+        captures = {
+            capture
+            for capture in captures
+            if capture not in parameter_names
+            and (capture in self._local_semantic_types or capture in self._active_captures)
+        }
+        name = f"lambda.{self._lambda_counter}"
+        self._lambda_counter += 1
+        capture_names = sorted(captures)
+        capture_types = [
+            self._local_semantic_types[capture]
+            if capture in self._local_semantic_types
+            else self._active_captures[capture][1]
+            for capture in capture_names
+        ]
+        environment_type = self.module.context.get_identified_type(f"sigil.env.{name}")
+        if environment_type.is_opaque:
+            environment_type.set_body(*[self._llvm_type(capture_type) for capture_type in capture_types])
+        environment_pointer_type = environment_type.as_pointer()
+        environment = None
+        if capture_names:
+            destructor = self._emit_closure_destructor(name, environment_type, capture_types)
+            payload_size = self._builder.ptrtoint(
+                self._builder.gep(
+                    ir.Constant(environment_type.as_pointer(), None),
+                    [ir.Constant(ir.IntType(32), 1)],
+                    name="closure_payload_end",
+                ),
+                ir.IntType(64),
+                name="closure_payload_size",
+            )
+            destructor_type = ir.FunctionType(ir.VoidType(), (ir.IntType(8).as_pointer(),))
+            allocator_type = ir.FunctionType(ir.IntType(8).as_pointer(), (ir.IntType(64), destructor_type.as_pointer()))
+            allocator = self.module.globals.get("sigil_closure_alloc") or ir.Function(
+                self.module, allocator_type, name="sigil_closure_alloc"
+            )
+            environment = self._builder.bitcast(
+                self._builder.call(allocator, (payload_size, destructor), name="closure_alloc"),
+                environment_pointer_type,
+                name="closure_environment",
+            )
+            for index, capture_name in enumerate(capture_names):
+                field_pointer = self._builder.gep(
+                    environment, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), index)], inbounds=True
+                )
+                capture_slot = self._locals.get(capture_name)
+                capture_type = self._local_semantic_types.get(capture_name)
+                if capture_slot is not None:
+                    capture = self._builder.load(capture_slot, name=capture_name)
+                else:
+                    active_capture = self._active_captures.get(capture_name)
+                    if active_capture is None:
+                        raise self._error(f"Cannot capture unresolved identifier '{capture_name}'")
+                    active_environment, capture_type, active_index = active_capture
+                    active_field = self._builder.gep(
+                        active_environment,
+                        [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), active_index)],
+                        inbounds=True,
+                    )
+                    capture = self._builder.load(active_field, name=capture_name)
+                self._retain_managed(capture, capture_type)
+                self._builder.store(capture, field_pointer)
+        outer_environment = environment
+        function_type = self._callable_function_type(signature)
+        function = ir.Function(self.module, function_type, name=name)
+        saved_builder = self._builder
+        saved_locals = self._locals
+        saved_types = self._local_semantic_types
+        saved_captures = self._active_captures
+        self._builder = ir.IRBuilder(function.append_basic_block("entry"))
+        self._locals = {}
+        self._local_semantic_types = {}
+        self._active_captures = {}
+        environment_argument = function.args[0]
+        argument_offset = 1
+        if capture_names:
+            environment = self._builder.bitcast(environment_argument, environment_pointer_type, name="environment")
+            self._active_captures = {
+                capture_name: (environment, capture_type, index)
+                for index, (capture_name, capture_type) in enumerate(zip(capture_names, capture_types, strict=True))
+            }
+            argument_offset = 1
+        for parameter, argument, parameter_type in zip(
+            declaration.params, function.args[argument_offset:], signature.parameters, strict=True
+        ):
+            slot = self._builder.alloca(argument.type, name=parameter.name)
+            self._builder.store(argument, slot)
+            self._locals[parameter.name] = slot
+            self._local_semantic_types[parameter.name] = parameter_type
+        managed_parameters = [
+            (self._locals[parameter.name], parameter_type)
+            for parameter, parameter_type in zip(declaration.params, signature.parameters, strict=True)
+            if self._managed_runtime(parameter_type, "release") is not None
+        ]
+        for slot, parameter_type in managed_parameters:
+            self._retain_managed(self._builder.load(slot, name="lambda_parameter"), parameter_type)
+        if len(node.children) != 1:
+            raise self._error("Only expression-bodied lambdas are lowered")
+        value = self._emit_expression(node.children[0])
+        if node.children[0].type in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
+            self._retain_managed(value, self._analysis["node_types"].get(id(node.children[0])))
+        for slot, parameter_type in managed_parameters:
+            self._release_managed(self._builder.load(slot, name="lambda_parameter_to_release"), parameter_type)
+        self._builder.ret(value)
+        self._builder = saved_builder
+        self._locals = saved_locals
+        self._local_semantic_types = saved_types
+        self._active_captures = saved_captures
+        closure_type = self._callable_value_type(signature)
+        closure = self._builder.insert_value(ir.Constant(closure_type, None), function, 0, name="closure_function")
+        closure_environment = (
+            self._builder.bitcast(outer_environment, ir.IntType(8).as_pointer())
+            if outer_environment is not None
+            else self._null_environment()
+        )
+        return self._builder.insert_value(closure, closure_environment, 1, name="closure")
+
+    def _emit_closure_destructor(self, name, environment_type, capture_types):
+        function = ir.Function(
+            self.module,
+            ir.FunctionType(ir.VoidType(), (ir.IntType(8).as_pointer(),)),
+            name=f"{name}.drop",
+        )
+        saved_builder = self._builder
+        self._builder = ir.IRBuilder(function.append_basic_block("entry"))
+        environment = self._builder.bitcast(function.args[0], environment_type.as_pointer())
+        for index, capture_type in enumerate(capture_types):
+            field_pointer = self._builder.gep(
+                environment, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), index)], inbounds=True
+            )
+            self._release_managed(self._builder.load(field_pointer), capture_type)
+        self._builder.ret_void()
+        self._builder = saved_builder
+        return function
