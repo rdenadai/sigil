@@ -1,0 +1,144 @@
+"""Function statement lowering mixins."""
+
+from __future__ import annotations
+
+from llvmlite import ir
+
+from src.analyzer.types import ArrayType, FunctionType, NONE, OptionType
+from src.parser.schema import ASTType
+
+
+class FunctionsCodegenMixin:
+    def _save_local_scope(self):
+        return dict(self._locals), dict(self._local_semantic_types), dict(self._generic_local_slots)
+
+    def _restore_local_scope(self, saved_scope) -> None:
+        self._locals, self._local_semantic_types, self._generic_local_slots = saved_scope
+
+    def _emit_function(self, node, signature=None, function_name=None, type_substitutions=None):
+        """Emit LLVM for a top-level function."""
+        declaration = node.value
+        symbol = self._analysis["symbols"].get(declaration.name)
+        if not symbol or not isinstance(symbol.type, FunctionType):
+            raise self._error(f"Missing signature for function '{declaration.name}'")
+        signature = signature or symbol.type
+        function_name = function_name or declaration.name
+        function_type = self._callable_function_type(signature)
+        function = self.module.globals.get(function_name)
+        if not isinstance(function, ir.Function):
+            function = ir.Function(self.module, function_type, name=function_name)
+        self._builder = ir.IRBuilder(function.append_basic_block("entry"))
+        self._locals = {}
+        self._local_semantic_types = {}
+        self._list_locals = []
+        self._set_locals = []
+        self._map_locals = []
+        self._class_locals = []
+        self._option_locals = []
+        self._closure_locals = {}
+        self._loop_targets = []
+        self._is_constructor = False
+        self.__dict__["_current_return_type"] = signature.returns
+        for parameter, argument, parameter_type in zip(
+            declaration.params, function.args[1:], signature.parameters, strict=True
+        ):
+            slot = self._builder.alloca(argument.type, name=parameter.name)
+            self._builder.store(argument, slot)
+            self._locals[parameter.name] = slot
+            self._local_semantic_types[parameter.name] = parameter_type
+            self._retain_managed(argument, parameter_type)
+            self._track_managed_local(slot, parameter_type)
+        previous_substitutions = self._type_substitutions
+        self._type_substitutions = type_substitutions or {}
+        try:
+            emitted_return = self._emit_function_block(node.children, declaration.name)
+        finally:
+            self._type_substitutions = previous_substitutions
+        if not emitted_return:
+            raise self._error(f"Function '{declaration.name}' has no supported return")
+
+    def _emit_function_block(self, statements, function_name: str, is_main: bool = False) -> bool:
+        """Emit statements until a terminator is produced."""
+        for statement in statements:
+            if statement.type == ASTType.FUNCTION_DECLARATION:
+                self._emit_local_function_declaration(statement)
+            elif statement.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}:
+                self._emit_declaration(statement)
+            elif statement.type == ASTType.ASSIGNMENT_EXPRESSION:
+                self._emit_assignment(statement)
+            elif statement.type == ASTType.CONDITIONAL_STATEMENT:
+                if self._emit_conditional(statement, function_name, is_main):
+                    return True
+            elif statement.type == ASTType.RETURN_STATEMENT:
+                if self._constructor_inline:
+                    self._builder.branch(self._constructor_inline_exit)
+                    return True
+                current_return_type = getattr(self, "_current_return_type", None)
+                if not statement.children and not is_main and current_return_type != NONE and not self._is_constructor:
+                    raise self._error(f"Function '{function_name}' requires a return value")
+                if not statement.children and current_return_type == NONE:
+                    self._release_lists()
+                    self._builder.ret_void()
+                    return True
+                value = (
+                    self._emit_expression(
+                        statement.children[0],
+                        current_return_type
+                        if isinstance(current_return_type, (ArrayType, OptionType))
+                        or self._protocol_value_type(current_return_type)
+                        else None,
+                    )
+                    if statement.children
+                    else (
+                        self._builder.load(self._locals["self"], name="implicit_self")
+                        if self._is_constructor
+                        else ir.Constant(ir.IntType(32), 0)
+                    )
+                )
+                if (
+                    statement.children
+                    and statement.children[0].type in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}
+                    and not (self._is_constructor and statement.children[0].value == "self")
+                ):
+                    return_type = getattr(self, "_current_return_type", None)
+                    self._retain_managed(value, return_type)
+                self._release_lists()
+                self._builder.ret(value)
+                return True
+            elif statement.type == ASTType.CALL_EXPRESSION:
+                value = self._emit_expression(statement)
+                if statement.value != "super":
+                    self._release_managed(value, self._analysis["node_types"].get(id(statement)))
+            elif statement.type == ASTType.CLASS_MEMBER_ACCESS:
+                # Field reads borrow the value owned by their receiver.
+                self._emit_expression(statement)
+            elif statement.type == ASTType.ASSERT_STATEMENT:
+                self._emit_assert(statement)
+            elif statement.type == ASTType.BREAK_STATEMENT:
+                if not self._loop_targets:
+                    raise self._error("break outside loop")
+                cleanup_snapshot = self._loop_targets[-1][2]
+                self._release_tracked_since(cleanup_snapshot)
+                self._discard_tracked_since(cleanup_snapshot)
+                self._builder.branch(self._loop_targets[-1][1])
+                return True
+            elif statement.type == ASTType.CONTINUE_STATEMENT:
+                if not self._loop_targets:
+                    raise self._error("continue outside loop")
+                cleanup_snapshot = self._loop_targets[-1][2]
+                self._release_tracked_since(cleanup_snapshot)
+                self._discard_tracked_since(cleanup_snapshot)
+                self._builder.branch(self._loop_targets[-1][0])
+                return True
+            elif statement.type == ASTType.FOR_STATEMENT:
+                if self._emit_for(statement, function_name, is_main):
+                    return True
+            elif statement.type == ASTType.LOOP_STATEMENT:
+                self._emit_loop(statement, function_name, is_main)
+                if self._builder.block.is_terminated:
+                    return True
+            elif statement.type in {ASTType.ELLIPSIS_LITERAL}:
+                continue
+            elif statement.type not in {ASTType.NEWLINE}:
+                raise self._error(f"Unsupported statement in function: {statement.type}")
+        return False

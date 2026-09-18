@@ -1,0 +1,465 @@
+"""Control-flow statement lowering mixins."""
+
+from __future__ import annotations
+
+from llvmlite import ir
+
+from src.analyzer.types import ArrayType, BOOL, CollectionType, INT32, INT8, RangeType, STRING
+from src.parser.schema import ASTType
+
+
+class ControlFlowCodegenMixin:
+    def _emit_for(self, node, function_name: str, is_main: bool = False) -> bool:
+        iterators = node.value if isinstance(node.value, list) else []
+        iterable_index = len(iterators)
+        iterable_node = node.children[iterable_index]
+        iterable_type = self._analysis["node_types"].get(id(iterable_node))
+        snapshot = self._cleanup_snapshot()
+        previous_locals = self._locals.copy()
+        previous_semantic_types = self._local_semantic_types.copy()
+        if isinstance(iterable_type, RangeType):
+            terminated = self._emit_for_range(iterators, iterable_node, node, iterable_index, function_name, is_main)
+        elif isinstance(iterable_type, ArrayType):
+            terminated = self._emit_for_array(iterators, iterable_node, node, iterable_index)
+        elif isinstance(iterable_type, CollectionType):
+            terminated = self._emit_for_collection(iterators, iterable_node, node, iterable_index)
+        elif iterable_type == STRING:
+            terminated = self._emit_for_string(iterators, iterable_node, node, iterable_index)
+        else:
+            raise self._error(f"for-loop codegen does not support iterable type {iterable_type}")
+        self._discard_tracked_since(snapshot)
+        self._locals = previous_locals
+        self._local_semantic_types = previous_semantic_types
+        return terminated
+
+    def _emit_for_range(self, iterators, iterable_node, node, iterable_index, function_name, is_main) -> bool:
+        """Lower a `for i in <range>` loop.
+
+        Handles both RANGE_EXPRESSION (the `..` operator, which lacks an
+        explicit step) and CALL_EXPRESSION (the `range()` builtin, whose
+        call returns a struct of {start, stop, step}).
+        """
+        iterable_type = self._analysis["node_types"][id(iterable_node)]
+        element_type = iterable_type.element
+        inclusive = getattr(iterable_type, "inclusive", False)
+        if iterable_node.type == ASTType.RANGE_EXPRESSION:
+            start = self._emit_expression(iterable_node.children[0], element_type)
+            stop = self._emit_expression(iterable_node.children[1], element_type)
+        else:
+            start = ir.Constant(self._llvm_type(element_type), 0)
+            range_struct = self._emit_expression(iterable_node)
+            range_struct_value = self._builder.load(range_struct, name="range_value")
+            start = self._builder.extract_value(range_struct_value, 0, name="range_start")
+            stop = self._builder.extract_value(range_struct_value, 1, name="range_stop")
+            step = self._builder.extract_value(range_struct_value, 2, name="range_step")
+            return self._emit_for_range_dispatch(
+                iterators,
+                iterable_node,
+                node,
+                iterable_index,
+                function_name,
+                is_main,
+                element_type,
+                start,
+                stop,
+                step,
+                inclusive,
+            )
+        is_negative = self._builder.icmp_signed(">", start, stop, name="range_neg")
+        default_step_neg = ir.Constant(start.type, -1)
+        default_step_pos = ir.Constant(start.type, 1)
+        step = self._builder.select(is_negative, default_step_neg, default_step_pos, name="range_step")
+        return self._emit_for_range_dispatch(
+            iterators,
+            iterable_node,
+            node,
+            iterable_index,
+            function_name,
+            is_main,
+            element_type,
+            start,
+            stop,
+            step,
+            inclusive,
+        )
+
+    def _emit_for_range_dispatch(
+        self,
+        iterators,
+        iterable_node,
+        node,
+        iterable_index,
+        function_name,
+        is_main,
+        element_type,
+        start,
+        stop,
+        step,
+        inclusive=False,
+    ) -> bool:
+        iterator = iterators[0]
+        slot = self._builder.alloca(start.type, name=iterator.value)
+        self._builder.store(start, slot)
+        self._locals[iterator.value] = slot
+        self._local_semantic_types[iterator.value] = element_type
+        cond_block = self._builder.function.append_basic_block("for_cond")
+        body_block = self._builder.function.append_basic_block("for_body")
+        step_block = self._builder.function.append_basic_block("for_step")
+        exit_block = self._builder.function.append_basic_block("for_exit")
+        self._builder.branch(cond_block)
+        self._builder.position_at_end(cond_block)
+        step_zero = self._builder.icmp_signed("==", step, ir.Constant(step.type, 0), name="step_zero")
+        cond_eval_block = self._builder.function.append_basic_block("for_cond_eval")
+        zero_step_block = self._builder.function.append_basic_block("trap_zero_step")
+        self._builder.cbranch(step_zero, zero_step_block, cond_eval_block)
+        trap_builder = ir.IRBuilder(zero_step_block)
+        trap = self.module.globals.get("llvm.trap") or ir.Function(
+            self.module, ir.FunctionType(ir.VoidType(), ()), name="llvm.trap"
+        )
+        trap_builder.call(trap, ())
+        trap_builder.unreachable()
+        self._builder.position_at_end(cond_eval_block)
+        current = self._builder.load(slot, name="for_current")
+        step_positive = self._builder.icmp_signed(">", step, ir.Constant(step.type, 0), name="step_pos")
+        positive_operator = "<=" if inclusive else "<"
+        negative_operator = ">=" if inclusive else ">"
+        cond_pos = self._builder.icmp_signed(positive_operator, current, stop, name="for_cond_pos")
+        cond_neg = self._builder.icmp_signed(negative_operator, current, stop, name="for_cond_neg")
+        cond = self._builder.select(step_positive, cond_pos, cond_neg, name="for_cond")
+        self._builder.cbranch(cond, body_block, exit_block)
+        self._builder.position_at_end(body_block)
+        body_snapshot = self._cleanup_snapshot()
+        saved_scope = self._save_local_scope()
+        self._loop_targets.append((step_block, exit_block, body_snapshot))
+        body_terminated = self._emit_function_block(node.children[iterable_index + 1 :], function_name, is_main)
+        self._loop_targets.pop()
+        self._restore_local_scope(saved_scope)
+        if not body_terminated:
+            self._release_tracked_since(body_snapshot)
+            self._discard_tracked_since(body_snapshot)
+            self._builder.branch(step_block)
+        else:
+            self._discard_tracked_since(body_snapshot)
+        self._builder.position_at_end(step_block)
+        current_for_step = self._builder.load(slot, name="for_current")
+        overflow_type = ir.LiteralStructType([current_for_step.type, ir.IntType(1)])
+        add_name = f"llvm.sadd.with.overflow.i{current_for_step.type.width}"
+        add_runtime = self.module.globals.get(add_name) or ir.Function(
+            self.module, ir.FunctionType(overflow_type, (current_for_step.type, current_for_step.type)), name=add_name
+        )
+        stepped = self._builder.call(add_runtime, (current_for_step, step), name="for_step_result")
+        incremented = self._builder.extract_value(stepped, 0, name="for_step_value")
+        overflowed = self._builder.extract_value(stepped, 1, name="for_step_overflow")
+        next_block = self._builder.function.append_basic_block("for_step_next")
+        self._builder.cbranch(overflowed, exit_block, next_block)
+        self._builder.position_at_end(next_block)
+        self._builder.store(incremented, slot)
+        self._builder.branch(cond_block)
+        self._builder.position_at_end(exit_block)
+        return body_terminated and False
+
+    def _emit_for_collection(self, iterators, iterable_node, node, iterable_index) -> bool:
+        """Lower `for x in list[T]` or `for idx, val in list[T]`."""
+        element_type = self._analysis["node_types"].get(id(iterable_node))
+        collection_kind = "set" if element_type.name.startswith("set[") else "list"
+        if not element_type.name.startswith(("list[", "set[")):
+            raise self._error("Collection iteration requires list or set")
+        collection_ptr = self._emit_expression(iterable_node, element_type)
+        index_slot = self._builder.alloca(ir.IntType(32), name="for_index")
+        self._builder.store(ir.Constant(ir.IntType(32), 0), index_slot)
+        cond_block = self._builder.function.append_basic_block("for_cond")
+        body_block = self._builder.function.append_basic_block("for_body")
+        step_block = self._builder.function.append_basic_block("for_step")
+        exit_block = self._builder.function.append_basic_block("for_exit")
+        self._builder.branch(cond_block)
+        self._builder.position_at_end(cond_block)
+        current_index = self._builder.load(index_slot, name="for_idx")
+        length_call_name = f"sigil_{collection_kind}_len"
+        length_runtime = self.module.globals.get(length_call_name) or ir.Function(
+            self.module,
+            ir.FunctionType(ir.IntType(64), [ir.IntType(8).as_pointer()]),
+            name=length_call_name,
+        )
+        length = self._builder.call(length_runtime, (collection_ptr,), name="for_len")
+        length_trunc = self._builder.trunc(length, ir.IntType(32), name="for_len_trunc")
+        cond = self._builder.icmp_signed("<", current_index, length_trunc, name="for_cond")
+        self._builder.cbranch(cond, body_block, exit_block)
+        self._builder.position_at_end(body_block)
+        get_call_name = f"sigil_{collection_kind}_get"
+        element_llvm_type = self._collection_element_llvm_type(element_type.element)
+        get_runtime = self.module.globals.get(get_call_name) or ir.Function(
+            self.module,
+            ir.FunctionType(ir.IntType(8), [ir.IntType(8).as_pointer(), ir.IntType(64), ir.IntType(8).as_pointer()]),
+            name=get_call_name,
+        )
+        length_for_call = self._builder.sext(current_index, ir.IntType(64), name="for_idx_i64")
+        element_slot = self._builder.alloca(element_llvm_type, name="for_elem_storage")
+        self._builder.call(get_runtime, (collection_ptr, length_for_call, self._void_pointer(element_slot)))
+        element = self._builder.load(element_slot, name="for_elem")
+        if element_type.element == BOOL:
+            element = self._builder.trunc(element, ir.IntType(1), name="bool_element")
+        if len(iterators) == 2:
+            idx_slot = self._builder.alloca(ir.IntType(32), name=iterators[0].value)
+            self._builder.store(current_index, idx_slot)
+            self._locals[iterators[0].value] = idx_slot
+            self._local_semantic_types[iterators[0].value] = INT32
+            val_slot = self._builder.alloca(self._llvm_type(element_type.element), name=iterators[1].value)
+            self._builder.store(element, val_slot)
+            self._locals[iterators[1].value] = val_slot
+            self._local_semantic_types[iterators[1].value] = element_type.element
+        else:
+            self._locals[iterators[0].value] = self._builder.alloca(
+                self._llvm_type(element_type.element), name=iterators[0].value
+            )
+            self._builder.store(element, self._locals[iterators[0].value])
+            self._local_semantic_types[iterators[0].value] = element_type.element
+        body_snapshot = self._cleanup_snapshot()
+        saved_scope = self._save_local_scope()
+        self._loop_targets.append((step_block, exit_block, body_snapshot))
+        body_terminated = self._emit_function_block(node.children[iterable_index + 1 :], None, is_main=False)
+        self._loop_targets.pop()
+        self._restore_local_scope(saved_scope)
+        if not body_terminated:
+            self._release_tracked_since(body_snapshot)
+            self._discard_tracked_since(body_snapshot)
+            self._builder.branch(step_block)
+        else:
+            self._discard_tracked_since(body_snapshot)
+        self._builder.position_at_end(step_block)
+        incremented = self._builder.add(current_index, ir.Constant(ir.IntType(32), 1), name="for_step_value")
+        self._builder.store(incremented, index_slot)
+        self._builder.branch(cond_block)
+        self._builder.position_at_end(exit_block)
+        return False
+
+    def _emit_for_array(self, iterators, iterable_node, node, iterable_index) -> bool:
+        array_type = self._substitute_type(self._analysis["node_types"][id(iterable_node)], self._type_substitutions)
+        array_value = self._emit_expression(iterable_node, array_type)
+        array_slot = self._builder.alloca(self._llvm_type(array_type), name="for_array")
+        self._builder.store(array_value, array_slot)
+        index_slot = self._builder.alloca(ir.IntType(32), name="for_index")
+        self._builder.store(ir.Constant(ir.IntType(32), 0), index_slot)
+        cond_block = self._builder.function.append_basic_block("for_cond")
+        body_block = self._builder.function.append_basic_block("for_body")
+        step_block = self._builder.function.append_basic_block("for_step")
+        exit_block = self._builder.function.append_basic_block("for_exit")
+        self._builder.branch(cond_block)
+        self._builder.position_at_end(cond_block)
+        current_index = self._builder.load(index_slot, name="for_idx")
+        condition = self._builder.icmp_unsigned("<", current_index, ir.Constant(ir.IntType(32), array_type.length))
+        self._builder.cbranch(condition, body_block, exit_block)
+        self._builder.position_at_end(body_block)
+        body_snapshot = self._cleanup_snapshot()
+        saved_scope = self._save_local_scope()
+        self._loop_targets.append((step_block, exit_block, body_snapshot))
+        element_ptr = self._builder.gep(array_slot, [ir.Constant(ir.IntType(32), 0), current_index], inbounds=True)
+        element = self._builder.load(element_ptr, name="for_elem")
+        if len(iterators) == 2:
+            idx_slot = self._builder.alloca(ir.IntType(32), name=iterators[0].value)
+            self._builder.store(current_index, idx_slot)
+            self._locals[iterators[0].value] = idx_slot
+            self._local_semantic_types[iterators[0].value] = INT32
+            value_name = iterators[1].value
+        else:
+            value_name = iterators[0].value
+        value_slot = self._builder.alloca(self._llvm_type(array_type.element), name=value_name)
+        self._builder.store(element, value_slot)
+        self._locals[value_name] = value_slot
+        self._local_semantic_types[value_name] = array_type.element
+        self._retain_managed(element, array_type.element)
+        self._track_managed_local(value_slot, array_type.element)
+        body_terminated = self._emit_function_block(node.children[iterable_index + 1 :], None, is_main=False)
+        self._loop_targets.pop()
+        self._restore_local_scope(saved_scope)
+        if not body_terminated:
+            self._release_tracked_since(body_snapshot)
+            self._discard_tracked_since(body_snapshot)
+            self._builder.branch(step_block)
+        else:
+            self._discard_tracked_since(body_snapshot)
+        self._builder.position_at_end(step_block)
+        incremented = self._builder.add(current_index, ir.Constant(ir.IntType(32), 1), name="for_step_value")
+        self._builder.store(incremented, index_slot)
+        self._builder.branch(cond_block)
+        self._builder.position_at_end(exit_block)
+        return False
+
+    def _emit_for_string(self, iterators, iterable_node, node, iterable_index) -> bool:
+        string_value = self._emit_expression(iterable_node, self._analysis["node_types"].get(id(iterable_node)))
+        index_slot = self._builder.alloca(ir.IntType(32), name="for_index")
+        self._builder.store(ir.Constant(ir.IntType(32), 0), index_slot)
+        cond_block = self._builder.function.append_basic_block("for_cond")
+        body_block = self._builder.function.append_basic_block("for_body")
+        step_block = self._builder.function.append_basic_block("for_step")
+        exit_block = self._builder.function.append_basic_block("for_exit")
+        self._builder.branch(cond_block)
+        self._builder.position_at_end(cond_block)
+        current_index = self._builder.load(index_slot, name="for_idx")
+        strlen_runtime = self.module.globals.get("strlen") or ir.Function(
+            self.module,
+            ir.FunctionType(ir.IntType(64), [string_value.type]),
+            name="strlen",
+        )
+        length = self._builder.call(strlen_runtime, (string_value,), name="for_len")
+        length_trunc = self._builder.trunc(length, ir.IntType(32), name="for_len_trunc")
+        cond = self._builder.icmp_signed("<", current_index, length_trunc, name="for_cond")
+        self._builder.cbranch(cond, body_block, exit_block)
+        self._builder.position_at_end(body_block)
+        body_snapshot = self._cleanup_snapshot()
+        saved_scope = self._save_local_scope()
+        self._loop_targets.append((step_block, exit_block, body_snapshot))
+        byte_ptr = self._builder.gep(string_value, [current_index], inbounds=True, name="for_byte_ptr")
+        byte = self._builder.load(byte_ptr, name="for_byte")
+        if len(iterators) == 2:
+            idx_slot = self._builder.alloca(ir.IntType(32), name=iterators[0].value)
+            self._builder.store(current_index, idx_slot)
+            self._locals[iterators[0].value] = idx_slot
+            self._local_semantic_types[iterators[0].value] = INT32
+            byte_slot = self._builder.alloca(ir.IntType(8), name=iterators[1].value)
+            self._builder.store(byte, byte_slot)
+            self._locals[iterators[1].value] = byte_slot
+            self._local_semantic_types[iterators[1].value] = INT8
+        else:
+            self._locals[iterators[0].value] = self._builder.alloca(ir.IntType(8), name=iterators[0].value)
+            self._builder.store(byte, self._locals[iterators[0].value])
+            self._local_semantic_types[iterators[0].value] = self._analysis["node_types"][id(iterable_node)]
+        body_terminated = self._emit_function_block(node.children[iterable_index + 1 :], None, is_main=False)
+        self._loop_targets.pop()
+        self._restore_local_scope(saved_scope)
+        if not body_terminated:
+            self._release_tracked_since(body_snapshot)
+            self._discard_tracked_since(body_snapshot)
+            self._builder.branch(step_block)
+        else:
+            self._discard_tracked_since(body_snapshot)
+        self._builder.position_at_end(step_block)
+        incremented = self._builder.add(current_index, ir.Constant(ir.IntType(32), 1), name="for_step_value")
+        self._builder.store(incremented, index_slot)
+        self._builder.branch(cond_block)
+        self._builder.position_at_end(exit_block)
+        return False
+
+    def _emit_loop(self, node, function_name: str, is_main: bool = False) -> bool:
+        """Lower a `loop:` or `loop <bool>:` statement.
+
+        The CFG has three blocks: ``loop_cond`` (optional), ``loop_body``,
+        and ``loop_exit``. ``break`` and ``continue`` target the nearest
+        loop via ``_loop_targets``. The optional condition is re-evaluated
+        at the top of every iteration; ``continue`` jumps straight back to
+        the condition recheck.
+
+        Returns ``True`` when the body always exits via ``return`` (an
+        unconditional loop with a body that guarantees return propagates
+        termination to the enclosing function).
+        """
+        body_block = self._builder.function.append_basic_block("loop_body")
+        exit_block = self._builder.function.append_basic_block("loop_exit")
+        if node.value is None:
+            condition_block = body_block
+            self._builder.branch(body_block)
+        else:
+            condition_block = self._builder.function.append_basic_block("loop_cond")
+            self._builder.branch(condition_block)
+            self._builder.position_at_end(condition_block)
+            condition = self._emit_expression(node.value)
+            self._builder.cbranch(condition, body_block, exit_block)
+        self._builder.position_at_end(body_block)
+        body_snapshot = self._cleanup_snapshot()
+        saved_scope = self._save_local_scope()
+        previous_targets = list(self._loop_targets)
+        self._loop_targets.append((condition_block, exit_block, body_snapshot))
+        try:
+            body_terminated = self._emit_function_block(node.children, function_name, is_main)
+        finally:
+            self._loop_targets.pop()
+            self._loop_targets[:] = previous_targets
+            self._restore_local_scope(saved_scope)
+        if body_terminated:
+            self._discard_tracked_since(body_snapshot)
+            if node.value is None:
+                is_reachable = any(
+                    block.terminator is not None and exit_block in block.terminator.operands
+                    for block in self._builder.function.basic_blocks
+                    if block is not exit_block
+                )
+                if is_reachable:
+                    self._builder.position_at_end(exit_block)
+                else:
+                    self._builder.position_at_end(exit_block)
+                    self._builder.unreachable()
+                return True
+            self._builder.position_at_end(exit_block)
+            return False
+        self._release_tracked_since(body_snapshot)
+        self._discard_tracked_since(body_snapshot)
+        self._builder.branch(condition_block)
+        self._builder.position_at_end(exit_block)
+        return False
+
+    def _element_suffix(self, element_type) -> str:
+        from src.analyzer.types import (
+            BOOL,
+            FLOAT32,
+            FLOAT64,
+            INT32,
+            INT64,
+        )
+
+        if element_type == INT32:
+            return "i32"
+        if element_type == INT64:
+            return "i64"
+        if element_type == FLOAT32:
+            return "f32"
+        if element_type == FLOAT64:
+            return "f64"
+        if element_type == BOOL:
+            return "bool"
+        raise self._error(f"for-loop codegen does not support element type {element_type}")
+
+    def _emit_conditional(self, node, function_name: str, is_main: bool = False) -> bool:
+        merge_block = self._builder.function.append_basic_block("if_merge")
+        branch_terminations = []
+        has_else = False
+
+        for branch in node.children:
+            if branch.type == ASTType.ELSE_STATEMENT:
+                has_else = True
+                snapshot = self._cleanup_snapshot()
+                saved_scope = self._save_local_scope()
+                terminated = self._emit_function_block(branch.children, function_name, is_main)
+                self._restore_local_scope(saved_scope)
+                branch_terminations.append(terminated)
+                if not terminated:
+                    self._release_tracked_since(snapshot)
+                    self._builder.branch(merge_block)
+                self._discard_tracked_since(snapshot)
+                break
+
+            then_block = self._builder.function.append_basic_block("if_then")
+            next_block = self._builder.function.append_basic_block("if_next")
+            condition = self._emit_expression(branch.value)
+            self._builder.cbranch(condition, then_block, next_block)
+
+            self._builder.position_at_end(then_block)
+            snapshot = self._cleanup_snapshot()
+            saved_scope = self._save_local_scope()
+            terminated = self._emit_function_block(branch.children, function_name, is_main)
+            self._restore_local_scope(saved_scope)
+            branch_terminations.append(terminated)
+            if not terminated:
+                self._release_tracked_since(snapshot)
+                self._builder.branch(merge_block)
+            self._discard_tracked_since(snapshot)
+            self._builder.position_at_end(next_block)
+
+        if not has_else:
+            self._builder.branch(merge_block)
+            branch_terminations.append(False)
+
+        if all(branch_terminations):
+            self._builder.function.basic_blocks.remove(merge_block)
+            return True
+
+        self._builder.position_at_end(merge_block)
+        return False
