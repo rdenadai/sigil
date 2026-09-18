@@ -220,3 +220,78 @@ def test_codegen_for_string_iteration() -> None:
     )
     assert "strlen" in ir_text
     assert "for_cond:" in ir_text
+
+
+def test_codegen_lowers_conditional_loop_in_main() -> None:
+    """`loop x > 0:` lowers a condition block that branches to body or exit."""
+    ir_text = _generate(
+        """
+        fn main() -> None:
+            let x: int32 = 3
+            loop x > 0:
+                x -= 1
+        """
+    )
+    binding.parse_assembly(ir_text).verify()
+    assert "loop_cond:" in ir_text
+    assert "loop_body:" in ir_text
+    assert "loop_exit:" in ir_text
+
+
+def test_codegen_lowers_unconditional_loop_in_function() -> None:
+    """Infinite loop in a function lowers without condition block."""
+    ir_text = _generate(
+        """
+        fn count() -> int32:
+            let counter: int32 = 0
+            loop:
+                if counter == 5:
+                    return counter
+                counter += 1
+            return counter
+        """
+    )
+    binding.parse_assembly(ir_text).verify()
+    assert "loop_body:" in ir_text
+    assert "loop_exit:" in ir_text
+    assert "loop_cond:" not in ir_text
+
+
+def test_codegen_break_inside_loop_targets_loop_exit() -> None:
+    ir_text = _generate(
+        """
+        fn main() -> None:
+            loop:
+                break
+        """
+    )
+    binding.parse_assembly(ir_text).verify()
+    assert 'br label %"loop_exit"' in ir_text
+
+
+def test_codegen_continue_inside_loop_targets_loop_cond() -> None:
+    ir_text = _generate(
+        """
+        fn main() -> None:
+            let x: int32 = 3
+            loop x > 0:
+                if x == 1:
+                    continue
+                x -= 1
+        """
+    )
+    binding.parse_assembly(ir_text).verify()
+    assert 'br label %"loop_cond"' in ir_text
+
+
+def test_codegen_loop_handles_managed_local_in_body() -> None:
+    ir_text = _generate(
+        """
+        fn main() -> None:
+            let x: int32 = 1
+            loop x > 0:
+                let items: list[int32] = [x]
+                x -= 1
+        """
+    )
+    binding.parse_assembly(ir_text).verify()
