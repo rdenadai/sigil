@@ -45,7 +45,9 @@ class TypeOpsCodegenMixin:
             [
                 ir.Constant(ir.IntType(64), self._type_ops_size(semantic_type)),
                 ir.Constant(ir.IntType(64), self._type_ops_alignment(semantic_type)),
-                *[callback.bitcast(ir.IntType(8).as_pointer()) for callback in callbacks],
+                ir.Constant(ir.IntType(8), int(self._type_ops_copy_owns(semantic_type))),
+                *[callback.bitcast(ir.IntType(8).as_pointer()) for callback in callbacks[:-1]],
+                callbacks[-1].bitcast(ir.IntType(8).as_pointer()),
             ],
         )
         self._type_ops_cache[semantic_type] = descriptor
@@ -76,9 +78,26 @@ class TypeOpsCodegenMixin:
         if layout_name in seen:
             return False
         seen.add(layout_name)
-        return all(
-            self._type_ops_supported(field_type, seen) for field_type in self._record_field_types[layout_name].values()
-        )
+        try:
+            return all(
+                self._type_ops_supported(field_type, seen)
+                for field_type in self._record_field_types[layout_name].values()
+            )
+        finally:
+            seen.remove(layout_name)
+
+    def _type_ops_copy_owns(self, semantic_type: SemanticType) -> bool:
+        if isinstance(semantic_type, (CollectionType, MapType, RecordType)) or (
+            isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, RecordType)
+        ):
+            return True
+        if isinstance(semantic_type, ArrayType):
+            return self._type_ops_copy_owns(semantic_type.element)
+        if isinstance(semantic_type, OptionType):
+            return self._type_ops_copy_owns(semantic_type.inner)
+        if isinstance(semantic_type, TupleType):
+            return any(self._type_ops_copy_owns(element) for element in semantic_type.elements)
+        return False
 
     def _emit_type_ops_callbacks(self, semantic_type: SemanticType) -> tuple[ir.Function, ...]:
         callbacks = self._type_ops_callbacks_cache.get(semantic_type)
@@ -177,7 +196,8 @@ class TypeOpsCodegenMixin:
             )
             builder.store(builder.and_(builder.load(result), same), result)
         builder.ret(builder.load(result))
-        return copy, retain, release, freeze, equal
+        hash_function = self._emit_sequence_hash(suffix, value_type, fields)
+        return copy, retain, release, freeze, equal, hash_function
 
     def _emit_option_type_ops(self, semantic_type: OptionType) -> tuple[ir.Function, ...]:
         child = self._emit_type_ops_callbacks(semantic_type.inner)
@@ -240,7 +260,14 @@ class TypeOpsCodegenMixin:
                 result.add_incoming(ir.Constant(ir.IntType(1), 0), mismatch_block)
                 builder.ret(result)
             callbacks.append(function)
-        return tuple(callbacks)
+        hash_function = self._new_type_ops_function(f".sigil.typeops.{semantic_type}.hash", ir.IntType(64), (pointer,))
+        builder = ir.IRBuilder(hash_function.append_basic_block("entry"))
+        present = builder.load(self._typed_field_pointer(builder, hash_function.args[0], value_type, 0))
+        payload = self._field_pointer(builder, hash_function.args[0], value_type, 1)
+        payload_hash = builder.call(child[5], (payload,))
+        payload_hash = builder.select(present, payload_hash, ir.Constant(ir.IntType(64), 0))
+        builder.ret(builder.xor(payload_hash, builder.zext(present, ir.IntType(64))))
+        return (*callbacks, hash_function)
 
     def _emit_handle_type_ops(self, semantic_type: SemanticType) -> tuple[ir.Function, ...]:
         pointer = ir.IntType(8).as_pointer()
@@ -250,7 +277,15 @@ class TypeOpsCodegenMixin:
         builder = ir.IRBuilder(copy.append_basic_block("entry"))
         destination = builder.bitcast(copy.args[0], value_type.as_pointer())
         source = builder.bitcast(copy.args[1], value_type.as_pointer())
-        builder.store(builder.load(source), destination)
+        if isinstance(semantic_type, (CollectionType, MapType)):
+            runtime_name = self._handle_runtime_name(semantic_type, "copy_frozen")
+            runtime = self.module.globals.get(runtime_name) or ir.Function(
+                self.module, ir.FunctionType(value_type, (value_type,)), name=runtime_name
+            )
+            copied = builder.call(runtime, (builder.load(source),))
+            builder.store(copied, destination)
+        else:
+            builder.store(builder.load(source), destination)
         builder.ret_void()
 
         retain, release = (
@@ -287,10 +322,37 @@ class TypeOpsCodegenMixin:
 
         equal = self._new_type_ops_function(f".sigil.typeops.{suffix}.equal", ir.IntType(1), (pointer, pointer))
         builder = ir.IRBuilder(equal.append_basic_block("entry"))
+        if isinstance(semantic_type, (CollectionType, MapType)):
+            runtime_name = self._handle_runtime_name(semantic_type, "equals")
+            runtime = self.module.globals.get(runtime_name) or ir.Function(
+                self.module, ir.FunctionType(ir.IntType(1), (pointer, pointer)), name=runtime_name
+            )
+            builder.ret(
+                builder.call(
+                    runtime,
+                    (
+                        builder.load(builder.bitcast(equal.args[0], value_type.as_pointer())),
+                        builder.load(builder.bitcast(equal.args[1], value_type.as_pointer())),
+                    ),
+                )
+            )
+            hash_function = self._new_type_ops_function(f".sigil.typeops.{suffix}.hash", ir.IntType(64), (pointer,))
+            hash_builder = ir.IRBuilder(hash_function.append_basic_block("entry"))
+            runtime_name = self._handle_runtime_name(semantic_type, "hash")
+            runtime = self.module.globals.get(runtime_name) or ir.Function(
+                self.module, ir.FunctionType(ir.IntType(64), (value_type,)), name=runtime_name
+            )
+            value = hash_builder.load(hash_builder.bitcast(hash_function.args[0], value_type.as_pointer()))
+            hash_builder.ret(hash_builder.call(runtime, (value,)))
+            return copy, retain, release, freeze, equal, hash_function
         left = builder.load(builder.bitcast(equal.args[0], value_type.as_pointer()))
         right = builder.load(builder.bitcast(equal.args[1], value_type.as_pointer()))
         builder.ret(builder.icmp_unsigned("==", left, right))
-        return copy, retain, release, freeze, equal
+        hash_function = self._new_type_ops_function(f".sigil.typeops.{suffix}.hash", ir.IntType(64), (pointer,))
+        hash_builder = ir.IRBuilder(hash_function.append_basic_block("entry"))
+        value = hash_builder.load(hash_builder.bitcast(hash_function.args[0], value_type.as_pointer()))
+        hash_builder.ret(hash_builder.ptrtoint(value, ir.IntType(64)))
+        return copy, retain, release, freeze, equal, hash_function
 
     @staticmethod
     def _handle_runtime_name(semantic_type: SemanticType, operation: str) -> str:
@@ -344,7 +406,9 @@ class TypeOpsCodegenMixin:
         self._type_ops_type = self.module.context.get_identified_type("sigil.type_ops")
         if self._type_ops_type.is_opaque:
             pointer = ir.IntType(8).as_pointer()
-            self._type_ops_type.set_body(ir.IntType(64), ir.IntType(64), pointer, pointer, pointer, pointer, pointer)
+            self._type_ops_type.set_body(
+                ir.IntType(64), ir.IntType(64), ir.IntType(8), pointer, pointer, pointer, pointer, pointer, pointer
+            )
 
     def _emit_scalar_type_ops(self, semantic_type: SemanticType) -> tuple[ir.Function, ...]:
         suffix = str(semantic_type)
@@ -385,7 +449,40 @@ class TypeOpsCodegenMixin:
                 else equal_builder.icmp_unsigned("==", left, right)
             )
         equal_builder.ret(comparison)
-        return copy, retain, release, freeze, equal
+        hash_function = self._new_type_ops_function(f".sigil.typeops.{suffix}.hash", ir.IntType(64), (pointer,))
+        hash_builder = ir.IRBuilder(hash_function.append_basic_block("entry"))
+        value = hash_builder.load(hash_builder.bitcast(hash_function.args[0], value_type.as_pointer()))
+        if semantic_type == STRING:
+            runtime = self.module.globals.get("sigil_hash_string") or ir.Function(
+                self.module, ir.FunctionType(ir.IntType(64), (pointer,)), name="sigil_hash_string"
+            )
+            result = hash_builder.call(runtime, (value,))
+        elif isinstance(value_type, (ir.FloatType, ir.DoubleType)):
+            bits = hash_builder.bitcast(value, ir.IntType(32 if isinstance(value_type, ir.FloatType) else 64))
+            result = hash_builder.zext(bits, ir.IntType(64)) if isinstance(value_type, ir.FloatType) else bits
+            zero = ir.Constant(value_type, 0.0)
+            result = hash_builder.select(
+                hash_builder.fcmp_ordered("==", value, zero), ir.Constant(ir.IntType(64), 0), result
+            )
+        else:
+            result = hash_builder.zext(value, ir.IntType(64)) if value.type.width < 64 else value
+        hash_builder.ret(result)
+        return copy, retain, release, freeze, equal, hash_function
+
+    def _emit_sequence_hash(
+        self, suffix: str, value_type: ir.Type, fields: list[tuple[tuple[ir.Function, ...], int]]
+    ) -> ir.Function:
+        pointer = ir.IntType(8).as_pointer()
+        function = self._new_type_ops_function(f".sigil.typeops.{suffix}.hash", ir.IntType(64), (pointer,))
+        builder = ir.IRBuilder(function.append_basic_block("entry"))
+        result = ir.Constant(ir.IntType(64), 1469598103934665603)
+        for callbacks, index in fields:
+            child_hash = builder.call(
+                callbacks[5], (self._field_pointer(builder, function.args[0], value_type, index),)
+            )
+            result = builder.xor(builder.mul(result, ir.Constant(ir.IntType(64), 1099511628211)), child_hash)
+        builder.ret(result)
+        return function
 
     def _new_type_ops_function(self, name: str, return_type: ir.Type, arguments: tuple[ir.Type, ...]) -> ir.Function:
         existing = self.module.globals.get(name)
@@ -393,23 +490,29 @@ class TypeOpsCodegenMixin:
             return existing
         return ir.Function(self.module, ir.FunctionType(return_type, arguments), name=name)
 
-    @staticmethod
-    def _type_ops_size(semantic_type: SemanticType) -> int:
+    def _type_ops_size(self, semantic_type: SemanticType) -> int:
         if isinstance(semantic_type, ArrayType):
-            return TypeOpsCodegenMixin._round_up(
-                TypeOpsCodegenMixin._type_ops_size(semantic_type.element) * semantic_type.length,
-                TypeOpsCodegenMixin._type_ops_alignment(semantic_type),
+            return self._round_up(
+                self._type_ops_size(semantic_type.element) * semantic_type.length,
+                self._type_ops_alignment(semantic_type),
             )
         if isinstance(semantic_type, OptionType):
-            return TypeOpsCodegenMixin._round_up(
-                1, TypeOpsCodegenMixin._type_ops_alignment(semantic_type.inner)
-            ) + TypeOpsCodegenMixin._type_ops_size(semantic_type.inner)
+            return self._round_up(1, self._type_ops_alignment(semantic_type.inner)) + self._type_ops_size(
+                semantic_type.inner
+            )
         if isinstance(semantic_type, TupleType):
             offset = 0
             for element in semantic_type.elements:
-                alignment = TypeOpsCodegenMixin._type_ops_alignment(element)
-                offset = TypeOpsCodegenMixin._round_up(offset, alignment) + TypeOpsCodegenMixin._type_ops_size(element)
-            return TypeOpsCodegenMixin._round_up(offset, TypeOpsCodegenMixin._type_ops_alignment(semantic_type))
+                alignment = self._type_ops_alignment(element)
+                offset = self._round_up(offset, alignment) + self._type_ops_size(element)
+            return self._round_up(offset, self._type_ops_alignment(semantic_type))
+        if isinstance(semantic_type, RecordType) or (
+            isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, RecordType)
+        ):
+            offset = 0
+            for field_type in self._record_field_types[self._record_layout_name(semantic_type)].values():
+                offset = self._round_up(offset, self._type_ops_alignment(field_type)) + self._type_ops_size(field_type)
+            return self._round_up(offset, self._type_ops_alignment(semantic_type))
         if semantic_type == STRING:
             return 8
         if semantic_type in {BOOL, BYTE, INT8}:
@@ -418,24 +521,34 @@ class TypeOpsCodegenMixin:
             return 4
         return 8
 
-    @staticmethod
-    def _type_ops_alignment(semantic_type: SemanticType) -> int:
+    def _type_ops_alignment(self, semantic_type: SemanticType) -> int:
         if isinstance(semantic_type, ArrayType):
-            return TypeOpsCodegenMixin._type_ops_alignment(semantic_type.element)
+            return self._type_ops_alignment(semantic_type.element)
         if isinstance(semantic_type, OptionType):
-            return max(1, TypeOpsCodegenMixin._type_ops_alignment(semantic_type.inner))
+            return max(1, self._type_ops_alignment(semantic_type.inner))
         if isinstance(semantic_type, TupleType):
+            return max((self._type_ops_alignment(element) for element in semantic_type.elements), default=1)
+        if isinstance(semantic_type, RecordType) or (
+            isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, RecordType)
+        ):
             return max(
-                (TypeOpsCodegenMixin._type_ops_alignment(element) for element in semantic_type.elements), default=1
+                (
+                    self._type_ops_alignment(field)
+                    for field in self._record_field_types[self._record_layout_name(semantic_type)].values()
+                ),
+                default=1,
             )
-        return TypeOpsCodegenMixin._type_ops_size(semantic_type)
+        if semantic_type in {BOOL, BYTE, INT8}:
+            return 1
+        if semantic_type in {INT32, FLOAT32}:
+            return 4
+        return 8
 
     @staticmethod
     def _round_up(value: int, alignment: int) -> int:
         return (value + alignment - 1) // alignment * alignment
 
-    @staticmethod
-    def _type_ops_llvm_type(semantic_type: SemanticType) -> ir.Type:
+    def _type_ops_llvm_type(self, semantic_type: SemanticType) -> ir.Type:
         if semantic_type == STRING:
             return ir.IntType(8).as_pointer()
         if semantic_type in {BOOL, BYTE, INT8}:
@@ -447,13 +560,11 @@ class TypeOpsCodegenMixin:
         if semantic_type == FLOAT32:
             return ir.FloatType()
         if isinstance(semantic_type, ArrayType):
-            return ir.ArrayType(TypeOpsCodegenMixin._type_ops_llvm_type(semantic_type.element), semantic_type.length)
+            return ir.ArrayType(self._type_ops_llvm_type(semantic_type.element), semantic_type.length)
         if isinstance(semantic_type, OptionType):
-            return ir.LiteralStructType([ir.IntType(1), TypeOpsCodegenMixin._type_ops_llvm_type(semantic_type.inner)])
+            return ir.LiteralStructType([ir.IntType(1), self._type_ops_llvm_type(semantic_type.inner)])
         if isinstance(semantic_type, TupleType):
-            return ir.LiteralStructType(
-                [TypeOpsCodegenMixin._type_ops_llvm_type(element) for element in semantic_type.elements]
-            )
+            return ir.LiteralStructType([self._type_ops_llvm_type(element) for element in semantic_type.elements])
         if isinstance(semantic_type, (CollectionType, MapType, ClassType)) or (
             isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, ClassType)
         ):
@@ -461,5 +572,5 @@ class TypeOpsCodegenMixin:
         if isinstance(semantic_type, RecordType) or (
             isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, RecordType)
         ):
-            return ir.IntType(8).as_pointer()
+            return self._record_llvm_type(semantic_type)
         return ir.DoubleType()

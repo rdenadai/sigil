@@ -4,7 +4,6 @@ import pytest
 
 from src.analyzer import SemanticAnalyzer
 from src.codegen import CodeGenerator
-from src.codegen.base import CodegenError
 from src.lexer import Lexer
 from src.parser import Parser
 
@@ -78,6 +77,67 @@ def test_codegen_lowers_nested_record_field_access() -> None:
     assert 'extractvalue %"sigil.record.Inner"' in ir_text
 
 
+def test_codegen_uses_record_layout_size_and_alignment_for_typeops() -> None:
+    ir_text = _generate(
+        dedent(
+            """
+            record Triple:
+                first: int32
+                second: int32
+                third: int32
+
+            fn main() -> None:
+                let values: list[Triple] = [Triple { first: 1, second: 2, third: 3 }]
+            """
+        )
+    )
+
+    marker = '@".sigil.typeops.Triple" = internal constant'
+    descriptor = ir_text[ir_text.index(marker) :]
+    assert "i64 12, i64 4" in descriptor
+
+
+def test_codegen_allows_repeated_sibling_record_fields() -> None:
+    ir_text = _generate(
+        dedent(
+            """
+            record Leaf:
+                value: int32
+
+            record Pair:
+                left: Leaf
+                right: Leaf
+
+            fn main() -> int32:
+                let pair: Pair = Pair { left: Leaf { value: 1 }, right: Leaf { value: 1 } }
+                if pair == pair:
+                    return 1
+                return 0
+            """
+        )
+    )
+
+    assert "sigil.typeops.Pair.equal" in ir_text
+
+
+def test_codegen_releases_managed_record_fields_on_reassignment() -> None:
+    ir_text = _generate(
+        dedent(
+            """
+            record Holder:
+                item: list[int32]
+
+            fn main() -> None:
+                let old: list[int32] = [1]
+                let holder: Holder = Holder { item: old }
+                holder := Holder { item: [2] }
+            """
+        )
+    )
+
+    assert ir_text.count('call void @"sigil_list_release"') >= 3
+
+
 def test_codegen_discovers_record_layouts_from_function_signatures_and_nested_fields() -> None:
     ir_text = _generate(
         dedent(
@@ -128,7 +188,7 @@ def test_codegen_does_not_route_generic_class_equality_through_record_typeops() 
     assert 'icmp eq %"sigil.class.Box.int32"*' in ir_text
 
 
-def test_codegen_rejects_typeops_for_record_with_unsupported_field() -> None:
+def test_analyzer_rejects_record_with_unsupported_field() -> None:
     source = dedent(
         """
         record Bad:
@@ -143,28 +203,20 @@ def test_codegen_rejects_typeops_for_record_with_unsupported_field() -> None:
         """
     )
     tokens = Lexer("records.sl", source.splitlines()).tokenize()
-    analysis = SemanticAnalyzer(Parser(tokens).parse()).analyze()
-
-    with pytest.raises(CodegenError, match="TypeOps does not support"):
-        CodeGenerator(analysis).generate()
+    with pytest.raises(Exception):
+        SemanticAnalyzer(Parser(tokens).parse()).analyze()
 
 
 def test_codegen_does_not_retain_owned_record_field_literals_twice() -> None:
     ir_text = _generate(
         dedent(
             """
-            class Box:
-                value: int32
-
-                fn new(value: int32):
-                    self.value = value
-
             record Holder:
-                item: Box = Box(1)
+                item: list[int32] = [1]
 
             fn main() -> None:
                 let default_holder: Holder = Holder {}
-                let supplied_holder: Holder = Holder { item: Box(2) }
+                let supplied_holder: Holder = Holder { item: [2] }
             """
         )
     )

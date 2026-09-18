@@ -53,6 +53,8 @@ class RecordSymbol(Symbol):
     fields: dict[str, VariableSymbol] = field(default_factory=dict)
     type_parameters: tuple[str, ...] = ()
     type_parameter_bounds: tuple[str | Any | None, ...] = ()
+    protocol_implementations: dict[str, SemanticType] = field(default_factory=dict)
+    protocol_specializations: dict[str, dict[tuple[SemanticType, ...], SemanticType]] = field(default_factory=dict)
 
 
 @dataclass(slots=True)

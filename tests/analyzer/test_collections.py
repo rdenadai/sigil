@@ -89,3 +89,31 @@ def test_map_get_and_set_validate_key_and_value_types() -> None:
     )
 
     assert result["diagnostics"] == []
+
+
+@pytest.mark.parametrize("annotation", ["list[int32]", "set[int32]", "map[int32, int32]"])
+def test_mutable_collections_are_rejected_as_map_keys(annotation: str) -> None:
+    with pytest.raises(ExceptionGroup) as error:
+        analyze(
+            f"""
+            fn main() -> None:
+                let values: map[{annotation}, int32] = {{}}
+            """
+        )
+
+    assert any("hashable" in str(item).lower() for item in error.value.exceptions)
+
+
+def test_record_with_mutable_field_is_rejected_as_map_key() -> None:
+    with pytest.raises(ExceptionGroup) as error:
+        analyze(
+            """
+            record Holder:
+                values: list[int32]
+
+            fn main() -> None:
+                let values: map[Holder, int32] = {}
+            """
+        )
+
+    assert any("hashable" in str(item).lower() for item in error.value.exceptions)

@@ -24,6 +24,7 @@ from src.analyzer.types import (
     MapType,
     OptionType,
     TypeParameterType,
+    TupleType,
     UnionType,
 )
 from src.parser.schema import ASTNode, ASTType
@@ -108,6 +109,16 @@ class ExpressionCodegenMixin:
             return self._emit_string(str(node.value))
         if node.type == ASTType.RECORD_LITERAL:
             return self._emit_record_literal(node, semantic_type)
+        if node.type == ASTType.TUPLE_LITERAL:
+            if not isinstance(semantic_type, TupleType):
+                raise self._error("Tuple literal has no tuple semantic type")
+            value = ir.Constant(llvm_type, None)
+            for index, (child, child_type) in enumerate(zip(node.children, semantic_type.elements, strict=True)):
+                element = self._emit_expression(child, child_type)
+                if child.type in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS, ASTType.ASSIGNMENT_EXPRESSION}:
+                    self._retain_managed(element, child_type)
+                value = self._builder.insert_value(value, element, index, name=f"tuple_element_{index}")
+            return value
         if node.type == ASTType.ARRAY_LITERAL:
             value = ir.Constant(llvm_type, None)
             element_type = semantic_type.element if isinstance(semantic_type, ArrayType) else INT32
@@ -364,7 +375,7 @@ class ExpressionCodegenMixin:
                     self._builder.store(right, right_slot)
                     descriptor = self._type_ops_descriptor(record_type)
                     equal = self._builder.load(
-                        self._builder.gep(descriptor, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 6)])
+                        self._builder.gep(descriptor, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 7)])
                     )
                     equal_type = ir.FunctionType(
                         ir.IntType(1), (ir.IntType(8).as_pointer(), ir.IntType(8).as_pointer())
@@ -754,7 +765,14 @@ class ExpressionCodegenMixin:
                     value = self._builder.zext(value, element_type, name="bool_value")
                 value_slot = self._builder.alloca(element_type, name="list_append_value")
                 self._builder.store(value, value_slot)
-                self._builder.call(runtime, (receiver, self._void_pointer(value_slot)))
+                success = self._builder.call(runtime, (receiver, self._void_pointer(value_slot)))
+                self._trap_on_runtime_failure(success, "list_append")
+                if call_arguments[0].type not in {
+                    ASTType.IDENTIFIER,
+                    ASTType.CLASS_MEMBER_ACCESS,
+                    ASTType.ASSIGNMENT_EXPRESSION,
+                }:
+                    self._release_managed(value, receiver_type.element)
                 return ir.Constant(ir.IntType(1), 0)
             if receiver_type.name.startswith("list[") and member.value == "len":
                 runtime_type = ir.FunctionType(ir.IntType(64), (ir.IntType(8).as_pointer(),))
@@ -815,6 +833,12 @@ class ExpressionCodegenMixin:
                 key_slot = self._builder.alloca(key_llvm_type, name="map_get_key")
                 value_slot = self._builder.alloca(value_llvm_type, name="map_get_value")
                 self._builder.store(key, key_slot)
+                if call_arguments[1].type in {
+                    ASTType.IDENTIFIER,
+                    ASTType.CLASS_MEMBER_ACCESS,
+                    ASTType.ASSIGNMENT_EXPRESSION,
+                }:
+                    self._retain_managed(fallback, value_type)
                 self._builder.store(fallback, value_slot)
                 self._builder.call(runtime, (receiver, self._void_pointer(key_slot), self._void_pointer(value_slot)))
                 value = self._builder.load(value_slot, name="map_value")
@@ -838,9 +862,25 @@ class ExpressionCodegenMixin:
                 value_slot = self._builder.alloca(value_llvm_type, name="map_set_value")
                 self._builder.store(key, key_slot)
                 self._builder.store(value, value_slot)
-                self._builder.call(runtime, (receiver, self._void_pointer(key_slot), self._void_pointer(value_slot)))
+                success = self._builder.call(
+                    runtime, (receiver, self._void_pointer(key_slot), self._void_pointer(value_slot))
+                )
+                self._trap_on_runtime_failure(success, "map_set")
+                if call_arguments[0].type not in {
+                    ASTType.IDENTIFIER,
+                    ASTType.CLASS_MEMBER_ACCESS,
+                    ASTType.ASSIGNMENT_EXPRESSION,
+                }:
+                    self._release_managed(key, key_type)
+                if call_arguments[1].type not in {
+                    ASTType.IDENTIFIER,
+                    ASTType.CLASS_MEMBER_ACCESS,
+                    ASTType.ASSIGNMENT_EXPRESSION,
+                }:
+                    self._release_managed(value, value_type)
                 return ir.Constant(ir.IntType(1), 0)
             raise self._error(f"Unknown map member '{member.value}'")
+
         if isinstance(receiver_type, (RecordType, GenericType)) and (
             isinstance(receiver_type, RecordType) or isinstance(receiver_type.base, RecordType)
         ):
@@ -964,6 +1004,19 @@ class ExpressionCodegenMixin:
             result = self._builder.call(function, arguments, name="method_call")
         self._release_call_temporaries(temporaries)
         return result
+
+    def _trap_on_runtime_failure(self, result, name: str) -> None:
+        success = self._builder.icmp_unsigned("!=", result, ir.Constant(result.type, 0), name=f"{name}_ok")
+        trap_block = self._builder.function.append_basic_block(f"{name}_trap")
+        continue_block = self._builder.function.append_basic_block(f"{name}_continue")
+        self._builder.cbranch(success, continue_block, trap_block)
+        self._builder.position_at_end(trap_block)
+        trap = self.module.globals.get("llvm.trap") or ir.Function(
+            self.module, ir.FunctionType(ir.VoidType(), ()), name="llvm.trap"
+        )
+        self._builder.call(trap, ())
+        self._builder.unreachable()
+        self._builder.position_at_end(continue_block)
 
     def _emit_call_arguments(
         self,

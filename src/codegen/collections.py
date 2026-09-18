@@ -5,7 +5,7 @@ from __future__ import annotations
 from llvmlite import ir
 
 from src.analyzer.types import BOOL
-from src.parser.schema import ASTNode
+from src.parser.schema import ASTNode, ASTType
 
 
 class CollectionCodegenMixin:
@@ -48,7 +48,7 @@ class CollectionCodegenMixin:
         runtime = self.module.globals.get("sigil_list_new") or ir.Function(
             self.module, runtime_type, name="sigil_list_new"
         )
-        return self._builder.call(
+        result = self._builder.call(
             runtime,
             (
                 self._void_pointer(self._type_ops_descriptor(element)),
@@ -57,6 +57,10 @@ class CollectionCodegenMixin:
             ),
             name="list",
         )
+        for child, value in zip(node.children, values, strict=True):
+            if child.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS, ASTType.ASSIGNMENT_EXPRESSION}:
+                self._release_managed(value, element)
+        return result
 
     def _emit_set(self, node: ASTNode, element: object) -> ir.Value:
         element_type = self._collection_element_llvm_type(element)
@@ -77,7 +81,7 @@ class CollectionCodegenMixin:
         runtime = self.module.globals.get("sigil_set_new") or ir.Function(
             self.module, runtime_type, name="sigil_set_new"
         )
-        return self._builder.call(
+        result = self._builder.call(
             runtime,
             (
                 self._void_pointer(self._type_ops_descriptor(element)),
@@ -86,6 +90,10 @@ class CollectionCodegenMixin:
             ),
             name="set",
         )
+        for child, value in zip(node.children, values, strict=True):
+            if child.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS, ASTType.ASSIGNMENT_EXPRESSION}:
+                self._release_managed(value, element)
+        return result
 
     def _emit_map(self, node: ASTNode, key_type: object, value_type: object) -> ir.Value:
         key_llvm = self._collection_element_llvm_type(key_type)
@@ -93,6 +101,7 @@ class CollectionCodegenMixin:
         entries = [(entry.children[0], entry.children[1]) for entry in node.children]
         key_storage = self._builder.alloca(ir.ArrayType(key_llvm, len(entries)), name="map_keys")
         value_storage = self._builder.alloca(ir.ArrayType(value_llvm, len(entries)), name="map_values")
+        owned_values = []
         for index, (key, value) in enumerate(entries):
             position = [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), index)]
             key_value = self._emit_expression(key, key_type)
@@ -101,6 +110,7 @@ class CollectionCodegenMixin:
                 key_value = self._builder.zext(key_value, key_llvm, name="bool_key")
             if value_type == BOOL:
                 value_value = self._builder.zext(value_value, value_llvm, name="bool_value")
+            owned_values.append((key, value, key_value, value_value))
             self._builder.store(key_value, self._builder.gep(key_storage, position, inbounds=True))
             self._builder.store(value_value, self._builder.gep(value_storage, position, inbounds=True))
         zero = ir.Constant(ir.IntType(32), 0)
@@ -117,7 +127,7 @@ class CollectionCodegenMixin:
         runtime = self.module.globals.get("sigil_map_new") or ir.Function(
             self.module, runtime_type, name="sigil_map_new"
         )
-        return self._builder.call(
+        result = self._builder.call(
             runtime,
             (
                 self._void_pointer(self._type_ops_descriptor(key_type)),
@@ -128,6 +138,12 @@ class CollectionCodegenMixin:
             ),
             name="map",
         )
+        for key, value, key_value, value_value in owned_values:
+            if key.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS, ASTType.ASSIGNMENT_EXPRESSION}:
+                self._release_managed(key_value, key_type)
+            if value.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS, ASTType.ASSIGNMENT_EXPRESSION}:
+                self._release_managed(value_value, value_type)
+        return result
 
     def _release_lists(self) -> None:
         runtime = self.module.globals.get("sigil_list_release") or ir.Function(

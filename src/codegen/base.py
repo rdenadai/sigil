@@ -29,6 +29,7 @@ from src.analyzer.types import (
     RangeType,
     ResultType,
     SemanticType,
+    TupleType,
     TypeParameterType,
     UnionType,
     UnknownType,
@@ -68,6 +69,8 @@ class CodegenBase:
         self._record_fields: dict[str, dict[str, int]] = {}
         self._record_field_types: dict[str, dict[str, object]] = {}
         self._record_defaults: dict[str, dict[str, ASTNode]] = {}
+        self._record_box_types: dict[str, ir.IdentifiedStructType] = {}
+        self._record_box_vtables: dict[str, ir.GlobalVariable] = {}
         self._vtable_types: dict[str, ir.IdentifiedStructType] = {}
         self._vtable_slots: dict[str, dict[str, int]] = {}
         self._vtable_globals: dict[str, ir.GlobalVariable] = {}
@@ -398,6 +401,8 @@ class CodegenBase:
             return self._callable_value_type(semantic_type)
         if isinstance(semantic_type, ArrayType):
             return ir.ArrayType(self._llvm_type(semantic_type.element), semantic_type.length)
+        if isinstance(semantic_type, TupleType):
+            return ir.LiteralStructType([self._llvm_type(element) for element in semantic_type.elements])
         if isinstance(semantic_type, CollectionType) and semantic_type.name.startswith("list["):
             return ir.IntType(8).as_pointer()
         if isinstance(semantic_type, CollectionType) and semantic_type.name.startswith("set["):

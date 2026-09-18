@@ -5,7 +5,17 @@ from __future__ import annotations
 from llvmlite import ir
 
 from src.analyzer.symbols import RecordSymbol
-from src.analyzer.types import GenericType, RecordType, SemanticType, TypeParameterType
+from src.analyzer.types import (
+    ArrayType,
+    CollectionType,
+    GenericType,
+    MapType,
+    OptionType,
+    RecordType,
+    SemanticType,
+    TupleType,
+    TypeParameterType,
+)
 from src.parser.schema import ASTNode, ASTType
 
 
@@ -83,7 +93,11 @@ class RecordCodegenMixin:
         specializations: set[tuple[SemanticType, ...]] = set()
         for node in self._nodes(self._ast):
             semantic_type = self._analysis["node_types"].get(id(node))
-            if isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, RecordType):
+            if (
+                isinstance(semantic_type, GenericType)
+                and isinstance(semantic_type.base, RecordType)
+                and semantic_type.base.name == record_name
+            ):
                 arguments = tuple(semantic_type.arguments)
                 if not any(isinstance(argument, TypeParameterType) for argument in arguments):
                     specializations.add(arguments)
@@ -165,16 +179,115 @@ class RecordCodegenMixin:
                 if field_node is None:
                     raise self._error(f"Record '{layout_name}' has required field '{field_name}'")
                 field_value = self._emit_expression(field_node, field_types[field_name])
-                if field_node.type in {
+                source_value = field_value
+                field_value = self._copy_frozen_record_field(field_value, field_types[field_name])
+                copied_collection = self._record_field_requires_copy(field_types[field_name])
+                if (
+                    field_node.type
+                    in {
+                        ASTType.IDENTIFIER,
+                        ASTType.CLASS_MEMBER_ACCESS,
+                        ASTType.ASSIGNMENT_EXPRESSION,
+                    }
+                    and not copied_collection
+                ):
+                    self._retain_managed(field_value, field_types[field_name])
+                if copied_collection and field_node.type not in {
                     ASTType.IDENTIFIER,
                     ASTType.CLASS_MEMBER_ACCESS,
                     ASTType.ASSIGNMENT_EXPRESSION,
                 }:
-                    self._retain_managed(field_value, field_types[field_name])
+                    self._release_managed(source_value, field_types[field_name])
                 value = self._builder.insert_value(value, field_value, index, name=f"record_{field_name}")
         finally:
             self._type_substitutions = previous
         return value
+
+    def _copy_frozen_record_field(self, value: ir.Value, semantic_type: SemanticType) -> ir.Value:
+        if isinstance(semantic_type, CollectionType):
+            kind = semantic_type.name.split("[", 1)[0]
+            if kind not in {"list", "set"}:
+                return value
+            function_type = ir.FunctionType(ir.IntType(8).as_pointer(), (ir.IntType(8).as_pointer(),))
+            name = f"sigil_{kind}_copy_frozen"
+        elif isinstance(semantic_type, MapType):
+            function_type = ir.FunctionType(ir.IntType(8).as_pointer(), (ir.IntType(8).as_pointer(),))
+            name = "sigil_map_copy_frozen"
+        elif isinstance(semantic_type, ArrayType):
+            result = ir.Constant(self._llvm_type(semantic_type), None)
+            for index in range(semantic_type.length):
+                child = self._builder.extract_value(value, index)
+                result = self._builder.insert_value(
+                    result, self._copy_frozen_record_field(child, semantic_type.element), index
+                )
+            return result
+        elif isinstance(semantic_type, TupleType):
+            result = ir.Constant(self._llvm_type(semantic_type), None)
+            for index, child_type in enumerate(semantic_type.elements):
+                child = self._builder.extract_value(value, index)
+                result = self._builder.insert_value(result, self._copy_frozen_record_field(child, child_type), index)
+            return result
+        elif isinstance(semantic_type, OptionType):
+            if not self._record_field_requires_copy(semantic_type.inner):
+                return value
+            result_slot = self._builder.alloca(self._llvm_type(semantic_type), name="record_option_copy")
+            self._builder.store(value, result_slot)
+            present = self._builder.extract_value(value, 0)
+            copy_block = self._builder.function.append_basic_block("record_option_copy_present")
+            continue_block = self._builder.function.append_basic_block("record_option_copy_continue")
+            self._builder.cbranch(present, copy_block, continue_block)
+            self._builder.position_at_end(copy_block)
+            payload = self._builder.extract_value(value, 1)
+            copied_payload = self._copy_frozen_record_field(payload, semantic_type.inner)
+            copied = self._builder.insert_value(ir.Constant(self._llvm_type(semantic_type), None), copied_payload, 1)
+            copied = self._builder.insert_value(copied, present, 0)
+            self._builder.store(copied, result_slot)
+            self._builder.branch(continue_block)
+            self._builder.position_at_end(continue_block)
+            return self._builder.load(result_slot, name="record_option_copy_result")
+        elif isinstance(semantic_type, RecordType) or (
+            isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, RecordType)
+        ):
+            layout_name = self._record_layout_name(semantic_type)
+            result = ir.Constant(self._record_types[layout_name], None)
+            for field_name, field_type in self._record_field_types[layout_name].items():
+                child = self._builder.extract_value(value, self._record_fields[layout_name][field_name])
+                result = self._builder.insert_value(
+                    result,
+                    self._copy_frozen_record_field(child, field_type),
+                    self._record_fields[layout_name][field_name],
+                )
+            return result
+        else:
+            return value
+        runtime = self.module.globals.get(name) or ir.Function(self.module, function_type, name=name)
+        pointer = (
+            value
+            if value.type == ir.IntType(8).as_pointer()
+            else self._builder.bitcast(value, ir.IntType(8).as_pointer())
+        )
+        copied = self._builder.call(runtime, (pointer,), name="record_field_copy")
+        if isinstance(semantic_type, CollectionType):
+            return copied
+        return copied
+
+    def _record_field_requires_copy(self, semantic_type: SemanticType) -> bool:
+        if isinstance(semantic_type, (CollectionType, MapType)):
+            return True
+        if isinstance(semantic_type, ArrayType):
+            return self._record_field_requires_copy(semantic_type.element)
+        if isinstance(semantic_type, OptionType):
+            return self._record_field_requires_copy(semantic_type.inner)
+        if isinstance(semantic_type, TupleType):
+            return any(self._record_field_requires_copy(element) for element in semantic_type.elements)
+        if isinstance(semantic_type, RecordType) or (
+            isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, RecordType)
+        ):
+            return any(
+                self._record_field_requires_copy(field)
+                for field in self._record_field_types[self._record_layout_name(semantic_type)].values()
+            )
+        return False
 
     def _emit_record_field_access(self, receiver: ir.Value, receiver_type: object, field_name: str) -> ir.Value:
         layout_name = self._record_layout_name(receiver_type)

@@ -7,12 +7,15 @@ from typing import Any
 from src.analyzer.base import AnalyzerBase
 from src.analyzer.collections import CollectionAnalyzerMixin
 from src.analyzer.patterns import PatternAnalyzerMixin
+from src.analyzer.records import RecordAnalyzerMixin
 from src.analyzer.expressions import ExpressionAnalyzerMixin
 from src.analyzer.generics import GenericAnalyzerMixin
 from src.analyzer.statements import StatementAnalyzerMixin
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ModuleSymbol, ProtocolSymbol, RecordSymbol
 from src.analyzer.types import (
     CALLABLE,
+    ArrayType,
+    CollectionType,
     INT32,
     NONE,
     STRING,
@@ -21,13 +24,19 @@ from src.analyzer.types import (
     GenericType,
     ProtocolType,
     RecordType,
+    MapType,
+    OptionType,
+    ResultType,
     SemanticType,
+    TupleType,
+    UnionType,
 )
 from src.parser.schema import ASTType
 
 
 class SemanticAnalyzer(
     CollectionAnalyzerMixin,
+    RecordAnalyzerMixin,
     PatternAnalyzerMixin,
     GenericAnalyzerMixin,
     ExpressionAnalyzerMixin,
@@ -320,6 +329,7 @@ class SemanticAnalyzer(
         self._predeclare_compile_time_values()
         self._predeclare_functions()
         result = super().analyze()
+        self._validate_record_cycles()
         for node in self._ast.get("body", []):
             if node.type != ASTType.CLASS_DECLARATION:
                 continue
@@ -328,6 +338,45 @@ class SemanticAnalyzer(
                 self._record_implicit_protocol_implementations(node, class_symbol)
         self._validate_abstract_classes()
         return result
+
+    def _validate_record_cycles(self) -> None:
+        records = {
+            name: symbol for name, symbol in self.current_scope.symbols.items() if isinstance(symbol, RecordSymbol)
+        }
+        nodes = {node.value: node for node in self._ast.get("body", []) if node.type == ASTType.RECORD_DECLARATION}
+
+        def record_edges(semantic_type: SemanticType) -> tuple[str, ...]:
+            if isinstance(semantic_type, RecordType):
+                return (semantic_type.name,)
+            if isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, RecordType):
+                return (
+                    semantic_type.base.name,
+                    *tuple(edge for argument in semantic_type.arguments for edge in record_edges(argument)),
+                )
+            if isinstance(
+                semantic_type, (ArrayType, CollectionType, OptionType, ResultType, MapType, TupleType, UnionType)
+            ):
+                values: list[SemanticType] = []
+                for attribute in ("element", "inner", "success", "error", "key", "value", "elements"):
+                    nested = getattr(semantic_type, attribute, None)
+                    if attribute == "elements" and isinstance(semantic_type, UnionType):
+                        nested = semantic_type.members
+                    values.extend(nested if isinstance(nested, tuple) else (nested,) if nested is not None else ())
+                return tuple(edge for value in values for edge in record_edges(value))
+            return ()
+
+        def visit(name: str, path: tuple[str, ...]) -> None:
+            if name in path:
+                self._raise_error(f"Recursive record field involving '{name}'", nodes[name])
+            symbol = records.get(name)
+            if symbol is None:
+                return
+            for field in symbol.fields.values():
+                for child in record_edges(field.type):
+                    visit(child, (*path, name))
+
+        for name in records:
+            visit(name, ())
 
     def _validate_abstract_classes(self) -> None:
         """Reject concrete classes that retain abstract methods."""

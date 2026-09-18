@@ -437,55 +437,6 @@ class ExpressionAnalyzerMixin(CallableAnalyzerMixin, AnalyzerBase):
         self._record_type(node, symbol.type)
         return node
 
-    def _visit_RecordLiteral(self, node: ASTNode) -> ASTNode:
-        record = self.current_scope.lookup(str(node.value))
-        if not isinstance(record, RecordSymbol):
-            self._raise_error(f"Unknown record '{node.value}'", node)
-        explicit_nodes = node.metadata.get("type_arguments", ())
-        if explicit_nodes and len(explicit_nodes) != len(record.type_parameters):
-            self._raise_error(
-                f"Record '{node.value}' expects {len(record.type_parameters)} type argument(s), got {len(explicit_nodes)}",
-                node,
-            )
-        bindings = (
-            {
-                name: self._type_from_ast(type_node)
-                for name, type_node in zip(record.type_parameters, explicit_nodes, strict=True)
-            }
-            if explicit_nodes
-            else {}
-        )
-        seen: set[str] = set()
-        supplied = {str(field.value): field for field in node.children}
-        for field_node in node.children:
-            name = str(field_node.value)
-            if name in seen:
-                self._raise_error(f"Duplicate field '{name}'", field_node)
-            seen.add(name)
-            field = record.fields.get(name)
-            if field is None:
-                self._raise_error(f"Unknown field '{name}'", field_node)
-            value = self._safe_visit(field_node.children[0])
-            self._infer_type_arguments(field.type, self._node_type(value), bindings, field_node)
-        for name, field in record.fields.items():
-            if name not in supplied and not field.is_initialized:
-                self._raise_error(f"Missing required field '{name}'", node)
-        for name in record.type_parameters:
-            if name not in bindings or isinstance(bindings[name], (TypeParameterType, UnknownType)):
-                self._raise_error(f"Could not infer type parameter '{name}'", node)
-        self._validate_type_parameter_bounds(record, bindings, node)
-        resolved = tuple(bindings[name] for name in record.type_parameters)
-        result = GenericType(record.type, resolved) if resolved else record.type
-        for field_node in node.children:
-            field = record.fields[str(field_node.value)]
-            expected = self._substitute_type(field.type, bindings)
-            actual = self._node_type(field_node.children[0])
-            if not self._is_assignable(expected, actual, field_node):
-                self._raise_error(f"Cannot assign {actual} to {expected}", field_node, TypeMismatchError)
-        node.metadata["resolved_type_arguments"] = resolved
-        self._record_type(node, result)
-        return node
-
     def _visit_CastExpression(self, node: ASTNode) -> ASTNode:
         from src.analyzer.types import can_cast
 

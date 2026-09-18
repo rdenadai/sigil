@@ -1,5 +1,15 @@
 #include "runtime_internal.h"
 
+uint64_t sigil_hash_string(const char *value) {
+    uint64_t hash = 1469598103934665603ULL;
+    if (value == NULL) return hash;
+    while (*value != '\0') {
+        hash ^= (uint8_t)*value++;
+        hash *= 1099511628211ULL;
+    }
+    return hash;
+}
+
 void sigil_class_retain(void *object) {
     if (object != NULL) {
         ++((uint64_t *)object)[0];

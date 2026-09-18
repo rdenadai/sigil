@@ -67,7 +67,7 @@ def test_codegen_emits_recursive_typeops_for_compound_list_elements(
     assert marker in ir_text
     descriptor_ir = ir_text[ir_text.index(marker) :]
     assert f"i64 {size}, i64 {alignment}" in descriptor_ir
-    for operation in ("copy", "retain", "release", "freeze", "equal"):
+    for operation in ("copy", "retain", "release", "freeze", "equal", "hash"):
         assert f"{child_callback}.{operation}" in ir_text
 
 
@@ -85,3 +85,15 @@ def test_codegen_does_not_reemit_shared_typeops_callbacks() -> None:
     callback_ir = ir_text[ir_text.index(callback) :]
     callback_ir = callback_ir[: callback_ir.find("\ndefine ", 1)]
     assert callback_ir.count("entry:") == 1
+
+
+def test_codegen_emits_hash_callback_at_end_of_typeops_abi() -> None:
+    source = "fn main() -> None:\n    let values: set[int32] = {1}\n"
+    ast = Parser(Lexer("typeops-hash.sl", source.splitlines()).tokenize()).parse()
+    analysis = SemanticAnalyzer(ast).analyze()
+
+    ir_text = CodeGenerator(analysis).generate()
+
+    binding.parse_assembly(ir_text).verify()
+    assert '%"sigil.type_ops" = type {i64, i64, i8, i8*, i8*, i8*, i8*, i8*, i8*}' in ir_text
+    assert 'define i64 @".sigil.typeops.int32.hash"' in ir_text

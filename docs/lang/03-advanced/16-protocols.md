@@ -6,7 +6,8 @@
 
 Protocols define structural behavior requirements. `Self` names the concrete
 receiver type in a protocol method signature. Conformance is checked at
-protocol use sites when a class is used as a protocol value.
+protocol use sites when a class or field-compatible record is used as a
+protocol value.
 
 ## Syntax
 
@@ -29,7 +30,8 @@ protocol Container[T]:
 ```
 
 The analyzer infers associated types from required fields and method signatures
-when a class is used as a protocol value:
+when a class is used as a protocol value. Field-only protocols also accept
+records.
 
 ```sigil
 class ExplicitBox:
@@ -51,14 +53,17 @@ class InferredBox:
 
 Implementations must satisfy every required field and method. Method signatures
 contain no body. `Self` is resolved per implementing receiver, not as a
-globally fixed type. Generic declarations can use a protocol as a structural
-bound, for example `fn use[T: Sized](value: T) -> None:` or
+globally fixed type. Records may conform only to protocols without methods;
+their protocol fields are read-only and a dispatched write traps. Generic
+declarations can use a protocol as a structural bound, for example
+`fn use[T: Sized](value: T) -> None:` or
 `class Holder[T: Sized]:`.
 
 Protocol-typed values are dynamically dispatched through a fat value containing
 the object and its witness table. Protocol methods and fields support dynamic
-dispatch; fields support both reads and `:=` writes. Protocol values retain and
-release their object through the ownership runtime. A `Self` argument crossing
+dispatch; class-backed fields support both reads and `:=` writes. Record-backed
+fields support reads and trap on writes. Protocol values retain and release
+their object through the ownership runtime. A `Self` argument crossing
 an erased protocol boundary is checked against the receiver witness; a mismatch
 traps rather than invoking an incompatible implementation.
 

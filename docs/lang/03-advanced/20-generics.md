@@ -72,10 +72,11 @@ Supported in v1:
 - Parameterized inheritance and C3 method resolution.
 - Structural protocol bounds on generic functions and classes.
 - Compile-time monomorphization.
+- Generic record specialization and inference.
 
 Not supported in v1:
 
 - Variance and default type arguments.
 - Overloads or higher-kinded types.
 - Runtime reflection over type arguments.
-- Generic records. Records are specified separately.
+- Record methods, inheritance, and recursive layouts remain deferred.

@@ -381,6 +381,40 @@ class StatementCodegenMixin:
         self._builder.position_at_end(exit_block)
         return False
 
+    def _emit_loop(self, node, function_name: str, is_main: bool = False) -> bool:
+        """Lower a conditional or unconditional loop."""
+        body_block = self._builder.function.append_basic_block("loop_body")
+        exit_block = self._builder.function.append_basic_block("loop_exit")
+        if node.value is None:
+            condition_block = body_block
+            self._builder.branch(body_block)
+        else:
+            condition_block = self._builder.function.append_basic_block("loop_cond")
+            self._builder.branch(condition_block)
+            self._builder.position_at_end(condition_block)
+            condition = self._emit_expression(node.value)
+            self._builder.cbranch(condition, body_block, exit_block)
+        self._builder.position_at_end(body_block)
+        body_snapshot = self._cleanup_snapshot()
+        saved_scope = self._save_local_scope()
+        previous_targets = list(self._loop_targets)
+        self._loop_targets.append((condition_block, exit_block, body_snapshot))
+        try:
+            body_terminated = self._emit_function_block(node.children, function_name, is_main)
+        finally:
+            self._loop_targets.pop()
+            self._loop_targets[:] = previous_targets
+            self._restore_local_scope(saved_scope)
+        if body_terminated:
+            self._discard_tracked_since(body_snapshot)
+            self._builder.position_at_end(exit_block)
+            return False if node.value is not None else True
+        self._release_tracked_since(body_snapshot)
+        self._discard_tracked_since(body_snapshot)
+        self._builder.branch(condition_block)
+        self._builder.position_at_end(exit_block)
+        return False
+
     def _emit_for_array(self, iterators, iterable_node, node, iterable_index) -> bool:
         array_type = self._substitute_type(self._analysis["node_types"][id(iterable_node)], self._type_substitutions)
         array_value = self._emit_expression(iterable_node, array_type)
@@ -1031,6 +1065,10 @@ class StatementCodegenMixin:
             self._managed_runtime(target_type, "release") is not None
             or (isinstance(target_type, OptionType) and self._managed_runtime(target_type.inner, "release") is not None)
             or isinstance(target_type, ArrayType)
+            or (
+                isinstance(target_type, (RecordType, GenericType))
+                and (isinstance(target_type, RecordType) or isinstance(target_type.base, RecordType))
+            )
         )
         if node.children[1].type in {
             ASTType.IDENTIFIER,

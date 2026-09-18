@@ -221,6 +221,32 @@ def test_native_compiler_uses_scalar_typeops_for_float_map(tmp_path: Path) -> No
     assert result.returncode == 42, result.stderr
 
 
+def test_native_compiler_handles_hash_collisions_and_map_replacement(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> int32:
+    let values: map[int32, int32] = {1: 10, 5: 20, 9: 30}
+    values.set(5, 42)
+    return values.get(1, 0) + values.get(5, 0) + values.get(9, 0)
+""",
+    )
+
+    assert result.returncode == 82, result.stderr
+
+
+def test_native_compiler_hashes_array_and_tuple_map_keys(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> int32:
+    let arrays: map[array[int32, 2], int32] = {![1, 2]: 10}
+    let pairs: map[tuple[int32, int32], int32] = {(1, 2): 20}
+    return arrays.get(![1, 2], 0) + pairs.get((1, 2), 0)
+""",
+    )
+
+    assert result.returncode == 30, result.stderr
+
+
 def test_native_compiler_sets_mixed_map_value_type(tmp_path: Path) -> None:
     result = run_program(
         tmp_path,

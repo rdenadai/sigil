@@ -66,7 +66,9 @@ class CollectionAnalyzerMixin(AnalyzerBase):
             self._safe_visit(entry.children[1])
             keys.append(self._node_type(entry.children[0]))
             values.append(self._node_type(entry.children[1]))
-        self._record_type(node, MapType(self._common_elements(tuple(keys)), self._common_elements(tuple(values))))
+        key_type = self._common_elements(tuple(keys))
+        self._validate_hashable_key(key_type, node)
+        self._record_type(node, MapType(key_type, self._common_elements(tuple(values))))
         return node
 
     def _common_elements(self, elements: tuple[SemanticType, ...]) -> SemanticType:

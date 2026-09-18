@@ -254,6 +254,9 @@ class GenericAnalyzerMixin:
     ) -> None:
         if isinstance(expected, (TypeParameterType, AssociatedType)):
             previous = bindings.get(expected.name)
+            if previous is not None and isinstance(previous, TypeParameterType):
+                bindings[expected.name] = actual
+                return
             if previous is not None and previous != actual:
                 if isinstance(expected, AssociatedType):
                     self._raise_error(

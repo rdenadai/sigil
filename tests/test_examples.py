@@ -18,7 +18,6 @@ EXAMPLES_DIR = Path("docs/examples")
 
 # Reserved keywords: parser rejects the feature. xfail until promoted.
 RESERVED_FEATURES: dict[str, str] = {
-    "15-records.sl": "records",
     "17-result-and-try.sl": "result/try",
     "18-junctions.sl": "junctions",
     "19-custom-numeric-literals.sl": "custom numeric literals",
