@@ -8,6 +8,8 @@ fn main() -> None:
     let letter: byte = b'A'
     let text: string = 'Sigil'
     let z: complex = 1 + 2i
+    let real_only: complex = complex(real=3)
+    let imag_only: complex = complex(imag=4)
 
     # None infers Option[Unknown]; explicit Option documents intent.
     let placeholder: Option[int32] = None

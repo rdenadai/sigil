@@ -87,6 +87,224 @@ def test_print_float64(tmp_path: Path) -> None:
     assert result.stdout.strip() == "3.14"
 
 
+def test_complex_constructor_forms(tmp_path: Path) -> None:
+    result = _run_and_capture(
+        tmp_path,
+        """fn main() -> None:
+    print(complex(3))
+    print(complex(real=3))
+    print(complex(imag=4))
+    print(complex(imag=4, real=3))
+""",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "3+0i\n3+0i\n0+4i\n3+4i\n"
+
+
+def test_complex_literal_codegen(tmp_path: Path) -> None:
+    result = _run_and_capture(
+        tmp_path,
+        """fn main() -> None:
+    print(3i)
+""",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "0+3i\n"
+
+
+def test_byte_literal_promotes_to_int32(tmp_path: Path) -> None:
+    result = _run_and_capture(
+        tmp_path,
+        """fn main() -> None:
+    let value: int32 = b'A' + 1
+    print(value)
+""",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "66\n"
+
+
+def test_byte_operations_use_unsigned_int32_values(tmp_path: Path) -> None:
+    result = _run_and_capture(
+        tmp_path,
+        """fn main() -> None:
+    print(int32(b'\\xff'))
+    print(b'\\xff' + b'\\x01')
+    print(b'\\xff' // b'\\x02')
+    print(b'\\xff' % b'\\x02')
+    print(b'\\xff' > b'\\x01')
+""",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "255\n256\n127\n1\ntrue\n"
+
+
+def test_byte_bitwise_shift_and_power_operations(tmp_path: Path) -> None:
+    result = _run_and_capture(
+        tmp_path,
+        """fn main() -> None:
+    print(b'\\xff' & b'\\x0f')
+    print(b'\\xf0' | b'\\x0f')
+    print(b'\\xff' ^ b'\\x0f')
+    print(b'\\x01' << 7)
+    print(b'\\xff' >> 4)
+    print(b'\\x02' ** 8)
+""",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "15\n255\n240\n128\n15\n256\n"
+
+
+def test_byte_division_promotes_to_float(tmp_path: Path) -> None:
+    result = _run_and_capture(
+        tmp_path,
+        """fn main() -> None:
+    print(b'\\xff' / 2)
+    print(b'\\xff' / int64(2))
+""",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "127.5\n127.5\n"
+
+
+def test_byte_escape_literals_preserve_values(tmp_path: Path) -> None:
+    result = _run_and_capture(
+        tmp_path,
+        """fn main() -> None:
+    print(b'\\x00')
+    print(b'\\n')
+    print(b'\\xff')
+""",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "0\n10\n255\n"
+
+
+@pytest.mark.parametrize(
+    "source",
+    ["b'A' << (0 - 1)", "b'A' << 32", "b'A' << int64(32)", "b'A' >> 32", "2 ** (0 - 1)", "b'\\x02' ** 31"],
+)
+def test_integer_shift_and_power_invalid_values_trap(tmp_path: Path, source: str) -> None:
+    result = _run_and_capture(
+        tmp_path,
+        f"""fn main() -> None:
+    let value = {source}
+""",
+    )
+    assert result.returncode != 0
+    assert result.stderr == ""
+
+
+@pytest.mark.parametrize("operator", ["//", "%"])
+def test_byte_division_by_zero_traps(tmp_path: Path, operator: str) -> None:
+    result = _run_and_capture(
+        tmp_path,
+        f"""fn main() -> None:
+    let value: int32 = b'A' {operator} b'\\x00'
+""",
+    )
+    assert result.returncode != 0
+    assert result.stderr == ""
+
+
+def test_complex_components_accept_float32_and_byte(tmp_path: Path) -> None:
+    result = _run_and_capture(
+        tmp_path,
+        """fn main() -> None:
+    let fraction: float32 = 1.5
+    print(complex(fraction, b'\\x02'))
+""",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "1.5+2i\n"
+
+
+def test_complex_components_accept_all_numeric_types(tmp_path: Path) -> None:
+    result = _run_and_capture(
+        tmp_path,
+        """fn main() -> None:
+    let b: byte = b'\\x02'
+    let i8: int8 = int8(3)
+    let i32: int32 = 4
+    let i64: int64 = int64(5)
+    let f32: float32 = 6.5
+    let f64: float64 = 7.5
+    print(complex(b, i8))
+    print(complex(i32, i64))
+    print(complex(f32, f64))
+""",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "2+3i\n4+5i\n6.5+7.5i\n"
+
+
+def test_mixed_complex_arithmetic_promotes_real_operand(tmp_path: Path) -> None:
+    result = _run_and_capture(
+        tmp_path,
+        """fn main() -> None:
+    print(complex(1) + 2)
+    print(2 + complex(1))
+    print(complex(2) * 3)
+    print(complex(3, 4) - 2)
+    print(2 - complex(3, 4))
+    print(complex(3, 4) / 2)
+    print(2 / complex(3, 4))
+""",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "3+0i\n3+0i\n6+0i\n1+4i\n-1-4i\n1.5+2i\n0.24-0.32i\n"
+
+
+def test_mixed_complex_equality_promotes_real_operand(tmp_path: Path) -> None:
+    result = _run_and_capture(
+        tmp_path,
+        """fn main() -> None:
+    print(complex(1) == 1)
+    print(complex(1) != 2)
+    print(1 == complex(1))
+    print(2 != complex(1))
+""",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "true\ntrue\ntrue\ntrue\n"
+
+
+@pytest.mark.parametrize("source", ["byte(256)", "byte(0 - 1)", "byte(256.0)"])
+def test_byte_conversion_traps_out_of_range(tmp_path: Path, source: str) -> None:
+    result = _run_and_capture(
+        tmp_path,
+        f"""fn main() -> None:
+    let value: byte = {source}
+""",
+    )
+    assert result.returncode != 0
+    assert result.stderr == ""
+
+
+def test_byte_conversion_accepts_range_boundaries(tmp_path: Path) -> None:
+    result = _run_and_capture(
+        tmp_path,
+        """fn main() -> None:
+    print(byte(0))
+    print(byte(255))
+""",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "0\n255\n"
+
+
+def test_byte_conversion_traps_negative_int8(tmp_path: Path) -> None:
+    result = _run_and_capture(
+        tmp_path,
+        """fn main() -> None:
+    let value: int8 = int8(0 - 1)
+    let narrowed: byte = byte(value)
+""",
+    )
+    assert result.returncode != 0
+    assert result.stderr == ""
+
+
 def test_len_string(tmp_path: Path) -> None:
     result = _run_and_capture(
         tmp_path,

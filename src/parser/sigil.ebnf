@@ -219,10 +219,11 @@ unary_expression = [ ( "not" | "¬" | minus | tilde ) ], postfix_expression;
 postfix_expression = factor, [ increment | decrement ];
 
 factor = literal
-       | identifier
-       | explicit_generic_function_value
-       | self_expression
-       | call_expression
+        | identifier
+        | explicit_generic_function_value
+        | self_expression
+        | complex_constructor
+        | call_expression
        | member_access
        | lambda_expression
        | collection_literal
@@ -242,8 +243,18 @@ factor = literal
        | quote_expression
        | parenthesized_expression
        | placeholder_expression;
- call_expression = ( explicit_generic_application | identifier | "super" | member_access ), lparen,
-                   [ call_argument, { comma, call_argument } ], rparen;
+  call_expression = ( explicit_generic_application | identifier | "super" | member_access ), lparen,
+                    [ call_argument, { comma, call_argument } ], rparen;
+  (* `complex` is parsed as a dedicated constructor. It accepts one or two
+     positional components, or named `real` and `imag` components, but never
+     mixes positional and named components. Missing components are zero. *)
+  complex_constructor = "complex", lparen,
+                        ( expression
+                        | expression, comma, expression
+                        | "real", equal, expression,
+                          [ comma, "imag", equal, expression ]
+                        | "imag", equal, expression,
+                          [ comma, "real", equal, expression ] ), rparen;
   explicit_generic_application = identifier, lbracket, type_argument,
                                 { comma, type_argument }, rbracket;
  explicit_generic_function_value = explicit_generic_application;

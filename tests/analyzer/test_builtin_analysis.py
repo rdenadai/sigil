@@ -33,6 +33,18 @@ def test_min_with_one_argument_is_rejected() -> None:
     assert any(isinstance(item, SemanticError) for item in error.value.exceptions)
 
 
+@pytest.mark.parametrize("literal", ["b''", "b'AB'"])
+def test_byte_literal_must_decode_to_one_byte(literal: str) -> None:
+    with pytest.raises(ExceptionGroup) as error:
+        analyze(
+            f"""
+            fn main() -> None:
+                let value: byte = {literal}
+            """
+        )
+    assert any(isinstance(item, SemanticError) for item in error.value.exceptions)
+
+
 def test_min_with_three_arguments_is_rejected() -> None:
     with pytest.raises(ExceptionGroup) as error:
         analyze(

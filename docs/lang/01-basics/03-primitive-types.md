@@ -31,7 +31,8 @@ such as `list[int32]` are parsed separately from primitive annotations.
 Type names are case-sensitive except for the lowercase built-in aliases. The
 lexer recognizes decimal, prefixed integer, floating-point, and complex
 literals; the parser stores their source spelling. A `string` literal is
-single-quoted, and a byte literal uses the `b'...'` prefix.
+single-quoted, and a byte literal uses the `b'...'` prefix. A byte literal
+must decode to exactly one byte and has an unsigned value from `0` to `255`.
 
 The parser can infer a declaration annotation from a literal when no explicit
 annotation is present. It also creates a default AST value for some annotated
@@ -63,13 +64,23 @@ cast. The parser produces a `CAST_EXPRESSION` node (see
 
 | Cast | Accepts |
 |---|---|
-| `byte(x)` | integer-valued `x` |
+| `byte(x)` | integer- or float-valued `x`, checked to `0..255` |
 | `int8(x)`, `int32(x)`, `int64(x)` | integer- or float-valued `x` |
 | `float32(x)`, `float64(x)` | integer- or float-valued `x` |
-| `complex(x)` | integer- or float-valued `x` |
+| `complex(x)` | real component `x`; imaginary component defaults to `0.0` |
 
-Casts are parser-recognised today; range checks and the runtime narrowing
-path belong to a later compiler stage.
+`complex` also accepts two positional components or named `real` and `imag`
+components. Each component may be `byte`, `int8`, `int32`, `int64`, `float32`,
+or `float64`; missing components default to `0.0`, and components are stored
+as `float64`. A complex value cannot be cast to a real, string, or boolean
+type.
+
+Conversions to `byte` trap when the value is negative, at least `256`, NaN,
+or otherwise outside the byte range. They never wrap modulo `256`. Arithmetic
+with a `byte` promotes it to `int32` using zero-extension. Integer bitwise
+operations and shifts use the promoted `int32` value; right shifts are logical
+and shift counts outside `0..31` trap. Integer power rejects negative
+exponents and traps on overflow.
 
 ```sigil
 let pi: float64 = 3.14
