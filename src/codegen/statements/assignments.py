@@ -1,0 +1,250 @@
+"""Declaration and assignment statement lowering mixins."""
+
+from __future__ import annotations
+
+from llvmlite import ir
+
+from src.analyzer.types import ArrayType, ClassType, GenericType, OptionType, RecordType
+from src.parser.schema import ASTType
+
+
+class AssignmentsCodegenMixin:
+    def _emit_declaration(self, node):
+        """Emit LLVM for a local declaration."""
+        declaration = node.value
+        declared_type = self._substitute_type(self._analysis["node_types"][id(node)], self._type_substitutions)
+        value = self._emit_expression(node.children[0], declared_type)
+        if node.children[0].type in {
+            ASTType.IDENTIFIER,
+            ASTType.CLASS_MEMBER_ACCESS,
+            ASTType.ASSIGNMENT_EXPRESSION,
+        }:
+            self._retain_managed(value, declared_type)
+        length = len(node.children[0].children) if node.children[0].type == ASTType.ARRAY_LITERAL else None
+        llvm_type = (
+            value.type
+            if node.children[0].type == ASTType.LAMBDA_EXPRESSION and isinstance(value.type, ir.LiteralStructType)
+            else self._llvm_type(declared_type, length=length)
+        )
+        slot = self._builder.alloca(llvm_type, name=declaration.name)
+        self._builder.store(value, slot)
+        self._locals[declaration.name] = slot
+        self._local_semantic_types[declaration.name] = declared_type
+        self._track_managed_local(slot, declared_type)
+
+    def _emit_local_function_declaration(self, node) -> None:
+        """Emit and bind a named local function closure."""
+        declaration = node.value
+        declared_type = self._substitute_type(self._analysis["node_types"][id(node)], self._type_substitutions)
+        if declaration.type_parameters:
+            specializations = {
+                (tuple(call.metadata["resolved_type_arguments"]), call.metadata["specialized_signature"])
+                for call in self._nodes(self._ast)
+                if call.type in {ASTType.CALL_EXPRESSION, ASTType.IDENTIFIER}
+                and call.value == declaration.name
+                and call.metadata.get("function_declaration_id") == id(node)
+                and "resolved_type_arguments" in call.metadata
+                and "specialized_signature" in call.metadata
+            }
+            for type_arguments, signature in specializations:
+                function_name = self._specialized_function_name(f"{declaration.name}.local.{id(node)}", type_arguments)
+                value = self._emit_local_function(node, signature=signature, function_name=function_name)
+                slot = self._builder.alloca(value.type, name=f"{declaration.name}.local")
+                self._builder.store(value, slot)
+                resolved_arguments = tuple(
+                    self._substitute_type(argument, self._type_substitutions) for argument in type_arguments
+                )
+                self._generic_local_slots[(id(node), resolved_arguments)] = slot
+                self._track_managed_local(slot, signature)
+            return
+        value = self._emit_local_function(node)
+        slot = self._builder.alloca(value.type, name=declaration.name)
+        self._builder.store(value, slot)
+        self._locals[declaration.name] = slot
+        self._local_semantic_types[declaration.name] = declared_type
+        self._track_managed_local(slot, declared_type)
+
+    def _emit_assignment(self, node):
+        """Emit LLVM for an assignment expression."""
+        target = node.children[0]
+        if target.type == ASTType.CLASS_MEMBER_ACCESS:
+            receiver_slot = self._locals.get(str(target.value))
+            receiver_type = self._local_semantic_types.get(str(target.value))
+            member = target.children[0]
+            if receiver_slot is None:
+                raise self._error("Cannot lower unresolved class field assignment")
+            if self._protocol_value_type(receiver_type):
+                protocol_name = self._protocol_global_name(receiver_type)
+                field_name = str(member.value)
+                field = self._analysis["symbols"][protocol_name].attributes.get(field_name)
+                if field is None:
+                    raise self._error(f"Unknown protocol field '{field_name}'")
+                field_type = field.type
+                if isinstance(receiver_type, GenericType):
+                    bindings = dict(
+                        zip(
+                            self._analysis["symbols"][protocol_name].type_parameters,
+                            receiver_type.arguments,
+                            strict=True,
+                        )
+                    )
+                    bindings.update(dict(receiver_type.associated_bindings))
+                    field_type = self._substitute_type(field_type, bindings)
+                operator = node.token.value if node.token is not None else "="
+                receiver = self._builder.load(receiver_slot, name=str(target.value))
+                data = self._builder.extract_value(receiver, 0, name="protocol_data")
+                witness = self._builder.extract_value(receiver, 1, name="protocol_witness")
+                read_slot = self._protocol_slots[protocol_name][f"{field_name}.read"]
+                read_pointer = self._builder.gep(
+                    witness, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), read_slot)]
+                )
+                read_type = ir.FunctionType(self._llvm_type(field_type), (ir.IntType(8).as_pointer(),))
+                read_callee = self._builder.bitcast(self._builder.load(read_pointer), read_type.as_pointer())
+                current = self._builder.call(read_callee, (data,), name="protocol_field_read")
+                if operator not in {"=", ":="}:
+                    right_type = field_type.inner if isinstance(field_type, OptionType) else field_type
+                    right = self._emit_expression(node.children[1], right_type)
+                    value = self._emit_compound_value(operator, current, right, field_type)
+                else:
+                    value = self._emit_expression(node.children[1], field_type)
+                write_slot = self._protocol_slots[protocol_name][f"{field_name}.write"]
+                write_pointer = self._builder.gep(
+                    witness, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), write_slot)]
+                )
+                write_type = ir.FunctionType(ir.VoidType(), (ir.IntType(8).as_pointer(), self._llvm_type(field_type)))
+                write_callee = self._builder.bitcast(self._builder.load(write_pointer), write_type.as_pointer())
+                self._builder.call(write_callee, (data, value), name="protocol_field_write")
+                if node.children[1].type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
+                    self._release_managed(value, field_type)
+                return value
+            if not isinstance(receiver_type, (ClassType, GenericType)):
+                raise self._error("Cannot lower unresolved class field assignment")
+            layout_name = (
+                self._specialized_class_name(receiver_type.base.name, receiver_type.arguments)
+                if isinstance(receiver_type, GenericType)
+                else receiver_type.name
+            )
+            field_index = self._class_fields.get(layout_name, {}).get(str(member.value))
+            if field_index is None:
+                raise self._error(f"Unknown lowered field '{member.value}'")
+            receiver = self._builder.load(receiver_slot, name=str(target.value))
+            field_pointer = self._builder.gep(
+                receiver, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), field_index + 2)], inbounds=True
+            )
+            field_type = self._class_field_types[layout_name][str(member.value)]
+            operator = node.token.value if node.token is not None else "="
+            if operator not in {"=", ":="}:
+                current = self._builder.load(field_pointer, name="field_value")
+                right_type = field_type.inner if isinstance(field_type, OptionType) else field_type
+                right = self._emit_expression(node.children[1], right_type)
+                value = self._emit_compound_value(operator, current, right, field_type)
+            else:
+                value = self._emit_expression(node.children[1], field_type)
+            self._retain_managed(value, field_type)
+            if not self._is_constructor or str(member.value) in self._constructor_initialized_fields:
+                self._release_managed(self._builder.load(field_pointer, name="field_to_release"), field_type)
+            self._builder.store(value, field_pointer)
+            if self._is_constructor:
+                self._constructor_initialized_fields.add(str(member.value))
+            if node.children[1].type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
+                self._release_managed(value, field_type)
+            return value
+        if target.type != ASTType.IDENTIFIER:
+            raise self._error("Only local identifier assignment is supported in main")
+        slot = self._locals.get(str(target.value))
+        if slot is None:
+            raise self._error(f"Cannot assign unresolved identifier '{target.value}'")
+        target_name = str(target.value)
+        target_type = self._local_semantic_types[target_name]
+        operator = node.token.value if node.token is not None else "="
+        if operator not in {"=", ":="}:
+            current = self._builder.load(slot, name="current_value")
+            right_type = target_type.inner if isinstance(target_type, OptionType) else target_type
+            right = self._emit_expression(node.children[1], right_type)
+            value = self._emit_compound_value(operator, current, right, target_type)
+        else:
+            value = self._emit_expression(node.children[1], target_type)
+        target_owned = (
+            self._managed_runtime(target_type, "release") is not None
+            or (isinstance(target_type, OptionType) and self._managed_runtime(target_type.inner, "release") is not None)
+            or isinstance(target_type, ArrayType)
+            or (
+                isinstance(target_type, (RecordType, GenericType))
+                and (isinstance(target_type, RecordType) or isinstance(target_type.base, RecordType))
+            )
+        )
+        if node.children[1].type in {
+            ASTType.IDENTIFIER,
+            ASTType.CLASS_MEMBER_ACCESS,
+            ASTType.ASSIGNMENT_EXPRESSION,
+        }:
+            self._retain_managed(value, target_type)
+        if target_owned:
+            self._release_managed(self._builder.load(slot, name="value_to_release"), target_type)
+        self._builder.store(value, slot)
+        return value
+
+    def _emit_compound_value(self, operator, left, right, semantic_type):
+        """Emit the result of a compound assignment."""
+        if isinstance(semantic_type, OptionType):
+            present = self._builder.extract_value(left, 0, name="compound_option_present")
+            payload = self._builder.extract_value(left, 1, name="compound_option_payload")
+            present_block = self._builder.function.append_basic_block("compound_option_present")
+            none_block = self._builder.function.append_basic_block("compound_option_none")
+            merge_block = self._builder.function.append_basic_block("compound_option_merge")
+            self._builder.cbranch(present, present_block, none_block)
+
+            self._builder.position_at_end(present_block)
+            payload_result = self._emit_scalar_compound_value(operator, payload, right, semantic_type.inner)
+            present_value = self._builder.insert_value(
+                ir.Constant(self._llvm_type(semantic_type), None),
+                ir.Constant(ir.IntType(1), 1),
+                0,
+            )
+            present_value = self._builder.insert_value(present_value, payload_result, 1)
+            present_exit = self._builder.block
+            self._builder.branch(merge_block)
+
+            self._builder.position_at_end(none_block)
+            trap = self.module.globals.get("llvm.trap") or ir.Function(
+                self.module, ir.FunctionType(ir.VoidType(), ()), name="llvm.trap"
+            )
+            self._builder.call(trap, ())
+            self._builder.unreachable()
+
+            self._builder.position_at_end(merge_block)
+            result = self._builder.phi(self._llvm_type(semantic_type), name="compound_option_value")
+            result.add_incoming(present_value, present_exit)
+            return result
+        return self._emit_scalar_compound_value(operator, left, right, semantic_type)
+
+    def _emit_scalar_compound_value(self, operator, left, right, semantic_type):
+        """Emit compound arithmetic for an initialized payload."""
+        operator = operator[:-1]
+        if isinstance(left.type, ir.IntType) and operator in {"+", "-", "*"}:
+            return self._checked_integer_operation(operator, left, right)
+        if isinstance(left.type, ir.IntType):
+            if operator in {"/", "//", "%"}:
+                self._guard_nonzero(right)
+                return (
+                    self._builder.srem(left, right, name="compound_value")
+                    if operator == "%"
+                    else self._builder.sdiv(left, right, name="compound_value")
+                )
+            operations = {
+                "&": self._builder.and_,
+                "|": self._builder.or_,
+                "^": self._builder.xor,
+                "<<": self._builder.shl,
+                ">>": self._builder.ashr,
+            }
+            operation = operations.get(operator)
+            if operation is not None:
+                return operation(left, right, name="compound_value")
+        operations = {"+": self._builder.fadd, "-": self._builder.fsub, "*": self._builder.fmul}
+        if isinstance(left.type, (ir.FloatType, ir.DoubleType)) and operator == "/":
+            return self._builder.fdiv(left, right, name="compound_value")
+        operation = operations.get(operator)
+        if operation is None:
+            raise self._error(f"Unsupported compound assignment operator '{operator}'")
+        return operation(left, right, name="compound_value")
