@@ -25,6 +25,7 @@ from src.analyzer.types import (
     OptionType,
     PrimitiveType,
     ProtocolType,
+    RecordType,
     RangeType,
     ResultType,
     SemanticType,
@@ -63,6 +64,10 @@ class CodegenBase:
         self._class_fields: dict[str, dict[str, int]] = {}
         self._class_field_types: dict[str, dict[str, object]] = {}
         self._class_defaults: dict[str, dict[str, ASTNode]] = {}
+        self._record_types: dict[str, ir.IdentifiedStructType] = {}
+        self._record_fields: dict[str, dict[str, int]] = {}
+        self._record_field_types: dict[str, dict[str, object]] = {}
+        self._record_defaults: dict[str, dict[str, ASTNode]] = {}
         self._vtable_types: dict[str, ir.IdentifiedStructType] = {}
         self._vtable_slots: dict[str, dict[str, int]] = {}
         self._vtable_globals: dict[str, ir.GlobalVariable] = {}
@@ -100,6 +105,7 @@ class CodegenBase:
         """Return LLVM IR after validating semantic metadata."""
         self._validate_types()
         self._declare_class_types()
+        self._declare_record_types()
         self._declare_protocol_types()
         self._collect_generic_method_specializations()
         for node in self._ast.get("body", []):
@@ -380,7 +386,11 @@ class CodegenBase:
                 class_type = self.module.context.get_identified_type(f"sigil.class.{semantic_type.name}")
                 self._class_types[semantic_type.name] = class_type
             return class_type.as_pointer()
+        if isinstance(semantic_type, RecordType):
+            return self._record_llvm_type(semantic_type)
         if isinstance(semantic_type, GenericType):
+            if isinstance(semantic_type.base, RecordType):
+                return self._record_llvm_type(semantic_type)
             return self._llvm_type(
                 ClassType(self._specialized_class_name(semantic_type.base.name, semantic_type.arguments))
             )

@@ -109,6 +109,11 @@ class ClassType(SemanticType):
 
 
 @dataclass(frozen=True, slots=True, eq=False)
+class RecordType(SemanticType):
+    """Named immutable record type."""
+
+
+@dataclass(frozen=True, slots=True, eq=False)
 class ProtocolType(SemanticType):
     type_parameters: tuple[str, ...] = ()
 
@@ -234,6 +239,14 @@ def can_assign(target: SemanticType, value: SemanticType) -> bool:
         return True
     if isinstance(target, ClassType) and isinstance(value, ClassType):
         return target.name == value.name or target.name in value.bases
+    if isinstance(target, GenericType) and isinstance(value, GenericType):
+        return (
+            target.base == value.base
+            and len(target.arguments) == len(value.arguments)
+            and all(
+                can_assign(expected, actual) for expected, actual in zip(target.arguments, value.arguments, strict=True)
+            )
+        )
     if isinstance(target, OptionType) and isinstance(value, OptionType):
         return can_assign(target.inner, value.inner)
     if isinstance(target, ResultType) and isinstance(value, ResultType):

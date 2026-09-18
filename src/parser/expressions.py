@@ -105,6 +105,8 @@ class ExpressionParserMixin(CallableParserMixin):
             return ASTNode(type=ASTType.CAST_EXPRESSION, value=token.type, children=[operand], token=token)
 
         # Function call, optionally preceded by explicit type arguments.
+        if token.type == TokenIdentifier.IDENTIFIER and self._looks_like_record_literal():
+            return self._record_literal()
         if (
             (token_m := self._current_token())
             and token_m.type
@@ -308,6 +310,46 @@ class ExpressionParserMixin(CallableParserMixin):
     @staticmethod
     def _zero_float() -> ASTNode:
         return ASTNode(type=ASTType.FLOAT_LITERAL, value="0.0", token=None)
+
+    def _looks_like_record_literal(self) -> bool:
+        """Return whether the current identifier starts a named record literal."""
+        next_token = self._next_token()
+        if next_token is not None and next_token.type == TokenDelimiter.LBRACE:
+            return True
+        if next_token is None or next_token.type != TokenDelimiter.LBRACKET:
+            return False
+        depth = 1
+        for offset, token in enumerate(self.tokens[self.pos + 2 :], start=self.pos + 2):
+            if token.type == TokenDelimiter.LBRACKET:
+                depth += 1
+            elif token.type == TokenDelimiter.RBRACKET:
+                depth -= 1
+                if depth == 0:
+                    return offset + 1 < len(self.tokens) and self.tokens[offset + 1].type == TokenDelimiter.LBRACE
+        return False
+
+    def _record_literal(self) -> ASTNode:
+        """Parse ``Name[T] { field: value }``."""
+        name = self._match({TokenIdentifier.IDENTIFIER})
+        type_arguments = ()
+        if self._current_token() and self._current_token().type == TokenDelimiter.LBRACKET:
+            type_arguments = self._parse_type_arguments()
+        self._match({TokenDelimiter.LBRACE})
+        fields: list[ASTNode] = []
+        if self._current_token() and self._current_token().type != TokenDelimiter.RBRACE:
+            while True:
+                field = self._match({TokenIdentifier.IDENTIFIER})
+                self._match({TokenDelimiter.COLON})
+                fields.append(
+                    ASTNode(type=ASTType.NAMED_ARGUMENT, value=field.value, children=[self._expression()], token=field)
+                )
+                if not self._accept({TokenDelimiter.COMMA}):
+                    break
+        self._match({TokenDelimiter.RBRACE})
+        node = ASTNode(type=ASTType.RECORD_LITERAL, value=name.value, children=fields, token=name)
+        if type_arguments:
+            node.metadata["type_arguments"] = type_arguments
+        return node
 
     def _unary(self) -> ASTNode:
         """Parses unary operators."""

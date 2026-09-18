@@ -17,6 +17,7 @@ from src.analyzer.types import (
     ClassType,
     CollectionType,
     GenericType,
+    RecordType,
     MapType,
     OptionType,
     SemanticType,
@@ -50,17 +51,33 @@ class TypeOpsCodegenMixin:
         self._type_ops_cache[semantic_type] = descriptor
         return descriptor
 
-    def _type_ops_supported(self, semantic_type: SemanticType) -> bool:
+    def _type_ops_supported(self, semantic_type: SemanticType, seen: set[str] | None = None) -> bool:
+        seen = set() if seen is None else seen
         return (
             semantic_type in {BOOL, BYTE, INT8, INT32, INT64, FLOAT32, FLOAT64, STRING}
-            or (isinstance(semantic_type, ArrayType) and self._type_ops_supported(semantic_type.element))
-            or (isinstance(semantic_type, OptionType) and self._type_ops_supported(semantic_type.inner))
+            or (isinstance(semantic_type, ArrayType) and self._type_ops_supported(semantic_type.element, seen))
+            or (isinstance(semantic_type, OptionType) and self._type_ops_supported(semantic_type.inner, seen))
             or (
                 isinstance(semantic_type, TupleType)
-                and all(self._type_ops_supported(element) for element in semantic_type.elements)
+                and all(self._type_ops_supported(element, seen) for element in semantic_type.elements)
             )
             or isinstance(semantic_type, (CollectionType, MapType, ClassType))
             or (isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, ClassType))
+            or (isinstance(semantic_type, RecordType) and self._record_typeops_supported(semantic_type, seen))
+            or (
+                isinstance(semantic_type, GenericType)
+                and isinstance(semantic_type.base, RecordType)
+                and self._record_typeops_supported(semantic_type, seen)
+            )
+        )
+
+    def _record_typeops_supported(self, semantic_type: SemanticType, seen: set[str]) -> bool:
+        layout_name = self._record_layout_name(semantic_type)
+        if layout_name in seen:
+            return False
+        seen.add(layout_name)
+        return all(
+            self._type_ops_supported(field_type, seen) for field_type in self._record_field_types[layout_name].values()
         )
 
     def _emit_type_ops_callbacks(self, semantic_type: SemanticType) -> tuple[ir.Function, ...]:
@@ -75,6 +92,20 @@ class TypeOpsCodegenMixin:
             callbacks = self._emit_option_type_ops(semantic_type)
         elif isinstance(semantic_type, TupleType):
             callbacks = self._emit_tuple_type_ops(semantic_type)
+        elif isinstance(semantic_type, RecordType) or (
+            isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, RecordType)
+        ):
+            layout_name = self._record_layout_name(semantic_type)
+            fields = self._record_field_types[layout_name]
+            callbacks = self._emit_sequence_type_ops(
+                str(semantic_type),
+                self._record_types[layout_name],
+                [
+                    (self._emit_type_ops_callbacks(field_type), index)
+                    for field_name, index in self._record_fields[layout_name].items()
+                    for field_type in [fields[field_name]]
+                ],
+            )
         elif isinstance(semantic_type, (CollectionType, MapType, ClassType)) or (
             isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, ClassType)
         ):
@@ -425,6 +456,10 @@ class TypeOpsCodegenMixin:
             )
         if isinstance(semantic_type, (CollectionType, MapType, ClassType)) or (
             isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, ClassType)
+        ):
+            return ir.IntType(8).as_pointer()
+        if isinstance(semantic_type, RecordType) or (
+            isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, RecordType)
         ):
             return ir.IntType(8).as_pointer()
         return ir.DoubleType()

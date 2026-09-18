@@ -10,7 +10,7 @@ from src.analyzer.patterns import PatternAnalyzerMixin
 from src.analyzer.expressions import ExpressionAnalyzerMixin
 from src.analyzer.generics import GenericAnalyzerMixin
 from src.analyzer.statements import StatementAnalyzerMixin
-from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ModuleSymbol, ProtocolSymbol
+from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ModuleSymbol, ProtocolSymbol, RecordSymbol
 from src.analyzer.types import (
     CALLABLE,
     INT32,
@@ -20,6 +20,7 @@ from src.analyzer.types import (
     FunctionType,
     GenericType,
     ProtocolType,
+    RecordType,
     SemanticType,
 )
 from src.parser.schema import ASTType
@@ -162,6 +163,28 @@ class SemanticAnalyzer(
         self._resolve_class_bases()
         self._validate_class_mro()
 
+    def _predeclare_records(self) -> None:
+        for node in self._ast.get("body", []):
+            if node.type != ASTType.RECORD_DECLARATION:
+                continue
+            if self.current_scope.contains_local(node.value):
+                self._raise_error(f"Record '{node.value}' already declared", node)
+            type_parameters = self._type_parameter_names(node.metadata.get("type_parameters", ()), node)
+            self.current_scope.define(
+                node.value,
+                RecordSymbol(
+                    node.value,
+                    RecordType(node.value),
+                    type_parameters=type_parameters,
+                    type_parameter_bounds=node.metadata.get("type_parameter_bounds", ()),
+                ),
+            )
+        for node in self._ast.get("body", []):
+            if node.type == ASTType.RECORD_DECLARATION:
+                symbol = self.current_scope.lookup(node.value)
+                assert isinstance(symbol, RecordSymbol)
+                self._validate_type_parameter_bound_names(symbol, node)
+
     def _predeclare_protocols(self) -> None:
         for node in self._ast.get("body", []):
             if node.type != ASTType.PROTOCOL_DECLARATION:
@@ -292,6 +315,7 @@ class SemanticAnalyzer(
     def analyze(self):
         self._register_builtins()
         self._predeclare_protocols()
+        self._predeclare_records()
         self._predeclare_classes()
         self._predeclare_compile_time_values()
         self._predeclare_functions()

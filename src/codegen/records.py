@@ -1,0 +1,184 @@
+"""Inline value-layout and construction lowering for records."""
+
+from __future__ import annotations
+
+from llvmlite import ir
+
+from src.analyzer.symbols import RecordSymbol
+from src.analyzer.types import GenericType, RecordType, SemanticType, TypeParameterType
+from src.parser.schema import ASTNode, ASTType
+
+
+class RecordCodegenMixin:
+    def _declare_record_types(self) -> None:
+        layouts: dict[str, tuple[ASTNode, tuple[SemanticType, ...]]] = {}
+        for node in self._ast.get("body", []):
+            if node.type != ASTType.RECORD_DECLARATION:
+                continue
+            symbol = self._analysis["symbols"].get(node.value)
+            specializations = {()}
+            if getattr(symbol, "type_parameters", ()):
+                specializations = self._record_specializations(node.value)
+            for arguments in specializations:
+                name = self._specialized_record_name(str(node.value), arguments) if arguments else str(node.value)
+                layouts[name] = (node, tuple(arguments))
+        pending = list(layouts.values())
+        for symbol in self._analysis["symbols"].values():
+            if isinstance(symbol, RecordSymbol):
+                for field in symbol.fields.values():
+                    self._collect_record_layouts(field.type, {}, layouts, pending)
+            elif hasattr(symbol, "attributes"):
+                for field in symbol.attributes.values():
+                    self._collect_record_layouts(field.type, {}, layouts, pending)
+                for method in symbol.methods.values():
+                    self._collect_record_layouts(method.type, {}, layouts, pending)
+            elif hasattr(symbol, "type"):
+                self._collect_record_layouts(symbol.type, {}, layouts, pending)
+        while pending:
+            node, arguments = pending.pop()
+            symbol = self._analysis["symbols"].get(node.value)
+            substitutions = dict(zip(getattr(symbol, "type_parameters", ()), arguments, strict=True))
+            for field in symbol.fields.values() if isinstance(symbol, RecordSymbol) else ():
+                self._collect_record_layouts(field.type, substitutions, layouts, pending)
+        for name in layouts:
+            self._record_types.setdefault(name, self.module.context.get_identified_type(f"sigil.record.{name}"))
+        for name, (node, arguments) in layouts.items():
+            self._emit_record_layout(node, name, arguments)
+
+    def _collect_record_layouts(
+        self,
+        semantic_type: SemanticType,
+        substitutions: dict[str, SemanticType],
+        layouts: dict[str, tuple[ASTNode, tuple[SemanticType, ...]]],
+        pending: list[tuple[ASTNode, tuple[SemanticType, ...]]],
+    ) -> None:
+        semantic_type = self._substitute_type(semantic_type, substitutions)
+        if isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, RecordType):
+            record_node = next(
+                node
+                for node in self._ast.get("body", [])
+                if node.type == ASTType.RECORD_DECLARATION and node.value == semantic_type.base.name
+            )
+            name = self._specialized_record_name(semantic_type.base.name, tuple(semantic_type.arguments))
+            if name not in layouts:
+                layouts[name] = (record_node, tuple(semantic_type.arguments))
+                pending.append((record_node, tuple(semantic_type.arguments)))
+        elif isinstance(semantic_type, RecordType):
+            record_node = next(
+                node
+                for node in self._ast.get("body", [])
+                if node.type == ASTType.RECORD_DECLARATION and node.value == semantic_type.name
+            )
+            layouts.setdefault(semantic_type.name, (record_node, ()))
+        for attribute in ("inner", "success", "error", "element", "key", "value", "returns"):
+            nested = getattr(semantic_type, attribute, None)
+            if isinstance(nested, SemanticType):
+                self._collect_record_layouts(nested, {}, layouts, pending)
+        for attribute in ("elements", "arguments", "parameters"):
+            for nested in getattr(semantic_type, attribute, ()):
+                if isinstance(nested, SemanticType):
+                    self._collect_record_layouts(nested, {}, layouts, pending)
+
+    def _record_specializations(self, record_name: str) -> set[tuple[SemanticType, ...]]:
+        specializations: set[tuple[SemanticType, ...]] = set()
+        for node in self._nodes(self._ast):
+            semantic_type = self._analysis["node_types"].get(id(node))
+            if isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, RecordType):
+                arguments = tuple(semantic_type.arguments)
+                if not any(isinstance(argument, TypeParameterType) for argument in arguments):
+                    specializations.add(arguments)
+            arguments = node.metadata.get("resolved_type_arguments")
+            if node.type == ASTType.RECORD_LITERAL and node.value == record_name and arguments:
+                if not any(isinstance(argument, TypeParameterType) for argument in arguments):
+                    specializations.add(tuple(arguments))
+        return specializations
+
+    @staticmethod
+    def _specialized_record_name(record_name: str, type_arguments: tuple[object, ...]) -> str:
+        suffix = ".".join(RecordCodegenMixin._mangle_type_argument(argument) for argument in type_arguments)
+        return f"{record_name}.{suffix}"
+
+    @staticmethod
+    def _mangle_type_argument(argument: object) -> str:
+        text = str(argument)
+        if getattr(argument, "name", None) in {
+            "bool",
+            "byte",
+            "int8",
+            "int32",
+            "int64",
+            "float32",
+            "float64",
+            "string",
+        }:
+            return text
+        escaped = text.replace("[", "_b").replace("]", "_e").replace(", ", "_c").replace(" ", "_s")
+        return f"{type(argument).__name__[:1]}{len(text)}_{escaped}"
+
+    def _emit_record_layout(self, node: ASTNode, layout_name: str, type_arguments: tuple[SemanticType, ...]) -> None:
+        symbol = self._analysis["symbols"].get(node.value)
+        if not isinstance(symbol, RecordSymbol):
+            raise self._error(f"Missing record symbol '{node.value}'")
+        substitutions = dict(zip(symbol.type_parameters, type_arguments, strict=True))
+        fields = {
+            member.value.name: self._substitute_type(symbol.fields[member.value.name].type, substitutions)
+            for member in node.children
+        }
+        record_type = self.module.context.get_identified_type(f"sigil.record.{layout_name}")
+        if record_type.is_opaque:
+            record_type.set_body(*(self._llvm_type(field_type) for field_type in fields.values()))
+        self._record_types[layout_name] = record_type
+        self._record_fields[layout_name] = {name: index for index, name in enumerate(fields)}
+        self._record_field_types[layout_name] = fields
+        self._record_defaults[layout_name] = {
+            member.value.name: member.children[0] for member in node.children if member.children
+        }
+
+    def _record_layout_name(self, semantic_type: object) -> str:
+        if isinstance(semantic_type, GenericType):
+            return self._specialized_record_name(semantic_type.base.name, tuple(semantic_type.arguments))
+        if isinstance(semantic_type, RecordType):
+            return semantic_type.name
+        raise self._error(f"Expected record type, got {semantic_type}")
+
+    def _record_llvm_type(self, semantic_type: object) -> ir.Type:
+        layout = self._record_types.get(self._record_layout_name(semantic_type))
+        if layout is None:
+            raise self._error(f"Missing record layout for '{semantic_type}'")
+        return layout
+
+    def _emit_record_literal(self, node: ASTNode, semantic_type: object) -> ir.Value:
+        layout_name = self._record_layout_name(semantic_type)
+        fields = self._record_fields[layout_name]
+        field_types = self._record_field_types[layout_name]
+        supplied = {str(field.value): field.children[0] for field in node.children}
+        value = ir.Constant(self._record_types[layout_name], None)
+        substitutions = {}
+        if isinstance(semantic_type, GenericType):
+            symbol = self._analysis["symbols"][semantic_type.base.name]
+            substitutions = dict(zip(symbol.type_parameters, semantic_type.arguments, strict=True))
+        previous = self._type_substitutions
+        self._type_substitutions = substitutions
+        try:
+            for field_name, index in fields.items():
+                field_node = supplied.get(field_name, self._record_defaults[layout_name].get(field_name))
+                if field_node is None:
+                    raise self._error(f"Record '{layout_name}' has required field '{field_name}'")
+                field_value = self._emit_expression(field_node, field_types[field_name])
+                if field_node.type in {
+                    ASTType.IDENTIFIER,
+                    ASTType.CLASS_MEMBER_ACCESS,
+                    ASTType.ASSIGNMENT_EXPRESSION,
+                }:
+                    self._retain_managed(field_value, field_types[field_name])
+                value = self._builder.insert_value(value, field_value, index, name=f"record_{field_name}")
+        finally:
+            self._type_substitutions = previous
+        return value
+
+    def _emit_record_field_access(self, receiver: ir.Value, receiver_type: object, field_name: str) -> ir.Value:
+        layout_name = self._record_layout_name(receiver_type)
+        index = self._record_fields[layout_name].get(field_name)
+        if index is None:
+            raise self._error(f"Unknown record field '{field_name}'")
+        return self._builder.extract_value(receiver, index, name=field_name)

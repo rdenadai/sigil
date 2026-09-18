@@ -20,6 +20,7 @@ from src.analyzer.types import (
     CollectionType,
     FunctionType,
     GenericType,
+    RecordType,
     MapType,
     OptionType,
     TypeParameterType,
@@ -105,6 +106,8 @@ class ExpressionCodegenMixin:
             return slot
         if node.type == ASTType.STRING_LITERAL:
             return self._emit_string(str(node.value))
+        if node.type == ASTType.RECORD_LITERAL:
+            return self._emit_record_literal(node, semantic_type)
         if node.type == ASTType.ARRAY_LITERAL:
             value = ir.Constant(llvm_type, None)
             element_type = semantic_type.element if isinstance(semantic_type, ArrayType) else INT32
@@ -350,6 +353,32 @@ class ExpressionCodegenMixin:
                     right = self._promote_to_complex(right, node.children[1])
             if isinstance(left.type, ir.FloatType):
                 return self._builder.fcmp_ordered(predicate, left, right, name="comparison")
+            if operator in {"==", "!="}:
+                record_type = self._analysis["node_types"].get(id(node.children[0]))
+                if isinstance(record_type, RecordType) or (
+                    isinstance(record_type, GenericType) and isinstance(record_type.base, RecordType)
+                ):
+                    left_slot = self._builder.alloca(left.type, name="record_left")
+                    right_slot = self._builder.alloca(right.type, name="record_right")
+                    self._builder.store(left, left_slot)
+                    self._builder.store(right, right_slot)
+                    descriptor = self._type_ops_descriptor(record_type)
+                    equal = self._builder.load(
+                        self._builder.gep(descriptor, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 6)])
+                    )
+                    equal_type = ir.FunctionType(
+                        ir.IntType(1), (ir.IntType(8).as_pointer(), ir.IntType(8).as_pointer())
+                    )
+                    result = self._builder.call(
+                        self._builder.bitcast(equal, equal_type.as_pointer()),
+                        (self._void_pointer(left_slot), self._void_pointer(right_slot)),
+                        name="record_equal",
+                    )
+                    return (
+                        self._builder.xor(result, ir.Constant(ir.IntType(1), 1), name="record_not_equal")
+                        if operator == "!="
+                        else result
+                    )
             if operator in {"==", "!="} and self._is_complex_value(left) and self._is_complex_value(right):
                 return self._emit_complex_compare(operator, left, right)
             left_type = self._analysis["node_types"].get(id(node.children[0]))
@@ -812,6 +841,16 @@ class ExpressionCodegenMixin:
                 self._builder.call(runtime, (receiver, self._void_pointer(key_slot), self._void_pointer(value_slot)))
                 return ir.Constant(ir.IntType(1), 0)
             raise self._error(f"Unknown map member '{member.value}'")
+        if isinstance(receiver_type, (RecordType, GenericType)) and (
+            isinstance(receiver_type, RecordType) or isinstance(receiver_type.base, RecordType)
+        ):
+            layout_name = self._record_layout_name(receiver_type)
+            field_name = str(member.value)
+            field_type = self._record_field_types[layout_name][field_name]
+            field_value = self._emit_record_field_access(receiver, receiver_type, field_name)
+            if member.type == ASTType.CLASS_MEMBER_ACCESS and member.children:
+                return self._emit_member_access(member, field_value, field_type)
+            return field_value
         if not isinstance(receiver_type, (ClassType, GenericType)):
             raise self._error("Class member receiver is not a class")
         if member.type != ASTType.CALL_EXPRESSION:

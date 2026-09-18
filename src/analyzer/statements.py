@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from src.analyzer.base import AnalyzerBase
 from src.analyzer.schema import SemanticError, TypeMismatchError
-from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ProtocolSymbol, VariableSymbol
+from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ProtocolSymbol, RecordSymbol, VariableSymbol
 from src.analyzer.types import (
     BOOL,
     ArrayType,
@@ -658,6 +658,53 @@ class StatementAnalyzerMixin(AnalyzerBase):
         self._pop_type_parameters()
         self._class_stack.pop()
         self._record_type(node, class_symbol.type)
+
+    def _visit_RecordDeclaration(self, node: ASTNode) -> None:
+        record = self.current_scope.lookup(node.value)
+        if not isinstance(record, RecordSymbol):
+            self._raise_error(f"Record '{node.value}' already declared", node)
+        self._push_type_parameters(record.type_parameters)
+        try:
+            for member in node.children:
+                declaration = member.value
+                field_type = (
+                    self._type_from_ast(declaration.declared_type)
+                    if declaration.declared_type is not None
+                    else self._annotation_type(declaration.attr_type, declaration.type_name)
+                )
+                if declaration.name in record.fields:
+                    self._raise_error(f"Duplicate record field '{declaration.name}'", member)
+                default = member.children[0] if member.children else None
+                if default is not None:
+                    value = self._safe_visit(default)
+                    if self._contains_type_parameter(field_type):
+                        self._raise_error(
+                            f"Generic record field default for '{declaration.name}' cannot depend on a type parameter",
+                            member,
+                            TypeMismatchError,
+                        )
+                    if (
+                        declaration.declared_type is None
+                        and declaration.type_name is None
+                        and declaration.attr_type == TokenAnnotationTypes.NONE
+                    ):
+                        field_type = self._node_type(value)
+                    if not isinstance(field_type, TypeParameterType) and not self._is_assignable(
+                        field_type, self._node_type(value), member
+                    ):
+                        self._raise_error(
+                            f"Cannot assign {self._node_type(value)} to {field_type}", member, TypeMismatchError
+                        )
+                record.fields[declaration.name] = VariableSymbol(
+                    declaration.name,
+                    field_type,
+                    value=default.value if default is not None else None,
+                    is_mutable=False,
+                    is_initialized=default is not None,
+                )
+        finally:
+            self._pop_type_parameters()
+        self._record_type(node, record.type)
 
     def _visit_ProtocolDeclaration(self, node: ASTNode) -> None:
         protocol = self.current_scope.lookup(node.value.name)

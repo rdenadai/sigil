@@ -15,6 +15,7 @@ from src.analyzer.types import (
     CollectionType,
     FunctionType,
     GenericType,
+    RecordType,
     MapType,
     OptionType,
     RangeType,
@@ -738,6 +739,15 @@ class StatementCodegenMixin:
                     self._builder.extract_value(value, index, name="array_element_to_retain"), semantic_type.element
                 )
             return
+        if isinstance(semantic_type, (RecordType, GenericType)) and (
+            isinstance(semantic_type, RecordType) or isinstance(semantic_type.base, RecordType)
+        ):
+            layout_name = self._record_layout_name(semantic_type)
+            for field_name, field_type in self._record_field_types[layout_name].items():
+                self._retain_managed(
+                    self._builder.extract_value(value, self._record_fields[layout_name][field_name]), field_type
+                )
+            return
         if isinstance(semantic_type, OptionType):
             runtime = self._managed_runtime(semantic_type.inner, "retain")
             if runtime is None:
@@ -785,6 +795,15 @@ class StatementCodegenMixin:
             for index in range(semantic_type.length):
                 self._release_managed(
                     self._builder.extract_value(value, index, name="array_element_to_release"), semantic_type.element
+                )
+            return
+        if isinstance(semantic_type, (RecordType, GenericType)) and (
+            isinstance(semantic_type, RecordType) or isinstance(semantic_type.base, RecordType)
+        ):
+            layout_name = self._record_layout_name(semantic_type)
+            for field_name, field_type in self._record_field_types[layout_name].items():
+                self._release_managed(
+                    self._builder.extract_value(value, self._record_fields[layout_name][field_name]), field_type
                 )
             return
         if isinstance(semantic_type, OptionType):
@@ -839,6 +858,10 @@ class StatementCodegenMixin:
         elif isinstance(semantic_type, ClassType):
             self._class_locals.append((slot, semantic_type))
         elif isinstance(semantic_type, ArrayType):
+            self._option_locals.append((slot, semantic_type))
+        elif isinstance(semantic_type, (RecordType, GenericType)) and (
+            isinstance(semantic_type, RecordType) or isinstance(semantic_type.base, RecordType)
+        ):
             self._option_locals.append((slot, semantic_type))
         elif self._protocol_value_type(semantic_type):
             self._option_locals.append((slot, semantic_type))

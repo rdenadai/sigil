@@ -25,7 +25,6 @@ def test_indexed_for_rejects_more_than_two_bindings(parse: Callable[[str], dict[
         parse("fn main() -> None:\n    for a, b, c in items:\n        print(a, b, c)\n")
 
 
-@future("docs/lang/03-advanced/records.md: record declarations")
 def test_record_declaration_and_named_construction(parse: Callable[[str], dict[str, Any]]) -> None:
     ast = parse("record Person:\n    name: string\n\nlet person = Person { name: 'Ana' }\n")
     assert find_first(ast, "RecordDeclaration") is not None

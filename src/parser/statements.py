@@ -31,6 +31,7 @@ from src.parser.schema import (
     ASTProtocolDeclaration,
     ASTProtocolField,
     ASTProtocolMethod,
+    ASTRecordField,
     ASTType,
     ASTTypeValue,
     ParserError,
@@ -810,6 +811,58 @@ class StatementParserMixin:
             metadata={"type_parameter_bounds": type_parameter_bounds},
         )
 
+    def _record_statement(self) -> ASTNode:
+        """Parse an immutable record declaration and its fields."""
+        token_r = self._match({TokenKeyword.RECORD})
+        name = self._match({TokenIdentifier.IDENTIFIER})
+        type_parameters = ()
+        type_parameter_bounds = ()
+        if self._current_token() and self._current_token().type == TokenDelimiter.LBRACKET:
+            type_parameters, type_parameter_bounds = self._parse_type_parameters()
+        self._match({TokenDelimiter.COLON})
+        self._match({TokenIndentation.NEWLINE})
+        self._match({TokenIndentation.INDENT})
+
+        fields: list[ASTNode] = []
+        while (token := self._current_token()) and token.type != TokenIndentation.DEDENT:
+            if token.type == TokenIndentation.NEWLINE:
+                self._advance()
+                continue
+            field_token = self._match({TokenIdentifier.IDENTIFIER})
+            attr_type = TokenAnnotationTypes.NONE
+            type_name = None
+            declared_type = None
+            if self._accept({TokenDelimiter.COLON}):
+                if self._looks_like_generic_type():
+                    declared_type = self._parse_type()
+                    attr_type = TokenAnnotationTypes.OBJECT
+                    type_name = str(declared_type.value)
+                else:
+                    attr_type, type_name = self._define_attribute_type()
+            default = None
+            if self._accept({TokenOperator.EQUAL}):
+                default = self._expression()
+            self._match({TokenIndentation.NEWLINE})
+            fields.append(
+                ASTNode(
+                    type=ASTType.RECORD_FIELD,
+                    value=ASTRecordField(field_token.value, attr_type, type_name, declared_type, default),
+                    children=[default] if default is not None else [],
+                    token=field_token,
+                )
+            )
+        self._match({TokenIndentation.DEDENT})
+        return ASTNode(
+            type=ASTType.RECORD_DECLARATION,
+            value=name.value,
+            children=fields,
+            token=token_r,
+            metadata={
+                "type_parameters": type_parameters,
+                "type_parameter_bounds": type_parameter_bounds,
+            },
+        )
+
     def _statement(self) -> ASTNode | None:
         """General statement parser."""
         token = self._current_token()
@@ -838,6 +891,8 @@ class StatementParserMixin:
             return self._class_statement()
         if token.type == TokenKeyword.PROTOCOL:
             return self._protocol_statement()
+        if token.type == TokenKeyword.RECORD:
+            return self._record_statement()
 
         # Consume layout tokens silently before falling back to expression.
         if token.type in {

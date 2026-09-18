@@ -219,6 +219,7 @@ factor = literal
         | self_expression
         | complex_constructor
         | call_expression
+        | record_literal
        | member_access
        | lambda_expression
        | collection_literal
@@ -251,8 +252,12 @@ factor = literal
                         | "imag", equal, expression,
                           [ comma, "real", equal, expression ] ), rparen;
   explicit_generic_application = identifier, lbracket, type_argument,
-                                { comma, type_argument }, rbracket;
- explicit_generic_function_value = explicit_generic_application;
+                                 { comma, type_argument }, rbracket;
+  explicit_generic_function_value = explicit_generic_application;
+  record_literal = identifier, [ lbracket, type_argument,
+                                { comma, type_argument }, rbracket ],
+                   lbrace, [ field_initializer, { comma, field_initializer } ], rbrace;
+  field_initializer = identifier, colon, expression;
 call_argument = expression | identifier, equal, expression;
  member_access = ( identifier | "self" | "super" ),
                  { dot, identifier, [ lbracket, type, { comma, type }, rbracket ] };

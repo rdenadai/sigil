@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any, Callable
 
 from src.analyzer.result import AnalysisResult
-from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ProtocolSymbol, SymbolTable
+from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ProtocolSymbol, RecordSymbol, SymbolTable
 from src.analyzer.types import (
     BOOL,
     AssociatedType,
@@ -141,6 +141,29 @@ class AnalyzerBase(NodeVisitor):
                 return True
         return False
 
+    def _contains_type_parameter(self, semantic_type: SemanticType) -> bool:
+        if isinstance(semantic_type, TypeParameterType):
+            return True
+        for attribute in (
+            "inner",
+            "success",
+            "error",
+            "element",
+            "key",
+            "value",
+            "members",
+            "elements",
+            "arguments",
+            "parameters",
+            "returns",
+        ):
+            value = getattr(semantic_type, attribute, None)
+            if isinstance(value, tuple) and any(self._contains_type_parameter(item) for item in value):
+                return True
+            if isinstance(value, SemanticType) and self._contains_type_parameter(value):
+                return True
+        return False
+
     def _annotation_type(self, annotation: Any, type_name: str | None = None) -> SemanticType:
         """Resolve an annotation and optional named type to a semantic type."""
         if type_name:
@@ -161,7 +184,12 @@ class AnalyzerBase(NodeVisitor):
                         node=None,
                     )
                 return symbol.type
-            return symbol.type if isinstance(symbol, ClassSymbol) else ClassType(type_name)
+            if isinstance(symbol, RecordSymbol) and symbol.type_parameters:
+                self._raise_error(
+                    f"Generic type '{type_name}' expects {len(symbol.type_parameters)} argument(s), got 0",
+                    node=None,
+                )
+            return symbol.type if isinstance(symbol, (ClassSymbol, RecordSymbol)) else ClassType(type_name)
         if annotation in ANNOTATION_TYPES:
             return ANNOTATION_TYPES[annotation]
         return UnknownType(f"unknown annotation: {annotation}")
@@ -280,6 +308,10 @@ class AnalyzerBase(NodeVisitor):
             if str(value) in self._protocol_associated_types:
                 return AssociatedType(str(value))
             symbol = self.current_scope.lookup(str(value))
+            if isinstance(symbol, RecordSymbol) and symbol.type_parameters:
+                self._raise_error(
+                    f"Generic type '{value}' expects {len(symbol.type_parameters)} argument(s), got 0", node
+                )
             if isinstance(symbol, ProtocolSymbol) and symbol.type_parameters:
                 self._raise_error(
                     f"Generic type '{value}' expects {len(symbol.type_parameters)} argument(s), got 0", node
@@ -323,6 +355,14 @@ class AnalyzerBase(NodeVisitor):
         if name == "callable" and len(args) >= 1:
             return FunctionType("callable", args[:-1], args[-1])
         symbol = self.current_scope.lookup(str(value))
+        if isinstance(symbol, RecordSymbol):
+            expected = len(symbol.type_parameters)
+            if len(args) != expected:
+                self._raise_error(f"Generic type '{value}' expects {expected} argument(s), got {len(args)}", node)
+            for argument, argument_node in zip(args, positional_nodes, strict=True):
+                if isinstance(argument, UnknownType) and argument_node.type == ASTType.IDENTIFIER:
+                    self._raise_error(f"Unknown type '{argument_node.value}'", argument_node)
+            return GenericType(symbol.type, args)
         if isinstance(symbol, ClassSymbol) and symbol.type_parameters:
             if named_associated:
                 self._raise_error(f"Generic class '{symbol.name}' does not accept associated type bindings", node)

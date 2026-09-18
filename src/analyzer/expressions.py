@@ -8,7 +8,7 @@ from copy import deepcopy
 from src.analyzer.base import LITERAL_TYPES, AnalyzerBase
 from src.analyzer.callables import CallableAnalyzerMixin
 from src.analyzer.schema import TypeMismatchError
-from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ModuleSymbol, ProtocolSymbol, VariableSymbol
+from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ModuleSymbol, ProtocolSymbol, RecordSymbol, VariableSymbol
 from src.analyzer.types import (
     BOOL,
     ArrayType,
@@ -32,6 +32,7 @@ from src.analyzer.types import (
     OptionType,
     PrimitiveType,
     ProtocolType,
+    RecordType,
     ResultType,
     SemanticType,
     TypeParameterType,
@@ -293,6 +294,14 @@ class ExpressionAnalyzerMixin(CallableAnalyzerMixin, AnalyzerBase):
             self._checking_assignment_target = previous_target
             receiver = self.current_scope.lookup(str(left.value))
             receiver_type = receiver.type if receiver is not None else None
+            if isinstance(receiver, VariableSymbol) and isinstance(receiver_type, (RecordType, GenericType)):
+                record_type = receiver_type.base if isinstance(receiver_type, GenericType) else receiver_type
+                record = self.current_scope.lookup(record_type.name)
+                if isinstance(record, RecordSymbol) and left.children:
+                    field_name = str(left.children[0].value)
+                    if field_name not in record.fields:
+                        self._raise_error(f"Unknown record field '{field_name}'", left)
+                    self._raise_error(f"Cannot assign to immutable record field '{field_name}'", left)
             if isinstance(receiver_type, TypeParameterType):
                 receiver_type = self._type_parameter_bound_type(receiver_type.name) or receiver_type
             if (
@@ -426,6 +435,55 @@ class ExpressionAnalyzerMixin(CallableAnalyzerMixin, AnalyzerBase):
             symbol.is_initialized = True
             symbol.compile_time_integer = self._constant_integer(right) if assignment_operator in {"=", ":="} else None
         self._record_type(node, symbol.type)
+        return node
+
+    def _visit_RecordLiteral(self, node: ASTNode) -> ASTNode:
+        record = self.current_scope.lookup(str(node.value))
+        if not isinstance(record, RecordSymbol):
+            self._raise_error(f"Unknown record '{node.value}'", node)
+        explicit_nodes = node.metadata.get("type_arguments", ())
+        if explicit_nodes and len(explicit_nodes) != len(record.type_parameters):
+            self._raise_error(
+                f"Record '{node.value}' expects {len(record.type_parameters)} type argument(s), got {len(explicit_nodes)}",
+                node,
+            )
+        bindings = (
+            {
+                name: self._type_from_ast(type_node)
+                for name, type_node in zip(record.type_parameters, explicit_nodes, strict=True)
+            }
+            if explicit_nodes
+            else {}
+        )
+        seen: set[str] = set()
+        supplied = {str(field.value): field for field in node.children}
+        for field_node in node.children:
+            name = str(field_node.value)
+            if name in seen:
+                self._raise_error(f"Duplicate field '{name}'", field_node)
+            seen.add(name)
+            field = record.fields.get(name)
+            if field is None:
+                self._raise_error(f"Unknown field '{name}'", field_node)
+            value = self._safe_visit(field_node.children[0])
+            self._infer_type_arguments(field.type, self._node_type(value), bindings, field_node)
+        for name, field in record.fields.items():
+            if name not in supplied and not field.is_initialized:
+                self._raise_error(f"Missing required field '{name}'", node)
+        for name in record.type_parameters:
+            if name not in bindings or isinstance(bindings[name], (TypeParameterType, UnknownType)):
+                self._raise_error(f"Could not infer type parameter '{name}'", node)
+        self._validate_type_parameter_bounds(record, bindings, node)
+        resolved = tuple(bindings[name] for name in record.type_parameters)
+        result = GenericType(record.type, resolved) if resolved else record.type
+        for field_node in node.children:
+            field = record.fields[str(field_node.value)]
+            expected = self._substitute_type(field.type, bindings)
+            actual = self._node_type(field_node.children[0])
+            if not self._is_assignable(expected, actual, field_node):
+                self._raise_error(f"Cannot assign {actual} to {expected}", field_node, TypeMismatchError)
+        node.metadata["resolved_type_arguments"] = resolved
+        self._record_type(node, result)
         return node
 
     def _visit_CastExpression(self, node: ASTNode) -> ASTNode:
@@ -973,6 +1031,28 @@ class ExpressionAnalyzerMixin(CallableAnalyzerMixin, AnalyzerBase):
                 signature_bindings.update(zip(bound_type.base.type_parameters, bound_type.arguments, strict=True))
                 signature_bindings.update(dict(bound_type.associated_bindings))
             attribute_type = self._substitute_type(attribute.type, signature_bindings)
+            if member.children:
+                member.metadata["receiver_type"] = attribute_type
+                self._safe_visit(member)
+                attribute_type = self._node_type(member)
+            self._record_type(member, attribute_type)
+            self._record_type(node, attribute_type)
+            return node
+        record_type = receiver_type.base if isinstance(receiver_type, GenericType) else receiver_type
+        if isinstance(record_type, RecordType):
+            record = self.current_scope.lookup(record_type.name)
+            if not isinstance(record, RecordSymbol):
+                self._raise_error(f"Type '{receiver_type}' has no members", node)
+            member = node.children[0]
+            attribute = record.fields.get(str(member.value))
+            if attribute is None:
+                self._raise_error(f"Unknown member '{member.value}' on '{record.name}'", member)
+            bindings = (
+                dict(zip(record.type_parameters, receiver_type.arguments, strict=True))
+                if isinstance(receiver_type, GenericType)
+                else {}
+            )
+            attribute_type = self._substitute_type(attribute.type, bindings)
             if member.children:
                 member.metadata["receiver_type"] = attribute_type
                 self._safe_visit(member)
