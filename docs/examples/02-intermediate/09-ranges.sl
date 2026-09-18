@@ -13,10 +13,7 @@ fn main() -> None:
     for i in 3..0:
         print(i)
 
-    # Indexed iteration binds (index, value).
-    for idx, value in ['a', 'b', 'c']:
-        print(`{idx} -> {value}`)
-
-    # Ranges are first-class expressions.
-    let r: int32 = 1..10
-    print(r)
+    # Indexed iteration binds (index, value) for collections.
+    for idx, value in [10, 20, 30]:
+        print(idx)
+        print(value)

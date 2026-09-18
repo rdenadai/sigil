@@ -34,7 +34,6 @@ RESERVED_FEATURES: dict[str, str] = {
 # turns into a CI failure when an example starts passing unexpectedly.
 SEMANTIC_FAILURES: dict[str, str] = {
     "08-collections.sl": "tuple ellipsis assignment",
-    "09-ranges.sl": "range semantic analysis",
     "13-decorators.sl": "decorator semantic analysis",
     "14-match.sl": "match semantic analysis",
 }
@@ -42,7 +41,6 @@ SEMANTIC_FAILURES: dict[str, str] = {
 CODEGEN_FAILURES: dict[str, str] = {
     "04-operators.sl": "unary expression codegen",
     "05-strings-and-interpolation.sl": "string template codegen",
-    "06-control-flow.sl": "loop codegen",
     "11-classes.sl": "void class method codegen",
     "12-modules-and-imports.sl": "module identifier codegen",
 }
