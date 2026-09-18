@@ -276,6 +276,8 @@ class StatementAnalyzerMixin(AnalyzerBase):
         previous_initialized = self._constructor_initialized_fields
         previous_assigned = self._constructor_assigned_fields
         previous_explicit = self._constructor_explicit_fields
+        previous_loop_depth = self._loop_depth
+        self._loop_depth = 0
         class_parameters = tuple(self._class_stack[-1].type_parameters) if self._class_stack else ()
         type_parameters = self._type_parameter_names(node.value.type_parameters, node)
         self._enter_scope()
@@ -425,6 +427,7 @@ class StatementAnalyzerMixin(AnalyzerBase):
         self._pop_type_parameters()
         self._current_function_name = previous_function
         self._main_returns_status = previous_main_status
+        self._loop_depth = previous_loop_depth
         self._leave_scope(previous_scope)
 
     def _block_guarantees_return(self, nodes: list[ASTNode]) -> bool:
