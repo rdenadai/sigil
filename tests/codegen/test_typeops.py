@@ -27,6 +27,22 @@ def test_codegen_emits_typeops_descriptor_for_list_element() -> None:
     assert '@".sigil.typeops.int32" = internal constant %"sigil.type_ops"' in ir_text
 
 
+def test_codegen_emits_typeops_for_static_array_list_elements() -> None:
+    source = dedent(
+        """
+        fn main() -> None:
+            let values: list[array[int32, 2]] = [![1, 2]]
+        """
+    )
+    ast = Parser(Lexer("typeops-array.sl", source.splitlines()).tokenize()).parse()
+    analysis = SemanticAnalyzer(ast).analyze()
+
+    ir_text = CodeGenerator(analysis).generate()
+
+    binding.parse_assembly(ir_text).verify()
+    assert '@".sigil.typeops.array[int32, 2]" = internal constant %"sigil.type_ops"' in ir_text
+
+
 @pytest.mark.parametrize(
     ("element_type", "size", "alignment", "child_callback"),
     [
