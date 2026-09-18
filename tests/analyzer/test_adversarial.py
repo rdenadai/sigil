@@ -77,6 +77,76 @@ def test_break_and_continue_require_loop() -> None:
     rejects("fn main() -> None:\n    continue", "continue outside loop")
 
 
+def test_break_inside_inner_function_cannot_jump_outer_loop() -> None:
+    rejects(
+        """
+        fn main() -> None:
+            let x: int32 = 1
+            loop x > 0:
+                fn inner() -> None:
+                    break
+                inner()
+                x -= 1
+        """,
+        "break outside loop",
+    )
+
+
+def test_continue_inside_inner_function_cannot_jump_outer_loop() -> None:
+    rejects(
+        """
+        fn main() -> None:
+            let x: int32 = 1
+            loop x > 0:
+                fn inner() -> None:
+                    continue
+                inner()
+                x -= 1
+        """,
+        "continue outside loop",
+    )
+
+
+def test_inner_function_loop_context_does_not_leak() -> None:
+    """A function declared inside a loop has its own loop-context and may use
+    break and continue normally without affecting the outer loop."""
+    analyze(
+        """
+        fn main() -> None:
+            let x: int32 = 1
+            loop x > 0:
+                fn inner() -> None:
+                    loop x > 0:
+                        if x == 1:
+                            break
+                inner()
+                x -= 1
+        """
+    )
+
+
+def test_loop_condition_must_be_bool() -> None:
+    rejects(
+        """
+        fn main() -> None:
+            loop 1:
+                break
+        """,
+        "Loop condition requires bool",
+    )
+
+
+def test_loop_condition_rejects_string() -> None:
+    rejects(
+        """
+        fn main() -> None:
+            loop 'hi':
+                break
+        """,
+        "Loop condition requires bool",
+    )
+
+
 def test_forward_function_reference_is_valid() -> None:
     analyze(
         """
