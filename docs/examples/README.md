@@ -15,8 +15,8 @@ docs/examples/
   README.md
   01-basics/        (01-07, plus 07b and 07c)
   02-intermediate/  (08-17)
-  03-advanced/      (15-19)
-  04-expert/        (20-25)
+  03-advanced/      (15-20)
+  04-expert/        (20-25; 20 is shared with advanced)
 ```
 
 ## Index

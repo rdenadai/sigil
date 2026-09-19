@@ -4,8 +4,9 @@
 > arithmetic, comparison, logical, bitwise, shift, and compound assignment
 > operators within their supported numeric domains. Integer and byte values
 > support bitwise and shift operations; float and complex support only their
-> applicable arithmetic and comparison operations. Postfix `x++` and `x--`
-> are parsed but not lowered; `**=` is semantically rejected.
+> applicable arithmetic and comparison operations. `**`, `//`, and `%` are
+> lowered only for integer operands. Postfix `x++` and `x--` are parsed but
+> not lowered; `**=` is semantically rejected.
 
 ## Reserved operators
 

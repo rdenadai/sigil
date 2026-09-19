@@ -23,15 +23,16 @@ language surface, including syntax not implemented by the current compiler.
 
 ## Reading order
 
-Read feature pages by their global numeric prefix. The section directories
-group the pages by difficulty; the prefixes preserve one order across all
-sections.
+Read feature pages by their numeric prefix. The section directories group the
+pages by difficulty. Prefixes preserve one order across most sections; prefix
+`20` is shared by the final advanced page (`20-generics.md`) and the first
+expert page (`20-effects.md`), so the directory disambiguates those features.
 
 | Range | Section |
 |---|---|
 | `01`-`07` | Basics |
 | `08`-`14` | Intermediate |
-| `15`-`19` | Advanced |
+| `15`-`20` | Advanced |
 | `20`-`25` | Expert |
 
 Each section `README.md` is an index, not a numbered language feature.

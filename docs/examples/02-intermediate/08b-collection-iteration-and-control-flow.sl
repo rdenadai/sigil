@@ -1,7 +1,7 @@
 # Collection iteration and control flow
 
 fn sum_array() -> int32:
-    # Static array: indexed iteration with `continue` to skip a value.
+    # Static array iteration with `continue` to skip a value.
     let values: array[int32, 3] = ![7, 35, 5]
     let total: int32 = 0
     for value in values:

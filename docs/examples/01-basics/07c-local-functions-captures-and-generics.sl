@@ -12,7 +12,7 @@ fn main() -> int32:
             return 0
         return n + sum_to(n - 1)
 
-    # Generic local function bound to `Callable[T, int32]`.
+    # Generic local function specialized as `Callable[int32, int32]`.
     fn identity[T](value: T) -> T:
         return value
 
