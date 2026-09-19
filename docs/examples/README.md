@@ -31,11 +31,15 @@ docs/examples/
 | `01-basics/06-control-flow.sl` | `if`, `loop`, `break`, `continue`, ternary | passing |
 | `01-basics/07-functions.sl` | `fn`, `function`, lambdas | passing |
 | `01-basics/07b-named-and-default-arguments.sl` | Named and default parameters | passing |
+| `01-basics/07c-local-functions-captures-and-generics.sl` | Local functions: captures, recursion, generic local calls | passing |
 | `02-intermediate/08-collections.sl` | Lists, arrays, tuples, sets, maps | xfail semantic |
+| `02-intermediate/08b-collection-iteration-and-control-flow.sl` | Collection iteration with `for`, `break`, `continue` | passing |
 | `02-intermediate/09-ranges.sl` | `..`, `..=`, indexed `for` | passing |
 | `02-intermediate/10-pipe-operator.sl` | `\|>`, `f`, `f(a)`, `_` | passing |
 | `02-intermediate/11-classes.sl` | Classes, methods, `self`, inheritance | xfail codegen |
 | `02-intermediate/11b-abstract-classes.sl` | Abstract classes and abstract methods | passing |
+| `02-intermediate/11c-generic-abstract-classes.sl` | Generic abstract classes with virtual generic methods | passing |
+| `02-intermediate/11d-c3-next-method-resolution.sl` | C3 next-method resolution when an intermediate base skips the override | passing |
 | `02-intermediate/12-modules-and-imports.sl` | `import`, `from`, aliases | xfail codegen |
 | `02-intermediate/13-decorators.sl` | Decorator syntax | xfail semantic |
 | `02-intermediate/14-match.sl` | `match` with patterns and guards | xfail semantic |
@@ -44,7 +48,10 @@ docs/examples/
 | `02-intermediate/17-managed-fields-and-main-status.sl` | Managed field destruction; `Option[T]` field default; `main() -> int32` | passing |
 | `03-advanced/15-records.sl` | Records | passing |
 | `03-advanced/15b-generic-records-as-protocol-values.sl` | Generic records used as field-only protocol values | passing |
+| `03-advanced/15c-hashable-record-keys.sl` | Records as hashable map keys and deduplicated set values | passing |
+| `03-advanced/15d-record-collection-immutability.sl` | Records deep-copy and freeze collection fields | passing |
 | `03-advanced/16-protocols.sl` | Protocols | passing |
+| `03-advanced/16b-generic-protocol-specializations.sl` | Generic protocol with distinct witness specializations | passing |
 | `03-advanced/17-result-and-try.sl` | `Result`, `try`, `try expr` | xfail reserved |
 | `03-advanced/18-junctions.sl` | `any`, `all` | xfail reserved |
 | `03-advanced/19-custom-numeric-literals.sl` | `literal` suffix | xfail reserved |

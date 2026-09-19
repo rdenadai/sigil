@@ -93,3 +93,4 @@ and other existing `for` forms are unrelated to protocol conformance.
 - [Functions](../01-basics/07-functions.md)
 - [Primitive types](../01-basics/03-primitive-types.md)
 - [Generic records as protocol values](../../examples/03-advanced/15b-generic-records-as-protocol-values.sl)
+- [Generic protocol specializations](../../examples/03-advanced/16b-generic-protocol-specializations.sl)

@@ -308,3 +308,7 @@ are frozen recursively. See [Collections](08-collections.md).
   declarations.
 - [Abstract classes](../../examples/02-intermediate/11b-abstract-classes.sl)
   for an end-to-end example using abstract methods and concrete subclasses.
+- [Generic abstract classes](../../examples/02-intermediate/11c-generic-abstract-classes.sl)
+  for an abstract class with a virtual generic method.
+- [C3 next-method resolution](../../examples/02-intermediate/11d-c3-next-method-resolution.sl)
+  for `super` skipping an intermediate base without the override.

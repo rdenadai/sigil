@@ -114,6 +114,10 @@ for index, value in values:
     print(value)
 ```
 
+The loop variable is immutable inside the body. `break` exits the loop;
+`continue` skips the remainder of the current iteration. The loop
+collection is evaluated once at loop entry.
+
 ## Edge cases
 
 - A missing `:` or indented body is a parse error.
