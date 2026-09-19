@@ -68,7 +68,7 @@ The native backend compiles a meaningful subset of the language:
   bounds, dynamic witness dispatch, and field read/write dispatch.
 - Generic functions, classes, records, and protocol-bounded type parameters.
 - Control flow: `if`, `else if`, `else`, ternary, `loop`, `break`,
-  `continue`, `for` over ranges, arrays, lists, sets, strings, and `match`.
+  `continue`, and `for` over ranges, arrays, lists, sets, and strings.
 - Builtins: `print`, `input`, `len`, `abs`, `min`, `max`, `range`, `assert`.
 
 Examples marked `reserved` or `proposed` are language-design examples, not

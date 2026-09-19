@@ -168,9 +168,9 @@ A local function is a value of its declared type. Generics bind the
 same way as top-level generic functions; the specialization is keyed
 by the concrete type arguments at the call site.
 
-A local function declaration does not leak outside its block. The
-`value` binding inside `if true:` stays bound to its outer scope after
-the branch ends.
+A local function declaration does not leak outside its block. A local
+function declared inside an `if` branch is unavailable after the branch
+ends.
 
 ## See also
 

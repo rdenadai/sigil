@@ -1,6 +1,6 @@
 # Generic records used as field-only protocol values
 
-# A generic record can satisfy a field-only protocol for each specialization.
+# `Box[int32]` satisfies this field-only protocol because its value field is int32.
 protocol Container:
     value: int32
 

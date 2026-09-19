@@ -13,7 +13,7 @@ parser support lands. The expected state is enforced by that test.
 ```
 docs/examples/
   README.md
-  01-basics/        (01-07, plus 07b)
+  01-basics/        (01-07, plus 07b and 07c)
   02-intermediate/  (08-17)
   03-advanced/      (15-19)
   04-expert/        (20-25)
