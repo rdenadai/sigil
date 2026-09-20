@@ -420,6 +420,62 @@ def test_native_compiler_executes_indexed_static_array_iteration(tmp_path: Path)
     assert result.returncode == 43, result.stderr
 
 
+def test_native_compiler_iterates_array_then_set_in_same_function(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> int32:
+    let values: array[int32, 2] = ![7, 35]
+    let total: int32 = 0
+    for value in values:
+        total += value
+    let unique: set[int32] = {7, 35}
+    for value in unique:
+        total += value
+    return total
+""",
+    )
+
+    assert result.returncode == 84, result.stderr
+
+
+def test_native_compiler_iterates_array_with_continue_then_set(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> int32:
+    let values: array[int32, 3] = ![7, 35, 5]
+    let total: int32 = 0
+    for value in values:
+        if value == 5:
+            continue
+        total += value
+    let unique: set[int32] = {7, 35}
+    for value in unique:
+        total += value
+    return total
+""",
+    )
+
+    assert result.returncode == 84, result.stderr
+
+
+def test_native_compiler_iterates_set_then_array_in_same_function(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> int32:
+    let unique: set[int32] = {7, 35}
+    let total: int32 = 0
+    for value in unique:
+        total += value
+    let values: array[int32, 2] = ![7, 35]
+    for value in values:
+        total += value
+    return total
+""",
+    )
+
+    assert result.returncode == 84, result.stderr
+
+
 @pytest.mark.parametrize("operation", ["get", "set"])
 def test_native_compiler_traps_invalid_static_array_index(tmp_path: Path, operation: str) -> None:
     value = "values.get(-1)" if operation == "get" else "values.set(2, 0)"
