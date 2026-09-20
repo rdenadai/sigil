@@ -80,3 +80,22 @@ Not supported in v1:
 - Overloads or higher-kinded types.
 - Runtime reflection over type arguments.
 - Record methods, inheritance, and recursive layouts remain deferred.
+
+## Generic protocols
+
+A protocol may declare an associated type via `type Item`, and the type
+argument at a use site binds the association explicitly:
+
+```sigil
+protocol Producer:
+    type Item
+    fn get(self) -> Item
+
+fn read_int(value: Producer[Item=int32]) -> int32:
+    return value.get()
+```
+
+The same protocol specializes differently for `Item=string` and
+`Item=int32`. A `Box[T]` class satisfies both specializations at
+different use sites, producing distinct witnesses and distinct code
+paths.

@@ -1,13 +1,20 @@
 # Operators and Assignment
 
-> **Status:** parser, analyzer, and native code generation implemented.
+> **Status:** parser, analyzer, and native code generation implemented for
+> arithmetic, comparison, logical, bitwise, shift, and compound assignment
+> operators within their supported numeric domains. Integer and byte values
+> support bitwise and shift operations; float and complex support only their
+> applicable arithmetic and comparison operations. `**`, `//`, and `%` are
+> lowered only for integer operands. Postfix `x++` and `x--` are parsed but
+> not lowered; `**=` is semantically rejected.
 
 ## Reserved operators
 
-The compound operator `**=` is lexed but rejected by the semantic analyzer.
-The binary operator `**` is accepted by the analyzer but not yet lowered
-by the native code generator. Multiply the value in a loop until exponentiation
-support is added.
+The compound operator `**=` is lexed and parsed but rejected by the semantic
+analyzer.
+Postfix `x++` and `x--` are accepted by the parser but not yet lowered by the
+native code generator. Rewrite them as `x := x + 1` and `x := x - 1` until
+postfix lowering lands.
 
 ## Overview
 

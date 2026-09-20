@@ -138,6 +138,40 @@ or caller locals.
 - Async, reloadable, effect, and other declaration modifiers in the EBNF are
   not all dispatched by the current parser.
 
+## Local functions
+
+A function declared inside another function body is a local function.
+Local functions capture values from the enclosing scope, can recurse,
+and may declare their own type parameters. Their layout is the same as
+top-level functions; specialization happens at the call site, not at
+declaration.
+
+```sigil
+fn main() -> int32:
+    let base: int32 = 10
+    fn add(value: int32) -> int32:
+        return value + base
+
+    fn sum_to(n: int32) -> int32:
+        if n == 0:
+            return 0
+        return n + sum_to(n - 1)
+
+    fn identity[T](value: T) -> T:
+        return value
+
+    let operation: Callable[int32, int32] = identity[int32]
+    return add(2) + sum_to(4) + operation(1) - 10
+```
+
+A local function is a value of its declared type. Generics bind the
+same way as top-level generic functions; the specialization is keyed
+by the concrete type arguments at the call site.
+
+A local function declaration does not leak outside its block. A local
+function declared inside an `if` branch is unavailable after the branch
+ends.
+
 ## See also
 
 - [Variables](02-variables.md) for bindings that store lambdas.
