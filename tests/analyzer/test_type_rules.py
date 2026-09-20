@@ -126,5 +126,137 @@ def test_postfix_increment_requires_mutable_numeric_lvalue() -> None:
     rejects("let value = 1++", "assignable")
 
 
+def test_unary_numeric_and_boolean_operands_are_supported() -> None:
+    result = analyze(
+        """
+        let negative = -1
+        let inverted = ~int32(1)
+        let negated = not false
+        """
+    )
+
+    assert str(result["node_types"][id(result["body"][0].children[0])]) == "int32"
+    assert str(result["node_types"][id(result["body"][1].children[0])]) == "int32"
+    assert str(result["node_types"][id(result["body"][2].children[0])]) == "bool"
+
+
+def test_unary_byte_complement_remains_rejected() -> None:
+    rejects("let value = ~b'A'", "requires integer")
+
+
+def test_unary_byte_negation_remains_rejected() -> None:
+    rejects("let value = -b'A'", "requires signed numeric")
+
+
+def test_postfix_rejects_immutable_class_field() -> None:
+    rejects(
+        """
+        class Box:
+            const value: int32 = 0
+
+        fn main() -> None:
+            let box: Box = Box()
+            let old = box.value++
+        """,
+        "requires mutable target",
+    )
+
+
+def test_postfix_rejects_nested_class_field() -> None:
+    rejects(
+        """
+        class Inner:
+            value: int32 = 0
+
+        class Outer:
+            inner: Inner = Inner()
+
+        fn main() -> None:
+            let outer: Outer = Outer()
+            let old = outer.inner.value++
+        """,
+        "requires mutable assignable target",
+    )
+
+
+def test_postfix_rejects_immutable_protocol_field() -> None:
+    rejects(
+        """
+        protocol Counter:
+            value: int32
+
+        class Box:
+            value: int32 = 0
+
+        fn main() -> None:
+            const counter: Counter = Box()
+            let old = counter.value++
+        """,
+        "requires mutable target",
+    )
+
+
+def test_postfix_rejects_record_field() -> None:
+    rejects(
+        """
+        record Counter:
+            value: int32
+
+        fn main() -> None:
+            let counter: Counter = Counter(1)
+            let old = counter.value++
+        """,
+        "requires mutable target",
+    )
+
+
+def test_ternary_requires_boolean_condition() -> None:
+    rejects("let value = 1 ? 2 : 3", "Ternary condition requires bool")
+
+
+def test_ternary_supports_same_type_and_numeric_promotion() -> None:
+    result = analyze(
+        """
+        let same = true ? 1 : 2
+        let promoted = true ? int32(1) : int64(2)
+        """
+    )
+
+    assert str(result["node_types"][id(result["body"][0].children[0])]) == "int32"
+    assert str(result["node_types"][id(result["body"][1].children[0])]) == "int64"
+
+
+def test_ternary_rejects_none_result() -> None:
+    rejects("let value = true ? None : None", "Ternary result cannot be none")
+
+
+def test_ternary_rejects_union_result() -> None:
+    rejects(
+        "let value: Union[int32, string] = true ? 1 : 'text'",
+        "Union-valued ternaries require generic Union support",
+    )
+
+
+def test_ternary_rejects_same_union_type() -> None:
+    rejects(
+        """
+        let first: Union[int32, string] = 1
+        let second: Union[int32, string] = 'text'
+        let value = true ? first : second
+        """,
+        "Union-valued ternaries require generic Union support",
+    )
+
+
+def test_ternary_accepts_same_option_type() -> None:
+    analyze(
+        """
+        let first: Option[int32] = 1
+        let second: Option[int32] = None
+        let value = true ? first : second
+        """
+    )
+
+
 def test_result_constructor_requires_one_argument() -> None:
     rejects("let value = Ok()", "expects")

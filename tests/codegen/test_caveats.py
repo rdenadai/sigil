@@ -30,6 +30,200 @@ def test_codegen_byte_roundtrip() -> None:
     assert "trunc" in ir_text
 
 
+def test_codegen_lowers_unary_operators() -> None:
+    ir_text = _generate(
+        """
+        fn main() -> None:
+            let value: int32 = 2
+            print(-value)
+            print(~value)
+            print(not false)
+        """
+    )
+
+    binding.parse_assembly(ir_text).verify()
+    assert "llvm.ssub.with.overflow.i32" in ir_text
+    assert "xor i32" in ir_text
+    assert "xor i1" in ir_text
+
+
+def test_codegen_lowers_postfix_update_and_returns_old_value() -> None:
+    ir_text = _generate(
+        """
+        fn main() -> None:
+            let value: int32 = 2
+            print(value++)
+            print(value)
+        """
+    )
+
+    binding.parse_assembly(ir_text).verify()
+    assert "postfix_old" in ir_text
+    assert "postfix_new" in ir_text
+
+
+def test_codegen_lowers_lazy_homogeneous_ternary() -> None:
+    ir_text = _generate(
+        """
+        fn main() -> None:
+            let enabled: bool = true
+            let value: int32 = enabled ? 42 : 7
+            print(value)
+        """
+    )
+
+    binding.parse_assembly(ir_text).verify()
+    assert "ternary_then:" in ir_text
+    assert "ternary_else:" in ir_text
+    assert "ternary_merge:" in ir_text
+    assert "phi" in ir_text
+
+
+def test_codegen_lowers_option_ternary() -> None:
+    ir_text = _generate(
+        """
+        fn main() -> None:
+            let first: Option[int32] = 1
+            let second: Option[int32] = None
+            let selected: Option[int32] = true ? first : second
+        """
+    )
+
+    binding.parse_assembly(ir_text).verify()
+    assert "ternary_merge:" in ir_text
+
+
+def test_codegen_promotes_numeric_ternary_branches() -> None:
+    ir_text = _generate(
+        """
+        fn main() -> None:
+            let selected: int64 = true ? int32(1) : int64(2)
+            print(selected)
+        """
+    )
+
+    binding.parse_assembly(ir_text).verify()
+    assert "phi i64" in ir_text or "phi  i64" in ir_text
+
+
+def test_codegen_lowers_array_ternary() -> None:
+    ir_text = _generate(
+        """
+        fn main() -> None:
+            let selected: array[int32, 2] = true ? ![1, 2] : ![3, 4]
+        """
+    )
+
+    binding.parse_assembly(ir_text).verify()
+    assert "ternary_merge:" in ir_text
+
+
+def test_codegen_releases_managed_array_ternary_call_argument() -> None:
+    ir_text = _generate(
+        """
+        fn consume(values: array[list[int32], 1]) -> int32:
+            return len(values.get(0))
+
+        fn main() -> None:
+            print(consume(true ? ![[1]] : ![[2]]))
+        """
+    )
+
+    binding.parse_assembly(ir_text).verify()
+    assert "sigil_list_release" in ir_text
+
+
+def test_codegen_releases_option_list_ternary_call_argument() -> None:
+    ir_text = _generate(
+        """
+        fn consume(values: Option[list[int32]]) -> int32:
+            return 1
+
+        fn main() -> None:
+            let existing: Option[list[int32]] = [1]
+            consume(false ? existing : [2])
+        """
+    )
+
+    binding.parse_assembly(ir_text).verify()
+    assert "sigil_list_release" in ir_text
+
+
+def test_codegen_traverses_option_array_ownership() -> None:
+    ir_text = _generate(
+        """
+        fn consume(values: Option[array[list[int32], 1]]) -> int32:
+            return 1
+
+        fn main() -> None:
+            let existing: Option[array[list[int32], 1]] = ![[1]]
+            consume(false ? existing : ![[2]])
+        """
+    )
+
+    binding.parse_assembly(ir_text).verify()
+    assert ir_text.count("sigil_list_release") >= 2
+
+
+def test_codegen_tracks_nested_managed_option_locals() -> None:
+    ir_text = _generate(
+        """
+        fn main() -> None:
+            let value: Option[array[list[int32], 1]] = ![[1]]
+        """
+    )
+
+    binding.parse_assembly(ir_text).verify()
+    assert "sigil_list_release" in ir_text
+
+
+def test_codegen_traverses_generic_record_inside_option() -> None:
+    ir_text = _generate(
+        """
+        record Box[T]:
+            values: list[T]
+
+        fn main() -> None:
+            let value: Option[Box[int32]] = Box[int32] { values: [1] }
+        """
+    )
+
+    binding.parse_assembly(ir_text).verify()
+    assert "sigil_list_release" in ir_text
+
+
+def test_codegen_tracks_managed_tuple_locals() -> None:
+    ir_text = _generate(
+        """
+        class Box:
+            value: int32 = 1
+
+        fn main() -> None:
+            let pair: tuple[Box] = (Box(),)
+        """
+    )
+
+    binding.parse_assembly(ir_text).verify()
+    assert "sigil_class_release" in ir_text
+
+
+def test_codegen_coerces_aggregate_ternary_branches() -> None:
+    ir_text = _generate(
+        """
+        class Base:
+            value: int32 = 1
+
+        class Child(Base):
+            extra: int32 = 2
+
+        fn main() -> None:
+            let selected: Base = true ? Child() : Base()
+        """
+    )
+
+    binding.parse_assembly(ir_text).verify()
+
+
 def test_codegen_lowers_break_and_continue_in_for_loop() -> None:
     ir_text = _generate(
         """

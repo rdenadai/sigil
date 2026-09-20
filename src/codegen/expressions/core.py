@@ -21,6 +21,7 @@ from src.analyzer.types import (
     TupleType,
     UnionType,
 )
+from src.lexer.token import TokenKeyword, TokenOperator
 from src.parser.schema import ASTNode, ASTType
 
 
@@ -70,7 +71,11 @@ class CoreCodegenMixin:
             and node.type != ASTType.NONE_LITERAL
             and self._analysis["node_types"].get(id(node)) != semantic_type
         ):
+            source_type = self._analysis["node_types"].get(id(node))
+            if isinstance(source_type, OptionType):
+                return self._coerce_option_value(self._emit_expression(node), source_type, semantic_type)
             payload = self._emit_expression(node, semantic_type.inner)
+            payload = self._coerce_option_payload(payload, semantic_type.inner, node=node, source_type=source_type)
             value = self._builder.insert_value(
                 ir.Constant(llvm_type, None), ir.Constant(ir.IntType(1), 1), 0, name="option_present"
             )
@@ -138,7 +143,7 @@ class CoreCodegenMixin:
             payload_type = llvm_type.elements[1]
             payload = (
                 ir.Constant(payload_type, None)
-                if isinstance(payload_type, ir.PointerType)
+                if isinstance(payload_type, (ir.PointerType, ir.LiteralStructType, ir.ArrayType))
                 else ir.Constant(payload_type, 0)
             )
             return ir.Constant(llvm_type, [ir.Constant(ir.IntType(1), 0), payload])
@@ -333,6 +338,10 @@ class CoreCodegenMixin:
             raise self._error(f"Cannot lower unresolved function '{node.value}'")
         if node.type == ASTType.LAMBDA_EXPRESSION:
             return self._emit_lambda(node)
+        if node.type == ASTType.UNARY_EXPRESSION:
+            return self._emit_unary_expression(node, semantic_type)
+        if node.type == ASTType.TERNARY_EXPRESSION:
+            return self._emit_ternary_expression(node, semantic_type)
         if node.type == ASTType.CLASS_MEMBER_ACCESS:
             return self._emit_member_access(node)
         if node.type == ASTType.ASSIGNMENT_EXPRESSION:
@@ -460,6 +469,187 @@ class CoreCodegenMixin:
         if node.type == ASTType.CAST_EXPRESSION:
             return self._emit_cast_expression(node)
         raise self._error(f"Unsupported main expression: {node.type.value}")
+
+    def _emit_unary_expression(self, node: ASTNode, semantic_type: object) -> ir.Value:
+        operand_node = node.children[0]
+        operand_type = self._analysis["node_types"].get(id(operand_node))
+        if node.value in {TokenOperator.INCREMENT, TokenOperator.DECREMENT}:
+            old_value = self._read_assignable(operand_node)
+            if operand_type == COMPLEX:
+                one = ir.Constant(
+                    self._complex_type, [ir.Constant(ir.DoubleType(), 1.0), ir.Constant(ir.DoubleType(), 0.0)]
+                )
+                one_slot = self._builder.alloca(self._complex_type, name="postfix_one")
+                self._builder.store(one, one_slot)
+                new_value = self._emit_complex_binary(
+                    "+" if node.value == TokenOperator.INCREMENT else "-", old_value, one_slot
+                )
+            elif isinstance(old_value.type, ir.IntType):
+                new_value = self._checked_integer_operation(
+                    "+" if node.value == TokenOperator.INCREMENT else "-",
+                    old_value,
+                    ir.Constant(old_value.type, 1),
+                    result_name="postfix_new",
+                    signed=operand_type != BYTE,
+                )
+            else:
+                one = ir.Constant(old_value.type, 1.0)
+                new_value = (
+                    self._builder.fadd(old_value, one, name="postfix_new")
+                    if node.value == TokenOperator.INCREMENT
+                    else self._builder.fsub(old_value, one, name="postfix_new")
+                )
+            self._write_assignable(operand_node, new_value, operand_type)
+            return old_value
+
+        operand = self._emit_expression(operand_node)
+        if node.value == TokenKeyword.NOT:
+            return self._builder.xor(operand, ir.Constant(ir.IntType(1), 1), name="not_value")
+        if operand_type == COMPLEX:
+            zero = ir.Constant(
+                self._complex_type, [ir.Constant(ir.DoubleType(), 0.0), ir.Constant(ir.DoubleType(), 0.0)]
+            )
+            zero_slot = self._builder.alloca(self._complex_type, name="complex_zero")
+            self._builder.store(zero, zero_slot)
+            return self._emit_complex_binary("-", zero_slot, operand)
+        if node.value == TokenOperator.TILDE:
+            return self._builder.xor(operand, ir.Constant(operand.type, -1), name="complement")
+        if isinstance(operand.type, ir.IntType):
+            return self._checked_integer_operation("-", ir.Constant(operand.type, 0), operand)
+        return self._builder.fsub(ir.Constant(operand.type, 0.0), operand, name="negated")
+
+    def _emit_ternary_expression(self, node: ASTNode, semantic_type: object) -> ir.Value:
+        condition = self._emit_expression(node.children[0])
+        function = self._builder.function
+        then_block = function.append_basic_block("ternary_then")
+        else_block = function.append_basic_block("ternary_else")
+        merge_block = function.append_basic_block("ternary_merge")
+        self._builder.cbranch(condition, then_block, else_block)
+
+        branch_type = semantic_type if isinstance(semantic_type, OptionType) else None
+        self._builder.position_at_end(then_block)
+        true_node = node.children[1]
+        true_value = self._emit_expression(true_node, branch_type)
+        true_value = self._coerce_ternary_value(true_value, true_node, semantic_type)
+        if true_node.type in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS, ASTType.ASSIGNMENT_EXPRESSION}:
+            self._retain_managed(true_value, semantic_type)
+        true_exit = self._builder.block
+        self._builder.branch(merge_block)
+
+        self._builder.position_at_end(else_block)
+        false_node = node.children[2]
+        false_value = self._emit_expression(false_node, branch_type)
+        false_value = self._coerce_ternary_value(false_value, false_node, semantic_type)
+        if false_node.type in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS, ASTType.ASSIGNMENT_EXPRESSION}:
+            self._retain_managed(false_value, semantic_type)
+        false_exit = self._builder.block
+        self._builder.branch(merge_block)
+
+        self._builder.position_at_end(merge_block)
+        result = self._builder.phi(self._llvm_type(semantic_type), name="ternary_value")
+        result.add_incoming(true_value, true_exit)
+        result.add_incoming(false_value, false_exit)
+        return result
+
+    def _coerce_ternary_value(self, value: ir.Value, node: ASTNode, target_type: object) -> ir.Value:
+        source_type = self._analysis["node_types"].get(id(node))
+        target_llvm = self._llvm_type(target_type)
+        if source_type == target_type or value.type == target_llvm:
+            return value
+        if isinstance(target_llvm, ir.IntType):
+            return self._promote_integer_operand(value, node, target_llvm)
+        if isinstance(target_llvm, (ir.FloatType, ir.DoubleType)):
+            return self._promote_float_operand(value, node, target_llvm)
+        if target_type == COMPLEX and not self._is_complex_value(value):
+            return self._promote_to_complex(value, node)
+        if isinstance(target_type, OptionType):
+            if isinstance(source_type, OptionType):
+                return self._coerce_option_value(value, source_type, target_type)
+            payload = self._coerce_option_payload(value, target_type.inner, node, source_type)
+            option = ir.Constant(target_llvm, None)
+            option = self._builder.insert_value(option, ir.Constant(ir.IntType(1), 1), 0, name="option_present")
+            return self._builder.insert_value(option, payload, 1, name="option_payload")
+        if isinstance(value.type, ir.PointerType) and isinstance(target_llvm, ir.PointerType):
+            return self._builder.bitcast(value, target_llvm, name="ternary_pointer_cast")
+        if isinstance(source_type, TupleType) and isinstance(target_type, TupleType):
+            result = ir.Constant(target_llvm, None)
+            for index, target_element in enumerate(target_type.elements):
+                element = self._builder.extract_value(value, index, name="ternary_tuple_element")
+                element = self._coerce_option_payload(element, target_element, source_type=source_type.elements[index])
+                result = self._builder.insert_value(result, element, index, name="ternary_tuple_value")
+            return result
+        return value
+
+    def _coerce_option_payload(
+        self, value: ir.Value, target_type: object, node: ASTNode | None = None, source_type: object | None = None
+    ) -> ir.Value:
+        target_llvm = self._llvm_type(target_type)
+        if value.type == target_llvm:
+            return value
+        if isinstance(target_type, OptionType):
+            if isinstance(source_type, OptionType):
+                return self._coerce_option_value(value, source_type, target_type)
+            payload = self._coerce_option_payload(value, target_type.inner, source_type=source_type)
+            option = ir.Constant(target_llvm, None)
+            option = self._builder.insert_value(option, ir.Constant(ir.IntType(1), 1), 0, name="option_present")
+            return self._builder.insert_value(option, payload, 1, name="option_payload")
+        if isinstance(source_type, TupleType) and isinstance(target_type, TupleType):
+            result = ir.Constant(target_llvm, None)
+            for index, target_element in enumerate(target_type.elements):
+                element = self._builder.extract_value(value, index, name="option_tuple_element")
+                element = self._coerce_option_payload(element, target_element, source_type=source_type.elements[index])
+                result = self._builder.insert_value(result, element, index, name="option_tuple_value")
+            return result
+        if isinstance(target_llvm, ir.IntType) and isinstance(value.type, ir.IntType):
+            if value.type.width >= target_llvm.width:
+                return value
+            extension = "zext" if source_type == BYTE else "sext"
+            return getattr(self._builder, extension)(value, target_llvm, name="option_promoted_integer")
+        if isinstance(target_llvm, (ir.FloatType, ir.DoubleType)):
+            if isinstance(value.type, ir.IntType):
+                conversion = "uitofp" if source_type == BYTE else "sitofp"
+                return getattr(self._builder, conversion)(value, target_llvm, name="option_promoted_float")
+            if isinstance(value.type, ir.FloatType) and isinstance(target_llvm, ir.DoubleType):
+                return self._builder.fpext(value, target_llvm, name="option_promoted_float")
+        if target_type == COMPLEX and not isinstance(value.type, ir.PointerType):
+            if isinstance(value.type, ir.IntType):
+                conversion = "uitofp" if source_type == BYTE else "sitofp"
+                component = getattr(self._builder, conversion)(value, ir.DoubleType(), name="option_complex_real")
+            elif isinstance(value.type, ir.FloatType):
+                component = self._builder.fpext(value, ir.DoubleType(), name="option_complex_real")
+            elif isinstance(value.type, ir.DoubleType):
+                component = value
+            else:
+                return value
+            complex_value = ir.Constant(self._complex_type, None)
+            complex_value = self._builder.insert_value(complex_value, component, 0, name="option_complex_real_value")
+            complex_value = self._builder.insert_value(
+                complex_value, ir.Constant(ir.DoubleType(), 0.0), 1, name="option_complex_imaginary"
+            )
+            slot = self._builder.alloca(self._complex_type, name="option_complex_payload")
+            self._builder.store(complex_value, slot)
+            return slot
+        if isinstance(value.type, ir.PointerType) and isinstance(target_llvm, ir.PointerType):
+            return self._builder.bitcast(value, target_llvm, name="option_payload_cast")
+        return value
+
+    def _coerce_option_value(self, value: ir.Value, source_type: OptionType, target_type: OptionType) -> ir.Value:
+        payload = self._builder.extract_value(value, 1, name="option_source_payload")
+        if isinstance(source_type.inner, OptionType) and isinstance(target_type.inner, OptionType):
+            payload = self._coerce_option_value(payload, source_type.inner, target_type.inner)
+        elif isinstance(target_type.inner, OptionType):
+            payload = self._coerce_option_payload(payload, target_type.inner.inner, source_type=source_type.inner)
+            inner_option = ir.Constant(self._llvm_type(target_type.inner), None)
+            inner_option = self._builder.insert_value(
+                inner_option, ir.Constant(ir.IntType(1), 1), 0, name="nested_option_present"
+            )
+            payload = self._builder.insert_value(inner_option, payload, 1, name="nested_option_payload")
+        else:
+            payload = self._coerce_option_payload(payload, target_type.inner, source_type=source_type.inner)
+        option = ir.Constant(self._llvm_type(target_type), None)
+        present = self._builder.extract_value(value, 0, name="option_source_present")
+        option = self._builder.insert_value(option, present, 0, name="option_present")
+        return self._builder.insert_value(option, payload, 1, name="option_payload")
 
     @staticmethod
     def _integer_literal_value(node: ASTNode) -> int:

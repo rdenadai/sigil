@@ -545,7 +545,18 @@ class CallsCodegenMixin:
                     if argument_types is not None and parameter_index < len(argument_types)
                     else self._analysis["node_types"].get(id(node))
                 )
-                if self._managed_runtime(semantic_type, "release") is not None:
+                if (
+                    isinstance(semantic_type, ArrayType)
+                    or (
+                        isinstance(semantic_type, OptionType)
+                        and (
+                            self._managed_runtime(semantic_type.inner, "release") is not None
+                            or self._managed_value_needs_traversal(semantic_type.inner)
+                        )
+                    )
+                    or self._managed_value_needs_traversal(semantic_type)
+                    or self._managed_runtime(semantic_type, "release") is not None
+                ):
                     temporaries.append((argument, semantic_type))
             if bound_names is not None and parameter_index < len(bound_names):
                 self._default_values[bound_names[parameter_index]] = argument
@@ -561,7 +572,18 @@ class CallsCodegenMixin:
                             if argument_types is not None
                             else self._analysis["node_types"].get(id(node))
                         )
-                        if self._managed_runtime(semantic_type, "release") is not None:
+                        if (
+                            isinstance(semantic_type, ArrayType)
+                            or (
+                                isinstance(semantic_type, OptionType)
+                                and (
+                                    self._managed_runtime(semantic_type.inner, "release") is not None
+                                    or self._managed_value_needs_traversal(semantic_type.inner)
+                                )
+                            )
+                            or self._managed_value_needs_traversal(semantic_type)
+                            or self._managed_runtime(semantic_type, "release") is not None
+                        ):
                             temporaries.append((argument, semantic_type))
                     if bound_names is not None and index < len(bound_names):
                         self._default_values[bound_names[index]] = argument

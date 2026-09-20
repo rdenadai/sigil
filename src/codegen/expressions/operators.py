@@ -115,12 +115,21 @@ class OperatorsCodegenMixin:
         final_result.add_incoming(next_result, join_block)
         return final_result
 
-    def _checked_integer_operation(self, operator: str, left: ir.Value, right: ir.Value) -> ir.Value:
+    def _checked_integer_operation(
+        self,
+        operator: str,
+        left: ir.Value,
+        right: ir.Value,
+        result_name: str = "value",
+        signed: bool = True,
+    ) -> ir.Value:
         intrinsic_name = {
             "+": "llvm.sadd.with.overflow",
             "-": "llvm.ssub.with.overflow",
             "*": "llvm.smul.with.overflow",
         }[operator]
+        if not signed:
+            intrinsic_name = intrinsic_name.replace("s", "u", 1)
         intrinsic_name = f"{intrinsic_name}.i{left.type.width}"
         result_type = ir.LiteralStructType([left.type, ir.IntType(1)])
         intrinsic = self.module.globals.get(intrinsic_name) or ir.Function(
@@ -138,7 +147,7 @@ class OperatorsCodegenMixin:
         trap_builder.call(trap, ())
         trap_builder.unreachable()
         self._builder.position_at_end(continue_block)
-        return self._builder.extract_value(result, 0, name="value")
+        return self._builder.extract_value(result, 0, name=result_name)
 
     def _is_complex_value(self, value):
         return (

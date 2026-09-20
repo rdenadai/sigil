@@ -19,3 +19,6 @@ fn main() -> None:
     # Bitwise and shift operators compose with arithmetic.
     let mask: int32 = 3 & 1
     let shifted: int32 = mask << 2
+
+    # Homogeneous ternaries evaluate only the selected branch.
+    let selected: int32 = true ? x : 0

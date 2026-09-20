@@ -6,31 +6,29 @@ import ast
 from copy import deepcopy
 
 from src.analyzer.base import LITERAL_TYPES, AnalyzerBase
+from src.analyzer.expressions.members import MemberExpressionAnalyzerMixin
 from src.analyzer.callables import CallableAnalyzerMixin
 from src.analyzer.schema import TypeMismatchError
-from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ModuleSymbol, ProtocolSymbol, RecordSymbol, VariableSymbol
+from src.analyzer.unary_ternary import UnaryTernaryAnalyzerMixin
+from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ProtocolSymbol, RecordSymbol, VariableSymbol
 from src.analyzer.types import (
     BOOL,
     ArrayType,
     BYTE,
-    CALLABLE,
     COMPLEX,
     FLOAT32,
     FLOAT64,
     INT8,
     INT32,
     INT64,
-    NONE,
     STRING,
     UNKNOWN,
     CollectionType,
-    ClassType,
     FunctionType,
     GenericType,
     AssociatedType,
     MapType,
     OptionType,
-    PrimitiveType,
     ProtocolType,
     RecordType,
     ResultType,
@@ -38,16 +36,17 @@ from src.analyzer.types import (
     TypeParameterType,
     UnknownType,
     can_assign,
-    common_type,
     promote_numeric,
 )
-from src.lexer.token import TokenAnnotationTypes, TokenKeyword, TokenOperator
+from src.lexer.token import TokenAnnotationTypes, TokenOperator
 from src.parser.schema import ASTNode, ASTType
 
 NUMERIC_TYPES = {BYTE, INT8, INT32, INT64, FLOAT32, FLOAT64, COMPLEX}
 
 
-class ExpressionAnalyzerMixin(CallableAnalyzerMixin, AnalyzerBase):
+class ExpressionAnalyzerMixin(
+    MemberExpressionAnalyzerMixin, UnaryTernaryAnalyzerMixin, CallableAnalyzerMixin, AnalyzerBase
+):
     """Expression visitors mixed into ``SemanticAnalyzer``."""
 
     def _unbound_associated_type(self, semantic_type: SemanticType) -> AssociatedType | None:
@@ -137,35 +136,6 @@ class ExpressionAnalyzerMixin(CallableAnalyzerMixin, AnalyzerBase):
             return node
         self._record_type(node, symbol.type)
         return node
-
-    def _visit_UnaryExpression(self, node: ASTNode) -> ASTNode:
-        operand = self._safe_visit(node.children[0])
-        operand_type = self._node_type(operand) if isinstance(operand, ASTNode) else UNKNOWN
-        if isinstance(operand_type, UnknownType):
-            return self._record_type(node, operand_type) and node
-        if node.value in {TokenOperator.INCREMENT, TokenOperator.DECREMENT}:
-            target = node.children[0]
-            if target.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
-                self._raise_error("Postfix increment requires mutable assignable target", node, TypeMismatchError)
-            symbol = self.current_scope.lookup(str(target.value))
-            if isinstance(symbol, VariableSymbol) and not symbol.is_mutable:
-                self._raise_error("Postfix increment requires mutable target", node, TypeMismatchError)
-            if operand_type not in NUMERIC_TYPES:
-                self._raise_error("Postfix increment requires numeric target", node, TypeMismatchError)
-            result_type = operand_type
-        elif node.value == TokenKeyword.NOT:
-            if operand_type != BOOL:
-                self._raise_error("Unary 'not' requires bool", node, TypeMismatchError)
-            result_type = BOOL
-        elif node.value == TokenOperator.TILDE:
-            if operand_type not in {INT8, INT32, INT64}:
-                self._raise_error("Unary '~' requires integer operand", node, TypeMismatchError)
-            result_type = operand_type
-        elif operand_type not in NUMERIC_TYPES:
-            self._raise_error(f"Unary operator requires numeric operand, got {operand_type}", node, TypeMismatchError)
-        else:
-            result_type = operand_type
-        return self._record_type(node, result_type) and node
 
     def _visit_BinaryExpression(self, node: ASTNode) -> ASTNode:
         left = self._safe_visit(node.children[0])
@@ -267,15 +237,6 @@ class ExpressionAnalyzerMixin(CallableAnalyzerMixin, AnalyzerBase):
 
     def _visit_LogicalExpression(self, node: ASTNode) -> ASTNode:
         return self._visit_BinaryExpression(node)
-
-    def _visit_TernaryExpression(self, node: ASTNode) -> ASTNode:
-        condition = self._safe_visit(node.children[0])
-        if not isinstance(self._node_type(condition), UnknownType) and self._node_type(condition) != BOOL:
-            self._raise_error("Ternary condition requires bool", node, TypeMismatchError)
-        true_value = self._safe_visit(node.children[1])
-        false_value = self._safe_visit(node.children[2])
-        result_type = common_type(self._node_type(true_value), self._node_type(false_value))
-        return self._record_type(node, result_type) and node
 
     def _visit_AssignmentExpression(self, node: ASTNode) -> ASTNode:
         """Analyze an assignment and validate its target and value types."""
@@ -534,84 +495,6 @@ class ExpressionAnalyzerMixin(CallableAnalyzerMixin, AnalyzerBase):
         )
         return node
 
-    def _visit_CallExpression_legacy(self, node: ASTNode) -> ASTNode:
-        """Analyze a call expression and bind its arguments."""
-        if node.value == "super":
-            if not self._class_stack or len(self._class_stack[-1].mro) < 2:
-                self._raise_error("super is only valid in a derived constructor", node)
-            if not self._function_return_types or self._current_function_name != "new":
-                self._raise_error("super is only valid in a constructor", node)
-            parent = self.current_scope.lookup(self._class_stack[-1].mro[1])
-            constructor = parent.methods.get("new") if isinstance(parent, ClassSymbol) else None
-            if constructor is None and len(self._class_stack[-1].bases) == 1:
-                self._raise_error("Parent class has no constructor", node)
-            if len(self._class_stack[-1].bases) > 1:
-                self._check_super_pool(node)
-            elif constructor is not None:
-                signature = self._substitute_type(
-                    constructor.type, self._base_type_bindings(self._class_stack[-1], self._class_stack[-1].bases[0])
-                )
-                self._check_call(node, signature, bound=False)
-            self._record_type(node, NONE)
-            return node
-        symbol = self.current_scope.lookup(str(node.value))
-        if isinstance(symbol, ClassSymbol):
-            if symbol.is_abstract:
-                self._raise_error(f"Cannot construct abstract class '{symbol.name}'", node)
-            constructor = symbol.methods.get("new")
-            if constructor is not None:
-                signature = self._specialize_class_call(node, constructor.type, symbol)
-                self._bind_call_arguments(node, signature, bound=True)
-            elif node.children:
-                self._raise_error(f"Constructor '{node.value}' expects 0 arguments, got {len(node.children)}", node)
-            elif any(
-                field.value is None and not isinstance(field.type, OptionType) for field in symbol.attributes.values()
-            ):
-                self._raise_error(f"Class '{node.value}' has required fields but no constructor", node)
-            elif symbol.type_parameters:
-                signature = self._specialize_class_call(node, FunctionType("new"), symbol)
-                self._bind_call_arguments(node, signature, bound=True)
-            arguments = tuple(node.metadata.get("resolved_type_arguments", ()))
-            self._record_type(node, GenericType(symbol.type, arguments) if arguments else symbol.type)
-            return node
-        if symbol is None or not isinstance(symbol, (FunctionSymbol, VariableSymbol)):
-            self._raise_error(f"Unknown callable '{node.value}'", node)
-        signature = symbol.type if isinstance(symbol.type, FunctionType) else symbol.signature
-        if not isinstance(signature, FunctionType):
-            self._raise_error(f"'{node.value}' is not callable", node)
-        arguments = self._visit_call_arguments(node, signature)
-        if node.value in {"Ok", "Err"} and len(arguments) != 1:
-            self._raise_error(f"{node.value} expects one argument", node)
-        if signature.parameters != (CALLABLE,):
-            signature = self._specialize_call(node, signature, symbol)
-        if node.value not in {"print", "min", "max", "abs", "len", "range"} and signature.parameters != (CALLABLE,):
-            self._bind_call_arguments(node, signature)
-        if node.value in {"print", "min", "max", "abs", "len", "range"}:
-            expected = {"print": 1, "min": 2, "max": 2, "abs": 1, "len": 1, "range": -1}[node.value]
-            if expected != -1 and len(arguments) != expected:
-                self._raise_error(f"{node.value} expects {expected} argument(s), got {len(arguments)}", node)
-            if node.value == "range" and len(arguments) not in {1, 2, 3}:
-                self._raise_error(f"range expects 1, 2, or 3 arguments, got {len(arguments)}", node)
-            self._validate_builtin_arguments(node, arguments)
-        if node.value == "Ok" and arguments:
-            result_type = ResultType(self._node_type(arguments[0]), UnknownType("unknown Result error"))
-        elif node.value == "Err" and arguments:
-            result_type = ResultType(UnknownType("unknown Result value"), self._node_type(arguments[0]))
-        elif node.value in {"abs", "min", "max"} and arguments:
-            first_type = self._node_type(arguments[0])
-            result_type = first_type
-        elif node.value == "len":
-            result_type = INT32
-        elif node.value == "range" and arguments:
-            from src.analyzer.types import RangeType
-
-            element = self._node_type(arguments[0])
-            result_type = RangeType(element)
-        else:
-            result_type = signature.returns
-        self._record_type(node, result_type)
-        return node
-
     def _validate_builtin_arguments(self, node: ASTNode, arguments: tuple[ASTNode, ...]) -> None:
         name = str(node.value)
         types = [self._node_type(argument) for argument in arguments]
@@ -638,57 +521,6 @@ class ExpressionAnalyzerMixin(CallableAnalyzerMixin, AnalyzerBase):
                 self._raise_error(f"{name} expects numeric arguments", node)
             if len(types) == 2 and types[0] != types[1]:
                 self._raise_error(f"{name} expects arguments with the same type", node)
-
-    def _check_super_pool(self, node: ASTNode) -> None:
-        """Validate named values against every constructor in the concrete MRO."""
-        current = self._class_stack[-1]
-        if any(argument.type != ASTType.NAMED_ARGUMENT for argument in node.children):
-            self._raise_error("Multiple-inheritance super requires named arguments", node)
-        names: dict[str, SemanticType] = {}
-        required: set[str] = set()
-        for base_name in current.mro[1:]:
-            base = self.current_scope.lookup(base_name)
-            constructor = base.methods.get("new") if isinstance(base, ClassSymbol) else None
-            if constructor is None:
-                continue
-            declaration = constructor.declaration.value.fn
-            parameters = (
-                declaration.params[1:]
-                if declaration.params and declaration.params[0].name == "self"
-                else declaration.params
-            )
-            expected_types = (
-                constructor.type.parameters[1:] if parameters is not declaration.params else constructor.type.parameters
-            )
-            expected_types = tuple(
-                self._substitute_type(expected, self._base_type_bindings(current, base_name))
-                for expected in expected_types
-            )
-            for parameter, expected in zip(parameters, expected_types, strict=True):
-                if parameter.name in names:
-                    self._raise_error(f"Constructor parameter '{parameter.name}' collides in MRO", node)
-                names[parameter.name] = expected
-                if parameter.default is None:
-                    required.add(parameter.name)
-        bound: list[ASTNode] = []
-        seen: set[str] = set()
-        for argument in node.children:
-            name = str(argument.value)
-            if name not in names:
-                self._raise_error(f"Unknown super argument '{name}'", argument)
-            if name in seen:
-                self._raise_error(f"Argument '{name}' was provided more than once", argument)
-            seen.add(name)
-            value = self._safe_visit(argument.children[0])
-            if not can_assign(names[name], self._node_type(value)):
-                self._raise_error(f"Super argument '{name}' type mismatch", value, TypeMismatchError)
-            bound.append(value)
-        missing = [name for name in required if name not in seen]
-        if missing:
-            self._raise_error(f"Missing required super argument '{missing[0]}'", node)
-        node.metadata["bound_arguments"] = bound
-        node.metadata["bound_argument_names"] = tuple(argument.value for argument in node.children)
-        node.metadata["bound_argument_types"] = tuple(names[name] for name in node.metadata["bound_argument_names"])
 
     def _resolves_to_receiver(self, name: object) -> bool:
         """Check whether a referenced local is an alias of the current receiver."""
@@ -756,378 +588,6 @@ class ExpressionAnalyzerMixin(CallableAnalyzerMixin, AnalyzerBase):
         clone = deepcopy(node)
         clone.children = [self._replace_placeholder(child, value) for child in node.children]
         return clone
-
-    def _visit_ClassMemberAccess(self, node: ASTNode) -> ASTNode:
-        """Analyze member access, calls, and super dispatch."""
-        if node.value == "super" and self._class_stack:
-            current = self._class_stack[-1]
-            base_name = current.mro[1] if len(current.mro) > 1 else (current.bases[0] if current.bases else None)
-            base = self.current_scope.lookup(base_name) if base_name else None
-            member = node.children[0] if node.children else None
-            if not isinstance(base, ClassSymbol) or member is None:
-                self._raise_error("super is only valid inside a derived class", node)
-            method = self._find_method(base, str(member.value))
-            if method is None or member.type != ASTType.CALL_EXPRESSION:
-                self._raise_error(f"Unknown super member '{member.value}'", member)
-            self._check_call(member, method.type, bound=not method.is_static)
-            self._record_type(member, method.type.returns)
-            self._record_type(node, method.type.returns)
-            return node
-        receiver = None if "receiver_type" in node.metadata else self.current_scope.lookup(str(node.value))
-        if receiver is None and "receiver_type" not in node.metadata and node.value == "self" and self._class_stack:
-            receiver = self._class_stack[-1]
-        if receiver is None and "receiver_type" not in node.metadata:
-            self._raise_error(f"Undefined variable '{node.value}'", node)
-        if isinstance(receiver, ModuleSymbol):
-            if not node.children:
-                self._record_type(node, receiver.type)
-                return node
-            member = node.children[0]
-            member_name = str(member.value)
-            symbol = receiver.members.get(member_name)
-            if symbol is None:
-                self._raise_error(f"Unknown member '{member_name}' on module '{receiver.name}'", member)
-            if isinstance(member, ASTNode) and member.type == ASTType.CALL_EXPRESSION:
-                if isinstance(symbol, FunctionSymbol) and symbol.is_builtin:
-                    for argument in member.children:
-                        self._safe_visit(argument.children[0] if argument.type == ASTType.NAMED_ARGUMENT else argument)
-                else:
-                    self._check_call(member, symbol.type, bound=False)
-            self._record_type(node, symbol.type.returns if isinstance(symbol.type, FunctionType) else symbol.type)
-            return node
-        receiver_type = node.metadata.get("receiver_type")
-        if receiver_type is None:
-            receiver_type = receiver.type
-        from src.analyzer.types import CollectionType
-
-        if isinstance(receiver_type, MapType) and node.children:
-            member = node.children[0]
-            if member.type != ASTType.CALL_EXPRESSION or str(member.value) not in {"get", "set"}:
-                self._raise_error(f"Unknown map member '{member.value}'", member)
-            arguments = [self._safe_visit(child) for child in member.children]
-            if member.value == "get":
-                self._check_call(
-                    member,
-                    FunctionType(
-                        "map.get", (receiver_type.key, receiver_type.value), parameter_names=("key", "default")
-                    ),
-                    bound=False,
-                )
-                result_type = receiver_type.value
-            else:
-                self._check_call(
-                    member,
-                    FunctionType("map.set", (receiver_type.key, receiver_type.value), parameter_names=("key", "value")),
-                    bound=False,
-                )
-                result_type = NONE
-            self._record_type(member, result_type)
-            self._record_type(node, result_type)
-            return node
-
-        if isinstance(receiver_type, ArrayType) and node.children:
-            member = node.children[0]
-            if member.type != ASTType.CALL_EXPRESSION or str(member.value) not in {"contains", "get", "set", "len"}:
-                self._raise_error(f"Unknown array member '{member.value}'", member)
-            arguments = [self._safe_visit(child) for child in member.children]
-            if member.value == "contains":
-                if not isinstance(receiver_type.element, (PrimitiveType, ClassType)):
-                    self._raise_error(
-                        f"array.contains does not support element type {receiver_type.element}",
-                        member,
-                        TypeMismatchError,
-                    )
-                self._check_call(
-                    member,
-                    FunctionType("array.contains", (receiver_type.element,), parameter_names=("value",)),
-                    bound=False,
-                )
-                result_type = BOOL
-            elif member.value == "get":
-                self._check_call(member, FunctionType("array.get", (INT64,), parameter_names=("index",)), bound=False)
-                result_type = receiver_type.element
-            elif member.value == "set":
-                if isinstance(receiver, VariableSymbol) and not receiver.is_mutable:
-                    self._raise_error(f"Cannot mutate constant array '{node.value}'", node)
-                self._check_call(
-                    member,
-                    FunctionType("array.set", (INT64, receiver_type.element), parameter_names=("index", "value")),
-                    bound=False,
-                )
-                result_type = NONE
-            else:
-                if arguments:
-                    self._raise_error("array.len expects no arguments", member)
-                result_type = INT64
-            self._record_type(member, result_type)
-            self._record_type(node, result_type)
-            return node
-        if isinstance(receiver_type, CollectionType) and node.children:
-            member = node.children[0]
-            if member.type != ASTType.CALL_EXPRESSION or str(member.value) not in {"append", "get", "len"}:
-                self._raise_error(f"Unknown collection member '{member.value}'", member)
-            arguments = [self._safe_visit(child) for child in member.children]
-            if member.value == "append":
-                self._check_call(
-                    member,
-                    FunctionType("list.append", (receiver_type.element,), parameter_names=("value",)),
-                    bound=False,
-                )
-                result_type = NONE
-            elif member.value == "get":
-                self._check_call(
-                    member,
-                    FunctionType("list.get", (INT64,), parameter_names=("index",)),
-                    bound=False,
-                )
-                result_type = receiver_type.element
-            else:
-                if arguments:
-                    self._raise_error("collection.len expects no arguments", member)
-                result_type = INT64
-            self._record_type(member, result_type)
-            self._record_type(node, result_type)
-            return node
-        if (
-            isinstance(receiver_type, (ProtocolType, GenericType))
-            and (isinstance(receiver_type, ProtocolType) or isinstance(receiver_type.base, ProtocolType))
-            and node.children
-        ):
-            protocol_type = receiver_type if isinstance(receiver_type, ProtocolType) else receiver_type.base
-            protocol = self.current_scope.lookup(protocol_type.name)
-            if not isinstance(protocol, ProtocolSymbol):
-                self._raise_error(f"Type '{receiver_type}' has no members", node)
-            member = node.children[0]
-            member_name = str(member.value)
-            if member.type == ASTType.CALL_EXPRESSION:
-                method = protocol.methods.get(member_name)
-                if method is None:
-                    self._raise_error(f"Unknown member '{member_name}' on '{protocol.name}'", member)
-                signature_bindings = {"Self": receiver_type}
-                if isinstance(receiver_type, GenericType) and isinstance(receiver_type.base, ProtocolType):
-                    signature_bindings.update(zip(protocol_type.type_parameters, receiver_type.arguments, strict=True))
-                    signature_bindings.update(dict(receiver_type.associated_bindings))
-                bound_type = self._type_parameter_bound_type(receiver_type.name)
-                if isinstance(bound_type, GenericType) and isinstance(bound_type.base, ProtocolType):
-                    signature_bindings.update(zip(bound_type.base.type_parameters, bound_type.arguments, strict=True))
-                    signature_bindings.update(dict(bound_type.associated_bindings))
-                signature = self._substitute_type(method.type, signature_bindings)
-                unbound = self._unbound_associated_type(signature.returns)
-                if unbound is not None:
-                    self._raise_error(
-                        f"Protocol '{protocol.name}' requires an associated type binding for '{unbound.name}'",
-                        member,
-                    )
-                self._check_call(member, signature, bound=True)
-                self._record_type(member, signature.returns)
-                self._record_type(node, signature.returns)
-                return node
-            attribute = protocol.attributes.get(member_name)
-            if attribute is None:
-                self._raise_error(f"Unknown member '{member_name}' on '{protocol.name}'", member)
-            attribute_type = self._substitute_type(
-                attribute.type,
-                {
-                    "Self": receiver_type,
-                    **(
-                        dict(zip(protocol_type.type_parameters, receiver_type.arguments, strict=True))
-                        if isinstance(receiver_type, GenericType)
-                        else {}
-                    ),
-                    **(dict(receiver_type.associated_bindings) if isinstance(receiver_type, GenericType) else {}),
-                },
-            )
-            unbound = self._unbound_associated_type(attribute_type)
-            if unbound is not None:
-                self._raise_error(
-                    f"Protocol '{protocol.name}' requires an associated type binding for '{unbound.name}'",
-                    member,
-                )
-            if member.children:
-                member.metadata["receiver_type"] = attribute_type
-                self._safe_visit(member)
-                attribute_type = self._node_type(member)
-            self._record_type(member, attribute_type)
-            self._record_type(node, attribute_type)
-            return node
-        if isinstance(receiver_type, TypeParameterType):
-            protocol = self._type_parameter_bound(receiver_type.name)
-            if protocol is None:
-                self._raise_error(f"Type '{receiver_type}' has no members", node)
-            if not node.children:
-                self._record_type(node, receiver_type)
-                return node
-            member = node.children[0]
-            member_name = str(member.value)
-            if member.type == ASTType.CALL_EXPRESSION:
-                method = protocol.methods.get(member_name)
-                if method is None:
-                    self._raise_error(f"Unknown member '{member_name}' on '{protocol.name}'", member)
-                signature_bindings = {"Self": receiver_type}
-                bound_type = self._type_parameter_bound_type(receiver_type.name)
-                if isinstance(bound_type, GenericType) and isinstance(bound_type.base, ProtocolType):
-                    signature_bindings.update(zip(bound_type.base.type_parameters, bound_type.arguments, strict=True))
-                    signature_bindings.update(dict(bound_type.associated_bindings))
-                signature = self._substitute_type(method.type, signature_bindings)
-                self._check_call(member, signature, bound=True)
-                self._record_type(member, signature.returns)
-                self._record_type(node, signature.returns)
-                return node
-            attribute = protocol.attributes.get(member_name)
-            if attribute is None:
-                self._raise_error(f"Unknown member '{member_name}' on '{protocol.name}'", member)
-            signature_bindings = {"Self": receiver_type}
-            bound_type = self._type_parameter_bound_type(receiver_type.name)
-            if isinstance(bound_type, GenericType) and isinstance(bound_type.base, ProtocolType):
-                signature_bindings.update(zip(bound_type.base.type_parameters, bound_type.arguments, strict=True))
-                signature_bindings.update(dict(bound_type.associated_bindings))
-            attribute_type = self._substitute_type(attribute.type, signature_bindings)
-            if member.children:
-                member.metadata["receiver_type"] = attribute_type
-                self._safe_visit(member)
-                attribute_type = self._node_type(member)
-            self._record_type(member, attribute_type)
-            self._record_type(node, attribute_type)
-            return node
-        record_type = receiver_type.base if isinstance(receiver_type, GenericType) else receiver_type
-        if isinstance(record_type, RecordType):
-            record = self.current_scope.lookup(record_type.name)
-            if not isinstance(record, RecordSymbol):
-                self._raise_error(f"Type '{receiver_type}' has no members", node)
-            member = node.children[0]
-            attribute = record.fields.get(str(member.value))
-            if attribute is None:
-                self._raise_error(f"Unknown member '{member.value}' on '{record.name}'", member)
-            bindings = (
-                dict(zip(record.type_parameters, receiver_type.arguments, strict=True))
-                if isinstance(receiver_type, GenericType)
-                else {}
-            )
-            attribute_type = self._substitute_type(attribute.type, bindings)
-            if member.children:
-                member.metadata["receiver_type"] = attribute_type
-                self._safe_visit(member)
-                attribute_type = self._node_type(member)
-            self._record_type(member, attribute_type)
-            self._record_type(node, attribute_type)
-            return node
-        class_name = receiver_type.base.name if isinstance(receiver_type, GenericType) else receiver_type.name
-        class_symbol = self.current_scope.lookup(class_name) if hasattr(receiver_type, "name") else None
-        if not isinstance(class_symbol, ClassSymbol):
-            self._raise_error(f"Type '{receiver_type}' has no members", node)
-        if not node.children:
-            self._record_type(node, receiver_type)
-            return node
-        member = node.children[0]
-        member_name = str(member.value)
-        if isinstance(member, ASTNode) and member.type == ASTType.CALL_EXPRESSION:
-            if member_name == "new" and not isinstance(receiver, ClassSymbol):
-                self._raise_error("Constructor 'new' must be called on its class", member)
-            if member_name == "new" and class_symbol.is_abstract:
-                self._raise_error(f"Cannot construct abstract class '{class_symbol.name}'", member)
-            method = self._find_method(class_symbol, member_name)
-            if method is None:
-                self._raise_error(f"Unknown member '{member_name}' on '{class_symbol.name}'", member)
-            if method.is_static and not isinstance(receiver, ClassSymbol):
-                self._raise_error(f"Static method '{member_name}' must be called on its class", member)
-            bindings = self._class_type_bindings(receiver_type, class_symbol)
-            method_signature = self._method_signature(class_symbol, receiver_type, member_name, method.type, bindings)
-            member.metadata["resolved_method_owner"] = self._method_owner(class_symbol, member_name)
-            member.metadata["receiver_class"] = class_name
-            if method.type_parameters:
-                for argument in member.children:
-                    self._safe_visit(argument.children[0] if argument.type == ASTType.NAMED_ARGUMENT else argument)
-                method_signature = self._specialize_call(member, method_signature, method)
-                root = self._virtual_method_root(class_symbol, member_name)
-                member.metadata["virtual_slot_root"] = root
-            self._check_call(member, method_signature, bound=not method.is_static)
-            self._record_type(member, method_signature.returns)
-            self._record_type(node, method_signature.returns)
-            return node
-        attribute = self._find_attribute(class_symbol, member_name)
-        if attribute is None:
-            self._raise_error(f"Unknown member '{member_name}' on '{class_symbol.name}'", member)
-        if (
-            self._constructor_initialized_fields is not None
-            and not self._checking_assignment_target
-            and node.value == "self"
-            and member_name not in self._constructor_initialized_fields
-        ):
-            self._raise_error(f"Field '{member_name}' read before constructor initialization", member)
-        attribute_type = self._member_type(class_symbol, receiver_type, member_name)
-        if member.children:
-            member.metadata["receiver_type"] = attribute_type
-            self._safe_visit(member)
-            attribute_type = self._node_type(member)
-        self._record_type(member, attribute_type)
-        self._record_type(node, attribute_type)
-        return node
-
-    def _class_type_bindings(self, receiver_type: SemanticType, class_symbol: ClassSymbol) -> dict[str, SemanticType]:
-        if not isinstance(receiver_type, GenericType):
-            return {}
-        return dict(zip(class_symbol.type_parameters, receiver_type.arguments, strict=True))
-
-    def _method_owner(self, class_symbol: ClassSymbol, name: str) -> str | None:
-        for owner in class_symbol.mro or (class_symbol.name,):
-            symbol = self.current_scope.lookup(owner)
-            if isinstance(symbol, ClassSymbol) and name in symbol.methods:
-                return owner
-        return None
-
-    def _virtual_method_root(self, class_symbol: ClassSymbol, name: str) -> str:
-        """Return the oldest declaration that owns a virtual method slot."""
-        for owner in reversed(class_symbol.mro or (class_symbol.name,)):
-            symbol = self.current_scope.lookup(owner)
-            if isinstance(symbol, ClassSymbol) and name in symbol.methods:
-                return owner
-        return class_symbol.name
-
-    def _member_type(self, class_symbol: ClassSymbol, receiver_type: SemanticType, name: str) -> SemanticType:
-        """Resolve member type through one or more parameterized base classes."""
-        bindings = self._class_type_bindings(receiver_type, class_symbol)
-        attribute = class_symbol.attributes.get(name)
-        if attribute is not None:
-            return self._substitute_type(attribute.type, bindings)
-        for index, base_name in enumerate(class_symbol.mro[1:] if class_symbol.mro else class_symbol.bases):
-            base = self.current_scope.lookup(base_name)
-            if not isinstance(base, ClassSymbol):
-                continue
-            base_bindings = dict(bindings)
-            if index < len(class_symbol.base_types):
-                base_type = self._substitute_type(class_symbol.base_types[index], bindings)
-                if isinstance(base_type, GenericType):
-                    base_bindings.update(dict(zip(base.type_parameters, base_type.arguments, strict=True)))
-            attribute = self._find_attribute(base, name)
-            if attribute is not None:
-                return self._substitute_type(attribute.type, base_bindings)
-        return UnknownType(f"unknown member: {name}")
-
-    def _find_method(self, class_symbol: ClassSymbol, name: str) -> FunctionSymbol | None:
-        """Find a method through a class's MRO."""
-        method = class_symbol.methods.get(name)
-        if method is not None:
-            return method
-        for base_name in class_symbol.mro[1:] if class_symbol.mro else class_symbol.bases:
-            base = self.current_scope.lookup(base_name)
-            if isinstance(base, ClassSymbol):
-                method = base.methods.get(name)
-                if method is not None:
-                    return method
-        return None
-
-    def _find_attribute(self, class_symbol: ClassSymbol, name: str) -> VariableSymbol | None:
-        """Find an attribute through a class's MRO."""
-        attribute = class_symbol.attributes.get(name)
-        if attribute is not None:
-            return attribute
-        for base_name in class_symbol.mro[1:] if class_symbol.mro else class_symbol.bases:
-            base = self.current_scope.lookup(base_name)
-            if isinstance(base, ClassSymbol):
-                attribute = base.attributes.get(name)
-                if attribute is not None:
-                    return attribute
-        return None
 
     def _check_call(
         self,
