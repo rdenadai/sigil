@@ -4,11 +4,88 @@ from __future__ import annotations
 
 from llvmlite import ir
 
-from src.analyzer.types import ArrayType, ClassType, GenericType, OptionType, RecordType
+from src.analyzer.types import ArrayType, ClassType, GenericType, OptionType, RecordType, TupleType
 from src.parser.schema import ASTType
 
 
 class AssignmentsCodegenMixin:
+    def _read_assignable(self, target):
+        if target.type == ASTType.IDENTIFIER:
+            slot = self._locals.get(str(target.value))
+            if slot is None:
+                capture = self._active_captures.get(str(target.value))
+                if capture is None:
+                    raise self._error(f"Cannot lower unresolved identifier '{target.value}'")
+                environment, _, index = capture
+                field_pointer = self._builder.gep(
+                    environment, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), index)], inbounds=True
+                )
+                return self._builder.load(field_pointer, name="postfix_old")
+            return self._builder.load(slot, name="postfix_old")
+        if target.type == ASTType.CLASS_MEMBER_ACCESS:
+            return self._emit_member_access(target)
+        raise self._error("Only identifiers and fields are assignable")
+
+    def _write_assignable(self, target, value, semantic_type) -> None:
+        if target.type == ASTType.IDENTIFIER:
+            slot = self._locals.get(str(target.value))
+            if slot is None:
+                capture = self._active_captures.get(str(target.value))
+                if capture is None:
+                    raise self._error(f"Cannot lower unresolved identifier '{target.value}'")
+                environment, _, index = capture
+                field_pointer = self._builder.gep(
+                    environment, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), index)], inbounds=True
+                )
+                self._builder.store(value, field_pointer)
+                return
+            self._builder.store(value, slot)
+            return
+        if target.type != ASTType.CLASS_MEMBER_ACCESS:
+            raise self._error("Only identifiers and fields are assignable")
+        if target.children and target.children[0].children:
+            raise self._error("Nested member assignment is not supported")
+        receiver_name = str(target.value)
+        receiver_slot = self._locals.get(receiver_name)
+        receiver_type = self._local_semantic_types.get(receiver_name)
+        if receiver_slot is None:
+            capture = self._active_captures.get(receiver_name)
+            if capture is not None:
+                environment, receiver_type, index = capture
+                receiver_slot = self._builder.gep(
+                    environment,
+                    [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), index)],
+                    inbounds=True,
+                )
+        member_name = str(target.children[0].value)
+        if receiver_slot is None:
+            raise self._error("Cannot lower unresolved class field assignment")
+        receiver = self._builder.load(receiver_slot, name=receiver_name)
+        if self._protocol_value_type(receiver_type):
+            protocol_name = self._protocol_global_name(receiver_type)
+            witness = self._builder.extract_value(receiver, 1, name="protocol_witness")
+            data = self._builder.extract_value(receiver, 0, name="protocol_data")
+            write_slot = self._protocol_slots[protocol_name][f"{member_name}.write"]
+            pointer = self._builder.gep(
+                witness, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), write_slot)]
+            )
+            write_type = ir.FunctionType(ir.VoidType(), (ir.IntType(8).as_pointer(), self._llvm_type(semantic_type)))
+            callee = self._builder.bitcast(self._builder.load(pointer), write_type.as_pointer())
+            self._builder.call(callee, (data, value), name="protocol_field_write")
+            return
+        layout_name = (
+            self._specialized_class_name(receiver_type.base.name, receiver_type.arguments)
+            if isinstance(receiver_type, GenericType)
+            else receiver_type.name
+        )
+        field_index = self._class_fields.get(layout_name, {}).get(member_name)
+        if field_index is None:
+            raise self._error(f"Unknown lowered field '{member_name}'")
+        field_pointer = self._builder.gep(
+            receiver, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), field_index + 2)], inbounds=True
+        )
+        self._builder.store(value, field_pointer)
+
     def _emit_declaration(self, node):
         """Emit LLVM for a local declaration."""
         declaration = node.value
@@ -167,6 +244,8 @@ class AssignmentsCodegenMixin:
         target_owned = (
             self._managed_runtime(target_type, "release") is not None
             or (isinstance(target_type, OptionType) and self._managed_runtime(target_type.inner, "release") is not None)
+            or (isinstance(target_type, OptionType) and self._managed_value_needs_traversal(target_type.inner))
+            or (isinstance(target_type, TupleType) and self._managed_value_needs_traversal(target_type))
             or isinstance(target_type, ArrayType)
             or (
                 isinstance(target_type, (RecordType, GenericType))

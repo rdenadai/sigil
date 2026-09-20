@@ -1,20 +1,14 @@
 # Operators and Assignment
 
-> **Status:** parser, analyzer, and native code generation implemented for
-> arithmetic, comparison, logical, bitwise, shift, and compound assignment
-> operators within their supported numeric domains. Integer and byte values
-> support bitwise and shift operations; float and complex support only their
-> applicable arithmetic and comparison operations. `**`, `//`, and `%` are
-> lowered only for integer operands. Postfix `x++` and `x--` are parsed but
-> not lowered; `**=` is semantically rejected.
+> **Status:** parser, analyzer, and native code generation implemented for the
+> documented operators, unary expressions, and homogeneous ternaries.
 
 ## Reserved operators
 
 The compound operator `**=` is lexed and parsed but rejected by the semantic
 analyzer.
-Postfix `x++` and `x--` are accepted by the parser but not yet lowered by the
-native code generator. Rewrite them as `x := x + 1` and `x := x - 1` until
-postfix lowering lands.
+Postfix `x++` and `x--` are lowered by the native code generator and return the
+old value before storing the update.
 
 ## Overview
 
@@ -67,6 +61,18 @@ operators also require an initialized target. For `Option[T]`, compounds apply
 to the payload and trap when the value is `None`. Valid assignment targets are
 identifiers and member accesses. `++` and `--` are postfix unary nodes; the
 current parser does not accept prefix forms.
+
+Prefix `not` accepts `bool`. Prefix `-` accepts signed numeric values; `byte`
+is intentionally rejected because it is unsigned. Integer negation traps on
+signed overflow, while floating-point and complex values use their LLVM
+arithmetic representation. Prefix `~` accepts `int8`, `int32`, and `int64`;
+`byte` is intentionally rejected. Postfix updates return the old value, then
+store the checked integer or floating-point increment/decrement.
+
+Ternaries evaluate only their selected branch. Branches must produce one
+representable result type after existing numeric promotion; `none` and
+`Union[...]` results are rejected. Generic Union lowering and heterogeneous
+ternaries are planned separately.
 
 ## Examples
 

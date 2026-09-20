@@ -13,6 +13,7 @@ from src.analyzer.types import (
     MapType,
     OptionType,
     RecordType,
+    TupleType,
 )
 from src.parser.schema import ASTType
 
@@ -80,10 +81,15 @@ class OwnershipCodegenMixin:
                 self._emit_declaration(statement)
             elif statement.type == ASTType.ASSIGNMENT_EXPRESSION:
                 self._emit_assignment(statement)
-            elif statement.type in {ASTType.CLASS_MEMBER_ACCESS, ASTType.CALL_EXPRESSION}:
+            elif statement.type in {
+                ASTType.CLASS_MEMBER_ACCESS,
+                ASTType.CALL_EXPRESSION,
+                ASTType.UNARY_EXPRESSION,
+                ASTType.TERNARY_EXPRESSION,
+            }:
                 value = self._emit_expression(statement)
-                semantic_type = self._analysis["node_types"].get(id(statement))
                 if statement.type != ASTType.CLASS_MEMBER_ACCESS:
+                    semantic_type = self._analysis["node_types"].get(id(statement))
                     self._release_managed(value, semantic_type)
             elif statement.type == ASTType.CONDITIONAL_STATEMENT:
                 if self._emit_conditional(statement, "main", is_main=True):
@@ -138,6 +144,12 @@ class OwnershipCodegenMixin:
 
     def _retain_managed(self, value, semantic_type) -> None:
         """Retain a managed value when its runtime supports it."""
+        if isinstance(semantic_type, TupleType):
+            for index, element_type in enumerate(semantic_type.elements):
+                self._retain_managed(
+                    self._builder.extract_value(value, index, name="tuple_element_to_retain"), element_type
+                )
+            return
         if isinstance(semantic_type, ArrayType):
             for index in range(semantic_type.length):
                 self._retain_managed(
@@ -155,6 +167,17 @@ class OwnershipCodegenMixin:
             return
         if isinstance(semantic_type, OptionType):
             runtime = self._managed_runtime(semantic_type.inner, "retain")
+            if self._managed_value_needs_traversal(semantic_type.inner):
+                present = self._builder.extract_value(value, 0, name="option_present")
+                payload = self._builder.extract_value(value, 1, name="option_payload")
+                retain_block = self._builder.function.append_basic_block("retain_option_payload")
+                continue_block = self._builder.function.append_basic_block("after_retain_option_payload")
+                self._builder.cbranch(present, retain_block, continue_block)
+                self._builder.position_at_end(retain_block)
+                self._retain_managed(payload, semantic_type.inner)
+                self._builder.branch(continue_block)
+                self._builder.position_at_end(continue_block)
+                return
             if runtime is None:
                 return
             present = self._builder.extract_value(value, 0, name="option_present")
@@ -196,6 +219,12 @@ class OwnershipCodegenMixin:
 
     def _release_managed(self, value, semantic_type) -> None:
         """Release a managed value when its runtime supports it."""
+        if isinstance(semantic_type, TupleType):
+            for index, element_type in enumerate(semantic_type.elements):
+                self._release_managed(
+                    self._builder.extract_value(value, index, name="tuple_element_to_release"), element_type
+                )
+            return
         if isinstance(semantic_type, ArrayType):
             for index in range(semantic_type.length):
                 self._release_managed(
@@ -213,6 +242,17 @@ class OwnershipCodegenMixin:
             return
         if isinstance(semantic_type, OptionType):
             runtime = self._managed_runtime(semantic_type.inner, "release")
+            if self._managed_value_needs_traversal(semantic_type.inner):
+                present = self._builder.extract_value(value, 0, name="option_present")
+                payload = self._builder.extract_value(value, 1, name="option_payload")
+                release_block = self._builder.function.append_basic_block("release_option_payload")
+                continue_block = self._builder.function.append_basic_block("after_release_option_payload")
+                self._builder.cbranch(present, release_block, continue_block)
+                self._builder.position_at_end(release_block)
+                self._release_managed(payload, semantic_type.inner)
+                self._builder.branch(continue_block)
+                self._builder.position_at_end(continue_block)
+                return
             if runtime is None:
                 return
             present = self._builder.extract_value(value, 0, name="option_present")
@@ -252,6 +292,21 @@ class OwnershipCodegenMixin:
             value = self._builder.bitcast(value, ir.IntType(8).as_pointer(), name="class_to_release")
         self._builder.call(runtime, (value,))
 
+    def _managed_value_needs_traversal(self, semantic_type) -> bool:
+        if isinstance(semantic_type, OptionType):
+            return self._managed_runtime(
+                semantic_type.inner, "release"
+            ) is not None or self._managed_value_needs_traversal(semantic_type.inner)
+        if isinstance(semantic_type, TupleType):
+            return any(
+                self._managed_runtime(element, "release") is not None or self._managed_value_needs_traversal(element)
+                for element in semantic_type.elements
+            )
+        return isinstance(semantic_type, ArrayType) or (
+            isinstance(semantic_type, (RecordType, GenericType))
+            and (isinstance(semantic_type, RecordType) or isinstance(semantic_type.base, RecordType))
+        )
+
     def _track_managed_local(self, slot, semantic_type) -> None:
         """Track a managed local for cleanup."""
         if isinstance(semantic_type, CollectionType) and semantic_type.name.startswith("list["):
@@ -268,11 +323,14 @@ class OwnershipCodegenMixin:
             isinstance(semantic_type, RecordType) or isinstance(semantic_type.base, RecordType)
         ):
             self._option_locals.append((slot, semantic_type))
+        elif isinstance(semantic_type, TupleType) and self._managed_value_needs_traversal(semantic_type):
+            self._option_locals.append((slot, semantic_type))
         elif self._protocol_value_type(semantic_type):
             self._option_locals.append((slot, semantic_type))
         elif isinstance(semantic_type, FunctionType):
             self._closure_locals[str(len(self._closure_locals))] = slot
-        elif (
-            isinstance(semantic_type, OptionType) and self._managed_runtime(semantic_type.inner, "release") is not None
+        elif isinstance(semantic_type, OptionType) and (
+            self._managed_runtime(semantic_type.inner, "release") is not None
+            or self._managed_value_needs_traversal(semantic_type.inner)
         ):
             self._option_locals.append((slot, semantic_type))

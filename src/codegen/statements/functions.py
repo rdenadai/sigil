@@ -109,6 +109,9 @@ class FunctionsCodegenMixin:
                 value = self._emit_expression(statement)
                 if statement.value != "super":
                     self._release_managed(value, self._analysis["node_types"].get(id(statement)))
+            elif statement.type in {ASTType.UNARY_EXPRESSION, ASTType.TERNARY_EXPRESSION}:
+                value = self._emit_expression(statement)
+                self._release_managed(value, self._analysis["node_types"].get(id(statement)))
             elif statement.type == ASTType.CLASS_MEMBER_ACCESS:
                 # Field reads borrow the value owned by their receiver.
                 self._emit_expression(statement)
