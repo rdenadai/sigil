@@ -19,6 +19,11 @@ analyzer and runtime stages.
 
 ## Syntax
 
+Imports currently parse, but semantic analysis rejects module paths because
+module loading and imported-name resolution are not implemented. The `math`
+and `stdlib.math` examples below are illustrative syntax, not available
+standard-library APIs.
+
 ```text
 import_statement = 'import', module_path, [ 'as', identifier ]
                  | 'from', module_path, 'import', import_name,

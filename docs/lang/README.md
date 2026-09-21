@@ -1,31 +1,66 @@
 # Sigil Language Guide
 
-This directory is the user-facing reference for Sigil. It describes behavior
-available in the compiler pipeline and links to runnable examples under
-[`docs/examples/`](../examples/README.md).
+Sigil is a statically typed, compiled language with indentation-based blocks,
+first-class functions, algebraic-style values, object-oriented features, and
+LLVM native code generation.
 
-Language design history, incomplete features, reserved syntax, rejected ideas,
-and implementation contracts live in [`docs/proposals/`](../proposals/README.md).
-The SEP index is [`../SEP-INDEX.md`](../SEP-INDEX.md).
+This guide is organized as a progressive course. Read chapters in order if you
+are learning Sigil; use each feature page as a compact reference when you
+already know what you need. The guide covers the language design, including
+features still being implemented. Every page states its availability.
 
-## Reading Guide
+## Availability
 
-- [Basics](01-basics/README.md): source layout, values, bindings, operators,
-  control flow, functions, and builtins.
-- [Intermediate](02-intermediate/README.md): collections, ranges, pipes,
-  classes, modules, decorators, and matching.
-- [Advanced](03-advanced/README.md): records, protocols, Result, and generics.
-- [Expert](04-expert/README.md): advanced features when their implementation is
-  available.
-- [Runnable examples](../examples/README.md): compiler examples, including
-  strict xfails for features not yet complete.
+- **Implemented**: supported by the complete compiler pipeline. Start with the
+  linked runnable example.
+- **Partial**: some syntax or semantics work, but the feature is not complete.
+- **Reserved**: design exists, but the compiler intentionally rejects it.
+- **Proposed**: design is under discussion and may change.
 
-## Documentation Rules
+Incomplete pages are intentionally useful: they explain the direction without
+claiming that a program can use it today. The matching SEP in
+[`docs/proposals/`](../proposals/README.md) is the authoritative design.
 
-Pages here are not SEPs and have no SEP frontmatter or feature-status table.
-Examples shown as Sigil code must be complete user programs and must execute in
-the documentation test suite. Future or partial syntax belongs in a proposal,
-not in this guide.
+## Run Your First Program
 
-The normative grammar is `src/parser/sigil.ebnf`. It may contain reserved
-syntax that is not yet documented as usable language behavior.
+Install the prerequisites described in the root
+[`README.md`](../../README.md), then compile one of the passing examples:
+
+```sh
+uv run python -m src.main docs/examples/01-basics/01-comments-and-layout.sl --run
+```
+
+The compiler produces native artifacts under `build/` and runs the resulting
+program. Use `--check` when you only need lexing, parsing, and semantic
+analysis; use `--run` when the example is marked `passing` and has complete
+code generation. The canonical status is the
+[example index](../examples/README.md).
+
+## Learning Path
+
+1. [Basics](01-basics/README.md): write files, bind values, calculate, branch,
+   loop, and define functions. These pages are the recommended starting path.
+2. [Intermediate](02-intermediate/README.md): work with collections, ranges,
+   pipelines, classes, modules, and patterns. Read status blocks before using
+   partial or reserved features.
+3. [Advanced](03-advanced/README.md): model data with records, protocols,
+   generics, and explicit success or failure values.
+4. [Expert](04-expert/README.md): explore effects, asynchronous code,
+   ownership, hot reload, macros, and lazy iteration as design previews.
+
+## Runnable Programs
+
+The complete program corpus is [`docs/examples/`](../examples/README.md).
+Examples are grouped by the same progression as this guide. Passing examples
+are compiled and executed in the native test suite. Incomplete examples remain
+strict xfails at their known parser, semantic, or code-generation stage.
+
+## Related Material
+
+- [Example index](../examples/README.md)
+- [SEP index](../SEP-INDEX.md)
+- [Language proposals](../proposals/README.md)
+- [Normative grammar](../../src/parser/sigil.ebnf)
+
+The compiler is a work in progress. Syntax and semantics can change between
+releases.

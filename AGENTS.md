@@ -37,7 +37,7 @@ tests/
   lexer/  parser/  analyzer/  codegen/  cli/  e2e/  performance/
   test_examples.py  parse-every-example gate; 15-25 are xfail strict
 docs/
-  lang/        user-facing language guide; only end-to-end behavior
+  lang/        user-facing language guide; current and proposed language behavior
   proposals/   every SEP, including implemented and incomplete designs
   examples/    compiler corpus; runnable .sl samples and strict xfails
   SEP-INDEX.md global index of all SEPs
@@ -161,7 +161,7 @@ Rules:
 Every SEP lives in `docs/proposals/`, regardless of status. SEP IDs are global
 and stable; they do not depend on the user-guide structure or reading order.
 The global index is `docs/SEP-INDEX.md`. The `docs/lang/` tree is user-facing
-documentation only and must describe behavior available end to end.
+language documentation and may describe current and proposed behavior.
 
 `docs/examples/` is the compiler example corpus, not a promise that every
 feature is implemented. Keep `RESERVED_FEATURES`, `SEMANTIC_FAILURES`, and
@@ -169,10 +169,12 @@ feature is implemented. Keep `RESERVED_FEATURES`, `SEMANTIC_FAILURES`, and
 remain covered by an explicit `xfail(strict=True)` at the failing pipeline
 stage. Update or remove a failure classification when implementation advances.
 
-Every Sigil code example in `docs/lang/` must be a complete, runnable program
-and must execute in documentation tests. Future, partial, reserved, rejected,
-or design-only examples belong in `docs/proposals/` instead. Proposal examples
-may be illustrative and are not required to execute.
+`docs/lang/` is explanatory language documentation. It may describe implemented,
+partial, reserved, and proposed features, but each page must label availability
+and link to its authoritative proposal. Inline snippets are documentation and
+are not executable test fixtures. Runnable compiler programs belong in
+`docs/examples/`, where parser, semantic, codegen, and native execution status
+is enforced by tests.
 
 Feature tests and strict xfail reasons must reference the corresponding
 `docs/examples/*.sl` coverage program, not the SEP that defines the contract.

@@ -1,0 +1,34 @@
+# Generics
+
+**Status: partial.** See [SEP-021](../../proposals/021-generics.md).
+
+Generic declarations use bracketed type parameters. The compiler specializes
+generic functions and classes for the concrete types used at a call site.
+Bounds constrain a type parameter to a protocol or required capability.
+
+```sigil
+class Box[T]:
+    value: T
+
+    fn new(value: T):
+        self.value = value
+
+fn identity[T](value: T) -> T:
+    return value
+
+fn main() -> int32:
+    let box: Box[int32] = Box[int32](identity(42))
+    return box.value
+```
+
+Generic classes and protocol specializations are covered by
+[`20-generics.sl`](../../examples/03-advanced/20-generics.sl) and the advanced
+protocol examples.
+
+Type parameters are inferred from arguments when possible. Add an explicit
+specialization, as `Box[int32]` does above, when inference is ambiguous.
+
+Generic support is partial: the examples cover functions, classes, bounds, and
+protocol specialization, while some future combinations remain proposal work.
+
+[Previous: Custom literals](05-custom-literals.md) | [Advanced](README.md) | Next: [Expert](../04-expert/README.md)

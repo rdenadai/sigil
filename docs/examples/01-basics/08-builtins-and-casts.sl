@@ -1,0 +1,34 @@
+# Built-ins and primitive casts
+
+fn main() -> int32:
+    let values: list[int32] = [7, 35]
+    let fixed: array[int32, 2] = ![7, 35]
+    let tags: set[int32] = {7, 35}
+    let counts: map[int32, int32] = {1: 10, 2: 20}
+
+    # Built-ins operate on concrete primitive and collection values.
+    print(len(values))
+    print(len(fixed))
+    print(len(tags))
+    print(len(counts))
+    print(abs(0 - 7))
+    print(min(7, 35))
+    print(max(7, 35))
+    assert(len(values) == 2)
+
+    # Casts use type(value) syntax and are not ordinary built-ins.
+    let wide: int64 = int64(35)
+    let decimal: float64 = float64(wide)
+    let text: string = string(42)
+    let parsed: int32 = int32('7')
+    let flag: bool = bool(1)
+    let letter: byte = byte(65)
+    let point: complex = complex(real=2, imag=3)
+    print(decimal)
+    print(text)
+    print(parsed)
+    print(flag)
+    print(letter)
+    print(point)
+
+    return 0

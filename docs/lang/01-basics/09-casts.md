@@ -1,0 +1,75 @@
+# Cast Expressions
+
+**Status: implemented for supported primitive conversions.** Casts use the
+`type(value)` expression form; they are not ordinary prelude functions. See
+[SEP-008](../../proposals/008-builtins.md) for the conversion contract and
+[`08-builtins-and-casts.sl`](../../examples/01-basics/08-builtins-and-casts.sl)
+for an executable example.
+
+## Supported Targets
+
+| Target | Notes |
+|---|---|
+| `int`, `int8`, `int32`, `int64` | Integer conversion; `int` aliases `int32`. |
+| `float`, `float32`, `float64` | Floating-point conversion; `float` aliases `float32`. |
+| `byte` | Unsigned value from `0` through `255`; invalid values trap. |
+| `bool` | Numeric zero is false; nonzero is true. |
+| `string` | Formats supported numeric and boolean values; identity for strings. |
+| `complex` | Builds a complex value from real and imaginary components. |
+
+## Numeric Conversions
+
+```sigil
+fn main() -> None:
+    let small: int32 = 42
+    let wide: int64 = int64(small)
+    let precise: float64 = float64(wide)
+    let restored: int32 = int32(precise)
+    print(wide)
+    print(restored)
+```
+
+Integer widening preserves the signed value. Narrowing can lose information.
+Floating-point to integer conversion truncates toward zero. Conversions do not
+silently happen during assignment, so write the target type explicitly.
+
+## Text and Boolean Conversions
+
+```sigil
+fn main() -> None:
+    let number: int32 = int32('7')
+    let enabled: bool = bool(1)
+    let label: string = string(number)
+    print(number)
+    print(enabled)
+    print(label)
+```
+
+Parsing invalid text is a runtime failure. Analyzer errors reject conversions
+that are impossible from the source type. Numeric and boolean targets parse
+text, for example `int32('7')`; `string(value)` formats a value to text.
+`bool(0)` is false and nonzero numeric values are true.
+
+## Bytes and Complex Values
+
+```sigil
+fn main() -> None:
+    let letter: byte = byte(65)
+    let point: complex = complex(real=2, imag=3)
+    print(letter)
+    print(point)
+```
+
+Byte arithmetic promotes to `int32`. `complex(real=..., imag=...)` accepts the
+named components in either order; an omitted component is zero. Complex values
+can be added, subtracted, multiplied, divided, compared for equality, and
+printed. Complex-to-real conversion is not implicit.
+
+## Common Failures
+
+- `byte(256)` traps because the value is outside the byte range.
+- Parsing invalid text, such as `int32('not a number')`, aborts at runtime.
+- A conversion target must be a supported type; arbitrary classes are not cast
+  targets.
+
+[Previous: Built-ins](08-builtins.md) | [Basics](README.md) | Next: [Intermediate](../02-intermediate/README.md)

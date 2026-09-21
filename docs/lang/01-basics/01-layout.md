@@ -1,0 +1,28 @@
+# Source Layout and Comments
+
+**Status: implemented.** See [SEP-001](../../proposals/001-comments-and-layout.md).
+
+Sigil source files use the `.sl` extension. Newlines and indentation define
+blocks; there are no braces or `end` keywords. A colon starts a block and the
+following statements must be indented consistently.
+
+Comments begin with `#` and continue to the end of the line. Blank lines are
+allowed between statements. Keep the entry point explicit:
+
+```sigil
+# A comment can document the program or a statement.
+fn main() -> None:
+    # Four spaces introduce the function body.
+    print('layout matters')
+```
+
+See [`01-comments-and-layout.sl`](../../examples/01-basics/01-comments-and-layout.sl).
+
+## Common mistakes
+
+- Use four spaces consistently inside a block.
+- Put the colon on the declaration that owns the block.
+- Do not use braces to replace indentation.
+- A `#` inside a quoted string is data, not a comment.
+
+[Basics](README.md) | Next: [Bindings](02-bindings.md)

@@ -14,7 +14,7 @@ parser support lands. The expected state is enforced by that test.
 ```
 docs/examples/
   README.md
-  01-basics/        (01-07, plus 07b and 07c)
+  01-basics/        (01-08, plus 07b and 07c)
   02-intermediate/  (08-17)
   03-advanced/      (15-20)
   04-expert/        (20-25; 20 is shared with advanced)
@@ -27,13 +27,16 @@ docs/examples/
 | `01-basics/01-comments-and-layout.sl` | Comments and indentation | passing |
 | `01-basics/02-variables.sl` | `let`, `const`, `:=` | passing |
 | `01-basics/03-primitive-types.sl` | int, float, byte, bool, string, complex | passing |
-| `01-basics/04-operators.sl` | Compound assignment, walrus, bitwise, postfix | xfail codegen |
+| `01-basics/04-operators.sl` | Compound assignment, walrus, bitwise, postfix | passing |
 | `01-basics/05-strings-and-interpolation.sl` | Strings and backtick templates | xfail codegen |
 | `01-basics/06-control-flow.sl` | `if`, `loop`, `break`, `continue`, ternary | passing |
 | `01-basics/07-functions.sl` | `fn`, `function`, lambdas | passing |
 | `01-basics/07b-named-and-default-arguments.sl` | Named and default parameters | passing |
 | `01-basics/07c-local-functions-captures-and-generics.sl` | Local functions: captures, recursion, generic local calls | passing |
+| `01-basics/08-builtins-and-casts.sl` | Built-ins, primitive casts, and complex values | passing |
 | `02-intermediate/08-collections.sl` | Lists, arrays, tuples, sets, maps | xfail semantic |
+| `02-intermediate/08a-collection-operations.sl` | Current array, list, set, and map operations | passing |
+| `02-intermediate/08c-collection-lifetimes.sl` | Collection aliases and returned values | passing |
 | `02-intermediate/08b-collection-iteration-and-control-flow.sl` | Collection iteration with `for`, `break`, `continue` | passing |
 | `02-intermediate/09-ranges.sl` | `..`, `..=`, indexed `for` | passing |
 | `02-intermediate/10-pipe-operator.sl` | `\|>`, `f`, `f(a)`, `_` | passing |
@@ -41,7 +44,7 @@ docs/examples/
 | `02-intermediate/11b-abstract-classes.sl` | Abstract classes and abstract methods | passing |
 | `02-intermediate/11c-generic-abstract-classes.sl` | Generic abstract classes with virtual generic methods | passing |
 | `02-intermediate/11d-c3-next-method-resolution.sl` | C3 next-method resolution when an intermediate base skips the override | passing |
-| `02-intermediate/12-modules-and-imports.sl` | `import`, `from`, aliases | xfail codegen |
+| `02-intermediate/12-modules-and-imports.sl` | `import`, `from`, aliases | xfail semantic |
 | `02-intermediate/13-decorators.sl` | Decorator syntax | xfail semantic |
 | `02-intermediate/14-match.sl` | `match` with patterns and guards | xfail semantic |
 | `02-intermediate/15-constructors-and-c3.sl` | Constructors and C3 super delegation | passing |
@@ -53,7 +56,7 @@ docs/examples/
 | `03-advanced/15d-record-collection-immutability.sl` | Records deep-copy and freeze collection fields | passing |
 | `03-advanced/16-protocols.sl` | Protocols | passing |
 | `03-advanced/16b-generic-protocol-specializations.sl` | Generic protocol with distinct witness specializations | passing |
-| `03-advanced/17-result-and-try.sl` | `Result`, `try`, `try expr` | xfail reserved |
+| `03-advanced/17-result-and-try.sl` | `Result`, `try`, `try expr` | passing |
 | `03-advanced/18-junctions.sl` | `any`, `all` | xfail reserved |
 | `03-advanced/19-custom-numeric-literals.sl` | `literal` suffix | xfail reserved |
 | `03-advanced/20-generics.sl` | Generic functions, classes, and bounds | passing |
@@ -66,16 +69,18 @@ docs/examples/
 
 The `Status` column mirrors the `RESERVED_FEATURES`,
 `SEMANTIC_FAILURES`, and `CODEGEN_FAILURES` tables in
-`tests/test_examples.py`. `passing` examples parse, analyze, and lower to
-LLVM-verified IR; `xfail` examples are strict xfails that fail the
-corresponding pipeline stage.
+`tests/test_examples.py`. `passing` examples parse, analyze, lower to
+LLVM-verified IR, and are launched by the native example suite; their return
+value is part of the program and is not required to be zero. `xfail` examples
+are strict xfails that fail at the corresponding pipeline stage.
 
 ## Running
 
 ```sh
 uv run pytest tests/test_examples.py -q
+uv run pytest tests/e2e/test_example_programs.py -q
 ```
 
-Use `uv run python src/main.py <example>` to inspect tokens, AST, and
+Use `uv run python -m src.main <example>` to inspect tokens, AST, and
 analyzer output. Expert examples remain reserved syntax and are not expected
 to pass the current parser; implemented examples can continue through codegen.

@@ -1,0 +1,103 @@
+"""Execute compiler examples that are not marked as strict xfails."""
+
+from pathlib import Path
+import subprocess
+import sys
+
+import pytest
+
+from tests.e2e.native_harness import E2E_SKIP, ROOT
+from tests.test_examples import CODEGEN_FAILURES, RESERVED_FEATURES, SEMANTIC_FAILURES
+
+
+EXAMPLES_DIR = ROOT / "docs/examples"
+
+EXPECTED_EXIT_CODES = {
+    "01-basics/01-comments-and-layout.sl": 0,
+    "01-basics/02-variables.sl": 0,
+    "01-basics/03-primitive-types.sl": 0,
+    "01-basics/04-operators.sl": 0,
+    "01-basics/06-control-flow.sl": 0,
+    "01-basics/07-functions.sl": 42,
+    "01-basics/07b-named-and-default-arguments.sl": 52,
+    "01-basics/07c-local-functions-captures-and-generics.sl": 13,
+    "01-basics/08-builtins-and-casts.sl": 0,
+    "02-intermediate/08b-collection-iteration-and-control-flow.sl": 104,
+    "02-intermediate/08a-collection-operations.sl": 42,
+    "02-intermediate/08c-collection-lifetimes.sl": 42,
+    "02-intermediate/09-ranges.sl": 0,
+    "02-intermediate/10-pipe-operator.sl": 0,
+    "02-intermediate/11b-abstract-classes.sl": 44,
+    "02-intermediate/11c-generic-abstract-classes.sl": 42,
+    "02-intermediate/11d-c3-next-method-resolution.sl": 12,
+    "02-intermediate/15-constructors-and-c3.sl": 111,
+    "02-intermediate/16-implicit-self-and-positional-super.sl": 8,
+    "02-intermediate/17-managed-fields-and-main-status.sl": 2,
+    "03-advanced/15-records.sl": 0,
+    "03-advanced/15b-generic-records-as-protocol-values.sl": 20,
+    "03-advanced/15c-hashable-record-keys.sl": 22,
+    "03-advanced/15d-record-collection-immutability.sl": 1,
+    "03-advanced/16-protocols.sl": 32,
+    "03-advanced/16b-generic-protocol-specializations.sl": 41,
+    "03-advanced/17-result-and-try.sl": 0,
+    "03-advanced/20-generics.sl": 42,
+}
+
+EXPECTED_OUTPUTS = {
+    "01-basics/08-builtins-and-casts.sl": "2\n2\n2\n2\n7\n7\n35\n35\n42\n7\ntrue\n65\n2+3i\n",
+    "02-intermediate/08a-collection-operations.sl": "7\n35\n7\n35\n40\ntrue\n20\n",
+    "02-intermediate/09-ranges.sl": "0\n1\n2\n0\n1\n2\n3\n3\n2\n1\n0\n1\n2\n2\n3\n4\n10\n8\n6\n4\n2\n0\n10\n1\n20\n2\n30\n",
+    "03-advanced/17-result-and-try.sl": "true\ntrue\n",
+}
+
+
+def _passing_examples() -> list[object]:
+    cases = []
+    for path in sorted(EXAMPLES_DIR.rglob("*.sl")):
+        if path.name in RESERVED_FEATURES | SEMANTIC_FAILURES | CODEGEN_FAILURES:
+            continue
+        cases.append(pytest.param(path, id=str(path.relative_to(EXAMPLES_DIR))))
+    return cases
+
+
+pytestmark = [pytest.mark.e2e, E2E_SKIP]
+
+
+@pytest.mark.parametrize("path", _passing_examples())
+def test_passing_example_executes(path: Path, tmp_path: Path) -> None:
+    build_dir = tmp_path / "build"
+    compile_result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "src.main",
+            str(path),
+            "--build-dir",
+            str(build_dir),
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+    )
+
+    assert compile_result.returncode == 0, f"{path}:\n{compile_result.stdout}\n{compile_result.stderr}"
+
+    executable = build_dir / path.stem
+    run_result = subprocess.run(
+        [str(executable)],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+    )
+
+    relative_path = str(path.relative_to(EXAMPLES_DIR))
+    expected_exit_code = EXPECTED_EXIT_CODES.get(relative_path, 0)
+    assert run_result.returncode == expected_exit_code, (
+        f"{path}: expected exit {expected_exit_code}, got {run_result.returncode}"
+    )
+    if relative_path in EXPECTED_OUTPUTS:
+        assert run_result.stdout == EXPECTED_OUTPUTS[relative_path]

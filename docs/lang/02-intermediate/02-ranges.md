@@ -1,0 +1,41 @@
+# Ranges and Iteration
+
+**Status: partial.** See [SEP-010](../../proposals/010-ranges.md).
+
+An exclusive range uses `..`; an inclusive range uses `..=`. Ranges are most
+often consumed by `for`, including indexed loops where the index is available
+alongside the value.
+
+```sigil
+fn main() -> None:
+    for value in 1..=3:
+        print(value)
+```
+
+See [`09-ranges.sl`](../../examples/02-intermediate/09-ranges.sl) for the
+supported forms and boundary behavior. `start..stop` excludes `stop`, while
+`start..=stop` includes it. Reverse bounds iterate downward. Materialized range
+values and the broader iterator model remain part of the proposal work.
+
+## Range Forms
+
+`range` is available as a built-in producer as well as the infix syntax:
+
+```sigil
+fn main() -> None:
+    for value in range(3):
+        print(value)              # 0, 1, 2
+    for value in range(2, 5):
+        print(value)              # 2, 3, 4
+    for value in range(10, 0, 0 - 2):
+        print(value)              # 10, 8, 6, 4, 2
+```
+
+Range arguments are `int32`. The third argument controls the step and must not
+be zero. A literal zero step is rejected during semantic analysis; a dynamic
+zero step traps when the range is evaluated. A range loop accepts one binding:
+indexed `for index, value` syntax applies to concrete collections and strings,
+not ranges. The compiler infers ascending or descending direction for the
+infix forms from their bounds.
+
+[Previous: Collections](01-collections.md) | [Intermediate](README.md) | Next: [Pipes](03-pipes.md)
