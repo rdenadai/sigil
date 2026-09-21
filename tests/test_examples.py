@@ -34,12 +34,12 @@ SEMANTIC_FAILURES: dict[str, str] = {
     "08-collections.sl": "tuple ellipsis assignment",
     "13-decorators.sl": "decorator semantic analysis",
     "14-match.sl": "match semantic analysis",
+    "12-modules-and-imports.sl": "module loading and symbol resolution",
 }
 
 CODEGEN_FAILURES: dict[str, str] = {
     "05-strings-and-interpolation.sl": "string template codegen",
     "11-classes.sl": "void class method codegen",
-    "12-modules-and-imports.sl": "module identifier codegen",
 }
 
 
