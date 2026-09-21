@@ -1,6 +1,14 @@
+---
+sep: 010
+status: partial
+proposed: 2026-09-11
+approved: 2026-09-11
+implemented: 
+superseded-by:
+---
 # Ranges
 
-> **Status:** analyzer and LLVM lowering for integer iteration
+> **Status:** partial
 
 ## Overview
 
@@ -51,5 +59,5 @@ let computed = start..limit + 1
 
 ## See also
 
-- [Control flow](../01-basics/06-control-flow.md) for `for` syntax.
-- [Operators](../01-basics/04-operators.md) for precedence and assignment.
+- [Control flow](../01-basics/006-control-flow.md) for `for` syntax.
+- [Operators](../01-basics/004-operators.md) for precedence and assignment.

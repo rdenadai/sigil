@@ -1,3 +1,11 @@
+---
+sep: 025
+status: reserved
+proposed: 2026-09-11
+approved: 
+implemented: 
+superseded-by:
+---
 # Linear and Affine Values
 
 > **Status:** reserved
@@ -51,6 +59,6 @@ reserved, but the binding-level model is fixed for future implementation.
 
 ## See Also
 
-- [Variables](../01-basics/02-variables.md)
-- [Functions](../01-basics/07-functions.md)
-- [Regions and cleanup](22-regions.md)
+- [Variables](../01-basics/002-variables.md)
+- [Functions](../01-basics/007-functions.md)
+- [Regions and cleanup](024-regions.md)

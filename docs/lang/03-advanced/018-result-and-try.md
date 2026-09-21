@@ -1,6 +1,14 @@
+---
+sep: 018
+status: partial
+proposed: 2026-09-11
+approved: 2026-09-12
+implemented: 
+superseded-by:
+---
 # Result and Try
 
-> **Status:** `try expression`, `Result`, and analyzer propagation are implemented.
+> **Status:** partial
 
 ## Overview
 
@@ -69,7 +77,7 @@ auto-wraps the latter for ergonomic declarations.
 ## Edge cases
 
 - `?` is the ternary operator and stays in that role. Error propagation
-  uses `try expression`. See [Operators](../01-basics/04-operators.md).
+  uses `try expression`. See [Operators](../01-basics/004-operators.md).
 - `try:` is a statement and must be followed by an indented block.
 - `try expression` is an expression and does not use a colon.
 - A catch pattern is optional; `catch as name` is also allowed by the grammar.
@@ -77,8 +85,8 @@ auto-wraps the latter for ergonomic declarations.
 
 ## See also
 
-- [Match expressions](../02-intermediate/14-match.md)
-- [Control flow](../01-basics/06-control-flow.md)
-- [Functions](../01-basics/07-functions.md)
-- [Operators](../01-basics/04-operators.md) for the ternary `?` and
+- [Match expressions](../02-intermediate/015-match.md)
+- [Control flow](../01-basics/006-control-flow.md)
+- [Functions](../01-basics/007-functions.md)
+- [Operators](../01-basics/004-operators.md) for the ternary `?` and
   math aliases.

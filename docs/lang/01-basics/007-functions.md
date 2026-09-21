@@ -1,6 +1,14 @@
+---
+sep: 007
+status: implemented
+proposed: 2026-09-11
+approved: 2026-09-11
+implemented: 2026-09-18
+superseded-by:
+---
 # Functions and Lambdas
 
-> **Status:** parser, analyzer, and native code generation implemented.
+> **Status:** implemented
 
 ## Overview
 
@@ -174,9 +182,9 @@ ends.
 
 ## See also
 
-- [Variables](02-variables.md) for bindings that store lambdas.
-- [Primitive types](03-primitive-types.md) for parameter and return annotations.
-- [Operators](04-operators.md) for expression precedence.
+- [Variables](002-variables.md) for bindings that store lambdas.
+- [Primitive types](003-primitive-types.md) for parameter and return annotations.
+- [Operators](004-operators.md) for expression precedence.
 Lambdas defined in class methods cannot capture `self`, directly or through a
 local alias. This prevents an escaping closure from retaining its receiver
 forever through a reference cycle.

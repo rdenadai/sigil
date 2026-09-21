@@ -1,7 +1,8 @@
 # Examples
 
-Runnable Sigil examples organized from basics to expert. The numbering
-mirrors `docs/lang/` so each example has a matching reference page.
+Runnable Sigil examples organized from basics to expert. Example
+numbers are independent of SEP IDs in `docs/lang/`; the `Path` column
+below maps each example to its nearest feature page.
 
 Implemented examples must parse today. Examples listed in
 `tests/test_examples.py::RESERVED_FEATURES` use keywords or syntax that the

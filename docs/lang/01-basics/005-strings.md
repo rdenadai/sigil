@@ -1,6 +1,14 @@
+---
+sep: 005
+status: implemented
+proposed: 2026-09-11
+approved: 2026-09-11
+implemented: 2026-09-11
+superseded-by:
+---
 # Strings and Bytes
 
-> **Status:** parser, analyzer, and native code generation implemented.
+> **Status:** implemented
 
 Strings use single quotes. Backtick templates interpolate expressions. Byte
 literals use the `b` prefix. Double-quoted strings are not part of the Sigil
@@ -28,5 +36,5 @@ belong to later compiler stages.
 
 ## See also
 
-- [Variables](02-variables.md) for bindings that store interpolated strings.
-- [Functions](07-functions.md) for `print` invocations and parameter passing.
+- [Variables](002-variables.md) for bindings that store interpolated strings.
+- [Functions](007-functions.md) for `print` invocations and parameter passing.

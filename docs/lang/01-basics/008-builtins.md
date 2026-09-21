@@ -1,6 +1,14 @@
+---
+sep: 008
+status: partial
+proposed: 2026-09-14
+approved: 2026-09-14
+implemented: 
+superseded-by:
+---
 # Built-in functions
 
-> **Status:** analyzer, code generation, and runtime implemented for `print`,
+> **Status:** partial
 > `input`, `len`, `abs`, `min`, `max`, the full cast surface (`int8/32/64`,
 > `float32/64`, `byte`, `bool`, `string`), `assert`, and the `range()` builtin.
 > The `for` loop is fully lowered for ranges, lists, sets, and strings.
@@ -179,10 +187,10 @@ fn main() -> None:
 
 ## See also
 
-- [Functions](07-functions.md) for user-defined functions and lambdas.
-- [Primitive types](03-primitive-types.md) for the numeric types these
+- [Functions](007-functions.md) for user-defined functions and lambdas.
+- [Primitive types](003-primitive-types.md) for the numeric types these
   builtins operate on.
-- [Strings](05-strings.md) for how strings are stored and passed.
-- [Collections](../02-intermediate/08-collections.md) for the
+- [Strings](005-strings.md) for how strings are stored and passed.
+- [Collections](../02-intermediate/009-collections.md) for the
   collection methods (`append`, `len`, `get`) that live on the
   collection values rather than as standalone builtins.

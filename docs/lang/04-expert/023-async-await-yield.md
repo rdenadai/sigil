@@ -1,3 +1,11 @@
+---
+sep: 023
+status: reserved
+proposed: 2026-09-11
+approved: 
+implemented: 
+superseded-by:
+---
 # Async, Await, and Yield
 
 > **Status:** reserved
@@ -45,6 +53,6 @@ implemented. The grammar contains the `async`, `await`, and `yield` forms.
 
 ## See also
 
-- [Functions](../01-basics/07-functions.md)
-- [Primitive types](../01-basics/03-primitive-types.md)
-- [Control flow](../01-basics/06-control-flow.md)
+- [Functions](../01-basics/007-functions.md)
+- [Primitive types](../01-basics/003-primitive-types.md)
+- [Control flow](../01-basics/006-control-flow.md)

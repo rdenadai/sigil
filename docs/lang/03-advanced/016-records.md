@@ -1,3 +1,11 @@
+---
+sep: 016
+status: implemented
+proposed: 2026-09-11
+approved: 2026-09-18
+implemented: 2026-09-18
+superseded-by:
+---
 # Records
 
 > **Status:** implemented
@@ -66,9 +74,9 @@ methods, and recursive layouts remain deferred.
 
 ## See also
 
-- [Classes](../02-intermediate/11-classes.md)
-- [Collections](../02-intermediate/08-collections.md)
-- [Primitive types](../01-basics/03-primitive-types.md)
+- [Classes](../02-intermediate/012-classes.md)
+- [Collections](../02-intermediate/009-collections.md)
+- [Primitive types](../01-basics/003-primitive-types.md)
 - [Generic records as protocol values](../../examples/03-advanced/15b-generic-records-as-protocol-values.sl)
 - [Hashable record keys](../../examples/03-advanced/15c-hashable-record-keys.sl)
 - [Record collection immutability](../../examples/03-advanced/15d-record-collection-immutability.sl)

@@ -1,3 +1,11 @@
+---
+sep: 001
+status: implemented
+proposed: 2026-09-11
+approved: 2026-09-11
+implemented: 2026-09-11
+superseded-by:
+---
 # Comments and Layout
 
 > **Status:** implemented
@@ -56,6 +64,6 @@ print('done')
 
 ## See also
 
-- [Control flow](06-control-flow.md) for block headers and loop bodies.
-- [Functions](07-functions.md) for block bodies.
-- [Strings](05-strings.md) for comment markers inside strings.
+- [Control flow](006-control-flow.md) for block headers and loop bodies.
+- [Functions](007-functions.md) for block bodies.
+- [Strings](005-strings.md) for comment markers inside strings.

@@ -1,3 +1,11 @@
+---
+sep: 024
+status: reserved
+proposed: 2026-09-11
+approved: 
+implemented: 
+superseded-by:
+---
 # Regions and Cleanup
 
 > **Status:** reserved
@@ -49,6 +57,6 @@ statements are reserved by the grammar.
 
 ## See also
 
-- [Control flow](../01-basics/06-control-flow.md)
-- [Functions](../01-basics/07-functions.md)
-- [Linear and affine values](23-linear-types.md)
+- [Control flow](../01-basics/006-control-flow.md)
+- [Functions](../01-basics/007-functions.md)
+- [Linear and affine values](025-linear-types.md)

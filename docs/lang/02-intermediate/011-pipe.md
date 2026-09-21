@@ -1,6 +1,14 @@
+---
+sep: 011
+status: partial
+proposed: 2026-09-11
+approved: 2026-09-11
+implemented: 
+superseded-by:
+---
 # Pipe Operator
 
-> **Status:** parser-only
+> **Status:** partial
 
 ## Overview
 
@@ -54,5 +62,5 @@ let called = 10 |> double(2)
 
 ## See also
 
-- [Operators](../01-basics/04-operators.md) for expression precedence.
-- [Variables](../01-basics/02-variables.md) for binding pipe results.
+- [Operators](../01-basics/004-operators.md) for expression precedence.
+- [Variables](../01-basics/002-variables.md) for binding pipe results.

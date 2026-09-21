@@ -1,6 +1,14 @@
+---
+sep: 015
+status: partial
+proposed: 2026-09-11
+approved: 2026-09-12
+implemented: 
+superseded-by:
+---
 # Match
 
-> **Status:** parser and semantic analyzer implemented; codegen remains open.
+> **Status:** partial
 
 The parser accepts an indented `match` statement with expression arms and a
 `match` expression in a declaration or return position. Patterns include
@@ -32,4 +40,4 @@ remains separate work.
 
 ## See also
 
-- [Result and try](../03-advanced/17-result-and-try.md)
+- [Result and try](../03-advanced/018-result-and-try.md)

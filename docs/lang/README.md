@@ -1,18 +1,29 @@
 # Sigil Language
 
-This directory is the language reference. Read sections in numeric order.
-Examples use Sigil syntax directly; each page declares its compiler status.
-The normative grammar lives in `src/parser/sigil.ebnf` and describes the full
-language surface, including syntax not implemented by the current compiler.
+This directory is the language reference. Every feature page is a
+Sigil Enhancement Proposal (SEP). The global index lives at
+[`../SEP-INDEX.md`](../SEP-INDEX.md). New design ideas start in
+[`../proposals/`](../proposals/README.md) before moving into a section
+below on acceptance.
+
+The normative grammar lives in `src/parser/sigil.ebnf` and describes
+the full language surface, including syntax not implemented by the
+current compiler.
 
 ## Status
 
+Each page carries a frontmatter `status` and a matching `> **Status:**`
+inline. The vocabulary is canonical across SEPs.
+
 | Status | Meaning |
 |---|---|
-| implemented | Syntax and the documented compiler stages are implemented |
-| parser-only | Syntax parses, but analyzer, codegen, or runtime work remains |
-| reserved | Lexer reserves the vocabulary; parser rejects the feature |
-| proposed | Syntax and semantics are defined direction, not compiler support |
+| `proposed` | Submitted; under review. No commitment to implement. |
+| `accepted` | Design frozen; implementation in progress. |
+| `partial` | Some pipeline stages work; the rest are tracked in the page body. |
+| `implemented` | Lexer, parser, analyzer, codegen, and runtime are all in place. |
+| `reserved` | Lexer reserves the vocabulary; parser rejects the feature. |
+| `rejected` | Evaluated and intentionally not pursued. |
+| `superseded` | Replaced by another SEP. |
 
 ## Structure
 
@@ -23,17 +34,15 @@ language surface, including syntax not implemented by the current compiler.
 
 ## Reading order
 
-Read feature pages by their numeric prefix. The section directories group the
-pages by difficulty. Prefixes preserve one order across most sections; prefix
-`20` is shared by the final advanced page (`20-generics.md`) and the first
-expert page (`20-effects.md`), so the directory disambiguates those features.
+Filenames use 3-digit prefixes (`001` to `027`) so the order is global
+across sections. The directory groups pages by difficulty.
 
 | Range | Section |
 |---|---|
-| `01`-`07` | Basics |
-| `08`-`14` | Intermediate |
-| `15`-`20` | Advanced |
-| `20`-`25` | Expert |
+| `001`-`008` | Basics |
+| `009`-`015` | Intermediate |
+| `016`-`021` | Advanced |
+| `022`-`027` | Expert |
 
 Each section `README.md` is an index, not a numbered language feature.
 
@@ -47,14 +56,15 @@ Each section `README.md` is an index, not a numbered language feature.
 | codegen | The AST lowers to executable representation |
 | runtime | Runtime behavior is available |
 
-Feature pages use the status above to describe current support. A feature can
-be present in the normative EBNF while still being `reserved` or `proposed`.
+The page body describes per-stage coverage for `partial` SEPs. Pages at
+`implemented` cover all five stages.
 
 ## References
 
-- Normative language grammar: `src/parser/sigil.ebnf`.
-- Runnable syntax examples: `docs/examples/`.
-- Project implementation status: the status block on each feature page.
+- [SEP index](../SEP-INDEX.md)
+- [Proposals directory](../proposals/README.md)
+- Normative language grammar: `src/parser/sigil.ebnf`
+- Runnable syntax examples: `docs/examples/`
 
 ## Current pipeline coverage
 
