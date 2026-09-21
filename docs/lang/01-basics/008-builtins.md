@@ -35,6 +35,21 @@ table and lower to runtime calls or LLVM intrinsics during code generation.
 | `range(start, stop)` | same | Builds `range {start, stop, step=1}`. |
 | `range(start, stop, step)` | same | Builds `range {start, stop, step}`. Step can be negative for descending iteration. |
 
+The following lazy pipeline builtins are proposed by SEP 029. They are not
+part of the implemented builtin table until SEP 028 (iterators), SEP 018
+(Result/try), and their codegen/runtime stages are complete:
+
+| Builtin | Signature | Notes |
+|---|---|---|
+| `iterate(source)` | `source -> Iterator[T]` | Creates a lazy single-pass cursor. |
+| `transform(source, f)` | `(source, T -> U) -> Iterator[U]` | Lazy element transformation. |
+| `where(source, p)` | `(source, T -> bool) -> Iterator[T]` | Lazy selection. |
+| `drop(source, n)` | `(source, integer) -> Iterator[T]` | Skips values; negative counts fail on first pull. |
+| `limit(source, n)` | `(source, integer) -> Iterator[T]` | Stops after `n` values; `limit(0)` performs no pull. |
+| `to_list(source)` | `Iterator[T] -> Result[list[T], PipelineError]` | Explicit materialization. |
+| `reduce(source, seed, f)` | `(Iterator[T], A, (A, T) -> A) -> Result[A, PipelineError]` | Left fold. |
+| `for_each(source, f)` | `(Iterator[T], T -> None) -> Result[None, PipelineError]` | Terminal side effects. |
+
 ## Casts
 
 Casts use the parser's `type(value)` syntax. They are not builtins; the

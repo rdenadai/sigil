@@ -1,0 +1,194 @@
+---
+sep: 028
+title: Iterator Values and Consumption
+status: proposed
+proposed: 2026-09-21
+approved:
+implemented:
+superseded-by:
+---
+# Iterator Values and Consumption
+
+> **Status:** proposed
+
+## Motivation
+
+Lazy pipelines need a shared cursor contract before adapters, terminals, or
+future generators can be implemented. A collection-specific loop is not enough
+for a value that can be stored, returned, captured, partially consumed, and
+later resumed.
+
+This SEP defines the public iterator value without defining generators. It
+keeps the representation compiler-owned while giving the language a stable
+semantic boundary that a future generator can implement.
+
+## Syntax
+
+`Iterator[T]` is a public type for annotations, parameters, returns, locals,
+and captures. Users obtain one through `iterate(source)` or a lazy pipeline
+stage; there is no public constructor or record literal for iterator state.
+
+```sigil
+fn cursor(values: list[int32]) -> Iterator[int32]:
+    return iterate(values)
+
+let values = [1, 2, 3]
+let cursor = iterate(values)
+```
+
+The first source set is:
+
+- `list[T]`, `set[T]`, and `array[T, N]`, yielding `T`;
+- `map[K, V]`, yielding immutable `Entry[K, V]`;
+- integer ranges, yielding their integer element type;
+- strings, yielding `byte` until a character type exists;
+- homogeneous tuples, yielding their element type.
+
+Heterogeneous tuples are rejected until a Union/tuple representation exists.
+
+Every lazy operation accepts either a supported concrete source or an
+`Iterator[T]`. A concrete source creates a fresh cursor for that call. An
+Iterator argument consumes its existing shared cursor. Therefore
+`to_list(values)` starts at the beginning of `values`, while
+`to_list(cursor)` consumes only values remaining in `cursor`.
+
+Arrays are included only after their runtime representation provides shared
+identity and a mutation version. An inline value copy cannot satisfy the
+aliasing and invalidation rules below. The array representation change is an
+explicit implementation prerequisite.
+
+## Semantics
+
+### Lazy single-pass values
+
+Iterator creation does not pull a source item and does not execute callbacks.
+An iterator is single-pass, like a generator:
+
+- Pulling advances one cursor.
+- Aliases, copies, arguments, returns, and captures share the cursor.
+- A second consumer receives only values remaining after the first consumer.
+- Repetition requires creating a new iterator from the source.
+- The iterator retains its source and callback captures until final release.
+- Iterators are not hashable, freezable, or valid map/set keys.
+
+```sigil
+let cursor = values |> transform(double)
+let first = cursor |> limit(2) |> to_list()
+let rest = cursor |> to_list()
+```
+
+`first` consumes two values. `rest` consumes only the remaining values.
+
+### Pull result
+
+The logical pull operation is:
+
+```text
+Iterator.next() -> Result[Option[T], PipelineError]
+```
+
+`Ok(Some(value))` produces one owned value, `Ok(None)` means normal
+exhaustion, and `Err(error)` means the iterator failed. Exhaustion and failure
+must not share a boolean runtime state. After an error, the iterator is
+sticky: every later pull through every alias returns the same error, and the
+cursor never resumes or converts the error into exhaustion.
+
+The concrete LLVM/C ABI is compiler-internal. It must still preserve the three
+logical states, explicit ownership of output storage, and typed callback
+trampolines. C runtime code must not inspect Sigil closure or record layouts.
+
+### `for` consumption
+
+`for` over an `Iterator[T]` is a terminal consumer of the same pull protocol:
+
+```sigil
+fn print_values(values: list[int32]) -> Result[None, PipelineError]:
+    for value in iterate(values):
+        print(value)
+    return Ok(None)
+```
+
+The enclosing function must return a compatible `Result[..., PipelineError]`.
+Exhaustion exits normally. An iterator error propagates with `try`-equivalent
+cleanup. `break`, `continue`, and `return` release the iterator at the correct
+ownership boundary while preserving its shared cursor for aliases.
+
+Each pull returns an owned current value. The loop body borrows that value; the
+loop releases it exactly once after normal fallthrough, `continue`, `break`,
+body return, or iterator-error propagation. The rule also applies to managed
+`Entry` values and transformed callback output. A two-binding form supplies a
+generated `int64` pull index and the current item; it is not tuple
+destructuring.
+
+Existing direct `for` lowering over concrete sources may remain separate while
+this protocol is introduced. Migration to one generic loop lowering is not a
+requirement of this SEP.
+
+### Mutation invalidation
+
+Mutable sources store a mutation version. An iterator records the version at
+creation and checks it before every pull. Any observable mutation invalidates
+the iterator, including replacement of an existing element or map value,
+insertion, removal, clear, rehash, and compaction. Mutations through aliases,
+closures, callbacks, and methods are covered by the runtime check.
+
+The next pull returns the canonical `source_mutated` error from SEP 018. This
+is not normal exhaustion. Immutable ranges, strings, and tuples need no version
+check. A no-op mutation that leaves source state unchanged does not increment
+the version; a replacement with a different value does.
+
+### Map entries
+
+Map iteration preserves insertion order and yields one immutable value:
+
+```sigil
+let values = users
+    |> where(|entry| entry.key > 10)
+    |> transform(|entry| entry.value)
+```
+
+`Entry[K, V]` is not a tuple and does not freeze the source map. Its fields use
+normal TypeOps ownership. Equality and hashing require both fields to support
+the corresponding operation.
+
+### Pipeline errors
+
+SEP 018 owns the `PipelineError` record, its stable codes, and the native
+`main` observation boundary. SEP 028 only specifies when an iterator produces
+the `source_mutated` error.
+
+## Alternatives considered
+
+- Reinstate a public `Iterable` protocol first: rejected for this stage because
+  user-defined dispatch and witness ownership would expand the ABI prematurely.
+- Make iterators restartable: rejected because it would require replayable
+  source recipes and rerun callbacks instead of matching generator semantics.
+- Make a second consumption an error: rejected; shared single-pass exhaustion
+  is the simpler generator-compatible behavior.
+- Abort the process on iterator failure: rejected; mutation and bounds errors
+  must compose with `Result`/`try`.
+
+## Open questions
+
+- SEP 018 currently reserves the unit Result representation and native `main`
+  observation required to expose an unhandled `PipelineError`.
+- The exact internal status enum and C symbol names remain implementation
+  details, but their ownership contract must be fixed before acceptance.
+- Whether concrete-source `for` eventually migrates to this protocol is a
+  later implementation decision.
+
+## Status
+
+Proposed. This SEP builds on the implemented Result/try semantics in SEP 018,
+but does not implement the reserved `Result[None, E]` unit representation or
+native Result entry-point boundary. It does not implement `yield`, async
+behavior, or user-defined iterators.
+
+## See also
+
+- [Collections and Generic Types](../lang/02-intermediate/009-collections.md)
+- [Result and Try](../lang/03-advanced/018-result-and-try.md)
+- [Async, Await, and Yield](../lang/04-expert/023-async-await-yield.md)
+- [Lazy Pipeline Operations](029-lazy-pipeline-operations.md)
+- [Language reference](../lang/README.md)
+- [SEP index](../SEP-INDEX.md)

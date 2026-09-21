@@ -36,6 +36,8 @@ Status values: `proposed`, `accepted`, `partial`, `implemented`,
 | [025](lang/04-expert/025-linear-types.md) | Linear and Affine Values | reserved | 2026-09-11 |  |  | |
 | [026](lang/04-expert/026-hot-reload.md) | Hot Reload | reserved | 2026-09-11 |  |  | |
 | [027](lang/04-expert/027-macros.md) | Hygienic Macros | reserved | 2026-09-11 |  |  | |
+| [028](proposals/028-iterator-values-and-consumption.md) | Iterator Values and Consumption | proposed | 2026-09-21 |  |  | |
+| [029](proposals/029-lazy-pipeline-operations.md) | Lazy Pipeline Operations | proposed | 2026-09-21 |  |  | |
 
 ## By section
 
@@ -43,6 +45,7 @@ Status values: `proposed`, `accepted`, `partial`, `implemented`,
 - Intermediate (`009`-`015`)
 - Advanced (`016`-`021`)
 - Expert (`022`-`027`)
+- Proposals (`028`-`029`)
 
 ## See also
 - [Language reference](lang/README.md)

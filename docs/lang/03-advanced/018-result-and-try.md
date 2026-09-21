@@ -12,7 +12,7 @@ superseded-by:
 
 ## Overview
 
-`Result` is the success-or-failure value convention. The
+`Result` is the implemented success-or-failure value convention. The
 expression form `try expression` propagates failure, while a `try`
 statement provides a handler block. Ternary expressions retain `?`, so
 error propagation does not use that symbol. `Result` is a conventional
@@ -20,15 +20,35 @@ domain type, not a special type declaration production.
 
 Internally, `Err` uses tag `0` and `Ok` uses tag `1`. This is an LLVM codegen
 detail, not a stable external ABI.
+Pipeline failures are planned to use a concrete error record rather than a
+process abort. This section is the canonical owner of its future shape and
+codes; the iterator and pipeline proposals reference it.
+
+```sigil
+record PipelineError:
+    code: string
+    message: string
+```
+
+The initial stable codes are `source_mutated`, `negative_limit`, and
+`negative_drop`. Allocation and construction failures are not part of this
+initial code set; they remain process-level runtime failures until a separate
+error contract is accepted.
+
+The lazy iterator and pipeline proposals depend on the implemented Result
+semantics for this future record, including managed string fields and a
+compiler-owned unit representation for `Result[None, E]`.
 
 ## Per-feature status
 
 | Feature | Status | Notes |
 |---|---|---|
-| `try expression` | codegen | Produces `TRY_EXPRESSION`, unwraps `Ok`, propagates `Err`, and requires the enclosing function to return a compatible `Result`. |
+| `try expression` | implemented | Produces `TRY_EXPRESSION`, unwraps `Ok`, propagates `Err`, and requires the enclosing function to return a compatible `Result`. |
 | `try:` statement | reserved | The grammar declares the production; current parser does not consume it. |
 | `catch` / `finally` | reserved | Same as `try:`. |
-| `Result` type | codegen | Generic type written `Result[T, E]`; `Ok(value)` and `Err(error)` use contextual typing and support distinct success and error payload types. `None` is not a valid payload arm. |
+| `Result` type | implemented | Generic type written `Result[T, E]`; `Ok(value)` and `Err(error)` use contextual typing and support distinct success and error payload types, including managed values in records, generics, and containers. `None` is not a valid payload arm. |
+| `Result[None, E]` | reserved | No unit payload representation exists yet. `Ok(None)` and `Err(None)` are rejected. |
+| `PipelineError` | reserved | This SEP owns the proposed record shape and stable pipeline codes. |
 
 ## Syntax
 
@@ -40,6 +60,25 @@ expression shapes and are typed by the analyzer:
 let success = Ok(42)
 let failure = Err('bad input')
 ```
+
+Until `match` or a dedicated Result projection is implemented, application
+code can propagate a pipeline error with `try` from a compatible Result-returning
+function. A special `main` return boundary is proposed for process-facing
+errors:
+
+```sigil
+fn main() -> Result[None, PipelineError]:
+    let rows = try read_rows() |> to_list()
+    print(len(rows))
+    return Ok(None)
+```
+
+When `main` returns `Ok`, the process exits with status `0`. When it returns
+`Err(PipelineError)`, the compiler prints
+`pipeline error [code]: message` to stderr and exits nonzero. The exact
+nonzero status is an implementation detail; the error code and message are
+the stable observable data. This boundary lets native tests observe errors
+without requiring `match`.
 
 The expression form is `try expression`:
 
@@ -78,6 +117,12 @@ collection types remain lowercase (`int32`, `list[T]`, `map[K, V]`).
 `Option[T]` accepts either `None` or a value assignable to `T`; the analyzer
 auto-wraps the latter for ergonomic declarations.
 
+The proposed lazy iterator and pipeline SEPs use the implemented
+`Result[..., E]` and `try expression` semantics from this SEP. They still
+require the reserved `Result[None, E]` unit representation and the future
+`main` observation boundary above before their fallible terminals can be
+implemented.
+
 ## Edge cases
 
 - `?` is the ternary operator and stays in that role. Error propagation
@@ -94,3 +139,5 @@ auto-wraps the latter for ergonomic declarations.
 - [Functions](../01-basics/007-functions.md)
 - [Operators](../01-basics/004-operators.md) for the ternary `?` and
   math aliases.
+- [Iterator Values and Consumption](../../proposals/028-iterator-values-and-consumption.md)
+- [Lazy Pipeline Operations](../../proposals/029-lazy-pipeline-operations.md)

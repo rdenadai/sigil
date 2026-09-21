@@ -31,6 +31,12 @@ key uniqueness, mutation, and runtime behavior belong to later compiler stages.
 Tuples are the exception to collection mutability: their immutability is a
 language rule, not an optimization detail.
 
+SEP 028 proposes the lazy iterator view of these sources. The proposal covers
+`list`, `set`, `array`, `map`, integer ranges, strings, and homogeneous tuples.
+An iterator is single-pass and returns owned element values. It is not a second
+collection representation and does not make collection mutation safe until the
+runtime version checks are implemented.
+
 ## Arrays
 
 Arrays use the `![...]` literal form and a compile-time length:
@@ -74,7 +80,11 @@ Static arrays support these operations:
 
 Arrays can also be iterated directly, with either `for value in values` or
 `for index, value in values`. Array length is fixed; `set` changes an element
-without changing the length.
+without changing the length. SEP 028 requires arrays visible to iterators to
+have shared identity and mutation-version storage; changing arrays from inline
+values to reference-backed values is an implementation prerequisite, not an
+implicit consequence of this page. Lazy cursor values are defined by
+[SEP 028, Iterator Values and Consumption](../../proposals/028-iterator-values-and-consumption.md).
 
 `!` is reserved for the array literal prefix; the parser rejects `!value`
 as a unary expression. See [Operators](../01-basics/004-operators.md).
@@ -167,7 +177,9 @@ The current LLVM runtime also lowers `set[int32]`, `set[float64]`, and
 `set[bool]`.
 
 Set literals contain values only. Duplicate handling, membership operations,
-ordering, and mutation semantics are not defined by the parser.
+ordering, and mutation semantics are not defined by the parser. The proposed
+iterator contract uses insertion order for both direct and lazy iteration so
+refactoring a loop does not silently change observable output.
 
 ## Maps
 
@@ -193,7 +205,23 @@ The current LLVM runtime also lowers homogeneous primitive maps:
 
 The key and value types are independent. Key uniqueness, lookup behavior, and
 map ordering belong to later compiler stages. The runtime map API is
-documented under [Map operations](#map-operations).
+documented under [Map operations](#map-operations). Lazy map iteration yields
+immutable `Entry[K, V]` values in insertion order under SEP 028.
+
+### Iterator invalidation
+
+Mutable collections maintain a mutation version for active iterators. Any
+observable mutation invalidates an iterator before its next pull, including
+element or value replacement, insertion, removal, clear, rehash, and
+compaction. A no-op operation that leaves the collection unchanged does not
+advance the version. The resulting failure is a `PipelineError`, not normal
+exhaustion; see SEP 028 and SEP 029.
+
+An invalidated iterator enters a sticky failure state. Every later pull through
+any alias returns the same `source_mutated` error; it never resumes and never
+converts the error into exhaustion. Values pulled from a deeply immutable tuple
+retain the tuple's read-only/frozen reachability guarantees and cannot be used
+to mutate nested collections.
 
 ## List operations
 
@@ -275,3 +303,5 @@ type contract, even while the parser only records the syntax.
 - [Primitive types](../01-basics/003-primitive-types.md) for element types.
 - [Variables](../01-basics/002-variables.md) for annotated declarations.
 - [Ranges](010-ranges.md) for iterable range values.
+- [Iterator Values and Consumption](../../proposals/028-iterator-values-and-consumption.md)
+- [Lazy Pipeline Operations](../../proposals/029-lazy-pipeline-operations.md)

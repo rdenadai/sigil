@@ -38,6 +38,11 @@ and right-hand AST separately. It also rejects an implicit rebind where a
 simple RHS identifier has the same name as the left identifier; `_` is required
 for that intent.
 
+Scalar propagation is defined here. Lazy collection operations are defined by
+[SEP 029, Lazy Pipeline Operations](../../proposals/029-lazy-pipeline-operations.md)
+and consume the iterator contract from
+[SEP 028, Iterator Values and Consumption](../../proposals/028-iterator-values-and-consumption.md).
+
 ## Examples
 
 ```sigil
@@ -47,6 +52,12 @@ fn double(x: int32) -> int32:
 let result = 10 |> double
 let adjusted = 10 |> _ + 5 |> _ * 2
 let called = 10 |> double(2)
+
+let rows = records
+  |> where(is_active)
+  |> transform(normalize)
+  |> limit(100)
+  |> to_list()
 ```
 
 ## Edge cases
@@ -57,8 +68,14 @@ let called = 10 |> double(2)
 - A bare `_` is lexed as the placeholder token; names such as `_value` are
   ordinary identifiers.
 - Pipe chains are left-nested.
-- Lazy mapping and `.collect()` lowering are not implemented in analyzer or
-  codegen.
+- Lazy collection stages are not part of this scalar SEP. Use the explicit
+  `transform`, `where`, `drop`, `limit`, `to_list`, `reduce`, and `for_each`
+  operations from SEP 029; `map` remains the `map[K, V]` collection type name.
+- The previous analyzer-only behavior that treated `collection |> callable` as
+  implicit mapping is not the future contract. Once SEP 029 is accepted,
+  `values |> double` must be rewritten as `values |> transform(double)` and
+  `|> collect` as `|> to_list()`. Scalar values continue to use ordinary
+  forwarding.
 
 ## See also
 
