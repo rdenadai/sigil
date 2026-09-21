@@ -44,12 +44,12 @@ part of the implemented builtin table until SEP 028 (iterators), SEP 018
 | `iter(source)` | `source -> Iterator[T]` | Creates a lazy single-pass cursor. |
 | `next(iterator)` | `Iterator[T] -> Result[Option[T], PipelineError]` | Consumes one value; accepts only an Iterator. |
 | `transform(source, f)` | `(source, T -> U) -> Iterator[U]` | Lazy element transformation. |
-| `where(source, p)` | `(source, T -> bool) -> Iterator[T]` | Lazy selection. |
-| `drop(source, n)` | `(source, integer) -> Iterator[T]` | Skips values; negative counts fail on first pull. |
-| `limit(source, n)` | `(source, integer) -> Iterator[T]` | Stops after `n` values; `limit(0)` performs no pull. |
+| `filter(source, p)` | `(source, T -> bool) -> Iterator[T]` | Lazy selection. |
+| `skip(source, n)` | `(source, integer) -> Iterator[T]` | Skips values; negative counts fail on first pull. |
+| `take(source, n)` | `(source, integer) -> Iterator[T]` | Stops after `n` values; `take(0)` performs no pull. |
 | `to_list(source)` | `Iterator[T] -> Result[list[T], PipelineError]` | Explicit materialization. |
 | `reduce(source, seed, f)` | `(Iterator[T], A, (A, T) -> A) -> Result[A, PipelineError]` | Left fold. |
-| `for_each(source, f)` | `(Iterator[T], T -> None) -> Result[None, PipelineError]` | Terminal side effects. |
+| `each(source, f)` | `(Iterator[T], T -> None) -> Result[None, PipelineError]` | Terminal side effects. |
 
 ## Casts
 

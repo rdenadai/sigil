@@ -30,8 +30,8 @@ record PipelineError:
     message: string
 ```
 
-The initial stable codes are `source_mutated`, `negative_limit`, and
-`negative_drop`. Allocation and construction failures are not part of this
+The initial stable codes are `source_mutated`, `negative_take`, and
+`negative_skip`. Allocation and construction failures are not part of this
 initial code set; they remain process-level runtime failures until a separate
 error contract is accepted.
 

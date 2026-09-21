@@ -11,7 +11,7 @@ from src.analyzer.records import RecordAnalyzerMixin
 from src.analyzer.expressions import ExpressionAnalyzerMixin
 from src.analyzer.generics import GenericAnalyzerMixin
 from src.analyzer.statements import StatementAnalyzerMixin
-from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ModuleSymbol, ProtocolSymbol, RecordSymbol
+from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ProtocolSymbol, RecordSymbol
 from src.analyzer.types import (
     CALLABLE,
     ArrayType,
@@ -89,15 +89,6 @@ class SemanticAnalyzer(
                 "max", FunctionType("max", parameters=(CALLABLE, CALLABLE), returns=CALLABLE), is_builtin=True
             ),
         )
-        for module_name in ("stdlib.math", "math", "app.math"):
-            module = ModuleSymbol(module_name, CALLABLE)
-            module.members["sqrt"] = FunctionSymbol(
-                "sqrt", FunctionType("sqrt", parameters=(CALLABLE,), returns=CALLABLE), is_builtin=True
-            )
-            module.members["pow"] = FunctionSymbol(
-                "pow", FunctionType("pow", parameters=(CALLABLE, CALLABLE), returns=CALLABLE), is_builtin=True
-            )
-            self.modules[module_name] = module
 
     def _predeclare_functions(self) -> None:
         """Register top-level function signatures before analysis."""

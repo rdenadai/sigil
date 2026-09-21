@@ -86,7 +86,7 @@ An iterator is single-pass, like a generator:
 
 ```sigil
 let cursor = values |> transform(double)
-let first = cursor |> limit(2) |> to_list()
+let first = cursor |> take(2) |> to_list()
 let rest = cursor |> to_list()
 ```
 
@@ -156,7 +156,7 @@ Map iteration preserves insertion order and yields one immutable value:
 
 ```sigil
 let values = users
-    |> where(|entry| entry.key > 10)
+    |> filter(|entry| entry.key > 10)
     |> transform(|entry| entry.value)
 ```
 

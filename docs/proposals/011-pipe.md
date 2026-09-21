@@ -54,9 +54,9 @@ let adjusted = 10 |> _ + 5 |> _ * 2
 let called = 10 |> double(2)
 
 let rows = records
-  |> where(is_active)
+  |> filter(is_active)
   |> transform(normalize)
-  |> limit(100)
+  |> take(100)
   |> to_list()
 ```
 
@@ -69,7 +69,7 @@ let rows = records
   ordinary identifiers.
 - Pipe chains are left-nested.
 - Lazy collection stages are not part of this scalar SEP. Use the explicit
-  `transform`, `where`, `drop`, `limit`, `to_list`, `reduce`, and `for_each`
+  `transform`, `filter`, `skip`, `take`, `to_list`, `reduce`, and `each`
   operations from SEP 029; `map` remains the `map[K, V]` collection type name.
 - The previous analyzer-only behavior that treated `collection |> callable` as
   implicit mapping is not the future contract. Once SEP 029 is accepted,
