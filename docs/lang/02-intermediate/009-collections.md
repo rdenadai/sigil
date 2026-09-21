@@ -1,6 +1,14 @@
+---
+sep: 009
+status: partial
+proposed: 2026-09-11
+approved: 2026-09-11
+implemented: 
+superseded-by:
+---
 # Collections and Generic Types
 
-> **Status:** analyzer and LLVM lowering support primitive collections; arbitrary
+> **Status:** partial
 > user-defined element types remain outside the current runtime.
 
 ## Overview
@@ -69,7 +77,7 @@ Arrays can also be iterated directly, with either `for value in values` or
 without changing the length.
 
 `!` is reserved for the array literal prefix; the parser rejects `!value`
-as a unary expression. See [Operators](../01-basics/04-operators.md).
+as a unary expression. See [Operators](../01-basics/004-operators.md).
 
 ## Lists
 
@@ -264,6 +272,6 @@ type contract, even while the parser only records the syntax.
 
 ## See Also
 
-- [Primitive types](../01-basics/03-primitive-types.md) for element types.
-- [Variables](../01-basics/02-variables.md) for annotated declarations.
-- [Ranges](09-ranges.md) for iterable range values.
+- [Primitive types](../01-basics/003-primitive-types.md) for element types.
+- [Variables](../01-basics/002-variables.md) for annotated declarations.
+- [Ranges](010-ranges.md) for iterable range values.

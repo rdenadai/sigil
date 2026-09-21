@@ -1,6 +1,14 @@
+---
+sep: 003
+status: implemented
+proposed: 2026-09-11
+approved: 2026-09-11
+implemented: 2026-09-18
+superseded-by:
+---
 # Primitive Types
 
-> **Status:** parser, analyzer, and native code generation implemented.
+> **Status:** implemented
 
 ## Overview
 
@@ -99,6 +107,6 @@ let bytes: byte = byte(255)
 
 ## See also
 
-- [Variables](02-variables.md) for annotation and inference positions.
-- [Functions](07-functions.md) for parameter and return annotations.
-- [Strings](05-strings.md) for string literal details.
+- [Variables](002-variables.md) for annotation and inference positions.
+- [Functions](007-functions.md) for parameter and return annotations.
+- [Strings](005-strings.md) for string literal details.

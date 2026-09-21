@@ -1,6 +1,14 @@
+---
+sep: 004
+status: implemented
+proposed: 2026-09-11
+approved: 2026-09-11
+implemented: 2026-09-20
+superseded-by:
+---
 # Operators and Assignment
 
-> **Status:** parser, analyzer, and native code generation implemented for the
+> **Status:** implemented
 > documented operators, unary expressions, and homogeneous ternaries.
 
 ## Reserved operators
@@ -101,6 +109,6 @@ total++
 
 ## See also
 
-- [Ranges](../02-intermediate/09-ranges.md) for `..` and `..=`.
-- [Pipe operator](../02-intermediate/10-pipe.md) for `|>`.
-- [Variables](02-variables.md) for declaration and assignment forms.
+- [Ranges](../02-intermediate/010-ranges.md) for `..` and `..=`.
+- [Pipe operator](../02-intermediate/011-pipe.md) for `|>`.
+- [Variables](002-variables.md) for declaration and assignment forms.

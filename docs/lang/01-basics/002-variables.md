@@ -1,6 +1,14 @@
+---
+sep: 002
+status: implemented
+proposed: 2026-09-11
+approved: 2026-09-11
+implemented: 2026-09-18
+superseded-by:
+---
 # Variables and Constants
 
-> **Status:** parser, analyzer, and native code generation implemented for
+> **Status:** implemented
 > `let`, `const`, `=`, `:=`, and the compound assignment operators listed on
 > the operators page. The example file `02-variables.sl` exercises these
 > forms end-to-end through codegen.
@@ -65,6 +73,6 @@ length := 3
 
 ## See also
 
-- [Primitive types](03-primitive-types.md) for annotation names and defaults.
-- [Operators](04-operators.md) for assignment precedence.
-- [Pipe operator](../02-intermediate/10-pipe.md) for the `_` placeholder.
+- [Primitive types](003-primitive-types.md) for annotation names and defaults.
+- [Operators](004-operators.md) for assignment precedence.
+- [Pipe operator](../02-intermediate/011-pipe.md) for the `_` placeholder.

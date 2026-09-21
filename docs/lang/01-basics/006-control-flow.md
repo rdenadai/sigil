@@ -1,6 +1,14 @@
+---
+sep: 006
+status: implemented
+proposed: 2026-09-11
+approved: 2026-09-11
+implemented: 2026-09-18
+superseded-by:
+---
 # Control Flow
 
-> **Status:** executable loop and jump statements; for-loop iteration across
+> **Status:** implemented
 > ranges, arrays, lists, sets, and strings. Tuples and maps remain
 > parser-only for iteration.
 
@@ -128,8 +136,8 @@ collection is evaluated once at loop entry.
 
 ## See also
 
-- [Comments and layout](01-comments-and-layout.md) for indentation rules.
-- [Ranges](../02-intermediate/09-ranges.md) for a common `for` iterable.
-- [Collections](../02-intermediate/08-collections.md) for collection
+- [Comments and layout](001-comments-and-layout.md) for indentation rules.
+- [Ranges](../02-intermediate/010-ranges.md) for a common `for` iterable.
+- [Collections](../02-intermediate/009-collections.md) for collection
   iteration.
-- [Operators](04-operators.md) for conditions and assignment expressions.
+- [Operators](004-operators.md) for conditions and assignment expressions.

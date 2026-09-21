@@ -632,7 +632,7 @@ class ExpressionParserMixin(CallableParserMixin):
 
         Parses at pipe/assignment precedence so chained pipes stay
         left-nested. The `_` stays as an IDENTIFIER node at AST level; the
-        analyzer substitutes the piped value (see 10-pipe-operator.md §11.3).
+        analyzer substitutes the piped value (see 011-pipe.md §11.3).
         """
         return self._logical_or_expression()
 

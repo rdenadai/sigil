@@ -1,3 +1,11 @@
+---
+sep: 027
+status: reserved
+proposed: 2026-09-11
+approved: 
+implemented: 
+superseded-by:
+---
 # Hygienic Macros
 
 > **Status:** reserved
@@ -47,6 +55,6 @@ reserved by the grammar.
 
 ## See Also
 
-- [Functions](../01-basics/07-functions.md)
-- [Decorators](../02-intermediate/13-decorators.md)
-- [Expressions](../01-basics/04-operators.md)
+- [Functions](../01-basics/007-functions.md)
+- [Decorators](../02-intermediate/014-decorators.md)
+- [Expressions](../01-basics/004-operators.md)

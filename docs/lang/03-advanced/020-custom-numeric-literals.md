@@ -1,3 +1,11 @@
+---
+sep: 020
+status: reserved
+proposed: 2026-09-11
+approved: 
+implemented: 
+superseded-by:
+---
 # Custom Numeric Literals
 
 > **Status:** reserved
@@ -43,6 +51,6 @@ parser support are not implemented. The grammar contains the reserved
 
 ## See also
 
-- [Primitive types](../01-basics/03-primitive-types.md)
-- [Variables](../01-basics/02-variables.md)
-- [Records](15-records.md)
+- [Primitive types](../01-basics/003-primitive-types.md)
+- [Variables](../01-basics/002-variables.md)
+- [Records](016-records.md)

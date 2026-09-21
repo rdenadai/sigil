@@ -1,6 +1,14 @@
+---
+sep: 012
+status: implemented
+proposed: 2026-09-11
+approved: 2026-09-11
+implemented: 2026-09-18
+superseded-by:
+---
 # Classes
 
-> **Status:** parser, analyzer, native code generation, and managed field
+> **Status:** implemented
 > destruction implemented.
 
 Classes provide nominal state, methods, visibility modifiers, static members,
@@ -296,15 +304,15 @@ The analyzer reports these errors before method lookup or construction.
 
 When a class instance is stored in a tuple, the tuple's deep immutability takes
 precedence: its fields become read-only through the tuple and nested references
-are frozen recursively. See [Collections](08-collections.md).
+are frozen recursively. See [Collections](009-collections.md).
 
 ## See also
 
-- [Variables](../01-basics/02-variables.md) for `let instance: Class` and
+- [Variables](../01-basics/002-variables.md) for `let instance: Class` and
   `self.field := value` assignments.
-- [Functions](../01-basics/07-functions.md) for method signatures, named
+- [Functions](../01-basics/007-functions.md) for method signatures, named
   arguments, and default parameter values.
-- [Decorators](13-decorators.md) for `@decorator` syntax above class
+- [Decorators](014-decorators.md) for `@decorator` syntax above class
   declarations.
 - [Abstract classes](../../examples/02-intermediate/11b-abstract-classes.sl)
   for an end-to-end example using abstract methods and concrete subclasses.

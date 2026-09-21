@@ -7,13 +7,13 @@ layout rules. Pages retain their individual compiler status.
 
 ## Syntax
 
-- [08. Collections](08-collections.md)
-- [09. Ranges](09-ranges.md)
-- [10. Pipe operator](10-pipe.md)
-- [11. Classes](11-classes.md)
-- [12. Modules and imports](12-modules.md)
-- [13. Decorators](13-decorators.md)
-- [14. Match](14-match.md)
+- [009. Collections](009-collections.md)
+- [010. Ranges](010-ranges.md)
+- [011. Pipe operator](011-pipe.md)
+- [012. Classes](012-classes.md)
+- [013. Modules and imports](013-modules.md)
+- [014. Decorators](014-decorators.md)
+- [015. Match](015-match.md)
 
 ## Semantics
 

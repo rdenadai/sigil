@@ -1,3 +1,11 @@
+---
+sep: 022
+status: reserved
+proposed: 2026-09-11
+approved: 
+implemented: 
+superseded-by:
+---
 # Algebraic Effects
 
 > **Status:** reserved
@@ -58,7 +66,7 @@ qualified operations and explicit `resume`/`abort` actions.
 
 ## See Also
 
-- [Functions](../01-basics/07-functions.md)
-- [Match](../02-intermediate/14-match.md) for consuming effect-produced values.
-- [Try and Result](../03-advanced/17-result-and-try.md)
-- [Regions and cleanup](22-regions.md)
+- [Functions](../01-basics/007-functions.md)
+- [Match](../02-intermediate/015-match.md) for consuming effect-produced values.
+- [Try and Result](../03-advanced/018-result-and-try.md)
+- [Regions and cleanup](024-regions.md)

@@ -1,3 +1,11 @@
+---
+sep: 019
+status: reserved
+proposed: 2026-09-11
+approved: 
+implemented: 
+superseded-by:
+---
 # Junctions
 
 > **Status:** reserved
@@ -12,7 +20,7 @@ component. Their useful behavior is primarily a type-system operation.
 
 The mathematical symbols `∃` and `∀` are lexer aliases for `any` and `all`
 respectively. They produce the same `TokenKeyword` as the ASCII form. The
-full alias table lives in [Operators](../01-basics/04-operators.md).
+full alias table lives in [Operators](../01-basics/004-operators.md).
 
 ## Syntax
 
@@ -48,6 +56,6 @@ parser and type-checker support is absent.
 
 ## See also
 
-- [Operators](../01-basics/04-operators.md) for the math alias table.
-- [Collections](../02-intermediate/08-collections.md)
-- [Match expressions](../02-intermediate/14-match.md)
+- [Operators](../01-basics/004-operators.md) for the math alias table.
+- [Collections](../02-intermediate/009-collections.md)
+- [Match expressions](../02-intermediate/015-match.md)

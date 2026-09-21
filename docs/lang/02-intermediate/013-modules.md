@@ -1,6 +1,14 @@
+---
+sep: 013
+status: partial
+proposed: 2026-09-11
+approved: 2026-09-11
+implemented: 
+superseded-by:
+---
 # Modules and Imports
 
-> **Status:** parser-only
+> **Status:** partial
 
 ## Overview
 
@@ -55,9 +63,9 @@ program body.
 
 ## See also
 
-- [Decorators](13-decorators.md) for `@expr` declarations that follow imports.
-- [Functions](../01-basics/07-functions.md) for declarations that imports
+- [Decorators](014-decorators.md) for `@expr` declarations that follow imports.
+- [Functions](../01-basics/007-functions.md) for declarations that imports
   bring into scope.
-- [Primitive types](../01-basics/03-primitive-types.md) for imported type
+- [Primitive types](../01-basics/003-primitive-types.md) for imported type
   names.
 - [Intermediate index](README.md)

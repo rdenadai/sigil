@@ -1,3 +1,11 @@
+---
+sep: 014
+status: reserved
+proposed: 2026-09-11
+approved: 
+implemented: 
+superseded-by:
+---
 # Decorators
 
 > **Status:** reserved
@@ -53,9 +61,9 @@ fn handle(request: Request) -> Response:
 
 ## See also
 
-- [Modules and imports](12-modules.md) for the symbols decorators typically
+- [Modules and imports](013-modules.md) for the symbols decorators typically
   consume.
-- [Functions](../01-basics/07-functions.md) for declarations that decorators
+- [Functions](../01-basics/007-functions.md) for declarations that decorators
   precede.
-- [Macros](../04-expert/25-macros.md) for the other metaprogramming surface.
+- [Macros](../04-expert/027-macros.md) for the other metaprogramming surface.
 - [Intermediate index](README.md)

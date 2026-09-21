@@ -37,8 +37,10 @@ tests/
   lexer/  parser/  analyzer/  codegen/  cli/  e2e/  performance/
   test_examples.py  parse-every-example gate; 15-25 are xfail strict
 docs/
-  lang/        language reference, numeric reading order
+  lang/        language reference; each page is a SEP
+  proposals/   new design ideas before they graduate to lang/
   examples/    runnable .sl samples; numbering mirrors docs/lang/
+  SEP-INDEX.md global index of all SEPs
 conftest.py    shared fixtures: lex, parse, find_first, find_all
 pyproject.toml requires-python >=3.13; deps: llvmlite
                dev: ruff, mypy, pytest, pytest-cov
@@ -84,6 +86,27 @@ filesystem.
      bundle a split into a feature, fix, or doc PR.**
 10. One logical change per commit. Subject is for humans, body explains
     *why* (the diff shows *what*).
+
+## Language design (SEPs)
+
+Every feature page under `docs/lang/` is a Sigil Enhancement Proposal
+(SEP). Filenames carry a 3-digit prefix (`001` to `027`); the global
+index is `docs/SEP-INDEX.md`. New ideas that have no feature page yet
+live in `docs/proposals/` until they are accepted.
+
+Frontmatter schema (all fields ISO date `YYYY-MM-DD` or empty):
+
+- `sep`: 3-digit ID matching the filename prefix
+- `status`: `proposed | accepted | partial | implemented | reserved | rejected | superseded`
+- `proposed`: when the proposal first landed
+- `approved`: when the design was accepted (status moved off `proposed`)
+- `implemented`: when end-to-end pipeline coverage was reached
+- `superseded-by`: ID of the replacement SEP, when applicable
+
+When a proposal is accepted, move it from `docs/proposals/` into
+`docs/lang/<difficulty>/` and renumber the filename to fit the target
+section's running sequence. Bump `status` from `accepted` to `partial`
+or `implemented` as the pipeline fills in.
 11. Every change lives in a worktree. New features, fixes, refactors, and
     docs changes branch off `main` (or the active release branch) in their
     own worktree. Use the helper:
