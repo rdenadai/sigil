@@ -102,6 +102,43 @@ filesystem.
     - Push and PR from the worktree. After merge, remove with
       `git worktree remove .worktrees/<branch>`.
 
+## Pull requests (Forgejo)
+
+Push the worktree branch, then create the PR through the Forgejo REST
+API. The token must live in an environment variable; export it in a
+separate step so the shell expands the value when curl runs. Never
+inline a real token in shell history, scripts, or commits.
+
+```sh
+# 1. Push the worktree branch (preserves the upstream tracking ref).
+git push -u origin HEAD
+
+# 2. Export the token. Substitute a real token here; revoke after use.
+export FORGEJO_TOKEN="<forgejo-access-token>"
+
+# 3. Create the PR. Replace <owner>, <repo>, <branch>, <pr-title>,
+#    and <pr-body> with real values. Read <pr-body> from a file with
+#    jq --rawfile to avoid shell-quoting pitfalls:
+#        --arg body "$(cat /tmp/pr-body.md)"
+#    is unsafe when the body contains backticks or unescaped quotes.
+curl -fsS -X POST \
+    "https://git.rdenadai.dev/api/v1/repos/<owner>/<repo>/pulls" \
+    -H "Authorization: token ${FORGEJO_TOKEN}" \
+    -H "Content-Type: application/json" \
+    --data "$(jq -n \
+        --arg title "<pr-title>" \
+        --arg head "<branch>" \
+        --arg base "main" \
+        --arg body "$(cat <pr-body-file>)" \
+        '{title:$title, head:$head, base:$base, body:$body}')"
+```
+
+Trap: a one-liner such as `FORGEJO_TOKEN=... curl ... -H
+"Authorization: token $FORGEJO_TOKEN"` expands to an empty
+`Authorization` header because the shell resolves `$FORGEJO_TOKEN`
+before the variable assignment is visible to curl. Always export the
+variable first, then run curl in a separate command.
+
 ## Commits (semantic / Conventional Commits)
 
 Format: `<type>(<scope>): <subject>`
