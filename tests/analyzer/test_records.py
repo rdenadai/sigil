@@ -180,18 +180,19 @@ def test_record_rejects_union_with_forbidden_value() -> None:
     )
 
 
-def test_record_rejects_result_until_its_abi_is_supported() -> None:
-    rejects(
+def test_record_accepts_result_field() -> None:
+    result = analyze(
         """
-        record Invalid:
+        record Valid:
             value: Result[int32, int32]
         """,
-        "Record field cannot store Result",
     )
 
+    assert result["symbols"]["Valid"].fields["value"].type.name == "Result[int32, int32]"
 
-def test_generic_record_application_rejects_unsupported_nested_types() -> None:
-    rejects(
+
+def test_generic_record_application_accepts_nested_result() -> None:
+    result = analyze(
         """
         record Box[T]:
             value: T
@@ -199,8 +200,9 @@ def test_generic_record_application_rejects_unsupported_nested_types() -> None:
         fn take(value: Box[Result[int32, int32]]) -> None:
             return
         """,
-        "unsupported value ABI",
     )
+
+    assert result["symbols"]["Box"].type_parameters == ("T",)
 
 
 def test_record_conforms_to_field_only_protocol() -> None:

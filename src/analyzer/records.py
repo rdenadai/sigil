@@ -29,7 +29,7 @@ from src.parser.schema import ASTNode
 
 class RecordAnalyzerMixin:
     def _validate_record_application_type(self, semantic_type: SemanticType, node: ASTNode) -> None:
-        if isinstance(semantic_type, (ResultType, UnionType)):
+        if isinstance(semantic_type, UnionType):
             self._raise_error("Record field cannot store unsupported value ABI", node, TypeMismatchError)
         if isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, RecordType):
             symbol = self.current_scope.lookup(semantic_type.base.name)
@@ -76,7 +76,12 @@ class RecordAnalyzerMixin:
                     self._raise_error(f"Duplicate record field '{declaration.name}'", member)
                 default = member.children[0] if member.children else None
                 if default is not None:
-                    value = self._safe_visit(default)
+                    previous_expected = self._expected_expression_type
+                    self._expected_expression_type = field_type
+                    try:
+                        value = self._safe_visit(default)
+                    finally:
+                        self._expected_expression_type = previous_expected
                     if self._contains_type_parameter(field_type):
                         self._raise_error(
                             f"Generic record field default for '{declaration.name}' cannot depend on a type parameter",
@@ -108,10 +113,8 @@ class RecordAnalyzerMixin:
         self._record_type(node, record.type)
 
     def _validate_record_storage(self, semantic_type: SemanticType, node: ASTNode) -> None:
-        if isinstance(semantic_type, (ResultType, UnionType)):
-            self._raise_error(
-                "Record field cannot store Result until its value ABI is supported", node, TypeMismatchError
-            )
+        if isinstance(semantic_type, UnionType):
+            self._raise_error("Record field cannot store unsupported value ABI", node, TypeMismatchError)
         if isinstance(semantic_type, (ClassType, ProtocolType, FunctionType)) or semantic_type == CALLABLE:
             self._raise_error(f"Record field cannot store '{semantic_type}'", node, TypeMismatchError)
         if isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, (ClassType, ProtocolType)):

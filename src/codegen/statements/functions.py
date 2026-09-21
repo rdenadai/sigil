@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from llvmlite import ir
 
-from src.analyzer.types import ArrayType, FunctionType, NONE, OptionType
+from src.analyzer.types import ArrayType, FunctionType, NONE, OptionType, ResultType
 from src.parser.schema import ASTType
 
 
@@ -35,6 +35,7 @@ class FunctionsCodegenMixin:
         self._map_locals = []
         self._class_locals = []
         self._option_locals = []
+        self._expression_temporaries = []
         self._closure_locals = {}
         self._loop_targets = []
         self._is_constructor = False
@@ -84,7 +85,7 @@ class FunctionsCodegenMixin:
                     self._emit_expression(
                         statement.children[0],
                         current_return_type
-                        if isinstance(current_return_type, (ArrayType, OptionType))
+                        if isinstance(current_return_type, (ArrayType, OptionType, ResultType))
                         or self._protocol_value_type(current_return_type)
                         else None,
                     )
@@ -109,7 +110,7 @@ class FunctionsCodegenMixin:
                 value = self._emit_expression(statement)
                 if statement.value != "super":
                     self._release_managed(value, self._analysis["node_types"].get(id(statement)))
-            elif statement.type in {ASTType.UNARY_EXPRESSION, ASTType.TERNARY_EXPRESSION}:
+            elif statement.type in {ASTType.UNARY_EXPRESSION, ASTType.TERNARY_EXPRESSION, ASTType.TRY_EXPRESSION}:
                 value = self._emit_expression(statement)
                 self._release_managed(value, self._analysis["node_types"].get(id(statement)))
             elif statement.type == ASTType.CLASS_MEMBER_ACCESS:

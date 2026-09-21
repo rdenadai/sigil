@@ -351,6 +351,8 @@ class AnalyzerBase(NodeVisitor):
         if name == "option" and len(args) == 1:
             return OptionType(args[0])
         if name == "result" and len(args) == 2:
+            if NONE in args:
+                self._raise_error("Result payload cannot be None", node)
             return ResultType(args[0], args[1])
         if name == "union":
             return UnionType(args)

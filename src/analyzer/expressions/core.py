@@ -139,8 +139,14 @@ class ExpressionAnalyzerMixin(
 
     def _visit_BinaryExpression(self, node: ASTNode) -> ASTNode:
         left = self._safe_visit(node.children[0])
-        right = self._safe_visit(node.children[1])
         left_type = self._node_type(left) if isinstance(left, ASTNode) else UNKNOWN
+        previous_expected = self._expected_expression_type
+        if isinstance(left_type, ResultType):
+            self._expected_expression_type = left_type
+        try:
+            right = self._safe_visit(node.children[1])
+        finally:
+            self._expected_expression_type = previous_expected
         right_type = self._node_type(right) if isinstance(right, ASTNode) else UNKNOWN
         if isinstance(left_type, UnknownType) or isinstance(right_type, UnknownType):
             return self._record_type(node, UnknownType("binary operand")) and node
@@ -241,7 +247,15 @@ class ExpressionAnalyzerMixin(
     def _visit_AssignmentExpression(self, node: ASTNode) -> ASTNode:
         """Analyze an assignment and validate its target and value types."""
         left = node.children[0]
-        right = self._safe_visit(node.children[1])
+        previous_expected = self._expected_expression_type
+        if left.type == ASTType.IDENTIFIER:
+            target = self.current_scope.lookup(left.value)
+            if isinstance(target, VariableSymbol):
+                self._expected_expression_type = target.type
+        try:
+            right = self._safe_visit(node.children[1])
+        finally:
+            self._expected_expression_type = previous_expected
         right_type = self._node_type(right)
         if isinstance(right_type, UnknownType):
             return self._record_type(node, right_type) and node
@@ -414,7 +428,18 @@ class ExpressionAnalyzerMixin(
         return node
 
     def _visit_TryExpression(self, node: ASTNode) -> ASTNode:
-        value = self._safe_visit(node.children[0])
+        previous_expected = self._expected_expression_type
+        expected_return = self._function_return_types[-1] if self._function_return_types else None
+        if isinstance(expected_return, ResultType) and previous_expected is not None:
+            self._expected_expression_type = (
+                previous_expected
+                if isinstance(previous_expected, ResultType)
+                else ResultType(previous_expected, expected_return.error)
+            )
+        try:
+            value = self._safe_visit(node.children[0])
+        finally:
+            self._expected_expression_type = previous_expected
         value_type = self._node_type(value)
         if isinstance(value_type, ResultType):
             if not self._function_return_types or not isinstance(self._function_return_types[-1], ResultType):
@@ -478,8 +503,13 @@ class ExpressionAnalyzerMixin(
             )
         self._function_return_types.append(return_type)
         self._loop_depth = 0
-        for child in node.children:
-            self._safe_visit(child)
+        previous_expected = self._expected_expression_type
+        self._expected_expression_type = return_type
+        try:
+            for child in node.children:
+                self._safe_visit(child)
+        finally:
+            self._expected_expression_type = previous_expected
         self._function_return_types.pop()
         self._loop_depth = previous_loop_depth
         self._leave_scope(previous_scope)

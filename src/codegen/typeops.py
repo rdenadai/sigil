@@ -20,6 +20,7 @@ from src.analyzer.types import (
     RecordType,
     MapType,
     OptionType,
+    ResultType,
     SemanticType,
     TupleType,
 )
@@ -60,6 +61,11 @@ class TypeOpsCodegenMixin:
             or (isinstance(semantic_type, ArrayType) and self._type_ops_supported(semantic_type.element, seen))
             or (isinstance(semantic_type, OptionType) and self._type_ops_supported(semantic_type.inner, seen))
             or (
+                isinstance(semantic_type, ResultType)
+                and self._type_ops_supported(semantic_type.success, seen)
+                and self._type_ops_supported(semantic_type.error, seen)
+            )
+            or (
                 isinstance(semantic_type, TupleType)
                 and all(self._type_ops_supported(element, seen) for element in semantic_type.elements)
             )
@@ -95,6 +101,8 @@ class TypeOpsCodegenMixin:
             return self._type_ops_copy_owns(semantic_type.element)
         if isinstance(semantic_type, OptionType):
             return self._type_ops_copy_owns(semantic_type.inner)
+        if isinstance(semantic_type, ResultType):
+            return self._type_ops_copy_owns(semantic_type.success) or self._type_ops_copy_owns(semantic_type.error)
         if isinstance(semantic_type, TupleType):
             return any(self._type_ops_copy_owns(element) for element in semantic_type.elements)
         return False
@@ -109,6 +117,8 @@ class TypeOpsCodegenMixin:
             callbacks = self._emit_array_type_ops(semantic_type)
         elif isinstance(semantic_type, OptionType):
             callbacks = self._emit_option_type_ops(semantic_type)
+        elif isinstance(semantic_type, ResultType):
+            callbacks = self._emit_result_type_ops(semantic_type)
         elif isinstance(semantic_type, TupleType):
             callbacks = self._emit_tuple_type_ops(semantic_type)
         elif isinstance(semantic_type, RecordType) or (
@@ -268,6 +278,130 @@ class TypeOpsCodegenMixin:
         payload_hash = builder.select(present, payload_hash, ir.Constant(ir.IntType(64), 0))
         builder.ret(builder.xor(payload_hash, builder.zext(present, ir.IntType(64))))
         return (*callbacks, hash_function)
+
+    def _emit_result_type_ops(self, semantic_type: ResultType) -> tuple[ir.Function, ...]:
+        success_callbacks = self._emit_type_ops_callbacks(semantic_type.success)
+        error_callbacks = self._emit_type_ops_callbacks(semantic_type.error)
+        value_type = self._type_ops_llvm_type(semantic_type)
+        pointer = ir.IntType(8).as_pointer()
+
+        callbacks: list[ir.Function] = []
+        for operation, index in (("copy", 0), ("retain", 1), ("release", 2), ("freeze", 3)):
+            return_type = ir.VoidType() if operation != "freeze" else ir.IntType(1)
+            arguments = (pointer, pointer) if operation == "copy" else (pointer,)
+            function = self._new_type_ops_function(
+                f".sigil.typeops.{semantic_type}.{operation}", return_type, arguments
+            )
+            builder = ir.IRBuilder(function.append_basic_block("entry"))
+            source = function.args[1] if operation == "copy" else function.args[0]
+            tag = builder.load(self._typed_field_pointer(builder, source, value_type, 0))
+            if operation == "copy":
+                builder.store(ir.Constant(value_type, None), builder.bitcast(function.args[0], value_type.as_pointer()))
+            success_block = function.append_basic_block("ok")
+            error_block = function.append_basic_block("err")
+            merge_block = function.append_basic_block("merge")
+            builder.cbranch(builder.icmp_unsigned("==", tag, ir.Constant(ir.IntType(8), 1)), success_block, error_block)
+            builder.position_at_end(success_block)
+            success_result = None
+            error_result = None
+            if operation == "copy":
+                destination = self._field_pointer(builder, function.args[0], value_type, 1)
+                source_field = self._field_pointer(builder, source, value_type, 1)
+                builder.call(success_callbacks[index], (destination, source_field))
+            else:
+                field = self._field_pointer(builder, source, value_type, 1)
+                success_result = builder.call(success_callbacks[index], (field,))
+            builder.branch(merge_block)
+            builder.position_at_end(error_block)
+            if operation == "copy":
+                destination = self._field_pointer(builder, function.args[0], value_type, 2)
+                source_field = self._field_pointer(builder, source, value_type, 2)
+                builder.call(error_callbacks[index], (destination, source_field))
+            else:
+                field = self._field_pointer(builder, source, value_type, 2)
+                error_result = builder.call(error_callbacks[index], (field,))
+            builder.branch(merge_block)
+            builder.position_at_end(merge_block)
+            if operation == "copy":
+                builder.store(
+                    tag,
+                    self._typed_field_pointer(builder, function.args[0], value_type, 0),
+                )
+                builder.ret_void()
+            else:
+                if operation == "freeze":
+                    result_value = builder.phi(ir.IntType(1))
+                    result_value.add_incoming(success_result, success_block)
+                    result_value.add_incoming(error_result, error_block)
+                    builder.ret(result_value)
+                else:
+                    builder.ret_void()
+            callbacks.append(function)
+
+        equal = self._new_type_ops_function(f".sigil.typeops.{semantic_type}.equal", ir.IntType(1), (pointer, pointer))
+        builder = ir.IRBuilder(equal.append_basic_block("entry"))
+        left_tag = builder.load(self._typed_field_pointer(builder, equal.args[0], value_type, 0))
+        right_tag = builder.load(self._typed_field_pointer(builder, equal.args[1], value_type, 0))
+        same_block = equal.append_basic_block("same_tag")
+        different_block = equal.append_basic_block("different_tag")
+        merge_block = equal.append_basic_block("merge")
+        builder.cbranch(builder.icmp_unsigned("==", left_tag, right_tag), same_block, different_block)
+        builder.position_at_end(same_block)
+        ok_block = equal.append_basic_block("both_ok")
+        err_block = equal.append_basic_block("both_err")
+        builder.cbranch(builder.icmp_unsigned("==", left_tag, ir.Constant(ir.IntType(8), 1)), ok_block, err_block)
+        builder.position_at_end(ok_block)
+        ok_equal = builder.call(
+            success_callbacks[4],
+            (
+                self._field_pointer(builder, equal.args[0], value_type, 1),
+                self._field_pointer(builder, equal.args[1], value_type, 1),
+            ),
+        )
+        builder.branch(merge_block)
+        builder.position_at_end(err_block)
+        err_equal = builder.call(
+            error_callbacks[4],
+            (
+                self._field_pointer(builder, equal.args[0], value_type, 2),
+                self._field_pointer(builder, equal.args[1], value_type, 2),
+            ),
+        )
+        builder.branch(merge_block)
+        builder.position_at_end(different_block)
+        builder.branch(merge_block)
+        builder.position_at_end(merge_block)
+        equal_result = builder.phi(ir.IntType(1))
+        equal_result.add_incoming(ok_equal, ok_block)
+        equal_result.add_incoming(err_equal, err_block)
+        equal_result.add_incoming(ir.Constant(ir.IntType(1), 0), different_block)
+        builder.ret(equal_result)
+        callbacks.append(equal)
+
+        hash_function = self._new_type_ops_function(f".sigil.typeops.{semantic_type}.hash", ir.IntType(64), (pointer,))
+        builder = ir.IRBuilder(hash_function.append_basic_block("entry"))
+        tag = builder.load(self._typed_field_pointer(builder, hash_function.args[0], value_type, 0))
+        ok_hash_block = hash_function.append_basic_block("ok")
+        err_hash_block = hash_function.append_basic_block("err")
+        merge_hash_block = hash_function.append_basic_block("merge")
+        builder.cbranch(builder.icmp_unsigned("==", tag, ir.Constant(ir.IntType(8), 1)), ok_hash_block, err_hash_block)
+        builder.position_at_end(ok_hash_block)
+        ok_hash = builder.call(
+            success_callbacks[5], (self._field_pointer(builder, hash_function.args[0], value_type, 1),)
+        )
+        builder.branch(merge_hash_block)
+        builder.position_at_end(err_hash_block)
+        err_hash = builder.call(
+            error_callbacks[5], (self._field_pointer(builder, hash_function.args[0], value_type, 2),)
+        )
+        builder.branch(merge_hash_block)
+        builder.position_at_end(merge_hash_block)
+        hash_result = builder.phi(ir.IntType(64))
+        hash_result.add_incoming(ok_hash, ok_hash_block)
+        hash_result.add_incoming(err_hash, err_hash_block)
+        builder.ret(builder.xor(hash_result, builder.zext(tag, ir.IntType(64))))
+        callbacks.append(hash_function)
+        return tuple(callbacks)
 
     def _emit_handle_type_ops(self, semantic_type: SemanticType) -> tuple[ir.Function, ...]:
         pointer = ir.IntType(8).as_pointer()
@@ -500,6 +634,11 @@ class TypeOpsCodegenMixin:
             return self._round_up(1, self._type_ops_alignment(semantic_type.inner)) + self._type_ops_size(
                 semantic_type.inner
             )
+        if isinstance(semantic_type, ResultType):
+            offset = 1
+            for variant in (semantic_type.success, semantic_type.error):
+                offset = self._round_up(offset, self._type_ops_alignment(variant)) + self._type_ops_size(variant)
+            return self._round_up(offset, self._type_ops_alignment(semantic_type))
         if isinstance(semantic_type, TupleType):
             offset = 0
             for element in semantic_type.elements:
@@ -526,6 +665,8 @@ class TypeOpsCodegenMixin:
             return self._type_ops_alignment(semantic_type.element)
         if isinstance(semantic_type, OptionType):
             return max(1, self._type_ops_alignment(semantic_type.inner))
+        if isinstance(semantic_type, ResultType):
+            return max(self._type_ops_alignment(semantic_type.success), self._type_ops_alignment(semantic_type.error))
         if isinstance(semantic_type, TupleType):
             return max((self._type_ops_alignment(element) for element in semantic_type.elements), default=1)
         if isinstance(semantic_type, RecordType) or (
@@ -563,6 +704,8 @@ class TypeOpsCodegenMixin:
             return ir.ArrayType(self._type_ops_llvm_type(semantic_type.element), semantic_type.length)
         if isinstance(semantic_type, OptionType):
             return ir.LiteralStructType([ir.IntType(1), self._type_ops_llvm_type(semantic_type.inner)])
+        if isinstance(semantic_type, ResultType):
+            return self._llvm_type(semantic_type)
         if isinstance(semantic_type, TupleType):
             return ir.LiteralStructType([self._type_ops_llvm_type(element) for element in semantic_type.elements])
         if isinstance(semantic_type, (CollectionType, MapType, ClassType)) or (

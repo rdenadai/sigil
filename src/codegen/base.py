@@ -412,11 +412,11 @@ class CodegenBase:
         if isinstance(semantic_type, OptionType):
             return ir.LiteralStructType([ir.IntType(1), self._llvm_type(semantic_type.inner)])
         if isinstance(semantic_type, ResultType):
+            if semantic_type.success == NONE or semantic_type.error == NONE:
+                raise CodegenError("Result payload cannot be None")
             success = self._llvm_type(semantic_type.success)
             error = self._llvm_type(semantic_type.error)
-            if success != error:
-                raise CodegenError("Result values with different payload types are not lowered yet")
-            return ir.LiteralStructType([ir.IntType(1), success])
+            return ir.LiteralStructType([ir.IntType(8), success, error])
         if isinstance(semantic_type, UnionType):
             return ir.LiteralStructType([ir.IntType(8), ir.IntType(64)])
         raise CodegenError(f"Unsupported LLVM type: {semantic_type}")

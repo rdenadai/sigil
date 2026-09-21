@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from llvmlite import ir
 
-from src.analyzer.types import ArrayType, ClassType, GenericType, OptionType, RecordType, TupleType
+from src.analyzer.types import ArrayType, ClassType, GenericType, OptionType, RecordType, ResultType, TupleType
 from src.parser.schema import ASTType
 
 
@@ -245,6 +245,7 @@ class AssignmentsCodegenMixin:
             self._managed_runtime(target_type, "release") is not None
             or (isinstance(target_type, OptionType) and self._managed_runtime(target_type.inner, "release") is not None)
             or (isinstance(target_type, OptionType) and self._managed_value_needs_traversal(target_type.inner))
+            or (isinstance(target_type, ResultType) and self._managed_value_needs_traversal(target_type))
             or (isinstance(target_type, TupleType) and self._managed_value_needs_traversal(target_type))
             or isinstance(target_type, ArrayType)
             or (

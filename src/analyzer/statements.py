@@ -66,6 +66,9 @@ class StatementAnalyzerMixin(AnalyzerBase):
         self._expected_expression_type = (
             declared_hint
             if isinstance(declared_hint, FunctionType)
+            or isinstance(declared_hint, ResultType)
+            or self._nested_result_context(declared_hint) is not None
+            or value_node.type == ASTType.TRY_EXPRESSION
             or (isinstance(declared_hint, GenericType) and isinstance(declared_hint.base, RecordType))
             else None
         )

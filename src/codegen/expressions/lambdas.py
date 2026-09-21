@@ -8,6 +8,7 @@ from llvmlite import ir
 from src.analyzer.types import (
     NONE,
     FunctionType,
+    ResultType,
 )
 from src.parser.schema import ASTNode, ASTType
 
@@ -109,6 +110,7 @@ class LambdasCodegenMixin:
             self._generic_local_slots,
             getattr(self, "_current_return_type", None),
             getattr(self, "_recursive_functions", {}),
+            getattr(self, "_expression_temporaries", []),
         )
         self._builder = ir.IRBuilder(function.append_basic_block("entry"))
         self._locals = {}
@@ -117,6 +119,7 @@ class LambdasCodegenMixin:
         self._list_locals, self._set_locals, self._map_locals = [], [], []
         self._class_locals, self._option_locals, self._closure_locals = [], [], {}
         self._generic_local_slots = {}
+        self._expression_temporaries = []
         self._current_return_type = signature.returns
         if capture_names:
             environment_argument = function.args[0]
@@ -159,6 +162,7 @@ class LambdasCodegenMixin:
             self._generic_local_slots,
             self._current_return_type,
             self._recursive_functions,
+            self._expression_temporaries,
         ) = saved
         closure_type = self._callable_value_type(signature)
         closure = self._builder.insert_value(ir.Constant(closure_type, None), function, 0, name="local_function")
@@ -257,10 +261,24 @@ class LambdasCodegenMixin:
         saved_locals = self._locals
         saved_types = self._local_semantic_types
         saved_captures = self._active_captures
+        saved_list_locals = self._list_locals
+        saved_set_locals = self._set_locals
+        saved_map_locals = self._map_locals
+        saved_class_locals = self._class_locals
+        saved_option_locals = self._option_locals
+        saved_closure_locals = self._closure_locals
+        saved_current_return_type = getattr(self, "_current_return_type", None)
+        saved_lambda_parameters = getattr(self, "_active_lambda_parameters", [])
+        saved_expression_temporaries = getattr(self, "_expression_temporaries", [])
         self._builder = ir.IRBuilder(function.append_basic_block("entry"))
         self._locals = {}
         self._local_semantic_types = {}
         self._active_captures = {}
+        self._list_locals, self._set_locals, self._map_locals = [], [], []
+        self._class_locals, self._option_locals, self._closure_locals = [], [], {}
+        self._current_return_type = signature.returns
+        self._active_lambda_parameters = []
+        self._expression_temporaries = []
         environment_argument = function.args[0]
         argument_offset = 1
         if capture_names:
@@ -284,9 +302,16 @@ class LambdasCodegenMixin:
         ]
         for slot, parameter_type in managed_parameters:
             self._retain_managed(self._builder.load(slot, name="lambda_parameter"), parameter_type)
+            self._active_lambda_parameters.append((slot, parameter_type))
         if len(node.children) != 1:
             raise self._error("Only expression-bodied lambdas are lowered")
         value = self._emit_expression(node.children[0])
+        if node.children[0].type == ASTType.TRY_EXPRESSION and isinstance(signature.returns, ResultType):
+            source_type = self._analysis["node_types"].get(id(node.children[0]))
+            value = self._coerce_option_payload(value, signature.returns.success, source_type=source_type)
+            result = ir.Constant(self._llvm_type(signature.returns), None)
+            result = self._builder.insert_value(result, ir.Constant(ir.IntType(8), 1), 0)
+            value = self._builder.insert_value(result, value, 1)
         if node.children[0].type in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
             self._retain_managed(value, self._analysis["node_types"].get(id(node.children[0])))
         for slot, parameter_type in managed_parameters:
@@ -296,6 +321,15 @@ class LambdasCodegenMixin:
         self._locals = saved_locals
         self._local_semantic_types = saved_types
         self._active_captures = saved_captures
+        self._list_locals = saved_list_locals
+        self._set_locals = saved_set_locals
+        self._map_locals = saved_map_locals
+        self._class_locals = saved_class_locals
+        self._option_locals = saved_option_locals
+        self._closure_locals = saved_closure_locals
+        self._current_return_type = saved_current_return_type
+        self._active_lambda_parameters = saved_lambda_parameters
+        self._expression_temporaries = saved_expression_temporaries
         closure_type = self._callable_value_type(signature)
         closure = self._builder.insert_value(ir.Constant(closure_type, None), function, 0, name="closure_function")
         closure_environment = (

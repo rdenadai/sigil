@@ -46,3 +46,32 @@ def test_ok_constructor_matches_result_return_type() -> None:
     )
 
     assert result["body"]
+
+
+@pytest.mark.parametrize(
+    "expression",
+    ["Ok('bad')", "Err(1)"],
+)
+def test_result_constructor_rejects_payload_for_wrong_arm(expression: str) -> None:
+    with pytest.raises(ExceptionGroup) as error:
+        analyze(
+            f"""
+            fn compute() -> Result[int32, string]:
+                return {expression}
+            """
+        )
+
+    assert any(isinstance(item, TypeMismatchError) for item in error.value.exceptions)
+
+
+@pytest.mark.parametrize("expression", ["Err()", "Err('a', 'b')"])
+def test_err_constructor_requires_one_argument(expression: str) -> None:
+    with pytest.raises(ExceptionGroup) as error:
+        analyze(
+            f"""
+            fn compute() -> Result[int32, string]:
+                return {expression}
+            """
+        )
+
+    assert "expects one argument" in str(error.value)

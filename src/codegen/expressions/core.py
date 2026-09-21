@@ -18,6 +18,7 @@ from src.analyzer.types import (
     RecordType,
     MapType,
     OptionType,
+    ResultType,
     TupleType,
     UnionType,
 )
@@ -45,7 +46,8 @@ class CoreCodegenMixin:
                     ASTType.BOOLEAN_LITERAL,
                     ASTType.STRING_LITERAL,
                 }
-                or isinstance(expected_type, (OptionType, UnionType))
+                or isinstance(expected_type, (OptionType, ResultType, UnionType))
+                or (node.type == ASTType.TRY_EXPRESSION and not isinstance(expected_type, ResultType))
             )
             else self._analysis["node_types"].get(id(node))
         )
@@ -53,6 +55,14 @@ class CoreCodegenMixin:
             semantic_type = self._local_semantic_types.get(str(node.value), semantic_type)
         if semantic_type is not None and self._type_substitutions:
             semantic_type = self._substitute_type(semantic_type, self._type_substitutions)
+        actual_type = self._analysis["node_types"].get(id(node))
+        if (
+            isinstance(expected_type, ResultType)
+            and isinstance(actual_type, ResultType)
+            and actual_type != expected_type
+            and not self._has_unknown(actual_type)
+        ):
+            return self._coerce_result_value(self._emit_expression(node), actual_type, expected_type)
         if expected_type is not None and self._protocol_value_type(expected_type):
             actual_type = self._analysis["node_types"].get(id(node))
             if self._protocol_value_type(actual_type):
@@ -216,8 +226,22 @@ class CoreCodegenMixin:
                 self._emit_constructor_chain(self._current_class, next_index, values)
                 return receiver
             if node.value in {"Ok", "Err"}:
-                payload = self._emit_expression(node.children[0])
-                return ir.Constant(llvm_type, [ir.Constant(ir.IntType(1), 1 if node.value == "Ok" else 0), payload])
+                if not isinstance(semantic_type, ResultType):
+                    raise self._error(f"{node.value} requires a concrete Result type")
+                is_ok = node.value == "Ok"
+                payload_type = semantic_type.success if is_ok else semantic_type.error
+                payload = self._emit_expression(node.children[0], payload_type)
+                payload = self._coerce_option_payload(
+                    payload,
+                    payload_type,
+                    node=node.children[0],
+                    source_type=self._analysis["node_types"].get(id(node.children[0])),
+                )
+                if node.children[0].type in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
+                    self._retain_managed(payload, payload_type)
+                value = ir.Constant(llvm_type, None)
+                value = self._builder.insert_value(value, ir.Constant(ir.IntType(8), 1 if is_ok else 0), 0)
+                return self._builder.insert_value(value, payload, 1 if is_ok else 2)
             if node.value == "print":
                 return self._emit_builtin_print(node)
             if node.value == "input":
@@ -342,6 +366,8 @@ class CoreCodegenMixin:
             return self._emit_unary_expression(node, semantic_type)
         if node.type == ASTType.TERNARY_EXPRESSION:
             return self._emit_ternary_expression(node, semantic_type)
+        if node.type == ASTType.TRY_EXPRESSION:
+            return self._emit_try_expression(node, semantic_type)
         if node.type == ASTType.CLASS_MEMBER_ACCESS:
             return self._emit_member_access(node)
         if node.type == ASTType.ASSIGNMENT_EXPRESSION:
@@ -369,27 +395,15 @@ class CoreCodegenMixin:
                 return self._builder.fcmp_ordered(predicate, left, right, name="comparison")
             if operator in {"==", "!="}:
                 record_type = self._analysis["node_types"].get(id(node.children[0]))
-                if isinstance(record_type, RecordType) or (
-                    isinstance(record_type, GenericType) and isinstance(record_type.base, RecordType)
+                if (
+                    isinstance(record_type, RecordType)
+                    or (isinstance(record_type, GenericType) and isinstance(record_type.base, RecordType))
+                    or isinstance(record_type, OptionType)
+                    or isinstance(record_type, ResultType)
                 ):
-                    left_slot = self._builder.alloca(left.type, name="record_left")
-                    right_slot = self._builder.alloca(right.type, name="record_right")
-                    self._builder.store(left, left_slot)
-                    self._builder.store(right, right_slot)
-                    descriptor = self._type_ops_descriptor(record_type)
-                    equal = self._builder.load(
-                        self._builder.gep(descriptor, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 7)])
-                    )
-                    equal_type = ir.FunctionType(
-                        ir.IntType(1), (ir.IntType(8).as_pointer(), ir.IntType(8).as_pointer())
-                    )
-                    result = self._builder.call(
-                        self._builder.bitcast(equal, equal_type.as_pointer()),
-                        (self._void_pointer(left_slot), self._void_pointer(right_slot)),
-                        name="record_equal",
-                    )
+                    result = self._emit_typeops_equality(left, right, record_type)
                     return (
-                        self._builder.xor(result, ir.Constant(ir.IntType(1), 1), name="record_not_equal")
+                        self._builder.xor(result, ir.Constant(ir.IntType(1), 1), name="tagged_not_equal")
                         if operator == "!="
                         else result
                     )
@@ -417,6 +431,14 @@ class CoreCodegenMixin:
                     left = self._promote_to_complex(left, node.children[0])
                 if not self._is_complex_value(right):
                     right = self._promote_to_complex(right, node.children[1])
+            left_type = self._analysis["node_types"].get(id(node.children[0]))
+            if operator in {"==", "!="} and isinstance(left_type, (OptionType, ResultType)):
+                result = self._emit_typeops_equality(left, right, left_type)
+                return (
+                    self._builder.xor(result, ir.Constant(ir.IntType(1), 1), name="tagged_not_equal")
+                    if operator == "!="
+                    else result
+                )
             if operator in {"==", "!="} and self._is_complex_value(left) and self._is_complex_value(right):
                 return self._emit_complex_compare(operator, left, right)
             if isinstance(llvm_type, ir.IntType):
@@ -469,6 +491,22 @@ class CoreCodegenMixin:
         if node.type == ASTType.CAST_EXPRESSION:
             return self._emit_cast_expression(node)
         raise self._error(f"Unsupported main expression: {node.type.value}")
+
+    def _emit_typeops_equality(self, left: ir.Value, right: ir.Value, semantic_type: object) -> ir.Value:
+        left_slot = self._builder.alloca(left.type, name="tagged_left")
+        right_slot = self._builder.alloca(right.type, name="tagged_right")
+        self._builder.store(left, left_slot)
+        self._builder.store(right, right_slot)
+        descriptor = self._type_ops_descriptor(semantic_type)
+        equal = self._builder.load(
+            self._builder.gep(descriptor, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 7)])
+        )
+        equal_type = ir.FunctionType(ir.IntType(1), (ir.IntType(8).as_pointer(), ir.IntType(8).as_pointer()))
+        return self._builder.call(
+            self._builder.bitcast(equal, equal_type.as_pointer()),
+            (self._void_pointer(left_slot), self._void_pointer(right_slot)),
+            name="result_equal" if isinstance(semantic_type, ResultType) else "record_equal",
+        )
 
     def _emit_unary_expression(self, node: ASTNode, semantic_type: object) -> ir.Value:
         operand_node = node.children[0]
@@ -586,6 +624,8 @@ class CoreCodegenMixin:
         target_llvm = self._llvm_type(target_type)
         if value.type == target_llvm:
             return value
+        if isinstance(source_type, ResultType) and isinstance(target_type, ResultType):
+            return self._coerce_result_value(value, source_type, target_type)
         if isinstance(target_type, OptionType):
             if isinstance(source_type, OptionType):
                 return self._coerce_option_value(value, source_type, target_type)

@@ -16,6 +16,7 @@ from src.analyzer.types import (
     RecordType,
     MapType,
     OptionType,
+    SemanticType,
     TypeParameterType,
 )
 from src.parser.schema import ASTNode, ASTType
@@ -557,7 +558,9 @@ class CallsCodegenMixin:
                     or self._managed_value_needs_traversal(semantic_type)
                     or self._managed_runtime(semantic_type, "release") is not None
                 ):
-                    temporaries.append((argument, semantic_type))
+                    temporary = (argument, semantic_type)
+                    temporaries.append(temporary)
+                    self._track_expression_temporary(*temporary)
             if bound_names is not None and parameter_index < len(bound_names):
                 self._default_values[bound_names[parameter_index]] = argument
         if bound_arguments is not None:
@@ -584,7 +587,9 @@ class CallsCodegenMixin:
                             or self._managed_value_needs_traversal(semantic_type)
                             or self._managed_runtime(semantic_type, "release") is not None
                         ):
-                            temporaries.append((argument, semantic_type))
+                            temporary = (argument, semantic_type)
+                            temporaries.append(temporary)
+                            self._track_expression_temporary(*temporary)
                     if bound_names is not None and index < len(bound_names):
                         self._default_values[bound_names[index]] = argument
                 arguments.append(evaluated[index])
@@ -594,6 +599,5 @@ class CallsCodegenMixin:
         self._default_types = previous_default_types
         return arguments, temporaries
 
-    def _release_call_temporaries(self, temporaries: list[tuple[ir.Value, object]]) -> None:
-        for value, semantic_type in temporaries:
-            self._release_managed(value, semantic_type)
+    def _release_call_temporaries(self, temporaries: list[tuple[ir.Value, SemanticType]]) -> None:
+        self._release_expression_temporaries(temporaries)

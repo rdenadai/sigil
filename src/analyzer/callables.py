@@ -23,6 +23,13 @@ from src.parser.schema import ASTNode, ASTType
 class CallableAnalyzerMixin:
     """Analyze calls, constructors, and super dispatch."""
 
+    def _nested_result_context(self, semantic_type: SemanticType | None) -> ResultType | None:
+        if isinstance(semantic_type, ResultType):
+            return semantic_type
+        if isinstance(semantic_type, OptionType):
+            return self._nested_result_context(semantic_type.inner)
+        return None
+
     def _visit_CallExpression(self, node: ASTNode) -> ASTNode:
         """Analyze a call expression and bind its arguments."""
         if node.value == "super":
@@ -74,11 +81,22 @@ class CallableAnalyzerMixin:
         signature = symbol.type if isinstance(symbol.type, FunctionType) else symbol.signature
         if not isinstance(signature, FunctionType):
             self._raise_error(f"'{node.value}' is not callable", node)
+        expected_result = self._nested_result_context(self._expected_expression_type)
         if isinstance(symbol, FunctionSymbol) and symbol.is_builtin:
-            arguments = [
-                self._safe_visit(argument.children[0] if argument.type == ASTType.NAMED_ARGUMENT else argument)
+            argument_nodes = [
+                argument.children[0] if argument.type == ASTType.NAMED_ARGUMENT else argument
                 for argument in node.children
             ]
+            if node.value in {"Ok", "Err"} and isinstance(expected_result, ResultType):
+                expected_payload = expected_result.success if node.value == "Ok" else expected_result.error
+                previous_expected = self._expected_expression_type
+                self._expected_expression_type = expected_payload
+                try:
+                    arguments = [self._safe_visit(argument) for argument in argument_nodes]
+                finally:
+                    self._expected_expression_type = previous_expected
+            else:
+                arguments = [self._safe_visit(argument) for argument in argument_nodes]
         else:
             arguments = self._visit_call_arguments(node, signature)
         if node.value in {"Ok", "Err"} and len(arguments) != 1:
@@ -93,7 +111,17 @@ class CallableAnalyzerMixin:
         if not (isinstance(symbol, FunctionSymbol) and symbol.is_builtin):
             signature = self._specialize_call(node, signature, symbol)
             self._bind_call_arguments(node, signature)
-        if node.value == "Ok" and arguments:
+        if node.value in {"Ok", "Err"} and arguments and isinstance(expected_result, ResultType):
+            result_type = expected_result
+            expected_payload = result_type.success if node.value == "Ok" else result_type.error
+            actual_payload = self._node_type(arguments[0])
+            if not self._is_assignable(expected_payload, actual_payload, arguments[0]):
+                self._raise_error(
+                    f"{node.value} payload {actual_payload} is not assignable to {expected_payload}",
+                    arguments[0],
+                    TypeMismatchError,
+                )
+        elif node.value == "Ok" and arguments:
             result_type = ResultType(self._node_type(arguments[0]), UnknownType("unknown Result error"))
         elif node.value == "Err" and arguments:
             result_type = ResultType(UnknownType("unknown Result value"), self._node_type(arguments[0]))
