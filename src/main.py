@@ -261,7 +261,7 @@ def main():
     run_command(link_command, timeout=60)
 
     if args.run:
-        result = run_command([str(exec_path)], timeout=10, check=False)
+        result = run_command([str(exec_path)], timeout=10, check=False, capture_output=False)
         return result.returncode
 
     return 0
