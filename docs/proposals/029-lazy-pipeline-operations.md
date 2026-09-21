@@ -28,7 +28,7 @@ constructor in `map[K, V]`; it is not a pipeline operation.
 
 | Operation | Direct form | Pipe form | Result |
 |---|---|---|---|
-| Create cursor | `iterate(source)` | N/A | `Iterator[T]` |
+| Create cursor | `iter(source)` | N/A | `Iterator[T]` |
 | Transform | `transform(source, f)` | `source |> transform(f)` | `Iterator[U]` |
 | Select | `where(source, p)` | `source |> where(p)` | `Iterator[T]` |
 | Discard | `drop(source, n)` | `source |> drop(n)` | `Iterator[T]` |
@@ -39,6 +39,10 @@ constructor in `map[K, V]`; it is not a pipeline operation.
 
 Source is always the first direct-call argument. Pipe syntax inserts the left
 expression into that position.
+
+`next(iterator)` is the manual consumer defined by SEP 028. It is not a lazy
+adapter and is not a pipeline stage; it consumes exactly one value from the
+shared cursor and returns `Result[Option[T], PipelineError]`.
 
 ```sigil
 let rows = to_list(

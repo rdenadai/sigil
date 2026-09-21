@@ -25,16 +25,29 @@ semantic boundary that a future generator can implement.
 ## Syntax
 
 `Iterator[T]` is a public type for annotations, parameters, returns, locals,
-and captures. Users obtain one through `iterate(source)` or a lazy pipeline
-stage; there is no public constructor or record literal for iterator state.
+and captures. Users obtain one through `iter(source)` or a lazy pipeline stage;
+there is no public constructor or record literal for iterator state.
 
 ```sigil
 fn cursor(values: list[int32]) -> Iterator[int32]:
-    return iterate(values)
+    return iter(values)
 
 let values = [1, 2, 3]
-let cursor = iterate(values)
+let cursor = iter(values)
 ```
+
+Manual consumption uses `next(iterator)`:
+
+```sigil
+fn first(values: list[int32]) -> Result[Option[int32], PipelineError]:
+    let cursor = iter(values)
+    return next(cursor)
+```
+
+`next` accepts only `Iterator[T]`, never a concrete source. Passing a source
+directly would create a new cursor on every call and would not advance one
+shared cursor. `iter` and `next` are reserved builtins; iterator state remains
+compiler-owned and non-constructible.
 
 The first source set is:
 
@@ -103,7 +116,7 @@ trampolines. C runtime code must not inspect Sigil closure or record layouts.
 
 ```sigil
 fn print_values(values: list[int32]) -> Result[None, PipelineError]:
-    for value in iterate(values):
+    for value in iter(values):
         print(value)
     return Ok(None)
 ```
@@ -172,6 +185,8 @@ the `source_mutated` error.
 
 - SEP 018 currently reserves the unit Result representation and native `main`
   observation required to expose an unhandled `PipelineError`.
+- The exact public spelling is fixed as `iter(source)` and `next(iterator)`;
+  a method form such as `cursor.next()` is not part of this SEP.
 - The exact internal status enum and C symbol names remain implementation
   details, but their ownership contract must be fixed before acceptance.
 - Whether concrete-source `for` eventually migrates to this protocol is a

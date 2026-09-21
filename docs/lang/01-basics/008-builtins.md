@@ -41,7 +41,8 @@ part of the implemented builtin table until SEP 028 (iterators), SEP 018
 
 | Builtin | Signature | Notes |
 |---|---|---|
-| `iterate(source)` | `source -> Iterator[T]` | Creates a lazy single-pass cursor. |
+| `iter(source)` | `source -> Iterator[T]` | Creates a lazy single-pass cursor. |
+| `next(iterator)` | `Iterator[T] -> Result[Option[T], PipelineError]` | Consumes one value; accepts only an Iterator. |
 | `transform(source, f)` | `(source, T -> U) -> Iterator[U]` | Lazy element transformation. |
 | `where(source, p)` | `(source, T -> bool) -> Iterator[T]` | Lazy selection. |
 | `drop(source, n)` | `(source, integer) -> Iterator[T]` | Skips values; negative counts fail on first pull. |
@@ -188,10 +189,10 @@ fn main() -> None:
   argument types. Unresolved generic type parameters are rejected by the
   analyzer instead of reaching codegen. Concrete specializations such as
   `print(value)` in `show[int32]` work.
-- Iterator protocol: there is no general `iter(x)` / `next(x)` for
-  manual iteration. The for-loop emitter is the only consumer of
-  iterables today. Custom iteration types would require a separate
-  effort.
+- Manual iterator consumption with `iter(source)` and `next(iterator)` is
+  proposed by SEP 028. The current for-loop emitter remains the only
+  implemented consumer of iterables. Custom iteration types require a
+  separate effort.
 - `assert <condition>, <message>` — a custom message form is not yet
   parsed; today the runtime always reports "condition is false".
 - Range struct is opaque and codegen-defined; programs cannot
