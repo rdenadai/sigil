@@ -30,12 +30,12 @@ constructor in `map[K, V]`; it is not a pipeline operation.
 |---|---|---|---|
 | Create cursor | `iter(source)` | N/A | `Iterator[T]` |
 | Transform | `transform(source, f)` | `source |> transform(f)` | `Iterator[U]` |
-| Select | `where(source, p)` | `source |> where(p)` | `Iterator[T]` |
-| Discard | `drop(source, n)` | `source |> drop(n)` | `Iterator[T]` |
-| Limit | `limit(source, n)` | `source |> limit(n)` | `Iterator[T]` |
+| Select | `filter(source, p)` | `source |> filter(p)` | `Iterator[T]` |
+| Discard | `skip(source, n)` | `source |> skip(n)` | `Iterator[T]` |
+| Limit | `take(source, n)` | `source |> take(n)` | `Iterator[T]` |
 | Materialize | `to_list(source)` | `source |> to_list()` | `Result[list[T], PipelineError]` |
 | Reduce | `reduce(source, seed, f)` | `source |> reduce(seed, f)` | `Result[A, PipelineError]` |
-| Effect | `for_each(source, f)` | `source |> for_each(f)` | `Result[None, PipelineError]` |
+| Effect | `each(source, f)` | `source |> each(f)` | `Result[None, PipelineError]` |
 
 Source is always the first direct-call argument. Pipe syntax inserts the left
 expression into that position.
@@ -46,9 +46,9 @@ shared cursor and returns `Result[Option[T], PipelineError]`.
 
 ```sigil
 let rows = to_list(
-    limit(
+    take(
         transform(
-            where(records, is_active),
+            filter(records, is_active),
             normalize,
         ),
         100,
@@ -56,9 +56,9 @@ let rows = to_list(
 )
 
 let rows = records
-    |> where(is_active)
+    |> filter(is_active)
     |> transform(normalize)
-    |> limit(100)
+    |> take(100)
     |> to_list()
 ```
 
@@ -75,7 +75,7 @@ invalidation checks.
 ```sigil
 let all_rows = to_list(records)  # fresh cursor from records
 let cursor = records |> transform(normalize)
-let first = to_list(limit(cursor, 10))
+let first = to_list(take(cursor, 10))
 let rest = to_list(cursor)       # remaining values from shared cursor
 ```
 
@@ -83,15 +83,15 @@ let rest = to_list(cursor)       # remaining values from shared cursor
 
 ### Lazy adapters
 
-`transform`, `where`, `drop`, and `limit` create lazy adapters. They do not
+`transform`, `filter`, `skip`, and `take` create lazy adapters. They do not
 pull, invoke callbacks, or allocate an intermediate collection when created.
 Each consumed item moves through the adapter chain in source order.
 
 - `transform` accepts `T -> U` and produces `U`.
-- `where` accepts `T -> bool` and preserves accepted `T` values.
-- `drop(n)` discards `n` values after earlier stages have run.
-- `limit(n)` stops upstream consumption after `n` accepted values.
-- `limit(0)` performs no source pull and invokes no callback.
+- `filter` accepts `T -> bool` and preserves accepted `T` values.
+- `skip(n)` discards `n` values after earlier stages have run.
+- `take(n)` stops upstream consumption after `n` accepted values.
+- `take(0)` performs no source pull and invokes no callback.
 - No callback executes more than once for a consumed item.
 
 Adapters use O(1) pipeline memory. `to_list()` is the explicit materialization
@@ -99,13 +99,13 @@ boundary and returns an independent list.
 
 ### Terminals
 
-`to_list`, `reduce`, and `for_each` consume the shared iterator. They return
+`to_list`, `reduce`, and `each` consume the shared iterator. They return
 `Result` because source invalidation and bounds failures are not exhaustion.
 
 - `to_list` returns `Ok(list[T])`; the list remains valid after source or
   iterator destruction.
 - `reduce` is a left fold using `(A, T) -> A`; an empty source returns `Ok(seed)`.
-- `for_each` accepts `T -> None`, invokes the callback once per consumed value,
+- `each` accepts `T -> None`, invokes the callback once per consumed value,
   and returns `Ok(None)` after exhaustion.
 - All terminals release current values, callbacks, accumulators, and partial
   output exactly once on success, short circuit, or error.
@@ -115,7 +115,7 @@ A terminal may be followed by an ordinary scalar pipe after an explicit
 
 ```sigil
 fn report(records: list[Record]) -> Result[None, PipelineError]:
-    let rows = try records |> where(is_active) |> to_list()
+    let rows = try records |> filter(is_active) |> to_list()
     print(len(rows))
     let output = try records |> reduce(0, count)
     print(output)
@@ -141,10 +141,10 @@ non-Union error composition design exists.
 
 ### Count validation
 
-`drop` and `limit` accept integer counts. A literal negative count is an
+`skip` and `take` accept integer counts. A literal negative count is an
 analyzer error. A dynamic negative count creates an Iterator in a sticky
 pending-failure state; its first pull returns `Err` before the first source
-pull or callback, with code `negative_drop` or `negative_limit`. Later pulls
+pull or callback, with code `negative_skip` or `negative_take`. Later pulls
 return the same error.
 
 ### Scalar pipe interaction
@@ -174,9 +174,10 @@ before the trap; it is not silently converted to `PipelineError`.
 
 - Implicitly map every collection through a scalar pipe: rejected because it
   hides allocation/laziness and makes ordinary collection calls ambiguous.
-- Use `map`, `filter`, `take`, `skip`, `collect`, `fold`, and `each`: rejected in
-  favor of descriptive names that avoid collision with the `map[K, V]` type and
-  existing identifiers.
+- Use `map`, `collect`, or `fold` for the operations covered by `transform`,
+  `to_list`, and `reduce`: rejected because `map[K, V]` is already a collection
+  type and the selected names make lazy behavior and terminal boundaries
+  explicit. `filter`, `take`, `skip`, and `each` are the adopted operation names.
 - Materialize each stage as a collection: rejected because it defeats bounded
   memory for large sources.
 - Propagate any callback `Result` automatically: rejected without Union/error
@@ -186,7 +187,7 @@ before the trap; it is not silently converted to `PipelineError`.
 
 - The Iterator SEP must settle the internal pull status and ownership ABI.
 - SEP 018 reserves the unit representation and native observation needed for
-  `PipelineError`; this SEP cannot provide `for_each` or fallible Iterator
+  `PipelineError`; this SEP cannot provide `each` or fallible Iterator
   `for` until those reserved language features exist.
 - Exact analyzer diagnostics and error message wording should be fixed with
   tests before the SEP moves to `accepted`.

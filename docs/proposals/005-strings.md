@@ -120,8 +120,8 @@ The iterator contract is defined by [Iterator Values and
 Consumption](028-iterator-values-and-consumption.md):
 `iter(text)` creates `Iterator[char]`, and `next(iterator)` returns one `char`
 per successful pull. The iterator decodes one complete UTF-8 scalar value at
-a time and never exposes continuation bytes. `drop`, `limit`, `transform`,
-`where`, `to_list`, `reduce`, and `for_each` therefore operate on `char` when
+a time and never exposes continuation bytes. `skip`, `take`, `transform`,
+`filter`, `to_list`, `reduce`, and `each` therefore operate on `char` when
 their source is a string.
 
 Strings need no mutation-version check. Every iterator over the same string
