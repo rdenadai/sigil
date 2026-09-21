@@ -56,7 +56,7 @@ implemented. The grammar contains the `async`, `await`, and `yield` forms.
 
 ## See also
 
-- [Functions](../01-basics/007-functions.md)
-- [Primitive types](../01-basics/003-primitive-types.md)
-- [Control flow](../01-basics/006-control-flow.md)
-- [Iterator Values and Consumption](../../proposals/028-iterator-values-and-consumption.md)
+- [Functions](007-functions.md)
+- [Primitive types](003-primitive-types.md)
+- [Control flow](006-control-flow.md)
+- [Iterator Values and Consumption](028-iterator-values-and-consumption.md)

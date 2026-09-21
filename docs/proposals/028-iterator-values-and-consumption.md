@@ -54,7 +54,7 @@ The first source set is:
 - `list[T]`, `set[T]`, and `array[T, N]`, yielding `T`;
 - `map[K, V]`, yielding immutable `Entry[K, V]`;
 - integer ranges, yielding their integer element type;
-- strings, yielding `char` per the Unicode string contract in [SEP 005](../lang/01-basics/005-strings.md);
+- strings, yielding `char` per the Unicode string contract in [SEP 005](005-strings.md);
 - homogeneous tuples, yielding their element type.
 
 Heterogeneous tuples are rejected until a Union/tuple representation exists.
@@ -201,9 +201,9 @@ behavior, or user-defined iterators.
 
 ## See also
 
-- [Collections and Generic Types](../lang/02-intermediate/009-collections.md)
-- [Result and Try](../lang/03-advanced/018-result-and-try.md)
-- [Async, Await, and Yield](../lang/04-expert/023-async-await-yield.md)
+- [Collections and Generic Types](009-collections.md)
+- [Result and Try](018-result-and-try.md)
+- [Async, Await, and Yield](023-async-await-yield.md)
 - [Lazy Pipeline Operations](029-lazy-pipeline-operations.md)
-- [Language reference](../lang/README.md)
+- [Language guide](../lang/README.md)
 - [SEP index](../SEP-INDEX.md)

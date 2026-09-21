@@ -97,8 +97,8 @@ and other existing `for` forms are unrelated to protocol conformance.
 
 ## See also
 
-- [Classes](../02-intermediate/012-classes.md)
-- [Functions](../01-basics/007-functions.md)
-- [Primitive types](../01-basics/003-primitive-types.md)
-- [Generic records as protocol values](../../examples/03-advanced/15b-generic-records-as-protocol-values.sl)
-- [Generic protocol specializations](../../examples/03-advanced/16b-generic-protocol-specializations.sl)
+- [Classes](012-classes.md)
+- [Functions](007-functions.md)
+- [Primitive types](003-primitive-types.md)
+- [Generic records as protocol values](../examples/03-advanced/15b-generic-records-as-protocol-values.sl)
+- [Generic protocol specializations](../examples/03-advanced/16b-generic-protocol-specializations.sl)

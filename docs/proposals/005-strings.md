@@ -117,7 +117,7 @@ for index, value in text:
 ```
 
 The iterator contract is defined by [Iterator Values and
-Consumption](../../proposals/028-iterator-values-and-consumption.md):
+Consumption](028-iterator-values-and-consumption.md):
 `iter(text)` creates `Iterator[char]`, and `next(iterator)` returns one `char`
 per successful pull. The iterator decodes one complete UTF-8 scalar value at
 a time and never exposes continuation bytes. `drop`, `limit`, `transform`,
@@ -190,5 +190,5 @@ contract before those runtime changes land.
 - [Variables](002-variables.md) for bindings that store strings.
 - [Control Flow](006-control-flow.md) for direct string loops.
 - [Built-in Functions](008-builtins.md) for `len`, `input`, and `print`.
-- [Iterator Values and Consumption](../../proposals/028-iterator-values-and-consumption.md).
-- [Lazy Pipeline Operations](../../proposals/029-lazy-pipeline-operations.md).
+- [Iterator Values and Consumption](028-iterator-values-and-consumption.md).
+- [Lazy Pipeline Operations](029-lazy-pipeline-operations.md).

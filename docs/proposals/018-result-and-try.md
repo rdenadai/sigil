@@ -126,7 +126,7 @@ implemented.
 ## Edge cases
 
 - `?` is the ternary operator and stays in that role. Error propagation
-  uses `try expression`. See [Operators](../01-basics/004-operators.md).
+  uses `try expression`. See [Operators](004-operators.md).
 - `try:` is a statement and must be followed by an indented block.
 - `try expression` is an expression and does not use a colon.
 - A catch pattern is optional; `catch as name` is also allowed by the grammar.
@@ -134,10 +134,10 @@ implemented.
 
 ## See also
 
-- [Match expressions](../02-intermediate/015-match.md)
-- [Control flow](../01-basics/006-control-flow.md)
-- [Functions](../01-basics/007-functions.md)
-- [Operators](../01-basics/004-operators.md) for the ternary `?` and
+- [Match expressions](015-match.md)
+- [Control flow](006-control-flow.md)
+- [Functions](007-functions.md)
+- [Operators](004-operators.md) for the ternary `?` and
   math aliases.
-- [Iterator Values and Consumption](../../proposals/028-iterator-values-and-consumption.md)
-- [Lazy Pipeline Operations](../../proposals/029-lazy-pipeline-operations.md)
+- [Iterator Values and Consumption](028-iterator-values-and-consumption.md)
+- [Lazy Pipeline Operations](029-lazy-pipeline-operations.md)

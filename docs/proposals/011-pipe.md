@@ -39,9 +39,9 @@ simple RHS identifier has the same name as the left identifier; `_` is required
 for that intent.
 
 Scalar propagation is defined here. Lazy collection operations are defined by
-[SEP 029, Lazy Pipeline Operations](../../proposals/029-lazy-pipeline-operations.md)
+[SEP 029, Lazy Pipeline Operations](029-lazy-pipeline-operations.md)
 and consume the iterator contract from
-[SEP 028, Iterator Values and Consumption](../../proposals/028-iterator-values-and-consumption.md).
+[SEP 028, Iterator Values and Consumption](028-iterator-values-and-consumption.md).
 
 ## Examples
 
@@ -79,5 +79,5 @@ let rows = records
 
 ## See also
 
-- [Operators](../01-basics/004-operators.md) for expression precedence.
-- [Variables](../01-basics/002-variables.md) for binding pipe results.
+- [Operators](004-operators.md) for expression precedence.
+- [Variables](002-variables.md) for binding pipe results.

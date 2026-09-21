@@ -109,6 +109,6 @@ total++
 
 ## See also
 
-- [Ranges](../02-intermediate/010-ranges.md) for `..` and `..=`.
-- [Pipe operator](../02-intermediate/011-pipe.md) for `|>`.
+- [Ranges](010-ranges.md) for `..` and `..=`.
+- [Pipe operator](011-pipe.md) for `|>`.
 - [Variables](002-variables.md) for declaration and assignment forms.

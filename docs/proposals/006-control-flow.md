@@ -147,9 +147,9 @@ collection is evaluated once at loop entry.
 ## See also
 
 - [Comments and layout](001-comments-and-layout.md) for indentation rules.
-- [Ranges](../02-intermediate/010-ranges.md) for a common `for` iterable.
-- [Collections](../02-intermediate/009-collections.md) for collection
+- [Ranges](010-ranges.md) for a common `for` iterable.
+- [Collections](009-collections.md) for collection
   iteration.
-- [Iterator Values and Consumption](../../proposals/028-iterator-values-and-consumption.md)
-- [Result and Try](../03-advanced/018-result-and-try.md) for fallible Iterator loops.
+- [Iterator Values and Consumption](028-iterator-values-and-consumption.md)
+- [Result and Try](018-result-and-try.md) for fallible Iterator loops.
 - [Operators](004-operators.md) for conditions and assignment expressions.

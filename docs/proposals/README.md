@@ -1,12 +1,16 @@
-# Proposals
+# Sigil Enhancement Proposals
 
-This directory holds language design proposals that do not yet have a
-home in [`docs/lang/`](../lang/README.md). Every accepted proposal
-moves into `docs/lang/<difficulty>/` keeping its assigned `sep` ID and
-filename prefix. The 3-digit prefix is globally unique and never
-changes after assignment.
+This directory is the single home for every SEP, from `001` onward. It contains
+implemented, partial, accepted, proposed, reserved, rejected, and superseded
+language designs. SEP IDs are global and stable; they do not depend on the
+directory layout or the user-guide reading order.
 
-## Status vocabulary
+The user-facing documentation is [`docs/lang/`](../lang/README.md). A proposal
+may define behavior before implementation, but that behavior must not be
+presented as available language in the user guide until its full compiler
+pipeline works.
+
+## Status Vocabulary
 
 | Status | Meaning |
 |---|---|
@@ -18,7 +22,7 @@ changes after assignment.
 | `rejected` | Evaluated and intentionally not pursued. |
 | `superseded` | Replaced by another SEP. |
 
-## Frontmatter schema
+## Frontmatter Schema
 
 ```yaml
 ---
@@ -31,30 +35,30 @@ superseded-by:
 ---
 ```
 
-- `sep`: 3-digit global ID. Reserved range `001`-`027` belongs to the
-  existing feature pages; new proposals start at `028`.
+- `sep`: 3-digit global ID, never reused.
 - `status`: one of the values above.
-- `proposed`: ISO date the proposal first landed in the repo.
-- `approved`: ISO date the design was accepted (set when status moves
-  to `accepted`, `partial`, or `implemented`).
-- `implemented`: ISO date the feature reached end-to-end coverage
-  (set when status moves to `implemented`).
-- `superseded-by`: ID of the replacement SEP, when applicable.
+- `proposed`: ISO date the proposal first landed in the repository.
+- `approved`: ISO date the design was accepted.
+- `implemented`: ISO date the feature reached end-to-end coverage.
+- `superseded-by`: replacement SEP ID, when applicable.
 
 The page title is the H1; do not duplicate it in frontmatter.
 
 ## Lifecycle
 
-1. Copy [`TEMPLATE.md`](./TEMPLATE.md). Assign the next free `sep` ID.
+1. Copy [`TEMPLATE.md`](./TEMPLATE.md) and assign the next free global ID.
 2. Set `status: proposed` and `proposed:` to today.
-3. Open a PR. Discuss in review.
-4. On accept: set `status: accepted`, fill `approved:`, move the file
-   to `docs/lang/<difficulty>/`. Keep `sep` and the filename prefix
-   unchanged.
-5. As pipeline stages come online, bump `status: partial` then
-   `implemented` and fill `implemented:`.
+3. Discuss the design in a pull request.
+4. When implementation starts, set `approved:` and use `accepted` or `partial`.
+5. When every compiler stage works, set `status: implemented` and `implemented:`.
+6. Add or update the entry in [`SEP-INDEX.md`](../SEP-INDEX.md).
 
-## See also
+Proposal examples illustrate contracts and may be non-runnable. Runnable user
+examples belong in `docs/examples/` and are covered by
+`tests/test_examples.py`, including explicit strict xfails while features are
+unfinished.
+
+## See Also
 
 - [SEP index](../SEP-INDEX.md)
-- [Language reference](../lang/README.md)
+- [Language guide](../lang/README.md)

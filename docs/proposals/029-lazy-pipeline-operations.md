@@ -201,8 +201,8 @@ blocked by the reserved `Result[None, E]` representation and `main` boundary.
 ## See also
 
 - [Iterator Values and Consumption](028-iterator-values-and-consumption.md)
-- [Pipe Operator](../lang/02-intermediate/011-pipe.md)
-- [Collections and Generic Types](../lang/02-intermediate/009-collections.md)
-- [Result and Try](../lang/03-advanced/018-result-and-try.md)
-- [Language reference](../lang/README.md)
+- [Pipe Operator](011-pipe.md)
+- [Collections and Generic Types](009-collections.md)
+- [Result and Try](018-result-and-try.md)
+- [Language guide](../lang/README.md)
 - [SEP index](../SEP-INDEX.md)

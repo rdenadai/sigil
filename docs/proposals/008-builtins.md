@@ -207,6 +207,6 @@ fn main() -> None:
 - [Primitive types](003-primitive-types.md) for the numeric types these
   builtins operate on.
 - [Strings](005-strings.md) for how strings are stored and passed.
-- [Collections](../02-intermediate/009-collections.md) for the
+- [Collections](009-collections.md) for the
   collection methods (`append`, `len`, `get`) that live on the
   collection values rather than as standalone builtins.

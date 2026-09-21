@@ -74,9 +74,9 @@ methods, and recursive layouts remain deferred.
 
 ## See also
 
-- [Classes](../02-intermediate/012-classes.md)
-- [Collections](../02-intermediate/009-collections.md)
-- [Primitive types](../01-basics/003-primitive-types.md)
-- [Generic records as protocol values](../../examples/03-advanced/15b-generic-records-as-protocol-values.sl)
-- [Hashable record keys](../../examples/03-advanced/15c-hashable-record-keys.sl)
-- [Record collection immutability](../../examples/03-advanced/15d-record-collection-immutability.sl)
+- [Classes](012-classes.md)
+- [Collections](009-collections.md)
+- [Primitive types](003-primitive-types.md)
+- [Generic records as protocol values](../examples/03-advanced/15b-generic-records-as-protocol-values.sl)
+- [Hashable record keys](../examples/03-advanced/15c-hashable-record-keys.sl)
+- [Record collection immutability](../examples/03-advanced/15d-record-collection-immutability.sl)

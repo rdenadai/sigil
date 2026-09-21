@@ -37,9 +37,9 @@ tests/
   lexer/  parser/  analyzer/  codegen/  cli/  e2e/  performance/
   test_examples.py  parse-every-example gate; 15-25 are xfail strict
 docs/
-  lang/        language reference; each page is a SEP
-  proposals/   new design ideas before they graduate to lang/
-  examples/    runnable .sl samples; example numbers are independent of SEP IDs
+  lang/        user-facing language guide; only end-to-end behavior
+  proposals/   every SEP, including implemented and incomplete designs
+  examples/    compiler corpus; runnable .sl samples and strict xfails
   SEP-INDEX.md global index of all SEPs
 conftest.py    shared fixtures: lex, parse, find_first, find_all
 pyproject.toml requires-python >=3.13; deps: llvmlite
@@ -156,12 +156,23 @@ Rules:
   `docs:`, `style:`, `refactor:`, `test:`). Keep it consistent.
 - One logical change per commit. No "while I was here" tidy-ups.
 
-## Language design (SEPs)
+## Language Documentation and SEPs
 
-Every feature page under `docs/lang/` is a Sigil Enhancement Proposal
-(SEP). Filenames carry a 3-digit prefix (`001` to `027`); the global
-index is `docs/SEP-INDEX.md`. New ideas that have no feature page yet
-live in `docs/proposals/` until they are accepted.
+Every SEP lives in `docs/proposals/`, regardless of status. SEP IDs are global
+and stable; they do not depend on the user-guide structure or reading order.
+The global index is `docs/SEP-INDEX.md`. The `docs/lang/` tree is user-facing
+documentation only and must describe behavior available end to end.
+
+`docs/examples/` is the compiler example corpus, not a promise that every
+feature is implemented. Keep `RESERVED_FEATURES`, `SEMANTIC_FAILURES`, and
+`CODEGEN_FAILURES` in `tests/test_examples.py`; each incomplete example must
+remain covered by an explicit `xfail(strict=True)` at the failing pipeline
+stage. Update or remove a failure classification when implementation advances.
+
+Every Sigil code example in `docs/lang/` must be a complete, runnable program
+and must execute in documentation tests. Future, partial, reserved, rejected,
+or design-only examples belong in `docs/proposals/` instead. Proposal examples
+may be illustrative and are not required to execute.
 
 Frontmatter schema (date fields are ISO `YYYY-MM-DD` or empty):
 
@@ -174,10 +185,10 @@ Frontmatter schema (date fields are ISO `YYYY-MM-DD` or empty):
 
 The page title is the H1; do not duplicate it in frontmatter.
 
-When a proposal is accepted, move it from `docs/proposals/` into
-`docs/lang/<difficulty>/` and keep both `sep` ID and filename prefix
-unchanged. Bump `status` from `accepted` to `partial` or `implemented`
-as the pipeline fills in.
+When a proposal is accepted, keep it in `docs/proposals/`, fill `approved:`,
+and bump `status` from `accepted` to `partial` or `implemented` as the
+pipeline fills in. Add or update its `docs/SEP-INDEX.md` entry. Promote
+end-to-end behavior into `docs/lang/` separately as user documentation.
 
 ## Known state (do not fix opportunistically)
 

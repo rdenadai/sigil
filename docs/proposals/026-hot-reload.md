@@ -56,6 +56,6 @@ not implemented. `live` is a storage modifier for `let` or `const`, and
 
 ## See Also
 
-- [Variables](../01-basics/002-variables.md)
-- [Functions](../01-basics/007-functions.md)
-- [Collections](../02-intermediate/009-collections.md)
+- [Variables](002-variables.md)
+- [Functions](007-functions.md)
+- [Collections](009-collections.md)

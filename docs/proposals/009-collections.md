@@ -84,10 +84,10 @@ without changing the length. SEP 028 requires arrays visible to iterators to
 have shared identity and mutation-version storage; changing arrays from inline
 values to reference-backed values is an implementation prerequisite, not an
 implicit consequence of this page. Lazy cursor values are defined by
-[SEP 028, Iterator Values and Consumption](../../proposals/028-iterator-values-and-consumption.md).
+[SEP 028, Iterator Values and Consumption](028-iterator-values-and-consumption.md).
 
 `!` is reserved for the array literal prefix; the parser rejects `!value`
-as a unary expression. See [Operators](../01-basics/004-operators.md).
+as a unary expression. See [Operators](004-operators.md).
 
 ## Lists
 
@@ -300,8 +300,8 @@ type contract, even while the parser only records the syntax.
 
 ## See Also
 
-- [Primitive types](../01-basics/003-primitive-types.md) for element types.
-- [Variables](../01-basics/002-variables.md) for annotated declarations.
+- [Primitive types](003-primitive-types.md) for element types.
+- [Variables](002-variables.md) for annotated declarations.
 - [Ranges](010-ranges.md) for iterable range values.
-- [Iterator Values and Consumption](../../proposals/028-iterator-values-and-consumption.md)
-- [Lazy Pipeline Operations](../../proposals/029-lazy-pipeline-operations.md)
+- [Iterator Values and Consumption](028-iterator-values-and-consumption.md)
+- [Lazy Pipeline Operations](029-lazy-pipeline-operations.md)

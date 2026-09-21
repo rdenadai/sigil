@@ -97,7 +97,7 @@ def test_multiple_inheritance_parser_preserves_declared_base_order(parse: Callab
     assert left.metadata["bases"] == ("Root",)
 
 
-@future("docs/lang/03-advanced/018-result-and-try.md: sum types and try")
+@future("docs/proposals/018-result-and-try.md: sum types and try")
 def test_result_type_try_propagation(parse: Callable[[str], dict[str, Any]]) -> None:
     ast = parse(
         "type Result[T, E] =\n"
@@ -110,7 +110,7 @@ def test_result_type_try_propagation(parse: Callable[[str], dict[str, Any]]) -> 
     assert find_first(ast, "TypeDeclaration") is not None
 
 
-@future("docs/lang/04-expert/022-effects.md: effect declarations and handlers")
+@future("docs/proposals/022-effects.md: effect declarations and handlers")
 def test_effect_declaration_and_handler(parse: Callable[[str], dict[str, Any]]) -> None:
     ast = parse(
         "effect IO:\n"
@@ -121,7 +121,7 @@ def test_effect_declaration_and_handler(parse: Callable[[str], dict[str, Any]]) 
     assert find_first(ast, "EffectDeclaration") is not None
 
 
-@future("docs/lang/04-expert/022-effects.md: resume and abort")
+@future("docs/proposals/022-effects.md: resume and abort")
 def test_effect_handler_resume_and_abort(parse: Callable[[str], dict[str, Any]]) -> None:
     ast = parse(
         "handle fetch(url):\n"
@@ -131,7 +131,7 @@ def test_effect_handler_resume_and_abort(parse: Callable[[str], dict[str, Any]])
     assert find_first(ast, "HandleExpression") is not None
 
 
-@future("docs/lang/04-expert/023-async-await-yield.md: async syntax")
+@future("docs/proposals/023-async-await-yield.md: async syntax")
 def test_async_await_and_yield(parse: Callable[[str], dict[str, Any]]) -> None:
     ast = parse(
         "async fn fetch_user(id: int32) -> User:\n"
@@ -143,7 +143,7 @@ def test_async_await_and_yield(parse: Callable[[str], dict[str, Any]]) -> None:
     assert find_first(ast, "AsyncFunctionDeclaration") is not None
 
 
-@future("docs/lang/04-expert/024-regions.md: region allocation and cleanup")
+@future("docs/proposals/024-regions.md: region allocation and cleanup")
 def test_region_alloc_defer_and_escape(parse: Callable[[str], dict[str, Any]]) -> None:
     ast = parse(
         "fn process(path: string) -> Image:\n"
@@ -156,7 +156,7 @@ def test_region_alloc_defer_and_escape(parse: Callable[[str], dict[str, Any]]) -
     assert find_first(ast, "RegionExpression") is not None
 
 
-@future("docs/lang/04-expert/025-linear-types.md: usage qualifiers")
+@future("docs/proposals/025-linear-types.md: usage qualifiers")
 def test_linear_and_affine_annotations(parse: Callable[[str], dict[str, Any]]) -> None:
     ast = parse(
         "fn main() -> None:\n"
@@ -166,7 +166,7 @@ def test_linear_and_affine_annotations(parse: Callable[[str], dict[str, Any]]) -
     assert find_first(ast, "LinearType") is not None
 
 
-@future("docs/lang/03-advanced/019-junctions.md: any/all junctions")
+@future("docs/proposals/019-junctions.md: any/all junctions")
 def test_any_and_all_junctions(parse: Callable[[str], dict[str, Any]]) -> None:
     ast = parse(
         "fn main() -> None:\n"
@@ -176,13 +176,13 @@ def test_any_and_all_junctions(parse: Callable[[str], dict[str, Any]]) -> None:
     assert find_first(ast, "JunctionExpression") is not None
 
 
-@future("docs/lang/03-advanced/020-custom-numeric-literals.md: literal declarations")
+@future("docs/proposals/020-custom-numeric-literals.md: literal declarations")
 def test_custom_numeric_literal_declaration(parse: Callable[[str], dict[str, Any]]) -> None:
     ast = parse("record Meter:\n    value: float64\n\nliteral m: Meter = Meter { value: $value }\n")
     assert find_first(ast, "LiteralDeclaration") is not None
 
 
-@future("docs/lang/04-expert/026-hot-reload.md: live and reloadable")
+@future("docs/proposals/026-hot-reload.md: live and reloadable")
 def test_hot_reload_declarations(parse: Callable[[str], dict[str, Any]]) -> None:
     ast = parse(
         "live const cache: map[string, int32] = {}\n\n"
@@ -194,7 +194,7 @@ def test_hot_reload_declarations(parse: Callable[[str], dict[str, Any]]) -> None
     assert find_first(ast, "ReloadableFunctionDeclaration") is not None
 
 
-@future("docs/lang/04-expert/027-macros.md: hygienic macro syntax")
+@future("docs/proposals/027-macros.md: hygienic macro syntax")
 def test_hygienic_macro_quote_and_unquote(parse: Callable[[str], dict[str, Any]]) -> None:
     ast = parse("macro fn unless(condition, body):\n    return quote:\n        if not $condition:\n            $body\n")
     assert find_first(ast, "MacroDeclaration") is not None
