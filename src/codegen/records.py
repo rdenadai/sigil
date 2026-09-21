@@ -12,6 +12,7 @@ from src.analyzer.types import (
     MapType,
     OptionType,
     RecordType,
+    ResultType,
     SemanticType,
     TupleType,
     TypeParameterType,
@@ -245,6 +246,36 @@ class RecordCodegenMixin:
             self._builder.branch(continue_block)
             self._builder.position_at_end(continue_block)
             return self._builder.load(result_slot, name="record_option_copy_result")
+        elif isinstance(semantic_type, ResultType):
+            if not self._record_field_requires_copy(semantic_type):
+                return value
+            result_slot = self._builder.alloca(self._llvm_type(semantic_type), name="record_result_copy")
+            self._builder.store(value, result_slot)
+            tag = self._builder.extract_value(value, 0)
+            success_block = self._builder.function.append_basic_block("record_result_copy_success")
+            error_block = self._builder.function.append_basic_block("record_result_copy_error")
+            continue_block = self._builder.function.append_basic_block("record_result_copy_continue")
+            self._builder.cbranch(
+                self._builder.icmp_unsigned("==", tag, ir.Constant(ir.IntType(8), 1)), success_block, error_block
+            )
+            self._builder.position_at_end(success_block)
+            success_payload = self._copy_frozen_record_field(
+                self._builder.extract_value(value, 1), semantic_type.success
+            )
+            success_result = ir.Constant(self._llvm_type(semantic_type), None)
+            success_result = self._builder.insert_value(success_result, ir.Constant(ir.IntType(8), 1), 0)
+            success_result = self._builder.insert_value(success_result, success_payload, 1)
+            self._builder.store(success_result, result_slot)
+            self._builder.branch(continue_block)
+            self._builder.position_at_end(error_block)
+            error_payload = self._copy_frozen_record_field(self._builder.extract_value(value, 2), semantic_type.error)
+            error_result = ir.Constant(self._llvm_type(semantic_type), None)
+            error_result = self._builder.insert_value(error_result, ir.Constant(ir.IntType(8), 0), 0)
+            error_result = self._builder.insert_value(error_result, error_payload, 2)
+            self._builder.store(error_result, result_slot)
+            self._builder.branch(continue_block)
+            self._builder.position_at_end(continue_block)
+            return self._builder.load(result_slot, name="record_result_copy_result")
         elif isinstance(semantic_type, RecordType) or (
             isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, RecordType)
         ):
@@ -278,6 +309,10 @@ class RecordCodegenMixin:
             return self._record_field_requires_copy(semantic_type.element)
         if isinstance(semantic_type, OptionType):
             return self._record_field_requires_copy(semantic_type.inner)
+        if isinstance(semantic_type, ResultType):
+            return self._record_field_requires_copy(semantic_type.success) or self._record_field_requires_copy(
+                semantic_type.error
+            )
         if isinstance(semantic_type, TupleType):
             return any(self._record_field_requires_copy(element) for element in semantic_type.elements)
         if isinstance(semantic_type, RecordType) or (

@@ -12,6 +12,8 @@ from src.analyzer.types import (
     GenericType,
     MapType,
     OptionType,
+    ResultType,
+    SemanticType,
     RecordType,
     TupleType,
 )
@@ -19,6 +21,53 @@ from src.parser.schema import ASTType
 
 
 class OwnershipCodegenMixin:
+    def _release_active_lambda_parameters(self) -> None:
+        for slot, semantic_type in getattr(self, "_active_lambda_parameters", []):
+            self._release_managed(self._builder.load(slot, name="lambda_parameter_to_release"), semantic_type)
+        if hasattr(self, "_active_lambda_parameters"):
+            self._active_lambda_parameters.clear()
+
+    def _dispatch_result_arm(self, value, semantic_type, operation, action: str) -> bool:
+        if not self._managed_value_needs_traversal(semantic_type):
+            return False
+        tag = self._builder.extract_value(value, 0, name=f"result_tag_to_{action}")
+        success_value = self._builder.extract_value(value, 1, name=f"result_success_to_{action}")
+        error_value = self._builder.extract_value(value, 2, name=f"result_error_to_{action}")
+        success_block = self._builder.function.append_basic_block(f"{action}_result_success")
+        error_block = self._builder.function.append_basic_block(f"{action}_result_error")
+        merge_block = self._builder.function.append_basic_block(f"after_{action}_result")
+        self._builder.cbranch(
+            self._builder.icmp_unsigned("==", tag, ir.Constant(ir.IntType(8), 1)), success_block, error_block
+        )
+        self._builder.position_at_end(success_block)
+        operation(success_value, semantic_type.success)
+        self._builder.branch(merge_block)
+        self._builder.position_at_end(error_block)
+        operation(error_value, semantic_type.error)
+        self._builder.branch(merge_block)
+        self._builder.position_at_end(merge_block)
+        return True
+
+    def _track_expression_temporary(self, value: ir.Value, semantic_type: SemanticType) -> None:
+        if not hasattr(self, "_expression_temporaries"):
+            self._expression_temporaries = []
+        self._expression_temporaries.append((value, semantic_type))
+
+    def _release_expression_temporaries(self, temporaries: list[tuple[ir.Value, SemanticType]]) -> None:
+        tracked = getattr(self, "_expression_temporaries", [])
+        for value, semantic_type in temporaries:
+            self._release_managed(value, semantic_type)
+            for index, (tracked_value, _) in enumerate(tracked):
+                if tracked_value is value:
+                    del tracked[index]
+                    break
+
+    def _drain_expression_temporaries(self) -> None:
+        tracked = getattr(self, "_expression_temporaries", [])
+        for value, semantic_type in reversed(tracked):
+            self._release_managed(value, semantic_type)
+        tracked.clear()
+
     def _cleanup_snapshot(self) -> tuple[int, int, int, int, int, set[str]]:
         """Capture managed-local tracking state."""
         return (
@@ -71,6 +120,7 @@ class OwnershipCodegenMixin:
         self._map_locals = []
         self._class_locals = []
         self._option_locals = []
+        self._expression_temporaries = []
         self._closure_locals = {}
         self._loop_targets = []
         self._is_constructor = False
@@ -202,6 +252,9 @@ class OwnershipCodegenMixin:
             self._builder.branch(continue_block)
             self._builder.position_at_end(continue_block)
             return
+        if isinstance(semantic_type, ResultType):
+            self._dispatch_result_arm(value, semantic_type, self._retain_managed, "retain")
+            return
         runtime = self._managed_runtime(semantic_type, "retain")
         if runtime is None:
             return
@@ -277,6 +330,9 @@ class OwnershipCodegenMixin:
             self._builder.branch(continue_block)
             self._builder.position_at_end(continue_block)
             return
+        if isinstance(semantic_type, ResultType):
+            self._dispatch_result_arm(value, semantic_type, self._release_managed, "release")
+            return
         runtime = self._managed_runtime(semantic_type, "release")
         if runtime is None:
             return
@@ -297,6 +353,11 @@ class OwnershipCodegenMixin:
             return self._managed_runtime(
                 semantic_type.inner, "release"
             ) is not None or self._managed_value_needs_traversal(semantic_type.inner)
+        if isinstance(semantic_type, ResultType):
+            return any(
+                self._managed_runtime(variant, "release") is not None or self._managed_value_needs_traversal(variant)
+                for variant in (semantic_type.success, semantic_type.error)
+            )
         if isinstance(semantic_type, TupleType):
             return any(
                 self._managed_runtime(element, "release") is not None or self._managed_value_needs_traversal(element)
@@ -333,4 +394,6 @@ class OwnershipCodegenMixin:
             self._managed_runtime(semantic_type.inner, "release") is not None
             or self._managed_value_needs_traversal(semantic_type.inner)
         ):
+            self._option_locals.append((slot, semantic_type))
+        elif isinstance(semantic_type, ResultType) and self._managed_value_needs_traversal(semantic_type):
             self._option_locals.append((slot, semantic_type))

@@ -8,7 +8,7 @@ superseded-by:
 ---
 # Result and Try
 
-> **Status:** partial
+> **Status:** partial. `Result[T, E]` constructors, heterogeneous payload codegen, and `try expression` codegen are implemented. `match` and handler statements remain unsupported.
 
 ## Overview
 
@@ -18,14 +18,17 @@ statement provides a handler block. Ternary expressions retain `?`, so
 error propagation does not use that symbol. `Result` is a conventional
 domain type, not a special type declaration production.
 
+Internally, `Err` uses tag `0` and `Ok` uses tag `1`. This is an LLVM codegen
+detail, not a stable external ABI.
+
 ## Per-feature status
 
 | Feature | Status | Notes |
 |---|---|---|
-| `try expression` | analyzer | Produces `TRY_EXPRESSION`, unwraps the success type, and requires the enclosing function to return a compatible `Result`. |
+| `try expression` | codegen | Produces `TRY_EXPRESSION`, unwraps `Ok`, propagates `Err`, and requires the enclosing function to return a compatible `Result`. |
 | `try:` statement | reserved | The grammar declares the production; current parser does not consume it. |
 | `catch` / `finally` | reserved | Same as `try:`. |
-| `Result` type | analyzer | Generic type written `Result[T, E]`; `Ok(value)` and `Err(error)` infer one side and preserve `Unknown` for the other. |
+| `Result` type | codegen | Generic type written `Result[T, E]`; `Ok(value)` and `Err(error)` use contextual typing and support distinct success and error payload types. `None` is not a valid payload arm. |
 
 ## Syntax
 
@@ -42,7 +45,7 @@ The expression form is `try expression`:
 
 ```sigil
 fn compute(input: string) -> Result[int32, string]:
-    let parsed = try parse(input)
+    let parsed: int32 = try parse(input)
     return Ok(parsed)
 ```
 
@@ -60,10 +63,11 @@ finally:
 
 ## Semantics
 
-Successful computation should carry a value; failed computation should carry
-an error. Propagation should preserve the first unhandled failure and transfer
-control to the nearest matching handler. `finally` is intended for cleanup
-regardless of success or failure.
+Successful computation carries an `Ok` value; failed computation carries an
+`Err` value. `try expression` evaluates its operand once, continues with the
+unwrapped `Ok` payload, or returns the first compatible `Err` from the current
+function. Managed payloads are retained or released according to ownership.
+Handler statements and `finally` are reserved syntax and do not execute.
 
 ## Type naming
 

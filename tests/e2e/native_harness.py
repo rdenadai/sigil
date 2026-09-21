@@ -17,14 +17,22 @@ E2E_SKIP = pytest.mark.skipif(
 )
 
 
-def run_program(tmp_path: Path, source: str) -> subprocess.CompletedProcess[str]:
+def run_program(
+    tmp_path: Path, source: str, *, capture_native_output: bool = False
+) -> subprocess.CompletedProcess[str]:
     program = tmp_path / "program.sl"
     build_dir = tmp_path / "build"
     program.write_text(source)
-    return subprocess.run(
-        [sys.executable, "-m", "src.main", str(program), "--run", "--build-dir", str(build_dir)],
+    command = [sys.executable, "-m", "src.main", str(program), "--build-dir", str(build_dir)]
+    if not capture_native_output:
+        command.append("--run")
+    result = subprocess.run(
+        command,
         cwd=ROOT,
         capture_output=True,
         text=True,
         check=False,
     )
+    if capture_native_output and result.returncode == 0:
+        return subprocess.run([str(build_dir / "program")], cwd=ROOT, capture_output=True, text=True, check=False)
+    return result

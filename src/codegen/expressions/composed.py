@@ -5,10 +5,12 @@ from src.codegen.expressions.calls import CallsCodegenMixin
 from src.codegen.expressions.core import CoreCodegenMixin
 from src.codegen.expressions.lambdas import LambdasCodegenMixin
 from src.codegen.expressions.operators import OperatorsCodegenMixin
+from src.codegen.expressions.result import ResultCodegenMixin
 
 
 class ExpressionCodegenMixin(
     CoreCodegenMixin,
+    ResultCodegenMixin,
     CallsCodegenMixin,
     OperatorsCodegenMixin,
     LambdasCodegenMixin,

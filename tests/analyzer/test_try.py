@@ -21,3 +21,18 @@ def test_try_unwraps_result_inside_result_function() -> None:
     result = SemanticAnalyzer(ast).analyze()
 
     assert result["body"]
+
+
+def test_try_provides_result_context_to_ok_constructor() -> None:
+    source = dedent(
+        """
+        fn compute() -> Result[int32, string]:
+            let value: int32 = try Ok(1)
+            return Ok(value)
+        """
+    )
+    ast = Parser(Lexer("try-ok.sl", source.splitlines()).tokenize()).parse()
+
+    result = SemanticAnalyzer(ast).analyze()
+
+    assert result["body"]
