@@ -15,7 +15,8 @@ superseded-by:
 Async functions can suspend while awaiting an expression. Generator functions
 can suspend with `yield`, optionally yielding from another expression. The
 grammar treats these as function modifiers and expressions/statements; it does
-not define scheduling or generator runtime behavior.
+not define scheduling or generator runtime behavior. A future generator SEP
+will depend on the compiler-owned `Iterator[T]` contract proposed by SEP 028.
 
 ## Syntax
 
@@ -50,9 +51,12 @@ implemented. The grammar contains the `async`, `await`, and `yield` forms.
 - `yield` may omit its value.
 - `yield from` requires a source expression.
 - Async behavior does not follow from a function return type alone.
+- Generator implementation is not part of SEP 028 or SEP 029; it requires a
+  separate design for suspension state, local ownership, and finalization.
 
 ## See also
 
-- [Functions](../01-basics/007-functions.md)
-- [Primitive types](../01-basics/003-primitive-types.md)
-- [Control flow](../01-basics/006-control-flow.md)
+- [Functions](007-functions.md)
+- [Primitive types](003-primitive-types.md)
+- [Control flow](006-control-flow.md)
+- [Iterator Values and Consumption](028-iterator-values-and-consumption.md)

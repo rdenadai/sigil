@@ -75,4 +75,4 @@ length := 3
 
 - [Primitive types](003-primitive-types.md) for annotation names and defaults.
 - [Operators](004-operators.md) for assignment precedence.
-- [Pipe operator](../02-intermediate/011-pipe.md) for the `_` placeholder.
+- [Pipe operator](011-pipe.md) for the `_` placeholder.

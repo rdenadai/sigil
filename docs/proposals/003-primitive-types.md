@@ -1,6 +1,6 @@
 ---
 sep: 003
-status: implemented
+status: partial
 proposed: 2026-09-11
 approved: 2026-09-11
 implemented: 2026-09-18
@@ -8,7 +8,8 @@ superseded-by:
 ---
 # Primitive Types
 
-> **Status:** implemented
+> **Status:** partial. Existing primitive types are implemented; `char` is
+> specified by SEP 005 but remains implementation work.
 
 ## Overview
 
@@ -21,8 +22,8 @@ backend concerns.
 
 The primitive type vocabulary is:
 
-`byte`, `int8`, `int32`, `int64`, `float32`, `float64`, `complex`, `bool`,
-`string`, `None`, `Ellipsis`, `Object`, and `Callable`. Bare `Callable` is
+`byte`, `char`, `int8`, `int32`, `int64`, `float32`, `float64`, `complex`,
+`bool`, `string`, `None`, `Ellipsis`, `Object`, and `Callable`. Bare `Callable` is
 recognized by the parser but rejected by semantic analysis for variable
 declarations and parameters because it has no lowerable function signature.
 
@@ -51,6 +52,11 @@ belong to semantic analysis.
 `let value = None` implicitly infers `Option[Unknown]`; an explicit
 `Option[T]` annotation is preferred when the contained type is known. `None`
 as a return annotation remains the empty return type.
+
+`byte` is an unsigned numeric value from `0` to `255`. `char` is one Unicode
+scalar value and is distinct from both `byte` and `string`. A `string` is
+immutable Unicode text; see [Strings and Bytes](005-strings.md) for its UTF-8,
+length, ownership, and iteration contract.
 
 ## Examples
 

@@ -57,6 +57,6 @@ statements are reserved by the grammar.
 
 ## See also
 
-- [Control flow](../01-basics/006-control-flow.md)
-- [Functions](../01-basics/007-functions.md)
+- [Control flow](006-control-flow.md)
+- [Functions](007-functions.md)
 - [Linear and affine values](025-linear-types.md)

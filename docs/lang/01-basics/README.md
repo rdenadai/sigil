@@ -1,12 +1,22 @@
 # Basics
 
-Fundamental syntax shared by every Sigil program.
+User-facing documentation for source layout, values, bindings, operators,
+control flow, functions, and builtins.
 
-- [001. Comments and layout](001-comments-and-layout.md)
-- [002. Variables and constants](002-variables.md)
-- [003. Primitive types](003-primitive-types.md)
-- [004. Operators and assignment](004-operators.md)
-- [005. Strings and bytes](005-strings.md)
-- [006. Control flow](006-control-flow.md)
-- [007. Functions and lambdas](007-functions.md)
-- [008. Built-in functions](008-builtins.md)
+The complete runnable corpus is in [`docs/examples/`](../../examples/README.md).
+Incomplete designs are tracked in [`docs/proposals/`](../../proposals/README.md),
+not in this guide.
+
+```sigil
+fn main() -> None:
+    print('hello from Sigil')
+```
+
+## Topics
+
+- Source layout and comments
+- Variables and constants
+- Primitive values and strings
+- Operators and assignment
+- Conditions, loops, and functions
+- Built-in functions

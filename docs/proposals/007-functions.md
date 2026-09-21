@@ -53,6 +53,11 @@ and missing required arguments. For the special entry point, `fn main()` and
 `fn main() -> None` accept `return None` or no return and generate native status
 code `0`. A bare `return` is valid only for the implicit status form `fn main()`.
 Use `fn main() -> int32` with an integer expression for an explicit status.
+The proposed Result boundary also permits
+`fn main() -> Result[None, E]`: `Ok(None)` exits with status `0`, while
+`Err(error)` is rendered to stderr and exits nonzero according to SEP 018.
+This form is reserved until Result codegen and the process boundary are
+implemented.
 
 Top-level functions may appear before or after `main`. A named function inside
 another function or block is visible from its declaration to the end of that

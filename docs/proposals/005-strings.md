@@ -1,0 +1,194 @@
+---
+sep: 005
+status: partial
+proposed: 2026-09-11
+approved: 2026-09-21
+implemented:
+superseded-by:
+---
+# Strings and Bytes
+
+> **Status:** partial. String and byte syntax exists, but the length-aware
+> Unicode runtime, `char` type, and code-point iteration remain implementation
+> work.
+
+Sigil separates text from numeric bytes. A `string` is immutable Unicode text;
+`byte` is an unsigned numeric value from `0` to `255`. UTF-8 is the external
+and internal encoding for strings, but UTF-8 byte sequences are not exposed as
+the public unit of string iteration.
+
+## Text Model
+
+Strings contain valid Unicode scalar values encoded as UTF-8. A scalar value is
+any Unicode code point except the surrogate range `U+D800..U+DFFF`. Strings
+may contain `U+0000` and are not C strings: their storage has an explicit byte
+length and must not use the first NUL as an end marker.
+
+Strings are immutable values. Operations that appear to change a string create
+a new string and leave every existing value unchanged. Aliases therefore share
+the same immutable text without iterator invalidation or mutation-version
+checks.
+
+The language compares strings by their exact sequence of Unicode scalar values.
+Equality does not normalize, case-fold, or apply locale rules. Two canonically
+equivalent sequences may compare unequal until an explicit normalization API is
+defined. Normalization, locale-sensitive comparison, collation, and grapheme
+cluster segmentation are outside this SEP.
+
+The compiler and runtime must preserve both the UTF-8 byte length and the
+Unicode scalar-value length. Byte length is used for storage, copying, and
+interoperability; scalar-value length is used by `len` and code-point indexing.
+Neither length promises constant-time computation for a general string.
+
+## Literals and Escapes
+
+```sigil
+let name: string = 'Ana'
+let greeting: string = `{name}, welcome`
+let newline: string = '\n'
+let nul: string = '\u{0000}'
+let smile: string = '\u{1F600}'
+let mark: char = c'\u{00E9}'
+let line_feed: byte = b'\x0a'
+```
+
+Single-quoted literals represent strings. Backtick templates interpolate
+expressions and produce strings. Byte literals use the `b` prefix and produce
+one numeric `byte`. The proposed `c` prefix produces one `char`.
+
+Supported string and character escapes are:
+
+| Escape | Meaning |
+|---|---|
+| `\\` | Backslash |
+| `\'` | Single quote |
+| `\n` | Line feed (`U+000A`) |
+| `\r` | Carriage return (`U+000D`) |
+| `\t` | Horizontal tab (`U+0009`) |
+| `\0` | NUL (`U+0000`) |
+| `\u{HEX}` | One Unicode scalar value, one to six hexadecimal digits |
+
+`\u{HEX}` must be in `U+0000..U+10FFFF` and must not name a surrogate. A
+`char` literal must decode to exactly one scalar value. An empty literal,
+multiple scalar values, an invalid escape, or an invalid scalar value is a
+compile-time error. `\xNN` is a byte-literal escape and is not a way to insert
+arbitrary invalid UTF-8 into a string.
+
+The lexer may preserve source spelling in the AST, but semantic analysis must
+decode and validate escapes before code generation. Source files are UTF-8;
+the CLI reports an input-encoding diagnostic instead of compiling an invalid
+source file.
+
+## Characters
+
+`char` is the public unit for one Unicode scalar value. It is not a grapheme
+cluster and does not necessarily correspond to one user-perceived character.
+For example, a base letter followed by a combining mark contains two `char`
+values, while a flag emoji may contain multiple scalar values.
+
+`char` supports equality, ordering by scalar value, hashing, printing, and
+conversion to a one-scalar `string`. Converting a `string` to `char` succeeds
+only when the string contains exactly one scalar value. Converting `char` to
+`byte` is not implicit and is rejected when the scalar value does not fit in
+`0..255`; UTF-8 encoding requires an explicit string conversion.
+
+## Length and Indexing
+
+`len(string)` returns the number of Unicode scalar values, not the number of
+UTF-8 bytes. String indexing, when exposed by a later string operation, uses a
+zero-based scalar-value index and returns `char`. Advancing to an index may
+scan the UTF-8 sequence, so indexed access is not promised to be O(1).
+
+The runtime must reject out-of-range scalar indexes with the language's normal
+bounds failure. It must never return a partial UTF-8 byte or split a scalar
+value.
+
+## Iteration
+
+Strings are immutable iterator sources:
+
+```sigil
+for value in text:
+    print(value)          # value: char
+
+for index, value in text:
+    print(index)           # index: int64, ordinal scalar-value index
+    print(value)           # value: char
+```
+
+The iterator contract is defined by [Iterator Values and
+Consumption](028-iterator-values-and-consumption.md):
+`iter(text)` creates `Iterator[char]`, and `next(iterator)` returns one `char`
+per successful pull. The iterator decodes one complete UTF-8 scalar value at
+a time and never exposes continuation bytes. `drop`, `limit`, `transform`,
+`where`, `to_list`, `reduce`, and `for_each` therefore operate on `char` when
+their source is a string.
+
+Strings need no mutation-version check. Every iterator over the same string
+starts at its own beginning unless an existing iterator is passed through an
+adapter; aliases of that iterator share its cursor as specified by SEP 028.
+
+## Input, Output, and Interoperability
+
+`input()` reads a byte stream and returns valid Unicode text. Valid UTF-8 is
+preserved. Each malformed UTF-8 subsequence is replaced with `U+FFFD`; input
+never returns an invalid string. Line-ending removal applies to the input line
+terminator and does not remove embedded NUL values.
+
+`print(string)` writes exactly the string's UTF-8 bytes followed by a newline.
+`print(char)` writes the scalar value's UTF-8 encoding followed by a newline.
+Embedded NUL values are printed as data, not treated as terminators.
+
+The runtime may create a temporary NUL-terminated buffer when calling an
+external C API that requires one. Such a buffer is an interoperability detail;
+it is not the representation or length contract of `string`.
+
+## Ownership and Runtime Representation
+
+String literals may use immutable static storage. Input, interpolation,
+concatenation, casts, and other dynamic operations create managed immutable
+string values. Records, collections, tuples, `Option`, `Result`, function
+arguments, locals, and returns retain and release managed strings according to
+the normal ownership rules.
+
+The compiler-owned representation must contain at least:
+
+- a pointer or equivalent reference to UTF-8 bytes;
+- the exact UTF-8 byte length;
+- the scalar-value length, or enough metadata to compute it safely;
+- ownership state that distinguishes static literals from releasable values.
+
+Runtime helpers must not inspect Sigil closure, record, or generic layouts.
+They receive explicit string handles and lengths through compiler-defined ABI
+functions.
+
+## Future Unicode Work
+
+This SEP intentionally does not define:
+
+- grapheme-cluster iteration or user-perceived character APIs;
+- Unicode normalization or locale-sensitive comparison;
+- collation, case mapping, or locale-specific formatting;
+- regular-expression Unicode semantics;
+- mutable strings or in-place editing;
+- arbitrary byte strings. Use collections of `byte` for binary data.
+
+Those features require separate contracts and must not change the meaning of
+`char`, `len(string)`, or existing string iteration retroactively.
+
+## Current Implementation Boundary
+
+The current implementation still uses C-string pointers in several LLVM and
+runtime paths, uses byte-oriented direct string loops, and does not lower all
+string templates. The implementation work required by this SEP belongs in a
+separate string/Unicode session. Documentation may describe the target
+contract before those runtime changes land.
+
+## See Also
+
+- [Primitive Types](003-primitive-types.md) for the type vocabulary.
+- [Variables](002-variables.md) for bindings that store strings.
+- [Control Flow](006-control-flow.md) for direct string loops.
+- [Built-in Functions](008-builtins.md) for `len`, `input`, and `print`.
+- [Iterator Values and Consumption](028-iterator-values-and-consumption.md).
+- [Lazy Pipeline Operations](029-lazy-pipeline-operations.md).

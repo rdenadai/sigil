@@ -1,87 +1,31 @@
-# Sigil Language
+# Sigil Language Guide
 
-This directory is the language reference. Every feature page is a
-Sigil Enhancement Proposal (SEP). The global index lives at
-[`../SEP-INDEX.md`](../SEP-INDEX.md). New design ideas start in
-[`../proposals/`](../proposals/README.md) before moving into a section
-below on acceptance.
+This directory is the user-facing reference for Sigil. It describes behavior
+available in the compiler pipeline and links to runnable examples under
+[`docs/examples/`](../examples/README.md).
 
-The normative grammar lives in `src/parser/sigil.ebnf` and describes
-the full language surface, including syntax not implemented by the
-current compiler.
+Language design history, incomplete features, reserved syntax, rejected ideas,
+and implementation contracts live in [`docs/proposals/`](../proposals/README.md).
+The SEP index is [`../SEP-INDEX.md`](../SEP-INDEX.md).
 
-## Status
+## Reading Guide
 
-Each page carries a frontmatter `status` and a matching `> **Status:**`
-inline. The vocabulary is canonical across SEPs.
+- [Basics](01-basics/README.md): source layout, values, bindings, operators,
+  control flow, functions, and builtins.
+- [Intermediate](02-intermediate/README.md): collections, ranges, pipes,
+  classes, modules, decorators, and matching.
+- [Advanced](03-advanced/README.md): records, protocols, Result, and generics.
+- [Expert](04-expert/README.md): advanced features when their implementation is
+  available.
+- [Runnable examples](../examples/README.md): compiler examples, including
+  strict xfails for features not yet complete.
 
-| Status | Meaning |
-|---|---|
-| `proposed` | Submitted; under review. No commitment to implement. |
-| `accepted` | Design frozen; implementation in progress. |
-| `partial` | Some pipeline stages work; the rest are tracked in the page body. |
-| `implemented` | Lexer, parser, analyzer, codegen, and runtime are all in place. |
-| `reserved` | Lexer reserves the vocabulary; parser rejects the feature. |
-| `rejected` | Evaluated and intentionally not pursued. |
-| `superseded` | Replaced by another SEP. |
+## Documentation Rules
 
-## Structure
+Pages here are not SEPs and have no SEP frontmatter or feature-status table.
+Examples shown as Sigil code must be complete user programs and must execute in
+the documentation test suite. Future or partial syntax belongs in a proposal,
+not in this guide.
 
-- `01-basics/`: source layout, values, bindings, operators, control flow, functions.
-- `02-intermediate/`: collections, ranges, pipes, classes, modules, decorators, match.
-- `03-advanced/`: records, protocols, Result, custom literals, junctions.
-- `04-expert/`: effects, async, regions, linear usage, reload, macros.
-
-## Reading order
-
-Filenames use 3-digit prefixes (`001` to `027`) so the order is global
-across sections. The directory groups pages by difficulty.
-
-| Range | Section |
-|---|---|
-| `001`-`008` | Basics |
-| `009`-`015` | Intermediate |
-| `016`-`021` | Advanced |
-| `022`-`027` | Expert |
-
-Each section `README.md` is an index, not a numbered language feature.
-
-## Support stages
-
-| Stage | Meaning |
-|---|---|
-| lexer | Tokens and literals are recognized |
-| parser | The syntax produces an AST |
-| analyzer | Names, types, effects, and context rules are checked |
-| codegen | The AST lowers to executable representation |
-| runtime | Runtime behavior is available |
-
-The page body describes per-stage coverage for `partial` SEPs. Pages at
-`implemented` cover all five stages.
-
-## References
-
-- [SEP index](../SEP-INDEX.md)
-- [Proposals directory](../proposals/README.md)
-- Normative language grammar: `src/parser/sigil.ebnf`
-- Runnable syntax examples: `docs/examples/`
-
-## Current pipeline coverage
-
-The native backend compiles a meaningful subset of the language:
-
-- Lexer, parser, analyzer, and LLVM IR generation for primitives, tuples,
-  arrays, lists, sets, and maps.
-- Records, including generic specialization, hashing, and structural equality.
-- Classes with single and multiple inheritance, C3 linearization, abstract
-  classes, abstract methods, cooperative `super`, and managed destruction.
-- Protocols with structural conformance, associated-type inference, generic
-  bounds, dynamic witness dispatch, and field read/write dispatch.
-- Generic functions, classes, records, and protocol-bounded type parameters.
-- Control flow: `if`, `else if`, `else`, ternary, `loop`, `break`,
-  `continue`, and `for` over ranges, arrays, lists, sets, and strings.
-- Builtins: `print`, `input`, `len`, `abs`, `min`, `max`, `range`, `assert`.
-
-Examples marked `reserved` or `proposed` are language-design examples, not
-parser input. Status blocks on each feature page describe the per-feature
-pipeline coverage.
+The normative grammar is `src/parser/sigil.ebnf`. It may contain reserved
+syntax that is not yet documented as usable language behavior.

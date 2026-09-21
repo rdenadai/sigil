@@ -59,5 +59,5 @@ let computed = start..limit + 1
 
 ## See also
 
-- [Control flow](../01-basics/006-control-flow.md) for `for` syntax.
-- [Operators](../01-basics/004-operators.md) for precedence and assignment.
+- [Control flow](006-control-flow.md) for `for` syntax.
+- [Operators](004-operators.md) for precedence and assignment.

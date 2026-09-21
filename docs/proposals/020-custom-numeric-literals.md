@@ -51,6 +51,6 @@ parser support are not implemented. The grammar contains the reserved
 
 ## See also
 
-- [Primitive types](../01-basics/003-primitive-types.md)
-- [Variables](../01-basics/002-variables.md)
+- [Primitive types](003-primitive-types.md)
+- [Variables](002-variables.md)
 - [Records](016-records.md)

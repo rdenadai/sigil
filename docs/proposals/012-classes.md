@@ -279,7 +279,7 @@ class layout. There is no `__init__` syntax in Sigil. `**kwargs` and argument
 splats are not supported.
 
 The complete runnable constructor and method example is in
-[`15-constructors-and-c3.sl`](../../examples/02-intermediate/15-constructors-and-c3.sl).
+[`15-constructors-and-c3.sl`](../examples/02-intermediate/15-constructors-and-c3.sl).
 
 ### MRO Errors
 
@@ -308,15 +308,15 @@ are frozen recursively. See [Collections](009-collections.md).
 
 ## See also
 
-- [Variables](../01-basics/002-variables.md) for `let instance: Class` and
+- [Variables](002-variables.md) for `let instance: Class` and
   `self.field := value` assignments.
-- [Functions](../01-basics/007-functions.md) for method signatures, named
+- [Functions](007-functions.md) for method signatures, named
   arguments, and default parameter values.
 - [Decorators](014-decorators.md) for `@decorator` syntax above class
   declarations.
-- [Abstract classes](../../examples/02-intermediate/11b-abstract-classes.sl)
+- [Abstract classes](../examples/02-intermediate/11b-abstract-classes.sl)
   for an end-to-end example using abstract methods and concrete subclasses.
-- [Generic abstract classes](../../examples/02-intermediate/11c-generic-abstract-classes.sl)
+- [Generic abstract classes](../examples/02-intermediate/11c-generic-abstract-classes.sl)
   for an abstract class with a virtual generic method.
-- [C3 next-method resolution](../../examples/02-intermediate/11d-c3-next-method-resolution.sl)
+- [C3 next-method resolution](../examples/02-intermediate/11d-c3-next-method-resolution.sl)
   for `super` skipping an intermediate base without the override.

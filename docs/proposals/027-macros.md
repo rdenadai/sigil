@@ -55,6 +55,6 @@ reserved by the grammar.
 
 ## See Also
 
-- [Functions](../01-basics/007-functions.md)
-- [Decorators](../02-intermediate/014-decorators.md)
-- [Expressions](../01-basics/004-operators.md)
+- [Functions](007-functions.md)
+- [Decorators](014-decorators.md)
+- [Expressions](004-operators.md)

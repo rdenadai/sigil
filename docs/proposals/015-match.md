@@ -40,4 +40,4 @@ remains separate work.
 
 ## See also
 
-- [Result and try](../03-advanced/018-result-and-try.md)
+- [Result and try](018-result-and-try.md)

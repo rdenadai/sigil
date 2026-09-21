@@ -59,6 +59,6 @@ reserved, but the binding-level model is fixed for future implementation.
 
 ## See Also
 
-- [Variables](../01-basics/002-variables.md)
-- [Functions](../01-basics/007-functions.md)
+- [Variables](002-variables.md)
+- [Functions](007-functions.md)
 - [Regions and cleanup](024-regions.md)

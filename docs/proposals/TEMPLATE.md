@@ -42,7 +42,7 @@ Anything that must resolve before this can move to `accepted`.
 ## Status
 
 How far the proposal has progressed. Link to relevant feature pages
-once the SEP migrates to `docs/lang/`.
+while the user-facing documentation remains in `docs/lang/`.
 
 ## See also
 

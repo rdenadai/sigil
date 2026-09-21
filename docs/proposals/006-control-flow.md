@@ -9,8 +9,8 @@ superseded-by:
 # Control Flow
 
 > **Status:** partial
-> ranges, arrays, lists, sets, and strings. Tuples and maps remain
-> parser-only for iteration.
+> ranges, arrays, lists, sets, and strings. Iterator values, tuples, and maps
+> use the proposals linked below until their runtime stages are implemented.
 
 ## Overview
 
@@ -75,11 +75,21 @@ for index, value in iterable:
 | `RangeType` (`a..b`, `a..=b`, `range(n)`, `range(a, b)`, `range(a, b, s)`); integer element type only | current value | rejected |
 | `array[T, N]` | element | `index, element` |
 | `list[T]` where `T` is `int32`, `int64`, `float32`, `float64`, or `bool` | element | `index, element` |
-| `set[T]` where `T` is `int32`, `float64`, or `bool` | element | `index, element` (order not guaranteed) |
-| `string` | `int8` byte | `index, byte` |
+| `set[T]` where `T` is `int32`, `float64`, or `bool` | element in insertion order | `index, element` in insertion order |
+| `string` | `char` | `index, char` |
+| `Iterator[T]` | next element | `index, next element` |
 
-Other element types (for example `string` or `complex`) currently raise a
-codegen error at `for` lowering time.
+Other element types (for example `complex`) currently raise a codegen error at
+`for` lowering time. String loops decode complete Unicode scalar values and
+never expose UTF-8 continuation bytes. `Iterator[T]` binding behavior is
+specified by SEP 028; its two-binding form supplies a generated `int64` pull
+index and the current element, not tuple destructuring.
+
+An Iterator loop is fallible. Its enclosing function must return a compatible
+`Result[..., PipelineError]`; exhaustion is normal, while iterator failure is
+propagated after releasing the current owned item and loop locals. This rule
+does not change existing direct concrete-source loops until their migration is
+implemented.
 
 `break` and `continue` target the nearest enclosing loop. The loop body
 runs in a fresh lexical scope; bindings do not overwrite outer variables
@@ -137,7 +147,9 @@ collection is evaluated once at loop entry.
 ## See also
 
 - [Comments and layout](001-comments-and-layout.md) for indentation rules.
-- [Ranges](../02-intermediate/010-ranges.md) for a common `for` iterable.
-- [Collections](../02-intermediate/009-collections.md) for collection
+- [Ranges](010-ranges.md) for a common `for` iterable.
+- [Collections](009-collections.md) for collection
   iteration.
+- [Iterator Values and Consumption](028-iterator-values-and-consumption.md)
+- [Result and Try](018-result-and-try.md) for fallible Iterator loops.
 - [Operators](004-operators.md) for conditions and assignment expressions.

@@ -1,12 +1,12 @@
 # Examples
 
-Runnable Sigil examples organized from basics to expert. Example
-numbers are independent of SEP IDs in `docs/lang/`; the `Path` column
-below maps each example to its nearest feature page.
+Runnable Sigil examples organized from basics to expert. Example numbers are
+independent of SEP IDs in `docs/proposals/`; the `Path` column below maps each
+example to its nearest user-guide topic.
 
 Implemented examples must parse today. Examples listed in
 `tests/test_examples.py::RESERVED_FEATURES` use keywords or syntax that the
-current parser rejects; they are documented in `docs/lang/` and re-enabled as
+current parser rejects; their design is documented in `docs/proposals/` and re-enabled as
 parser support lands. The expected state is enforced by that test.
 
 ## Layout

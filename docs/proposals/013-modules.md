@@ -64,8 +64,8 @@ program body.
 ## See also
 
 - [Decorators](014-decorators.md) for `@expr` declarations that follow imports.
-- [Functions](../01-basics/007-functions.md) for declarations that imports
+- [Functions](007-functions.md) for declarations that imports
   bring into scope.
-- [Primitive types](../01-basics/003-primitive-types.md) for imported type
+- [Primitive types](003-primitive-types.md) for imported type
   names.
 - [Intermediate index](README.md)
