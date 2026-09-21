@@ -15,8 +15,11 @@
 
 ## Language Documentation
 
-The language reference is organized by feature complexity in
-[`docs/lang/`](docs/lang/README.md).
+The user-facing reference is organized by feature complexity in
+[`docs/lang/`](docs/lang/README.md). Runnable examples live in
+[`docs/examples/`](docs/examples/README.md); future, partial, reserved, and
+rejected features live in [`docs/proposals/`](docs/proposals/README.md),
+indexed in [`docs/SEP-INDEX.md`](docs/SEP-INDEX.md).
 
 ## Requirements
 
@@ -93,26 +96,43 @@ The Sigil compiler is built with a modular architecture, following a classic mul
 
 ## How to Run
 
-To compile a Sigil file (`.sl`), run the `main.py` script. Examples live in `docs/examples/` next to the language reference. The compilation artifacts, including tokens, AST, LLVM IR, and the final executable, will be placed in the `build/` directory.
+Use the [`bin/sigilc`](bin/sigilc) wrapper, or `uv run python -m src.main`
+directly. Examples live in `docs/examples/`; build artifacts land in
+`build/`. Paths in the CLI are resolved relative to the repo root, so the
+same command works from any subdir.
 
-**Basic Compilation:**
+**Compile:**
 
 ```sh
-uv run python src/main.py docs/examples/01-basics/02-variables.sl
+bin/sigilc docs/examples/01-basics/02-variables.sl
 ```
 
-**Compile and Run:**
-
-To compile and immediately execute the resulting program, use the `--run` flag.
+**Compile and run:**
 
 ```sh
-uv run python src/main.py docs/examples/01-basics/02-variables.sl --run
+bin/sigilc docs/examples/01-basics/02-variables.sl --run
 ```
 
-**Compile with Optimizations:**
+**Compile with optimizations:**
 
-To enable LLVM optimizations at the `-O3` level, use the `--optimize` flag. This flag is experimental and currently only effective once code generation produces real LLVM IR; other optimization levels are not available. `--optm` is kept as a temporary alias.
+To enable LLVM optimizations at the `-O3` level, use the `--optimize` flag.
+This flag is experimental and currently only effective once code generation
+produces real LLVM IR; other optimization levels are not available. `--optm`
+is kept as a temporary alias.
 
 ```sh
-uv run python src/main.py docs/examples/01-basics/02-variables.sl --optimize --run
+bin/sigilc docs/examples/01-basics/02-variables.sl --optimize --run
+```
+
+**Stop after semantic analysis (no codegen, no build artifacts):**
+
+```sh
+bin/sigilc <file.sl> --check
+```
+
+**JSON diagnostics on stdout (used by the VS Code extension on every
+keystroke):**
+
+```sh
+bin/sigilc <file.sl> --check --format=json
 ```
