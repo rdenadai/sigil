@@ -174,6 +174,9 @@ and must execute in documentation tests. Future, partial, reserved, rejected,
 or design-only examples belong in `docs/proposals/` instead. Proposal examples
 may be illustrative and are not required to execute.
 
+Feature tests and strict xfail reasons must reference the corresponding
+`docs/examples/*.sl` coverage program, not the SEP that defines the contract.
+
 Frontmatter schema (date fields are ISO `YYYY-MM-DD` or empty):
 
 - `sep`: 3-digit ID matching the filename prefix; globally stable
