@@ -1,0 +1,31 @@
+# Protocols
+
+**Status: implemented.** See [SEP-017](../../proposals/017-protocols.md).
+
+Protocols describe required behavior without prescribing storage. A type can
+provide a protocol witness by implementing its required methods. Generic
+protocols may have associated types and separate specializations.
+
+```sigil
+protocol Display:
+    fn display(self) -> string
+
+fn show[T: Display](value: T) -> string:
+    return value.display()
+```
+
+The complete rules for witness lookup and dynamic dispatch are exercised by
+[`16-protocols.sl`](../../examples/03-advanced/16-protocols.sl) and
+[`16b-generic-protocol-specializations.sl`](../../examples/03-advanced/16b-generic-protocol-specializations.sl).
+
+## Rules
+
+- A protocol lists behavior; it does not add fields to conforming values.
+- A generic bound such as `T: Display` lets a function call the required
+  operations on `T`.
+- A protocol value can use a generic record or class as its witness when the
+  required members match.
+- Associated types and specialized witnesses are distinct per concrete type;
+  see the second corpus example for that case.
+
+[Previous: Records](01-records.md) | [Advanced](README.md) | Next: [Result](03-result.md)

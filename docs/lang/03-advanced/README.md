@@ -1,15 +1,18 @@
 # Advanced
 
-User-facing documentation for records, protocols, Result values, error
-propagation, and generics. Only behavior covered end-to-end by the compiler is
-described here.
+Advanced features describe data and behavior independently. Records provide
+structural data, protocols describe capabilities, and generics preserve type
+information while reusing code.
 
-Incomplete or future designs remain in [`docs/proposals/`](../../proposals/README.md).
-Runnable programs are listed in [`docs/examples/`](../../examples/README.md).
+## Chapters
 
-## Topics
+1. [Records](01-records.md) - implemented
+2. [Protocols](02-protocols.md) - implemented
+3. [Result and `try`](03-result.md) - partial
+4. [Junctions](04-junctions.md) - reserved
+5. [Custom numeric literals](05-custom-literals.md) - reserved
+6. [Generics](06-generics.md) - partial
 
-- Records and structural values
-- Protocols and generic bounds
-- Result values and `try`
-- Generic functions and types
+Runnable programs are in [`docs/examples/03-advanced/`](../../examples/03-advanced/).
+Several pages cover reserved syntax so the language vision remains discoverable
+without confusing it with current compiler support.

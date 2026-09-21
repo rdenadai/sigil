@@ -1,17 +1,19 @@
 # Intermediate
 
-User-facing documentation for collections, ranges, pipes, classes, modules,
-decorators, and pattern matching.
+Intermediate Sigil programs combine the basic expressions into reusable data
+and control structures. This chapter introduces collection values, concise
+pipelines, and object-oriented code.
 
-Use [`docs/examples/`](../../examples/README.md) for executable programs. The
-compiler example suite keeps strict xfails for syntax or pipeline stages that
-are intentionally present but not complete.
+## Chapters
 
-## Topics
+1. [Collections](01-collections.md) - partial
+2. [Ranges and iteration](02-ranges.md) - partial
+3. [Pipe expressions](03-pipes.md) - partial
+4. [Classes and inheritance](04-classes.md) - implemented
+5. [Modules and imports](05-modules.md) - partial
+6. [Decorators](06-decorators.md) - partial; parser-supported
+7. [Pattern matching](07-match.md) - partial
 
-- Collections and generic values
-- Ranges and iteration
-- Pipe expressions
-- Classes and modules
-- Decorators
-- Match expressions
+The matching runnable programs are in
+[`docs/examples/02-intermediate/`](../../examples/02-intermediate/). Pages
+marked partial explain known limitations in the corresponding example.

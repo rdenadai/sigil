@@ -21,4 +21,3 @@ def test_unknown_module_import_is_rejected() -> None:
         )
 
     assert any("Unknown module" in str(item) for item in error.value.exceptions)
-

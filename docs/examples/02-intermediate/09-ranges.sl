@@ -13,6 +13,14 @@ fn main() -> None:
     for i in 3..0:
         print(i)
 
+    # The built-in form accepts one, two, or three int32 arguments.
+    for i in range(3):
+        print(i)
+    for i in range(2, 5):
+        print(i)
+    for i in range(10, 0, 0 - 2):
+        print(i)
+
     # Indexed iteration binds (index, value) for collections.
     for idx, value in [10, 20, 30]:
         print(idx)

@@ -4,7 +4,9 @@
 
 # `try expr` propagates the failure of a `Result`-returning call.
 fn parse(value: string) -> Result[int32, string]:
-    return Ok(0)
+    if value == 'bad':
+        return Err('bad')
+    return Ok(42)
 
 # `try expr` short-circuits on `Err` and unwraps `Ok`.
 fn compute(input: string) -> Result[int32, string]:
@@ -12,5 +14,8 @@ fn compute(input: string) -> Result[int32, string]:
     return Ok(parsed + 1)
 
 fn main() -> None:
-    # Result construction and try propagation are executable.
-    let result: Result[int32, string] = compute('42')
+    # Both success and error propagation are executable.
+    let success: Result[int32, string] = compute('42')
+    let failure: Result[int32, string] = compute('bad')
+    print(success == Ok(43))
+    print(failure == Err('bad'))
