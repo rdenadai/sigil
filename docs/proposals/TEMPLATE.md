@@ -46,5 +46,5 @@ once the SEP migrates to `docs/lang/`.
 
 ## See also
 
-- [Language reference](../../lang/README.md)
-- [SEP index](../../SEP-INDEX.md)
+- [Language reference](../lang/README.md)
+- [SEP index](../SEP-INDEX.md)

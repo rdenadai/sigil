@@ -39,7 +39,7 @@ tests/
 docs/
   lang/        language reference; each page is a SEP
   proposals/   new design ideas before they graduate to lang/
-  examples/    runnable .sl samples; numbering mirrors docs/lang/
+  examples/    runnable .sl samples; example numbers are independent of SEP IDs
   SEP-INDEX.md global index of all SEPs
 conftest.py    shared fixtures: lex, parse, find_first, find_all
 pyproject.toml requires-python >=3.13; deps: llvmlite
@@ -82,34 +82,13 @@ filesystem.
      ```
    - Mirror `tests/` only when the new subpackage has meaningful test
      surface. Tiny subpackages can share the parent test file.
-   - Land splits as their own standalone `refactor(...)` commit. **Never
-     bundle a split into a feature, fix, or doc PR.**
+    - Land splits as their own standalone `refactor(...)` commit. **Never
+      bundle a split into a feature, fix, or doc PR.**
 10. One logical change per commit. Subject is for humans, body explains
     *why* (the diff shows *what*).
-
-## Language design (SEPs)
-
-Every feature page under `docs/lang/` is a Sigil Enhancement Proposal
-(SEP). Filenames carry a 3-digit prefix (`001` to `027`); the global
-index is `docs/SEP-INDEX.md`. New ideas that have no feature page yet
-live in `docs/proposals/` until they are accepted.
-
-Frontmatter schema (all fields ISO date `YYYY-MM-DD` or empty):
-
-- `sep`: 3-digit ID matching the filename prefix
-- `status`: `proposed | accepted | partial | implemented | reserved | rejected | superseded`
-- `proposed`: when the proposal first landed
-- `approved`: when the design was accepted (status moved off `proposed`)
-- `implemented`: when end-to-end pipeline coverage was reached
-- `superseded-by`: ID of the replacement SEP, when applicable
-
-When a proposal is accepted, move it from `docs/proposals/` into
-`docs/lang/<difficulty>/` and renumber the filename to fit the target
-section's running sequence. Bump `status` from `accepted` to `partial`
-or `implemented` as the pipeline fills in.
 11. Every change lives in a worktree. New features, fixes, refactors, and
-    docs changes branch off `main` (or the active release branch) in their
-    own worktree. Use the helper:
+    docs changes branch off `main` (or the active release branch) in
+    their own worktree. Use the helper:
 
     ```sh
     bash ~/.config/opencode/skills/ce-worktree/scripts/worktree-manager.sh \
@@ -139,6 +118,29 @@ Rules:
 - Repo history already follows this (`feat(classes):`, `fix:`,
   `docs:`, `style:`, `refactor:`, `test:`). Keep it consistent.
 - One logical change per commit. No "while I was here" tidy-ups.
+
+## Language design (SEPs)
+
+Every feature page under `docs/lang/` is a Sigil Enhancement Proposal
+(SEP). Filenames carry a 3-digit prefix (`001` to `027`); the global
+index is `docs/SEP-INDEX.md`. New ideas that have no feature page yet
+live in `docs/proposals/` until they are accepted.
+
+Frontmatter schema (date fields are ISO `YYYY-MM-DD` or empty):
+
+- `sep`: 3-digit ID matching the filename prefix; globally stable
+- `status`: `proposed | accepted | partial | implemented | reserved | rejected | superseded`
+- `proposed`: when the proposal first landed
+- `approved`: when the design was accepted (status moved off `proposed`)
+- `implemented`: when end-to-end pipeline coverage was reached
+- `superseded-by`: ID of the replacement SEP, when applicable
+
+The page title is the H1; do not duplicate it in frontmatter.
+
+When a proposal is accepted, move it from `docs/proposals/` into
+`docs/lang/<difficulty>/` and keep both `sep` ID and filename prefix
+unchanged. Bump `status` from `accepted` to `partial` or `implemented`
+as the pipeline fills in.
 
 ## Known state (do not fix opportunistically)
 

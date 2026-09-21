@@ -1,14 +1,14 @@
 ---
 sep: 006
-status: implemented
+status: partial
 proposed: 2026-09-11
 approved: 2026-09-11
-implemented: 2026-09-18
+implemented:
 superseded-by:
 ---
 # Control Flow
 
-> **Status:** implemented
+> **Status:** partial
 > ranges, arrays, lists, sets, and strings. Tuples and maps remain
 > parser-only for iteration.
 

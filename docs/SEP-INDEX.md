@@ -14,7 +14,7 @@ Status values: `proposed`, `accepted`, `partial`, `implemented`,
 | [003](lang/01-basics/003-primitive-types.md) | Primitive Types | implemented | 2026-09-11 | 2026-09-11 | 2026-09-18 | |
 | [004](lang/01-basics/004-operators.md) | Operators and Assignment | implemented | 2026-09-11 | 2026-09-11 | 2026-09-20 | |
 | [005](lang/01-basics/005-strings.md) | Strings and Bytes | implemented | 2026-09-11 | 2026-09-11 | 2026-09-11 | |
-| [006](lang/01-basics/006-control-flow.md) | Control Flow | implemented | 2026-09-11 | 2026-09-11 | 2026-09-18 | |
+| [006](lang/01-basics/006-control-flow.md) | Control Flow | partial | 2026-09-11 | 2026-09-11 |  | |
 | [007](lang/01-basics/007-functions.md) | Functions and Lambdas | implemented | 2026-09-11 | 2026-09-11 | 2026-09-18 | |
 | [008](lang/01-basics/008-builtins.md) | Built-in Functions | partial | 2026-09-14 | 2026-09-14 |  | |
 | [009](lang/02-intermediate/009-collections.md) | Collections | partial | 2026-09-11 | 2026-09-11 |  | |

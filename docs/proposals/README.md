@@ -2,8 +2,9 @@
 
 This directory holds language design proposals that do not yet have a
 home in [`docs/lang/`](../lang/README.md). Every accepted proposal
-moves into `docs/lang/<difficulty>/` and adopts a numeric prefix in
-that section's running sequence.
+moves into `docs/lang/<difficulty>/` keeping its assigned `sep` ID and
+filename prefix. The 3-digit prefix is globally unique and never
+changes after assignment.
 
 ## Status vocabulary
 
@@ -22,7 +23,6 @@ that section's running sequence.
 ```yaml
 ---
 sep: 028
-title: Feature Name
 status: proposed
 proposed: 2026-09-21
 approved:
@@ -33,7 +33,6 @@ superseded-by:
 
 - `sep`: 3-digit global ID. Reserved range `001`-`027` belongs to the
   existing feature pages; new proposals start at `028`.
-- `title`: short human label.
 - `status`: one of the values above.
 - `proposed`: ISO date the proposal first landed in the repo.
 - `approved`: ISO date the design was accepted (set when status moves
@@ -42,14 +41,16 @@ superseded-by:
   (set when status moves to `implemented`).
 - `superseded-by`: ID of the replacement SEP, when applicable.
 
+The page title is the H1; do not duplicate it in frontmatter.
+
 ## Lifecycle
 
 1. Copy [`TEMPLATE.md`](./TEMPLATE.md). Assign the next free `sep` ID.
 2. Set `status: proposed` and `proposed:` to today.
 3. Open a PR. Discuss in review.
 4. On accept: set `status: accepted`, fill `approved:`, move the file
-   to `docs/lang/<difficulty>/`, and renumber the filename prefix to
-   fit the target section.
+   to `docs/lang/<difficulty>/`. Keep `sep` and the filename prefix
+   unchanged.
 5. As pipeline stages come online, bump `status: partial` then
    `implemented` and fill `implemented:`.
 
