@@ -54,7 +54,7 @@ The first source set is:
 - `list[T]`, `set[T]`, and `array[T, N]`, yielding `T`;
 - `map[K, V]`, yielding immutable `Entry[K, V]`;
 - integer ranges, yielding their integer element type;
-- strings, yielding `byte` until a character type exists;
+- strings, yielding `char` per the Unicode string contract in [SEP 005](../lang/01-basics/005-strings.md);
 - homogeneous tuples, yielding their element type.
 
 Heterogeneous tuples are rejected until a Union/tuple representation exists.

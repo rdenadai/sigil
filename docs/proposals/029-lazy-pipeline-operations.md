@@ -67,6 +67,11 @@ Every operation accepts either a supported concrete source or an
 operation. Passing an Iterator consumes its shared cursor. This means direct
 calls are not all aliases of one hidden cursor:
 
+For a `string` source, `T` is `char`, not `byte`. UTF-8 decoding happens at
+the iterator boundary, so adapters never receive partial UTF-8 sequences or
+continuation bytes. String sources are immutable and do not require mutation
+invalidation checks.
+
 ```sigil
 let all_rows = to_list(records)  # fresh cursor from records
 let cursor = records |> transform(normalize)

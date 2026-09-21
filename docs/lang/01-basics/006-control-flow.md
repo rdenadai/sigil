@@ -76,11 +76,12 @@ for index, value in iterable:
 | `array[T, N]` | element | `index, element` |
 | `list[T]` where `T` is `int32`, `int64`, `float32`, `float64`, or `bool` | element | `index, element` |
 | `set[T]` where `T` is `int32`, `float64`, or `bool` | element in insertion order | `index, element` in insertion order |
-| `string` | `byte` | `index, byte` |
+| `string` | `char` | `index, char` |
 | `Iterator[T]` | next element | `index, next element` |
 
-Other element types (for example `string` or `complex`) currently raise a
-codegen error at `for` lowering time. `Iterator[T]` binding behavior is
+Other element types (for example `complex`) currently raise a codegen error at
+`for` lowering time. String loops decode complete Unicode scalar values and
+never expose UTF-8 continuation bytes. `Iterator[T]` binding behavior is
 specified by SEP 028; its two-binding form supplies a generated `int64` pull
 index and the current element, not tuple destructuring.
 

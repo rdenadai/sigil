@@ -25,9 +25,9 @@ table and lower to runtime calls or LLVM intrinsics during code generation.
 
 | Builtin | Signature | Notes |
 |---|---|---|
-| `print(value)` | `(T) -> None` | Writes `value` followed by a newline to stdout. Dispatches per type: `i32`, `i64`, `f32`, `f64`, `bool`, `string`, `byte` (printed as i32), `complex` (formatted as `real+imagi`). |
-| `input()` | `() -> string` | Reads one line from stdin, strips the trailing `\n` and `\r`, returns a heap-allocated `string`. EOF returns the empty string. |
-| `len(value)` | `(string \| collection) -> int32` | Byte length for strings (via libc `strlen`); element count for `list`, `set`, and `map` (loaded from the runtime length field). |
+| `print(value)` | `(T) -> None` | Writes `value` followed by a newline to stdout. Dispatches per type: `i32`, `i64`, `f32`, `f64`, `bool`, `string`, `char`, `byte` (printed as i32), `complex` (formatted as `real+imagi`). |
+| `input()` | `() -> string` | Reads one UTF-8 line. Malformed subsequences become `U+FFFD`; line terminators are stripped and embedded NUL is preserved. EOF returns the empty string. |
+| `len(value)` | `(string \| collection) -> int32` | Unicode scalar-value count for strings; element count for `list`, `set`, and `map`. |
 | `abs(value)` | `(numeric) -> numeric` | Integer uses `llvm.abs.iN`; float uses `llvm.fabs.fN`. Preserves the argument type. |
 | `min(a, b)` | `(T, T) -> T` | Integer uses `icmp + select`; float uses `llvm.minnum`. |
 | `max(a, b)` | `(T, T) -> T` | Integer uses `icmp + select`; float uses `llvm.maxnum`. |
