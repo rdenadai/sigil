@@ -47,8 +47,8 @@ compiler-owned unit representation for `Result[None, E]`.
 | `try:` statement | reserved | The grammar declares the production; current parser does not consume it. |
 | `catch` / `finally` | reserved | Same as `try:`. |
 | `Result` type | implemented | Generic type written `Result[T, E]`; `Ok(value)` and `Err(error)` use contextual typing and support distinct success and error payload types, including managed values in records, generics, and containers. `None` is not a valid payload arm. |
-| `Result[None, E]` | reserved | No unit payload representation exists yet. `Ok(None)` and `Err(None)` are rejected. |
-| `PipelineError` | reserved | This SEP owns the proposed record shape and stable pipeline codes. |
+| `Result[None, E]` | partial | `None` success payloads use a compiler-owned unit byte. |
+| `PipelineError` | partial | Compiler-owned error type is accepted by iterator boundaries; native main formatting remains pending. |
 
 ## Syntax
 

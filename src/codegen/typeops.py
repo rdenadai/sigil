@@ -7,11 +7,13 @@ from llvmlite import ir
 from src.analyzer.types import (
     BOOL,
     BYTE,
+    CHAR,
     FLOAT32,
     FLOAT64,
     INT8,
     INT32,
     INT64,
+    NONE,
     STRING,
     ArrayType,
     ClassType,
@@ -23,6 +25,7 @@ from src.analyzer.types import (
     ResultType,
     SemanticType,
     TupleType,
+    IteratorType,
 )
 
 
@@ -57,7 +60,7 @@ class TypeOpsCodegenMixin:
     def _type_ops_supported(self, semantic_type: SemanticType, seen: set[str] | None = None) -> bool:
         seen = set() if seen is None else seen
         return (
-            semantic_type in {BOOL, BYTE, INT8, INT32, INT64, FLOAT32, FLOAT64, STRING}
+            semantic_type in {NONE, BOOL, BYTE, CHAR, INT8, INT32, INT64, FLOAT32, FLOAT64, STRING}
             or (isinstance(semantic_type, ArrayType) and self._type_ops_supported(semantic_type.element, seen))
             or (isinstance(semantic_type, OptionType) and self._type_ops_supported(semantic_type.inner, seen))
             or (
@@ -69,6 +72,7 @@ class TypeOpsCodegenMixin:
                 isinstance(semantic_type, TupleType)
                 and all(self._type_ops_supported(element, seen) for element in semantic_type.elements)
             )
+            or isinstance(semantic_type, IteratorType)
             or isinstance(semantic_type, (CollectionType, MapType, ClassType))
             or (isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, ClassType))
             or (isinstance(semantic_type, RecordType) and self._record_typeops_supported(semantic_type, seen))
@@ -97,6 +101,10 @@ class TypeOpsCodegenMixin:
             isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, RecordType)
         ):
             return True
+        if isinstance(semantic_type, TupleType) and semantic_type.variadic:
+            return True
+        if isinstance(semantic_type, IteratorType):
+            return True
         if isinstance(semantic_type, ArrayType):
             return self._type_ops_copy_owns(semantic_type.element)
         if isinstance(semantic_type, OptionType):
@@ -111,7 +119,7 @@ class TypeOpsCodegenMixin:
         callbacks = self._type_ops_callbacks_cache.get(semantic_type)
         if callbacks is not None:
             return callbacks
-        if semantic_type in {BOOL, BYTE, INT8, INT32, INT64, FLOAT32, FLOAT64, STRING}:
+        if semantic_type in {NONE, BOOL, BYTE, CHAR, INT8, INT32, INT64, FLOAT32, FLOAT64, STRING}:
             callbacks = self._emit_scalar_type_ops(semantic_type)
         elif isinstance(semantic_type, ArrayType):
             callbacks = self._emit_array_type_ops(semantic_type)
@@ -120,7 +128,13 @@ class TypeOpsCodegenMixin:
         elif isinstance(semantic_type, ResultType):
             callbacks = self._emit_result_type_ops(semantic_type)
         elif isinstance(semantic_type, TupleType):
-            callbacks = self._emit_tuple_type_ops(semantic_type)
+            callbacks = (
+                self._emit_handle_type_ops(semantic_type)
+                if semantic_type.variadic
+                else self._emit_tuple_type_ops(semantic_type)
+            )
+        elif isinstance(semantic_type, IteratorType):
+            callbacks = self._emit_handle_type_ops(semantic_type)
         elif isinstance(semantic_type, RecordType) or (
             isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, RecordType)
         ):
@@ -411,7 +425,16 @@ class TypeOpsCodegenMixin:
         builder = ir.IRBuilder(copy.append_basic_block("entry"))
         destination = builder.bitcast(copy.args[0], value_type.as_pointer())
         source = builder.bitcast(copy.args[1], value_type.as_pointer())
-        if isinstance(semantic_type, (CollectionType, MapType)):
+        if isinstance(semantic_type, IteratorType):
+            runtime = self.module.globals.get("sigil_iterator_retain") or ir.Function(
+                self.module, ir.FunctionType(ir.VoidType(), (pointer,)), name="sigil_iterator_retain"
+            )
+            copied = builder.load(source)
+            builder.store(copied, destination)
+            builder.call(runtime, (copied,))
+        elif isinstance(semantic_type, (CollectionType, MapType)) or (
+            isinstance(semantic_type, TupleType) and semantic_type.variadic
+        ):
             runtime_name = self._handle_runtime_name(semantic_type, "copy_frozen")
             runtime = self.module.globals.get(runtime_name) or ir.Function(
                 self.module, ir.FunctionType(value_type, (value_type,)), name=runtime_name
@@ -443,7 +466,9 @@ class TypeOpsCodegenMixin:
 
         freeze = self._new_type_ops_function(f".sigil.typeops.{suffix}.freeze", ir.IntType(1), (pointer,))
         builder = ir.IRBuilder(freeze.append_basic_block("entry"))
-        if isinstance(semantic_type, (CollectionType, MapType)):
+        if isinstance(semantic_type, (CollectionType, MapType)) or (
+            isinstance(semantic_type, TupleType) and semantic_type.variadic
+        ):
             runtime_name = self._handle_runtime_name(semantic_type, "freeze")
             runtime = self.module.globals.get(runtime_name) or ir.Function(
                 self.module, ir.FunctionType(ir.IntType(8), (pointer,)), name=runtime_name
@@ -456,7 +481,9 @@ class TypeOpsCodegenMixin:
 
         equal = self._new_type_ops_function(f".sigil.typeops.{suffix}.equal", ir.IntType(1), (pointer, pointer))
         builder = ir.IRBuilder(equal.append_basic_block("entry"))
-        if isinstance(semantic_type, (CollectionType, MapType)):
+        if isinstance(semantic_type, (CollectionType, MapType)) or (
+            isinstance(semantic_type, TupleType) and semantic_type.variadic
+        ):
             runtime_name = self._handle_runtime_name(semantic_type, "equals")
             runtime = self.module.globals.get(runtime_name) or ir.Function(
                 self.module, ir.FunctionType(ir.IntType(1), (pointer, pointer)), name=runtime_name
@@ -494,6 +521,10 @@ class TypeOpsCodegenMixin:
             kind = "map"
         elif isinstance(semantic_type, CollectionType):
             kind = semantic_type.name.split("[", 1)[0]
+        elif isinstance(semantic_type, IteratorType):
+            kind = "iterator"
+        elif isinstance(semantic_type, TupleType) and semantic_type.variadic:
+            kind = "tuple"
         else:
             kind = "class"
         return f"sigil_{kind}_{operation}"
@@ -656,7 +687,9 @@ class TypeOpsCodegenMixin:
             return 8
         if semantic_type in {BOOL, BYTE, INT8}:
             return 1
-        if semantic_type in {INT32, FLOAT32}:
+        if semantic_type == NONE:
+            return 1
+        if semantic_type in {INT32, CHAR, FLOAT32}:
             return 4
         return 8
 
@@ -681,6 +714,8 @@ class TypeOpsCodegenMixin:
             )
         if semantic_type in {BOOL, BYTE, INT8}:
             return 1
+        if semantic_type == NONE:
+            return 1
         if semantic_type in {INT32, FLOAT32}:
             return 4
         return 8
@@ -693,6 +728,10 @@ class TypeOpsCodegenMixin:
         if semantic_type == STRING:
             return ir.IntType(8).as_pointer()
         if semantic_type in {BOOL, BYTE, INT8}:
+            return ir.IntType(8)
+        if semantic_type == CHAR:
+            return ir.IntType(32)
+        if semantic_type == NONE:
             return ir.IntType(8)
         if semantic_type == INT32:
             return ir.IntType(32)
@@ -707,8 +746,10 @@ class TypeOpsCodegenMixin:
         if isinstance(semantic_type, ResultType):
             return self._llvm_type(semantic_type)
         if isinstance(semantic_type, TupleType):
+            if semantic_type.variadic:
+                return ir.IntType(8).as_pointer()
             return ir.LiteralStructType([self._type_ops_llvm_type(element) for element in semantic_type.elements])
-        if isinstance(semantic_type, (CollectionType, MapType, ClassType)) or (
+        if isinstance(semantic_type, (CollectionType, MapType, ClassType, IteratorType)) or (
             isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, ClassType)
         ):
             return ir.IntType(8).as_pointer()

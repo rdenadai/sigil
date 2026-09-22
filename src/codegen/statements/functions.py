@@ -9,6 +9,11 @@ from src.parser.schema import ASTType
 
 
 class FunctionsCodegenMixin:
+    def _main_result_status(self, value):
+        tag = self._builder.extract_value(value, 0, name="main_result_tag")
+        is_ok = self._builder.icmp_unsigned("==", tag, ir.Constant(ir.IntType(8), 1))
+        return self._builder.zext(self._builder.xor(is_ok, ir.Constant(ir.IntType(1), 1)), ir.IntType(32))
+
     def _save_local_scope(self):
         return dict(self._locals), dict(self._local_semantic_types), dict(self._generic_local_slots)
 
@@ -39,6 +44,7 @@ class FunctionsCodegenMixin:
         self._closure_locals = {}
         self._loop_targets = []
         self._is_constructor = False
+        self._is_main = False
         self.__dict__["_current_return_type"] = signature.returns
         for parameter, argument, parameter_type in zip(
             declaration.params, function.args[1:], signature.parameters, strict=True
@@ -81,6 +87,14 @@ class FunctionsCodegenMixin:
                     self._release_lists()
                     self._builder.ret_void()
                     return True
+                if (
+                    statement.children
+                    and statement.children[0].type == ASTType.NONE_LITERAL
+                    and current_return_type == NONE
+                ):
+                    self._release_lists()
+                    self._builder.ret_void()
+                    return True
                 value = (
                     self._emit_expression(
                         statement.children[0],
@@ -104,14 +118,20 @@ class FunctionsCodegenMixin:
                     return_type = getattr(self, "_current_return_type", None)
                     self._retain_managed(value, return_type)
                 self._release_lists()
-                self._builder.ret(value)
+                if is_main and isinstance(current_return_type, ResultType):
+                    self._builder.ret(self._main_result_status(value))
+                else:
+                    self._builder.ret(value)
                 return True
             elif statement.type == ASTType.CALL_EXPRESSION:
                 value = self._emit_expression(statement)
                 if statement.value != "super":
                     self._release_managed(value, self._analysis["node_types"].get(id(statement)))
             elif statement.type in {ASTType.UNARY_EXPRESSION, ASTType.TERNARY_EXPRESSION, ASTType.TRY_EXPRESSION}:
-                value = self._emit_expression(statement)
+                value = self._emit_expression(
+                    statement,
+                    self._current_return_type if is_main and statement.type == ASTType.TRY_EXPRESSION else None,
+                )
                 self._release_managed(value, self._analysis["node_types"].get(id(statement)))
             elif statement.type == ASTType.CLASS_MEMBER_ACCESS:
                 # Field reads borrow the value owned by their receiver.

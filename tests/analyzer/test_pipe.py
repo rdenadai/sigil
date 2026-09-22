@@ -1,5 +1,7 @@
 from textwrap import dedent
 
+import pytest
+
 from src.analyzer import SemanticAnalyzer
 from src.lexer import Lexer
 from src.parser import ASTType, Parser
@@ -39,9 +41,10 @@ def test_placeholder_pipe_lowers_without_mutating_parser_expression() -> None:
     assert expression.children[0].value == "10"
 
 
-def test_collection_pipe_lowers_to_map_and_infers_element_type() -> None:
-    result = analyze(
-        """
+def test_collection_pipe_requires_transform_adapter() -> None:
+    with pytest.raises(ExceptionGroup) as error:
+        analyze(
+            """
         fn double(value: int32) -> int32:
             return value * 2
 
@@ -49,16 +52,15 @@ def test_collection_pipe_lowers_to_map_and_infers_element_type() -> None:
             let values: list[int32] = [1, 2]
             let doubled: list[int32] = values |> double
         """
-    )
+        )
 
-    expression = result["body"][1].children[1].children[0]
-    assert expression.type == ASTType.CALL_EXPRESSION
-    assert expression.value == "map"
+    assert "use transform" in str(error.value)
 
 
-def test_collection_pipe_collect_materializes_mapped_result() -> None:
-    result = analyze(
-        """
+def test_collection_pipe_requires_to_list_terminal() -> None:
+    with pytest.raises(ExceptionGroup) as error:
+        analyze(
+            """
         fn double(value: int32) -> int32:
             return value * 2
 
@@ -66,8 +68,6 @@ def test_collection_pipe_collect_materializes_mapped_result() -> None:
             let values: list[int32] = [1, 2]
             let doubled: list[int32] = values |> double |> collect
         """
-    )
+        )
 
-    expression = result["body"][1].children[1].children[0]
-    assert expression.type == ASTType.CALL_EXPRESSION
-    assert expression.value == "collect"
+    assert error.value.exceptions

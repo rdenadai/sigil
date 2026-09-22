@@ -152,6 +152,21 @@ void sigil_map_release(sigil_map *map) {
 
 uint64_t sigil_map_len(const sigil_map *map) { return map == NULL ? 0 : map->length; }
 
+uint8_t sigil_map_iterator_get(const sigil_map *map, uint64_t index, void *destination, uint64_t key_offset,
+                               uint64_t value_offset) {
+    if (map == NULL || destination == NULL || index >= map->length) return 0;
+    const uint8_t *key = sigil_map_at(map->keys, index, &map->key_ops);
+    const uint8_t *value = sigil_map_at(map->values, index, &map->value_ops);
+    uint8_t *entry = destination;
+    if (map->key_ops.copy != NULL) map->key_ops.copy(entry + key_offset, key);
+    else memcpy(entry + key_offset, key, (size_t)map->key_ops.size);
+    if (map->value_ops.copy != NULL) map->value_ops.copy(entry + value_offset, value);
+    else memcpy(entry + value_offset, value, (size_t)map->value_ops.size);
+    if (map->key_ops.retain != NULL && !map->key_ops.copy_owns) map->key_ops.retain(entry + key_offset);
+    if (map->value_ops.retain != NULL && !map->value_ops.copy_owns) map->value_ops.retain(entry + value_offset);
+    return 1;
+}
+
 uint8_t sigil_map_get(const sigil_map *map, const void *key, void *value_destination) {
     if (map == NULL || key == NULL || value_destination == NULL) return 0;
     uint8_t found;

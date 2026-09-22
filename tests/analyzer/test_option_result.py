@@ -48,6 +48,48 @@ def test_ok_constructor_matches_result_return_type() -> None:
     assert result["body"]
 
 
+def test_unit_result_accepts_none_success_payload() -> None:
+    result = analyze(
+        """
+        fn complete() -> Result[None, string]:
+            return Ok(None)
+        """
+    )
+
+    assert result["body"]
+
+
+def test_main_accepts_pipeline_result() -> None:
+    result = analyze(
+        """
+        fn main() -> Result[None, PipelineError]:
+            return Ok(None)
+        """
+    )
+
+    assert result["body"]
+
+
+def test_main_rejects_non_pipeline_result_error() -> None:
+    with pytest.raises(ExceptionGroup):
+        analyze(
+            """
+            fn main() -> Result[None, string]:
+                return Ok(None)
+            """
+        )
+
+
+def test_main_rejects_non_unit_pipeline_result() -> None:
+    with pytest.raises(ExceptionGroup):
+        analyze(
+            """
+            fn main() -> Result[int32, PipelineError]:
+                return Ok(1)
+            """
+        )
+
+
 @pytest.mark.parametrize(
     "expression",
     ["Ok('bad')", "Err(1)"],

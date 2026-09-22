@@ -16,6 +16,8 @@ from src.analyzer.types import (
     SemanticType,
     RecordType,
     TupleType,
+    IteratorType,
+    NONE,
 )
 from src.parser.schema import ASTType
 
@@ -124,6 +126,9 @@ class OwnershipCodegenMixin:
         self._closure_locals = {}
         self._loop_targets = []
         self._is_constructor = False
+        self._is_main = True
+        main_returns_result = node.value.return_type_name == "Result"
+        self._current_return_type = ResultType(NONE, ClassType("PipelineError")) if main_returns_result else None
         for statement in node.children:
             if statement.type == ASTType.FUNCTION_DECLARATION:
                 self._emit_local_function_declaration(statement)
@@ -136,8 +141,11 @@ class OwnershipCodegenMixin:
                 ASTType.CALL_EXPRESSION,
                 ASTType.UNARY_EXPRESSION,
                 ASTType.TERNARY_EXPRESSION,
+                ASTType.TRY_EXPRESSION,
             }:
-                value = self._emit_expression(statement)
+                value = self._emit_expression(
+                    statement, self._current_return_type if statement.type == ASTType.TRY_EXPRESSION else None
+                )
                 if statement.type != ASTType.CLASS_MEMBER_ACCESS:
                     semantic_type = self._analysis["node_types"].get(id(statement))
                     self._release_managed(value, semantic_type)
@@ -151,9 +159,12 @@ class OwnershipCodegenMixin:
                         self._release_lists()
                         builder.ret(ir.Constant(int32, 0))
                         return
-                    emitted = self._emit_expression(value)
+                    emitted = self._emit_expression(value, self._current_return_type if main_returns_result else None)
                     self._release_lists()
-                    builder.ret(emitted)
+                    if main_returns_result:
+                        builder.ret(self._main_result_status(emitted))
+                    else:
+                        builder.ret(emitted)
                     return
             elif statement.type == ASTType.ASSERT_STATEMENT:
                 self._emit_assert(statement)
@@ -170,7 +181,13 @@ class OwnershipCodegenMixin:
         builder.ret(ir.Constant(int32, 0))
 
     def _managed_runtime(self, semantic_type, operation: str):
-        if isinstance(semantic_type, CollectionType):
+        if isinstance(semantic_type, TupleType) and semantic_type.variadic:
+            name = f"sigil_tuple_{operation}"
+            function_type = ir.FunctionType(ir.VoidType(), (ir.IntType(8).as_pointer(),))
+        elif isinstance(semantic_type, IteratorType):
+            name = f"sigil_iterator_{operation}"
+            function_type = ir.FunctionType(ir.VoidType(), (ir.IntType(8).as_pointer(),))
+        elif isinstance(semantic_type, CollectionType):
             if not semantic_type.name.startswith(("list[", "set[")):
                 return None
             kind = "set" if semantic_type.name.startswith("set[") else "list"
@@ -195,10 +212,18 @@ class OwnershipCodegenMixin:
     def _retain_managed(self, value, semantic_type) -> None:
         """Retain a managed value when its runtime supports it."""
         if isinstance(semantic_type, TupleType):
+            if semantic_type.variadic:
+                runtime = self._managed_runtime(semantic_type, "retain")
+                self._builder.call(runtime, (value,))
+                return
             for index, element_type in enumerate(semantic_type.elements):
                 self._retain_managed(
                     self._builder.extract_value(value, index, name="tuple_element_to_retain"), element_type
                 )
+            return
+        if isinstance(semantic_type, IteratorType):
+            runtime = self._managed_runtime(semantic_type, "retain")
+            self._builder.call(runtime, (value,))
             return
         if isinstance(semantic_type, ArrayType):
             for index in range(semantic_type.length):
@@ -273,10 +298,18 @@ class OwnershipCodegenMixin:
     def _release_managed(self, value, semantic_type) -> None:
         """Release a managed value when its runtime supports it."""
         if isinstance(semantic_type, TupleType):
+            if semantic_type.variadic:
+                runtime = self._managed_runtime(semantic_type, "release")
+                self._builder.call(runtime, (value,))
+                return
             for index, element_type in enumerate(semantic_type.elements):
                 self._release_managed(
                     self._builder.extract_value(value, index, name="tuple_element_to_release"), element_type
                 )
+            return
+        if isinstance(semantic_type, IteratorType):
+            runtime = self._managed_runtime(semantic_type, "release")
+            self._builder.call(runtime, (value,))
             return
         if isinstance(semantic_type, ArrayType):
             for index in range(semantic_type.length):
@@ -383,6 +416,10 @@ class OwnershipCodegenMixin:
         elif isinstance(semantic_type, (RecordType, GenericType)) and (
             isinstance(semantic_type, RecordType) or isinstance(semantic_type.base, RecordType)
         ):
+            self._option_locals.append((slot, semantic_type))
+        elif isinstance(semantic_type, TupleType) and semantic_type.variadic:
+            self._option_locals.append((slot, semantic_type))
+        elif isinstance(semantic_type, IteratorType):
             self._option_locals.append((slot, semantic_type))
         elif isinstance(semantic_type, TupleType) and self._managed_value_needs_traversal(semantic_type):
             self._option_locals.append((slot, semantic_type))

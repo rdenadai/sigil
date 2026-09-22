@@ -13,6 +13,7 @@ from src.analyzer.types import (
     CollectionType,
     FunctionType,
     GenericType,
+    IteratorType,
     MapType,
     NONE,
     OptionType,
@@ -466,6 +467,8 @@ class ClassCodegenMixin:
                 ClassCodegenMixin._substitute_type(semantic_type.success, substitutions),
                 ClassCodegenMixin._substitute_type(semantic_type.error, substitutions),
             )
+        if isinstance(semantic_type, IteratorType):
+            return IteratorType(ClassCodegenMixin._substitute_type(semantic_type.element, substitutions))
         if isinstance(semantic_type, TupleType):
             return TupleType(
                 tuple(ClassCodegenMixin._substitute_type(item, substitutions) for item in semantic_type.elements),

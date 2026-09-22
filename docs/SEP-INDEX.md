@@ -36,8 +36,8 @@ Status values: `proposed`, `accepted`, `partial`, `implemented`, `reserved`,
 | [025](proposals/025-linear-types.md) | Linear and Affine Values | reserved | 2026-09-11 |  |  | |
 | [026](proposals/026-hot-reload.md) | Hot Reload | reserved | 2026-09-11 |  |  | |
 | [027](proposals/027-macros.md) | Hygienic Macros | reserved | 2026-09-11 |  |  | |
-| [028](proposals/028-iterator-values-and-consumption.md) | Iterator Values and Consumption | proposed | 2026-09-21 |  |  | |
-| [029](proposals/029-lazy-pipeline-operations.md) | Lazy Pipeline Operations | proposed | 2026-09-21 |  |  | |
+| [028](proposals/028-iterator-values-and-consumption.md) | Iterator Values and Consumption | partial | 2026-09-21 |  |  | |
+| [029](proposals/029-lazy-pipeline-operations.md) | Lazy Pipeline Operations | partial | 2026-09-21 | 2026-09-22 |  | |
 | [030](proposals/030-row-polymorphism.md) | Row Polymorphism | proposed | 2026-09-21 |  |  | |
 | [031](proposals/031-numeric-literal-separators.md) | Numeric Literal Separators | partial | 2026-09-22 |  |  | |
 | [032](proposals/032-chained-comparisons.md) | Chained Comparisons | proposed | 2026-09-22 |  |  | |
