@@ -23,4 +23,6 @@ fn main() -> int32:
     let captured: Callable[int32, int32] = lambda value: int32 -> int32 => value + offset
     let captured_result: int32 = apply(captured)
     let returned: Callable[int32, int32] = make_adder(1)
-    return named_result + captured_result + returned(41) - 84
+    let result: int = named_result + captured_result + returned(41) - 84
+    print(result)
+    return result

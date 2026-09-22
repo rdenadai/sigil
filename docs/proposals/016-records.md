@@ -45,7 +45,8 @@ fields remain unsupported until their value ABIs are complete. Classes, protocol
 values, functions, closures, and recursive record values are rejected. Record
 construction deep-copies and freezes supported nested values.
 
-Open row types are a separate planned type notation. For example:
+Open row types are a separate proposed type notation defined by
+[SEP-030](030-row-polymorphism.md). For example:
 
 ```sigil
 fn greet(person: { name: string, age: int8, ... }) -> string:

@@ -13,4 +13,5 @@ fn read(value: Container) -> int32:
 fn main() -> int32:
     let int_box: Box[int32] = Box { value: 13 }
     let another: Box[int32] = Box { value: 7 }
-    return read(int_box) + read(another)
+    let result = read(int_box) + read(another)
+    return result
