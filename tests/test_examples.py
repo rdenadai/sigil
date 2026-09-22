@@ -31,7 +31,6 @@ RESERVED_FEATURES: dict[str, str] = {
 # Known gaps after parsing. Strict xfail keeps each exception explicit and
 # turns into a CI failure when an example starts passing unexpectedly.
 SEMANTIC_FAILURES: dict[str, str] = {
-    "08-collections.sl": "tuple ellipsis assignment",
     "13-decorators.sl": "decorator semantic analysis",
     "14-match.sl": "match semantic analysis",
     "12-modules-and-imports.sl": "module loading and symbol resolution",
@@ -39,6 +38,7 @@ SEMANTIC_FAILURES: dict[str, str] = {
 
 CODEGEN_FAILURES: dict[str, str] = {
     "05-strings-and-interpolation.sl": "string template codegen",
+    "08-collections.sl": "docs/examples/02-intermediate/08-collections.sl: aggregate collection printing",
 }
 
 
@@ -86,9 +86,8 @@ def test_example_compiles_to_verified_llvm(path: Path) -> None:
 
 def test_example_failure_marks_are_scoped_to_pipeline_stage() -> None:
     parse_cases = {case.id: case for case in _example_cases(stage="parse")}
-    semantic_cases = {case.id: case for case in _example_cases(stage="semantic")}
     codegen_cases = {case.id: case for case in _example_cases(stage="codegen")}
 
     assert not parse_cases["01-basics/02-variables.sl"].marks
-    assert semantic_cases["02-intermediate/08-collections.sl"].marks
+    assert codegen_cases["02-intermediate/08-collections.sl"].marks
     assert not codegen_cases["01-basics/02-variables.sl"].marks

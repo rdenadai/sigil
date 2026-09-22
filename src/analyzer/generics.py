@@ -9,6 +9,7 @@ from src.analyzer.types import (
     CollectionType,
     FunctionType,
     GenericType,
+    IteratorType,
     MapType,
     OptionType,
     ProtocolType,
@@ -274,6 +275,7 @@ class GenericAnalyzerMixin:
             (OptionType, ("inner",)),
             (ResultType, ("success", "error")),
             (RangeType, ("element",)),
+            (IteratorType, ("element",)),
         )
         for type_class, fields in pairs:
             if isinstance(expected, type_class) and isinstance(actual, type_class):
@@ -323,6 +325,8 @@ class GenericAnalyzerMixin:
                 self._substitute_type(semantic_type.success, bindings),
                 self._substitute_type(semantic_type.error, bindings),
             )
+        if isinstance(semantic_type, IteratorType):
+            return IteratorType(self._substitute_type(semantic_type.element, bindings))
         if isinstance(semantic_type, TupleType):
             return TupleType(
                 tuple(self._substitute_type(item, bindings) for item in semantic_type.elements), semantic_type.variadic

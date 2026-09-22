@@ -17,6 +17,7 @@ from src.analyzer.types import (
     ArrayType,
     CollectionType,
     INT32,
+    INT64,
     NONE,
     STRING,
     ClassType,
@@ -55,12 +56,36 @@ class SemanticAnalyzer(
         )
         self.current_scope.define(
             "input",
-            FunctionSymbol("input", FunctionType("input", parameters=(), returns=STRING)),
+            FunctionSymbol("input", FunctionType("input", parameters=(), returns=STRING), is_builtin=True),
         )
         self.current_scope.define(
             "range",
             FunctionSymbol("range", FunctionType("range", parameters=(CALLABLE,), returns=CALLABLE), is_builtin=True),
         )
+        self.current_scope.define(
+            "iter",
+            FunctionSymbol("iter", FunctionType("iter", parameters=(CALLABLE,), returns=CALLABLE), is_builtin=True),
+        )
+        self.current_scope.define(
+            "next",
+            FunctionSymbol("next", FunctionType("next", parameters=(CALLABLE,), returns=CALLABLE), is_builtin=True),
+        )
+        for name in ("take", "skip", "transform", "filter", "to_list", "reduce", "each"):
+            parameters = (
+                (CALLABLE, INT64)
+                if name in {"take", "skip"}
+                else (CALLABLE, CALLABLE)
+                if name in {"transform", "filter"}
+                else (CALLABLE,)
+                if name == "to_list"
+                else (CALLABLE, CALLABLE, CALLABLE)
+                if name == "reduce"
+                else (CALLABLE, CALLABLE)
+            )
+            self.current_scope.define(
+                name,
+                FunctionSymbol(name, FunctionType(name, parameters=parameters, returns=CALLABLE), is_builtin=True),
+            )
         self.current_scope.define(
             "Ok",
             FunctionSymbol("Ok", FunctionType("Ok", parameters=(CALLABLE,), returns=CALLABLE), is_builtin=True),
@@ -97,7 +122,9 @@ class SemanticAnalyzer(
                 continue
             name = node.value.name
             if self.current_scope.contains_local(name):
-                self._raise_error(f"Function '{name}' already declared", node)
+                existing = self.current_scope.lookup(name)
+                if not (isinstance(existing, FunctionSymbol) and existing.is_builtin):
+                    self._raise_error(f"Function '{name}' already declared", node)
             type_parameters = self._type_parameter_names(node.value.type_parameters, node)
             self._push_type_parameters(type_parameters)
             params = tuple(

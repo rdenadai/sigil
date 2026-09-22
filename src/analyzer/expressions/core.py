@@ -573,32 +573,24 @@ class ExpressionAnalyzerMixin(
 
         left_type = self._node_type(left)
         if isinstance(left_type, CollectionType) and rhs.type == ASTType.IDENTIFIER and rhs.value == "collect":
-            lowered = ASTNode(type=ASTType.CALL_EXPRESSION, value="collect", children=[left], token=node.token)
-            self._record_type(lowered, left_type)
-            self._record_type(node, left_type)
-            return lowered
+            self._raise_error("collection pipes must use to_list() instead of collect", rhs, TypeMismatchError)
         if isinstance(left_type, CollectionType) and rhs.type in {ASTType.IDENTIFIER, ASTType.CALL_EXPRESSION}:
             function = self.current_scope.lookup(str(rhs.value))
-            if isinstance(function, FunctionSymbol) and isinstance(function.type, FunctionType):
-                arguments = rhs.children if rhs.type == ASTType.CALL_EXPRESSION else []
-                expected = function.type.parameters
-                if len(expected) != len(arguments) + 1:
-                    self._raise_error(f"Pipe function '{rhs.value}' expects an item plus arguments", rhs)
-                if not can_assign(expected[0], left_type.element):
-                    self._raise_error(
-                        f"Pipe item expects {expected[0]}, got {left_type.element}", rhs, TypeMismatchError
-                    )
-                for argument, parameter in zip(arguments, expected[1:], strict=True):
-                    value = self._safe_visit(argument)
-                    if not can_assign(parameter, self._node_type(value)):
-                        self._raise_error("Pipe argument type mismatch", argument, TypeMismatchError)
-                lowered = ASTNode(type=ASTType.CALL_EXPRESSION, value="map", children=[left, rhs], token=node.token)
-                self._record_type(lowered, CollectionType(left_type.name.split("[", 1)[0], function.type.returns))
-                self._record_type(node, self._node_type(lowered))
-                return lowered
+            if (
+                isinstance(function, FunctionSymbol)
+                and not function.is_builtin
+                and isinstance(function.type, FunctionType)
+            ):
+                self._raise_error(
+                    "collection pipes must use transform(callback) instead of a bare function", rhs, TypeMismatchError
+                )
         if rhs.type == ASTType.IDENTIFIER:
             lowered = ASTNode(type=ASTType.CALL_EXPRESSION, value=rhs.value, children=[left], token=node.token)
-            return self._visit_CallExpression(lowered)
+            result = self._visit_CallExpression(lowered)
+            node.metadata.update(lowered.metadata)
+            self._record_type(rhs, self._node_type(result))
+            self._record_type(node, self._node_type(result))
+            return result
         if rhs.type == ASTType.CALL_EXPRESSION:
             lowered = ASTNode(
                 type=ASTType.CALL_EXPRESSION,
@@ -606,7 +598,11 @@ class ExpressionAnalyzerMixin(
                 children=[left, *rhs.children],
                 token=node.token,
             )
-            return self._visit_CallExpression(lowered)
+            result = self._visit_CallExpression(lowered)
+            node.metadata.update(lowered.metadata)
+            self._record_type(rhs, self._node_type(result))
+            self._record_type(node, self._node_type(result))
+            return result
         lowered_rhs = self._replace_placeholder(rhs, left)
         result = self._safe_visit(lowered_rhs)
         self._record_type(node, self._node_type(result))

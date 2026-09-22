@@ -60,6 +60,7 @@ typedef struct {
 } sigil_type_ops;
 
 typedef struct sigil_list sigil_list;
+typedef struct sigil_tuple sigil_tuple;
 typedef struct sigil_set sigil_set;
 typedef struct sigil_map sigil_map;
 
@@ -74,6 +75,23 @@ uint8_t sigil_list_get(const sigil_list *list, uint64_t index, void *destination
 uint8_t sigil_list_pop(sigil_list *list, uint64_t index, void *destination);
 uint8_t sigil_list_append(sigil_list *list, const void *value);
 uint8_t sigil_list_freeze(sigil_list *list);
+
+sigil_tuple *sigil_tuple_new(const sigil_type_ops *ops, const void *values, uint64_t length);
+sigil_tuple *sigil_tuple_copy_frozen(const sigil_tuple *tuple);
+uint8_t sigil_tuple_equals(const sigil_tuple *left, const sigil_tuple *right);
+uint64_t sigil_tuple_hash(const sigil_tuple *tuple);
+void sigil_tuple_retain(sigil_tuple *tuple);
+void sigil_tuple_release(sigil_tuple *tuple);
+uint64_t sigil_tuple_len(const sigil_tuple *tuple);
+uint8_t sigil_tuple_get(const sigil_tuple *tuple, uint64_t index, void *destination);
+uint8_t sigil_tuple_freeze(sigil_tuple *tuple);
+void *sigil_tuple_iterator_new(sigil_tuple *tuple, const sigil_type_ops *ops);
+void *sigil_list_iterator_new(sigil_list *list, const sigil_type_ops *ops);
+void *sigil_set_iterator_new(sigil_set *set, const sigil_type_ops *ops);
+void *sigil_range_iterator_new(int32_t start, int32_t stop, int32_t step, uint8_t inclusive);
+uint8_t sigil_iterator_next(void *value, void *output);
+void sigil_iterator_retain(void *value);
+void sigil_iterator_release(void *value);
 
 sigil_set *sigil_set_new(const sigil_type_ops *ops, const void *values, uint64_t length);
 sigil_set *sigil_set_copy_frozen(const sigil_set *source);
@@ -100,5 +118,19 @@ uint8_t sigil_map_get(const sigil_map *map, const void *key, void *value_destina
 uint8_t sigil_map_remove(sigil_map *map, const void *key, void *key_destination, void *value_destination);
 uint8_t sigil_map_set(sigil_map *map, const void *key, const void *value);
 uint8_t sigil_map_freeze(sigil_map *map);
+void *sigil_pipeline_error(void);
+void *sigil_string_iterator_new(char *string, const sigil_type_ops *ops);
+void *sigil_map_iterator_new(sigil_map *map, const sigil_type_ops *ops, uint64_t key_offset, uint64_t value_offset);
+uint8_t sigil_map_iterator_get(const sigil_map *map, uint64_t index, void *destination, uint64_t key_offset,
+                               uint64_t value_offset);
+void *sigil_take_iterator_new(void *source, const sigil_type_ops *ops, int64_t count);
+void *sigil_skip_iterator_new(void *source, const sigil_type_ops *ops, int64_t count);
+void *sigil_transform_iterator_new(void *source, const sigil_type_ops *source_ops, const sigil_type_ops *output_ops,
+                                    void *callback, void *callback_target, void *environment);
+void *sigil_filter_iterator_new(void *source, const sigil_type_ops *ops, void *callback, void *callback_target,
+                                void *environment);
+void sigil_closure_retain(void *environment);
+void sigil_closure_release(void *environment);
+void sigil_print_char(uint32_t value);
 
 #endif

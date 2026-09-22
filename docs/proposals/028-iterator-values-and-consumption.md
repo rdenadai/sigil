@@ -1,15 +1,16 @@
 ---
 sep: 028
 title: Iterator Values and Consumption
-status: proposed
+status: partial
 proposed: 2026-09-21
-approved:
+approved: 2026-09-22
 implemented:
 superseded-by:
 ---
 # Iterator Values and Consumption
 
-> **Status:** proposed
+> **Status:** partial. Tuple-, list-, set-, range-, and string-backed
+> `Iterator[T]`, `iter`, `next`, and direct iterator loops are implemented.
 
 ## Motivation
 
@@ -58,6 +59,10 @@ The first source set is:
 - homogeneous tuples, yielding their element type.
 
 Heterogeneous tuples are rejected until a Union/tuple representation exists.
+
+Current implementation supports homogeneous variadic tuples, lists, sets,
+integer ranges, UTF-8 string code-point iteration, and insertion-ordered map
+entries. Arrays, lazy adapters, and mutation invalidation remain pending.
 
 Every lazy operation accepts either a supported concrete source or an
 `Iterator[T]`. A concrete source creates a fresh cursor for that call. An
@@ -194,10 +199,11 @@ the `source_mutated` error.
 
 ## Status
 
-Proposed. This SEP builds on the implemented Result/try semantics in SEP 018,
-but does not implement the reserved `Result[None, E]` unit representation or
-native Result entry-point boundary. It does not implement `yield`, async
-behavior, or user-defined iterators.
+Partial. Tuple-, list-, set-, range-, string-, and map-backed iterators,
+`iter`, `next`, and iterator `for` lowering are implemented. The native Result
+entry-point boundary, mutation errors, lazy adapters, and other source types
+remain pending. This SEP does not implement `yield`, async behavior, or
+user-defined iterators.
 
 ## See also
 

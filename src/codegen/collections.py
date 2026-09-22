@@ -62,6 +62,40 @@ class CollectionCodegenMixin:
                 self._release_managed(value, element)
         return result
 
+    def _emit_tuple(self, node: ASTNode, element: object) -> ir.Value:
+        element_type = self._collection_element_llvm_type(element)
+        values = [self._emit_expression(child, element) for child in node.children]
+        values = [
+            self._builder.zext(value, element_type, name="bool_value") if element == BOOL else value for value in values
+        ]
+        storage = self._builder.alloca(ir.ArrayType(element_type, len(values)), name="tuple_values")
+        for index, value in enumerate(values):
+            position = [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), index)]
+            self._builder.store(value, self._builder.gep(storage, position, inbounds=True))
+        data = self._builder.gep(
+            storage, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 0)], inbounds=True
+        )
+        runtime = self.module.globals.get("sigil_tuple_new") or ir.Function(
+            self.module,
+            ir.FunctionType(
+                ir.IntType(8).as_pointer(), (ir.IntType(8).as_pointer(), ir.IntType(8).as_pointer(), ir.IntType(64))
+            ),
+            name="sigil_tuple_new",
+        )
+        result = self._builder.call(
+            runtime,
+            (
+                self._void_pointer(self._type_ops_descriptor(element)),
+                self._void_pointer(data),
+                ir.Constant(ir.IntType(64), len(values)),
+            ),
+            name="tuple",
+        )
+        for child, value in zip(node.children, values, strict=True):
+            if child.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS, ASTType.ASSIGNMENT_EXPRESSION}:
+                self._release_managed(value, element)
+        return result
+
     def _emit_set(self, node: ASTNode, element: object) -> ir.Value:
         element_type = self._collection_element_llvm_type(element)
         values = [self._emit_expression(child, element) for child in node.children]

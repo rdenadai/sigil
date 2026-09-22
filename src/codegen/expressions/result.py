@@ -45,7 +45,10 @@ class ResultCodegenMixin:
         propagated = self._builder.insert_value(propagated, ir.Constant(ir.IntType(8), 0), 0)
         propagated = self._builder.insert_value(propagated, error_value, 2)
         self._release_lists()
-        self._builder.ret(propagated)
+        if self._builder.function.name == "main":
+            self._builder.ret(self._main_result_status(propagated))
+        else:
+            self._builder.ret(propagated)
 
         self._builder.position_at_end(merge_block)
         result_value = self._builder.phi(self._llvm_type(semantic_type), name="try_value")

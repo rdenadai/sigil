@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+from copy import deepcopy
 
 from llvmlite import ir
 
@@ -11,6 +12,7 @@ from src.analyzer.types import (
     BYTE,
     COMPLEX,
     INT32,
+    NONE,
     ClassType,
     CollectionType,
     FunctionType,
@@ -27,8 +29,36 @@ from src.parser.schema import ASTNode, ASTType
 
 
 class CoreCodegenMixin:
+    def _is_builtin_call(self, name: object, node: ASTNode | None = None) -> bool:
+        if node is not None and "is_builtin_call" in node.metadata:
+            return bool(node.metadata["is_builtin_call"])
+        symbol = self._analysis["symbols"].get(str(name))
+        return symbol is None or bool(getattr(symbol, "is_builtin", False))
+
+    def _node_semantic_type(self, node: ASTNode):
+        return self._synthetic_node_types.get(id(node), self._analysis["node_types"].get(id(node)))
+
     def _emit_expression(self, node: ASTNode, expected_type: object | None = None) -> ir.Value:
         """Emit LLVM for an expression node."""
+        if node.type == ASTType.PIPE_EXPRESSION:
+            left, rhs = node.children
+            if rhs.type not in {ASTType.IDENTIFIER, ASTType.CALL_EXPRESSION}:
+                lowered = self._replace_pipe_placeholder(rhs, left)
+                self._synthetic_node_types[id(lowered)] = self._node_semantic_type(node)
+                return self._emit_expression(lowered, expected_type)
+            if rhs.type == ASTType.IDENTIFIER:
+                lowered = ASTNode(type=ASTType.CALL_EXPRESSION, value=rhs.value, children=[left], token=node.token)
+            else:
+                lowered = ASTNode(
+                    type=ASTType.CALL_EXPRESSION,
+                    value=rhs.value,
+                    children=[left, *rhs.children],
+                    token=node.token,
+                )
+            lowered.metadata.update(node.metadata)
+            self._synthetic_node_types[id(lowered)] = self._analysis["node_types"].get(id(node))
+            return self._emit_expression(lowered, expected_type)
+
         semantic_type = (
             expected_type
             if expected_type is not None
@@ -40,6 +70,7 @@ class CoreCodegenMixin:
                     ASTType.LIST_LITERAL,
                     ASTType.SET_LITERAL,
                     ASTType.MAP_LITERAL,
+                    ASTType.TUPLE_LITERAL,
                     ASTType.INTEGER_LITERAL,
                     ASTType.BYTE_LITERAL,
                     ASTType.FLOAT_LITERAL,
@@ -49,13 +80,13 @@ class CoreCodegenMixin:
                 or isinstance(expected_type, (OptionType, ResultType, UnionType))
                 or (node.type == ASTType.TRY_EXPRESSION and not isinstance(expected_type, ResultType))
             )
-            else self._analysis["node_types"].get(id(node))
+            else self._node_semantic_type(node)
         )
         if node.type == ASTType.IDENTIFIER and not isinstance(expected_type, (OptionType, UnionType)):
             semantic_type = self._local_semantic_types.get(str(node.value), semantic_type)
         if semantic_type is not None and self._type_substitutions:
             semantic_type = self._substitute_type(semantic_type, self._type_substitutions)
-        actual_type = self._analysis["node_types"].get(id(node))
+        actual_type = self._node_semantic_type(node)
         if (
             isinstance(expected_type, ResultType)
             and isinstance(actual_type, ResultType)
@@ -64,7 +95,7 @@ class CoreCodegenMixin:
         ):
             return self._coerce_result_value(self._emit_expression(node), actual_type, expected_type)
         if expected_type is not None and self._protocol_value_type(expected_type):
-            actual_type = self._analysis["node_types"].get(id(node))
+            actual_type = self._node_semantic_type(node)
             if self._protocol_value_type(actual_type):
                 return self._emit_expression(node)
             if actual_type != expected_type:
@@ -79,9 +110,9 @@ class CoreCodegenMixin:
         if (
             isinstance(semantic_type, OptionType)
             and node.type != ASTType.NONE_LITERAL
-            and self._analysis["node_types"].get(id(node)) != semantic_type
+            and self._node_semantic_type(node) != semantic_type
         ):
-            source_type = self._analysis["node_types"].get(id(node))
+            source_type = self._node_semantic_type(node)
             if isinstance(source_type, OptionType):
                 return self._coerce_option_value(self._emit_expression(node), source_type, semantic_type)
             payload = self._emit_expression(node, semantic_type.inner)
@@ -91,7 +122,7 @@ class CoreCodegenMixin:
             )
             return self._builder.insert_value(value, payload, 1, name="option_payload")
         if isinstance(semantic_type, UnionType):
-            actual_type = self._analysis["node_types"].get(id(node))
+            actual_type = self._node_semantic_type(node)
             if actual_type not in semantic_type.members:
                 raise self._error("Union literal does not match any member")
             tag = semantic_type.members.index(actual_type)
@@ -121,6 +152,8 @@ class CoreCodegenMixin:
         if node.type == ASTType.TUPLE_LITERAL:
             if not isinstance(semantic_type, TupleType):
                 raise self._error("Tuple literal has no tuple semantic type")
+            if semantic_type.variadic:
+                return self._emit_tuple(node, semantic_type.elements[0])
             value = ir.Constant(llvm_type, None)
             for index, (child, child_type) in enumerate(zip(node.children, semantic_type.elements, strict=True)):
                 element = self._emit_expression(child, child_type)
@@ -225,36 +258,57 @@ class CoreCodegenMixin:
                 values = {**self._constructor_values, **values}
                 self._emit_constructor_chain(self._current_class, next_index, values)
                 return receiver
-            if node.value in {"Ok", "Err"}:
+            if node.value in {"Ok", "Err"} and self._is_builtin_call(node.value, node):
                 if not isinstance(semantic_type, ResultType):
                     raise self._error(f"{node.value} requires a concrete Result type")
                 is_ok = node.value == "Ok"
                 payload_type = semantic_type.success if is_ok else semantic_type.error
-                payload = self._emit_expression(node.children[0], payload_type)
-                payload = self._coerce_option_payload(
-                    payload,
-                    payload_type,
-                    node=node.children[0],
-                    source_type=self._analysis["node_types"].get(id(node.children[0])),
-                )
+                if payload_type == NONE:
+                    payload = ir.Constant(ir.IntType(8), 0)
+                else:
+                    payload = self._emit_expression(node.children[0], payload_type)
+                    payload = self._coerce_option_payload(
+                        payload,
+                        payload_type,
+                        node=node.children[0],
+                        source_type=self._analysis["node_types"].get(id(node.children[0])),
+                    )
                 if node.children[0].type in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
                     self._retain_managed(payload, payload_type)
                 value = ir.Constant(llvm_type, None)
                 value = self._builder.insert_value(value, ir.Constant(ir.IntType(8), 1 if is_ok else 0), 0)
                 return self._builder.insert_value(value, payload, 1 if is_ok else 2)
-            if node.value == "print":
+            if node.value == "print" and self._is_builtin_call(node.value, node):
                 return self._emit_builtin_print(node)
-            if node.value == "input":
+            if node.value == "input" and self._is_builtin_call(node.value, node):
                 return self._emit_builtin_input()
-            if node.value == "range":
+            if node.value == "range" and self._is_builtin_call(node.value, node):
                 return self._emit_builtin_range(node)
-            if node.value == "len":
+            if node.value == "iter" and self._is_builtin_call(node.value, node):
+                return self._emit_builtin_iter(node)
+            if node.value == "next" and self._is_builtin_call(node.value, node):
+                return self._emit_builtin_next(node)
+            if node.value == "take" and self._is_builtin_call(node.value, node):
+                return self._emit_builtin_adapter(node, skip=False)
+            if node.value == "skip" and self._is_builtin_call(node.value, node):
+                return self._emit_builtin_adapter(node, skip=True)
+            if node.value == "transform" and self._is_builtin_call(node.value, node):
+                return self._emit_callback_adapter(node, filter_values=False)
+            if node.value == "filter" and self._is_builtin_call(node.value, node):
+                return self._emit_callback_adapter(node, filter_values=True)
+            if node.value == "to_list" and self._is_builtin_call(node.value, node):
+                return self._emit_builtin_to_list(node)
+            if node.value == "reduce" and self._is_builtin_call(node.value, node):
+                return self._emit_builtin_reduce(node)
+            if node.value == "each" and self._is_builtin_call(node.value, node):
+                return self._emit_builtin_each(node)
+            if node.value == "len" and self._is_builtin_call(node.value, node):
                 return self._emit_builtin_len(node, llvm_type)
-            if node.value == "abs":
+            if node.value == "abs" and self._is_builtin_call(node.value, node):
                 return self._emit_builtin_abs(node)
-            if node.value == "min":
+            if node.value == "min" and self._is_builtin_call(node.value, node):
                 return self._emit_builtin_minmax(node, take_min=True)
-            if node.value == "max":
+            if node.value == "max" and self._is_builtin_call(node.value, node):
                 return self._emit_builtin_minmax(node, take_min=False)
             constructor_name = str(node.value)
             resolved_type_arguments = node.metadata.get("resolved_type_arguments")
@@ -500,6 +554,13 @@ class CoreCodegenMixin:
         if node.type == ASTType.CAST_EXPRESSION:
             return self._emit_cast_expression(node)
         raise self._error(f"Unsupported main expression: {node.type.value}")
+
+    def _replace_pipe_placeholder(self, node: ASTNode, value: ASTNode) -> ASTNode:
+        if node.type == ASTType.IDENTIFIER and node.value == "_":
+            return value
+        lowered = deepcopy(node)
+        lowered.children = [self._replace_pipe_placeholder(child, value) for child in node.children]
+        return lowered
 
     def _emit_typeops_equality(self, left: ir.Value, right: ir.Value, semantic_type: object) -> ir.Value:
         left_slot = self._builder.alloca(left.type, name="tagged_left")

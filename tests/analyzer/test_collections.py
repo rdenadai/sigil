@@ -63,6 +63,41 @@ def test_array_tuple_set_and_map_literals_are_typed() -> None:
     assert len(result["node_types"]) >= 8
 
 
+def test_variadic_tuple_annotation_accepts_homogeneous_literal() -> None:
+    result = analyze(
+        """
+        fn main() -> None:
+            let values: tuple[int32, ...] = (1, 2, 3)
+        """
+    )
+
+    declaration = result["body"][0].children[0]
+    assert str(result["node_types"][id(declaration)]) == "tuple[int32, ...]"
+
+
+def test_variadic_tuple_annotation_rejects_heterogeneous_literal() -> None:
+    with pytest.raises(ExceptionGroup) as error:
+        analyze(
+            """
+            fn main() -> None:
+                let values: tuple[int32, ...] = (1, 'two')
+            """
+        )
+
+    assert any(isinstance(item, TypeMismatchError) for item in error.value.exceptions)
+
+
+@pytest.mark.parametrize("annotation", ["tuple[..., int32]", "tuple[int32, ..., string]"])
+def test_tuple_annotation_rejects_invalid_variadic_shape(annotation: str) -> None:
+    with pytest.raises(ExceptionGroup):
+        analyze(
+            f"""
+            fn main() -> None:
+                let values: {annotation} = (1, 2)
+            """
+        )
+
+
 def test_primitive_collection_annotations_are_accepted() -> None:
     result = analyze(
         """

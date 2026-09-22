@@ -298,7 +298,7 @@ tuple_type = "tuple", lbracket,
 (* Tuple values are deeply immutable, including objects and collections
    reachable from their elements. This is a semantic type-system rule. *)
 function_type = "Callable", lbracket, type, { comma, type }, rbracket;
-primitive_type = "byte" | "int8" | "int32" | "int64"
+primitive_type = "byte" | "char" | "int8" | "int32" | "int64"
                | "float32" | "float64" | "complex" | "bool" | "string"
                | "None" | "Ellipsis" | "Object" | "Callable";
 custom_type = "Self" | identifier;

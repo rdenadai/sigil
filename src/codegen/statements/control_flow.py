@@ -4,7 +4,18 @@ from __future__ import annotations
 
 from llvmlite import ir
 
-from src.analyzer.types import ArrayType, BOOL, CollectionType, INT32, INT8, RangeType, STRING
+from src.analyzer.types import (
+    ArrayType,
+    BOOL,
+    CollectionType,
+    INT32,
+    INT64,
+    INT8,
+    IteratorType,
+    RangeType,
+    ResultType,
+    STRING,
+)
 from src.parser.schema import ASTType
 
 
@@ -23,14 +34,101 @@ class ControlFlowCodegenMixin:
             terminated = self._emit_for_array(iterators, iterable_node, node, iterable_index)
         elif isinstance(iterable_type, CollectionType):
             terminated = self._emit_for_collection(iterators, iterable_node, node, iterable_index)
+        elif isinstance(iterable_type, IteratorType):
+            terminated = self._emit_for_iterator(iterators, iterable_node, node, iterable_index, function_name, is_main)
         elif iterable_type == STRING:
             terminated = self._emit_for_string(iterators, iterable_node, node, iterable_index)
         else:
             raise self._error(f"for-loop codegen does not support iterable type {iterable_type}")
+        self._release_tracked_since(snapshot)
         self._discard_tracked_since(snapshot)
         self._locals = previous_locals
         self._local_semantic_types = previous_semantic_types
         return terminated
+
+    def _emit_for_iterator(self, iterators, iterable_node, node, iterable_index, function_name, is_main) -> bool:
+        iterator_type = self._analysis["node_types"][id(iterable_node)]
+        iterator = (
+            self._emit_builtin_iter(iterable_node)
+            if iterable_node.type == ASTType.CALL_EXPRESSION and iterable_node.value == "iter"
+            else self._emit_expression(iterable_node, iterator_type)
+        )
+        if iterable_node.type in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
+            self._retain_managed(iterator, iterator_type)
+        element_type = iterator_type.element
+        element_llvm = self._llvm_type(element_type)
+        output = self._builder.alloca(element_llvm, name="iterator_element")
+        iterator_slot = self._builder.alloca(ir.IntType(8).as_pointer(), name="iterator_cursor")
+        self._builder.store(iterator, iterator_slot)
+        self._track_managed_local(iterator_slot, iterator_type)
+        status = ir.FunctionType(ir.IntType(8), (ir.IntType(8).as_pointer(), ir.IntType(8).as_pointer()))
+        runtime = self.module.globals.get("sigil_iterator_next") or ir.Function(
+            self.module, status, name="sigil_iterator_next"
+        )
+        cond_block = self._builder.function.append_basic_block("iterator_cond")
+        body_block = self._builder.function.append_basic_block("iterator_body")
+        error_block = self._builder.function.append_basic_block("iterator_error")
+        exit_block = self._builder.function.append_basic_block("iterator_exit")
+        index_slot = None
+        if len(iterators) == 2:
+            index_slot = self._builder.alloca(ir.IntType(64), name=iterators[0].value)
+            self._builder.store(ir.Constant(ir.IntType(64), 0), index_slot)
+            self._locals[iterators[0].value] = index_slot
+            self._local_semantic_types[iterators[0].value] = INT64
+        self._builder.branch(cond_block)
+        self._builder.position_at_end(cond_block)
+        current_iterator = self._builder.load(iterator_slot, name="iterator_cursor_value")
+        current_status = self._builder.call(
+            runtime, (current_iterator, self._void_pointer(output)), name="iterator_status"
+        )
+        yielded = self._builder.icmp_unsigned("==", current_status, ir.Constant(ir.IntType(8), 1))
+        has_error = self._builder.icmp_unsigned("==", current_status, ir.Constant(ir.IntType(8), 2))
+        status_block = self._builder.function.append_basic_block("iterator_status")
+        self._builder.cbranch(yielded, body_block, status_block)
+        self._builder.position_at_end(status_block)
+        self._builder.cbranch(has_error, error_block, exit_block)
+        self._builder.position_at_end(body_block)
+        body_snapshot = self._cleanup_snapshot()
+        if len(iterators) == 2:
+            value_name = iterators[1].value
+        else:
+            value_name = iterators[0].value
+        value_slot = self._builder.alloca(element_llvm, name=value_name)
+        self._builder.store(self._builder.load(output), value_slot)
+        self._locals[value_name] = value_slot
+        self._local_semantic_types[value_name] = element_type
+        self._track_managed_local(value_slot, element_type)
+        saved_scope = self._save_local_scope()
+        step_block = self._builder.function.append_basic_block("iterator_step")
+        self._loop_targets.append((step_block, exit_block, body_snapshot))
+        body_terminated = self._emit_function_block(node.children[iterable_index + 1 :], function_name, is_main=is_main)
+        self._loop_targets.pop()
+        self._restore_local_scope(saved_scope)
+        if not body_terminated:
+            self._release_tracked_since(body_snapshot)
+            self._discard_tracked_since(body_snapshot)
+            self._builder.branch(step_block)
+        else:
+            self._discard_tracked_since(body_snapshot)
+        self._builder.position_at_end(step_block)
+        if index_slot is not None:
+            next_index = self._builder.add(self._builder.load(index_slot), ir.Constant(ir.IntType(64), 1))
+            self._builder.store(next_index, index_slot)
+        self._builder.branch(cond_block)
+        self._builder.position_at_end(error_block)
+        return_type = getattr(self, "_current_return_type", None)
+        if is_main:
+            self._release_lists()
+            self._builder.ret(ir.Constant(ir.IntType(32), 1))
+        elif isinstance(return_type, ResultType):
+            result = ir.Constant(self._llvm_type(return_type), None)
+            result = self._builder.insert_value(result, ir.Constant(ir.IntType(8), 0), 0)
+            self._release_lists()
+            self._builder.ret(result)
+        else:
+            self._builder.branch(exit_block)
+        self._builder.position_at_end(exit_block)
+        return False
 
     def _emit_for_range(self, iterators, iterable_node, node, iterable_index, function_name, is_main) -> bool:
         """Lower a `for i in <range>` loop.

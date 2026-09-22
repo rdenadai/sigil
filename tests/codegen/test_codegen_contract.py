@@ -47,6 +47,24 @@ def test_codegen_emits_verifiable_llvm() -> None:
     binding.parse_assembly(ir_text).verify()
 
 
+def test_codegen_emits_unit_result_and_tuple_iterator_symbols() -> None:
+    analysis = analyze(
+        """
+        fn consume() -> Result[None, string]:
+            let values: tuple[int32, ...] = (1, 2, 3)
+            let cursor = iter(values)
+            let value = next(cursor)
+            return Ok(None)
+        """
+    )
+
+    ir_text = CodeGenerator(analysis).generate()
+
+    binding.parse_assembly(ir_text).verify()
+    assert "sigil_tuple_iterator_new" in ir_text
+    assert "sigil_iterator_next" in ir_text
+
+
 def test_codegen_rejects_missing_node_type() -> None:
     analysis = analyze("let value: int32 = 1")
     analysis["node_types"].clear()
@@ -437,6 +455,20 @@ def test_codegen_lowers_typed_function_and_call() -> None:
 
     assert 'define i32 @"add"(i8* %".1", i32 %".2", i32 %".3")' in ir_text
     assert 'call i32 @"add"(i8* null, i32 1, i32 2)' in ir_text
+
+
+def test_codegen_lowers_variadic_tuple_to_verified_runtime_handle() -> None:
+    ir_text = CodeGenerator(
+        analyze(
+            """
+            fn main() -> None:
+                let values: tuple[int32, ...] = (1, 2, 3)
+            """
+        )
+    ).generate()
+
+    binding.parse_assembly(ir_text).verify()
+    assert 'call i8* @"sigil_tuple_new"' in ir_text
 
 
 def test_codegen_lowers_assignments_inside_functions() -> None:

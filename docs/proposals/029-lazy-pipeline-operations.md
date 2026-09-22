@@ -1,15 +1,17 @@
 ---
 sep: 029
 title: Lazy Pipeline Operations
-status: proposed
+status: partial
 proposed: 2026-09-21
-approved:
+approved: 2026-09-22
 implemented:
 superseded-by:
 ---
 # Lazy Pipeline Operations
 
-> **Status:** proposed
+> **Status:** partial. Direct `take`, `skip`, `transform`, and `filter` calls
+> are implemented as lazy iterator adapters. `to_list` and `reduce` provide
+> materialization and folding terminals.
 
 ## Motivation
 
@@ -195,9 +197,15 @@ before the trap; it is not silently converted to `PipelineError`.
 
 ## Status
 
-Proposed. Depends on the implemented Result/try semantics in SEP 018 and on
-SEP 028 for iterator values. Its fallible `None`-returning operations remain
-blocked by the reserved `Result[None, E]` representation and `main` boundary.
+Partial. `take` and `skip` accept a supported concrete source or
+`Iterator[T]`; `transform` and `filter` accept the same sources plus a unary
+callback. All four return lazy `Iterator[T]` adapters with O(1) state.
+`to_list` returns `Result[list[T], PipelineError]`; `reduce` returns
+`Result[A, PipelineError]` and uses `(A, T) -> A`; `each` returns
+`Result[None, PipelineError]`. Pipe syntax, mutation errors, and dynamic
+negative-count errors remain pending.
+The implementation depends on SEP 028 for iterator values and remains blocked
+from future mutation-error codes and native error observation details.
 
 ## See also
 

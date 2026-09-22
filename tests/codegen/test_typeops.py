@@ -87,6 +87,31 @@ def test_codegen_does_not_reemit_shared_typeops_callbacks() -> None:
     assert callback_ir.count("entry:") == 1
 
 
+def test_codegen_uses_handle_typeops_for_variadic_tuple_elements() -> None:
+    source = """
+    fn main() -> None:
+        let values: list[tuple[int32, ...]] = [(1, 2)]
+    """
+    ast = Parser(Lexer("typeops-variadic-tuple.sl", source.splitlines()).tokenize()).parse()
+    analysis = SemanticAnalyzer(ast).analyze()
+    ir_text = str(CodeGenerator(analysis).generate())
+
+    binding.parse_assembly(ir_text).verify()
+
+
+def test_codegen_emits_typeops_for_unit_result_elements() -> None:
+    source = """
+    fn main() -> None:
+        let item: Result[None, string] = Ok(None)
+        let values: list[Result[None, string]] = [item]
+    """
+    ast = Parser(Lexer("typeops-unit-result.sl", source.splitlines()).tokenize()).parse()
+    analysis = SemanticAnalyzer(ast).analyze()
+    ir_text = str(CodeGenerator(analysis).generate())
+
+    binding.parse_assembly(ir_text).verify()
+
+
 def test_codegen_emits_hash_callback_at_end_of_typeops_abi() -> None:
     source = "fn main() -> None:\n    let values: set[int32] = {1}\n"
     ast = Parser(Lexer("typeops-hash.sl", source.splitlines()).tokenize()).parse()
