@@ -39,7 +39,6 @@ SEMANTIC_FAILURES: dict[str, str] = {
 
 CODEGEN_FAILURES: dict[str, str] = {
     "05-strings-and-interpolation.sl": "string template codegen",
-    "11-classes.sl": "void class method codegen",
 }
 
 

@@ -24,9 +24,8 @@ fn main() -> int32:
 Abstract classes, generic classes, managed fields, and implicit `self` have
 passing corpus programs. See [`11b-abstract-classes.sl`](../../examples/02-intermediate/11b-abstract-classes.sl),
 [`11c-generic-abstract-classes.sl`](../../examples/02-intermediate/11c-generic-abstract-classes.sl),
-and [`11d-c3-next-method-resolution.sl`](../../examples/02-intermediate/11d-c3-next-method-resolution.sl).
-The original [`11-classes.sl`](../../examples/02-intermediate/11-classes.sl)
-remains a code-generation xfail because it includes an unsupported void method.
+and [`11d-c3-next-method-resolution.sl`](../../examples/02-intermediate/11d-c3-next-method-resolution.sl),
+along with the original [`11-classes.sl`](../../examples/02-intermediate/11-classes.sl).
 
 Keep construction and member access as separate expressions. Constructors are
 ordinary calls, while methods are selected from a named value. `self` is

@@ -383,11 +383,43 @@ def test_codegen_lowers_float32_arithmetic() -> None:
             """
             fn main() -> None:
                 let value: float32 = 4.0 / 2.0
+                let summed: float32 = float32(1.0) + float32(2.0)
+                let diffed: float32 = float32(3.0) - float32(0.5)
+                let scaled: float32 = float32(3.14) * float32(2.0)
             """
         )
     ).generate()
 
+    binding.parse_assembly(ir_text).verify()
     assert "fdiv float" in ir_text
+    assert ir_text.count("fadd float") >= 1
+    assert ir_text.count("fsub float") >= 1
+    assert ir_text.count("fmul float") >= 1
+
+
+def test_codegen_lowers_float64_addition_subtraction_multiplication() -> None:
+    ir_text = CodeGenerator(
+        analyze(
+            """
+            class Circle:
+                radius: float64 = 1.0
+
+                fn area(self) -> float64:
+                    return float64(3.14) * self.radius * self.radius
+
+            fn main() -> None:
+                let s: float64 = float64(1.0) + float64(2.0) - float64(0.5)
+            """
+        )
+    ).generate()
+
+    binding.parse_assembly(ir_text).verify()
+    assert ir_text.count("fadd double") >= 1
+    assert ir_text.count("fsub double") >= 1
+    area_match = re.search(r'@("|\.?)Circle\.area"\([^)]*\)\s*\{([^}]*)\}', ir_text, re.DOTALL)
+    assert area_match is not None, "Circle.area not found in IR"
+    area_body = area_match.group(2)
+    assert area_body.count("fmul double") == 2
 
 
 def test_codegen_lowers_typed_function_and_call() -> None:
