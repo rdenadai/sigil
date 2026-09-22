@@ -1,5 +1,7 @@
 from textwrap import dedent
 
+from llvmlite import binding
+
 from src.analyzer import SemanticAnalyzer
 from src.codegen import CodeGenerator
 from src.lexer import Lexer
@@ -64,6 +66,30 @@ def test_codegen_constructor_allocates_and_returns_self_implicitly() -> None:
 
     assert 'define %"sigil.class.Counter"* @"Counter.new"(i32' in ir_text
     assert 'call %"sigil.class.Counter"* @"Counter.new"(i32 42)' in ir_text
+
+
+def test_codegen_lowers_implicit_none_class_method_return() -> None:
+    source = dedent(
+        """
+        class Counter:
+            value: int32 = 0
+
+            fn increment(self, by: int32) -> None:
+                self.value := self.value + by
+
+        fn main() -> None:
+            let counter: Counter = Counter()
+            counter.increment(1)
+        """
+    )
+    tokens = Lexer("void-method.sl", source.splitlines()).tokenize()
+    analysis = SemanticAnalyzer(Parser(tokens).parse()).analyze()
+    ir_text = CodeGenerator(analysis).generate()
+
+    binding.parse_assembly(ir_text).verify()
+    assert 'define void @"Counter.increment"' in ir_text
+    method_body = ir_text.split('define void @"Counter.increment"', 1)[1].split("}\n", 1)[0]
+    assert "ret void" in method_body
 
 
 def test_codegen_monomorphizes_generic_class_constructor_and_field_read() -> None:

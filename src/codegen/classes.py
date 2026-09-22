@@ -14,6 +14,7 @@ from src.analyzer.types import (
     FunctionType,
     GenericType,
     MapType,
+    NONE,
     OptionType,
     RangeType,
     ResultType,
@@ -724,6 +725,9 @@ class ClassCodegenMixin:
             if is_constructor:
                 self._release_lists()
                 self._builder.ret(self._builder.load(self._locals["self"], name="implicit_self"))
+            elif self._current_return_type == NONE:
+                self._release_lists()
+                self._builder.ret_void()
             else:
                 raise self._error(f"Method '{class_name}.{declaration.name}' has no supported return")
         if is_constructor:
