@@ -39,6 +39,15 @@ Status values: `proposed`, `accepted`, `partial`, `implemented`, `reserved`,
 | [028](proposals/028-iterator-values-and-consumption.md) | Iterator Values and Consumption | proposed | 2026-09-21 |  |  | |
 | [029](proposals/029-lazy-pipeline-operations.md) | Lazy Pipeline Operations | proposed | 2026-09-21 |  |  | |
 | [030](proposals/030-row-polymorphism.md) | Row Polymorphism | proposed | 2026-09-21 |  |  | |
+| [031](proposals/031-numeric-literal-separators.md) | Numeric Literal Separators | partial | 2026-09-22 |  |  | |
+| [032](proposals/032-chained-comparisons.md) | Chained Comparisons | proposed | 2026-09-22 |  |  | |
+| [033](proposals/033-surface-ergonomics.md) | Surface Ergonomics | proposed | 2026-09-22 |  |  | |
+| [034](proposals/034-structured-diagnostics.md) | Structured Type Diagnostics | proposed | 2026-09-22 |  |  | |
+| [035](proposals/035-formatter.md) | Built-in Formatter | proposed | 2026-09-22 |  |  | |
+| [036](proposals/036-linter.md) | Built-in Linter | proposed | 2026-09-22 |  |  | |
+| [037](proposals/037-test-runner.md) | Built-in Test Runner | proposed | 2026-09-22 |  |  | |
+| [038](proposals/038-ffi.md) | Foreign Function Interface | proposed | 2026-09-22 |  |  | |
+| [039](proposals/039-package-manager.md) | Package Manager and Single-File Scripts | proposed | 2026-09-22 |  |  | |
 
 ## User Guide Sections
 

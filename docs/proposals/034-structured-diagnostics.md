@@ -1,0 +1,113 @@
+---
+sep: 034
+status: proposed
+proposed: 2026-09-22
+approved:
+implemented:
+superseded-by:
+---
+# Structured Type Diagnostics
+
+> **Status:** proposed
+
+## Motivation
+
+Type errors should explain the expected type, the found type, why the
+expectation exists, and how to fix the source. This is especially important for
+records, protocols, generics, and future structural record types.
+
+## Syntax
+
+No language syntax changes. Human-readable diagnostics use the existing source
+location model:
+
+```text
+error[E0300]: type mismatch
+  ┌─ src/main.sl:8:7
+  │
+8 │ greet(42)
+  │       ^^ expected `{ name: string, ... }`, found `int32`
+  │
+  = note: `greet` requires a record with a `name: string` field
+  = help: pass a record with that field
+```
+
+Machine-readable output continues to use `sigilc.diagnostics/1`, already
+defined by `src/diagnostics.py`. The current envelope contains stage, severity,
+code, message, and source location fields. It does not yet contain structured
+notes, help text, end spans, or fix edits; adding those fields requires a
+versioned schema decision.
+
+## Semantics
+
+Type diagnostics use stable codes and preserve the distinction between source
+location, expectation, value provenance, and suggested action. The initial
+type-oriented codes are:
+
+| Code | Meaning |
+|---|---|
+| `E0300` | General type mismatch |
+| `E0301` | Row type mismatch |
+| `E0302` | Missing required field |
+| `E0303` | Record field type mismatch |
+| `E0304` | Generic bound not satisfied |
+| `E0305` | Protocol not satisfied |
+| `E0306` | Wrong number of arguments |
+| `E0307` | Wrong argument type |
+| `E0308` | Record field not found |
+
+The first mention of a type is fully printed. Repeated long types may be
+abbreviated. Human-readable notes point to declaration sites when available,
+and help text must be actionable without requiring users to infer the
+compiler's intent. The current analyzer still emits generic codes such as
+`type-mismatch`; adopting the `E0300` family is part of this SEP.
+
+`E0301` is reserved until structural row types are implemented. The remaining
+codes may be adopted incrementally as analyzer errors gain stable categories.
+
+Effect and linear diagnostics are separate follow-up work. Their code ranges
+must integrate with this format after SEP 022 and SEP 025 are implemented; this
+SEP does not prematurely specify behavior for reserved features.
+
+## Alternatives considered
+
+- Replace stable codes with message matching. Rejected because editor and CI
+  integrations need a stable machine-facing identifier.
+- Put all context into one message string. Rejected because notes and help are
+  distinct concepts even though the current JSON schema does not represent
+  them yet.
+
+## Examples
+
+```text
+= note: `greet` accepts a record with a `name: string` field
+= help: pass a record that contains `name`
+```
+
+The human renderer may show these sections before the machine schema grows.
+
+## Edge cases
+
+- A diagnostic without a source span must remain serializable in JSON.
+- Stable codes must not depend on the wording of the human message.
+- Row, effect, and linear codes must not be reported as implemented before
+  their underlying language features exist.
+
+## Open questions
+
+- Exact assignment of codes for future analyzer errors.
+- Whether fix suggestions should expose structured edits in a later diagnostics
+  schema version.
+
+## Status
+
+The format is proposed. Implementation should first map existing
+`SemanticError` subclasses to codes and improve human output without changing
+the `sigilc.diagnostics/1` envelope.
+
+## See also
+
+- [Effects](022-effects.md)
+- [Linear and Affine Values](025-linear-types.md)
+- [Language reference](../lang/README.md)
+- [SEP index](../SEP-INDEX.md)
