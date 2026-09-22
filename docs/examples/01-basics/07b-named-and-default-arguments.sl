@@ -18,16 +18,19 @@ class Greeter:
         return self
 
     # Method with no explicit `self`: the compiler injects one.
-    fn greet() -> int32:
-        return 0
+    fn greet() -> string:
+        return self.prefix
 
 fn main() -> int32:
-    let a: int32 = add(40, right=2)
-    let b: int32 = add(left=40)
-    let c: int32 = add(10, 5)
-    let d: int32 = scale(10)
-    let e: int32 = scale(10, offset=100)
-    let f: int32 = scale(10, factor=3)
+    let a = add(40, right=2)
+    let b = add(left=40)
+    let c = add(10, 5)
+    let d = scale(10)
+    let e = scale(10, offset=100)
+    let f = scale(10, factor=3)
+    let result = a + b + c + d + e + f
+    print(result)
 
     let hi: Greeter = Greeter('Hello')
-    return a + b + c + d + e + f
+    print(hi.greet())
+    return result

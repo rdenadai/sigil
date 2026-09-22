@@ -38,6 +38,7 @@ Status values: `proposed`, `accepted`, `partial`, `implemented`, `reserved`,
 | [027](proposals/027-macros.md) | Hygienic Macros | reserved | 2026-09-11 |  |  | |
 | [028](proposals/028-iterator-values-and-consumption.md) | Iterator Values and Consumption | proposed | 2026-09-21 |  |  | |
 | [029](proposals/029-lazy-pipeline-operations.md) | Lazy Pipeline Operations | proposed | 2026-09-21 |  |  | |
+| [030](proposals/030-row-polymorphism.md) | Row Polymorphism | proposed | 2026-09-21 |  |  | |
 
 ## User Guide Sections
 
