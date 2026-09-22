@@ -1,0 +1,119 @@
+---
+sep: 039
+status: proposed
+proposed: 2026-09-22
+approved:
+implemented:
+superseded-by:
+---
+# Package Manager and Single-File Scripts
+
+> **Status:** proposed
+
+## Motivation
+
+Projects need reproducible dependency resolution, while small scripts should
+run without boilerplate project setup. A package manifest and a single-file run
+mode can share dependency fetching and caching without changing Sigil source
+syntax.
+
+## Syntax
+
+Project metadata lives in `sigil.toml`:
+
+```toml
+[package]
+name = "example"
+version = "0.1.0"
+edition = "2026"
+
+[dependencies]
+json = "0.5.1"
+local = { path = "../local" }
+```
+
+Resolved versions and checksums are stored in `sigil.lock`. Commands are:
+
+```text
+sigil new <name>
+sigil add <package>
+sigil remove <package>
+sigil update [package]
+sigil tree
+sigil run script.sl
+```
+
+Scripts may use a shebang and receive arguments after `--`:
+
+```sigil
+#!/usr/bin/env sigil
+print('hello')
+```
+
+## Semantics
+
+Dependencies use semantic versions. The initial resolver accepts exact versions
+and the ranges `^1.2.0`, `~1.2.0`, `>=1.0,<2.0`, and `=1.2.0`. It records the
+selected version, source, and checksum in the lock file. A locked build must
+not silently change resolved versions. Resolution is staged as path
+dependencies first, then registry, git sources, and workspaces.
+
+`sigil run file.sl` is a future script-mode command, distinct from the
+current direct `sigilc file.sl --run` invocation. It compiles one file without
+requiring a manifest, supports a shebang, forwards arguments after `--`, and
+caches artifacts by source hash, compiler version, and dependency hash. It
+preserves the normal compiler diagnostic format.
+
+Registry access, publishing, workspaces, and remote `sigil exec` are later
+layers. The first implementation should use a local registry fixture or a
+configurable registry endpoint rather than assuming a live `sigil.dev` service.
+
+Credentials must never be stored in project manifests or lock files. Registry
+authentication belongs in `~/.config/sigil/credentials.toml` or the platform's
+equivalent user configuration directory.
+
+## Examples
+
+```text
+sigil new demo
+sigil add json@0.5.1
+sigil run tools/check.sl -- --verbose
+```
+
+The public `sigil` command name is proposed; the current compiler wrapper is
+`sigilc`.
+
+## Edge cases
+
+- A locked dependency whose checksum changes must fail instead of silently
+  updating.
+- Credentials and local absolute paths must not enter `sigil.lock`.
+- A script without a manifest cannot resolve dependencies until its dependency
+  source syntax is specified.
+
+## Alternatives considered
+
+- Use an external package manager. Rejected because manifest resolution,
+  compiler versioning, and lockfile semantics must be coordinated.
+- Make single-file scripts a separate language mode. Rejected; scripts should
+  use the same parser and compiler pipeline as project files.
+
+## Open questions
+
+- Exact registry protocol and package archive format.
+- Whether lock files use TOML permanently or a compiler-owned format.
+- How module roots and package names interact with SEP 013 imports.
+
+## Status
+
+The package manager and script runner are proposed. Implementation should begin
+with manifest parsing, path dependencies, lockfile generation, and local
+single-file execution. Network registry and publishing are separate milestones.
+
+## See also
+
+- [Modules and Imports](013-modules.md)
+- [Built-in Formatter](035-formatter.md)
+- [Built-in Test Runner](037-test-runner.md)
+- [Language reference](../lang/README.md)
+- [SEP index](../SEP-INDEX.md)
