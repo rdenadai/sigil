@@ -17,7 +17,7 @@ docs/examples/
   01-basics/        (01-08, plus 07b and 07c)
   02-intermediate/  (08-17)
   03-advanced/      (15-20)
-  04-expert/        (20-25; 20 is shared with advanced)
+  04-expert/        (20-26; 20 is shared with advanced)
 ```
 
 ## Index
@@ -34,7 +34,7 @@ docs/examples/
 | `01-basics/07b-named-and-default-arguments.sl` | Named and default parameters | passing |
 | `01-basics/07c-local-functions-captures-and-generics.sl` | Local functions: captures, recursion, generic local calls | passing |
 | `01-basics/08-builtins-and-casts.sl` | Built-ins, primitive casts, and complex values | passing |
-| `02-intermediate/08-collections.sl` | Lists, arrays, tuples, sets, maps | xfail semantic |
+| `02-intermediate/08-collections.sl` | Lists, arrays, tuples, sets, maps | xfail codegen |
 | `02-intermediate/08a-collection-operations.sl` | Current array, list, set, and map operations | passing |
 | `02-intermediate/08c-collection-lifetimes.sl` | Collection aliases and returned values | passing |
 | `02-intermediate/08b-collection-iteration-and-control-flow.sl` | Collection iteration with `for`, `break`, `continue` | passing |
@@ -66,6 +66,7 @@ docs/examples/
 | `04-expert/23-linear-types.sl` | `linear`, `affine` | xfail reserved |
 | `04-expert/24-hot-reload.sl` | `live`, `reloadable` | xfail reserved |
 | `04-expert/25-macros.sl` | Hygienic macros | xfail reserved |
+| `04-expert/26-iterators.sl` | Tuple, list, set, and range iterators | implemented |
 
 The `Status` column mirrors the `RESERVED_FEATURES`,
 `SEMANTIC_FAILURES`, and `CODEGEN_FAILURES` tables in

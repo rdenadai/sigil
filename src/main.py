@@ -253,7 +253,17 @@ def main():
     run_command(["llc", str(output_ll), "-filetype=obj", "-o", str(obj_path)], timeout=60)
     runtime_dir = Path(__file__).with_name("runtime")
     link_command = [c_compiler(), str(obj_path)]
-    runtime_sources = ("ownership.c", "lists.c", "maps.c", "print.c", "input.c", "cast.c", "strings.c")
+    runtime_sources = (
+        "ownership.c",
+        "lists.c",
+        "tuples.c",
+        "maps.c",
+        "iterator.c",
+        "print.c",
+        "input.c",
+        "cast.c",
+        "strings.c",
+    )
     link_command.extend(str(runtime_dir / source) for source in runtime_sources)
     if sys.platform.startswith("linux"):
         link_command.append("-no-pie")

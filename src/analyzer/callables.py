@@ -6,13 +6,25 @@ from src.analyzer.schema import TypeMismatchError
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, VariableSymbol
 from src.analyzer.types import (
     CALLABLE,
+    BOOL,
+    CHAR,
+    ClassType,
+    EntryType,
+    CollectionType,
     INT32,
+    INT8,
+    INT64,
+    IteratorType,
+    MapType,
     NONE,
     FunctionType,
     GenericType,
     OptionType,
     PrimitiveType,
+    RangeType,
     ResultType,
+    STRING,
+    TupleType,
     SemanticType,
     UnknownType,
     can_assign,
@@ -51,6 +63,7 @@ class CallableAnalyzerMixin:
             self._record_type(node, NONE)
             return node
         symbol = self.current_scope.lookup(str(node.value))
+        is_builtin_call = isinstance(symbol, FunctionSymbol) and symbol.is_builtin
         if isinstance(symbol, ClassSymbol):
             if symbol.is_abstract:
                 self._raise_error(f"Cannot construct abstract class '{symbol.name}'", node)
@@ -87,7 +100,7 @@ class CallableAnalyzerMixin:
                 argument.children[0] if argument.type == ASTType.NAMED_ARGUMENT else argument
                 for argument in node.children
             ]
-            if node.value in {"Ok", "Err"} and isinstance(expected_result, ResultType):
+            if is_builtin_call and node.value in {"Ok", "Err"} and isinstance(expected_result, ResultType):
                 expected_payload = expected_result.success if node.value == "Ok" else expected_result.error
                 previous_expected = self._expected_expression_type
                 self._expected_expression_type = expected_payload
@@ -99,19 +112,132 @@ class CallableAnalyzerMixin:
                 arguments = [self._safe_visit(argument) for argument in argument_nodes]
         else:
             arguments = self._visit_call_arguments(node, signature)
-        if node.value in {"Ok", "Err"} and len(arguments) != 1:
+        if is_builtin_call and node.value in {"Ok", "Err"} and len(arguments) != 1:
             self._raise_error(f"{node.value} expects one argument", node)
-        if node.value in {"print", "min", "max", "abs", "len", "range"}:
-            expected = {"print": 1, "min": 2, "max": 2, "abs": 1, "len": 1, "range": -1}[node.value]
+        is_adapter_builtin = node.value in {"take", "skip"} and isinstance(symbol, FunctionSymbol) and symbol.is_builtin
+        is_callback_builtin = (
+            node.value in {"transform", "filter"} and isinstance(symbol, FunctionSymbol) and symbol.is_builtin
+        )
+        is_terminal_builtin = node.value == "to_list" and isinstance(symbol, FunctionSymbol) and symbol.is_builtin
+        is_reduce_builtin = node.value == "reduce" and isinstance(symbol, FunctionSymbol) and symbol.is_builtin
+        is_each_builtin = node.value == "each" and isinstance(symbol, FunctionSymbol) and symbol.is_builtin
+        if (
+            is_builtin_call
+            and node.value in {"print", "min", "max", "abs", "len", "range", "iter", "next"}
+            or is_adapter_builtin
+            or is_callback_builtin
+            or is_terminal_builtin
+            or is_reduce_builtin
+            or is_each_builtin
+        ):
+            expected = {
+                "print": 1,
+                "min": 2,
+                "max": 2,
+                "abs": 1,
+                "len": 1,
+                "range": -1,
+                "iter": 1,
+                "next": 1,
+                "take": 2,
+                "skip": 2,
+                "transform": 2,
+                "filter": 2,
+                "to_list": 1,
+                "reduce": 3,
+                "each": 2,
+            }[node.value]
             if expected != -1 and len(arguments) != expected:
                 self._raise_error(f"{node.value} expects {expected} argument(s), got {len(arguments)}", node)
             if node.value == "range" and len(arguments) not in {1, 2, 3}:
                 self._raise_error(f"range expects 1, 2, or 3 arguments, got {len(arguments)}", node)
+            if node.value == "range" and len(arguments) == 3 and self._constant_integer(arguments[2]) == 0:
+                self._raise_error("range step cannot be zero", arguments[2], TypeMismatchError)
+            if node.value == "iter":
+                source_type = self._node_type(arguments[0])
+                valid_tuple = isinstance(source_type, TupleType) and source_type.variadic and source_type.elements
+                valid_collection = isinstance(source_type, CollectionType) and source_type.name.startswith(
+                    ("list[", "set[")
+                )
+                valid_map = isinstance(source_type, MapType)
+                if (
+                    not valid_tuple
+                    and not valid_collection
+                    and not valid_map
+                    and not isinstance(source_type, (RangeType,))
+                    and source_type != STRING
+                ):
+                    self._raise_error(
+                        "iter requires a variadic tuple, list, set, range, or string", node, TypeMismatchError
+                    )
+            if node.value == "next" and not isinstance(self._node_type(arguments[0]), IteratorType):
+                self._raise_error("next expects Iterator", node, TypeMismatchError)
+            if node.value in {"take", "skip"}:
+                source_type = self._node_type(arguments[0])
+                if self._iterator_element_type(source_type) is None:
+                    self._raise_error(
+                        f"{node.value} expects an iterable source as its first argument", node, TypeMismatchError
+                    )
+                count = self._node_type(arguments[1])
+                if count not in {INT8, INT32, INT64}:
+                    self._raise_error(f"{node.value} expects an integer count", arguments[1], TypeMismatchError)
+                literal = self._constant_integer(arguments[1])
+                if literal is not None and literal < 0:
+                    self._raise_error(f"{node.value} count cannot be negative", arguments[1], TypeMismatchError)
+            if is_callback_builtin:
+                source_type = self._node_type(arguments[0])
+                callback_type = self._node_type(arguments[1])
+                source_element = self._iterator_element_type(source_type)
+                if source_element is None:
+                    self._raise_error(
+                        f"{node.value} expects an iterable source as its first argument", node, TypeMismatchError
+                    )
+                if not isinstance(callback_type, FunctionType) or len(callback_type.parameters) != 1:
+                    self._raise_error(f"{node.value} expects a unary callback", arguments[1], TypeMismatchError)
+                elif callback_type.parameters[0] != source_element:
+                    self._raise_error(
+                        f"{node.value} callback parameter does not match element type",
+                        arguments[1],
+                        TypeMismatchError,
+                    )
+                elif node.value == "transform" and callback_type.returns == NONE:
+                    self._raise_error("transform callback must return a value", arguments[1], TypeMismatchError)
+                if node.value == "filter" and callback_type.returns != BOOL:
+                    self._raise_error("filter callback must return bool", arguments[1], TypeMismatchError)
+            if is_terminal_builtin and self._iterator_element_type(self._node_type(arguments[0])) is None:
+                self._raise_error("to_list expects an iterable source", node, TypeMismatchError)
+            if is_reduce_builtin:
+                source_element = self._iterator_element_type(self._node_type(arguments[0]))
+                seed_type = self._node_type(arguments[1])
+                callback_type = self._node_type(arguments[2])
+                if source_element is None:
+                    self._raise_error("reduce expects an iterable source", node, TypeMismatchError)
+                if not isinstance(callback_type, FunctionType) or len(callback_type.parameters) != 2:
+                    self._raise_error("reduce expects a binary callback", arguments[2], TypeMismatchError)
+                elif callback_type.parameters[0] != seed_type or callback_type.parameters[1] != source_element:
+                    self._raise_error(
+                        "reduce callback parameters do not match seed and element types",
+                        arguments[2],
+                        TypeMismatchError,
+                    )
+                elif callback_type.returns != seed_type:
+                    self._raise_error(
+                        "reduce callback must return the accumulator type", arguments[2], TypeMismatchError
+                    )
+            if is_each_builtin:
+                source_element = self._iterator_element_type(self._node_type(arguments[0]))
+                callback_type = self._node_type(arguments[1])
+                if source_element is None:
+                    self._raise_error("each expects an iterable source", node, TypeMismatchError)
+                if not isinstance(callback_type, FunctionType) or len(callback_type.parameters) != 1:
+                    self._raise_error("each expects a unary callback", arguments[1], TypeMismatchError)
+                elif callback_type.parameters[0] != source_element or callback_type.returns != NONE:
+                    self._raise_error("each callback must be T -> None", arguments[1], TypeMismatchError)
             self._validate_builtin_arguments(node, arguments)
         if not (isinstance(symbol, FunctionSymbol) and symbol.is_builtin):
             signature = self._specialize_call(node, signature, symbol)
             self._bind_call_arguments(node, signature)
-        if node.value in {"Ok", "Err"} and arguments and isinstance(expected_result, ResultType):
+        if is_builtin_call and node.value in {"Ok", "Err"} and arguments and isinstance(expected_result, ResultType):
             result_type = expected_result
             expected_payload = result_type.success if node.value == "Ok" else result_type.error
             actual_payload = self._node_type(arguments[0])
@@ -121,22 +247,67 @@ class CallableAnalyzerMixin:
                     arguments[0],
                     TypeMismatchError,
                 )
-        elif node.value == "Ok" and arguments:
+        elif is_builtin_call and node.value == "Ok" and arguments:
             result_type = ResultType(self._node_type(arguments[0]), UnknownType("unknown Result error"))
-        elif node.value == "Err" and arguments:
+        elif is_builtin_call and node.value == "Err" and arguments:
             result_type = ResultType(UnknownType("unknown Result value"), self._node_type(arguments[0]))
-        elif node.value in {"abs", "min", "max"} and arguments:
+        elif is_builtin_call and node.value in {"abs", "min", "max"} and arguments:
             result_type = self._node_type(arguments[0])
-        elif node.value == "len":
+        elif is_builtin_call and node.value == "len":
             result_type = INT32
-        elif node.value == "range" and arguments:
-            from src.analyzer.types import RangeType
-
+        elif is_builtin_call and node.value == "range" and arguments:
             result_type = RangeType(self._node_type(arguments[0]))
+        elif is_builtin_call and node.value == "iter" and arguments:
+            source_type = self._node_type(arguments[0])
+            element_type = (
+                source_type.elements[0]
+                if isinstance(source_type, TupleType)
+                else CHAR
+                if source_type == STRING
+                else EntryType(source_type.key, source_type.value)
+                if isinstance(source_type, MapType)
+                else source_type.element
+            )
+            result_type = IteratorType(element_type)
+        elif is_builtin_call and node.value == "next" and arguments:
+            result_type = ResultType(OptionType(self._node_type(arguments[0]).element), ClassType("PipelineError"))
+        elif is_adapter_builtin and arguments:
+            result_type = IteratorType(self._iterator_element_type(self._node_type(arguments[0])))
+        elif is_callback_builtin and arguments:
+            source_type = self._node_type(arguments[0])
+            callback_type = self._node_type(arguments[1])
+            source_element = self._iterator_element_type(source_type)
+            result_type = IteratorType(source_element if node.value == "filter" else callback_type.returns)
+        elif is_terminal_builtin and arguments:
+            result_type = ResultType(
+                CollectionType("list", self._iterator_element_type(self._node_type(arguments[0]))),
+                ClassType("PipelineError"),
+            )
+        elif is_reduce_builtin and arguments:
+            result_type = ResultType(self._node_type(arguments[1]), ClassType("PipelineError"))
+        elif is_each_builtin and arguments:
+            result_type = ResultType(NONE, ClassType("PipelineError"))
         else:
             result_type = signature.returns
         self._record_type(node, result_type)
+        node.metadata["is_builtin_call"] = is_builtin_call
         return node
+
+    @staticmethod
+    def _iterator_element_type(source_type: SemanticType) -> SemanticType | None:
+        if isinstance(source_type, IteratorType):
+            return source_type.element
+        if isinstance(source_type, TupleType) and source_type.variadic and source_type.elements:
+            return source_type.elements[0]
+        if isinstance(source_type, CollectionType) and source_type.name.startswith(("list[", "set[")):
+            return source_type.element
+        if isinstance(source_type, MapType):
+            return EntryType(source_type.key, source_type.value)
+        if isinstance(source_type, RangeType):
+            return source_type.element
+        if source_type == STRING:
+            return CHAR
+        return None
 
     def _check_super_pool(self, node: ASTNode) -> None:
         """Validate named values against every constructor in the concrete MRO."""

@@ -8,8 +8,9 @@ superseded-by:
 ---
 # Collections and Generic Types
 
-> **Status:** partial
-> user-defined element types remain outside the current runtime.
+> **Status:** partial. Fixed tuples remain inline values; homogeneous
+> `tuple[T, ...]` values use an immutable runtime handle. Class elements remain
+> unsupported until class snapshotting is available.
 
 ## Overview
 
@@ -30,6 +31,10 @@ The parser builds collection-specific AST nodes. Element homogeneity, length,
 key uniqueness, mutation, and runtime behavior belong to later compiler stages.
 Tuples are the exception to collection mutability: their immutability is a
 language rule, not an optimization detail.
+
+Homogeneous variadic tuples accept any non-empty number of values assignable to `T` and
+are valid sources for `iter(tuple_value)`. Fixed heterogeneous tuples remain
+positional values and are not iterator sources.
 
 SEP 028 proposes the lazy iterator view of these sources. The proposal covers
 `list`, `set`, `array`, `map`, integer ranges, strings, and homogeneous tuples.

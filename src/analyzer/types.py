@@ -94,6 +94,15 @@ class ResultType(SemanticType):
 
 
 @dataclass(frozen=True, slots=True, eq=False)
+class IteratorType(SemanticType):
+    element: SemanticType
+
+    def __init__(self, element: SemanticType) -> None:
+        object.__setattr__(self, "name", f"Iterator[{element}]")
+        object.__setattr__(self, "element", element)
+
+
+@dataclass(frozen=True, slots=True, eq=False)
 class UnionType(SemanticType):
     members: tuple[SemanticType, ...]
 
@@ -170,6 +179,16 @@ class TupleType(SemanticType):
 
 
 @dataclass(frozen=True, slots=True, eq=False)
+class EntryType(TupleType):
+    """Immutable key/value pair yielded by map iteration."""
+
+    def __init__(self, key: SemanticType, value: SemanticType) -> None:
+        object.__setattr__(self, "name", f"Entry[{key}, {value}]")
+        object.__setattr__(self, "elements", (key, value))
+        object.__setattr__(self, "variadic", False)
+
+
+@dataclass(frozen=True, slots=True, eq=False)
 class RangeType(SemanticType):
     element: SemanticType
     inclusive: bool = False
@@ -190,6 +209,7 @@ FLOAT32 = PrimitiveType("float32")
 FLOAT64 = PrimitiveType("float64")
 COMPLEX = PrimitiveType("complex")
 STRING = PrimitiveType("string")
+CHAR = PrimitiveType("char")
 NONE = PrimitiveType("none")
 ELLIPSIS = PrimitiveType("ellipsis")
 OBJECT = PrimitiveType("object")
@@ -251,6 +271,8 @@ def can_assign(target: SemanticType, value: SemanticType) -> bool:
         return can_assign(target.inner, value.inner)
     if isinstance(target, ResultType) and isinstance(value, ResultType):
         return can_assign(target.success, value.success) and can_assign(target.error, value.error)
+    if isinstance(target, IteratorType) and isinstance(value, IteratorType):
+        return can_assign(target.element, value.element)
     if isinstance(target, CollectionType) and isinstance(value, CollectionType):
         target_kind = target.name.split("[", 1)[0]
         value_kind = value.name.split("[", 1)[0]
@@ -258,8 +280,17 @@ def can_assign(target: SemanticType, value: SemanticType) -> bool:
     if isinstance(target, MapType) and isinstance(value, MapType):
         return can_assign(target.key, value.key) and can_assign(target.value, value.value)
     if isinstance(target, TupleType) and isinstance(value, TupleType):
-        return len(target.elements) == len(value.elements) and all(
-            can_assign(expected, actual) for expected, actual in zip(target.elements, value.elements, strict=True)
+        if target.variadic:
+            element = target.elements[0]
+            if value.variadic:
+                return can_assign(element, value.elements[0])
+            return all(can_assign(element, actual) for actual in value.elements)
+        return (
+            not value.variadic
+            and len(target.elements) == len(value.elements)
+            and all(
+                can_assign(expected, actual) for expected, actual in zip(target.elements, value.elements, strict=True)
+            )
         )
     if isinstance(target, RangeType) and isinstance(value, RangeType):
         return can_assign(target.element, value.element)
@@ -354,8 +385,11 @@ __all__ = [
     "PrimitiveType",
     "ProtocolType",
     "ResultType",
+    "IteratorType",
     "RangeType",
     "STRING",
+    "CHAR",
+    "EntryType",
     "SemanticType",
     "UNKNOWN",
     "UnionType",

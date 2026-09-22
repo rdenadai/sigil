@@ -30,6 +30,7 @@ class TokenAnnotationTypes(TokenType):
     COMPLEX = "COMPLEX"
     BOOL = "BOOL"
     STRING = "STRING"
+    CHAR = "CHAR"
     ELLIPSIS = "ELLIPSIS"
     CALLABLE = "CALLABLE"
     OBJECT = "OBJECT"

@@ -45,6 +45,640 @@ def test_native_compiler_executes_float_comparison(tmp_path: Path) -> None:
     assert result.returncode == 42, result.stderr
 
 
+def test_native_compiler_iterates_variadic_tuple(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> Result[None, PipelineError]:
+    let values: tuple[int32, ...] = (1, 2, 3)
+    for value in iter(values):
+        print(value)
+    return Ok(None)
+""",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "1\n2\n3\n"
+
+
+def test_native_compiler_iterates_list(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> Result[None, PipelineError]:
+    let values: list[int32] = [1, 2, 3]
+    for value in iter(values):
+        print(value)
+    return Ok(None)
+""",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "1\n2\n3\n"
+
+
+def test_native_compiler_iterates_set(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> Result[None, PipelineError]:
+    let values: set[int32] = {1, 2, 3}
+    for value in iter(values):
+        print(value)
+    return Ok(None)
+""",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert sorted(result.stdout.splitlines()) == ["1", "2", "3"]
+
+
+def test_native_compiler_iterates_range(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> Result[None, PipelineError]:
+    for value in iter(range(1, 4)):
+        print(value)
+    return Ok(None)
+""",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "1\n2\n3\n"
+
+
+def test_native_compiler_iterates_inclusive_range_expression(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> Result[None, PipelineError]:
+    for value in iter(1..=3):
+        print(value)
+    return Ok(None)
+""",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "1\n2\n3\n"
+
+
+def test_native_compiler_iterates_string_codepoints(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> Result[None, PipelineError]:
+    for index, value in iter('aé🙂'):
+        print(value)
+    return Ok(None)
+""",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "a\né\n🙂\n"
+
+
+def test_native_compiler_iterator_continue(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> Result[None, PipelineError]:
+    for value in iter(range(1, 4)):
+        if value == 2:
+            continue
+        print(value)
+    return Ok(None)
+""",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "1\n3\n"
+
+
+def test_native_compiler_iterates_map_entries_in_insertion_order(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> Result[None, PipelineError]:
+    let values: map[int32, int32] = {2: 20, 1: 10}
+    for entry in iter(values):
+        print(entry.key)
+        print(entry.value)
+    return Ok(None)
+""",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "2\n20\n1\n10\n"
+
+
+def test_native_compiler_take_and_skip_are_lazy_iterators(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> Result[None, PipelineError]:
+    let values: Iterator[int32] = iter(range(1, 6))
+    for value in take(values, 2):
+        print(value)
+    for value in skip(values, 1):
+        print(value)
+    return Ok(None)
+""",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "1\n2\n4\n5\n"
+
+
+def test_native_compiler_transform_and_filter_are_lazy(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn double(value: int32) -> int32:
+    return value * 2
+
+fn positive(value: int32) -> bool:
+    return value > 0
+
+fn main() -> Result[None, PipelineError]:
+    let values: Iterator[int32] = iter(range(-2, 3))
+    for value in transform(filter(values, positive), double):
+        print(value)
+    return Ok(None)
+""",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "2\n4\n"
+
+
+def test_native_compiler_adapters_create_fresh_cursors_for_concrete_sources(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn double(value: int32) -> int32:
+    return value * 2
+
+fn main() -> Result[None, PipelineError]:
+    for value in take([1, 2, 3], 2):
+        print(value)
+    for value in transform([1, 2, 3], double):
+        print(value)
+    return Ok(None)
+""",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "1\n2\n2\n4\n6\n"
+
+
+def test_native_compiler_to_list_materializes_iterator(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> Result[None, PipelineError]:
+    let values: list[int32] = try to_list(take(range(1, 4), 2))
+    for value in values:
+        print(value)
+    return Ok(None)
+""",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "1\n2\n"
+
+
+def test_native_compiler_reduce_returns_accumulator(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn add(total: int32, value: int32) -> int32:
+    return total + value
+
+fn main() -> Result[None, PipelineError]:
+    let total: int32 = try reduce(range(1, 4), 0, add)
+    print(total)
+    return Ok(None)
+""",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "6\n"
+
+
+def test_native_compiler_reduce_releases_managed_accumulator(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn choose(total: list[int32], value: list[int32]) -> list[int32]:
+    return value
+
+fn main() -> Result[None, PipelineError]:
+    let values: tuple[list[int32], ...] = ([1], [2])
+    let total: list[int32] = try reduce(values, [0], choose)
+    for value in total:
+        print(value)
+    return Ok(None)
+""",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "2\n"
+
+
+def test_native_compiler_each_invokes_callback_for_every_item(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn observe(value: int32) -> None:
+    print(value)
+    return None
+
+fn main() -> Result[None, PipelineError]:
+    let done: Result[None, PipelineError] = each(range(1, 4), observe)
+    return done
+""",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "1\n2\n3\n"
+
+
+def test_native_compiler_pipeline_pipe_form(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn double(value: int32) -> int32:
+    return value * 2
+
+fn main() -> Result[None, PipelineError]:
+    for value in range(1, 4) |> transform(double) |> take(2):
+        print(value)
+    return Ok(None)
+""",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "2\n4\n"
+
+
+def test_native_compiler_placeholder_pipe_form(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> Result[None, PipelineError]:
+    let value: int32 = 10 |> _ + 5
+    print(value)
+    return Ok(None)
+""",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "15\n"
+
+
+def test_native_compiler_pipeline_pipe_terminals(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn double(value: int32) -> int32:
+    return value * 2
+
+fn observe(value: int32) -> None:
+    print(value)
+    return None
+
+fn main() -> Result[None, PipelineError]:
+    let values: list[int32] = try range(1, 4) |> transform(double) |> to_list()
+    let done: Result[None, PipelineError] = values |> each(observe)
+    return done
+""",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "2\n4\n6\n"
+
+
+def test_native_compiler_empty_reduce_returns_seed(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn add(total: int32, value: int32) -> int32:
+    return total + value
+
+fn main() -> Result[None, PipelineError]:
+    let total: int32 = try reduce(range(1, 1), 42, add)
+    print(total)
+    return Ok(None)
+""",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "42\n"
+
+
+def test_native_compiler_take_zero_does_not_invoke_callback(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn observe(value: int32) -> int32:
+    print(value)
+    return value
+
+fn main() -> Result[None, PipelineError]:
+    for value in take(transform(range(1, 4), observe), 0):
+        print(value)
+    return Ok(None)
+""",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == ""
+
+
+def test_native_compiler_next_advances_shared_cursor(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> Result[None, PipelineError]:
+    let cursor: Iterator[int32] = iter(range(1, 4))
+    let first: Result[Option[int32], PipelineError] = next(cursor)
+    let second: Result[Option[int32], PipelineError] = next(cursor)
+    for value in cursor:
+        print(value)
+    return Ok(None)
+""",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "3\n"
+
+
+def test_native_compiler_transform_handles_different_element_sizes(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn constant(value: string) -> int32:
+    return 7
+
+fn main() -> Result[None, PipelineError]:
+    for value in transform(['one', 'two'], constant):
+        print(value)
+    return Ok(None)
+""",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "7\n7\n"
+
+
+def test_native_compiler_user_function_can_use_builtin_name(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn take(value: int32) -> int32:
+    return value + 1
+
+fn main() -> int32:
+    return take(41)
+""",
+    )
+
+    assert result.returncode == 42, result.stderr
+
+
+def test_native_compiler_iterates_descending_range(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> Result[None, PipelineError]:
+    for value in iter(range(6, 0, -2)):
+        print(value)
+    return Ok(None)
+""",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "6\n4\n2\n"
+
+
+def test_native_compiler_iterates_descending_range_expression(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> Result[None, PipelineError]:
+    for value in iter(3..1):
+        print(value)
+    return Ok(None)
+""",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "3\n2\n"
+
+
+def test_native_compiler_rejects_dynamic_negative_adapter_count(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> Result[None, PipelineError]:
+    let count: int32 = -1
+    let cursor: Iterator[int32] = take(range(1, 4), count)
+    let value: Option[int32] = try next(cursor)
+    print(value)
+    return Ok(None)
+""",
+    )
+
+    assert result.returncode != 0
+    assert "PipelineError" in result.stderr or result.returncode == 1
+
+
+def test_native_compiler_dynamic_zero_range_step_errors_on_next(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> Result[None, PipelineError]:
+    let step: int32 = 0
+    let cursor: Iterator[int32] = iter(range(1, 4, step))
+    let value: Option[int32] = try next(cursor)
+    print(value)
+    return Ok(None)
+""",
+    )
+
+    assert result.returncode != 0
+
+
+def test_native_compiler_dynamic_zero_range_step_errors_in_for_loop(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> Result[None, PipelineError]:
+    let step: int32 = 0
+    for value in iter(range(1, 4, step)):
+        print(value)
+    return Ok(None)
+""",
+    )
+
+    assert result.returncode != 0
+
+
+def test_native_compiler_dynamic_zero_range_step_errors_in_each(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn observe(value: int32) -> None:
+    print(value)
+    return None
+
+fn main() -> Result[None, PipelineError]:
+    let step: int32 = 0
+    let done: Result[None, PipelineError] = each(iter(range(1, 4, step)), observe)
+    return done
+""",
+    )
+
+    assert result.returncode != 0
+
+
+def test_native_compiler_pipeline_retains_captured_lambda(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> Result[None, PipelineError]:
+    let offset: int32 = 10
+    let transformed: Iterator[int32] = transform(range(1, 3), lambda value: int32 -> int32 => value + offset)
+    for value in transformed:
+        print(value)
+    return Ok(None)
+""",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "11\n12\n"
+
+
+def test_native_compiler_filter_retains_captured_lambda(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> Result[None, PipelineError]:
+    let minimum: int32 = 2
+    let filtered: Iterator[int32] = filter(range(1, 4), lambda value: int32 -> bool => value >= minimum)
+    for value in filtered:
+        print(value)
+    return Ok(None)
+""",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "2\n3\n"
+
+
+def test_native_compiler_map_entry_retains_managed_value(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> Result[None, PipelineError]:
+    let values: map[int32, list[int32]] = {1: [10], 2: [20]}
+    for entry in iter(values):
+        for value in entry.value:
+            print(value)
+    return Ok(None)
+""",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "10\n20\n"
+
+
+def test_native_compiler_next_keeps_managed_value_usable(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> Result[None, PipelineError]:
+    let values: tuple[list[int32], ...] = ([1], [2])
+    let cursor: Iterator[list[int32]] = iter(values)
+    let first: Result[Option[list[int32]], PipelineError] = next(cursor)
+    for values in cursor:
+        for value in values:
+            print(value)
+    return Ok(None)
+""",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "2\n"
+
+
+def test_native_compiler_stops_range_iterator_at_integer_boundary(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> Result[None, PipelineError]:
+    for value in iter(range(2147483646, 2147483647, 2)):
+        print(value)
+    return Ok(None)
+""",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "2147483646\n"
+
+
+def test_native_compiler_enumerates_variadic_tuple(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> Result[None, PipelineError]:
+    let values: tuple[int32, ...] = (10, 20, 30)
+    for index, value in iter(values):
+        print(index)
+        print(value)
+    return Ok(None)
+""",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "0\n10\n1\n20\n2\n30\n"
+
+
+def test_native_compiler_runs_successful_result_main(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> Result[None, PipelineError]:
+    return Ok(None)
+""",
+    )
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_native_compiler_consumes_managed_iterator_values_twice(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> Result[None, PipelineError]:
+    let values: tuple[list[int32], ...] = ([1], [2])
+    let cursor: Iterator[list[int32]] = iter(values)
+    let first: Result[Option[list[int32]], PipelineError] = next(cursor)
+    let second: Result[Option[list[int32]], PipelineError] = next(cursor)
+""",
+    )
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_native_compiler_cleans_managed_iterator_value_on_break(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> Result[None, PipelineError]:
+    let values: tuple[list[int32], ...] = ([1], [2])
+    for value in iter(values):
+        break
+    return Ok(None)
+""",
+    )
+
+    assert result.returncode == 0, result.stderr
+
+
 def test_native_compiler_passes_named_function_to_hof(tmp_path: Path) -> None:
     result = run_program(
         tmp_path,

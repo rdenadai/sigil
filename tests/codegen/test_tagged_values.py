@@ -4,7 +4,6 @@ from llvmlite import binding
 import pytest
 
 from src.analyzer import SemanticAnalyzer
-from src.analyzer.schema import SemanticExceptionGroup
 from src.analyzer.types import CollectionType, INT32, ResultType, STRING
 from src.codegen import CodeGenerator
 from src.lexer import Lexer
@@ -253,10 +252,50 @@ def test_typeops_dispatches_managed_result_arm() -> None:
     binding.parse_assembly(module_ir).verify()
 
 
-def test_codegen_rejects_void_result_payload() -> None:
-    with pytest.raises(SemanticExceptionGroup) as error:
-        generate("fn main() -> None:\n    let value: Result[None, string] = Ok(None)")
-    assert "Result payload cannot be None" in str(error.value)
+def test_codegen_supports_unit_result_payload() -> None:
+    ir_text = generate("fn main() -> None:\n    let value: Result[None, string] = Ok(None)")
+
+    binding.parse_assembly(ir_text).verify()
+
+
+def test_codegen_allows_result_main() -> None:
+    ir_text = generate(
+        """
+        fn main() -> Result[None, PipelineError]:
+            return Ok(None)
+        """
+    )
+
+    assert 'define i32 @"main"()' in ir_text
+
+
+def test_codegen_converts_result_main_return_inside_conditional() -> None:
+    ir_text = generate(
+        """
+        fn main() -> Result[None, PipelineError]:
+            if true:
+                return Ok(None)
+            else:
+                return Ok(None)
+        """
+    )
+
+    binding.parse_assembly(ir_text).verify()
+
+
+def test_codegen_supports_try_in_result_main() -> None:
+    ir_text = generate(
+        """
+        fn source() -> Result[int32, PipelineError]:
+            return Ok(1)
+
+        fn main() -> Result[None, PipelineError]:
+            let value: int32 = try source()
+            return Ok(None)
+        """
+    )
+
+    binding.parse_assembly(ir_text).verify()
 
 
 def test_try_retains_borrowed_result_error_before_local_cleanup() -> None:

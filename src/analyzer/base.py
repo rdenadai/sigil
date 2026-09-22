@@ -12,13 +12,16 @@ from src.analyzer.types import (
     ArrayType,
     BYTE,
     CALLABLE,
+    CHAR,
     COMPLEX,
     ELLIPSIS,
+    EntryType,
     FLOAT32,
     FLOAT64,
     INT8,
     INT32,
     INT64,
+    IteratorType,
     NONE,
     OBJECT,
     STRING,
@@ -53,6 +56,7 @@ ANNOTATION_TYPES = {
     TokenAnnotationTypes.FLOAT64: FLOAT64,
     TokenAnnotationTypes.COMPLEX: COMPLEX,
     TokenAnnotationTypes.STRING: STRING,
+    TokenAnnotationTypes.CHAR: CHAR,
     TokenAnnotationTypes.NONE: NONE,
     TokenAnnotationTypes.ELLIPSIS: ELLIPSIS,
     TokenAnnotationTypes.OBJECT: OBJECT,
@@ -303,6 +307,8 @@ class AnalyzerBase(NodeVisitor):
                 return self._annotation_type(value)
             if str(value).lower() in {"option", "result", "union"}:
                 return UnknownType(f"generic type requires arguments: {value}")
+            if str(value) == "PipelineError":
+                return ClassType("PipelineError")
             parameter = self._lookup_type_parameter(str(value))
             if parameter is not None:
                 return parameter
@@ -347,13 +353,21 @@ class AnalyzerBase(NodeVisitor):
             self._validate_hashable_key(args[0], node)
             return MapType(args[0], args[1])
         if name == "tuple":
+            if len(args) == 2 and args[1] == ELLIPSIS:
+                return TupleType((args[0],), variadic=True)
+            if any(argument == ELLIPSIS for argument in args):
+                self._raise_error("Tuple ellipsis must be the final type argument", node)
+            if not args:
+                self._raise_error("Tuple type expects at least one element type", node)
             return TupleType(args, variadic=False)
         if name == "option" and len(args) == 1:
             return OptionType(args[0])
         if name == "result" and len(args) == 2:
-            if NONE in args:
-                self._raise_error("Result payload cannot be None", node)
             return ResultType(args[0], args[1])
+        if name == "iterator" and len(args) == 1:
+            return IteratorType(args[0])
+        if name == "entry" and len(args) == 2:
+            return EntryType(args[0], args[1])
         if name == "union":
             return UnionType(args)
         if name == "callable" and len(args) >= 1:
@@ -521,9 +535,18 @@ class AnalyzerBase(NodeVisitor):
                 target.error, value.error, node
             )
         if isinstance(target, TupleType) and isinstance(value, TupleType):
-            return len(target.elements) == len(value.elements) and all(
-                self._is_assignable(expected, actual, node)
-                for expected, actual in zip(target.elements, value.elements, strict=True)
+            if target.variadic:
+                element = target.elements[0]
+                if value.variadic:
+                    return self._is_assignable(element, value.elements[0], node)
+                return all(self._is_assignable(element, actual, node) for actual in value.elements)
+            return (
+                not value.variadic
+                and len(target.elements) == len(value.elements)
+                and all(
+                    self._is_assignable(expected, actual, node)
+                    for expected, actual in zip(target.elements, value.elements, strict=True)
+                )
             )
         if isinstance(target, UnionType):
             for member in target.members:
@@ -538,7 +561,7 @@ class AnalyzerBase(NodeVisitor):
         return can_assign(target, value)
 
     def _validate_hashable_key(self, semantic_type: SemanticType, node: ASTNode | None = None) -> None:
-        if isinstance(semantic_type, (CollectionType, MapType)):
+        if isinstance(semantic_type, (CollectionType, MapType, IteratorType)):
             self._raise_error(f"Map key type '{semantic_type}' is not hashable", node)
         if isinstance(semantic_type, ArrayType):
             self._validate_hashable_key(semantic_type.element, node)

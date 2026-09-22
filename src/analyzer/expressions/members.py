@@ -10,6 +10,7 @@ from src.analyzer.types import (
     NONE,
     ArrayType,
     ClassType,
+    EntryType,
     FunctionType,
     GenericType,
     MapType,
@@ -67,6 +68,13 @@ class MemberExpressionAnalyzerMixin:
         receiver_type = node.metadata.get("receiver_type")
         if receiver_type is None:
             receiver_type = receiver.type
+        if isinstance(receiver_type, EntryType) and node.children:
+            member_name = str(node.children[0].value)
+            if member_name not in {"key", "value"}:
+                self._raise_error(f"Unknown Entry member '{member_name}'", node.children[0])
+            self._record_type(node.children[0], receiver_type.elements[0 if member_name == "key" else 1])
+            self._record_type(node, receiver_type.elements[0 if member_name == "key" else 1])
+            return node
         from src.analyzer.types import CollectionType
 
         if isinstance(receiver_type, MapType) and node.children:

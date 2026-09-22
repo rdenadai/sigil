@@ -11,6 +11,7 @@ from src.analyzer.types import (
     ArrayType,
     INT64,
     ClassType,
+    EntryType,
     CollectionType,
     GenericType,
     RecordType,
@@ -153,6 +154,10 @@ class CallsCodegenMixin:
             result = self._builder.call(callee, [data, *arguments], name="protocol_call")
             self._release_call_temporaries(temporaries)
             return result
+        if isinstance(receiver_type, EntryType) and member.type != ASTType.CALL_EXPRESSION:
+            field_name = str(member.value)
+            field_index = 0 if field_name == "key" else 1
+            return self._builder.extract_value(receiver, field_index, name=f"entry_{field_name}")
         if isinstance(receiver_type, ArrayType) and member.type == ASTType.CALL_EXPRESSION:
             call_arguments = member.metadata.get("bound_arguments", member.children)
             if member.value == "contains":

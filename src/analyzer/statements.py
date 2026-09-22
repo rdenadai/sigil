@@ -23,6 +23,7 @@ from src.analyzer.types import (
     OptionType,
     PrimitiveType,
     RangeType,
+    IteratorType,
     RecordType,
     ResultType,
     SemanticType,
@@ -58,7 +59,9 @@ class StatementAnalyzerMixin(AnalyzerBase):
         """Analyze and register a variable or constant declaration."""
         name = node.value.name
         if self.current_scope.contains_local(name):
-            self._raise_error(f"Variable '{name}' already declared in this scope", node)
+            existing = self.current_scope.lookup(name)
+            if not (isinstance(existing, FunctionSymbol) and existing.is_builtin):
+                self._raise_error(f"Variable '{name}' already declared in this scope", node)
 
         value_node = node.children[0] if node.children else ASTNode(type=ASTType.NONE_LITERAL, token=node.token)
         previous_expected = self._expected_expression_type
@@ -307,13 +310,21 @@ class StatementAnalyzerMixin(AnalyzerBase):
             else self._annotation_type(node.value.return_type, node.value.return_type_name)
         )
         if node.type == ASTType.MAIN_DECLARATION:
-            if (
+            is_pipeline_result = (
+                node.value.return_type_name == "Result"
+                and isinstance(return_type, ResultType)
+                and return_type.success == NONE
+                and isinstance(return_type.error, ClassType)
+                and return_type.error.name == "PipelineError"
+            )
+            if not is_pipeline_result and (
                 node.value.return_type_node is not None
                 or node.value.return_type_name is not None
                 or node.value.return_type not in {None, TokenAnnotationTypes.NONE, TokenAnnotationTypes.INT32}
             ):
-                self._raise_error("main must return None or int32", node)
-            return_type = INT32
+                self._raise_error("main must return None, int32, or Result[None, PipelineError]", node)
+            if not is_pipeline_result:
+                return_type = INT32
         elif self._class_stack and node.value.name == "new":
             if (
                 node.value.return_type_node is None
@@ -558,8 +569,20 @@ class StatementAnalyzerMixin(AnalyzerBase):
         iterable_node = self._safe_visit(iterable)
         iterable_type = self._node_type(iterable_node)
         bindings: tuple[SemanticType, ...]
+        if isinstance(iterable_type, IteratorType):
+            return_type = self._function_return_types[-1] if self._function_return_types else NONE
+            if not (
+                isinstance(return_type, ResultType)
+                and isinstance(return_type.error, ClassType)
+                and return_type.error.name == "PipelineError"
+            ):
+                self._raise_error(
+                    "Iterator loops require a Result[..., PipelineError] return type", node, TypeMismatchError
+                )
         if isinstance(iterable_type, RangeType):
             bindings = (iterable_type.element,)
+        elif isinstance(iterable_type, IteratorType):
+            bindings = (INT64, iterable_type.element) if len(iterators) == 2 else (iterable_type.element,)
         elif isinstance(iterable_type, MapType):
             self._raise_error("map iteration is not supported", iterable, TypeMismatchError)
         elif isinstance(iterable_type, TupleType):

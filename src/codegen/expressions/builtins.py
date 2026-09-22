@@ -8,14 +8,551 @@ from llvmlite import ir
 from src.analyzer.types import (
     ArrayType,
     BYTE,
+    CHAR,
     INT32,
     CollectionType,
     MapType,
+    IteratorType,
+    TupleType,
+    OptionType,
+    ResultType,
+    ClassType,
+    EntryType,
+    FunctionType,
+    RangeType,
+    STRING,
 )
-from src.parser.schema import ASTNode
+from src.parser.schema import ASTNode, ASTType
 
 
 class BuiltinsCodegenMixin:
+    def _emit_builtin_iter(self, node: ASTNode) -> ir.Value:
+        source_type = self._analysis["node_types"].get(id(node.children[0]))
+        valid_tuple = isinstance(source_type, TupleType) and source_type.variadic
+        valid_collection = isinstance(source_type, CollectionType) and source_type.name.startswith(("list[", "set["))
+        valid_range = isinstance(source_type, RangeType)
+        valid_string = source_type == STRING
+        valid_map = isinstance(source_type, MapType)
+        if not valid_tuple and not valid_collection and not valid_range and not valid_string and not valid_map:
+            raise self._error("iter codegen currently supports only variadic tuples, lists, sets, and ranges")
+        element_type = (
+            CHAR
+            if valid_string
+            else EntryType(source_type.key, source_type.value)
+            if valid_map
+            else source_type.elements[0]
+            if valid_tuple
+            else source_type.element
+        )
+        source_node = node.children[0]
+        if valid_range and source_node.type == ASTType.RANGE_EXPRESSION:
+            range_type = self._range_type
+            range_slot = self._builder.alloca(range_type, name="range_iterator_source")
+            start_node, stop_node = source_node.children
+            start = (
+                ir.Constant(ir.IntType(32), self._integer_literal_value(start_node))
+                if start_node.type == ASTType.INTEGER_LITERAL
+                else self._emit_expression(start_node, source_type.element)
+            )
+            stop = (
+                ir.Constant(ir.IntType(32), self._integer_literal_value(stop_node))
+                if stop_node.type == ASTType.INTEGER_LITERAL
+                else self._emit_expression(stop_node, source_type.element)
+            )
+            ascending = self._builder.icmp_signed("<=", start, stop, name="range_ascending")
+            step = self._builder.select(
+                ascending,
+                ir.Constant(ir.IntType(32), 1),
+                ir.Constant(ir.IntType(32), -1),
+                name="range_iterator_step",
+            )
+            value = ir.Constant(range_type, None)
+            value = self._builder.insert_value(value, start, 0)
+            value = self._builder.insert_value(value, stop, 1)
+            value = self._builder.insert_value(value, step, 2)
+            self._builder.store(value, range_slot)
+            source_value = range_slot
+        else:
+            source_value = self._emit_expression(source_node, source_type)
+        if valid_range:
+            range_value = self._builder.load(source_value, name="range_value")
+            runtime = self.module.globals.get("sigil_range_iterator_new") or ir.Function(
+                self.module,
+                ir.FunctionType(
+                    ir.IntType(8).as_pointer(),
+                    (ir.IntType(32), ir.IntType(32), ir.IntType(32), ir.IntType(8)),
+                ),
+                name="sigil_range_iterator_new",
+            )
+            return self._builder.call(
+                runtime,
+                (
+                    self._builder.extract_value(range_value, 0),
+                    self._builder.extract_value(range_value, 1),
+                    self._builder.extract_value(range_value, 2),
+                    ir.Constant(ir.IntType(8), int(source_type.inclusive)),
+                ),
+                name="range_iterator",
+            )
+        if valid_map:
+            key_size = self._type_ops_size(source_type.key)
+            value_offset = (
+                (key_size + self._type_ops_alignment(source_type.value) - 1)
+                // self._type_ops_alignment(source_type.value)
+                * self._type_ops_alignment(source_type.value)
+            )
+            runtime = self.module.globals.get("sigil_map_iterator_new") or ir.Function(
+                self.module,
+                ir.FunctionType(
+                    ir.IntType(8).as_pointer(),
+                    (ir.IntType(8).as_pointer(), ir.IntType(8).as_pointer(), ir.IntType(64), ir.IntType(64)),
+                ),
+                name="sigil_map_iterator_new",
+            )
+            iterator = self._builder.call(
+                runtime,
+                (
+                    source_value,
+                    self._void_pointer(self._type_ops_descriptor(element_type)),
+                    ir.Constant(ir.IntType(64), 0),
+                    ir.Constant(ir.IntType(64), value_offset),
+                ),
+                name="map_iterator",
+            )
+            if source_node.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
+                self._release_managed(source_value, source_type)
+            return iterator
+        tuple_value = source_value
+        if valid_tuple:
+            runtime_name = "sigil_tuple_iterator_new"
+        elif valid_string:
+            runtime_name = "sigil_string_iterator_new"
+        elif source_type.name.startswith("list["):
+            runtime_name = "sigil_list_iterator_new"
+        else:
+            runtime_name = "sigil_set_iterator_new"
+        runtime = self.module.globals.get(runtime_name) or ir.Function(
+            self.module,
+            ir.FunctionType(ir.IntType(8).as_pointer(), (ir.IntType(8).as_pointer(), ir.IntType(8).as_pointer())),
+            name=runtime_name,
+        )
+        iterator = self._builder.call(
+            runtime,
+            (tuple_value, self._void_pointer(self._type_ops_descriptor(element_type))),
+            name="tuple_iterator",
+        )
+        if not valid_string and node.children[0].type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
+            self._release_managed(tuple_value, source_type)
+        return iterator
+
+    def _emit_builtin_next(self, node: ASTNode) -> ir.Value:
+        iterator_type = self._analysis["node_types"].get(id(node.children[0]))
+        if not isinstance(iterator_type, IteratorType):
+            raise self._error("next codegen requires Iterator")
+        element_type = iterator_type.element
+        llvm_element = self._llvm_type(element_type)
+        iterator = self._emit_expression(node.children[0], iterator_type)
+        output = self._builder.alloca(llvm_element, name="iterator_output")
+        runtime = self.module.globals.get("sigil_iterator_next") or ir.Function(
+            self.module,
+            ir.FunctionType(ir.IntType(8), (ir.IntType(8).as_pointer(), ir.IntType(8).as_pointer())),
+            name="sigil_iterator_next",
+        )
+        status = self._builder.call(
+            runtime, (iterator, self._builder.bitcast(output, ir.IntType(8).as_pointer())), name="iterator_status"
+        )
+        if node.children[0].type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
+            self._release_managed(iterator, iterator_type)
+        result_type = ResultType(OptionType(element_type), ClassType("PipelineError"))
+        result_llvm = self._llvm_type(result_type)
+        option_llvm = self._llvm_type(result_type.success)
+        value_block = self._builder.function.append_basic_block("iterator_value")
+        empty_block = self._builder.function.append_basic_block("iterator_empty")
+        error_block = self._builder.function.append_basic_block("iterator_error")
+        merge_block = self._builder.function.append_basic_block("iterator_merge")
+        switch = self._builder.switch(status, empty_block)
+        switch.add_case(ir.Constant(ir.IntType(8), 1), value_block)
+        switch.add_case(ir.Constant(ir.IntType(8), 2), error_block)
+        self._builder.position_at_end(value_block)
+        present = ir.Constant(option_llvm, None)
+        present = self._builder.insert_value(present, ir.Constant(ir.IntType(1), 1), 0)
+        present = self._builder.insert_value(present, self._builder.load(output), 1)
+        ok = self._builder.insert_value(ir.Constant(result_llvm, None), ir.Constant(ir.IntType(8), 1), 0)
+        ok = self._builder.insert_value(ok, present, 1)
+        value_end = self._builder.block
+        self._builder.branch(merge_block)
+        self._builder.position_at_end(empty_block)
+        empty = self._builder.insert_value(ir.Constant(option_llvm, None), ir.Constant(ir.IntType(1), 0), 0)
+        empty_result = self._builder.insert_value(ir.Constant(result_llvm, None), ir.Constant(ir.IntType(8), 1), 0)
+        empty_result = self._builder.insert_value(empty_result, empty, 1)
+        empty_end = self._builder.block
+        self._builder.branch(merge_block)
+        self._builder.position_at_end(error_block)
+        error_runtime = self.module.globals.get("sigil_pipeline_error") or ir.Function(
+            self.module,
+            ir.FunctionType(ir.IntType(8).as_pointer(), ()),
+            name="sigil_pipeline_error",
+        )
+        error_payload = self._builder.call(error_runtime, (), name="iterator_error")
+        error_payload = self._builder.bitcast(error_payload, self._llvm_type(result_type.error))
+        error_result = self._builder.insert_value(ir.Constant(result_llvm, None), ir.Constant(ir.IntType(8), 0), 0)
+        error_result = self._builder.insert_value(error_result, error_payload, 2)
+        error_end = self._builder.block
+        self._builder.branch(merge_block)
+        self._builder.position_at_end(merge_block)
+        result = self._builder.phi(result_llvm, name="next_result")
+        result.add_incoming(ok, value_end)
+        result.add_incoming(empty_result, empty_end)
+        result.add_incoming(error_result, error_end)
+        return result
+
+    def _emit_builtin_adapter(self, node: ASTNode, *, skip: bool) -> ir.Value:
+        source, iterator_type, owns_source = self._emit_adapter_source(node.children[0])
+        count = self._emit_expression(node.children[1], INT32)
+        if count.type != ir.IntType(64):
+            count = self._builder.sext(count, ir.IntType(64), name="adapter_count")
+        runtime_name = "sigil_skip_iterator_new" if skip else "sigil_take_iterator_new"
+        runtime = self.module.globals.get(runtime_name) or ir.Function(
+            self.module,
+            ir.FunctionType(
+                ir.IntType(8).as_pointer(), (ir.IntType(8).as_pointer(), ir.IntType(8).as_pointer(), ir.IntType(64))
+            ),
+            name=runtime_name,
+        )
+        result = self._builder.call(
+            runtime,
+            (source, self._void_pointer(self._type_ops_descriptor(iterator_type.element)), count),
+            name=runtime_name.removeprefix("sigil_"),
+        )
+        if owns_source:
+            self._release_managed(source, iterator_type)
+        return result
+
+    def _emit_callback_adapter(self, node: ASTNode, *, filter_values: bool) -> ir.Value:
+        source, iterator_type, owns_source = self._emit_adapter_source(node.children[0])
+        callback_type = self._analysis["node_types"].get(id(node.children[1]))
+        if not isinstance(iterator_type, IteratorType) or not isinstance(callback_type, FunctionType):
+            raise self._error("pipeline callback requires Iterator and Callable")
+        callback = self._emit_expression(node.children[1], callback_type)
+        callback_function = self._builder.extract_value(callback, 0, name="pipeline_callback_function")
+        callback_environment = self._builder.extract_value(callback, 1, name="pipeline_callback_environment")
+        input_type = self._llvm_type(iterator_type.element)
+        output_type = input_type if filter_values else self._llvm_type(callback_type.returns)
+        trampoline_type = ir.FunctionType(
+            ir.IntType(8),
+            (
+                ir.IntType(8).as_pointer(),
+                ir.IntType(8).as_pointer(),
+                ir.IntType(8).as_pointer(),
+                ir.IntType(8).as_pointer(),
+            ),
+        )
+        trampoline = ir.Function(self.module, trampoline_type, name=f"pipeline_callback.{len(self.module.functions)}")
+        trampoline.linkage = "internal"
+        builder = ir.IRBuilder(trampoline.append_basic_block("entry"))
+        typed_function = ir.FunctionType(
+            output_type if not filter_values else ir.IntType(1), (ir.IntType(8).as_pointer(), input_type)
+        )
+        callee = builder.bitcast(trampoline.args[0], typed_function.as_pointer())
+        input_pointer = builder.bitcast(trampoline.args[2], input_type.as_pointer())
+        result = builder.call(callee, (trampoline.args[1], builder.load(input_pointer)))
+        if filter_values:
+            builder.ret(builder.zext(result, ir.IntType(8)))
+        else:
+            output_pointer = builder.bitcast(trampoline.args[3], output_type.as_pointer())
+            builder.store(result, output_pointer)
+            builder.ret(ir.Constant(ir.IntType(8), 1))
+        runtime_name = "sigil_filter_iterator_new" if filter_values else "sigil_transform_iterator_new"
+        runtime_type = (
+            ir.FunctionType(
+                ir.IntType(8).as_pointer(),
+                (
+                    ir.IntType(8).as_pointer(),
+                    ir.IntType(8).as_pointer(),
+                    ir.IntType(8).as_pointer(),
+                    ir.IntType(8).as_pointer(),
+                    ir.IntType(8).as_pointer(),
+                    ir.IntType(8).as_pointer(),
+                ),
+            )
+            if not filter_values
+            else ir.FunctionType(
+                ir.IntType(8).as_pointer(),
+                (
+                    ir.IntType(8).as_pointer(),
+                    ir.IntType(8).as_pointer(),
+                    ir.IntType(8).as_pointer(),
+                    ir.IntType(8).as_pointer(),
+                    ir.IntType(8).as_pointer(),
+                ),
+            )
+        )
+        runtime = self.module.globals.get(runtime_name) or ir.Function(self.module, runtime_type, name=runtime_name)
+        source_ops = self._void_pointer(self._type_ops_descriptor(iterator_type.element))
+        callback_pointer = self._builder.bitcast(callback_function, ir.IntType(8).as_pointer())
+        if filter_values:
+            result = self._builder.call(
+                runtime,
+                (
+                    source,
+                    source_ops,
+                    self._builder.bitcast(trampoline, ir.IntType(8).as_pointer()),
+                    callback_pointer,
+                    callback_environment,
+                ),
+                name="filter_iterator",
+            )
+        else:
+            result = self._builder.call(
+                runtime,
+                (
+                    source,
+                    source_ops,
+                    self._void_pointer(self._type_ops_descriptor(callback_type.returns)),
+                    self._builder.bitcast(trampoline, ir.IntType(8).as_pointer()),
+                    callback_pointer,
+                    callback_environment,
+                ),
+                name="transform_iterator",
+            )
+        if node.children[1].type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
+            self._release_managed(callback, callback_type)
+        if owns_source:
+            self._release_managed(source, iterator_type)
+        return result
+
+    def _emit_builtin_to_list(self, node: ASTNode) -> ir.Value:
+        source, iterator_type, owns_source = self._emit_adapter_source(node.children[0])
+        element_type = iterator_type.element
+        result_type = self._node_semantic_type(node)
+        result_llvm = self._llvm_type(result_type)
+        element_llvm = self._llvm_type(element_type)
+        list_runtime = self.module.globals.get("sigil_list_new") or ir.Function(
+            self.module,
+            ir.FunctionType(
+                ir.IntType(8).as_pointer(),
+                (ir.IntType(8).as_pointer(), ir.IntType(8).as_pointer(), ir.IntType(64)),
+            ),
+            name="sigil_list_new",
+        )
+        empty_list = self._builder.call(
+            list_runtime,
+            (
+                self._void_pointer(self._type_ops_descriptor(element_type)),
+                ir.Constant(ir.IntType(8).as_pointer(), None),
+                ir.Constant(ir.IntType(64), 0),
+            ),
+            name="to_list_result",
+        )
+        output = self._builder.alloca(element_llvm, name="to_list_output")
+        cond_block = self._builder.function.append_basic_block("to_list_cond")
+        body_block = self._builder.function.append_basic_block("to_list_body")
+        success_block = self._builder.function.append_basic_block("to_list_success")
+        error_block = self._builder.function.append_basic_block("to_list_error")
+        merge_block = self._builder.function.append_basic_block("to_list_merge")
+        self._builder.branch(cond_block)
+        self._builder.position_at_end(cond_block)
+        runtime = self.module.globals.get("sigil_iterator_next") or ir.Function(
+            self.module,
+            ir.FunctionType(ir.IntType(8), (ir.IntType(8).as_pointer(), ir.IntType(8).as_pointer())),
+            name="sigil_iterator_next",
+        )
+        status = self._builder.call(runtime, (source, self._void_pointer(output)), name="to_list_status")
+        yielded = self._builder.icmp_unsigned("==", status, ir.Constant(ir.IntType(8), 1))
+        failed = self._builder.icmp_unsigned("==", status, ir.Constant(ir.IntType(8), 2))
+        status_block = self._builder.function.append_basic_block("to_list_status")
+        self._builder.cbranch(yielded, body_block, status_block)
+        self._builder.position_at_end(status_block)
+        self._builder.cbranch(failed, error_block, success_block)
+        self._builder.position_at_end(body_block)
+        append_runtime = self.module.globals.get("sigil_list_append") or ir.Function(
+            self.module,
+            ir.FunctionType(ir.IntType(8), (ir.IntType(8).as_pointer(), ir.IntType(8).as_pointer())),
+            name="sigil_list_append",
+        )
+        appended = self._builder.call(append_runtime, (empty_list, self._void_pointer(output)), name="to_list_append")
+        self._release_managed(self._builder.load(output), element_type)
+        append_ok = self._builder.icmp_unsigned("==", appended, ir.Constant(ir.IntType(8), 1))
+        self._builder.cbranch(append_ok, cond_block, error_block)
+        self._builder.position_at_end(success_block)
+        success = self._builder.insert_value(ir.Constant(result_llvm, None), ir.Constant(ir.IntType(8), 1), 0)
+        success = self._builder.insert_value(success, empty_list, 1)
+        success_end = self._builder.block
+        self._builder.branch(merge_block)
+        self._builder.position_at_end(error_block)
+        self._builder.call(
+            self.module.globals.get("sigil_list_release")
+            or ir.Function(
+                self.module, ir.FunctionType(ir.VoidType(), (ir.IntType(8).as_pointer(),)), name="sigil_list_release"
+            ),
+            (empty_list,),
+        )
+        error_runtime = self.module.globals.get("sigil_pipeline_error") or ir.Function(
+            self.module, ir.FunctionType(ir.IntType(8).as_pointer(), ()), name="sigil_pipeline_error"
+        )
+        error = self._builder.bitcast(self._builder.call(error_runtime, ()), self._llvm_type(result_type.error))
+        failure = self._builder.insert_value(ir.Constant(result_llvm, None), ir.Constant(ir.IntType(8), 0), 0)
+        failure = self._builder.insert_value(failure, error, 2)
+        failure_end = self._builder.block
+        self._builder.branch(merge_block)
+        self._builder.position_at_end(merge_block)
+        result = self._builder.phi(result_llvm, name="to_list_result_value")
+        result.add_incoming(success, success_end)
+        result.add_incoming(failure, failure_end)
+        if owns_source:
+            self._release_managed(source, iterator_type)
+        return result
+
+    def _emit_builtin_reduce(self, node: ASTNode) -> ir.Value:
+        source, iterator_type, owns_source = self._emit_adapter_source(node.children[0])
+        accumulator_type = self._analysis["node_types"][id(node.children[1])]
+        callback_type = self._analysis["node_types"][id(node.children[2])]
+        result_type = self._node_semantic_type(node)
+        result_llvm = self._llvm_type(result_type)
+        accumulator_llvm = self._llvm_type(accumulator_type)
+        element_llvm = self._llvm_type(iterator_type.element)
+        accumulator = self._builder.alloca(accumulator_llvm, name="reduce_accumulator")
+        seed = self._emit_expression(node.children[1], accumulator_type)
+        self._builder.store(seed, accumulator)
+        callback = self._emit_expression(node.children[2], callback_type)
+        callback_function = self._builder.extract_value(callback, 0, name="reduce_callback_function")
+        callback_environment = self._builder.extract_value(callback, 1, name="reduce_callback_environment")
+        output = self._builder.alloca(element_llvm, name="reduce_output")
+        cond_block = self._builder.function.append_basic_block("reduce_cond")
+        body_block = self._builder.function.append_basic_block("reduce_body")
+        success_block = self._builder.function.append_basic_block("reduce_success")
+        error_block = self._builder.function.append_basic_block("reduce_error")
+        merge_block = self._builder.function.append_basic_block("reduce_merge")
+        self._builder.branch(cond_block)
+        self._builder.position_at_end(cond_block)
+        runtime = self.module.globals.get("sigil_iterator_next") or ir.Function(
+            self.module,
+            ir.FunctionType(ir.IntType(8), (ir.IntType(8).as_pointer(), ir.IntType(8).as_pointer())),
+            name="sigil_iterator_next",
+        )
+        status = self._builder.call(runtime, (source, self._void_pointer(output)), name="reduce_status")
+        yielded = self._builder.icmp_unsigned("==", status, ir.Constant(ir.IntType(8), 1))
+        failed = self._builder.icmp_unsigned("==", status, ir.Constant(ir.IntType(8), 2))
+        status_block = self._builder.function.append_basic_block("reduce_status")
+        self._builder.cbranch(yielded, body_block, status_block)
+        self._builder.position_at_end(status_block)
+        self._builder.cbranch(failed, error_block, success_block)
+        self._builder.position_at_end(body_block)
+        callback_signature = ir.FunctionType(
+            accumulator_llvm, (ir.IntType(8).as_pointer(), accumulator_llvm, element_llvm)
+        )
+        callee = self._builder.bitcast(callback_function, callback_signature.as_pointer())
+        next_value = self._builder.call(
+            callee,
+            (callback_environment, self._builder.load(accumulator), self._builder.load(output)),
+            name="reduce_next",
+        )
+        self._release_managed(self._builder.load(output), iterator_type.element)
+        self._release_managed(self._builder.load(accumulator), accumulator_type)
+        self._builder.store(next_value, accumulator)
+        self._builder.branch(cond_block)
+        self._builder.position_at_end(success_block)
+        success = self._builder.insert_value(ir.Constant(result_llvm, None), ir.Constant(ir.IntType(8), 1), 0)
+        success = self._builder.insert_value(success, self._builder.load(accumulator), 1)
+        success_end = self._builder.block
+        self._builder.branch(merge_block)
+        self._builder.position_at_end(error_block)
+        self._release_managed(self._builder.load(accumulator), accumulator_type)
+        error_runtime = self.module.globals.get("sigil_pipeline_error") or ir.Function(
+            self.module, ir.FunctionType(ir.IntType(8).as_pointer(), ()), name="sigil_pipeline_error"
+        )
+        error = self._builder.bitcast(self._builder.call(error_runtime, ()), self._llvm_type(result_type.error))
+        failure = self._builder.insert_value(ir.Constant(result_llvm, None), ir.Constant(ir.IntType(8), 0), 0)
+        failure = self._builder.insert_value(failure, error, 2)
+        failure_end = self._builder.block
+        self._builder.branch(merge_block)
+        self._builder.position_at_end(merge_block)
+        result = self._builder.phi(result_llvm, name="reduce_result")
+        result.add_incoming(success, success_end)
+        result.add_incoming(failure, failure_end)
+        if node.children[2].type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
+            self._release_managed(callback, callback_type)
+        if owns_source:
+            self._release_managed(source, iterator_type)
+        return result
+
+    def _emit_builtin_each(self, node: ASTNode) -> ir.Value:
+        source, iterator_type, owns_source = self._emit_adapter_source(node.children[0])
+        callback_type = self._analysis["node_types"][id(node.children[1])]
+        result_type = self._node_semantic_type(node)
+        result_llvm = self._llvm_type(result_type)
+        element_llvm = self._llvm_type(iterator_type.element)
+        callback = self._emit_expression(node.children[1], callback_type)
+        callback_function = self._builder.extract_value(callback, 0, name="each_callback_function")
+        callback_environment = self._builder.extract_value(callback, 1, name="each_callback_environment")
+        output = self._builder.alloca(element_llvm, name="each_output")
+        cond_block = self._builder.function.append_basic_block("each_cond")
+        body_block = self._builder.function.append_basic_block("each_body")
+        success_block = self._builder.function.append_basic_block("each_success")
+        error_block = self._builder.function.append_basic_block("each_error")
+        merge_block = self._builder.function.append_basic_block("each_merge")
+        self._builder.branch(cond_block)
+        self._builder.position_at_end(cond_block)
+        runtime = self.module.globals.get("sigil_iterator_next") or ir.Function(
+            self.module,
+            ir.FunctionType(ir.IntType(8), (ir.IntType(8).as_pointer(), ir.IntType(8).as_pointer())),
+            name="sigil_iterator_next",
+        )
+        status = self._builder.call(runtime, (source, self._void_pointer(output)), name="each_status")
+        yielded = self._builder.icmp_unsigned("==", status, ir.Constant(ir.IntType(8), 1))
+        failed = self._builder.icmp_unsigned("==", status, ir.Constant(ir.IntType(8), 2))
+        status_block = self._builder.function.append_basic_block("each_status")
+        self._builder.cbranch(yielded, body_block, status_block)
+        self._builder.position_at_end(status_block)
+        self._builder.cbranch(failed, error_block, success_block)
+        self._builder.position_at_end(body_block)
+        callback_signature = ir.FunctionType(ir.VoidType(), (ir.IntType(8).as_pointer(), element_llvm))
+        callee = self._builder.bitcast(callback_function, callback_signature.as_pointer())
+        self._builder.call(callee, (callback_environment, self._builder.load(output)), name="each_callback")
+        self._release_managed(self._builder.load(output), iterator_type.element)
+        self._builder.branch(cond_block)
+        self._builder.position_at_end(success_block)
+        success = self._builder.insert_value(ir.Constant(result_llvm, None), ir.Constant(ir.IntType(8), 1), 0)
+        success = self._builder.insert_value(success, ir.Constant(ir.IntType(8), 0), 1)
+        success_end = self._builder.block
+        self._builder.branch(merge_block)
+        self._builder.position_at_end(error_block)
+        error_runtime = self.module.globals.get("sigil_pipeline_error") or ir.Function(
+            self.module, ir.FunctionType(ir.IntType(8).as_pointer(), ()), name="sigil_pipeline_error"
+        )
+        error = self._builder.bitcast(self._builder.call(error_runtime, ()), self._llvm_type(result_type.error))
+        failure = self._builder.insert_value(ir.Constant(result_llvm, None), ir.Constant(ir.IntType(8), 0), 0)
+        failure = self._builder.insert_value(failure, error, 2)
+        failure_end = self._builder.block
+        self._builder.branch(merge_block)
+        self._builder.position_at_end(merge_block)
+        result = self._builder.phi(result_llvm, name="each_result")
+        result.add_incoming(success, success_end)
+        result.add_incoming(failure, failure_end)
+        if node.children[1].type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
+            self._release_managed(callback, callback_type)
+        if owns_source:
+            self._release_managed(source, iterator_type)
+        return result
+
+    def _emit_adapter_source(self, source_node: ASTNode) -> tuple[ir.Value, IteratorType, bool]:
+        source_type = self._analysis["node_types"].get(id(source_node))
+        if isinstance(source_type, IteratorType):
+            return self._emit_expression(source_node, source_type), source_type, False
+        if isinstance(source_type, TupleType):
+            element_type = source_type.elements[0]
+        elif isinstance(source_type, CollectionType) or isinstance(source_type, RangeType):
+            element_type = source_type.element
+        elif isinstance(source_type, MapType):
+            element_type = EntryType(source_type.key, source_type.value)
+        elif source_type == STRING:
+            element_type = CHAR
+        else:
+            raise self._error("pipeline adapter requires an iterable source")
+        iterator_type = IteratorType(element_type)
+        synthetic = ASTNode(type=ASTType.CALL_EXPRESSION, value="iter", children=[source_node], token=source_node.token)
+        return self._emit_builtin_iter(synthetic), iterator_type, True
+
     def _print_runtime(self, suffix: str, param_type: ir.Type) -> ir.Function:
         name = f"sigil_print_{suffix}"
         function = self.module.globals.get(name)
@@ -72,7 +609,8 @@ class BuiltinsCodegenMixin:
                 extension = "zext" if source_type == BYTE else "sext"
                 value = getattr(self._builder, extension)(value, ir.IntType(32), name="print_byte")
             elif width == 32:
-                runtime = self._print_runtime("i32", llvm_type)
+                source_type = self._analysis["node_types"].get(id(node.children[0]))
+                runtime = self._print_runtime("char" if source_type == CHAR else "i32", llvm_type)
             elif width == 64:
                 runtime = self._print_runtime("i64", llvm_type)
             else:

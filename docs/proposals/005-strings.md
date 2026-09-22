@@ -8,9 +8,8 @@ superseded-by:
 ---
 # Strings and Bytes
 
-> **Status:** partial. String and byte syntax exists, but the length-aware
-> Unicode runtime, `char` type, and code-point iteration remain implementation
-> work.
+> **Status:** partial. String and byte syntax exists, and string iteration now
+> yields `char` code points; the length-aware Unicode runtime remains work.
 
 Sigil separates text from numeric bytes. A `string` is immutable Unicode text;
 `byte` is an unsigned numeric value from `0` to `255`. UTF-8 is the external
@@ -179,9 +178,9 @@ Those features require separate contracts and must not change the meaning of
 ## Current Implementation Boundary
 
 The current implementation still uses C-string pointers in several LLVM and
-runtime paths, uses byte-oriented direct string loops, and does not lower all
-string templates. The implementation work required by this SEP belongs in a
-separate string/Unicode session. Documentation may describe the target
+runtime paths, so iterator sources cannot yet preserve embedded NUL values or
+explicit byte lengths. Direct string loops remain byte-oriented in some paths,
+and not all string templates are lowered. Documentation may describe the target
 contract before those runtime changes land.
 
 ## See Also

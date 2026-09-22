@@ -9,12 +9,14 @@ from src.analyzer.types import (
     BOOL,
     ArrayType,
     BYTE,
+    CHAR,
     COMPLEX,
     FLOAT32,
     FLOAT64,
     INT8,
     INT32,
     INT64,
+    IteratorType,
     NONE,
     STRING,
     ClassType,
@@ -52,6 +54,7 @@ class CodegenBase:
             raise CodegenError("Cannot generate LLVM IR from a failed semantic analysis")
         self._analysis = analysis
         self._ast = analysis
+        self._synthetic_node_types: dict[int, object] = {}
         self._type_substitutions: dict[str, object] = {}
         self.module = ir.Module(name="sigil", context=ir.Context())
 
@@ -367,6 +370,8 @@ class CodegenBase:
             return ir.IntType(1)
         if semantic_type == BYTE:
             return ir.IntType(8)
+        if semantic_type == CHAR:
+            return ir.IntType(32)
         if semantic_type == INT8:
             return ir.IntType(8)
         if semantic_type == INT64:
@@ -379,6 +384,8 @@ class CodegenBase:
             return self._complex_type.as_pointer()
         if isinstance(semantic_type, RangeType):
             return self._range_type.as_pointer()
+        if isinstance(semantic_type, IteratorType):
+            return ir.IntType(8).as_pointer()
         if isinstance(semantic_type, ProtocolType) or (
             isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, ProtocolType)
         ):
@@ -402,6 +409,8 @@ class CodegenBase:
         if isinstance(semantic_type, ArrayType):
             return ir.ArrayType(self._llvm_type(semantic_type.element), semantic_type.length)
         if isinstance(semantic_type, TupleType):
+            if semantic_type.variadic:
+                return ir.IntType(8).as_pointer()
             return ir.LiteralStructType([self._llvm_type(element) for element in semantic_type.elements])
         if isinstance(semantic_type, CollectionType) and semantic_type.name.startswith("list["):
             return ir.IntType(8).as_pointer()
@@ -412,14 +421,15 @@ class CodegenBase:
         if isinstance(semantic_type, OptionType):
             return ir.LiteralStructType([ir.IntType(1), self._llvm_type(semantic_type.inner)])
         if isinstance(semantic_type, ResultType):
-            if semantic_type.success == NONE or semantic_type.error == NONE:
-                raise CodegenError("Result payload cannot be None")
-            success = self._llvm_type(semantic_type.success)
-            error = self._llvm_type(semantic_type.error)
+            success = self._result_payload_llvm_type(semantic_type.success)
+            error = self._result_payload_llvm_type(semantic_type.error)
             return ir.LiteralStructType([ir.IntType(8), success, error])
         if isinstance(semantic_type, UnionType):
             return ir.LiteralStructType([ir.IntType(8), ir.IntType(64)])
         raise CodegenError(f"Unsupported LLVM type: {semantic_type}")
+
+    def _result_payload_llvm_type(self, semantic_type: object) -> ir.Type:
+        return ir.IntType(8) if semantic_type == NONE else self._llvm_type(semantic_type)
 
     def _callable_function_type(self, signature: FunctionType) -> ir.FunctionType:
         """Return callable code-pointer type, including its environment argument."""
