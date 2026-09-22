@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import subprocess
+import sys
 from pathlib import Path
+from textwrap import dedent
 
 import pytest
 
@@ -86,6 +89,88 @@ def test_native_compiler_executes_captured_lambda_and_callable(tmp_path: Path) -
     )
 
     assert result.returncode == 42, result.stderr
+
+
+def test_native_compiler_executes_float32_arithmetic(tmp_path: Path) -> None:
+    from tests.e2e.native_harness import ROOT
+
+    build_dir = tmp_path / "build"
+    source = dedent(
+        """
+        fn main() -> int32:
+            let summed: float32 = float32(1.5) + float32(2.5)
+            let diffed: float32 = float32(5.0) - float32(2.0)
+            let scaled: float32 = float32(3.0) * float32(4.0)
+            let score: int32 = int32(summed + diffed + scaled)
+            return score
+        """
+    )
+    program = tmp_path / "program.sl"
+    program.write_text(source)
+    compile_result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "src.main",
+            str(program),
+            "--build-dir",
+            str(build_dir),
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert compile_result.returncode == 0, compile_result.stderr
+    run_result = subprocess.run(
+        [str(build_dir / "program")],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert run_result.returncode == 19, f"{run_result.stdout}{run_result.stderr}"
+
+
+def test_native_compiler_executes_float64_arithmetic(tmp_path: Path) -> None:
+    from tests.e2e.native_harness import ROOT
+
+    build_dir = tmp_path / "build"
+    source = dedent(
+        """
+        fn main() -> int32:
+            let summed: float64 = float64(1.25) + float64(2.5)
+            let diffed: float64 = float64(7.0) - float64(2.5)
+            let scaled: float64 = float64(2.0) * float64(3.0)
+            let score: int32 = int32(summed + diffed + scaled)
+            return score
+        """
+    )
+    program = tmp_path / "program.sl"
+    program.write_text(source)
+    compile_result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "src.main",
+            str(program),
+            "--build-dir",
+            str(build_dir),
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert compile_result.returncode == 0, compile_result.stderr
+    run_result = subprocess.run(
+        [str(build_dir / "program")],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert run_result.returncode == 14, f"{run_result.stdout}{run_result.stderr}"
 
 
 def test_native_compiler_reuses_returned_captured_closure(tmp_path: Path) -> None:

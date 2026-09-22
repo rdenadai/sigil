@@ -444,6 +444,9 @@ class CoreCodegenMixin:
             if isinstance(llvm_type, ir.IntType):
                 left = self._promote_integer_operand(left, node.children[0], llvm_type)
                 right = self._promote_integer_operand(right, node.children[1], llvm_type)
+            elif isinstance(llvm_type, (ir.FloatType, ir.DoubleType)):
+                left = self._promote_float_operand(left, node.children[0], llvm_type)
+                right = self._promote_float_operand(right, node.children[1], llvm_type)
             operations = {
                 "+": self._builder.add,
                 "-": self._builder.sub,
@@ -460,10 +463,16 @@ class CoreCodegenMixin:
             if operator == "%":
                 self._guard_nonzero(right)
                 return self._builder.srem(left, right, name="value")
-            if isinstance(llvm_type, (ir.FloatType, ir.DoubleType)) and operator == "/":
-                left = self._promote_float_operand(left, node.children[0], llvm_type)
-                right = self._promote_float_operand(right, node.children[1], llvm_type)
-                return self._builder.fdiv(left, right, name="value")
+            if isinstance(llvm_type, (ir.FloatType, ir.DoubleType)):
+                float_operations = {
+                    "+": self._builder.fadd,
+                    "-": self._builder.fsub,
+                    "*": self._builder.fmul,
+                    "/": self._builder.fdiv,
+                }
+                operation = float_operations.get(operator)
+                if operation is not None:
+                    return operation(left, right, name="value")
             if isinstance(llvm_type, ir.IntType) and operator in {"<<", ">>"}:
                 shift_width = (
                     32

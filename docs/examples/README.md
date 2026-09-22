@@ -40,7 +40,7 @@ docs/examples/
 | `02-intermediate/08b-collection-iteration-and-control-flow.sl` | Collection iteration with `for`, `break`, `continue` | passing |
 | `02-intermediate/09-ranges.sl` | `..`, `..=`, indexed `for` | passing |
 | `02-intermediate/10-pipe-operator.sl` | `\|>`, `f`, `f(a)`, `_` | passing |
-| `02-intermediate/11-classes.sl` | Classes, methods, `self`, inheritance | xfail codegen |
+| `02-intermediate/11-classes.sl` | Classes, methods, `self`, inheritance | passing |
 | `02-intermediate/11b-abstract-classes.sl` | Abstract classes and abstract methods | passing |
 | `02-intermediate/11c-generic-abstract-classes.sl` | Generic abstract classes with virtual generic methods | passing |
 | `02-intermediate/11d-c3-next-method-resolution.sl` | C3 next-method resolution when an intermediate base skips the override | passing |
