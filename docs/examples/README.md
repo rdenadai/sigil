@@ -46,7 +46,7 @@ docs/examples/
 | `02-intermediate/11d-c3-next-method-resolution.sl` | C3 next-method resolution when an intermediate base skips the override | passing |
 | `02-intermediate/12-modules-and-imports.sl` | `import`, `from`, aliases | xfail semantic |
 | `02-intermediate/13-decorators.sl` | Decorator syntax | xfail semantic |
-| `02-intermediate/14-match.sl` | `match` with patterns and guards | xfail semantic |
+| `02-intermediate/14-match.sl` | `match` with patterns and guards | passing |
 | `02-intermediate/15-constructors-and-c3.sl` | Constructors and C3 super delegation | passing |
 | `02-intermediate/16-implicit-self-and-positional-super.sl` | Implicit `self`; positional `super` for single inheritance; `Self` keyword | passing |
 | `02-intermediate/17-managed-fields-and-main-status.sl` | Managed field destruction; `Option[T]` field default; `main() -> int32` | passing |

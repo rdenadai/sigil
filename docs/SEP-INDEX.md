@@ -23,7 +23,7 @@ Status values: `proposed`, `accepted`, `partial`, `implemented`, `reserved`,
 | [012](proposals/012-classes.md) | Classes | implemented | 2026-09-11 | 2026-09-18 | 2026-09-18 | |
 | [013](proposals/013-modules.md) | Modules and Imports | partial | 2026-09-11 | 2026-09-11 |  | |
 | [014](proposals/014-decorators.md) | Decorators | reserved | 2026-09-11 |  |  | |
-| [015](proposals/015-match.md) | Match | partial | 2026-09-11 | 2026-09-12 |  | |
+| [015](proposals/015-match.md) | Match | implemented | 2026-09-11 | 2026-09-12 | 2026-09-22 | |
 | [016](proposals/016-records.md) | Records | implemented | 2026-09-11 | 2026-09-18 | 2026-09-18 | |
 | [017](proposals/017-protocols.md) | Protocols | implemented | 2026-09-11 | 2026-09-11 | 2026-09-18 | |
 | [018](proposals/018-result-and-try.md) | Result and Try | partial | 2026-09-11 | 2026-09-12 |  | |

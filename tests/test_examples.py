@@ -32,7 +32,6 @@ RESERVED_FEATURES: dict[str, str] = {
 # turns into a CI failure when an example starts passing unexpectedly.
 SEMANTIC_FAILURES: dict[str, str] = {
     "13-decorators.sl": "decorator semantic analysis",
-    "14-match.sl": "match semantic analysis",
     "12-modules-and-imports.sl": "module loading and symbol resolution",
 }
 

@@ -1,5 +1,7 @@
 from textwrap import dedent
 
+import pytest
+
 from src.analyzer import SemanticAnalyzer
 from src.lexer import Lexer
 from src.parser import Parser
@@ -65,3 +67,91 @@ def test_range_binding_is_visible_to_guard_and_arm() -> None:
                 _ => 'other'
         """
     )
+
+
+def test_or_pattern_requires_same_bindings_in_each_alternative() -> None:
+    source = """
+    fn classify(value: int32) -> string:
+        return match value:
+            (1 as first) or (2 as second) => 'value'
+            _ => 'other'
+    """
+
+    with pytest.raises(ExceptionGroup) as error:
+        analyze(source)
+
+    assert any("same bindings" in str(item) for item in error.value.exceptions)
+
+
+def test_match_rejects_duplicate_bindings_in_one_pattern() -> None:
+    source = """
+    fn classify(value: tuple[int32, int32]) -> int32:
+        return match value:
+            (number, number) => number
+            _ => 0
+    """
+
+    with pytest.raises(ExceptionGroup) as error:
+        analyze(source)
+
+    assert any("bound more than once" in str(item) for item in error.value.exceptions)
+
+
+def test_match_rejects_duplicate_struct_fields() -> None:
+    source = """
+    class Point:
+        x: int32 = 1
+
+    fn classify(value: Point) -> int32:
+        return match value:
+            Point{x: 1, x: 2} => 1
+            _ => 0
+    """
+
+    with pytest.raises(ExceptionGroup) as error:
+        analyze(source)
+
+    assert any("appears more than once" in str(item) for item in error.value.exceptions)
+
+
+def test_match_rejects_non_integer_range_endpoints() -> None:
+    source = """
+    fn classify(value: int32) -> int32:
+        return match value:
+            1..=2.5 => 1
+            _ => 0
+    """
+
+    with pytest.raises(ExceptionGroup) as error:
+        analyze(source)
+
+    assert any("range endpoints" in str(item) for item in error.value.exceptions)
+
+
+def test_match_rejects_irrefutable_pattern_before_later_arm() -> None:
+    source = """
+    fn classify(value: int32) -> int32:
+        return match value:
+            number => number
+            1 => 1
+            _ => 0
+    """
+
+    with pytest.raises(ExceptionGroup) as error:
+        analyze(source)
+
+    assert any("unreachable" in str(item) for item in error.value.exceptions)
+
+
+def test_match_rejects_descending_range_pattern() -> None:
+    source = """
+    fn classify(value: int32) -> int32:
+        return match value:
+            5..=1 => 1
+            _ => 0
+    """
+
+    with pytest.raises(ExceptionGroup) as error:
+        analyze(source)
+
+    assert any("must not exceed" in str(item) for item in error.value.exceptions)

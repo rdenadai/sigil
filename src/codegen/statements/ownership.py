@@ -153,6 +153,9 @@ class OwnershipCodegenMixin:
             elif statement.type == ASTType.CONDITIONAL_STATEMENT:
                 if self._emit_conditional(statement, "main", is_main=True):
                     return
+            elif statement.type == ASTType.MATCH_STATEMENT:
+                if self._emit_match_statement(statement, "main", is_main=True):
+                    return
             elif statement.type == ASTType.RETURN_STATEMENT:
                 value = statement.children[0] if statement.children else None
                 if value is not None:
