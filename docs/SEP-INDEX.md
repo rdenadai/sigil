@@ -13,7 +13,7 @@ Status values: `proposed`, `accepted`, `partial`, `implemented`, `reserved`,
 | [002](proposals/002-variables.md) | Variables and Constants | implemented | 2026-09-11 | 2026-09-11 | 2026-09-18 | |
 | [003](proposals/003-primitive-types.md) | Primitive Types | partial | 2026-09-11 | 2026-09-21 |  | |
 | [004](proposals/004-operators.md) | Operators and Assignment | implemented | 2026-09-11 | 2026-09-11 | 2026-09-20 | |
-| [005](proposals/005-strings.md) | Strings and Bytes | partial | 2026-09-11 | 2026-09-21 |  | |
+| [005](proposals/005-strings.md) | Strings and Bytes | implemented | 2026-09-11 | 2026-09-21 | 2026-09-22 | |
 | [006](proposals/006-control-flow.md) | Control Flow | partial | 2026-09-11 | 2026-09-11 |  | |
 | [007](proposals/007-functions.md) | Functions and Lambdas | implemented | 2026-09-11 | 2026-09-11 | 2026-09-18 | |
 | [008](proposals/008-builtins.md) | Built-in Functions | partial | 2026-09-14 | 2026-09-14 |  | |

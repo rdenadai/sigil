@@ -14,7 +14,7 @@ fn main() -> None:
 1. [Source layout and comments](01-layout.md) - implemented
 2. [Bindings and assignment](02-bindings.md) - implemented
 3. [Values and primitive types](03-values.md) - partial
-4. [Strings and interpolation](04-strings.md) - partial
+4. [Strings and interpolation](04-strings.md) - implemented
 5. [Operators](05-operators.md) - implemented
 6. [Control flow](06-control-flow.md) - partial
 7. [Functions and lambdas](07-functions.md) - implemented

@@ -98,61 +98,15 @@ static void set_retain(void *source) { sigil_set_retain((sigil_set *)source); }
 static void set_release(void *source) { sigil_set_release((sigil_set *)source); }
 
 static uint64_t string_length(const void *source) {
-    const unsigned char *text = source;
-    uint64_t length = 0;
-    while (*text != 0) {
-        if ((*text & 0x80) == 0) {
-            text += 1;
-        } else if (*text >= 0xC2 && *text <= 0xDF && (text[1] & 0xC0) == 0x80) {
-            text += 2;
-        } else if (*text >= 0xE0 && *text <= 0xEF && (text[1] & 0xC0) == 0x80 &&
-                   (text[2] & 0xC0) == 0x80) {
-            text += 3;
-        } else if (*text >= 0xF0 && *text <= 0xF4 && (text[1] & 0xC0) == 0x80 &&
-                   (text[2] & 0xC0) == 0x80 && (text[3] & 0xC0) == 0x80) {
-            text += 4;
-        } else {
-            text += 1;
-        }
-        length += 1;
-    }
-    return length;
-}
-
-static uint32_t string_codepoint(const unsigned char **cursor) {
-    const unsigned char *text = *cursor;
-    uint32_t value;
-    if ((*text & 0x80) == 0) {
-        value = *text;
-        *cursor += 1;
-    } else if (*text >= 0xC2 && *text <= 0xDF && (text[1] & 0xC0) == 0x80) {
-        value = ((uint32_t)(text[0] & 0x1F) << 6) | (text[1] & 0x3F);
-        *cursor += 2;
-    } else if (*text >= 0xE0 && *text <= 0xEF && (text[1] & 0xC0) == 0x80 &&
-               (text[2] & 0xC0) == 0x80) {
-        value = ((uint32_t)(text[0] & 0x0F) << 12) | ((uint32_t)(text[1] & 0x3F) << 6) | (text[2] & 0x3F);
-        *cursor += 3;
-    } else if (*text >= 0xF0 && *text <= 0xF4 && (text[1] & 0xC0) == 0x80 &&
-               (text[2] & 0xC0) == 0x80 && (text[3] & 0xC0) == 0x80) {
-        value = ((uint32_t)(text[0] & 0x07) << 18) | ((uint32_t)(text[1] & 0x3F) << 12)
-            | ((uint32_t)(text[2] & 0x3F) << 6) | (text[3] & 0x3F);
-        *cursor += 4;
-    } else {
-        value = 0xFFFD;
-        *cursor += 1;
-    }
-    return value;
+    return sigil_string_scalar_length((const sigil_string *)source);
 }
 
 static uint8_t string_get(const void *source, uint64_t index, void *destination) {
-    const unsigned char *cursor = source;
-    for (uint64_t current = 0; current < index; ++current) string_codepoint(&cursor);
-    *(uint32_t *)destination = string_codepoint(&cursor);
-    return 1;
+    return sigil_string_scalar_at((const sigil_string *)source, index, (uint32_t *)destination);
 }
 
-static void string_retain(void *source) { (void)source; }
-static void string_release(void *source) { (void)source; }
+static void string_retain(void *source) { sigil_string_retain((sigil_string *)source); }
+static void string_release(void *source) { sigil_string_release((sigil_string *)source); }
 
 void *sigil_tuple_iterator_new(sigil_tuple *tuple, const sigil_type_ops *ops) {
     return sigil_iterator_new(
@@ -187,7 +141,7 @@ void *sigil_set_iterator_new(sigil_set *set, const sigil_type_ops *ops) {
     );
 }
 
-void *sigil_string_iterator_new(char *string, const sigil_type_ops *ops) {
+void *sigil_string_iterator_new(sigil_string *string, const sigil_type_ops *ops) {
     return sigil_iterator_new(string, ops, string_length, string_get, string_retain, string_release);
 }
 

@@ -339,6 +339,10 @@ def can_cast(source: SemanticType, target: SemanticType) -> bool:
         return True
     if source == BOOL and target == STRING:
         return True
+    if source == CHAR and target == STRING:
+        return True
+    if source == STRING and target == CHAR:
+        return True
     if target == BOOL:
         return source in real_numeric or source == STRING or source == BOOL
     return False

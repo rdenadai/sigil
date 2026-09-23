@@ -412,7 +412,7 @@ def test_codegen_for_string_iteration() -> None:
                 print(c)
         """
     )
-    assert "strlen" in ir_text
+    assert "sigil_string_scalar_at" in ir_text
     assert "for_cond:" in ir_text
 
 

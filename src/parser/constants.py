@@ -61,6 +61,7 @@ TYPE_DEFAULT_FACTORIES = {
     TokenAnnotationTypes.FLOAT64: lambda: ASTNode(type=ASTType.FLOAT_LITERAL, value="0.0", token=None),
     TokenAnnotationTypes.COMPLEX: lambda: ASTNode(type=ASTType.COMPLEX_LITERAL, value="0i", token=None),
     TokenAnnotationTypes.STRING: lambda: ASTNode(type=ASTType.STRING_LITERAL, value="", token=None),
+    TokenAnnotationTypes.CHAR: lambda: ASTNode(type=ASTType.CHAR_LITERAL, value="\\0", token=None),
     TokenAnnotationTypes.NONE: lambda: ASTNode(type=ASTType.NONE_LITERAL, value=None, token=None),
     TokenAnnotationTypes.ELLIPSIS: lambda: ASTNode(type=ASTType.ELLIPSIS_LITERAL, value="...", token=None),
     TokenAnnotationTypes.OBJECT: lambda: ASTNode(type=ASTType.OBJECT_LITERAL, value=None, token=None),
@@ -69,6 +70,7 @@ TYPE_DEFAULT_FACTORIES = {
 TYPE_PARSE = {
     ASTType.BOOLEAN_LITERAL: TokenAnnotationTypes.BOOL,
     ASTType.BYTE_LITERAL: TokenAnnotationTypes.BYTE,
+    ASTType.CHAR_LITERAL: TokenAnnotationTypes.CHAR,
     ASTType.INTEGER_LITERAL: TokenAnnotationTypes.INT32,
     ASTType.FLOAT_LITERAL: TokenAnnotationTypes.FLOAT32,
     ASTType.COMPLEX_LITERAL: TokenAnnotationTypes.COMPLEX,

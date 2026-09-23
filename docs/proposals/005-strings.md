@@ -1,15 +1,15 @@
 ---
 sep: 005
-status: partial
+status: implemented
 proposed: 2026-09-11
 approved: 2026-09-21
-implemented:
+implemented: 2026-09-22
 superseded-by:
 ---
 # Strings and Bytes
 
-> **Status:** partial. String and byte syntax exists, and string iteration now
-> yields `char` code points; the length-aware Unicode runtime remains work.
+> **Status:** implemented. The compiler and runtime preserve UTF-8 byte length,
+> scalar length, embedded NUL values, and `char` iteration.
 
 Sigil separates text from numeric bytes. A `string` is immutable Unicode text;
 `byte` is an unsigned numeric value from `0` to `255`. UTF-8 is the external
@@ -174,14 +174,6 @@ This SEP intentionally does not define:
 
 Those features require separate contracts and must not change the meaning of
 `char`, `len(string)`, or existing string iteration retroactively.
-
-## Current Implementation Boundary
-
-The current implementation still uses C-string pointers in several LLVM and
-runtime paths, so iterator sources cannot yet preserve embedded NUL values or
-explicit byte lengths. Direct string loops remain byte-oriented in some paths,
-and not all string templates are lowered. Documentation may describe the target
-contract before those runtime changes land.
 
 ## See Also
 

@@ -6,6 +6,7 @@ from llvmlite import ir
 
 from src.analyzer.types import BOOL
 from src.parser.schema import ASTNode, ASTType
+from src.lexer.scanners import decode_string_value
 
 
 class CollectionCodegenMixin:
@@ -24,10 +25,42 @@ class CollectionCodegenMixin:
             global_value = ir.GlobalVariable(self.module, array_type, name=f".str.{len(self._string_constants)}")
             global_value.global_constant = True
             global_value.linkage = "private"
-            global_value.initializer = ir.Constant(array_type, data)
+            global_value.initializer = ir.Constant(array_type, [ir.Constant(ir.IntType(8), byte) for byte in data])
             self._string_constants[value] = global_value
         zero = ir.Constant(ir.IntType(32), 0)
         return self._builder.gep(global_value, [zero, zero], inbounds=True, name="string")
+
+    def _emit_string_value(self, value: str) -> ir.Value:
+        decoded = decode_string_value(value)
+        encoded = decoded.encode("utf-8")
+        data = encoded + b"\x00"
+        global_value = self._string_constants.get(decoded)
+        if global_value is None:
+            array_type = ir.ArrayType(ir.IntType(8), len(data))
+            global_value = ir.GlobalVariable(self.module, array_type, name=f".str.{len(self._string_constants)}")
+            global_value.global_constant = True
+            global_value.linkage = "private"
+            global_value.initializer = ir.Constant(array_type, [ir.Constant(ir.IntType(8), byte) for byte in data])
+            self._string_constants[decoded] = global_value
+        zero = ir.Constant(ir.IntType(32), 0)
+        pointer = self._builder.gep(global_value, [zero, zero], inbounds=True, name="string_bytes")
+        runtime = self.module.globals.get("sigil_string_new_static") or ir.Function(
+            self.module,
+            ir.FunctionType(
+                ir.IntType(8).as_pointer(),
+                (ir.IntType(8).as_pointer(), ir.IntType(64), ir.IntType(64)),
+            ),
+            name="sigil_string_new_static",
+        )
+        return self._builder.call(
+            runtime,
+            (
+                pointer,
+                ir.Constant(ir.IntType(64), len(encoded)),
+                ir.Constant(ir.IntType(64), len(decoded)),
+            ),
+            name="string_value",
+        )
 
     def _emit_list(self, node: ASTNode, element: object) -> ir.Value:
         element_type = self._collection_element_llvm_type(element)

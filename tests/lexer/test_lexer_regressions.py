@@ -13,8 +13,18 @@ from src.lexer import (
     TokenLiteral,
     TokenOperator,
 )
+from src.lexer.scanners import decode_string_value
 
 # ----- Operator matching -----
+
+
+def test_string_decoder_rejects_python_only_escapes() -> None:
+    with pytest.raises(ValueError, match="unsupported escape"):
+        decode_string_value(r"\x41")
+
+
+def test_string_decoder_accepts_sigil_escapes() -> None:
+    assert decode_string_value(r"A\u{1F642}\0") == "A🙂\0"
 
 
 @pytest.mark.parametrize(

@@ -213,6 +213,7 @@ class TokenLiteral(TokenType):
     COMPLEX = "COMPLEX"
     BOOLEAN = "BOOLEAN"
     STRING = "STRING"
+    CHAR = "CHAR"
     NONE = "NONE"
     ELLIPSIS = "ELLIPSIS"
     STRING_TEMPLATE = "STRING_TEMPLATE"

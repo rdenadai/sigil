@@ -70,6 +70,18 @@ static int parse_bool(const char *text, int *out) {
     return 0;
 }
 
+static int has_embedded_nul(const sigil_string *input) {
+    return input != NULL && memchr(sigil_string_bytes(input), 0, (size_t)sigil_string_byte_length(input)) != NULL;
+}
+
+static void reject_embedded_nul(const sigil_string *input, const char *target) {
+    if (has_embedded_nul(input)) {
+        fprintf(stderr, "cannot parse string containing NUL as %s\n", target);
+        fflush(stderr);
+        abort();
+    }
+}
+
 static char *format_value(int kind, void *value) {
     char stack[64];
     int written = 0;
@@ -97,77 +109,108 @@ static char *format_value(int kind, void *value) {
         stack[0] = '\0';
         written = 0;
     }
-    char *heap = sigil_string_alloc((size_t)written + 1);
+    char *heap = malloc((size_t)written + 1);
+    if (heap == NULL) sigil_abort_oom();
     memcpy(heap, stack, (size_t)written + 1);
     return heap;
 }
 
-int32_t sigil_parse_i32_value(const char *text) {
+int32_t sigil_parse_i32_value(const sigil_string *input) {
+    reject_embedded_nul(input, "int32");
+    char *text = input == NULL ? NULL : sigil_string_to_cstr(input);
     int32_t value = 0;
     if (!parse_int32(text, &value)) {
         fprintf(stderr, "cannot parse '%s' as int32\n", text == NULL ? "" : text);
         fflush(stderr);
         abort();
     }
+    free(text);
     return value;
 }
 
-int64_t sigil_parse_i64_value(const char *text) {
+int64_t sigil_parse_i64_value(const sigil_string *input) {
+    reject_embedded_nul(input, "int64");
+    char *text = input == NULL ? NULL : sigil_string_to_cstr(input);
     int64_t value = 0;
     if (!parse_int64(text, &value)) {
         fprintf(stderr, "cannot parse '%s' as int64\n", text == NULL ? "" : text);
         fflush(stderr);
         abort();
     }
+    free(text);
     return value;
 }
 
-float sigil_parse_f32_value(const char *text) {
+float sigil_parse_f32_value(const sigil_string *input) {
+    reject_embedded_nul(input, "float32");
+    char *text = input == NULL ? NULL : sigil_string_to_cstr(input);
     double value = 0.0;
     if (!parse_double(text, &value)) {
         fprintf(stderr, "cannot parse '%s' as float32\n", text == NULL ? "" : text);
         fflush(stderr);
         abort();
     }
+    free(text);
     return (float)value;
 }
 
-double sigil_parse_f64_value(const char *text) {
+double sigil_parse_f64_value(const sigil_string *input) {
+    reject_embedded_nul(input, "float64");
+    char *text = input == NULL ? NULL : sigil_string_to_cstr(input);
     double value = 0.0;
     if (!parse_double(text, &value)) {
         fprintf(stderr, "cannot parse '%s' as float64\n", text == NULL ? "" : text);
         fflush(stderr);
         abort();
     }
+    free(text);
     return value;
 }
 
-int sigil_parse_bool_value(const char *text) {
+int sigil_parse_bool_value(const sigil_string *input) {
+    reject_embedded_nul(input, "bool");
+    char *text = input == NULL ? NULL : sigil_string_to_cstr(input);
     int value = 0;
     if (!parse_bool(text, &value)) {
         fprintf(stderr, "cannot parse '%s' as bool\n", text == NULL ? "" : text);
         fflush(stderr);
         abort();
     }
+    free(text);
     return value;
 }
 
-char *sigil_format_i32(int32_t value) {
-    return format_value(0, &value);
+sigil_string *sigil_format_i32(int32_t value) {
+    char *text = format_value(0, &value);
+    sigil_string *result = sigil_string_new((const uint8_t *)text, strlen(text), UINT64_MAX);
+    free(text);
+    return result;
 }
 
-char *sigil_format_i64(int64_t value) {
-    return format_value(1, &value);
+sigil_string *sigil_format_i64(int64_t value) {
+    char *text = format_value(1, &value);
+    sigil_string *result = sigil_string_new((const uint8_t *)text, strlen(text), UINT64_MAX);
+    free(text);
+    return result;
 }
 
-char *sigil_format_f32(float value) {
-    return format_value(2, &value);
+sigil_string *sigil_format_f32(float value) {
+    char *text = format_value(2, &value);
+    sigil_string *result = sigil_string_new((const uint8_t *)text, strlen(text), UINT64_MAX);
+    free(text);
+    return result;
 }
 
-char *sigil_format_f64(double value) {
-    return format_value(3, &value);
+sigil_string *sigil_format_f64(double value) {
+    char *text = format_value(3, &value);
+    sigil_string *result = sigil_string_new((const uint8_t *)text, strlen(text), UINT64_MAX);
+    free(text);
+    return result;
 }
 
-char *sigil_format_bool(int value) {
-    return format_value(4, &value);
+sigil_string *sigil_format_bool(int value) {
+    char *text = format_value(4, &value);
+    sigil_string *result = sigil_string_new((const uint8_t *)text, strlen(text), UINT64_MAX);
+    free(text);
+    return result;
 }

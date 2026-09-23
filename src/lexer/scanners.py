@@ -9,6 +9,39 @@ inline.
 from src.lexer.token import TokenLiteral
 
 
+def decode_string_value(raw: str) -> str:
+    """Decode Sigil string escapes and reject invalid Unicode scalars."""
+    escapes = {"\\": "\\", "'": "'", "n": "\n", "r": "\r", "t": "\t", "0": "\0"}
+    decoded: list[str] = []
+    index = 0
+    while index < len(raw):
+        if raw[index] != "\\":
+            decoded.append(raw[index])
+            index += 1
+            continue
+        index += 1
+        if index >= len(raw):
+            raise ValueError("unterminated escape")
+        escape = raw[index]
+        if escape in escapes:
+            decoded.append(escapes[escape])
+            index += 1
+            continue
+        if escape == "u" and index + 1 < len(raw) and raw[index + 1] == "{":
+            end = raw.find("}", index + 2)
+            digits = raw[index + 2 : end] if end >= 0 else ""
+            if not 1 <= len(digits) <= 6 or not all(digit in "0123456789abcdefABCDEF" for digit in digits):
+                raise ValueError("invalid Unicode escape")
+            value = int(digits, 16)
+            if value > 0x10FFFF or 0xD800 <= value <= 0xDFFF:
+                raise ValueError("invalid Unicode scalar")
+            decoded.append(chr(value))
+            index = end + 1
+            continue
+        raise ValueError(f"unsupported escape \\{escape}")
+    return "".join(decoded)
+
+
 def match_special_literal(lexeme: str) -> TokenLiteral | None:
     """Return BOOLEAN for ``true``/``false``, None for ``None``, else None."""
     if lexeme in {"true", "false"}:
@@ -182,6 +215,22 @@ def match_byte_literal(i: int, line: str) -> tuple[str, int]:
     raise SyntaxError(f"Unterminated byte literal starting at column {i + 1}")
 
 
+def match_char_literal(i: int, line: str) -> tuple[str, int]:
+    """Match a ``c'...'`` Unicode scalar literal."""
+    if line[i : i + 2] != "c'":
+        raise AssertionError("match_char_literal called with non-char prefix")
+    start = i + 2
+    j = start
+    while j < len(line):
+        if line[j] == "\\" and j + 1 < len(line):
+            j += 2
+            continue
+        if line[j] == "'":
+            return line[start:j], j + 1
+        j += 1
+    raise SyntaxError(f"Unterminated char literal starting at column {i + 1}")
+
+
 def match_string_literal(i: int, line: str) -> tuple[str, int]:
     """Match a single-quoted string literal starting at ``line[i]``.
 
@@ -331,6 +380,8 @@ __all__ = [
     "match_special_literal",
     "match_string_interpolation",
     "match_string_interpolation_internals",
+    "match_char_literal",
+    "decode_string_value",
     "match_string_literal",
     "valid_exponent",
 ]

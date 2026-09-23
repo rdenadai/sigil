@@ -45,6 +45,135 @@ def test_native_compiler_executes_float_comparison(tmp_path: Path) -> None:
     assert result.returncode == 42, result.stderr
 
 
+def test_native_compiler_iterates_unicode_strings_by_scalar(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> None:
+    let value: string = 'Aé🙂'
+    print(len(value))
+    for index, scalar in value:
+        print(index)
+        print(scalar)
+""",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "3\n0\nA\n1\né\n2\n🙂\n"
+
+
+def test_native_compiler_iter_builtin_uses_unicode_scalars(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> Result[None, PipelineError]:
+    for scalar in iter('Aé🙂'):
+        print(scalar)
+    return Ok(None)
+""",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "A\né\n🙂\n"
+
+
+def test_native_compiler_converts_char_to_string(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> None:
+    let value: char = c'🙂'
+    print(string(value))
+""",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "🙂\n"
+
+
+def test_native_compiler_converts_string_to_char(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> None:
+    let value: char = char('🙂')
+    print(value)
+""",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "🙂\n"
+
+
+def test_native_compiler_interpolates_stringable_class(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """class Person:
+    name: string
+
+    fn new(name: string):
+        self.name = name
+
+    fn to_string(self) -> string:
+        return `Person({self.name})`
+
+fn main() -> None:
+    let person = Person('Ada')
+    print(`user={person}`)
+""",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "user=Person(Ada)\n"
+
+
+def test_native_compiler_preserves_embedded_nul_string_data(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> None:
+    let value: string = 'A\\u{0000}B'
+    print(len(value))
+    print(value)
+""",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.encode() == b"3\nA\x00B\n"
+
+
+def test_native_compiler_compares_embedded_nul_strings_by_full_value(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> None:
+    let value: string = 'A\\u{0000}B'
+    print(value == 'A\\u{0000}B')
+    print(value == 'A\\u{0000}C')
+""",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "true\nfalse\n"
+
+
+def test_native_compiler_input_preserves_unicode_scalars(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> None:
+    let value: string = input()
+    print(len(value))
+    print(value)
+""",
+        capture_native_output=True,
+        input_data="Aé🙂\n",
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "3\nAé🙂\n"
+
+
 def test_native_compiler_iterates_variadic_tuple(tmp_path: Path) -> None:
     result = run_program(
         tmp_path,

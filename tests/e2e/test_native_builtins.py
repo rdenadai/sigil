@@ -806,6 +806,20 @@ def test_cast_invalid_string_aborts(tmp_path: Path) -> None:
     assert "cannot parse" in result.stderr.lower() or "int32" in result.stderr.lower()
 
 
+def test_cast_string_with_embedded_nul_aborts(tmp_path: Path) -> None:
+    result = _run_with_stdin(
+        tmp_path,
+        """fn main() -> None:
+    let s: string = '12\\u{0000}x'
+    let n: int32 = int32(s)
+    print(n)
+""",
+        "",
+    )
+    assert result.returncode != 0
+    assert "NUL" in result.stderr
+
+
 def test_byte_roundtrip(tmp_path: Path) -> None:
     result = _run_with_stdin(
         tmp_path,
@@ -1002,7 +1016,7 @@ def test_for_list_with_index(tmp_path: Path) -> None:
 
 
 def test_for_string_chars(tmp_path: Path) -> None:
-    """String iteration yields byte values, not characters."""
+    """Direct string loops yield Unicode scalar values."""
     result = _run_with_stdin(
         tmp_path,
         """fn main() -> None:
@@ -1012,7 +1026,20 @@ def test_for_string_chars(tmp_path: Path) -> None:
         "",
     )
     assert result.returncode == 0, result.stderr
-    assert result.stdout == "97\n98\n99\n"
+    assert result.stdout == "a\nb\nc\n"
+
+
+def test_for_string_chars_decode_unicode_scalars(tmp_path: Path) -> None:
+    result = _run_with_stdin(
+        tmp_path,
+        """fn main() -> None:
+    for value in 'Aé🙂':
+        print(value)
+""",
+        "",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "A\né\n🙂\n"
 
 
 def test_for_break_and_continue_control_flow(tmp_path: Path) -> None:

@@ -21,6 +21,7 @@ from src.analyzer.types import (
     MapType,
     OptionType,
     ResultType,
+    STRING,
     TupleType,
     UnionType,
 )
@@ -133,6 +134,11 @@ class CoreCodegenMixin:
             return ir.Constant(llvm_type, [ir.Constant(ir.IntType(8), tag), payload])
         if node.type in {ASTType.INTEGER_LITERAL, ASTType.BYTE_LITERAL}:
             return ir.Constant(llvm_type, self._integer_literal_value(node))
+        if node.type == ASTType.CHAR_LITERAL:
+            from src.lexer.scanners import decode_string_value
+
+            value = decode_string_value(node.value)
+            return ir.Constant(llvm_type, ord(value))
         if node.type == ASTType.BOOLEAN_LITERAL:
             return ir.Constant(llvm_type, str(node.value).lower() == "true")
         if node.type == ASTType.FLOAT_LITERAL:
@@ -146,7 +152,9 @@ class CoreCodegenMixin:
             self._builder.store(value, slot)
             return slot
         if node.type == ASTType.STRING_LITERAL:
-            return self._emit_string(str(node.value))
+            return self._emit_string_value(str(node.value))
+        if node.type == ASTType.STRING_TEMPLATE:
+            return self._emit_string_template(node)
         if node.type == ASTType.RECORD_LITERAL:
             return self._emit_record_literal(node, semantic_type)
         if node.type == ASTType.TUPLE_LITERAL:
@@ -454,6 +462,7 @@ class CoreCodegenMixin:
                     or (isinstance(record_type, GenericType) and isinstance(record_type.base, RecordType))
                     or isinstance(record_type, OptionType)
                     or isinstance(record_type, ResultType)
+                    or record_type == STRING
                 ):
                     result = self._emit_typeops_equality(left, right, record_type)
                     return (

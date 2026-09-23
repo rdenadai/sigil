@@ -50,6 +50,10 @@ class ExpressionParserMixin(CallableParserMixin):
             self._advance()
             return ASTNode(type=ASTType.BYTE_LITERAL, value=token.value, token=token)
 
+        if token_type_class is TokenLiteral and token.type == TokenLiteral.CHAR:
+            self._advance()
+            return ASTNode(type=ASTType.CHAR_LITERAL, value=token.value, token=token)
+
         if token_type_class is TokenLiteral and token.type == TokenLiteral.INTEGER:
             self._advance()
             return ASTNode(type=ASTType.INTEGER_LITERAL, value=token.value, token=token)
@@ -95,6 +99,7 @@ class ExpressionParserMixin(CallableParserMixin):
             TokenAnnotationTypes.FLOAT32,
             TokenAnnotationTypes.FLOAT64,
             TokenAnnotationTypes.STRING,
+            TokenAnnotationTypes.CHAR,
             TokenAnnotationTypes.BOOL,
         }
         if token.type in cast_types and self._next_token() and self._next_token().type == TokenDelimiter.LPAREN:
@@ -265,6 +270,10 @@ class ExpressionParserMixin(CallableParserMixin):
                 elif token_s.type == TokenLiteral.STRING_TEMPLATE:
                     # Handle raw string templates without interpolation
                     self._advance()
+                elif type(token_s.type) is TokenLiteral:
+                    segments.append(self._expression())
+                else:
+                    raise ParserError("Unexpected token in string interpolation", token_s.type, token_s.value)
             # Consume closing backtick
             self._accept({TokenDelimiter.BACKSTICK})
             return ASTNode(type=ASTType.STRING_TEMPLATE, children=segments, token=token)

@@ -31,8 +31,7 @@ explicit where implicit conversion would lose information. See
   be inferred.
 - Numeric widths do not silently change during assignment. Use an explicit
   cast when converting between widths or between integer and float values.
-- The design includes a Unicode `char` type, but the current compiler exposes
-  byte-oriented string behavior instead. String loops currently bind `int8`;
-  use `byte(value)` explicitly when an unsigned byte is required.
+- `char` is one Unicode scalar value. String loops bind `char`; use an explicit
+  conversion when a numeric code point or UTF-8 byte is required.
 
 [Previous: Bindings](02-bindings.md) | [Basics](README.md) | Next: [Strings](04-strings.md)

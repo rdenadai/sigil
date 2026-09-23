@@ -6,10 +6,12 @@ from src.codegen.expressions.core import CoreCodegenMixin
 from src.codegen.expressions.lambdas import LambdasCodegenMixin
 from src.codegen.expressions.operators import OperatorsCodegenMixin
 from src.codegen.expressions.result import ResultCodegenMixin
+from src.codegen.expressions.templates import StringTemplateCodegenMixin
 
 
 class ExpressionCodegenMixin(
     CoreCodegenMixin,
+    StringTemplateCodegenMixin,
     ResultCodegenMixin,
     CallsCodegenMixin,
     OperatorsCodegenMixin,

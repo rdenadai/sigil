@@ -37,7 +37,6 @@ SEMANTIC_FAILURES: dict[str, str] = {
 }
 
 CODEGEN_FAILURES: dict[str, str] = {
-    "05-strings-and-interpolation.sl": "string template codegen",
     "08-collections.sl": "docs/examples/02-intermediate/08-collections.sl: aggregate collection printing",
 }
 

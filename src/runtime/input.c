@@ -3,10 +3,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-static char *read_line_dynamic(void) {
+static uint8_t *read_line_dynamic(uint64_t *out_length) {
     size_t capacity = 256;
     size_t length = 0;
-    char *line = sigil_string_alloc(capacity);
+    uint8_t *line = malloc(capacity);
+    if (line == NULL) sigil_abort_oom();
     int character;
     while ((character = fgetc(stdin)) != EOF && character != '\n') {
         if (length + 1 >= capacity) {
@@ -14,25 +15,33 @@ static char *read_line_dynamic(void) {
                 sigil_abort_oom();
             }
             capacity *= 2;
-            line = sigil_string_realloc(line, capacity);
+            uint8_t *grown = realloc(line, capacity);
+            if (grown == NULL) {
+                free(line);
+                sigil_abort_oom();
+            }
+            line = grown;
         }
-        line[length++] = (char)character;
+            line[length++] = (uint8_t)character;
     }
     if (character == EOF && length == 0) {
+        free(line);
         return NULL;
     }
     if (length > 0 && line[length - 1] == '\r') {
         length--;
     }
-    line[length] = '\0';
+    *out_length = length;
     return line;
 }
 
-char *sigil_input_line(void) {
-    char *line = read_line_dynamic();
+sigil_string *sigil_input_line(void) {
+    uint64_t length = 0;
+    uint8_t *line = read_line_dynamic(&length);
     if (line == NULL) {
-        line = sigil_string_alloc(1);
-        line[0] = '\0';
+        return sigil_string_new(NULL, 0, 0);
     }
-    return line;
+    sigil_string *result = sigil_string_from_input(line, length);
+    free(line);
+    return result;
 }

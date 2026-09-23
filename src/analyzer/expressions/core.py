@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import ast
 from copy import deepcopy
-
 from src.analyzer.base import LITERAL_TYPES, AnalyzerBase
 from src.analyzer.expressions.members import MemberExpressionAnalyzerMixin
 from src.analyzer.callables import CallableAnalyzerMixin
@@ -27,6 +26,8 @@ from src.analyzer.types import (
     FunctionType,
     GenericType,
     AssociatedType,
+    CHAR,
+    ClassType,
     MapType,
     OptionType,
     ProtocolType,
@@ -39,9 +40,25 @@ from src.analyzer.types import (
     promote_numeric,
 )
 from src.lexer.token import TokenAnnotationTypes, TokenOperator
+from src.lexer.scanners import decode_string_value
 from src.parser.schema import ASTNode, ASTType
 
 NUMERIC_TYPES = {BYTE, INT8, INT32, INT64, FLOAT32, FLOAT64, COMPLEX}
+
+
+def _is_unicode_scalar(value: int) -> bool:
+    return 0 <= value <= 0x10FFFF and not 0xD800 <= value <= 0xDFFF
+
+
+def _has_stringable_method(symbol: ClassSymbol) -> bool:
+    method = symbol.methods.get("to_string")
+    return (
+        method is not None
+        and isinstance(method.type, FunctionType)
+        and len(method.type.parameters) == 1
+        and method.type.parameter_names == ("self",)
+        and method.type.returns == STRING
+    )
 
 
 class ExpressionAnalyzerMixin(
@@ -84,10 +101,27 @@ class ExpressionAnalyzerMixin(
                 decoded = None
             if not isinstance(decoded, bytes) or len(decoded) != 1:
                 self._raise_error("byte literal must decode to exactly one byte", node)
+        if node.type == ASTType.CHAR_LITERAL:
+            try:
+                decoded = decode_string_value(node.value)
+            except (SyntaxError, ValueError):
+                decoded = None
+            if not isinstance(decoded, str) or len(decoded) != 1 or not _is_unicode_scalar(ord(decoded)):
+                self._raise_error("char literal must decode to exactly one Unicode scalar", node)
+        if node.type == ASTType.STRING_LITERAL:
+            try:
+                decoded = decode_string_value(node.value)
+                decoded.encode("utf-8")
+            except (SyntaxError, UnicodeError, ValueError):
+                self._raise_error("string literal must contain valid UTF-8 text", node)
+            else:
+                if any(0xD800 <= ord(character) <= 0xDFFF for character in decoded):
+                    self._raise_error("string literal cannot contain Unicode surrogates", node)
         return self._record_type(node, LITERAL_TYPES[node.type]) and node
 
     _visit_BooleanLiteral = _visit_literal
     _visit_ByteLiteral = _visit_literal
+    _visit_CharLiteral = _visit_literal
     _visit_IntegerLiteral = _visit_literal
     _visit_FloatLiteral = _visit_literal
     _visit_ComplexLiteral = _visit_literal
@@ -456,7 +490,20 @@ class ExpressionAnalyzerMixin(
 
     def _visit_StringTemplate(self, node: ASTNode) -> ASTNode:
         for child in node.children:
-            self._safe_visit(child)
+            visited = self._safe_visit(child)
+            value_type = self._node_type(visited)
+            if value_type in {STRING, BOOL, BYTE, CHAR, INT8, INT32, INT64, FLOAT32, FLOAT64, COMPLEX}:
+                continue
+            if isinstance(value_type, ClassType):
+                if child.type != ASTType.IDENTIFIER:
+                    self._raise_error("string interpolation requires a class identifier", child)
+                symbol = self.current_scope.lookup(value_type.name)
+                if not isinstance(symbol, ClassSymbol) or not _has_stringable_method(symbol):
+                    self._raise_error(
+                        f"class '{value_type.name}' must implement Stringable.to_string() for interpolation", child
+                    )
+                continue
+            self._raise_error(f"string interpolation does not support value type {value_type}", child)
         self._record_type(node, STRING)
         return node
 

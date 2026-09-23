@@ -17,6 +17,7 @@ from llvmlite import ir
 from src.analyzer.types import (
     BOOL,
     BYTE,
+    CHAR,
     COMPLEX,
     FLOAT32,
     FLOAT64,
@@ -87,6 +88,26 @@ class CastCodegenMixin:
             return self._cast_to_bool(source)
         if target_type == STRING:
             return self._cast_to_string(source, node)
+        if target_type == CHAR:
+            runtime = self.module.globals.get("sigil_string_to_scalar") or ir.Function(
+                self.module,
+                ir.FunctionType(ir.IntType(8), (ir.IntType(8).as_pointer(), ir.IntType(32).as_pointer())),
+                name="sigil_string_to_scalar",
+            )
+            output = self._builder.alloca(ir.IntType(32), name="string_as_char")
+            valid = self._builder.call(runtime, (source, output), name="string_char_valid")
+            valid = self._builder.icmp_unsigned("!=", valid, ir.Constant(ir.IntType(8), 0), name="string_char_is_valid")
+            invalid_block = self._builder.function.append_basic_block("invalid_string_char")
+            continue_block = self._builder.function.append_basic_block("after_string_char")
+            self._builder.cbranch(valid, continue_block, invalid_block)
+            invalid_builder = ir.IRBuilder(invalid_block)
+            trap = self.module.globals.get("llvm.trap") or ir.Function(
+                self.module, ir.FunctionType(ir.VoidType(), ()), name="llvm.trap"
+            )
+            invalid_builder.call(trap, ())
+            invalid_builder.unreachable()
+            self._builder.position_at_end(continue_block)
+            return self._builder.load(output)
         if target_type in (BYTE, INT8, INT32, INT64, FLOAT32, FLOAT64):
             return self._cast_numeric(target_type, source, node)
         raise self._error(f"cast codegen does not support target type {target_type}")
@@ -266,6 +287,13 @@ class CastCodegenMixin:
     def _cast_to_string(self, source: ir.Value, node: ASTNode) -> ir.Value:
         if source.type == ir.IntType(8).as_pointer():
             return source
+        if self._analysis["node_types"].get(id(node.children[0])) == CHAR:
+            runtime = self.module.globals.get("sigil_string_from_scalar") or ir.Function(
+                self.module,
+                ir.FunctionType(ir.IntType(8).as_pointer(), (ir.IntType(32),)),
+                name="sigil_string_from_scalar",
+            )
+            return self._builder.call(runtime, (source,), name="char_as_string")
         if source.type == ir.IntType(1):
             runtime_name = "sigil_format_bool"
             function_type = ir.FunctionType(ir.IntType(8).as_pointer(), [ir.IntType(32)])

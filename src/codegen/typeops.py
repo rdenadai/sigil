@@ -585,12 +585,33 @@ class TypeOpsCodegenMixin:
         source = copy_builder.bitcast(copy.args[1], value_type.as_pointer())
         destination = copy_builder.bitcast(copy.args[0], value_type.as_pointer())
         copy_builder.store(copy_builder.load(source), destination)
+        if semantic_type == STRING:
+            retain_runtime = self.module.globals.get("sigil_string_retain") or ir.Function(
+                self.module, ir.FunctionType(ir.VoidType(), (pointer,)), name="sigil_string_retain"
+            )
+            copy_builder.call(retain_runtime, (copy_builder.load(source),))
         copy_builder.ret_void()
 
         retain = self._new_type_ops_function(f".sigil.typeops.{suffix}.retain", ir.VoidType(), (pointer,))
-        ir.IRBuilder(retain.append_basic_block("entry")).ret_void()
+        retain_builder = ir.IRBuilder(retain.append_basic_block("entry"))
+        if semantic_type == STRING:
+            runtime = self.module.globals.get("sigil_string_retain") or ir.Function(
+                self.module, ir.FunctionType(ir.VoidType(), (pointer,)), name="sigil_string_retain"
+            )
+            retain_builder.call(
+                runtime, (retain_builder.load(retain_builder.bitcast(retain.args[0], value_type.as_pointer())),)
+            )
+        retain_builder.ret_void()
         release = self._new_type_ops_function(f".sigil.typeops.{suffix}.release", ir.VoidType(), (pointer,))
-        ir.IRBuilder(release.append_basic_block("entry")).ret_void()
+        release_builder = ir.IRBuilder(release.append_basic_block("entry"))
+        if semantic_type == STRING:
+            runtime = self.module.globals.get("sigil_string_release") or ir.Function(
+                self.module, ir.FunctionType(ir.VoidType(), (pointer,)), name="sigil_string_release"
+            )
+            release_builder.call(
+                runtime, (release_builder.load(release_builder.bitcast(release.args[0], value_type.as_pointer())),)
+            )
+        release_builder.ret_void()
 
         freeze = self._new_type_ops_function(f".sigil.typeops.{suffix}.freeze", ir.IntType(1), (pointer,))
         ir.IRBuilder(freeze.append_basic_block("entry")).ret(ir.Constant(ir.IntType(1), 1))
@@ -601,11 +622,11 @@ class TypeOpsCodegenMixin:
         right = equal_builder.load(equal_builder.bitcast(equal.args[1], value_type.as_pointer()))
         predicate = "oeq" if isinstance(value_type, (ir.FloatType, ir.DoubleType)) else "=="
         if semantic_type == STRING:
-            strcmp = self.module.globals.get("strcmp") or ir.Function(
-                self.module, ir.FunctionType(ir.IntType(32), (pointer, pointer)), name="strcmp"
+            runtime = self.module.globals.get("sigil_string_equals") or ir.Function(
+                self.module, ir.FunctionType(ir.IntType(8), (pointer, pointer)), name="sigil_string_equals"
             )
-            comparison = equal_builder.icmp_signed(
-                "==", equal_builder.call(strcmp, (left, right)), ir.Constant(ir.IntType(32), 0)
+            comparison = equal_builder.icmp_unsigned(
+                "!=", equal_builder.call(runtime, (left, right)), ir.Constant(ir.IntType(8), 0)
             )
         else:
             comparison = (
@@ -618,8 +639,8 @@ class TypeOpsCodegenMixin:
         hash_builder = ir.IRBuilder(hash_function.append_basic_block("entry"))
         value = hash_builder.load(hash_builder.bitcast(hash_function.args[0], value_type.as_pointer()))
         if semantic_type == STRING:
-            runtime = self.module.globals.get("sigil_hash_string") or ir.Function(
-                self.module, ir.FunctionType(ir.IntType(64), (pointer,)), name="sigil_hash_string"
+            runtime = self.module.globals.get("sigil_string_hash") or ir.Function(
+                self.module, ir.FunctionType(ir.IntType(64), (pointer,)), name="sigil_string_hash"
             )
             result = hash_builder.call(runtime, (value,))
         elif isinstance(value_type, (ir.FloatType, ir.DoubleType)):
