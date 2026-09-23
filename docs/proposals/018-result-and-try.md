@@ -8,7 +8,9 @@ superseded-by:
 ---
 # Result and Try
 
-> **Status:** partial. `Result[T, E]` constructors, heterogeneous payload codegen, and `try expression` codegen are implemented. `match` and handler statements remain unsupported.
+> **Status:** partial. `Result[T, E]` constructors, heterogeneous payload codegen,
+> and `try expression` codegen are implemented. `try`/`catch`/`finally`
+> statements remain unsupported.
 
 ## Overview
 

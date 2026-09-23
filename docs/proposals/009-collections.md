@@ -1,16 +1,15 @@
 ---
 sep: 009
-status: partial
+status: implemented
 proposed: 2026-09-11
 approved: 2026-09-11
-implemented: 
+implemented: 2026-09-22
 superseded-by:
 ---
 # Collections and Generic Types
 
-> **Status:** partial. Fixed tuples remain inline values; homogeneous
-> `tuple[T, ...]` values use an immutable runtime handle. Class elements remain
-> unsupported until class snapshotting is available.
+> **Status:** implemented. Fixed tuples remain inline values; homogeneous
+> `tuple[T, ...]` values use an immutable runtime handle.
 
 ## Overview
 

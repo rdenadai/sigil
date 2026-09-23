@@ -1,6 +1,6 @@
 # Values and Primitive Types
 
-**Status: partial.** See [SEP-003](../../proposals/003-primitive-types.md).
+**Status: implemented.** See [SEP-003](../../proposals/003-primitive-types.md).
 
 Sigil has typed integer and floating-point values, `byte`, `bool`, `string`,
 `complex`, and `None`. Current integer types are `int8`, `int32`, and `int64`;

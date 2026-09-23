@@ -1,6 +1,6 @@
 # Generics
 
-**Status: partial.** See [SEP-021](../../proposals/021-generics.md).
+**Status: implemented.** See [SEP-021](../../proposals/021-generics.md).
 
 Generic declarations use bracketed type parameters. The compiler specializes
 generic functions and classes for the concrete types used at a call site.

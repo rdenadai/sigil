@@ -1,14 +1,14 @@
 ---
 sep: 010
-status: partial
+status: implemented
 proposed: 2026-09-11
 approved: 2026-09-11
-implemented: 
+implemented: 2026-09-14
 superseded-by:
 ---
 # Ranges
 
-> **Status:** partial
+> **Status:** implemented
 
 ## Overview
 

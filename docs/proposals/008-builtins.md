@@ -1,14 +1,14 @@
 ---
 sep: 008
-status: partial
+status: implemented
 proposed: 2026-09-14
 approved: 2026-09-14
-implemented: 
+implemented: 2026-09-23
 superseded-by:
 ---
 # Built-in functions
 
-> **Status:** partial
+> **Status:** implemented.
 > `input`, `len`, `abs`, `min`, `max`, the full cast surface (`int8/32/64`,
 > `float32/64`, `byte`, `bool`, `string`), `assert`, and the `range()` builtin.
 > The `for` loop is fully lowered for ranges, lists, sets, and strings.

@@ -1,14 +1,15 @@
 ---
 sep: 014
-status: reserved
+status: partial
 proposed: 2026-09-11
-approved: 
+approved: 2026-09-23
 implemented: 
 superseded-by:
 ---
 # Decorators
 
-> **Status:** reserved
+> **Status:** partial. Decorator syntax is parsed; semantic application and
+> runtime invocation remain incomplete.
 
 ## Overview
 

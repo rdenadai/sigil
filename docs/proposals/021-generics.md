@@ -1,14 +1,14 @@
 ---
 sep: 021
-status: partial
+status: implemented
 proposed: 2026-09-15
 approved: 2026-09-15
-implemented:
+implemented: 2026-09-22
 superseded-by:
 ---
 # Generics
 
-> **Status:** partial
+> **Status:** implemented
 
 Generic functions and classes are specialized at compile time. Type arguments
 can be written explicitly or inferred from arguments and expected result types.

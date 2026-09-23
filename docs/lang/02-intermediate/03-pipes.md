@@ -1,6 +1,6 @@
 # Pipe Expressions
 
-**Status: partial.** See [SEP-011](../../proposals/011-pipe.md).
+**Status: implemented.** See [SEP-011](../../proposals/011-pipe.md).
 
 The pipe operator `|>` forwards the value on its left into the expression on
 its right. A bare function receives the value as its first argument; `_` marks

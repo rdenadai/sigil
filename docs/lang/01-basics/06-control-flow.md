@@ -1,6 +1,6 @@
 # Control Flow
 
-**Status: partial.** See [SEP-006](../../proposals/006-control-flow.md).
+**Status: implemented.** See [SEP-006](../../proposals/006-control-flow.md).
 
 `if` selects a block. `loop` repeats a block. `break` exits the nearest loop
 and `continue` starts its next iteration. A conditional expression provides a

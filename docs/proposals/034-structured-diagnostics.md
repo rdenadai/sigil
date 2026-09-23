@@ -1,14 +1,15 @@
 ---
 sep: 034
-status: proposed
+status: partial
 proposed: 2026-09-22
-approved:
+approved: 2026-09-23
 implemented:
 superseded-by:
 ---
 # Structured Type Diagnostics
 
-> **Status:** proposed
+> **Status:** partial. The CLI exposes a stable JSON diagnostics envelope;
+> SEP-specific type codes, notes, spans, and fixes remain incomplete.
 
 ## Motivation
 

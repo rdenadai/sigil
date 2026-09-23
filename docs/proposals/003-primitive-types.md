@@ -1,15 +1,15 @@
 ---
 sep: 003
-status: partial
+status: implemented
 proposed: 2026-09-11
 approved: 2026-09-11
-implemented: 2026-09-18
+implemented: 2026-09-23
 superseded-by:
 ---
 # Primitive Types
 
-> **Status:** partial. Existing primitive types are implemented; `char` is
-> specified by SEP 005 but remains implementation work.
+> **Status:** implemented. Primitive types, including Unicode `char`, are
+> implemented through the compiler and native runtime.
 
 ## Overview
 
