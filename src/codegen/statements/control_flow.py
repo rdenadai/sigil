@@ -7,10 +7,10 @@ from llvmlite import ir
 from src.analyzer.types import (
     ArrayType,
     BOOL,
+    CHAR,
     CollectionType,
     INT32,
     INT64,
-    INT8,
     IteratorType,
     RangeType,
     ResultType,
@@ -384,8 +384,13 @@ class ControlFlowCodegenMixin:
 
     def _emit_for_string(self, iterators, iterable_node, node, iterable_index) -> bool:
         string_value = self._emit_expression(iterable_node, self._analysis["node_types"].get(id(iterable_node)))
-        index_slot = self._builder.alloca(ir.IntType(32), name="for_index")
-        self._builder.store(ir.Constant(ir.IntType(32), 0), index_slot)
+        if iterable_node.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
+            string_slot = self._builder.alloca(ir.IntType(8).as_pointer(), name="for_string_source")
+            self._builder.store(string_value, string_slot)
+            self._track_managed_local(string_slot, STRING)
+            string_value = self._builder.load(string_slot, name="for_string_source_value")
+        index_slot = self._builder.alloca(ir.IntType(64), name="for_index")
+        self._builder.store(ir.Constant(ir.IntType(64), 0), index_slot)
         cond_block = self._builder.function.append_basic_block("for_cond")
         body_block = self._builder.function.append_basic_block("for_body")
         step_block = self._builder.function.append_basic_block("for_step")
@@ -393,34 +398,38 @@ class ControlFlowCodegenMixin:
         self._builder.branch(cond_block)
         self._builder.position_at_end(cond_block)
         current_index = self._builder.load(index_slot, name="for_idx")
-        strlen_runtime = self.module.globals.get("strlen") or ir.Function(
+        length_runtime = self.module.globals.get("sigil_string_scalar_length") or ir.Function(
             self.module,
-            ir.FunctionType(ir.IntType(64), [string_value.type]),
-            name="strlen",
+            ir.FunctionType(ir.IntType(64), [ir.IntType(8).as_pointer()]),
+            name="sigil_string_scalar_length",
         )
-        length = self._builder.call(strlen_runtime, (string_value,), name="for_len")
-        length_trunc = self._builder.trunc(length, ir.IntType(32), name="for_len_trunc")
-        cond = self._builder.icmp_signed("<", current_index, length_trunc, name="for_cond")
+        length = self._builder.call(length_runtime, (string_value,), name="for_len")
+        cond = self._builder.icmp_signed("<", current_index, length, name="for_cond")
         self._builder.cbranch(cond, body_block, exit_block)
         self._builder.position_at_end(body_block)
         body_snapshot = self._cleanup_snapshot()
         saved_scope = self._save_local_scope()
         self._loop_targets.append((step_block, exit_block, body_snapshot))
-        byte_ptr = self._builder.gep(string_value, [current_index], inbounds=True, name="for_byte_ptr")
-        byte = self._builder.load(byte_ptr, name="for_byte")
+        scalar = self._builder.alloca(ir.IntType(32), name="for_scalar")
+        scalar_runtime = self.module.globals.get("sigil_string_scalar_at") or ir.Function(
+            self.module,
+            ir.FunctionType(ir.IntType(8), (ir.IntType(8).as_pointer(), ir.IntType(64), ir.IntType(32).as_pointer())),
+            name="sigil_string_scalar_at",
+        )
+        self._builder.call(scalar_runtime, (string_value, current_index, scalar), name="for_scalar_at")
         if len(iterators) == 2:
-            idx_slot = self._builder.alloca(ir.IntType(32), name=iterators[0].value)
+            idx_slot = self._builder.alloca(ir.IntType(64), name=iterators[0].value)
             self._builder.store(current_index, idx_slot)
             self._locals[iterators[0].value] = idx_slot
-            self._local_semantic_types[iterators[0].value] = INT32
-            byte_slot = self._builder.alloca(ir.IntType(8), name=iterators[1].value)
-            self._builder.store(byte, byte_slot)
-            self._locals[iterators[1].value] = byte_slot
-            self._local_semantic_types[iterators[1].value] = INT8
+            self._local_semantic_types[iterators[0].value] = INT64
+            scalar_slot = self._builder.alloca(ir.IntType(32), name=iterators[1].value)
+            self._builder.store(self._builder.load(scalar), scalar_slot)
+            self._locals[iterators[1].value] = scalar_slot
+            self._local_semantic_types[iterators[1].value] = CHAR
         else:
-            self._locals[iterators[0].value] = self._builder.alloca(ir.IntType(8), name=iterators[0].value)
-            self._builder.store(byte, self._locals[iterators[0].value])
-            self._local_semantic_types[iterators[0].value] = self._analysis["node_types"][id(iterable_node)]
+            self._locals[iterators[0].value] = self._builder.alloca(ir.IntType(32), name=iterators[0].value)
+            self._builder.store(self._builder.load(scalar), self._locals[iterators[0].value])
+            self._local_semantic_types[iterators[0].value] = CHAR
         body_terminated = self._emit_function_block(node.children[iterable_index + 1 :], None, is_main=False)
         self._loop_targets.pop()
         self._restore_local_scope(saved_scope)
@@ -431,7 +440,7 @@ class ControlFlowCodegenMixin:
         else:
             self._discard_tracked_since(body_snapshot)
         self._builder.position_at_end(step_block)
-        incremented = self._builder.add(current_index, ir.Constant(ir.IntType(32), 1), name="for_step_value")
+        incremented = self._builder.add(current_index, ir.Constant(ir.IntType(64), 1), name="for_step_value")
         self._builder.store(incremented, index_slot)
         self._builder.branch(cond_block)
         self._builder.position_at_end(exit_block)

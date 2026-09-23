@@ -156,12 +156,12 @@ def test_map_iteration_is_rejected_until_codegen_supports_it() -> None:
     assert any("map" in str(item).lower() for item in error.value.exceptions)
 
 
-def test_string_iteration_binds_single_value_as_int8() -> None:
+def test_string_iteration_binds_single_value_as_char() -> None:
     analyze(
         """
         fn main() -> None:
             for value in 'abc':
-                let byte_value: int8 = value
+            let scalar: char = value
         """
     )
 

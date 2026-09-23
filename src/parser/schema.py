@@ -62,6 +62,7 @@ class ASTType(StrEnum):
     CONSTANT_DECLARATION = "ConstantDeclaration"
     BOOLEAN_LITERAL = "BooleanLiteral"
     BYTE_LITERAL = "ByteLiteral"
+    CHAR_LITERAL = "CharLiteral"
     NUMBER_LITERAL = "NumberLiteral"
     INTEGER_LITERAL = "IntegerLiteral"
     FLOAT_LITERAL = "FloatLiteral"

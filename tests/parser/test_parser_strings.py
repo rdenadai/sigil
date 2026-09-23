@@ -292,6 +292,12 @@ def test_parser_string_template_variants(
     assert set(idents) == set(expected_idents)
 
 
+@pytest.mark.parametrize("expression", ["1", "true", "c'x'", "'text'"])
+def test_parser_literal_interpolation(parse: Callable[[str], dict[str, Any]], expression: str) -> None:
+    ast = parse(f"fn main() -> None:\n    let s: string = `value={expression}`\n")
+    assert find_first(ast, ASTType.STRING_TEMPLATE) is not None
+
+
 def test_parser_nested_interpolation_raises(
     parse: Callable[[str], dict[str, Any]],
 ) -> None:

@@ -19,6 +19,7 @@ from src.lexer.rules import (
 )
 from src.lexer.scanners import (
     match_byte_literal,
+    match_char_literal,
     match_numeric_literal,
     match_special_literal,
     match_string_interpolation,
@@ -134,6 +135,10 @@ class Lexer:
     def _match_byte_literal(self, i: int, line: str):
         """Thin wrapper to keep the call-site compact and reject misuse."""
         return match_byte_literal(i, line)
+
+    def _match_char_literal(self, i: int, line: str):
+        """Thin wrapper to keep the call-site compact and reject misuse."""
+        return match_char_literal(i, line)
 
     def _match_string_literal(self, i: int, line: str):
         """Thin wrapper to keep the call-site compact and reject misuse."""
@@ -277,6 +282,17 @@ class Lexer:
                     i = L
                     continue
                 self._add_token(TokenLiteral.BYTE, lexeme, leading_spaces + i)
+                i = new_i
+                continue
+
+            if ch == "c" and i + 1 < L and line[i + 1] == "'":
+                try:
+                    lexeme, new_i = self._match_char_literal(i, line)
+                except SyntaxError as exc:
+                    self._errors.append(exc)
+                    i = L
+                    continue
+                self._add_token(TokenLiteral.CHAR, lexeme, leading_spaces + i)
                 i = new_i
                 continue
 

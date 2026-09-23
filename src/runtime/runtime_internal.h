@@ -40,6 +40,23 @@ static inline void *sigil_alloc_payload(uint64_t count, size_t size, uint64_t al
 char *sigil_string_alloc(size_t size);
 char *sigil_string_realloc(char *value, size_t size);
 
+typedef struct sigil_string sigil_string;
+sigil_string *sigil_string_new(const uint8_t *bytes, uint64_t byte_length, uint64_t scalar_length);
+sigil_string *sigil_string_new_static(const uint8_t *bytes, uint64_t byte_length, uint64_t scalar_length);
+sigil_string *sigil_string_from_input(const uint8_t *bytes, uint64_t byte_length);
+sigil_string *sigil_string_from_scalar(uint32_t scalar);
+uint8_t sigil_string_to_scalar(const sigil_string *value, uint32_t *scalar);
+void sigil_string_retain(sigil_string *value);
+void sigil_string_release(sigil_string *value);
+uint64_t sigil_string_byte_length(const sigil_string *value);
+const uint8_t *sigil_string_bytes(const sigil_string *value);
+char *sigil_string_to_cstr(const sigil_string *value);
+uint64_t sigil_string_scalar_length(const sigil_string *value);
+uint8_t sigil_string_scalar_at(const sigil_string *value, uint64_t index, uint32_t *scalar);
+uint8_t sigil_string_equals(const sigil_string *left, const sigil_string *right);
+uint64_t sigil_string_hash(const sigil_string *value);
+sigil_string *sigil_string_concat(const sigil_string *const *values, uint64_t count);
+
 typedef void (*sigil_type_ops_copy)(void *destination, const void *source);
 typedef void (*sigil_type_ops_retain)(void *value);
 typedef void (*sigil_type_ops_release)(void *value);
@@ -119,7 +136,7 @@ uint8_t sigil_map_remove(sigil_map *map, const void *key, void *key_destination,
 uint8_t sigil_map_set(sigil_map *map, const void *key, const void *value);
 uint8_t sigil_map_freeze(sigil_map *map);
 void *sigil_pipeline_error(void);
-void *sigil_string_iterator_new(char *string, const sigil_type_ops *ops);
+void *sigil_string_iterator_new(sigil_string *string, const sigil_type_ops *ops);
 void *sigil_map_iterator_new(sigil_map *map, const sigil_type_ops *ops, uint64_t key_offset, uint64_t value_offset);
 uint8_t sigil_map_iterator_get(const sigil_map *map, uint64_t index, void *destination, uint64_t key_offset,
                                uint64_t value_offset);
@@ -132,5 +149,6 @@ void *sigil_filter_iterator_new(void *source, const sigil_type_ops *ops, void *c
 void sigil_closure_retain(void *environment);
 void sigil_closure_release(void *environment);
 void sigil_print_char(uint32_t value);
+void sigil_print_string(const sigil_string *value);
 
 #endif

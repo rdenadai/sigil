@@ -319,6 +319,7 @@ class CodegenBase:
                     ASTType.IDENTIFIER,
                     ASTType.BOOLEAN_LITERAL,
                     ASTType.BYTE_LITERAL,
+                    ASTType.CHAR_LITERAL,
                     ASTType.INTEGER_LITERAL,
                     ASTType.FLOAT_LITERAL,
                     ASTType.COMPLEX_LITERAL,

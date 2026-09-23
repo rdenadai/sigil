@@ -13,6 +13,7 @@ from src.analyzer.types import (
     MapType,
     OptionType,
     ResultType,
+    STRING,
     SemanticType,
     RecordType,
     TupleType,
@@ -207,6 +208,9 @@ class OwnershipCodegenMixin:
             function_type = ir.FunctionType(ir.VoidType(), (ir.IntType(8).as_pointer(),))
         elif isinstance(semantic_type, FunctionType):
             name = f"sigil_closure_{operation}"
+            function_type = ir.FunctionType(ir.VoidType(), (ir.IntType(8).as_pointer(),))
+        elif semantic_type == STRING:
+            name = f"sigil_string_{operation}"
             function_type = ir.FunctionType(ir.VoidType(), (ir.IntType(8).as_pointer(),))
         else:
             return None
@@ -430,6 +434,8 @@ class OwnershipCodegenMixin:
             self._option_locals.append((slot, semantic_type))
         elif isinstance(semantic_type, FunctionType):
             self._closure_locals[str(len(self._closure_locals))] = slot
+        elif semantic_type == STRING:
+            self._option_locals.append((slot, semantic_type))
         elif isinstance(semantic_type, OptionType) and (
             self._managed_runtime(semantic_type.inner, "release") is not None
             or self._managed_value_needs_traversal(semantic_type.inner)

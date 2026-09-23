@@ -9,6 +9,9 @@ fn main() -> None:
 
     # Escape sequences inside string literals.
     let newline: string = 'line one\nline two'
+    let smile: string = '\u{1F642}'
+    let nul: string = 'A\u{0000}B'
+    let mark: char = c'\u{00E9}'
 
     # Nested expression in a template.
     let count: int32 = 3
@@ -16,3 +19,6 @@ fn main() -> None:
 
     print(greeting)
     print(banner)
+    print(smile)
+    print(len(nul))
+    print(mark)

@@ -30,6 +30,7 @@ from src.analyzer.types import (
     ResultType,
     SemanticType,
     TupleType,
+    TypeParameterType,
     UnionType,
 )
 from src.parser.schema import ASTType
@@ -50,6 +51,12 @@ class SemanticAnalyzer(
         super().__init__(ast)
 
     def _register_builtins(self) -> None:
+        stringable = ProtocolSymbol("Stringable", ProtocolType("Stringable"))
+        stringable.methods["to_string"] = FunctionSymbol(
+            "to_string",
+            FunctionType("to_string", parameters=(TypeParameterType("Self"),), returns=STRING),
+        )
+        self.current_scope.define("Stringable", stringable)
         self.current_scope.define(
             "print",
             FunctionSymbol("print", FunctionType("print", parameters=(CALLABLE,), returns=NONE), is_builtin=True),

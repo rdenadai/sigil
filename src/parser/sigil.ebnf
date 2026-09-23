@@ -308,7 +308,7 @@ type_parameter = identifier | bounded_type_parameter;
 bounded_type_parameter = identifier, colon, type;
 
 literal = integer_literal | float_literal | complex_literal
-        | boolean_literal | string_literal | byte_literal
+         | boolean_literal | string_literal | char_literal | byte_literal
         | none_literal | ellipsis_literal | string_template
         | custom_numeric_literal;
 integer_literal = digit, { digit }, [ integer_suffix ];
@@ -318,6 +318,7 @@ boolean_literal = "true" | "false";
 none_literal = "None";
 ellipsis_literal = "...";
 string_literal = single_quote, { character | escape }, single_quote;
+char_literal = "c", single_quote, { character | escape }, single_quote;
 byte_literal = "b", single_quote, { character | escape }, single_quote;
 string_template = backtick, { character | interpolation }, backtick;
 interpolation = lbrace, expression, rbrace;

@@ -77,15 +77,15 @@ def test_codegen_lowers_print_bool() -> None:
     assert "sigil_print_bool" in ir_text
 
 
-def test_codegen_lowers_len_string_via_strlen() -> None:
+def test_codegen_lowers_len_string_via_scalar_length() -> None:
     ir_text = _generate(
         """
         fn main() -> None:
             let n: int32 = len('hello')
         """
     )
-    assert 'declare i64 @"strlen"' in ir_text
-    assert "call i64 @" in ir_text and "strlen" in ir_text
+    assert 'declare i64 @"sigil_string_scalar_length"' in ir_text
+    assert "sigil_string_scalar_length" in ir_text
 
 
 def test_codegen_lowers_len_list_via_generic_runtime() -> None:

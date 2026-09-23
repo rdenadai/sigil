@@ -8,6 +8,7 @@ from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ProtocolSymbol, Va
 from src.analyzer.types import (
     BOOL,
     ArrayType,
+    CHAR,
     FLOAT32,
     FLOAT64,
     INT8,
@@ -594,9 +595,9 @@ class StatementAnalyzerMixin(AnalyzerBase):
                 bindings = (iterable_type.element,)
         elif iterable_type == STRING:
             if len(iterators) == 2:
-                bindings = (INT32, INT8)
+                bindings = (INT64, CHAR)
             else:
-                bindings = (INT8,)
+                bindings = (CHAR,)
         else:
             self._raise_error("Value is not iterable", iterable, TypeMismatchError)
         if len(iterators) not in {1, 2}:

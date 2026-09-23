@@ -21,8 +21,8 @@ for compiler-supported forms.
 
 `loop condition` checks the condition before each iteration. `break` exits the
 nearest loop; `continue` skips to the next condition check. `for` consumes
-ranges, arrays, lists, sets, and current byte-oriented strings whose loop value
-is `int8`. Direct map and
+ranges, arrays, lists, sets, and Unicode strings whose loop value is `char`.
+Direct map and
 tuple iteration is not available in the complete pipeline, and indexed binding
 does not apply to ranges.
 

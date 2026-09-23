@@ -141,7 +141,7 @@ class BuiltinsCodegenMixin:
             (tuple_value, self._void_pointer(self._type_ops_descriptor(element_type))),
             name="tuple_iterator",
         )
-        if not valid_string and node.children[0].type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
+        if node.children[0].type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
             self._release_managed(tuple_value, source_type)
         return iterator
 
@@ -648,6 +648,12 @@ class BuiltinsCodegenMixin:
         int64 = ir.IntType(64)
         int32 = ir.IntType(32)
         collection_type = self._analysis["node_types"].get(id(node.children[0]))
+        if semantic_type == STRING:
+            runtime = self.module.globals.get("sigil_string_scalar_length") or ir.Function(
+                self.module, ir.FunctionType(int64, (ir.IntType(8).as_pointer(),)), name="sigil_string_scalar_length"
+            )
+            raw_length = self._builder.call(runtime, (value,), name="string_scalar_length")
+            return self._builder.trunc(raw_length, int32, name="string_length")
         if isinstance(collection_type, CollectionType):
             kind = "set" if collection_type.name.startswith("set[") else "list"
             runtime_name = f"sigil_{kind}_len"
@@ -662,11 +668,6 @@ class BuiltinsCodegenMixin:
             )
             raw_length = self._builder.call(runtime, (value,), name="collection_length_raw")
             return self._builder.trunc(raw_length, int32, name="collection_length")
-        if isinstance(value.type, ir.PointerType) and value.type.pointee == ir.IntType(8):
-            function_type = ir.FunctionType(int64, [value.type])
-            runtime = self.module.globals.get("strlen") or ir.Function(self.module, function_type, name="strlen")
-            raw_length = self._builder.call(runtime, (value,), name="strlen_call")
-            return self._builder.trunc(raw_length, int32, name="string_length")
         raise self._error(f"len does not support argument type {value.type}")
 
     def _emit_builtin_abs(self, node: ASTNode) -> ir.Value:

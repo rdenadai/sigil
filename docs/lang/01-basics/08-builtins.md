@@ -33,9 +33,8 @@ used throughout the corpus. See [`08-builtins-and-casts.sl`](../../examples/01-b
 [`09-ranges.sl`](../../examples/02-intermediate/09-ranges.sl), and the native
 coverage in [`test_native_builtins.py`](../../../tests/e2e/test_native_builtins.py).
 
-The language design intends Unicode scalar counting for strings. The current
-runtime uses NUL-terminated byte storage, so do not rely on Unicode length or
-NUL-safe strings yet. Lazy iterator functions such as `transform`, `filter`, and
+String length counts Unicode scalar values, and embedded NUL values are
+preserved. Lazy iterator functions such as `transform`, `filter`, and
 `to_list` are future design, not current built-ins. They are documented in
 [SEP-029](../../proposals/029-lazy-pipeline-operations.md).
 

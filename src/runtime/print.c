@@ -38,12 +38,13 @@ void sigil_print_bool(int value) {
     printf("%s\n", value ? "true" : "false");
 }
 
-void sigil_print_string(const char *value) {
+void sigil_print_string(const sigil_string *value) {
     if (value == NULL) {
         printf("null\n");
         return;
     }
-    printf("%s\n", value);
+    fwrite(sigil_string_bytes(value), 1, (size_t)sigil_string_byte_length(value), stdout);
+    fputc('\n', stdout);
 }
 
 void sigil_assert_fail(const char *message) {
