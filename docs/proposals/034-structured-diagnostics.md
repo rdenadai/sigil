@@ -110,4 +110,4 @@ the `sigilc.diagnostics/1` envelope.
 - [Effects](022-effects.md)
 - [Linear and Affine Values](025-linear-types.md)
 - [Language reference](../lang/README.md)
-- [SEP index](../SEP-INDEX.md)
+- [SEP index](README.md#sep-index)

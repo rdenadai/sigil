@@ -103,4 +103,4 @@ for future LSP `textDocument/formatting` support.
 - [Comments and Layout](001-comments-and-layout.md)
 - [Modules and Imports](013-modules.md)
 - [Language reference](../lang/README.md)
-- [SEP index](../SEP-INDEX.md)
+- [SEP index](README.md#sep-index)

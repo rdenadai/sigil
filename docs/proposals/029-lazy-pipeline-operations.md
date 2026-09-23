@@ -214,4 +214,4 @@ from future mutation-error codes and native error observation details.
 - [Collections and Generic Types](009-collections.md)
 - [Result and Try](018-result-and-try.md)
 - [Language guide](../lang/README.md)
-- [SEP index](../SEP-INDEX.md)
+- [SEP index](README.md#sep-index)

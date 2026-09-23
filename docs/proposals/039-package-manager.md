@@ -116,4 +116,4 @@ single-file execution. Network registry and publishing are separate milestones.
 - [Built-in Formatter](035-formatter.md)
 - [Built-in Test Runner](037-test-runner.md)
 - [Language reference](../lang/README.md)
-- [SEP index](../SEP-INDEX.md)
+- [SEP index](README.md#sep-index)

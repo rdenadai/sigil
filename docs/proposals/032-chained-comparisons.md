@@ -108,4 +108,4 @@ operator set and align with the precedence layers in
 - [Operators and Assignment](004-operators.md)
 - [Control Flow](006-control-flow.md)
 - [Language reference](../lang/README.md)
-- [SEP index](../SEP-INDEX.md)
+- [SEP index](README.md#sep-index)
