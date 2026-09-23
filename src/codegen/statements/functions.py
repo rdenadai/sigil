@@ -76,6 +76,9 @@ class FunctionsCodegenMixin:
             elif statement.type == ASTType.CONDITIONAL_STATEMENT:
                 if self._emit_conditional(statement, function_name, is_main):
                     return True
+            elif statement.type == ASTType.MATCH_STATEMENT:
+                if self._emit_match_statement(statement, function_name, is_main):
+                    return True
             elif statement.type == ASTType.RETURN_STATEMENT:
                 if self._constructor_inline:
                     self._builder.branch(self._constructor_inline_exit)
@@ -99,7 +102,8 @@ class FunctionsCodegenMixin:
                     self._emit_expression(
                         statement.children[0],
                         current_return_type
-                        if isinstance(current_return_type, (ArrayType, OptionType, ResultType))
+                        if statement.children[0].type == ASTType.MATCH_EXPRESSION
+                        or isinstance(current_return_type, (ArrayType, OptionType, ResultType))
                         or self._protocol_value_type(current_return_type)
                         else None,
                     )

@@ -40,6 +40,8 @@ class CoreCodegenMixin:
 
     def _emit_expression(self, node: ASTNode, expected_type: object | None = None) -> ir.Value:
         """Emit LLVM for an expression node."""
+        if node.type == ASTType.MATCH_EXPRESSION:
+            return self._emit_match_expression(node, expected_type)
         if node.type == ASTType.PIPE_EXPRESSION:
             left, rhs = node.children
             if rhs.type not in {ASTType.IDENTIFIER, ASTType.CALL_EXPRESSION}:
