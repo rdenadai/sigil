@@ -132,4 +132,4 @@ reuse `tuple_pattern`, `struct_pattern`, `ellipsis_literal`, record typing, and
 - [Result and Try](018-result-and-try.md)
 - [Linear and Affine Values](025-linear-types.md)
 - [Language reference](../lang/README.md)
-- [SEP index](../SEP-INDEX.md)
+- [SEP index](README.md#sep-index)

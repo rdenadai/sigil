@@ -40,7 +40,7 @@ docs/
   lang/        user-facing language guide; current and proposed language behavior
   proposals/   every SEP, including implemented and incomplete designs
   examples/    compiler corpus; runnable .sl samples and strict xfails
-  SEP-INDEX.md global index of all SEPs
+  proposals/README.md global index of all SEPs
 conftest.py    shared fixtures: lex, parse, find_first, find_all
 pyproject.toml requires-python >=3.13; deps: llvmlite
                dev: ruff, mypy, pytest, pytest-cov
@@ -160,7 +160,7 @@ Rules:
 
 Every SEP lives in `docs/proposals/`, regardless of status. SEP IDs are global
 and stable; they do not depend on the user-guide structure or reading order.
-The global index is `docs/SEP-INDEX.md`. The `docs/lang/` tree is user-facing
+The global index is `docs/proposals/README.md`. The `docs/lang/` tree is user-facing
 language documentation and may describe current and proposed behavior.
 
 `docs/examples/` is the compiler example corpus, not a promise that every
@@ -192,7 +192,7 @@ The page title is the H1; do not duplicate it in frontmatter.
 
 When a proposal is accepted, keep it in `docs/proposals/`, fill `approved:`,
 and bump `status` from `accepted` to `partial` or `implemented` as the
-pipeline fills in. Add or update its `docs/SEP-INDEX.md` entry. Promote
+pipeline fills in. Add or update its `docs/proposals/README.md` entry. Promote
 end-to-end behavior into `docs/lang/` separately as user documentation.
 
 ## Known state (do not fix opportunistically)

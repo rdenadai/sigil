@@ -100,4 +100,4 @@ layer over existing AST and semantic state, with no new language constructs.
 - [Structured Type Diagnostics](034-structured-diagnostics.md)
 - [Modules and Imports](013-modules.md)
 - [Language reference](../lang/README.md)
-- [SEP index](../SEP-INDEX.md)
+- [SEP index](README.md#sep-index)

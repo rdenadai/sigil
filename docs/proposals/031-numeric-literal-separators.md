@@ -103,4 +103,4 @@ remain outstanding.
 - [Primitive Types](003-primitive-types.md)
 - [Custom Numeric Literals](020-custom-numeric-literals.md)
 - [Language reference](../lang/README.md)
-- [SEP index](../SEP-INDEX.md)
+- [SEP index](README.md#sep-index)

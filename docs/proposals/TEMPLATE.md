@@ -47,4 +47,4 @@ while the user-facing documentation remains in `docs/lang/`.
 ## See also
 
 - [Language reference](../lang/README.md)
-- [SEP index](../SEP-INDEX.md)
+- [SEP index](README.md#sep-index)

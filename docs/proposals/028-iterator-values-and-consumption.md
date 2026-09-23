@@ -212,4 +212,4 @@ user-defined iterators.
 - [Async, Await, and Yield](023-async-await-yield.md)
 - [Lazy Pipeline Operations](029-lazy-pipeline-operations.md)
 - [Language guide](../lang/README.md)
-- [SEP index](../SEP-INDEX.md)
+- [SEP index](README.md#sep-index)

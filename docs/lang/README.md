@@ -58,7 +58,6 @@ strict xfails at their known parser, semantic, or code-generation stage.
 ## Related Material
 
 - [Example index](../examples/README.md)
-- [SEP index](../SEP-INDEX.md)
 - [Language proposals](../proposals/README.md)
 - [Normative grammar](../../src/parser/sigil.ebnf)
 

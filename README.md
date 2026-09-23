@@ -19,7 +19,7 @@ The user-facing reference is organized by feature complexity in
 [`docs/lang/`](docs/lang/README.md). Runnable examples live in
 [`docs/examples/`](docs/examples/README.md); future, partial, reserved, and
 rejected features live in [`docs/proposals/`](docs/proposals/README.md),
-indexed in [`docs/SEP-INDEX.md`](docs/SEP-INDEX.md).
+indexed in the [proposal index](docs/proposals/README.md#sep-index).
 
 ## Requirements
 

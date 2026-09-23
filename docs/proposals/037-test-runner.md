@@ -109,4 +109,4 @@ effect mocking.
 - [Effects](022-effects.md)
 - [Regions and Cleanup](024-regions.md)
 - [Language reference](../lang/README.md)
-- [SEP index](../SEP-INDEX.md)
+- [SEP index](README.md#sep-index)

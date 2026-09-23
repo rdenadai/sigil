@@ -370,4 +370,4 @@ erased runtime, export dispatcher, or public ABI is implemented yet.
 - [Modules and Imports](013-modules.md)
 - [Result and Try](018-result-and-try.md)
 - [Language guide](../lang/README.md)
-- [SEP index](../SEP-INDEX.md)
+- [SEP index](README.md#sep-index)
