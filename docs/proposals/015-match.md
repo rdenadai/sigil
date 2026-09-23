@@ -1,14 +1,14 @@
 ---
 sep: 015
-status: partial
+status: implemented
 proposed: 2026-09-11
 approved: 2026-09-12
-implemented: 
+implemented: 2026-09-22
 superseded-by:
 ---
 # Match
 
-> **Status:** partial
+> **Status:** implemented
 
 The parser accepts an indented `match` statement with expression arms and a
 `match` expression in a declaration or return position. Patterns include
@@ -29,14 +29,26 @@ let label = match value:
   _ => 'other'
 ```
 
-The complete syntax is defined in `src/parser/sigil.ebnf`. Code generation
-remains separate work.
+The complete syntax is defined in `src/parser/sigil.ebnf`. Match lowering
+evaluates the subject once, tests arms in source order, evaluates guards after
+structural bindings, and joins expression results with a typed LLVM `phi`.
+Statement arms evaluate and discard their results before joining at the merge
+block.
 
 ## Edge cases
 
 - The wildcard `_` must be the final arm; non-final `_` is rejected.
 - Identifier patterns bind the matched value into the arm body and
   any guard on the same arm.
+- OR-pattern alternatives must define the same bindings with the same types.
+- A pattern name cannot be bound more than once in one arm.
+- Range endpoints must be integer constants matching the subject type, and
+  the start cannot exceed the end.
+- Struct fields must be unique and must exist on the matched class; omitted
+  fields are allowed.
+- An unguarded irrefutable pattern makes all following arms unreachable.
+- `match` statements discard arm results. Use `return match value:` when a
+  function must return the selected value.
 
 ## See also
 
