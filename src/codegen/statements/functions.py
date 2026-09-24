@@ -126,6 +126,7 @@ class FunctionsCodegenMixin:
                     self._retain_managed(value, return_type)
                 active_handler = getattr(self, "_active_try_handler", None)
                 if active_handler is not None and active_handler.get("return_finally") is not None:
+                    active_handler["return_used"] = True
                     self._builder.store(value, active_handler["return_slot"])
                     self._release_lists()
                     self._builder.branch(active_handler["return_finally"])
@@ -157,7 +158,13 @@ class FunctionsCodegenMixin:
                 cleanup_snapshot = self._loop_targets[-1][2]
                 self._release_tracked_since(cleanup_snapshot)
                 self._discard_tracked_since(cleanup_snapshot)
-                self._builder.branch(self._loop_targets[-1][1])
+                active_handler = getattr(self, "_active_try_handler", None)
+                if active_handler is not None and active_handler.get("terminal_exits") is not None:
+                    terminal_block = self._builder.function.append_basic_block("try_break_finally")
+                    self._builder.branch(terminal_block)
+                    active_handler["terminal_exits"].append((terminal_block, self._loop_targets[-1][1]))
+                else:
+                    self._builder.branch(self._loop_targets[-1][1])
                 return True
             elif statement.type == ASTType.CONTINUE_STATEMENT:
                 if not self._loop_targets:
@@ -165,7 +172,13 @@ class FunctionsCodegenMixin:
                 cleanup_snapshot = self._loop_targets[-1][2]
                 self._release_tracked_since(cleanup_snapshot)
                 self._discard_tracked_since(cleanup_snapshot)
-                self._builder.branch(self._loop_targets[-1][0])
+                active_handler = getattr(self, "_active_try_handler", None)
+                if active_handler is not None and active_handler.get("terminal_exits") is not None:
+                    terminal_block = self._builder.function.append_basic_block("try_continue_finally")
+                    self._builder.branch(terminal_block)
+                    active_handler["terminal_exits"].append((terminal_block, self._loop_targets[-1][0]))
+                else:
+                    self._builder.branch(self._loop_targets[-1][0])
                 return True
             elif statement.type == ASTType.FOR_STATEMENT:
                 if self._emit_for(statement, function_name, is_main):
@@ -206,12 +219,15 @@ class FunctionsCodegenMixin:
             return_finally = self._builder.function.append_basic_block("try_return_finally")
             return_slot = self._builder.alloca(self._llvm_type(current_return_type), name="try_return_slot")
         previous_handler = getattr(self, "_active_try_handler", None)
-        self._active_try_handler = {
+        handler_state = {
             "dispatch": dispatch_block,
             "error_slot": error_slot,
             "return_finally": return_finally,
             "return_slot": return_slot,
+            "return_used": False,
+            "terminal_exits": [] if finally_clause is not None else None,
         }
+        self._active_try_handler = handler_state
         try:
             protected_terminated = self._emit_function_block(node.value, function_name, is_main)
         finally:
@@ -230,7 +246,22 @@ class FunctionsCodegenMixin:
             else:
                 self._discard_tracked_since(finally_snapshot)
 
-            if protected_terminated:
+            for terminal_block, target_block in handler_state["terminal_exits"]:
+                self._builder.position_at_end(terminal_block)
+                terminal_snapshot = self._cleanup_snapshot()
+                terminal_finally_terminated = self._emit_function_block(finally_clause.children, function_name, is_main)
+                if not terminal_finally_terminated and not self._builder.block.is_terminated:
+                    self._release_tracked_since(terminal_snapshot)
+                    self._discard_tracked_since(terminal_snapshot)
+                    self._builder.branch(target_block)
+                else:
+                    self._discard_tracked_since(terminal_snapshot)
+
+            if not handler_state["return_used"]:
+                self._builder.position_at_end(return_finally)
+                self._builder.unreachable()
+
+            if protected_terminated and handler_state["return_used"]:
                 self._builder.position_at_end(return_finally)
                 return_snapshot = self._cleanup_snapshot()
                 return_finally_terminated = self._emit_function_block(finally_clause.children, function_name, is_main)
@@ -265,6 +296,7 @@ class FunctionsCodegenMixin:
             self._active_try_handler = {
                 "return_finally": return_finally,
                 "return_slot": return_slot,
+                "return_used": False,
             }
             try:
                 caught_terminated = self._emit_function_block(clause.children, function_name, is_main)

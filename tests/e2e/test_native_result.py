@@ -151,6 +151,29 @@ def test_native_result_catch_return_runs_finally_before_returning(tmp_path: Path
     assert result.stdout == "finally\ntrue\n"
 
 
+def test_native_result_break_runs_finally_before_leaving_loop(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """
+        fn compute() -> Result[None, string]:
+            loop true:
+                try:
+                    break
+                finally:
+                    print('finally')
+            return Ok(None)
+
+        fn main() -> None:
+            let result: Result[None, string] = compute()
+            print(result == Ok(None))
+        """,
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "finally\ntrue\n"
+
+
 def test_native_result_managed_success_payload_survives_try(tmp_path: Path) -> None:
     result = run_program(
         tmp_path,
