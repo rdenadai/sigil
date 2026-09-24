@@ -920,7 +920,11 @@ class StatementParserMixin:
 
         if token.type in {TokenKeyword.LET, TokenKeyword.CONST}:
             return self._assignment()
-        if token.type == TokenKeyword.TRY:
+        if (
+            token.type == TokenKeyword.TRY
+            and self._next_token() is not None
+            and self._next_token().type == TokenDelimiter.COLON
+        ):
             return self._try_statement()
         if token.type in {TokenKeyword.FN, TokenKeyword.FUNCTION}:
             return self._function_statement()
