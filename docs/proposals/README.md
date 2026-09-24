@@ -74,7 +74,7 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [015](015-match.md) | Match | implemented | 2026-09-11 | 2026-09-12 | 2026-09-22 | |
 | [016](016-records.md) | Records | implemented | 2026-09-11 | 2026-09-18 | 2026-09-18 | |
 | [017](017-protocols.md) | Protocols | implemented | 2026-09-11 | 2026-09-11 | 2026-09-18 | |
-| [018](018-result-and-try.md) | Result and Try | partial | 2026-09-11 | 2026-09-12 |  | |
+| [018](018-result-and-try.md) | Result and Try | implemented | 2026-09-11 | 2026-09-12 | 2026-09-24 | |
 | [019](019-junctions.md) | Junctions | reserved | 2026-09-11 |  |  | |
 | [020](020-custom-numeric-literals.md) | Custom Numeric Literals | reserved | 2026-09-11 |  |  | |
 | [021](021-generics.md) | Generics | implemented | 2026-09-15 | 2026-09-15 | 2026-09-22 | |

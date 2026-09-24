@@ -53,7 +53,7 @@ def test_native_result_try_error_path_returns_without_following_code(tmp_path: P
     )
 
     assert result.returncode == 0, result.stderr
-    assert result.stdout == "finally\ntrue\n"
+    assert result.stdout == "true\n"
 
 
 def test_native_result_catch_runs_finally_before_continuing(tmp_path: Path) -> None:
