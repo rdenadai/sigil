@@ -1,6 +1,6 @@
 # Built-in Functions
 
-**Status: partial.** See [SEP-008](../../proposals/008-builtins.md).
+**Status: implemented.** See [SEP-008](../../proposals/008-builtins.md).
 
 Built-ins provide common operations without imports. They are type checked like
 ordinary calls and are available from every source file.

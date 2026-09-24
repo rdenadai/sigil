@@ -1,21 +1,21 @@
 ---
 sep: 011
-status: partial
+status: implemented
 proposed: 2026-09-11
 approved: 2026-09-11
-implemented: 
+implemented: 2026-09-14
 superseded-by:
 ---
 # Pipe Operator
 
-> **Status:** partial
+> **Status:** implemented
 
 ## Overview
 
 The pipe operator connects a left expression to a restricted right-hand form.
 The parser stores a `PIPE_EXPRESSION` node for each link and keeps chains
-left-nested. Value forwarding and placeholder substitution are later-stage
-semantics, not parser behavior.
+left-nested. Value forwarding and placeholder substitution are handled during
+semantic analysis and code generation.
 
 ## Syntax
 

@@ -1,16 +1,15 @@
 ---
 sep: 006
-status: partial
+status: implemented
 proposed: 2026-09-11
 approved: 2026-09-11
-implemented:
+implemented: 2026-09-22
 superseded-by:
 ---
 # Control Flow
 
-> **Status:** partial
-> ranges, arrays, lists, sets, and strings. Iterator values, tuples, and maps
-> use the proposals linked below until their runtime stages are implemented.
+> **Status:** implemented. Iterator values, tuples, maps, and Unicode strings
+> use the runtime contracts defined by their linked proposals.
 
 ## Overview
 

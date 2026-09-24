@@ -6,9 +6,9 @@ pipelines, and object-oriented code.
 
 ## Chapters
 
-1. [Collections](01-collections.md) - partial
-2. [Ranges and iteration](02-ranges.md) - partial
-3. [Pipe expressions](03-pipes.md) - partial
+1. [Collections](01-collections.md) - implemented
+2. [Ranges and iteration](02-ranges.md) - implemented
+3. [Pipe expressions](03-pipes.md) - implemented
 4. [Classes and inheritance](04-classes.md) - implemented
 5. [Modules and imports](05-modules.md) - partial
 6. [Decorators](06-decorators.md) - partial; parser-supported

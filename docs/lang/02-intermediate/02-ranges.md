@@ -1,6 +1,6 @@
 # Ranges and Iteration
 
-**Status: partial.** See [SEP-010](../../proposals/010-ranges.md).
+**Status: implemented.** See [SEP-010](../../proposals/010-ranges.md).
 
 An exclusive range uses `..`; an inclusive range uses `..=`. Ranges are most
 often consumed by `for`, including indexed loops where the index is available

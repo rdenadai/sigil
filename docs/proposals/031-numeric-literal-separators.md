@@ -2,13 +2,14 @@
 sep: 031
 status: partial
 proposed: 2026-09-22
-approved:
+approved: 2026-09-23
 implemented:
 superseded-by:
 ---
 # Numeric Literal Separators
 
-> **Status:** proposed
+> **Status:** partial. Numeric separators work in the lexer, analyzer, and
+> codegen; the normative grammar still needs the separator contract.
 
 ## Motivation
 

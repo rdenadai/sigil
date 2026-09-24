@@ -1,6 +1,6 @@
 # Collections
 
-**Status: partial.** See [SEP-009](../../proposals/009-collections.md).
+**Status: implemented.** See [SEP-009](../../proposals/009-collections.md).
 
 Sigil provides lists, fixed-size arrays, tuples, sets, and maps. Collection
 element types are explicit or inferred from their values. Collections can be
