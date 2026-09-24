@@ -53,6 +53,17 @@ void sigil_assert_fail(const char *message) {
     abort();
 }
 
+void sigil_pipeline_error_report(void *error) {
+    sigil_pipeline_error_value *pipeline_error = error;
+    fprintf(
+        stderr,
+        "pipeline error [%s]: %s\n",
+        pipeline_error == NULL || pipeline_error->code == NULL ? "unknown" : pipeline_error->code,
+        pipeline_error == NULL || pipeline_error->message == NULL ? "unknown pipeline error" : pipeline_error->message
+    );
+    fflush(stderr);
+}
+
 void sigil_print_complex(double real, double imag) {
     if (imag < 0.0) {
         printf("%g%gi\n", real, imag);

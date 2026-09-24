@@ -12,6 +12,21 @@ class FunctionsCodegenMixin:
     def _main_result_status(self, value):
         tag = self._builder.extract_value(value, 0, name="main_result_tag")
         is_ok = self._builder.icmp_unsigned("==", tag, ir.Constant(ir.IntType(8), 1))
+        error = self._builder.extract_value(value, 2, name="main_result_error")
+        report = self.module.globals.get("sigil_pipeline_error_report") or ir.Function(
+            self.module,
+            ir.FunctionType(ir.VoidType(), (ir.IntType(8).as_pointer(),)),
+            name="sigil_pipeline_error_report",
+        )
+        report_block = self._builder.function.append_basic_block("main_result_report")
+        status_block = self._builder.function.append_basic_block("main_result_status")
+        self._builder.cbranch(is_ok, status_block, report_block)
+        self._builder.position_at_end(report_block)
+        if error.type != ir.IntType(8).as_pointer():
+            error = self._builder.bitcast(error, ir.IntType(8).as_pointer(), name="main_result_error_pointer")
+        self._builder.call(report, (error,))
+        self._builder.branch(status_block)
+        self._builder.position_at_end(status_block)
         return self._builder.zext(self._builder.xor(is_ok, ir.Constant(ir.IntType(1), 1)), ir.IntType(32))
 
     def _save_local_scope(self):

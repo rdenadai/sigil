@@ -23,10 +23,26 @@ struct SigilIterator {
     uint64_t refcount;
 };
 
-static uint8_t iterator_error;
+static sigil_pipeline_error_value iterator_error = {
+    "source_mutated",
+    "source mutated during iteration",
+};
 
-void *sigil_pipeline_error(void) {
+sigil_pipeline_error_value *sigil_pipeline_error(void) {
     return &iterator_error;
+}
+
+void sigil_pipeline_error_set(uint8_t code) {
+    if (code == 1) {
+        iterator_error.code = "negative_take";
+        iterator_error.message = "take count must be non-negative";
+    } else if (code == 2) {
+        iterator_error.code = "negative_skip";
+        iterator_error.message = "skip count must be non-negative";
+    } else {
+        iterator_error.code = "source_mutated";
+        iterator_error.message = "source mutated during iteration";
+    }
 }
 
 static void *sigil_iterator_new(
@@ -267,6 +283,7 @@ static void *sigil_adapter_new(void *source, const sigil_type_ops *ops, int64_t 
     iterator->map = 0;
     iterator->adapter = 1;
     iterator->adapter_error = count < 0 ? 2 : 0;
+    if (count < 0) sigil_pipeline_error_set(skip ? 2 : 1);
     iterator->index = 0;
     iterator->refcount = 1;
     return iterator;
