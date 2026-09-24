@@ -53,7 +53,7 @@ def test_native_result_try_error_path_returns_without_following_code(tmp_path: P
     )
 
     assert result.returncode == 0, result.stderr
-    assert result.stdout == "true\n"
+    assert result.stdout == "finally\ntrue\n"
 
 
 def test_native_result_catch_runs_finally_before_continuing(tmp_path: Path) -> None:
@@ -143,6 +143,30 @@ def test_native_result_catch_return_runs_finally_before_returning(tmp_path: Path
         fn main() -> None:
             let result: Result[int32, string] = compute()
             print(result == Ok(0))
+        """,
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "finally\ntrue\n"
+
+
+def test_native_result_catch_return_has_finally_cfg_when_body_falls_through(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """
+        fn compute() -> Result[int32, string]:
+            try:
+                let value: int32 = 1
+            catch Err(error):
+                return Ok(0)
+            finally:
+                print('finally')
+            return Ok(1)
+
+        fn main() -> None:
+            let result: Result[int32, string] = compute()
+            print(result == Ok(1))
         """,
         capture_native_output=True,
     )

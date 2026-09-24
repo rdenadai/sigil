@@ -484,7 +484,12 @@ class StatementAnalyzerMixin(AnalyzerBase):
             self._safe_visit(statement)
 
         error_types = self._try_error_types(node.value)
-        error_type = error_types[0] if error_types else UnknownType("unknown Result error")
+        if error_types:
+            error_type = error_types[0]
+        elif self._function_return_types and isinstance(self._function_return_types[-1], ResultType):
+            error_type = self._function_return_types[-1].error
+        else:
+            error_type = UnknownType("unknown Result error")
         for clause in node.children:
             if clause.type == ASTType.CATCH_CLAUSE:
                 previous_scope = self.current_scope

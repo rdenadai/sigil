@@ -242,6 +242,7 @@ class FunctionsCodegenMixin:
             "return_used": False,
             "terminal_exits": [] if finally_clause is not None else None,
         }
+        return_finally_emitted = False
         self._active_try_handler = handler_state
         try:
             protected_terminated = self._emit_function_block(node.value, function_name, is_main)
@@ -272,10 +273,6 @@ class FunctionsCodegenMixin:
                 else:
                     self._discard_tracked_since(terminal_snapshot)
 
-            if not handler_state["return_used"]:
-                self._builder.position_at_end(return_finally)
-                self._builder.unreachable()
-
             if protected_terminated and handler_state["return_used"]:
                 self._builder.position_at_end(return_finally)
                 return_snapshot = self._cleanup_snapshot()
@@ -291,6 +288,7 @@ class FunctionsCodegenMixin:
                         self._builder.ret(returned)
                 else:
                     self._discard_tracked_since(return_snapshot)
+                return_finally_emitted = True
 
         self._builder.position_at_end(dispatch_block)
         error_value = self._builder.load(error_slot, name="try_error")
@@ -308,11 +306,7 @@ class FunctionsCodegenMixin:
             elif clause.value is not None:
                 self._emit_match_bindings(clause.value, error_value, error_type)
             previous_catch_handler = getattr(self, "_active_try_handler", None)
-            self._active_try_handler = {
-                "return_finally": return_finally,
-                "return_slot": return_slot,
-                "return_used": False,
-            }
+            self._active_try_handler = handler_state
             try:
                 caught_terminated = self._emit_function_block(clause.children, function_name, is_main)
             finally:
@@ -338,6 +332,30 @@ class FunctionsCodegenMixin:
                         self._discard_tracked_since(finally_snapshot)
                 has_fallthrough = True
             self._builder.position_at_end(next_block)
+
+        if finally_clause is not None and handler_state["return_used"] and not return_finally_emitted:
+            dispatch_tail = self._builder.block
+            self._builder.position_at_end(return_finally)
+            return_snapshot = self._cleanup_snapshot()
+            return_finally_terminated = self._emit_function_block(finally_clause.children, function_name, is_main)
+            if not return_finally_terminated and not self._builder.block.is_terminated:
+                self._release_tracked_since(return_snapshot)
+                self._discard_tracked_since(return_snapshot)
+                returned = self._builder.load(return_slot, name="try_return_value")
+                self._release_lists()
+                if is_main and isinstance(current_return_type, ResultType):
+                    self._builder.ret(self._main_result_status(returned))
+                else:
+                    self._builder.ret(returned)
+            else:
+                self._discard_tracked_since(return_snapshot)
+            return_finally_emitted = True
+            self._builder.position_at_end(dispatch_tail)
+        elif finally_clause is not None and not handler_state["return_used"]:
+            dispatch_tail = self._builder.block
+            self._builder.position_at_end(return_finally)
+            self._builder.unreachable()
+            self._builder.position_at_end(dispatch_tail)
 
         if finally_clause is not None:
             error_finally = self._builder.function.append_basic_block("try_finally_error")
