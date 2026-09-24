@@ -79,6 +79,9 @@ class FunctionsCodegenMixin:
             elif statement.type == ASTType.MATCH_STATEMENT:
                 if self._emit_match_statement(statement, function_name, is_main):
                     return True
+            elif statement.type == ASTType.TRY_STATEMENT:
+                if self._emit_try_statement(statement, function_name, is_main):
+                    return True
             elif statement.type == ASTType.RETURN_STATEMENT:
                 if self._constructor_inline:
                     self._builder.branch(self._constructor_inline_exit)
@@ -170,3 +173,99 @@ class FunctionsCodegenMixin:
             elif statement.type not in {ASTType.NEWLINE}:
                 raise self._error(f"Unsupported statement in function: {statement.type}")
         return False
+
+    def _emit_try_statement(self, node, function_name: str, is_main: bool = False) -> bool:
+        """Lower a Result handler without a finally clause."""
+        error_type = self._try_error_type(node.value)
+        catches = [clause for clause in node.children if clause.type == ASTType.CATCH_CLAUSE]
+        finally_clause = next(
+            (clause for clause in node.children if clause.type == ASTType.FINALLY_CLAUSE),
+            None,
+        )
+        current_return_type = getattr(self, "_current_return_type", None)
+        if error_type is None and isinstance(current_return_type, ResultType):
+            error_type = current_return_type.error
+        if error_type is None and catches:
+            raise self._error("try statement requires a Result expression")
+        if error_type is None:
+            raise self._error("try statement requires a Result return type")
+        error_slot = self._builder.alloca(self._llvm_type(error_type), name="try_error_slot")
+        dispatch_block = self._builder.function.append_basic_block("try_dispatch")
+        merge_block = self._builder.function.append_basic_block("try_merge")
+        normal_target = merge_block
+        if finally_clause is not None:
+            normal_target = self._builder.function.append_basic_block("try_finally")
+        previous_handler = getattr(self, "_active_try_handler", None)
+        self._active_try_handler = {"dispatch": dispatch_block, "error_slot": error_slot}
+        try:
+            protected_terminated = self._emit_function_block(node.value, function_name, is_main)
+        finally:
+            self._active_try_handler = previous_handler
+        if not protected_terminated and not self._builder.block.is_terminated:
+            self._builder.branch(normal_target)
+
+        if finally_clause is not None:
+            self._builder.position_at_end(normal_target)
+            finally_terminated = self._emit_function_block(finally_clause.children, function_name, is_main)
+            if not finally_terminated and not self._builder.block.is_terminated:
+                self._builder.branch(merge_block)
+
+        self._builder.position_at_end(dispatch_block)
+        error_value = self._builder.load(error_slot, name="try_error")
+        has_fallthrough = not protected_terminated
+        for index, clause in enumerate(catches):
+            catch_block = self._builder.function.append_basic_block(f"try_catch_{index}")
+            next_block = self._builder.function.append_basic_block(f"try_next_catch_{index}")
+            condition = self._emit_catch_pattern(clause.value, error_value, error_type)
+            self._builder.cbranch(condition, catch_block, next_block)
+            self._builder.position_at_end(catch_block)
+            saved_scope = self._save_local_scope()
+            snapshot = self._cleanup_snapshot()
+            if clause.value is not None and clause.value.type == ASTType.RESULT_PATTERN:
+                self._emit_match_bindings(clause.value.children[0], error_value, error_type)
+            elif clause.value is not None:
+                self._emit_match_bindings(clause.value, error_value, error_type)
+            caught_terminated = self._emit_function_block(clause.children, function_name, is_main)
+            if not self._builder.block.is_terminated:
+                self._release_tracked_since(snapshot)
+            self._discard_tracked_since(snapshot)
+            self._restore_local_scope(saved_scope)
+            if not caught_terminated and not self._builder.block.is_terminated:
+                self._builder.branch(merge_block)
+                has_fallthrough = True
+            self._builder.position_at_end(next_block)
+
+        propagated = ir.Constant(self._llvm_type(self._current_return_type), None)
+        propagated = self._builder.insert_value(propagated, ir.Constant(ir.IntType(8), 0), 0)
+        propagated = self._builder.insert_value(propagated, error_value, 2)
+        self._release_lists()
+        if is_main and isinstance(self._current_return_type, ResultType):
+            self._builder.ret(self._main_result_status(propagated))
+        else:
+            self._builder.ret(propagated)
+        self._builder.position_at_end(merge_block)
+        if not has_fallthrough:
+            self._builder.unreachable()
+            return True
+        return False
+
+    def _try_error_type(self, nodes):
+        pending = list(nodes)
+        while pending:
+            current = pending.pop()
+            if not hasattr(current, "children"):
+                continue
+            semantic_type = self._analysis["node_types"].get(id(current))
+            if isinstance(semantic_type, ResultType):
+                return semantic_type.error
+            pending.extend(child for child in current.children if hasattr(child, "children"))
+        return None
+
+    def _emit_catch_pattern(self, pattern, value, semantic_type):
+        if pattern is None or pattern.type == ASTType.WILDCARD_PATTERN:
+            return ir.Constant(ir.IntType(1), 1)
+        if pattern.type == ASTType.RESULT_PATTERN:
+            if pattern.value == "Ok":
+                return ir.Constant(ir.IntType(1), 0)
+            return self._emit_match_pattern(pattern.children[0], value, semantic_type)
+        return self._emit_match_pattern(pattern, value, semantic_type)

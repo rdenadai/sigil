@@ -45,7 +45,12 @@ class ResultCodegenMixin:
         propagated = self._builder.insert_value(propagated, ir.Constant(ir.IntType(8), 0), 0)
         propagated = self._builder.insert_value(propagated, error_value, 2)
         self._release_lists()
-        if self._builder.function.name == "main":
+        handler = getattr(self, "_active_try_handler", None)
+        if handler is not None:
+            self._builder.store(error_value, handler["error_slot"])
+            self._release_lists()
+            self._builder.branch(handler["dispatch"])
+        elif self._builder.function.name == "main":
             self._builder.ret(self._main_result_status(propagated))
         else:
             self._builder.ret(propagated)

@@ -298,6 +298,38 @@ def test_codegen_supports_try_in_result_main() -> None:
     binding.parse_assembly(ir_text).verify()
 
 
+def test_codegen_recovers_try_error_in_catch_handler() -> None:
+    ir_text = generate(
+        """
+        fn compute() -> Result[int32, string]:
+            try:
+                let value: int32 = try Err('bad')
+                return Ok(value)
+            catch Err(error):
+                return Ok(0)
+        """
+    )
+
+    binding.parse_assembly(ir_text).verify()
+    assert "try_catch" in ir_text
+
+
+def test_codegen_runs_finally_on_normal_try_exit() -> None:
+    ir_text = generate(
+        """
+        fn compute() -> Result[int32, string]:
+            try:
+                let value: int32 = 1
+            finally:
+                let finished: string = 'yes'
+            return Ok(value)
+        """
+    )
+
+    binding.parse_assembly(ir_text).verify()
+    assert "try_finally" in ir_text
+
+
 def test_try_retains_borrowed_result_error_before_local_cleanup() -> None:
     ir_text = generate(
         """
