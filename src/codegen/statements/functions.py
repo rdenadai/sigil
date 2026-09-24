@@ -206,9 +206,14 @@ class FunctionsCodegenMixin:
 
         if finally_clause is not None:
             self._builder.position_at_end(normal_target)
+            finally_snapshot = self._cleanup_snapshot()
             finally_terminated = self._emit_function_block(finally_clause.children, function_name, is_main)
             if not finally_terminated and not self._builder.block.is_terminated:
+                self._release_tracked_since(finally_snapshot)
+                self._discard_tracked_since(finally_snapshot)
                 self._builder.branch(merge_block)
+            else:
+                self._discard_tracked_since(finally_snapshot)
 
         self._builder.position_at_end(dispatch_block)
         error_value = self._builder.load(error_slot, name="try_error")
@@ -231,9 +236,38 @@ class FunctionsCodegenMixin:
             self._discard_tracked_since(snapshot)
             self._restore_local_scope(saved_scope)
             if not caught_terminated and not self._builder.block.is_terminated:
-                self._builder.branch(merge_block)
+                if finally_clause is None:
+                    self._builder.branch(merge_block)
+                else:
+                    catch_finally = self._builder.function.append_basic_block(f"try_finally_catch_{index}")
+                    self._builder.branch(catch_finally)
+                    self._builder.position_at_end(catch_finally)
+                    finally_snapshot = self._cleanup_snapshot()
+                    finally_terminated = self._emit_function_block(finally_clause.children, function_name, is_main)
+                    if not finally_terminated and not self._builder.block.is_terminated:
+                        self._release_tracked_since(finally_snapshot)
+                        self._discard_tracked_since(finally_snapshot)
+                        self._builder.branch(merge_block)
+                    else:
+                        self._discard_tracked_since(finally_snapshot)
                 has_fallthrough = True
             self._builder.position_at_end(next_block)
+
+        if finally_clause is not None:
+            error_finally = self._builder.function.append_basic_block("try_finally_error")
+            self._builder.branch(error_finally)
+            self._builder.position_at_end(error_finally)
+            finally_snapshot = self._cleanup_snapshot()
+            finally_terminated = self._emit_function_block(finally_clause.children, function_name, is_main)
+            if finally_terminated:
+                self._discard_tracked_since(finally_snapshot)
+                self._builder.position_at_end(merge_block)
+                if not has_fallthrough:
+                    self._builder.unreachable()
+                    return True
+                return False
+            self._release_tracked_since(finally_snapshot)
+            self._discard_tracked_since(finally_snapshot)
 
         propagated = ir.Constant(self._llvm_type(self._current_return_type), None)
         propagated = self._builder.insert_value(propagated, ir.Constant(ir.IntType(8), 0), 0)
