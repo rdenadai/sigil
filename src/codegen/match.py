@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from llvmlite import ir
 
-from src.analyzer.types import BOOL, COMPLEX, FLOAT32, FLOAT64, INT8, INT32, INT64, TupleType
+from src.analyzer.types import BOOL, COMPLEX, FLOAT32, FLOAT64, INT8, INT32, INT64, ResultType, TupleType
 from src.lexer.token import TokenOperator
 from src.parser.schema import ASTNode, ASTType
 
@@ -137,6 +137,20 @@ class MatchCodegenMixin:
         )
 
     def _emit_match_pattern(self, pattern: ASTNode, value: ir.Value, semantic_type) -> ir.Value:
+        if pattern.type == ASTType.RESULT_PATTERN:
+            if not isinstance(semantic_type, ResultType):
+                raise self._error("Result pattern requires a Result value")
+            expected_tag = 1 if pattern.value == "Ok" else 0
+            tag = self._builder.extract_value(value, 0, name="match_result_tag")
+            tag_match = self._builder.icmp_unsigned(
+                "==", tag, ir.Constant(ir.IntType(8), expected_tag), name="match_result_tag_match"
+            )
+            payload_index = 1 if pattern.value == "Ok" else 2
+            payload = self._builder.extract_value(value, payload_index, name="match_result_payload")
+            payload_match = self._emit_match_pattern(
+                pattern.children[0], payload, semantic_type.success if pattern.value == "Ok" else semantic_type.error
+            )
+            return self._builder.and_(tag_match, payload_match, name="match_result_pattern")
         if pattern.type in {ASTType.WILDCARD_PATTERN, ASTType.IDENTIFIER_PATTERN}:
             return ir.Constant(ir.IntType(1), 1)
         if pattern.type == ASTType.BINDING_PATTERN:
@@ -208,6 +222,12 @@ class MatchCodegenMixin:
         return self._emit_typeops_equality(value, literal, semantic_type)
 
     def _emit_match_bindings(self, pattern: ASTNode, value: ir.Value, semantic_type) -> None:
+        if pattern.type == ASTType.RESULT_PATTERN:
+            payload_index = 1 if pattern.value == "Ok" else 2
+            payload_type = semantic_type.success if pattern.value == "Ok" else semantic_type.error
+            payload = self._builder.extract_value(value, payload_index, name="match_result_binding_payload")
+            self._emit_match_bindings(pattern.children[0], payload, payload_type)
+            return
         if pattern.type == ASTType.IDENTIFIER_PATTERN:
             self._define_match_binding(str(pattern.value), value, semantic_type)
             return
