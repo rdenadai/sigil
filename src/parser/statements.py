@@ -285,6 +285,51 @@ class StatementParserMixin:
 
         raise ParserError("Unexpected token in conditional", token.type, token.value, token.line, token.column)
 
+    def _try_statement(self) -> ASTNode:
+        """Parse a ``try:`` block with ``catch`` clauses and ``finally``."""
+        outer_depth = self._indentation_depth()
+        token = self._match({TokenKeyword.TRY})
+        try:
+            self._match({TokenDelimiter.COLON})
+            self._match({TokenIndentation.NEWLINE})
+            body = self._get_wrapped_block()
+            clauses: list[ASTNode] = []
+            while (current := self._current_token()) and current.type == TokenKeyword.CATCH:
+                catch_token = self._advance()
+                pattern = None
+                if (current := self._current_token()) and current.type != TokenDelimiter.COLON:
+                    pattern = self._match_pattern()
+                self._match({TokenDelimiter.COLON})
+                self._match({TokenIndentation.NEWLINE})
+                clauses.append(
+                    ASTNode(
+                        type=ASTType.CATCH_CLAUSE,
+                        value=pattern,
+                        children=self._get_wrapped_block(),
+                        token=catch_token,
+                    )
+                )
+            if (current := self._current_token()) and current.type == TokenKeyword.FINALLY:
+                finally_token = self._advance()
+                self._match({TokenDelimiter.COLON})
+                self._match({TokenIndentation.NEWLINE})
+                clauses.append(
+                    ASTNode(
+                        type=ASTType.FINALLY_CLAUSE,
+                        children=self._get_wrapped_block(),
+                        token=finally_token,
+                    )
+                )
+            if not clauses:
+                raise ParserError(
+                    "try statement requires catch or finally", token.type, token.value, token.line, token.column
+                )
+            return ASTNode(type=ASTType.TRY_STATEMENT, value=body, children=clauses, token=token)
+        except ParserError:
+            if outer_depth > 0:
+                self._synchronize_nested_block(outer_depth)
+            raise
+
     def _match_pattern_atom(self) -> ASTNode:
         token = self._current_token()
         if token is None:
@@ -319,6 +364,10 @@ class StatementParserMixin:
 
         if token.type in {TokenIdentifier.IDENTIFIER, TokenKeyword.SELF}:
             self._advance()
+            if token.value in {"Ok", "Err"} and self._accept({TokenDelimiter.LPAREN}):
+                payload = self._match_pattern()
+                self._match({TokenDelimiter.RPAREN})
+                return ASTNode(type=ASTType.RESULT_PATTERN, value=token.value, children=[payload], token=token)
             if self._accept({TokenDelimiter.LBRACE}):
                 fields: list[ASTNode] = []
                 while (field := self._current_token()) and field.type != TokenDelimiter.RBRACE:
@@ -871,6 +920,8 @@ class StatementParserMixin:
 
         if token.type in {TokenKeyword.LET, TokenKeyword.CONST}:
             return self._assignment()
+        if token.type == TokenKeyword.TRY:
+            return self._try_statement()
         if token.type in {TokenKeyword.FN, TokenKeyword.FUNCTION}:
             return self._function_statement()
         if token.type in {TokenKeyword.IF, TokenKeyword.MATCH, TokenKeyword.LOOP, TokenKeyword.FOR}:

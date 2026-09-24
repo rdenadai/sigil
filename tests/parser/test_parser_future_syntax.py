@@ -25,6 +25,42 @@ def test_indexed_for_rejects_more_than_two_bindings(parse: Callable[[str], dict[
         parse("fn main() -> None:\n    for a, b, c in items:\n        print(a, b, c)\n")
 
 
+def test_try_statement_parses_catches_and_finally(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse(
+        "fn main() -> None:\n"
+        "    try:\n"
+        "        let value = parse('42')\n"
+        "    catch Err(error):\n"
+        "        print(error)\n"
+        "    finally:\n"
+        "        print('finished')\n"
+    )
+
+    statement = find_first(ast, ASTType.TRY_STATEMENT)
+    assert statement is not None
+    assert len(statement.value) == 1
+    assert [clause.type for clause in statement.children] == [ASTType.CATCH_CLAUSE, ASTType.FINALLY_CLAUSE]
+    catch = statement.children[0]
+    assert catch.value.type == ASTType.RESULT_PATTERN
+    assert catch.value.value == "Err"
+    assert catch.value.children[0].value == "error"
+
+
+def test_result_patterns_parse_in_match_arms(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse(
+        "fn main() -> None:\n"
+        "    match compute():\n"
+        "        Ok(value) => print(value)\n"
+        "        Err(error) => print(error)\n"
+        "        _ => print('unknown')\n"
+    )
+
+    match = find_first(ast, ASTType.MATCH_STATEMENT)
+    assert match is not None
+    assert [arm.children[0].type for arm in match.children[:2]] == [ASTType.RESULT_PATTERN, ASTType.RESULT_PATTERN]
+    assert [arm.children[0].value for arm in match.children[:2]] == ["Ok", "Err"]
+
+
 def test_record_declaration_and_named_construction(parse: Callable[[str], dict[str, Any]]) -> None:
     ast = parse("record Person:\n    name: string\n\nlet person = Person { name: 'Ana' }\n")
     assert find_first(ast, "RecordDeclaration") is not None
