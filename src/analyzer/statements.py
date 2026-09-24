@@ -465,11 +465,10 @@ class StatementAnalyzerMixin(AnalyzerBase):
             )
             if finally_clause is not None and self._block_guarantees_return(finally_clause.children):
                 return True
-            return (
-                bool(catches)
-                and self._block_guarantees_return(node.value)
-                and all(self._block_guarantees_return(catch.children) for catch in catches)
-            )
+            protected_returns = self._block_guarantees_return(node.value)
+            if not catches:
+                return protected_returns
+            return protected_returns and all(self._block_guarantees_return(catch.children) for catch in catches)
         if node.type != ASTType.CONDITIONAL_STATEMENT:
             if node.type == ASTType.LOOP_STATEMENT and node.value is None:
                 return self._block_guarantees_return(node.children)

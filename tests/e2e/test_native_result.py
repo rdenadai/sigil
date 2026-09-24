@@ -106,6 +106,51 @@ def test_native_result_unhandled_error_runs_finally_before_propagating(tmp_path:
     assert result.stdout == "finally\ntrue\n"
 
 
+def test_native_result_return_runs_finally_before_returning(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """
+        fn compute() -> Result[int32, string]:
+            try:
+                return Ok(1)
+            finally:
+                print('finally')
+
+        fn main() -> None:
+            let result: Result[int32, string] = compute()
+            print(result == Ok(1))
+        """,
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "finally\ntrue\n"
+
+
+def test_native_result_catch_return_runs_finally_before_returning(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """
+        fn compute() -> Result[int32, string]:
+            try:
+                let value: int32 = try Err('bad')
+                return Ok(value)
+            catch Err(error):
+                return Ok(0)
+            finally:
+                print('finally')
+
+        fn main() -> None:
+            let result: Result[int32, string] = compute()
+            print(result == Ok(0))
+        """,
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "finally\ntrue\n"
+
+
 def test_native_result_managed_success_payload_survives_try(tmp_path: Path) -> None:
     result = run_program(
         tmp_path,

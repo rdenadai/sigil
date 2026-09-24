@@ -124,6 +124,12 @@ class FunctionsCodegenMixin:
                 ):
                     return_type = getattr(self, "_current_return_type", None)
                     self._retain_managed(value, return_type)
+                active_handler = getattr(self, "_active_try_handler", None)
+                if active_handler is not None and active_handler.get("return_finally") is not None:
+                    self._builder.store(value, active_handler["return_slot"])
+                    self._release_lists()
+                    self._builder.branch(active_handler["return_finally"])
+                    return True
                 self._release_lists()
                 if is_main and isinstance(current_return_type, ResultType):
                     self._builder.ret(self._main_result_status(value))
@@ -193,10 +199,19 @@ class FunctionsCodegenMixin:
         dispatch_block = self._builder.function.append_basic_block("try_dispatch")
         merge_block = self._builder.function.append_basic_block("try_merge")
         normal_target = merge_block
+        return_finally = None
+        return_slot = None
         if finally_clause is not None:
             normal_target = self._builder.function.append_basic_block("try_finally")
+            return_finally = self._builder.function.append_basic_block("try_return_finally")
+            return_slot = self._builder.alloca(self._llvm_type(current_return_type), name="try_return_slot")
         previous_handler = getattr(self, "_active_try_handler", None)
-        self._active_try_handler = {"dispatch": dispatch_block, "error_slot": error_slot}
+        self._active_try_handler = {
+            "dispatch": dispatch_block,
+            "error_slot": error_slot,
+            "return_finally": return_finally,
+            "return_slot": return_slot,
+        }
         try:
             protected_terminated = self._emit_function_block(node.value, function_name, is_main)
         finally:
@@ -215,6 +230,22 @@ class FunctionsCodegenMixin:
             else:
                 self._discard_tracked_since(finally_snapshot)
 
+            if protected_terminated:
+                self._builder.position_at_end(return_finally)
+                return_snapshot = self._cleanup_snapshot()
+                return_finally_terminated = self._emit_function_block(finally_clause.children, function_name, is_main)
+                if not return_finally_terminated and not self._builder.block.is_terminated:
+                    self._release_tracked_since(return_snapshot)
+                    self._discard_tracked_since(return_snapshot)
+                    returned = self._builder.load(return_slot, name="try_return_value")
+                    self._release_lists()
+                    if is_main and isinstance(current_return_type, ResultType):
+                        self._builder.ret(self._main_result_status(returned))
+                    else:
+                        self._builder.ret(returned)
+                else:
+                    self._discard_tracked_since(return_snapshot)
+
         self._builder.position_at_end(dispatch_block)
         error_value = self._builder.load(error_slot, name="try_error")
         has_fallthrough = not protected_terminated
@@ -230,7 +261,15 @@ class FunctionsCodegenMixin:
                 self._emit_match_bindings(clause.value.children[0], error_value, error_type)
             elif clause.value is not None:
                 self._emit_match_bindings(clause.value, error_value, error_type)
-            caught_terminated = self._emit_function_block(clause.children, function_name, is_main)
+            previous_catch_handler = getattr(self, "_active_try_handler", None)
+            self._active_try_handler = {
+                "return_finally": return_finally,
+                "return_slot": return_slot,
+            }
+            try:
+                caught_terminated = self._emit_function_block(clause.children, function_name, is_main)
+            finally:
+                self._active_try_handler = previous_catch_handler
             if not self._builder.block.is_terminated:
                 self._release_tracked_since(snapshot)
             self._discard_tracked_since(snapshot)
