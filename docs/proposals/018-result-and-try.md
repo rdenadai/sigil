@@ -1,16 +1,16 @@
 ---
 sep: 018
-status: partial
+status: implemented
 proposed: 2026-09-11
 approved: 2026-09-12
-implemented: 
+implemented: 2026-09-24
 superseded-by:
 ---
 # Result and Try
 
-> **Status:** partial. `Result[T, E]` constructors, heterogeneous payload codegen,
-> and `try expression` codegen are implemented. `try`/`catch`/`finally`
-> statements remain unsupported.
+> **Status:** implemented. `Result[T, E]` constructors, `Ok`/`Err` patterns,
+> `try expression`, `try` handlers, `finally`, and native `PipelineError`
+> reporting are implemented.
 
 ## Overview
 
@@ -22,9 +22,9 @@ domain type, not a special type declaration production.
 
 Internally, `Err` uses tag `0` and `Ok` uses tag `1`. This is an LLVM codegen
 detail, not a stable external ABI.
-Pipeline failures are planned to use a concrete error record rather than a
-process abort. This section is the canonical owner of its future shape and
-codes; the iterator and pipeline proposals reference it.
+Pipeline failures use a concrete error record rather than a process abort. This
+section is the canonical owner of its shape and codes; iterator and pipeline
+proposals reference it.
 
 ```sigil
 record PipelineError:
@@ -37,20 +37,19 @@ The initial stable codes are `source_mutated`, `negative_take`, and
 initial code set; they remain process-level runtime failures until a separate
 error contract is accepted.
 
-The lazy iterator and pipeline proposals depend on the implemented Result
-semantics for this future record, including managed string fields and a
-compiler-owned unit representation for `Result[None, E]`.
+The lazy iterator and pipeline proposals use the implemented Result semantics,
+including the compiler-owned unit representation for `Result[None, E]`.
 
 ## Per-feature status
 
 | Feature | Status | Notes |
 |---|---|---|
 | `try expression` | implemented | Produces `TRY_EXPRESSION`, unwraps `Ok`, propagates `Err`, and requires the enclosing function to return a compatible `Result`. |
-| `try:` statement | reserved | The grammar declares the production; current parser does not consume it. |
-| `catch` / `finally` | reserved | Same as `try:`. |
+| `try:` statement | implemented | Protected Result operations route matching failures to handlers. |
+| `catch` / `finally` | implemented | `Err` payloads bind in catch scope; `finally` runs on normal, handled, unhandled, and terminal exits. |
 | `Result` type | implemented | Generic type written `Result[T, E]`; `Ok(value)` and `Err(error)` use contextual typing and support distinct success and error payload types, including managed values in records, generics, and containers. `None` is not a valid payload arm. |
-| `Result[None, E]` | partial | `None` success payloads use a compiler-owned unit byte. |
-| `PipelineError` | partial | Compiler-owned error type is accepted by iterator boundaries; native main formatting remains pending. |
+| `Result[None, E]` | implemented | `None` success payloads use a compiler-owned unit byte. |
+| `PipelineError` | implemented | Iterator failures carry canonical code/message data; native `main` reports them to stderr. |
 
 ## Syntax
 
@@ -63,9 +62,8 @@ let success = Ok(42)
 let failure = Err('bad input')
 ```
 
-Until `match` or a dedicated Result projection is implemented, application
-code can propagate a pipeline error with `try` from a compatible Result-returning
-function. A special `main` return boundary is proposed for process-facing
+Application code can propagate a pipeline error with `try` from a compatible
+Result-returning function. A `main` return boundary reports process-facing
 errors:
 
 ```sigil
@@ -108,7 +106,8 @@ Successful computation carries an `Ok` value; failed computation carries an
 `Err` value. `try expression` evaluates its operand once, continues with the
 unwrapped `Ok` payload, or returns the first compatible `Err` from the current
 function. Managed payloads are retained or released according to ownership.
-Handler statements and `finally` are reserved syntax and do not execute.
+Handler statements select matching `Err` payloads, and `finally` executes once
+on normal, handled, unhandled, and terminal exits.
 
 ## Type naming
 
@@ -119,11 +118,9 @@ collection types remain lowercase (`int32`, `list[T]`, `map[K, V]`).
 `Option[T]` accepts either `None` or a value assignable to `T`; the analyzer
 auto-wraps the latter for ergonomic declarations.
 
-The proposed lazy iterator and pipeline SEPs use the implemented
-`Result[..., E]` and `try expression` semantics from this SEP. They still
-require the reserved `Result[None, E]` unit representation and the future
-`main` observation boundary above before their fallible terminals can be
-implemented.
+The lazy iterator and pipeline SEPs use the implemented `Result[..., E]`,
+`try expression`, unit representation, and `main` observation boundary from
+this SEP.
 
 ## Edge cases
 

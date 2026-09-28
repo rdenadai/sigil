@@ -707,17 +707,82 @@ def test_native_compiler_iterates_descending_range_expression(tmp_path: Path) ->
 def test_native_compiler_rejects_dynamic_negative_adapter_count(tmp_path: Path) -> None:
     result = run_program(
         tmp_path,
-        """fn main() -> Result[None, PipelineError]:
-    let count: int32 = -1
+        """fn negative() -> int32:
+    return -1
+
+fn main() -> Result[None, PipelineError]:
+    let count: int32 = negative()
     let cursor: Iterator[int32] = take(range(1, 4), count)
     let value: Option[int32] = try next(cursor)
-    print(value)
     return Ok(None)
 """,
     )
 
     assert result.returncode != 0
-    assert "PipelineError" in result.stderr or result.returncode == 1
+    assert "pipeline error [negative_take]: take count must be non-negative" in result.stderr
+
+
+def test_native_compiler_rejects_dynamic_negative_skip_count(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn negative() -> int32:
+    return -1
+
+fn main() -> Result[None, PipelineError]:
+    let count: int32 = negative()
+    let cursor: Iterator[int32] = skip(range(1, 4), count)
+    let value: Option[int32] = try next(cursor)
+    return Ok(None)
+""",
+    )
+
+    assert result.returncode != 0
+    assert "pipeline error [negative_skip]: skip count must be non-negative" in result.stderr
+
+
+def test_native_compiler_reports_negative_take_for_failing_iterator(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn negative() -> int32:
+    return -1
+
+fn failing() -> Result[None, PipelineError]:
+    let take_cursor: Iterator[int32] = take(range(1, 4), negative())
+    let skip_cursor: Iterator[int32] = skip(range(1, 4), negative())
+    let take_result: Result[Option[int32], PipelineError] = next(take_cursor)
+    let skip_result: Result[Option[int32], PipelineError] = next(skip_cursor)
+    let value: Option[int32] = try take_result
+    return Ok(None)
+
+fn main() -> Result[None, PipelineError]:
+    return failing()
+""",
+    )
+
+    assert result.returncode != 0
+    assert "pipeline error [negative_take]: take count must be non-negative" in result.stderr
+
+
+def test_native_pipeline_error_result_is_safe_in_managed_collection(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn negative() -> int32:
+    return -1
+
+fn failure() -> Result[Option[int32], PipelineError]:
+    let cursor: Iterator[int32] = take(range(1, 3), negative())
+    return next(cursor)
+
+fn main() -> Result[None, PipelineError]:
+    let values: list[Result[Option[int32], PipelineError]] = [failure()]
+    print(len(values))
+    return Ok(None)
+""",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "1\n"
 
 
 def test_native_compiler_dynamic_zero_range_step_errors_on_next(tmp_path: Path) -> None:

@@ -159,9 +159,11 @@ pattern_atom = wildcard_pattern
              | range_pattern
              | tuple_pattern
              | struct_pattern
+             | result_pattern
              | literal_pattern
              | identifier_pattern
              | parenthesized_pattern;
+result_pattern = ( "Ok" | "Err" ), lparen, pattern, rparen;
 wildcard_pattern = placeholder;
 binding_pattern = pattern, "as", identifier;
 range_pattern = pattern_atom, ( range_operator ), pattern_atom;

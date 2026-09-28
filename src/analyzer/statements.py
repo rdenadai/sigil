@@ -465,6 +465,18 @@ class StatementAnalyzerMixin(AnalyzerBase):
     def _statement_guarantees_return(self, node: ASTNode) -> bool:
         if node.type == ASTType.RETURN_STATEMENT:
             return True
+        if node.type == ASTType.TRY_STATEMENT:
+            catches = [child for child in node.children if child.type == ASTType.CATCH_CLAUSE]
+            finally_clause = next(
+                (child for child in node.children if child.type == ASTType.FINALLY_CLAUSE),
+                None,
+            )
+            if finally_clause is not None and self._block_guarantees_return(finally_clause.children):
+                return True
+            protected_returns = self._block_guarantees_return(node.value)
+            if not catches:
+                return protected_returns
+            return protected_returns and all(self._block_guarantees_return(catch.children) for catch in catches)
         if node.type != ASTType.CONDITIONAL_STATEMENT:
             if node.type == ASTType.LOOP_STATEMENT and node.value is None:
                 return self._block_guarantees_return(node.children)
@@ -473,6 +485,69 @@ class StatementAnalyzerMixin(AnalyzerBase):
         if not branches or branches[-1].type != ASTType.ELSE_STATEMENT:
             return False
         return all(self._block_guarantees_return(branch.children) for branch in branches)
+
+    def _visit_TryStatement(self, node: ASTNode) -> None:
+        """Analyze protected, catch, and finally blocks in separate scopes."""
+        for statement in node.value:
+            self._safe_visit(statement)
+
+        if self._function_return_types and isinstance(self._function_return_types[-1], ResultType):
+            error_type = self._function_return_types[-1].error
+        else:
+            error_types = self._try_error_types(node.value)
+            error_type = error_types[0] if error_types else UnknownType("unknown Result error")
+        for clause in node.children:
+            if clause.type == ASTType.CATCH_CLAUSE:
+                previous_scope = self.current_scope
+                self._enter_scope()
+                if clause.value is not None:
+                    if clause.value.type == ASTType.IDENTIFIER:
+                        bindings = {clause.value.value: error_type}
+                    else:
+                        bindings = self._analyze_catch_pattern(clause.value, error_type)
+                    for name, binding_type in bindings.items():
+                        self.current_scope.define(
+                            name,
+                            VariableSymbol(name, binding_type, is_mutable=False, is_initialized=True),
+                        )
+                for statement in clause.children:
+                    self._safe_visit(statement)
+                self._leave_scope(previous_scope)
+            else:
+                for statement in clause.children:
+                    self._safe_visit(statement)
+        self._record_type(node, NONE)
+
+    def _analyze_catch_pattern(self, pattern: ASTNode, error_type: SemanticType) -> dict[str, SemanticType]:
+        if pattern.type == ASTType.RESULT_PATTERN:
+            if pattern.value != "Err":
+                return {}
+            return self._analyze_catch_pattern(pattern.children[0], error_type)
+        if pattern.type == ASTType.BINDING_PATTERN:
+            bindings = self._analyze_catch_pattern(pattern.children[0], error_type)
+            self._add_pattern_binding(bindings, str(pattern.value), error_type, pattern)
+            return bindings
+        if pattern.type == ASTType.OR_PATTERN:
+            alternatives = [self._analyze_catch_pattern(child, error_type) for child in pattern.children]
+            first = alternatives[0]
+            if any(candidate != first for candidate in alternatives[1:]):
+                self._raise_error("OR pattern alternatives must define the same bindings", pattern)
+            return first
+        return self._analyze_pattern(pattern, error_type)
+
+    def _try_error_types(self, nodes: list[ASTNode]) -> list[SemanticType]:
+        result: list[SemanticType] = []
+        pending = list(nodes)
+        while pending:
+            current = pending.pop()
+            if not isinstance(current, ASTNode):
+                continue
+            if current.type == ASTType.TRY_EXPRESSION and current.children:
+                source_type = self.node_types.get(id(current.children[0]))
+                if isinstance(source_type, ResultType) and source_type.error not in result:
+                    result.append(source_type.error)
+            pending.extend(child for child in current.children if isinstance(child, ASTNode))
+        return result
 
     def _visit_ReturnStatement(self, node: ASTNode) -> None:
         """Validate a return statement against its enclosing function."""

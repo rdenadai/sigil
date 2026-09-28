@@ -130,6 +130,24 @@ def test_match_struct_pattern_reads_bound_fields() -> None:
     binding.parse_assembly(llvm_ir).verify()
 
 
+def test_match_result_patterns_checks_tag_and_extracts_payload() -> None:
+    llvm_ir = generate(
+        """
+        fn classify(value: Result[int32, string]) -> int32:
+            return match value:
+                Ok(number) => number
+                Err(error) => 0
+                _ => 0
+
+        fn main() -> None:
+            print(classify(Ok(7)))
+        """
+    )
+
+    binding.parse_assembly(llvm_ir).verify()
+    assert "match_result_tag" in llvm_ir
+
+
 def test_match_expression_honors_wider_expected_type() -> None:
     llvm_ir = generate(
         """

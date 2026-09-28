@@ -36,19 +36,30 @@ class ResultCodegenMixin:
 
         self._builder.position_at_end(error_block)
         error_value = self._builder.extract_value(result, 2, name="try_error_value")
-        error_value = self._coerce_option_payload(error_value, return_type.error, source_type=source_type.error)
         self._drain_expression_temporaries()
         self._release_active_lambda_parameters()
-        if source_node.type in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
-            self._retain_managed(error_value, source_type.error)
-        propagated = ir.Constant(self._llvm_type(return_type), None)
-        propagated = self._builder.insert_value(propagated, ir.Constant(ir.IntType(8), 0), 0)
-        propagated = self._builder.insert_value(propagated, error_value, 2)
-        self._release_lists()
-        if self._builder.function.name == "main":
-            self._builder.ret(self._main_result_status(propagated))
+        handler = getattr(self, "_active_try_handler", None)
+        if handler is not None and handler.get("dispatch") is not None:
+            error_value = self._coerce_option_payload(error_value, handler["error_type"], source_type=source_type.error)
+            if source_node.type in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
+                self._retain_managed(error_value, source_type.error)
+            catch_snapshot = handler.get("catch_snapshot")
+            if catch_snapshot is not None:
+                self._release_tracked_since(catch_snapshot)
+            self._builder.store(error_value, handler["error_slot"])
+            self._builder.branch(handler["dispatch"])
         else:
-            self._builder.ret(propagated)
+            error_value = self._coerce_option_payload(error_value, return_type.error, source_type=source_type.error)
+            if source_node.type in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
+                self._retain_managed(error_value, source_type.error)
+            propagated = ir.Constant(self._llvm_type(return_type), None)
+            propagated = self._builder.insert_value(propagated, ir.Constant(ir.IntType(8), 0), 0)
+            propagated = self._builder.insert_value(propagated, error_value, 2)
+            self._release_lists()
+            if self._builder.function.name == "main":
+                self._builder.ret(self._main_result_status(propagated))
+            else:
+                self._builder.ret(propagated)
 
         self._builder.position_at_end(merge_block)
         result_value = self._builder.phi(self._llvm_type(semantic_type), name="try_value")

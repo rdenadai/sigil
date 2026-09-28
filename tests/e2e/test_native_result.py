@@ -56,6 +56,925 @@ def test_native_result_try_error_path_returns_without_following_code(tmp_path: P
     assert result.stdout == "true\n"
 
 
+def test_native_result_catch_runs_finally_before_continuing(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """
+        fn compute() -> Result[int32, string]:
+            try:
+                let value: int32 = try Err('bad')
+                return Ok(value)
+            catch Err(error):
+                print('caught')
+            finally:
+                print('finally')
+            return Ok(0)
+
+        fn main() -> None:
+            let result: Result[int32, string] = compute()
+            print(result == Ok(0))
+        """,
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "caught\nfinally\ntrue\n"
+
+
+def test_native_result_unhandled_error_runs_finally_before_propagating(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """
+        fn compute() -> Result[int32, string]:
+            try:
+                let value: int32 = try Err('bad')
+                return Ok(value)
+            catch Ok(value):
+                print(value)
+            finally:
+                print('finally')
+            return Ok(0)
+
+        fn main() -> None:
+            let result: Result[int32, string] = compute()
+            print(result == Err('bad'))
+        """,
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "finally\ntrue\n"
+
+
+def test_native_result_return_runs_finally_before_returning(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """
+        fn compute() -> Result[int32, string]:
+            try:
+                return Ok(1)
+            finally:
+                print('finally')
+
+        fn main() -> None:
+            let result: Result[int32, string] = compute()
+            print(result == Ok(1))
+        """,
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "finally\ntrue\n"
+
+
+def test_native_result_catch_return_runs_finally_before_returning(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """
+        fn compute() -> Result[int32, string]:
+            try:
+                let value: int32 = try Err('bad')
+                return Ok(value)
+            catch Err(error):
+                return Ok(0)
+            finally:
+                print('finally')
+
+        fn main() -> None:
+            let result: Result[int32, string] = compute()
+            print(result == Ok(0))
+        """,
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "finally\ntrue\n"
+
+
+def test_native_result_catch_return_has_finally_cfg_when_body_falls_through(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """
+        fn compute() -> Result[int32, string]:
+            try:
+                let value: int32 = 1
+            catch Err(error):
+                return Ok(0)
+            finally:
+                print('finally')
+            return Ok(1)
+
+        fn main() -> None:
+            let result: Result[int32, string] = compute()
+            print(result == Ok(1))
+        """,
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "finally\ntrue\n"
+
+
+def test_native_result_nested_unhandled_error_reaches_outer_catch(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """
+        fn compute() -> Result[int32, string]:
+            try:
+                try:
+                    let value: int32 = try Err('bad')
+                    let unrelated: Result[int32, int32] = Ok(1)
+                    return Ok(value)
+                catch Ok(value):
+                    print(value)
+                return Err('fallback')
+            catch Err(error):
+                return Ok(0)
+
+        fn main() -> None:
+            let result: Result[int32, string] = compute()
+            print(result == Ok(0))
+        """,
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "true\n"
+
+
+def test_native_result_handler_ignores_unrelated_result_error_types(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """
+        fn compute() -> Result[int32, string]:
+            try:
+                let value: int32 = try Err('bad')
+                let unrelated: Result[int32, int32] = Ok(1)
+                print(value)
+            catch Err(error):
+                return Err(error)
+            return Ok(0)
+
+        fn main() -> None:
+            let result: Result[int32, string] = compute()
+            print(result == Err('bad'))
+        """,
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "true\n"
+
+
+def test_native_try_handler_coerces_error_to_enclosing_result_type(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """
+        fn source() -> Result[int32, int32]:
+            return Err(7)
+
+        fn compute() -> Result[int32, int64]:
+            try:
+                let value: int32 = try source()
+                return Ok(value)
+            catch Err(error):
+                return Err(error)
+            return Ok(0)
+
+        fn main() -> None:
+            let result: Result[int32, int64] = compute()
+            print(result == Err(7))
+        """,
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "true\n"
+
+
+def test_native_try_handler_unifies_multiple_error_types(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """
+        fn narrow() -> Result[int32, int32]:
+            return Err(7)
+
+        fn wide() -> Result[int32, int64]:
+            return Err(8)
+
+        fn compute() -> Result[int32, int64]:
+            try:
+                let first: int32 = try narrow()
+                let second: int32 = try wide()
+                return Ok(first + second)
+            catch Err(error):
+                return Err(error)
+            return Ok(0)
+
+        fn main() -> None:
+            let result: Result[int32, int64] = compute()
+            print(result == Err(7))
+        """,
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "true\n"
+
+
+def test_native_unhandled_try_coerces_error_to_enclosing_result_type(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """
+        fn source() -> Result[int32, int32]:
+            return Err(7)
+
+        fn compute() -> Result[int32, int64]:
+            try:
+                let value: int32 = try source()
+            finally:
+                print('finally')
+            return Ok(0)
+
+        fn main() -> None:
+            let result: Result[int32, int64] = compute()
+            print(result == Err(7))
+        """,
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "finally\ntrue\n"
+
+
+def test_native_unhandled_try_releases_protected_managed_local(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """
+        fn compute() -> Result[int32, string]:
+            try:
+                let values: list[int32] = [7]
+                let value: int32 = try Err('bad')
+                return Ok(values.get(0))
+            finally:
+                print('finally')
+
+        fn main() -> None:
+            let result: Result[int32, string] = compute()
+            print(result == Err('bad'))
+        """,
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "finally\ntrue\n"
+    compute_ir = (tmp_path / "build" / "program.ll").read_text().split('define {i8, i32, i8*} @"compute"', 1)[1]
+    error_finally_ir = compute_ir.split("try_finally_error:", 1)[1].split("try_merge:", 1)[0]
+    assert 'call void @"sigil_list_release"' in error_finally_ir
+
+
+def test_native_result_catch_body_error_does_not_reenter_same_catch(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """
+        fn compute() -> Result[int32, string]:
+            try:
+                let value: int32 = try Err('first')
+                return Ok(value)
+            catch Err(error):
+                let other: int32 = try Err('second')
+                return Ok(other)
+
+        fn main() -> None:
+            let result: Result[int32, string] = compute()
+            print(result == Err('second'))
+        """,
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "true\n"
+
+
+def test_native_error_in_catch_releases_catch_local_before_propagating(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """
+        fn compute() -> Result[int32, string]:
+            try:
+                let value: int32 = try Err('first')
+                return Ok(value)
+            catch Err(error):
+                let values: list[int32] = [7]
+                let next_value: int32 = try Err('second')
+                return Ok(values.get(0) + next_value)
+
+        fn main() -> None:
+            let result: Result[int32, string] = compute()
+            print(result == Err('second'))
+        """,
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "true\n"
+    compute_ir = (tmp_path / "build" / "program.ll").read_text().split('define {i8, i32, i8*} @"compute"', 1)[1]
+    assert 'call void @"sigil_list_release"' in compute_ir
+
+
+def test_native_result_catch_error_runs_own_finally_before_outer_catch(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """
+        fn compute() -> Result[int32, string]:
+            try:
+                try:
+                    let first: int32 = try Err('first')
+                    return Ok(first)
+                catch Err(error):
+                    let second: int32 = try Err('second')
+                    return Ok(second)
+                finally:
+                    print('inner finally')
+            catch Err(error):
+                print('outer catch')
+                return Ok(0)
+            finally:
+                print('outer finally')
+
+        fn main() -> None:
+            let result: Result[int32, string] = compute()
+            print(result == Ok(0))
+        """,
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "inner finally\nouter catch\nouter finally\ntrue\n"
+
+
+def test_native_return_through_inner_handler_runs_outer_finally(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """
+        fn compute() -> Result[int32, string]:
+            try:
+                try:
+                    let value: int32 = try Err('bad')
+                    return Ok(value)
+                catch Err(error):
+                    return Ok(1)
+            finally:
+                print('outer finally')
+
+        fn main() -> None:
+            let result: Result[int32, string] = compute()
+            print(result == Ok(1))
+        """,
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "outer finally\ntrue\n"
+
+
+def test_native_three_level_return_runs_outer_finally(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """
+        fn compute() -> Result[int32, string]:
+            try:
+                try:
+                    try:
+                        return Ok(1)
+                    finally:
+                        print('inner finally')
+                catch Err(error):
+                    return Err(error)
+            finally:
+                print('outer finally')
+
+        fn main() -> None:
+            let result: Result[int32, string] = compute()
+            print(result == Ok(1))
+        """,
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "inner finally\nouter finally\ntrue\n"
+
+
+def test_native_result_catch_as_binding_can_rethrow_error(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """
+        fn compute() -> Result[int32, string]:
+            try:
+                let value: int32 = try Err('first')
+                return Ok(value)
+            catch as error:
+                return Err(error)
+
+        fn main() -> None:
+            let result: Result[int32, string] = compute()
+            print(result == Err('first'))
+        """,
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "true\n"
+
+
+def test_native_result_catch_pattern_alias_binds_error_payload(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """
+        fn compute() -> Result[int32, string]:
+            try:
+                let value: int32 = try Err('first')
+                return Ok(value)
+            catch Err(error) as failure:
+                return Err(failure)
+
+        fn main() -> None:
+            let result: Result[int32, string] = compute()
+            print(result == Err('first'))
+        """,
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "true\n"
+
+
+def test_native_result_wildcard_catch_alias_binds_error_payload(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """
+        fn compute() -> Result[int32, string]:
+            try:
+                let value: int32 = try Err('first')
+                return Ok(value)
+            catch _ as failure:
+                return Err(failure)
+
+        fn main() -> None:
+            let result: Result[int32, string] = compute()
+            print(result == Err('first'))
+        """,
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "true\n"
+
+
+def test_native_catch_matches_alternatives_on_error_payload(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """
+        fn compute() -> Result[int32, string]:
+            try:
+                let value: int32 = try Err('second')
+                return Ok(value)
+            catch Err('first') or Err('second'):
+                return Ok(7)
+            catch _:
+                return Ok(0)
+
+        fn main() -> None:
+            let result: Result[int32, string] = compute()
+            print(result == Ok(7))
+        """,
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "true\n"
+
+
+def test_native_catch_matches_literal_error_payload(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """
+        fn compute() -> Result[int32, string]:
+            try:
+                let value: int32 = try Err('bad')
+                return Ok(value)
+            catch 'bad':
+                return Ok(7)
+
+        fn main() -> None:
+            let result: Result[int32, string] = compute()
+            print(result == Ok(7))
+        """,
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "true\n"
+
+
+def test_native_result_try_statement_is_supported_in_main(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """
+        fn main() -> Result[None, PipelineError]:
+            try:
+                print('body')
+            finally:
+                print('finally')
+            return Ok(None)
+        """,
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "body\nfinally\n"
+
+
+def test_native_finally_only_try_supports_none_functions(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """
+        fn main() -> None:
+            try:
+                print('body')
+            finally:
+                print('finally')
+        """,
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "body\nfinally\n"
+
+
+def test_native_bare_return_runs_finally_in_none_function(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """
+        fn compute() -> None:
+            try:
+                return
+            finally:
+                print('finally')
+
+        fn main() -> None:
+            compute()
+        """,
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "finally\n"
+
+
+def test_native_nested_returns_run_all_finally_blocks(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """
+        fn compute() -> Result[int32, string]:
+            try:
+                try:
+                    return Ok(1)
+                finally:
+                    print('inner')
+            finally:
+                print('outer')
+
+        fn main() -> None:
+            let result: Result[int32, string] = compute()
+            print(result == Ok(1))
+        """,
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "inner\nouter\ntrue\n"
+
+
+def test_native_continue_runs_all_finally_blocks(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """
+        fn compute() -> Result[None, string]:
+            for count in range(2):
+                try:
+                    try:
+                        continue
+                    finally:
+                        print('inner')
+                finally:
+                    print('outer')
+            return Ok(None)
+
+        fn main() -> None:
+            let result: Result[None, string] = compute()
+            print(result == Ok(None))
+        """,
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "inner\nouter\ninner\nouter\ntrue\n"
+
+
+def test_native_loop_exit_inside_outer_try_defers_outer_finally(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """
+        fn compute() -> Result[None, string]:
+            try:
+                for count in range(2):
+                    try:
+                        break
+                    finally:
+                        print('inner')
+                print('after loop')
+            finally:
+                print('outer')
+            return Ok(None)
+
+        fn main() -> None:
+            let result: Result[None, string] = compute()
+            print(result == Ok(None))
+        """,
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "inner\nafter loop\nouter\ntrue\n"
+
+
+@pytest.mark.parametrize("terminal", ["break", "continue"])
+def test_native_three_nested_finally_blocks_run_for_loop_exit(tmp_path: Path, terminal: str) -> None:
+    result = run_program(
+        tmp_path,
+        f"""
+        fn compute() -> Result[None, string]:
+            for count in range(1):
+                try:
+                    try:
+                        try:
+                            {terminal}
+                        finally:
+                            print('inner')
+                    finally:
+                        print('middle')
+                finally:
+                    print('outer')
+            return Ok(None)
+
+        fn main() -> None:
+            let result: Result[None, string] = compute()
+            print(result == Ok(None))
+        """,
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "inner\nmiddle\nouter\ntrue\n"
+
+
+def test_native_break_finally_can_use_loop_local_list(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """
+        fn compute() -> Result[None, string]:
+            for count in range(1):
+                let values: list[int32] = [7]
+                try:
+                    break
+                finally:
+                    print(values.get(0))
+            return Ok(None)
+
+        fn main() -> None:
+            let result: Result[None, string] = compute()
+            print(result == Ok(None))
+        """,
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "7\ntrue\n"
+
+
+def test_native_catch_return_does_not_release_skipped_local(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """
+        fn compute() -> Result[int32, string]:
+            try:
+                let value: int32 = try Err('bad')
+                let values: list[int32] = [7]
+                return Ok(values.get(0))
+            catch Err(error):
+                return Ok(0)
+
+        fn main() -> None:
+            let result: Result[int32, string] = compute()
+            print(result == Ok(0))
+        """,
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "true\n"
+
+
+def test_native_catch_return_releases_managed_locals_created_before_error(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """
+        fn compute() -> Result[int32, string]:
+            try:
+                let values: list[int32] = [7]
+                let value: int32 = try Err('bad')
+                return Ok(values.get(0))
+            catch Err(error):
+                return Ok(0)
+
+        fn main() -> None:
+            let result: Result[int32, string] = compute()
+            print(result == Ok(0))
+        """,
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "true\n"
+    compute_ir = (tmp_path / "build" / "program.ll").read_text().split('define {i8, i32, i8*} @"compute"', 1)[1]
+    catch_ir = compute_ir.split("try_catch_0:", 1)[1].split("try_next_catch_0:", 1)[0]
+    assert 'call void @"sigil_list_release"' in catch_ir
+
+
+def test_native_catch_fallthrough_does_not_release_skipped_local(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """
+        fn compute() -> Result[int32, string]:
+            try:
+                let value: int32 = try Err('bad')
+                let skipped: list[int32] = [7]
+            catch Err(error):
+                print('recovered')
+            return Ok(1)
+
+        fn main() -> None:
+            let result: Result[int32, string] = compute()
+            print(result == Ok(1))
+        """,
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "recovered\ntrue\n"
+
+
+def test_native_catch_fallthrough_does_not_release_skipped_closure(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """
+        fn compute() -> Result[int32, string]:
+            try:
+                let value: int32 = try Err('bad')
+                let operation: Callable[int32, int32] = lambda value: int32 -> int32 => value + 1
+            catch Err(error):
+                print('recovered')
+            return Ok(1)
+
+        fn main() -> None:
+            let result: Result[int32, string] = compute()
+            print(result == Ok(1))
+        """,
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "recovered\ntrue\n"
+
+
+def test_native_catch_fallthrough_does_not_release_skipped_local_function(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """
+        fn compute() -> Result[int32, string]:
+            try:
+                let value: int32 = try Err('bad')
+                fn helper() -> int32:
+                    return 2
+            catch Err(error):
+                print('recovered')
+            return Ok(1)
+
+        fn main() -> None:
+            let result: Result[int32, string] = compute()
+            print(result == Ok(1))
+        """,
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "recovered\ntrue\n"
+
+
+def test_native_return_runs_finally_before_releasing_managed_local(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """
+        fn compute() -> Result[int32, string]:
+            let values: list[int32] = [7]
+            try:
+                return Ok(1)
+            finally:
+                print(values.get(0))
+
+        fn main() -> None:
+            let result: Result[int32, string] = compute()
+            print(result == Ok(1))
+        """,
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "7\ntrue\n"
+
+
+def test_native_terminal_finally_return_releases_loop_local_list(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """
+        fn compute() -> Result[int32, string]:
+            for count in range(1):
+                let values: list[int32] = [7]
+                try:
+                    break
+                finally:
+                    return Ok(values.get(0))
+            return Ok(0)
+
+        fn main() -> None:
+            let result: Result[int32, string] = compute()
+            print(result == Ok(7))
+        """,
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "true\n"
+
+
+def test_native_terminal_finally_return_releases_loop_local_result(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """
+        fn compute() -> Result[int32, string]:
+            for count in range(1):
+                let wrapped: Result[list[int32], string] = Ok([7])
+                try:
+                    break
+                finally:
+                    return Ok(wrapped == Ok([7]) ? 7 : 0)
+            return Ok(0)
+
+        fn main() -> None:
+            let result: Result[int32, string] = compute()
+            print(result == Ok(7))
+        """,
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "true\n"
+
+
+def test_native_result_break_runs_finally_before_leaving_loop(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """
+        fn compute() -> Result[None, string]:
+            loop true:
+                try:
+                    break
+                finally:
+                    print('finally')
+            return Ok(None)
+
+        fn main() -> None:
+            let result: Result[None, string] = compute()
+            print(result == Ok(None))
+        """,
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "finally\ntrue\n"
+
+
 def test_native_result_managed_success_payload_survives_try(tmp_path: Path) -> None:
     result = run_program(
         tmp_path,
@@ -66,6 +985,33 @@ def test_native_result_managed_success_payload_survives_try(tmp_path: Path) -> N
         fn compute() -> Result[list[int32], string]:
             let values: list[int32] = try parse()
             return Ok(values)
+
+        fn main() -> None:
+            let result: Result[list[int32], string] = compute()
+            let expected: Result[list[int32], string] = Ok([1, 2])
+            print(result == expected)
+        """,
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "true\n"
+
+
+def test_native_result_managed_local_survives_recovered_catch(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """
+        fn parse() -> Result[int32, string]:
+            return Err('bad')
+
+        fn compute() -> Result[list[int32], string]:
+            let values: list[int32] = [1, 2]
+            try:
+                let parsed: int32 = try parse()
+                return Ok(values)
+            catch Err(error):
+                return Ok(values)
 
         fn main() -> None:
             let result: Result[list[int32], string] = compute()
@@ -103,6 +1049,30 @@ def test_native_result_coerces_both_arms(tmp_path: Path, constructor: str, expec
 
     assert result.returncode == 0, result.stderr
     assert result.stdout == "true\n"
+
+
+@pytest.mark.parametrize(
+    ("constructor", "expected"),
+    [("Ok(7)", "7"), ("Err('bad')", "-1")],
+)
+def test_native_result_match_selects_tag_and_payload(tmp_path: Path, constructor: str, expected: str) -> None:
+    result = run_program(
+        tmp_path,
+        f"""
+        fn classify(value: Result[int32, string]) -> int32:
+            return match value:
+                Ok(number) => number
+                Err(error) => -1
+                _ => -2
+
+        fn main() -> None:
+            print(classify({constructor}))
+        """,
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == f"{expected}\n"
 
 
 @pytest.mark.parametrize(

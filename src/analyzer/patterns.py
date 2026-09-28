@@ -10,6 +10,7 @@ from src.analyzer.types import (
     INT8,
     INT32,
     INT64,
+    ResultType,
     SemanticType,
     TupleType,
     UnknownType,
@@ -66,6 +67,13 @@ class PatternAnalyzerMixin(AnalyzerBase):
         return node
 
     def _analyze_pattern(self, pattern: ASTNode, subject_type: SemanticType) -> dict[str, SemanticType]:
+        if pattern.type == ASTType.RESULT_PATTERN:
+            if not isinstance(subject_type, ResultType):
+                self._raise_error("Result pattern requires a Result value", pattern, TypeMismatchError)
+                return {}
+            payload_type = subject_type.success if pattern.value == "Ok" else subject_type.error
+            self._record_type(pattern, subject_type)
+            return self._analyze_pattern(pattern.children[0], payload_type)
         if pattern.type == ASTType.WILDCARD_PATTERN:
             return {}
         if pattern.type == ASTType.IDENTIFIER_PATTERN:

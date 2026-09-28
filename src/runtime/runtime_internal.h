@@ -41,6 +41,10 @@ char *sigil_string_alloc(size_t size);
 char *sigil_string_realloc(char *value, size_t size);
 
 typedef struct sigil_string sigil_string;
+typedef struct {
+    const char *code;
+    const char *message;
+} sigil_pipeline_error_value;
 sigil_string *sigil_string_new(const uint8_t *bytes, uint64_t byte_length, uint64_t scalar_length);
 sigil_string *sigil_string_new_static(const uint8_t *bytes, uint64_t byte_length, uint64_t scalar_length);
 sigil_string *sigil_string_from_input(const uint8_t *bytes, uint64_t byte_length);
@@ -158,7 +162,8 @@ uint8_t sigil_array_equals(const sigil_array *left, const sigil_array *right);
 uint8_t sigil_array_content_equals(const sigil_array *left, const sigil_array *right);
 uint64_t sigil_array_hash(const sigil_array *array);
 uint8_t sigil_array_freeze(sigil_array *array);
-void *sigil_pipeline_error(void);
+const sigil_pipeline_error_value *sigil_pipeline_error(const void *iterator);
+void sigil_pipeline_error_report(void *error);
 void *sigil_string_iterator_new(sigil_string *string, const sigil_type_ops *ops);
 void *sigil_map_iterator_new(sigil_map *map, const sigil_type_ops *ops, uint64_t key_offset, uint64_t value_offset);
 uint8_t sigil_map_iterator_get(const sigil_map *map, uint64_t index, void *destination, uint64_t key_offset,
