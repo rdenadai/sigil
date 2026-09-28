@@ -433,11 +433,20 @@ class ProtocolCodegenMixin:
         field_index = self._class_fields[class_name].get(field_name)
         if field_index is None:
             raise self._error(f"Missing protocol field '{class_name}.{field_name}'")
-        pointer = builder.gep(receiver, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), field_index + 2)])
+        pointer = builder.gep(receiver, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), field_index + 3)])
         if write:
             previous_builder = self._builder
             self._builder = builder
             try:
+                frozen_check = self.module.globals.get("sigil_class_is_frozen") or ir.Function(
+                    self.module,
+                    ir.FunctionType(ir.IntType(8), (ir.IntType(8).as_pointer(),)),
+                    name="sigil_class_is_frozen",
+                )
+                frozen = builder.call(frozen_check, (adapter.args[0],))
+                self._trap_on_runtime_failure(
+                    builder.xor(frozen, ir.Constant(ir.IntType(8), 1)), "protocol_field_write"
+                )
                 self._retain_managed(adapter.args[1], field_type)
                 self._release_managed(builder.load(pointer, name="protocol_field_to_release"), field_type)
             finally:

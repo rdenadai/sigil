@@ -292,6 +292,20 @@ def test_native_compiler_retains_aliased_map(tmp_path: Path) -> None:
     assert result.returncode == 42, result.stderr
 
 
+def test_native_compiler_shares_array_alias_mutations(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> int32:
+    let first: array[int32, 2] = ![1, 2]
+    let second: array[int32, 2] = first
+    first.set(0, 42)
+    return second.get(0)
+""",
+    )
+
+    assert result.returncode == 42, result.stderr
+
+
 def test_native_compiler_returns_managed_list_value(tmp_path: Path) -> None:
     result = run_program(
         tmp_path,
@@ -333,6 +347,89 @@ def test_native_compiler_executes_static_array_get_set_and_contains(tmp_path: Pa
     if values.contains(35):
         return values.get(0)
     return 1
+""",
+    )
+
+    assert result.returncode == 42, result.stderr
+
+
+def test_native_static_array_get_set_accept_int32_variable_index(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> int32:
+    let values: array[int32, 2] = ![7, 35]
+    let index: int32 = 1
+    values.set(index, 42)
+    return values.get(index)
+""",
+    )
+
+    assert result.returncode == 42, result.stderr
+
+
+def test_native_class_keys_keep_identity_in_set_and_map(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """class Key:
+    value: int32
+
+    fn new(value: int32):
+        self.value = value
+
+fn main() -> int32:
+    let key: Key = Key(1)
+    let keys: set[Key] = {key}
+    let values: map[Key, int32] = {key: 42}
+    let wrapped: Option[Key] = key
+    let wrapped_values: map[Option[Key], int32] = {wrapped: 7}
+    if keys.contains(key):
+        return values.get(key, 0) + wrapped_values.get(wrapped, 0) - 7
+    return 0
+""",
+    )
+
+    assert result.returncode == 42, result.stderr
+
+
+def test_native_none_option_class_key_hashing(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """class Key:
+    value: int32
+
+    fn new(value: int32):
+        self.value = value
+
+fn main() -> int32:
+    let absent: Option[Key] = None
+    let keys: set[Option[Key]] = {absent}
+    let values: map[Option[Key], int32] = {absent: 42}
+    if keys.contains(absent):
+        return values.get(absent, 0)
+    return 0
+""",
+    )
+
+    assert result.returncode == 42, result.stderr
+
+
+def test_native_class_equality_matches_collection_identity(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """class Key:
+    value: int32
+
+    fn new(value: int32):
+        self.value = value
+
+fn main() -> int32:
+    let key: Key = Key(42)
+    let values: array[Key, 1] = ![key]
+    let copy: Key = values.get(0)
+    if values.contains(key):
+        if copy == key:
+            return copy.value
+    return 0
 """,
     )
 

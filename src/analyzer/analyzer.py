@@ -23,6 +23,7 @@ from src.analyzer.types import (
     ClassType,
     FunctionType,
     GenericType,
+    IteratorType,
     ProtocolType,
     RecordType,
     MapType,
@@ -33,7 +34,7 @@ from src.analyzer.types import (
     TypeParameterType,
     UnionType,
 )
-from src.parser.schema import ASTType
+from src.parser.schema import ASTNode, ASTType
 
 
 class SemanticAnalyzer(
@@ -355,6 +356,13 @@ class SemanticAnalyzer(
         self._predeclare_functions()
         result = super().analyze()
         self._validate_record_cycles()
+        pending = list(self._ast.get("body", []))
+        while pending:
+            node = pending.pop()
+            pending.extend(node.children)
+            semantic_type = self.node_types.get(id(node))
+            if isinstance(semantic_type, (ArrayType, CollectionType, MapType, TupleType, IteratorType)):
+                self._validate_class_field_cycles((semantic_type,), node)
         for node in self._ast.get("body", []):
             if node.type != ASTType.CLASS_DECLARATION:
                 continue
@@ -370,38 +378,199 @@ class SemanticAnalyzer(
         }
         nodes = {node.value: node for node in self._ast.get("body", []) if node.type == ASTType.RECORD_DECLARATION}
 
-        def record_edges(semantic_type: SemanticType) -> tuple[str, ...]:
-            if isinstance(semantic_type, RecordType):
-                return (semantic_type.name,)
-            if isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, RecordType):
-                return (
-                    semantic_type.base.name,
-                    *tuple(edge for argument in semantic_type.arguments for edge in record_edges(argument)),
-                )
-            if isinstance(
-                semantic_type, (ArrayType, CollectionType, OptionType, ResultType, MapType, TupleType, UnionType)
-            ):
-                values: list[SemanticType] = []
-                for attribute in ("element", "inner", "success", "error", "key", "value", "elements"):
-                    nested = getattr(semantic_type, attribute, None)
-                    if attribute == "elements" and isinstance(semantic_type, UnionType):
-                        nested = semantic_type.members
-                    values.extend(nested if isinstance(nested, tuple) else (nested,) if nested is not None else ())
-                return tuple(edge for value in values for edge in record_edges(value))
-            return ()
+        def type_depth(semantic_type: SemanticType) -> int:
+            if isinstance(semantic_type, GenericType):
+                return 1 + sum(type_depth(argument) for argument in semantic_type.arguments)
+            if isinstance(semantic_type, (ArrayType, CollectionType, IteratorType, OptionType)):
+                nested = semantic_type.element if hasattr(semantic_type, "element") else semantic_type.inner
+                return 1 + type_depth(nested)
+            if isinstance(semantic_type, ResultType):
+                return 1 + type_depth(semantic_type.success) + type_depth(semantic_type.error)
+            if isinstance(semantic_type, MapType):
+                return 1 + type_depth(semantic_type.key) + type_depth(semantic_type.value)
+            if isinstance(semantic_type, TupleType):
+                return 1 + sum(type_depth(element) for element in semantic_type.elements)
+            if isinstance(semantic_type, UnionType):
+                return 1 + sum(type_depth(member) for member in semantic_type.members)
+            return 1
 
-        def visit(name: str, path: tuple[str, ...]) -> None:
-            if name in path:
-                self._raise_error(f"Recursive record field involving '{name}'", nodes[name])
+        def record_name(semantic_type: SemanticType) -> str | None:
+            if isinstance(semantic_type, RecordType):
+                return semantic_type.name
+            if isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, RecordType):
+                return semantic_type.base.name
+            return None
+
+        def visit_record(record_type: SemanticType, path: tuple[SemanticType, ...], node: ASTNode) -> None:
+            name = record_name(record_type)
+            if name is None:
+                return
+            ancestors = [ancestor for ancestor in path if record_name(ancestor) == name]
+            if any(
+                record_type == ancestor or type_depth(record_type) >= type_depth(ancestor) for ancestor in ancestors
+            ):
+                self._raise_error(f"Recursive record field involving '{name}'", node)
             symbol = records.get(name)
             if symbol is None:
                 return
+            bindings = (
+                dict(zip(symbol.type_parameters, record_type.arguments, strict=True))
+                if isinstance(record_type, GenericType)
+                else {}
+            )
+            next_path = (*path, record_type)
             for field in symbol.fields.values():
-                for child in record_edges(field.type):
-                    visit(child, (*path, name))
+                visit_type(self._substitute_type(field.type, bindings), next_path, node)
 
-        for name in records:
-            visit(name, ())
+        def visit_type(semantic_type: SemanticType, path: tuple[SemanticType, ...], node: ASTNode) -> None:
+            if record_name(semantic_type) is not None:
+                visit_record(semantic_type, path, node)
+                return
+            if isinstance(semantic_type, (ArrayType, CollectionType, IteratorType, OptionType)):
+                nested = semantic_type.element if hasattr(semantic_type, "element") else semantic_type.inner
+                visit_type(nested, path, node)
+            elif isinstance(semantic_type, ResultType):
+                visit_type(semantic_type.success, path, node)
+                visit_type(semantic_type.error, path, node)
+            elif isinstance(semantic_type, MapType):
+                visit_type(semantic_type.key, path, node)
+                visit_type(semantic_type.value, path, node)
+            elif isinstance(semantic_type, TupleType):
+                for element in semantic_type.elements:
+                    visit_type(element, path, node)
+            elif isinstance(semantic_type, UnionType):
+                for member in semantic_type.members:
+                    visit_type(member, path, node)
+
+        for name, symbol in records.items():
+            visit_record(symbol.type, (), nodes[name])
+
+    def _validate_class_field_cycles(self, roots: tuple[SemanticType, ...], node: ASTNode) -> None:
+        classes = {
+            name: symbol for name, symbol in self.current_scope.symbols.items() if isinstance(symbol, ClassSymbol)
+        }
+        records = {
+            name: symbol for name, symbol in self.current_scope.symbols.items() if isinstance(symbol, RecordSymbol)
+        }
+
+        def class_name(semantic_type: SemanticType) -> str | None:
+            if isinstance(semantic_type, ClassType):
+                return semantic_type.name
+            if isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, ClassType):
+                return semantic_type.base.name
+            return None
+
+        def type_depth(semantic_type: SemanticType) -> int:
+            if isinstance(semantic_type, GenericType):
+                return 1 + sum(type_depth(argument) for argument in semantic_type.arguments)
+            if isinstance(semantic_type, (ArrayType, CollectionType, IteratorType, OptionType)):
+                nested = semantic_type.element if hasattr(semantic_type, "element") else semantic_type.inner
+                return 1 + type_depth(nested)
+            if isinstance(semantic_type, ResultType):
+                return 1 + type_depth(semantic_type.success) + type_depth(semantic_type.error)
+            if isinstance(semantic_type, MapType):
+                return 1 + type_depth(semantic_type.key) + type_depth(semantic_type.value)
+            if isinstance(semantic_type, TupleType):
+                return 1 + sum(type_depth(element) for element in semantic_type.elements)
+            if isinstance(semantic_type, UnionType):
+                return 1 + sum(type_depth(member) for member in semantic_type.members)
+            return 1
+
+        def visit_class(class_type: SemanticType, path: tuple[SemanticType, ...]) -> None:
+            if isinstance(class_type, ClassType):
+                name = class_type.name
+            else:
+                assert isinstance(class_type, GenericType) and isinstance(class_type.base, ClassType)
+                name = class_type.base.name
+            ancestors = [ancestor for ancestor in path if class_name(ancestor) == name]
+            if any(class_type == ancestor or type_depth(class_type) >= type_depth(ancestor) for ancestor in ancestors):
+                self._raise_error(f"Recursive class field involving '{name}'", node)
+            symbol = classes.get(name)
+            if symbol is None:
+                return
+            next_path = (*path, class_type)
+            for owner_name in (name, *symbol.mro[1:]):
+                owner = classes.get(owner_name)
+                if owner is None:
+                    continue
+                bindings = (
+                    self._base_type_bindings(symbol, owner_name, class_type)
+                    if owner_name != name
+                    else (
+                        dict(zip(symbol.type_parameters, class_type.arguments, strict=True))
+                        if isinstance(class_type, GenericType)
+                        else {}
+                    )
+                )
+                for attribute in owner.attributes.values():
+                    field_type = self._substitute_type(attribute.type, bindings)
+                    visit_type(field_type, next_path)
+
+        def visit_record(name: str, bindings: dict[str, SemanticType], path: tuple[SemanticType, ...]) -> None:
+            symbol = records.get(name)
+            if symbol is None:
+                return
+            record_type: SemanticType = (
+                GenericType(symbol.type, tuple(bindings[parameter] for parameter in symbol.type_parameters))
+                if bindings
+                else RecordType(name)
+            )
+            ancestors = [
+                ancestor
+                for ancestor in path
+                if isinstance(ancestor, RecordType)
+                and ancestor.name == name
+                or isinstance(ancestor, GenericType)
+                and isinstance(ancestor.base, RecordType)
+                and ancestor.base.name == name
+            ]
+            if any(
+                record_type == ancestor or type_depth(record_type) >= type_depth(ancestor) for ancestor in ancestors
+            ):
+                self._raise_error(f"Recursive record field involving '{name}'", node)
+            next_path = (*path, record_type)
+            for field in symbol.fields.values():
+                field_type = self._substitute_type(field.type, bindings)
+                visit_type(field_type, next_path)
+
+        def visit_type(semantic_type: SemanticType, path: tuple[SemanticType, ...]) -> None:
+            if isinstance(semantic_type, ClassType):
+                visit_class(semantic_type, path)
+                return
+            if isinstance(semantic_type, GenericType):
+                if isinstance(semantic_type.base, ClassType):
+                    visit_class(semantic_type, path)
+                    return
+                if isinstance(semantic_type.base, RecordType):
+                    symbol = records.get(semantic_type.base.name)
+                    bindings = (
+                        dict(zip(symbol.type_parameters, semantic_type.arguments, strict=True))
+                        if symbol is not None
+                        else {}
+                    )
+                    visit_record(semantic_type.base.name, bindings, path)
+                    return
+            if isinstance(semantic_type, RecordType):
+                visit_record(semantic_type.name, {}, path)
+                return
+            if isinstance(semantic_type, (ArrayType, CollectionType, IteratorType, OptionType)):
+                nested = semantic_type.element if hasattr(semantic_type, "element") else semantic_type.inner
+                visit_type(nested, path)
+            elif isinstance(semantic_type, ResultType):
+                visit_type(semantic_type.success, path)
+                visit_type(semantic_type.error, path)
+            elif isinstance(semantic_type, MapType):
+                visit_type(semantic_type.key, path)
+                visit_type(semantic_type.value, path)
+            elif isinstance(semantic_type, TupleType):
+                for element in semantic_type.elements:
+                    visit_type(element, path)
+            elif isinstance(semantic_type, UnionType):
+                for member in semantic_type.members:
+                    visit_type(member, path)
+
+        for root in roots:
+            visit_type(root, ())
 
     def _validate_abstract_classes(self) -> None:
         """Reject concrete classes that retain abstract methods."""

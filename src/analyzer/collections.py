@@ -32,18 +32,32 @@ class CollectionAnalyzerMixin(AnalyzerBase):
 
     def _visit_ListLiteral(self, node: ASTNode) -> ASTNode:
         elements = self._element_types(node.children)
+        if not elements and isinstance(self._expected_expression_type, CollectionType):
+            if self._expected_expression_type.name == "list":
+                self._record_type(node, self._expected_expression_type)
+                return node
         element_type = self._common_elements(elements)
         self._record_type(node, CollectionType("list", element_type))
         return node
 
     def _visit_ArrayLiteral(self, node: ASTNode) -> ASTNode:
         elements = self._element_types(node.children)
+        if not elements and isinstance(self._expected_expression_type, ArrayType):
+            self._record_type(node, self._expected_expression_type)
+            return node
         element_type = self._common_elements(elements)
         self._record_type(node, ArrayType(element_type, len(node.children)))
         return node
 
     def _visit_SetLiteral(self, node: ASTNode) -> ASTNode:
         elements = self._element_types(node.children)
+        if not elements and isinstance(self._expected_expression_type, MapType):
+            self._record_type(node, self._expected_expression_type)
+            return node
+        if not elements and isinstance(self._expected_expression_type, CollectionType):
+            if self._expected_expression_type.name == "set":
+                self._record_type(node, self._expected_expression_type)
+                return node
         element_type = self._common_elements(elements)
         self._record_type(node, CollectionType("set", element_type))
         return node
@@ -59,6 +73,9 @@ class CollectionAnalyzerMixin(AnalyzerBase):
         return node
 
     def _visit_MapLiteral(self, node: ASTNode) -> ASTNode:
+        if not node.children and isinstance(self._expected_expression_type, MapType):
+            self._record_type(node, self._expected_expression_type)
+            return node
         keys: list[SemanticType] = []
         values: list[SemanticType] = []
         for entry in node.children:

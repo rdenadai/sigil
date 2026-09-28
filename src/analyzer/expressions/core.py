@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 from copy import deepcopy
 from src.analyzer.base import LITERAL_TYPES, AnalyzerBase
+from src.lexer.scanners import decode_char_literal, decode_string_value
 from src.analyzer.expressions.members import MemberExpressionAnalyzerMixin
 from src.analyzer.callables import CallableAnalyzerMixin
 from src.analyzer.schema import TypeMismatchError
@@ -40,7 +41,6 @@ from src.analyzer.types import (
     promote_numeric,
 )
 from src.lexer.token import TokenAnnotationTypes, TokenOperator
-from src.lexer.scanners import decode_string_value
 from src.parser.schema import ASTNode, ASTType
 
 NUMERIC_TYPES = {BYTE, INT8, INT32, INT64, FLOAT32, FLOAT64, COMPLEX}
@@ -101,16 +101,16 @@ class ExpressionAnalyzerMixin(
                 decoded = None
             if not isinstance(decoded, bytes) or len(decoded) != 1:
                 self._raise_error("byte literal must decode to exactly one byte", node)
-        if node.type == ASTType.CHAR_LITERAL:
+        elif node.type == ASTType.CHAR_LITERAL:
             try:
-                decoded = decode_string_value(node.value)
-            except (SyntaxError, ValueError):
-                decoded = None
-            if not isinstance(decoded, str) or len(decoded) != 1 or not _is_unicode_scalar(ord(decoded)):
+                decoded = decode_char_literal(str(node.value))
+            except ValueError as error:
+                self._raise_error(str(error), node)
+            if not _is_unicode_scalar(ord(decoded)):
                 self._raise_error("char literal must decode to exactly one Unicode scalar", node)
-        if node.type == ASTType.STRING_LITERAL:
+        elif node.type == ASTType.STRING_LITERAL:
             try:
-                decoded = decode_string_value(node.value)
+                decoded = decode_string_value(str(node.value))
                 decoded.encode("utf-8")
             except (SyntaxError, UnicodeError, ValueError):
                 self._raise_error("string literal must contain valid UTF-8 text", node)

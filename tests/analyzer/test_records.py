@@ -160,6 +160,132 @@ def test_record_rejects_recursive_fields() -> None:
     )
 
 
+def test_record_cycle_check_ignores_phantom_generic_arguments() -> None:
+    result = analyze(
+        """
+        record Marker[T]:
+            tag: int32
+
+        record Container:
+            marker: Marker[Container]
+        """
+    )
+
+    assert result["diagnostics"] == []
+
+
+def test_record_cycle_check_substitutes_generic_fields() -> None:
+    rejects(
+        """
+        record Box[T]:
+            value: T
+
+        record Container:
+            value: Box[Container]
+        """,
+        "Recursive record field",
+    )
+
+
+def test_class_rejects_recursive_fields() -> None:
+    rejects(
+        """
+        class Node:
+            next: Node
+
+        fn main(node: Node) -> None:
+            let values: tuple[Node, ...] = (node,)
+        """,
+        "Recursive class field",
+    )
+
+
+def test_class_rejects_recursive_fields_in_collection_elements() -> None:
+    for collection_declaration in (
+        "let values: list[Node] = []",
+        "let values: array[Node, 0] = ![]",
+    ):
+        rejects(
+            f"""
+            class Node:
+                next: Option[Node]
+
+            fn main() -> None:
+                {collection_declaration}
+            """,
+            "Recursive class field",
+        )
+
+
+def test_class_snapshot_cycle_check_ignores_phantom_type_arguments() -> None:
+    result = analyze(
+        """
+        class Node:
+            next: Option[Node]
+
+        class Marker[T]:
+            tag: int32
+
+        fn main() -> None:
+            let values: list[Marker[Node]] = []
+        """
+    )
+
+    assert result["diagnostics"] == []
+
+
+def test_class_snapshot_cycle_check_substitutes_generic_fields() -> None:
+    rejects(
+        """
+        class Node:
+            next: Option[Node]
+
+        class Box[T]:
+            value: T
+
+        fn main() -> None:
+            let values: list[Box[Node]] = []
+        """,
+        "Recursive class field",
+    )
+
+
+def test_class_snapshot_cycle_check_substitutes_inherited_generic_fields() -> None:
+    rejects(
+        """
+        class Node:
+            next: Option[Node]
+
+        class Base[T]:
+            value: T
+
+        class Child[U](Base[U]):
+            tag: int32
+
+        fn main() -> None:
+            let values: list[Child[Node]] = []
+        """,
+        "Recursive class field",
+    )
+
+
+def test_class_snapshot_cycle_check_allows_finite_nested_generic_records() -> None:
+    result = analyze(
+        """
+        record Box[T]:
+            value: T
+
+        class Holder:
+            value: Box[Box[int32]]
+
+        fn main() -> None:
+            let values: list[Holder] = []
+        """
+    )
+
+    assert result["diagnostics"] == []
+
+
 def test_record_rejects_untyped_field_without_default() -> None:
     rejects(
         """

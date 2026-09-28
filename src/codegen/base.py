@@ -115,6 +115,15 @@ class CodegenBase:
         self._declare_protocol_types()
         self._collect_generic_method_specializations()
         for node in self._ast.get("body", []):
+            if node.type != ASTType.CLASS_DECLARATION:
+                continue
+            symbol = self._analysis["symbols"].get(node.value)
+            if not getattr(symbol, "type_parameters", ()):
+                self._declare_class_layout(node)  # type: ignore[attr-defined]
+                continue
+            for type_arguments in self._class_specializations(node.value):
+                self._declare_class_layout(node, type_arguments)  # type: ignore[attr-defined]
+        for node in self._ast.get("body", []):
             if node.type != ASTType.FUNCTION_DECLARATION:
                 continue
             declaration = node.value
@@ -408,7 +417,7 @@ class CodegenBase:
         if isinstance(semantic_type, FunctionType):
             return self._callable_value_type(semantic_type)
         if isinstance(semantic_type, ArrayType):
-            return ir.ArrayType(self._llvm_type(semantic_type.element), semantic_type.length)
+            return ir.IntType(8).as_pointer()
         if isinstance(semantic_type, TupleType):
             if semantic_type.variadic:
                 return ir.IntType(8).as_pointer()

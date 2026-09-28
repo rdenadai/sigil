@@ -50,6 +50,7 @@ EXPECTED_OUTPUTS = {
     "01-basics/07b-named-and-default-arguments.sl": "308\nHello\n",
     "01-basics/08-builtins-and-casts.sl": "2\n2\n2\n2\n7\n7\n35\n35\n42\n7\ntrue\n65\n2+3i\n",
     "02-intermediate/08a-collection-operations.sl": "7\n35\n7\n35\n40\ntrue\n20\n",
+    "02-intermediate/08-collections.sl": "[2, 3, 5, 7]\n[10, 20, 30]\n[10, 20]\n",
     "02-intermediate/09-ranges.sl": "0\n1\n2\n0\n1\n2\n3\n3\n2\n1\n0\n1\n2\n2\n3\n4\n10\n8\n6\n4\n2\n0\n10\n1\n20\n2\n30\n",
     "02-intermediate/11-classes.sl": "15\ndefault\n3.14\n",
     "03-advanced/17-result-and-try.sl": "true\ntrue\n",

@@ -72,8 +72,10 @@ class CollectionCodegenMixin:
         for index, value in enumerate(values):
             position = [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), index)]
             self._builder.store(value, self._builder.gep(storage, position, inbounds=True))
-        data = self._builder.gep(
-            storage, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 0)], inbounds=True
+        data = (
+            self._builder.gep(storage, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 0)], inbounds=True)
+            if values
+            else ir.Constant(ir.IntType(8).as_pointer(), None)
         )
         runtime_type = ir.FunctionType(
             ir.IntType(8).as_pointer(), (ir.IntType(8).as_pointer(), ir.IntType(8).as_pointer(), ir.IntType(64))
@@ -95,6 +97,43 @@ class CollectionCodegenMixin:
                 self._release_managed(value, element)
         return result
 
+    def _emit_array(self, node: ASTNode, element: object) -> ir.Value:
+        element_type = self._collection_element_llvm_type(element)
+        values = [self._emit_expression(child, element) for child in node.children]
+        values = [
+            self._builder.zext(value, element_type, name="bool_value") if element == BOOL else value for value in values
+        ]
+        storage = self._builder.alloca(ir.ArrayType(element_type, len(values)), name="array_values")
+        for index, value in enumerate(values):
+            position = [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), index)]
+            self._builder.store(value, self._builder.gep(storage, position, inbounds=True))
+        data = (
+            self._builder.gep(storage, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 0)], inbounds=True)
+            if values
+            else ir.Constant(ir.IntType(8).as_pointer(), None)
+        )
+        runtime = self.module.globals.get("sigil_array_new") or ir.Function(
+            self.module,
+            ir.FunctionType(
+                ir.IntType(8).as_pointer(),
+                (ir.IntType(8).as_pointer(), ir.IntType(8).as_pointer(), ir.IntType(64)),
+            ),
+            name="sigil_array_new",
+        )
+        result = self._builder.call(
+            runtime,
+            (
+                self._void_pointer(self._type_ops_descriptor(element)),
+                self._void_pointer(data),
+                ir.Constant(ir.IntType(64), len(values)),
+            ),
+            name="array",
+        )
+        for child, value in zip(node.children, values, strict=True):
+            if child.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS, ASTType.ASSIGNMENT_EXPRESSION}:
+                self._release_managed(value, element)
+        return result
+
     def _emit_tuple(self, node: ASTNode, element: object) -> ir.Value:
         element_type = self._collection_element_llvm_type(element)
         values = [self._emit_expression(child, element) for child in node.children]
@@ -105,8 +144,10 @@ class CollectionCodegenMixin:
         for index, value in enumerate(values):
             position = [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), index)]
             self._builder.store(value, self._builder.gep(storage, position, inbounds=True))
-        data = self._builder.gep(
-            storage, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 0)], inbounds=True
+        data = (
+            self._builder.gep(storage, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 0)], inbounds=True)
+            if values
+            else ir.Constant(ir.IntType(8).as_pointer(), None)
         )
         runtime = self.module.globals.get("sigil_tuple_new") or ir.Function(
             self.module,
@@ -139,8 +180,10 @@ class CollectionCodegenMixin:
         for index, value in enumerate(values):
             position = [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), index)]
             self._builder.store(value, self._builder.gep(storage, position, inbounds=True))
-        data = self._builder.gep(
-            storage, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 0)], inbounds=True
+        data = (
+            self._builder.gep(storage, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 0)], inbounds=True)
+            if values
+            else ir.Constant(ir.IntType(8).as_pointer(), None)
         )
         runtime_type = ir.FunctionType(
             ir.IntType(8).as_pointer(), (ir.IntType(8).as_pointer(), ir.IntType(8).as_pointer(), ir.IntType(64))
@@ -181,6 +224,16 @@ class CollectionCodegenMixin:
             self._builder.store(key_value, self._builder.gep(key_storage, position, inbounds=True))
             self._builder.store(value_value, self._builder.gep(value_storage, position, inbounds=True))
         zero = ir.Constant(ir.IntType(32), 0)
+        key_data = (
+            self._builder.gep(key_storage, [zero, zero], inbounds=True)
+            if entries
+            else ir.Constant(ir.IntType(8).as_pointer(), None)
+        )
+        value_data = (
+            self._builder.gep(value_storage, [zero, zero], inbounds=True)
+            if entries
+            else ir.Constant(ir.IntType(8).as_pointer(), None)
+        )
         runtime_type = ir.FunctionType(
             ir.IntType(8).as_pointer(),
             (
@@ -199,8 +252,8 @@ class CollectionCodegenMixin:
             (
                 self._void_pointer(self._type_ops_descriptor(key_type)),
                 self._void_pointer(self._type_ops_descriptor(value_type)),
-                self._void_pointer(self._builder.gep(key_storage, [zero, zero], inbounds=True)),
-                self._void_pointer(self._builder.gep(value_storage, [zero, zero], inbounds=True)),
+                self._void_pointer(key_data),
+                self._void_pointer(value_data),
                 ir.Constant(ir.IntType(64), len(entries)),
             ),
             name="map",

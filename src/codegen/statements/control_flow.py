@@ -333,8 +333,11 @@ class ControlFlowCodegenMixin:
     def _emit_for_array(self, iterators, iterable_node, node, iterable_index) -> bool:
         array_type = self._substitute_type(self._analysis["node_types"][id(iterable_node)], self._type_substitutions)
         array_value = self._emit_expression(iterable_node, array_type)
-        array_slot = self._builder.alloca(self._llvm_type(array_type), name="for_array")
+        array_slot = self._builder.alloca(ir.IntType(8).as_pointer(), name="for_array")
         self._builder.store(array_value, array_slot)
+        if iterable_node.type in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
+            self._retain_managed(array_value, array_type)
+        self._track_managed_local(array_slot, array_type)
         index_slot = self._builder.alloca(ir.IntType(32), name="for_index")
         self._builder.store(ir.Constant(ir.IntType(32), 0), index_slot)
         cond_block = self._builder.function.append_basic_block("for_cond")
@@ -350,8 +353,25 @@ class ControlFlowCodegenMixin:
         body_snapshot = self._cleanup_snapshot()
         saved_scope = self._save_local_scope()
         self._loop_targets.append((step_block, exit_block, body_snapshot))
-        element_ptr = self._builder.gep(array_slot, [ir.Constant(ir.IntType(32), 0), current_index], inbounds=True)
-        element = self._builder.load(element_ptr, name="for_elem")
+        runtime_element_type = self._collection_element_llvm_type(array_type.element)
+        element_slot = self._builder.alloca(runtime_element_type, name="for_array_element")
+        array_runtime = self.module.globals.get("sigil_array_get") or ir.Function(
+            self.module,
+            ir.FunctionType(
+                ir.IntType(8),
+                (ir.IntType(8).as_pointer(), ir.IntType(64), ir.IntType(8).as_pointer()),
+            ),
+            name="sigil_array_get",
+        )
+        wide_index = self._builder.zext(current_index, ir.IntType(64), name="for_array_index")
+        found = self._builder.call(
+            array_runtime,
+            (self._builder.load(array_slot), wide_index, self._void_pointer(element_slot)),
+        )
+        self._trap_on_runtime_failure(found, "array_get")
+        element = self._builder.load(element_slot, name="for_elem")
+        if array_type.element == BOOL:
+            element = self._builder.trunc(element, ir.IntType(1), name="for_bool_elem")
         if len(iterators) == 2:
             idx_slot = self._builder.alloca(ir.IntType(32), name=iterators[0].value)
             self._builder.store(current_index, idx_slot)
@@ -364,7 +384,6 @@ class ControlFlowCodegenMixin:
         self._builder.store(element, value_slot)
         self._locals[value_name] = value_slot
         self._local_semantic_types[value_name] = array_type.element
-        self._retain_managed(element, array_type.element)
         self._track_managed_local(value_slot, array_type.element)
         body_terminated = self._emit_function_block(node.children[iterable_index + 1 :], None, is_main=False)
         self._loop_targets.pop()

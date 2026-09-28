@@ -8,8 +8,10 @@ superseded-by:
 ---
 # Collections and Generic Types
 
-> **Status:** implemented. Fixed tuples remain inline values; homogeneous
-> `tuple[T, ...]` values use an immutable runtime handle.
+> **Status:** implemented. Arrays use reference-backed handles with shared
+> mutation versions, fixed tuples snapshot class elements deeply, and
+> `tuple[T, ...]` values use immutable runtime handles. Aggregate printing is
+> implemented for the supported primitive collection forms.
 
 ## Overview
 
@@ -38,8 +40,8 @@ positional values and are not iterator sources.
 SEP 028 proposes the lazy iterator view of these sources. The proposal covers
 `list`, `set`, `array`, `map`, integer ranges, strings, and homogeneous tuples.
 An iterator is single-pass and returns owned element values. It is not a second
-collection representation and does not make collection mutation safe until the
-runtime version checks are implemented.
+collection representation. Mutable collection handles invalidate active
+iterators after observable mutations.
 
 ## Arrays
 
@@ -83,11 +85,10 @@ Static arrays support these operations:
 | `contains(value)` | `bool` | performs scalar value equality |
 
 Arrays can also be iterated directly, with either `for value in values` or
-`for index, value in values`. Array length is fixed; `set` changes an element
-without changing the length. SEP 028 requires arrays visible to iterators to
-have shared identity and mutation-version storage; changing arrays from inline
-values to reference-backed values is an implementation prerequisite, not an
-implicit consequence of this page. Lazy cursor values are defined by
+`for index, value in values`, and through `iter(values)`. Array length is fixed;
+`set` changes an element without changing the length. Array assignments,
+arguments, returns, and fields share the same handle and mutation version.
+Lazy cursor values are defined by
 [SEP 028, Iterator Values and Consumption](028-iterator-values-and-consumption.md).
 
 `!` is reserved for the array literal prefix; the parser rejects `!value`
@@ -166,6 +167,10 @@ restriction on replacing the tuple value itself.
 If mutable and immutable views of the same object are needed, create an
 explicit mutable copy before placing the value in a tuple. Aliasing behavior
 and the exact copy operation belong to the ownership/runtime implementation.
+
+Class graphs with a recursive field path are rejected when used in a tuple
+snapshot. This prevents snapshot cloning from recursing indefinitely; recursive
+class layouts remain valid outside snapshot boundaries.
 
 ## Sets
 

@@ -35,9 +35,7 @@ SEMANTIC_FAILURES: dict[str, str] = {
     "12-modules-and-imports.sl": "module loading and symbol resolution",
 }
 
-CODEGEN_FAILURES: dict[str, str] = {
-    "08-collections.sl": "docs/examples/02-intermediate/08-collections.sl: aggregate collection printing",
-}
+CODEGEN_FAILURES: dict[str, str] = {}
 
 
 def _failure_for_stage(name: str, stage: str) -> tuple[str, str] | None:
@@ -87,5 +85,5 @@ def test_example_failure_marks_are_scoped_to_pipeline_stage() -> None:
     codegen_cases = {case.id: case for case in _example_cases(stage="codegen")}
 
     assert not parse_cases["01-basics/02-variables.sl"].marks
-    assert codegen_cases["02-intermediate/08-collections.sl"].marks
+    assert not codegen_cases["02-intermediate/08-collections.sl"].marks
     assert not codegen_cases["01-basics/02-variables.sl"].marks
