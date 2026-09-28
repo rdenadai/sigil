@@ -199,11 +199,11 @@ the `source_mutated` error.
 
 ## Status
 
-Partial. Tuple-, list-, set-, range-, string-, and map-backed iterators,
-`iter`, `next`, and iterator `for` lowering are implemented. The native Result
-entry-point boundary, mutation errors, lazy adapters, and other source types
-remain pending. This SEP does not implement `yield`, async behavior, or
-user-defined iterators.
+Partial. Tuple-, list-, set-, array-, range-, string-, and map-backed iterators,
+`iter`, `next`, iterator `for` lowering, and collection mutation invalidation
+are implemented. The native Result entry-point boundary and some canonical
+error observation remain pending. This SEP does not implement `yield`, async
+behavior, or user-defined iterators.
 
 ## See also
 

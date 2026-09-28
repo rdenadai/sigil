@@ -1,9 +1,13 @@
 #include "runtime_internal.h"
 
+#include <stdio.h>
+#include <inttypes.h>
+
 struct sigil_list {
     uint64_t refcount;
     uint64_t length;
     uint64_t capacity;
+    uint64_t mutation_version;
     uint8_t frozen;
     sigil_type_ops ops;
     uint8_t *data;
@@ -42,13 +46,27 @@ static uint64_t sigil_hash_combine(uint64_t hash, uint64_t value) {
     return (hash ^ value) * 1099511628211ULL;
 }
 
-uint8_t sigil_list_equals(const sigil_list *left, const sigil_list *right) {
+static uint8_t sigil_list_compare(const sigil_list *left, const sigil_list *right, uint8_t content) {
     if (left == NULL || right == NULL) return left == right;
     if (left->length != right->length) return 0;
     for (uint64_t i = 0; i < left->length; ++i) {
-        if (!sigil_value_equals(&left->ops, sigil_list_at(left, i), sigil_list_at(right, i))) return 0;
+        sigil_type_ops_equals equals = content && left->ops.content_equals != NULL
+            ? left->ops.content_equals
+            : left->ops.equals;
+        uint8_t same = equals != NULL
+            ? equals(sigil_list_at(left, i), sigil_list_at(right, i))
+            : memcmp(sigil_list_at(left, i), sigil_list_at(right, i), (size_t)left->ops.size) == 0;
+        if (!same) return 0;
     }
     return 1;
+}
+
+uint8_t sigil_list_equals(const sigil_list *left, const sigil_list *right) {
+    return sigil_list_compare(left, right, 0);
+}
+
+uint8_t sigil_list_content_equals(const sigil_list *left, const sigil_list *right) {
+    return sigil_list_compare(left, right, 1);
 }
 
 uint64_t sigil_list_hash(const sigil_list *list) {
@@ -137,6 +155,74 @@ uint64_t sigil_list_len(const sigil_list *list) {
     return list == NULL ? 0 : list->length;
 }
 
+uint64_t sigil_list_version(const sigil_list *list) {
+    return list == NULL ? 0 : list->mutation_version;
+}
+
+void sigil_print_i32_list(const sigil_list *list) {
+    if (list == NULL) {
+        puts("[]");
+        return;
+    }
+    sigil_print_i32_values(list->data, list->length);
+}
+
+void sigil_print_byte_list(const sigil_list *list) {
+    if (list == NULL) {
+        puts("[]");
+        return;
+    }
+    sigil_print_byte_values(list->data, list->length);
+}
+
+void sigil_print_char_list(const sigil_list *list) {
+    if (list == NULL) {
+        puts("[]");
+        return;
+    }
+    sigil_print_char_values(list->data, list->length);
+}
+
+void sigil_print_string_list(const sigil_list *list) {
+    if (list == NULL) {
+        puts("[]");
+        return;
+    }
+    sigil_print_string_values(list->data, list->length);
+}
+
+void sigil_print_i64_list(const sigil_list *list) {
+    if (list == NULL) {
+        puts("[]");
+        return;
+    }
+    sigil_print_i64_values(list->data, list->length);
+}
+
+void sigil_print_f64_list(const sigil_list *list) {
+    if (list == NULL) {
+        puts("[]");
+        return;
+    }
+    sigil_print_f64_values(list->data, list->length);
+}
+
+void sigil_print_f32_list(const sigil_list *list) {
+    if (list == NULL) {
+        puts("[]");
+        return;
+    }
+    sigil_print_f32_values(list->data, list->length);
+}
+
+void sigil_print_bool_list(const sigil_list *list) {
+    if (list == NULL) {
+        puts("[]");
+        return;
+    }
+    sigil_print_bool_values(list->data, list->length);
+}
+
 uint8_t sigil_list_get(const sigil_list *list, uint64_t index, void *destination) {
     if (list == NULL || destination == NULL || index >= list->length) {
         return 0;
@@ -153,6 +239,7 @@ uint8_t sigil_list_pop(sigil_list *list, uint64_t index, void *destination) {
         memmove(removed, sigil_list_at(list, index + 1), (size_t)((list->length - index - 1) * list->ops.size));
     }
     --list->length;
+    ++list->mutation_version;
     return 1;
 }
 
@@ -171,6 +258,7 @@ uint8_t sigil_list_append(sigil_list *list, const void *value) {
     memcpy(sigil_list_at(list, list->length), temporary, (size_t)list->ops.size);
     free(temporary);
     ++list->length;
+    ++list->mutation_version;
     return 1;
 }
 
@@ -274,6 +362,73 @@ void sigil_set_release(sigil_set *set) {
     }
 }
 uint64_t sigil_set_len(const sigil_set *set) { return set == NULL ? 0 : sigil_list_len(set->list); }
+uint64_t sigil_set_version(const sigil_set *set) { return set == NULL ? 0 : sigil_list_version(set->list); }
+
+void sigil_print_i32_set(const sigil_set *set) {
+    if (set == NULL) {
+        puts("{}");
+        return;
+    }
+    putchar('{');
+    for (uint64_t index = 0; index < set->list->length; ++index) {
+        if (index != 0) printf(", ");
+        printf("%" PRId32, *(int32_t *)sigil_list_at(set->list, index));
+    }
+    puts("}");
+}
+
+void sigil_print_f64_set(const sigil_set *set) {
+    if (set == NULL) {
+        puts("{}");
+        return;
+    }
+    putchar('{');
+    for (uint64_t index = 0; index < set->list->length; ++index) {
+        if (index != 0) printf(", ");
+        printf("%g", *(double *)sigil_list_at(set->list, index));
+    }
+    puts("}");
+}
+
+void sigil_print_i64_set(const sigil_set *set) {
+    if (set == NULL) {
+        puts("{}");
+        return;
+    }
+    putchar('{');
+    for (uint64_t index = 0; index < set->list->length; ++index) {
+        if (index != 0) printf(", ");
+        printf("%" PRId64, *(int64_t *)sigil_list_at(set->list, index));
+    }
+    puts("}");
+}
+
+void sigil_print_bool_set(const sigil_set *set) {
+    if (set == NULL) {
+        puts("{}");
+        return;
+    }
+    putchar('{');
+    for (uint64_t index = 0; index < set->list->length; ++index) {
+        if (index != 0) printf(", ");
+        printf("%s", *(uint8_t *)sigil_list_at(set->list, index) ? "true" : "false");
+    }
+    puts("}");
+}
+
+void sigil_print_string_set(const sigil_set *set) {
+    if (set == NULL) {
+        puts("{}");
+        return;
+    }
+    putchar('{');
+    for (uint64_t index = 0; index < set->list->length; ++index) {
+        if (index != 0) printf(", ");
+        sigil_string *value = *(sigil_string **)sigil_list_at(set->list, index);
+        sigil_print_string_value(value);
+    }
+    puts("}");
+}
 
 uint8_t sigil_set_get(const sigil_set *set, uint64_t index, void *destination) {
     return set == NULL ? 0 : sigil_list_get(set->list, index, destination);
@@ -320,6 +475,24 @@ uint8_t sigil_set_equals(const sigil_set *left, const sigil_set *right) {
     if (sigil_set_len(left) != sigil_set_len(right)) return 0;
     for (uint64_t i = 0; i < left->list->length; ++i) {
         if (!sigil_set_contains(right, sigil_list_at(left->list, i))) return 0;
+    }
+    return 1;
+}
+
+uint8_t sigil_set_content_equals(const sigil_set *left, const sigil_set *right) {
+    if (left == NULL || right == NULL) return left == right;
+    if (sigil_set_len(left) != sigil_set_len(right)) return 0;
+    for (uint64_t i = 0; i < left->list->length; ++i) {
+        const void *value = sigil_list_at(left->list, i);
+        uint8_t found;
+        uint64_t slot = sigil_set_slot(right, value, &found);
+        if (!found) return 0;
+        const void *right_value = sigil_list_at(right->list, right->index[slot] - 1);
+        sigil_type_ops_equals equals = left->list->ops.content_equals != NULL
+            ? left->list->ops.content_equals
+            : left->list->ops.equals;
+        if (equals != NULL ? !equals(value, right_value)
+                           : memcmp(value, right_value, (size_t)left->list->ops.size) != 0) return 0;
     }
     return 1;
 }

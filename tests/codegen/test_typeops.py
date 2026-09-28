@@ -41,12 +41,28 @@ def test_codegen_emits_typeops_for_static_array_list_elements() -> None:
 
     binding.parse_assembly(ir_text).verify()
     assert '@".sigil.typeops.array[int32, 2]" = internal constant %"sigil.type_ops"' in ir_text
+    assert 'define void @".sigil.typeops.array[int32, 2].copy"' in ir_text
+
+
+def test_class_typeops_copy_declares_owned_snapshot() -> None:
+    source = """
+    class Item:
+        value: int32
+
+    fn main() -> None:
+        let values: list[Item] = []
+    """
+    analysis = SemanticAnalyzer(Parser(Lexer("typeops-class.sl", source.splitlines()).tokenize()).parse()).analyze()
+    generator = CodeGenerator(analysis)
+    ir_text = generator.generate()
+
+    descriptor = ir_text.split('@".sigil.typeops.Item" = internal constant', 1)[1].split("\n", 1)[0]
+    assert "i8 1" in descriptor
 
 
 @pytest.mark.parametrize(
     ("element_type", "size", "alignment", "child_callback"),
     [
-        (ArrayType(INT32, 2), 8, 4, ".sigil.typeops.int32"),
         (OptionType(INT32), 8, 4, ".sigil.typeops.int32"),
         (TupleType((INT8, INT32)), 8, 4, ".sigil.typeops.int8"),
     ],
@@ -120,5 +136,5 @@ def test_codegen_emits_hash_callback_at_end_of_typeops_abi() -> None:
     ir_text = CodeGenerator(analysis).generate()
 
     binding.parse_assembly(ir_text).verify()
-    assert '%"sigil.type_ops" = type {i64, i64, i8, i8*, i8*, i8*, i8*, i8*, i8*}' in ir_text
+    assert '%"sigil.type_ops" = type {i64, i64, i8, i8*, i8*, i8*, i8*, i8*, i8*, i8*}' in ir_text
     assert 'define i64 @".sigil.typeops.int32.hash"' in ir_text

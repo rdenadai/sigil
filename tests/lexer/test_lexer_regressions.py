@@ -545,6 +545,26 @@ def test_byte_literal_emitted(lex: Callable[[str], list[Any]]) -> None:
     assert byte_tok.value == "\\x0a"
 
 
+def test_char_literal_emitted(lex: Callable[[str], list[Any]]) -> None:
+    toks = lex("c'x'")
+    char_tok = next(t for t in toks if t.type == TokenLiteral.CHAR)
+    assert char_tok.value == "x"
+
+
+@pytest.mark.parametrize("value", ["\ud800", "\\ud800", "\\U0000D800"])
+def test_char_literal_rejects_surrogate_scalars(value: str) -> None:
+    from src.lexer.scanners import decode_char_literal
+
+    with pytest.raises(ValueError):
+        decode_char_literal(value)
+
+
+@pytest.mark.parametrize("value", ["raw\ud800surrogate", r"\u{D800}"])
+def test_string_literal_rejects_surrogate_scalars(value: str) -> None:
+    with pytest.raises(ValueError):
+        decode_string_value(value)
+
+
 @pytest.mark.parametrize(
     "source, expected_value",
     [

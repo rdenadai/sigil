@@ -23,5 +23,5 @@ def test_codegen_preserves_base_field_prefix_in_subclass_layout() -> None:
     analysis = SemanticAnalyzer(Parser(tokens).parse()).analyze()
     ir_text = CodeGenerator(analysis).generate()
 
-    assert '%"sigil.class.Base" = type {i64, %"sigil.vtable.Base"*, i32}' in ir_text
-    assert '%"sigil.class.Child" = type {i64, %"sigil.vtable.Child"*, i32, i32}' in ir_text
+    assert '%"sigil.class.Base" = type {i64, %"sigil.vtable.Base"*, i64, i32}' in ir_text
+    assert '%"sigil.class.Child" = type {i64, %"sigil.vtable.Child"*, i64, i32, i32}' in ir_text

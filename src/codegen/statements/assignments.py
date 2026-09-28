@@ -81,8 +81,20 @@ class AssignmentsCodegenMixin:
         field_index = self._class_fields.get(layout_name, {}).get(member_name)
         if field_index is None:
             raise self._error(f"Unknown lowered field '{member_name}'")
+        frozen_check = self.module.globals.get("sigil_class_is_frozen") or ir.Function(
+            self.module,
+            ir.FunctionType(ir.IntType(8), (ir.IntType(8).as_pointer(),)),
+            name="sigil_class_is_frozen",
+        )
+        self._trap_on_runtime_failure(
+            self._builder.xor(
+                self._builder.call(frozen_check, (self._builder.bitcast(receiver, ir.IntType(8).as_pointer()),)),
+                ir.Constant(ir.IntType(8), 1),
+            ),
+            "class_field_write",
+        )
         field_pointer = self._builder.gep(
-            receiver, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), field_index + 2)], inbounds=True
+            receiver, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), field_index + 3)], inbounds=True
         )
         self._builder.store(value, field_pointer)
 
@@ -206,7 +218,7 @@ class AssignmentsCodegenMixin:
                 raise self._error(f"Unknown lowered field '{member.value}'")
             receiver = self._builder.load(receiver_slot, name=str(target.value))
             field_pointer = self._builder.gep(
-                receiver, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), field_index + 2)], inbounds=True
+                receiver, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), field_index + 3)], inbounds=True
             )
             field_type = self._class_field_types[layout_name][str(member.value)]
             operator = node.token.value if node.token is not None else "="

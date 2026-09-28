@@ -32,13 +32,18 @@ their fields are hashable.
 |---|---|---|
 | `array[T, N]` | `len()`, `get(index)`, `set(index, value)`, `contains(value)`, direct iteration | Length is fixed at compile time. |
 | `list[T]` | `append(value)`, `len()`, `get(index)`, direct iteration | Operation matrix is still expanding. |
-| `set[T]` | `len(value)`, direct iteration | Do not rely on list-style members such as `append` or `get`. |
+| `set[T]` | `len()`, `contains(value)`, direct iteration | Do not rely on list-style members such as `append` or `get`. |
 | `map[K, V]` | `get(key, fallback)`, `set(key, value)`, `len(value)` | Direct `for` iteration is not supported yet. |
 | `tuple[...]` | Literal creation, fields as values, supported map keys | Direct iteration and tuple ellipsis assignment are incomplete. |
 
-Arrays, lists, and sets can be consumed by `for`. Ranges and strings have
-their own iteration rules; maps currently require explicit `get` calls. The
-runtime manages collection values across aliases and returns, but source-level
+`print` supports homogeneous primitive collections for numeric, boolean, byte,
+character, and string values. Supported map forms include homogeneous numeric
+and boolean maps plus `map[string, int32]` and `map[int32, string]`. Heterogeneous
+aggregate formatting is still incomplete.
+
+Arrays, lists, and sets can be consumed by `for`; arrays also support
+`iter(array)`. Ranges and strings have their own iteration rules; maps support
+`iter(map)` and yield immutable entries. The runtime manages collection values across aliases and returns, but source-level
 `linear`, `affine`, regions, moves, and borrow syntax are not available.
 
 ```sigil
@@ -64,6 +69,5 @@ they are assigned, returned, nested, or stored in supported aggregate values.
 That is an implementation guarantee, not a user-visible ownership type system.
 
 [Intermediate](README.md) | Next: [Ranges](02-ranges.md)
-The future iterator and invalidation contracts are described in
-[SEP-028](../../proposals/028-iterator-values-and-consumption.md); they should
-not be read as current behavior.
+Iterator invalidation and lazy consumption are described in
+[SEP-028](../../proposals/028-iterator-values-and-consumption.md).

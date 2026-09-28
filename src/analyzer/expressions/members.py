@@ -140,10 +140,18 @@ class MemberExpressionAnalyzerMixin:
             return node
         if isinstance(receiver_type, CollectionType) and node.children:
             member = node.children[0]
-            if member.type != ASTType.CALL_EXPRESSION or str(member.value) not in {"append", "get", "len"}:
+            allowed_members = {"len", "contains"} if receiver_type.name.startswith("set[") else {"append", "get", "len"}
+            if member.type != ASTType.CALL_EXPRESSION or str(member.value) not in allowed_members:
                 self._raise_error(f"Unknown collection member '{member.value}'", member)
             arguments = [self._safe_visit(child) for child in member.children]
-            if member.value == "append":
+            if member.value == "contains":
+                self._check_call(
+                    member,
+                    FunctionType("set.contains", (receiver_type.element,), parameter_names=("value",)),
+                    bound=False,
+                )
+                result_type = BOOL
+            elif member.value == "append":
                 self._check_call(
                     member,
                     FunctionType("list.append", (receiver_type.element,), parameter_names=("value",)),

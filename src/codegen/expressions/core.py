@@ -27,6 +27,7 @@ from src.analyzer.types import (
 )
 from src.lexer.token import TokenKeyword, TokenOperator
 from src.parser.schema import ASTNode, ASTType
+from src.lexer.scanners import decode_char_literal
 
 
 class CoreCodegenMixin:
@@ -76,6 +77,7 @@ class CoreCodegenMixin:
                     ASTType.TUPLE_LITERAL,
                     ASTType.INTEGER_LITERAL,
                     ASTType.BYTE_LITERAL,
+                    ASTType.CHAR_LITERAL,
                     ASTType.FLOAT_LITERAL,
                     ASTType.BOOLEAN_LITERAL,
                     ASTType.STRING_LITERAL,
@@ -137,10 +139,7 @@ class CoreCodegenMixin:
         if node.type in {ASTType.INTEGER_LITERAL, ASTType.BYTE_LITERAL}:
             return ir.Constant(llvm_type, self._integer_literal_value(node))
         if node.type == ASTType.CHAR_LITERAL:
-            from src.lexer.scanners import decode_string_value
-
-            value = decode_string_value(node.value)
-            return ir.Constant(llvm_type, ord(value))
+            return ir.Constant(llvm_type, ord(decode_char_literal(str(node.value))))
         if node.type == ASTType.BOOLEAN_LITERAL:
             return ir.Constant(llvm_type, str(node.value).lower() == "true")
         if node.type == ASTType.FLOAT_LITERAL:
@@ -167,25 +166,32 @@ class CoreCodegenMixin:
             value = ir.Constant(llvm_type, None)
             for index, (child, child_type) in enumerate(zip(node.children, semantic_type.elements, strict=True)):
                 element = self._emit_expression(child, child_type)
+                copied = self._record_field_requires_copy(child_type) or isinstance(child_type, ClassType)
+                if copied:
+                    source = element
+                    element = self._copy_frozen_record_field(element, child_type)
+                    if child.type not in {
+                        ASTType.IDENTIFIER,
+                        ASTType.CLASS_MEMBER_ACCESS,
+                        ASTType.ASSIGNMENT_EXPRESSION,
+                    }:
+                        self._release_managed(source, child_type)
                 if child.type in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS, ASTType.ASSIGNMENT_EXPRESSION}:
-                    self._retain_managed(element, child_type)
+                    if not copied:
+                        self._retain_managed(element, child_type)
                 value = self._builder.insert_value(value, element, index, name=f"tuple_element_{index}")
             return value
         if node.type == ASTType.ARRAY_LITERAL:
-            value = ir.Constant(llvm_type, None)
             element_type = semantic_type.element if isinstance(semantic_type, ArrayType) else INT32
-            for index, child in enumerate(node.children):
-                element = self._emit_expression(child, element_type)
-                if child.type in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS, ASTType.ASSIGNMENT_EXPRESSION}:
-                    self._retain_managed(element, element_type)
-                value = self._builder.insert_value(value, element, index, name=f"array_element_{index}")
-            return value
+            return self._emit_array(node, element_type)
         if node.type == ASTType.LIST_LITERAL:
             collection_type = semantic_type
             return self._emit_list(
                 node, collection_type.element if isinstance(collection_type, CollectionType) else INT32
             )
         if node.type == ASTType.SET_LITERAL:
+            if isinstance(semantic_type, MapType):
+                return self._emit_map(node, semantic_type.key, semantic_type.value)
             return self._emit_set(node, semantic_type.element if isinstance(semantic_type, CollectionType) else INT32)
         if node.type == ASTType.MAP_LITERAL:
             map_type = semantic_type
@@ -465,6 +471,8 @@ class CoreCodegenMixin:
                     or isinstance(record_type, OptionType)
                     or isinstance(record_type, ResultType)
                     or record_type == STRING
+                    or isinstance(record_type, ClassType)
+                    or (isinstance(record_type, GenericType) and isinstance(record_type.base, ClassType))
                 ):
                     result = self._emit_typeops_equality(left, right, record_type)
                     return (
@@ -497,7 +505,10 @@ class CoreCodegenMixin:
                 if not self._is_complex_value(right):
                     right = self._promote_to_complex(right, node.children[1])
             left_type = self._analysis["node_types"].get(id(node.children[0]))
-            if operator in {"==", "!="} and isinstance(left_type, (OptionType, ResultType)):
+            if operator in {"==", "!="} and (
+                isinstance(left_type, (OptionType, ResultType, ClassType))
+                or (isinstance(left_type, GenericType) and isinstance(left_type.base, ClassType))
+            ):
                 result = self._emit_typeops_equality(left, right, left_type)
                 return (
                     self._builder.xor(result, ir.Constant(ir.IntType(1), 1), name="tagged_not_equal")
@@ -826,6 +837,15 @@ class CoreCodegenMixin:
             instance, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 1)], inbounds=True
         )
         self._builder.store(self._vtable_globals[class_name], vtable_pointer)
+        class_id = self.module.globals.get("sigil_class_new_id") or ir.Function(
+            self.module, ir.FunctionType(ir.IntType(64), ()), name="sigil_class_new_id"
+        )
+        self._builder.store(
+            self._builder.call(class_id, ()),
+            self._builder.gep(
+                instance, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 2)], inbounds=True
+            ),
+        )
         previous_substitutions = self._type_substitutions
         self._type_substitutions = substitutions or {}
         try:
@@ -837,7 +857,7 @@ class CoreCodegenMixin:
                     instance,
                     [
                         ir.Constant(ir.IntType(32), 0),
-                        ir.Constant(ir.IntType(32), self._class_fields[class_name][field_name] + 2),
+                        ir.Constant(ir.IntType(32), self._class_fields[class_name][field_name] + 3),
                     ],
                     inbounds=True,
                 )

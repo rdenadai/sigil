@@ -8,10 +8,13 @@ struct SigilIterator {
     uint8_t (*get)(const void *source, uint64_t index, void *destination);
     void (*retain_source)(void *source);
     void (*release_source)(void *source);
+    uint64_t (*version)(const void *source);
+    uint64_t captured_version;
     uint8_t range;
     uint8_t map;
     uint8_t adapter;
     uint8_t adapter_error;
+    uint8_t error;
     uint64_t map_key_offset;
     uint64_t map_value_offset;
     int32_t current;
@@ -35,7 +38,8 @@ static void *sigil_iterator_new(
     uint64_t (*length)(const void *),
     uint8_t (*get)(const void *, uint64_t, void *),
     void (*retain_source)(void *),
-    void (*release_source)(void *)
+    void (*release_source)(void *),
+    uint64_t (*version)(const void *)
 ) {
     struct SigilIterator *iterator = malloc(sizeof(*iterator));
     if (iterator == NULL) {
@@ -48,10 +52,13 @@ static void *sigil_iterator_new(
     iterator->get = get;
     iterator->retain_source = retain_source;
     iterator->release_source = release_source;
+    iterator->version = version;
+    iterator->captured_version = version == NULL ? 0 : version(source);
     iterator->range = 0;
     iterator->map = 0;
     iterator->adapter = 0;
     iterator->adapter_error = 0;
+    iterator->error = 0;
     iterator->done = 0;
     iterator->index = 0;
     iterator->refcount = 1;
@@ -67,6 +74,9 @@ void *sigil_range_iterator_new(int32_t start, int32_t stop, int32_t step, uint8_
     iterator->get = NULL;
     iterator->retain_source = NULL;
     iterator->release_source = NULL;
+    iterator->version = NULL;
+    iterator->captured_version = 0;
+    iterator->error = 0;
     iterator->range = 1;
     iterator->current = start;
     iterator->stop = stop;
@@ -90,12 +100,22 @@ static uint8_t list_get(const void *source, uint64_t index, void *destination) {
 }
 static void list_retain(void *source) { sigil_list_retain((sigil_list *)source); }
 static void list_release(void *source) { sigil_list_release((sigil_list *)source); }
+static uint64_t list_version(const void *source) { return sigil_list_version((const sigil_list *)source); }
+static uint64_t array_length(const void *source) { return sigil_array_len((const sigil_array *)source); }
+static uint8_t array_get(const void *source, uint64_t index, void *destination) {
+    return sigil_array_get((const sigil_array *)source, index, destination);
+}
+static void array_retain(void *source) { sigil_array_retain((sigil_array *)source); }
+static void array_release(void *source) { sigil_array_release((sigil_array *)source); }
+static uint64_t array_version(const void *source) { return sigil_array_version((const sigil_array *)source); }
 static uint64_t set_length(const void *source) { return sigil_set_len((const sigil_set *)source); }
 static uint8_t set_get(const void *source, uint64_t index, void *destination) {
     return sigil_set_get((const sigil_set *)source, index, destination);
 }
 static void set_retain(void *source) { sigil_set_retain((sigil_set *)source); }
 static void set_release(void *source) { sigil_set_release((sigil_set *)source); }
+static uint64_t set_version(const void *source) { return sigil_set_version((const sigil_set *)source); }
+static uint64_t map_version(const void *source) { return sigil_map_version((const sigil_map *)source); }
 
 static uint64_t string_length(const void *source) {
     return sigil_string_scalar_length((const sigil_string *)source);
@@ -115,7 +135,8 @@ void *sigil_tuple_iterator_new(sigil_tuple *tuple, const sigil_type_ops *ops) {
         tuple_length,
         tuple_get,
         tuple_retain,
-        tuple_release
+        tuple_release,
+        NULL
     );
 }
 
@@ -126,8 +147,13 @@ void *sigil_list_iterator_new(sigil_list *list, const sigil_type_ops *ops) {
         list_length,
         list_get,
         list_retain,
-        list_release
+        list_release,
+        list_version
     );
+}
+
+void *sigil_array_iterator_new(sigil_array *array, const sigil_type_ops *ops) {
+    return sigil_iterator_new(array, ops, array_length, array_get, array_retain, array_release, array_version);
 }
 
 void *sigil_set_iterator_new(sigil_set *set, const sigil_type_ops *ops) {
@@ -137,12 +163,13 @@ void *sigil_set_iterator_new(sigil_set *set, const sigil_type_ops *ops) {
         set_length,
         set_get,
         set_retain,
-        set_release
+        set_release,
+        set_version
     );
 }
 
 void *sigil_string_iterator_new(sigil_string *string, const sigil_type_ops *ops) {
-    return sigil_iterator_new(string, ops, string_length, string_get, string_retain, string_release);
+    return sigil_iterator_new(string, ops, string_length, string_get, string_retain, string_release, NULL);
 }
 
 void *sigil_map_iterator_new(sigil_map *map, const sigil_type_ops *ops, uint64_t key_offset, uint64_t value_offset) {
@@ -152,7 +179,8 @@ void *sigil_map_iterator_new(sigil_map *map, const sigil_type_ops *ops, uint64_t
         NULL,
         NULL,
         (void (*)(void *))sigil_map_retain,
-        (void (*)(void *))sigil_map_release
+        (void (*)(void *))sigil_map_release,
+        map_version
     );
     if (iterator != NULL) {
         iterator->map = 1;
@@ -263,10 +291,13 @@ static void *sigil_adapter_new(void *source, const sigil_type_ops *ops, int64_t 
     iterator->get = NULL;
     iterator->retain_source = adapter_retain;
     iterator->release_source = adapter_release;
+    iterator->version = NULL;
+    iterator->captured_version = 0;
     iterator->range = 0;
     iterator->map = 0;
     iterator->adapter = 1;
     iterator->adapter_error = count < 0 ? 2 : 0;
+    iterator->error = 0;
     iterator->index = 0;
     iterator->refcount = 1;
     return iterator;
@@ -295,6 +326,8 @@ static void *sigil_callback_iterator_new(void *source, const sigil_type_ops *sou
     iterator->ops = output_ops;
     iterator->retain_source = adapter_retain;
     iterator->release_source = adapter_release;
+    iterator->version = NULL;
+    iterator->captured_version = 0;
     iterator->adapter = 1;
     iterator->refcount = 1;
     return iterator;
@@ -321,6 +354,11 @@ void *sigil_skip_iterator_new(void *source, const sigil_type_ops *ops, int64_t c
 uint8_t sigil_iterator_next(void *value, void *output) {
     struct SigilIterator *iterator = value;
     if (iterator == NULL) {
+        return 2;
+    }
+    if (iterator->error != 0) return iterator->error;
+    if (iterator->version != NULL && iterator->version(iterator->source) != iterator->captured_version) {
+        iterator->error = 2;
         return 2;
     }
     if (iterator->range) {

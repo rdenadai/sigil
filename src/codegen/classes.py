@@ -103,13 +103,17 @@ class ClassCodegenMixin:
                                     concrete_arguments
                                 ] = self._substitute_type(nested_signature, method_substitutions)
 
-    def _emit_class(self, node: ASTNode, type_arguments: tuple[SemanticType, ...] = ()) -> None:
-        """Emit LLVM types, methods, and construction support for a class."""
+    def _declare_class_layout(
+        self, node: ASTNode, type_arguments: tuple[SemanticType, ...] = ()
+    ) -> ir.IdentifiedStructType:
+        """Declare class layout and vtable before emitting any class method body."""
         source_name = str(node.value)
         symbol = self._analysis["symbols"].get(node.value)
         class_name = self._specialized_class_name(source_name, type_arguments) if type_arguments else source_name
+        if class_name in self._class_fields:
+            return self._class_types[class_name]
         substitutions = dict(zip(getattr(symbol, "type_parameters", ()), type_arguments, strict=True))
-        class_type = self.module.context.get_identified_type(f"sigil.class.{class_name}")
+        class_type = self._class_types[class_name]
         attributes = self._class_layout_attributes(source_name, symbol, substitutions)
         vtable_type = self.module.context.get_identified_type(f"sigil.vtable.{class_name}")
         methods = self._class_method_order(symbol)
@@ -119,6 +123,7 @@ class ClassCodegenMixin:
             class_type.set_body(
                 ir.IntType(64),
                 vtable_type.as_pointer(),
+                ir.IntType(64),
                 *[self._llvm_type(attribute.type) for attribute in attributes.values()],
             )
         self._class_types[class_name] = class_type
@@ -139,12 +144,22 @@ class ClassCodegenMixin:
             )
             ir.Function(self.module, function_type, name=f"{class_name}.{method_name}")
         if not getattr(symbol, "is_abstract", False):
-            vtable_global = ir.GlobalVariable(self.module, vtable_type, name=f"sigil.vtable.{class_name}")
+            vtable_global = self.module.globals.get(f"sigil.vtable.{class_name}")
+            if vtable_global is None:
+                vtable_global = ir.GlobalVariable(self.module, vtable_type, name=f"sigil.vtable.{class_name}")
             vtable_global.global_constant = True
             vtable_global.linkage = "internal"
             vtable_global.initializer = ir.Constant(vtable_type, None)
             self._vtable_globals[class_name] = vtable_global
         self._emit_class_destructor(class_name, class_type)
+        return class_type
+
+    def _emit_class(self, node: ASTNode, type_arguments: tuple[SemanticType, ...] = ()) -> None:
+        """Emit class methods and construction support for a declared class."""
+        source_name = str(node.value)
+        symbol = self._analysis["symbols"].get(node.value)
+        class_name = self._specialized_class_name(source_name, type_arguments) if type_arguments else source_name
+        substitutions = dict(zip(getattr(symbol, "type_parameters", ()), type_arguments, strict=True))
         specialized_inheritance = bool(
             type_arguments or any(isinstance(base_type, GenericType) for base_type in getattr(symbol, "base_types", ()))
         )
@@ -366,7 +381,7 @@ class ClassCodegenMixin:
                 instance,
                 [
                     ir.Constant(ir.IntType(32), 0),
-                    ir.Constant(ir.IntType(32), self._class_fields[class_name][field_name] + 2),
+                    ir.Constant(ir.IntType(32), self._class_fields[class_name][field_name] + 3),
                 ],
                 inbounds=True,
             )
@@ -519,7 +534,7 @@ class ClassCodegenMixin:
                 self._builder.load(self._locals["self"], name="self"),
                 [
                     ir.Constant(ir.IntType(32), 0),
-                    ir.Constant(ir.IntType(32), self._class_fields[concrete_name][field_name] + 2),
+                    ir.Constant(ir.IntType(32), self._class_fields[concrete_name][field_name] + 3),
                 ],
                 inbounds=True,
             )
@@ -687,7 +702,7 @@ class ClassCodegenMixin:
                 default = self._class_defaults.get(layout_name, {}).get(field_name)
                 if default is None and not isinstance(field_type, OptionType):
                     continue
-                field_index = self._class_fields[layout_name][field_name] + 2
+                field_index = self._class_fields[layout_name][field_name] + 3
                 field_pointer = self._builder.gep(
                     function.args[0],
                     [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), field_index)],
@@ -763,6 +778,15 @@ class ClassCodegenMixin:
             self._vtable_globals[class_name],
             self._builder.gep(
                 instance, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 1)], inbounds=True
+            ),
+        )
+        class_id = self.module.globals.get("sigil_class_new_id") or ir.Function(
+            self.module, ir.FunctionType(ir.IntType(64), ()), name="sigil_class_new_id"
+        )
+        self._builder.store(
+            self._builder.call(class_id, ()),
+            self._builder.gep(
+                instance, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 2)], inbounds=True
             ),
         )
         arguments = [instance, *list(factory.args)]

@@ -1,4 +1,4 @@
-"""Pure scanner helpers for numeric, byte, string, and template literals.
+"""Pure scanner helpers for numeric, byte, char, string, and template literals.
 
 These functions do not depend on ``Lexer`` state. The numeric dispatcher
 takes the source filename and line number explicitly so it can raise
@@ -6,7 +6,18 @@ takes the source filename and line number explicitly so it can raise
 inline.
 """
 
+import ast
+
 from src.lexer.token import TokenLiteral
+
+
+def match_special_literal(lexeme: str) -> TokenLiteral | None:
+    """Return BOOLEAN for ``true``/``false``, None for ``None``, else None."""
+    if lexeme in {"true", "false"}:
+        return TokenLiteral.BOOLEAN
+    if lexeme == "None":
+        return TokenLiteral.NONE
+    return None
 
 
 def decode_string_value(raw: str) -> str:
@@ -32,23 +43,17 @@ def decode_string_value(raw: str) -> str:
             digits = raw[index + 2 : end] if end >= 0 else ""
             if not 1 <= len(digits) <= 6 or not all(digit in "0123456789abcdefABCDEF" for digit in digits):
                 raise ValueError("invalid Unicode escape")
-            value = int(digits, 16)
-            if value > 0x10FFFF or 0xD800 <= value <= 0xDFFF:
+            codepoint = int(digits, 16)
+            if codepoint > 0x10FFFF or 0xD800 <= codepoint <= 0xDFFF:
                 raise ValueError("invalid Unicode scalar")
-            decoded.append(chr(value))
+            decoded.append(chr(codepoint))
             index = end + 1
             continue
         raise ValueError(f"unsupported escape \\{escape}")
-    return "".join(decoded)
-
-
-def match_special_literal(lexeme: str) -> TokenLiteral | None:
-    """Return BOOLEAN for ``true``/``false``, None for ``None``, else None."""
-    if lexeme in {"true", "false"}:
-        return TokenLiteral.BOOLEAN
-    if lexeme == "None":
-        return TokenLiteral.NONE
-    return None
+    decoded_value = "".join(decoded)
+    if any(0xD800 <= ord(character) <= 0xDFFF for character in decoded_value):
+        raise ValueError("string literal contains a Unicode surrogate")
+    return decoded_value
 
 
 def match_integer_literal(lexeme: str) -> TokenLiteral | None:
@@ -123,6 +128,50 @@ def match_complex_literal(lexeme: str) -> TokenLiteral | None:
         if match_integer_literal(number) is not None or match_float_literal(number) is not None:
             return TokenLiteral.COMPLEX
     return None
+
+
+def match_char_literal(i: int, line: str) -> tuple[str, int]:
+    """Match a ``c'...'`` character literal and return its body."""
+    if line[i] != "c" or i + 1 >= len(line) or line[i + 1] != "'":
+        raise AssertionError("match_char_literal called with non-char prefix")
+    start = i + 2
+    j = start
+    while j < len(line):
+        if line[j] == "\\" and j + 1 < len(line):
+            j += 2
+            continue
+        if line[j] == "'":
+            value = line[start:j]
+            if not value:
+                raise SyntaxError(f"Empty char literal at column {i + 1}")
+            return value, j + 1
+        j += 1
+    raise SyntaxError(f"Unterminated char literal starting at column {i + 1}")
+
+
+def decode_char_literal(value: str) -> str:
+    """Decode a char body, including Sigil's ``\\u{...}`` escape form."""
+    if value.startswith("\\u{") and value.endswith("}"):
+        try:
+            codepoint = int(value[3:-1], 16)
+            if codepoint > 0x10FFFF or 0xD800 <= codepoint <= 0xDFFF:
+                raise ValueError
+            decoded = chr(codepoint)
+        except (TypeError, ValueError):
+            raise ValueError("invalid Unicode escape") from None
+    else:
+        if "\\x" in value:
+            raise ValueError("unsupported escape \\x in char literal")
+        try:
+            decoded = ast.literal_eval(f"'{value}'")
+        except (SyntaxError, ValueError):
+            raise ValueError("invalid char literal") from None
+    if len(decoded) != 1:
+        raise ValueError("char literal must decode to exactly one character")
+    codepoint = ord(decoded)
+    if 0xD800 <= codepoint <= 0xDFFF:
+        raise ValueError("char literal must be a valid Unicode scalar")
+    return decoded
 
 
 def match_numeric_literal(
@@ -215,22 +264,6 @@ def match_byte_literal(i: int, line: str) -> tuple[str, int]:
     raise SyntaxError(f"Unterminated byte literal starting at column {i + 1}")
 
 
-def match_char_literal(i: int, line: str) -> tuple[str, int]:
-    """Match a ``c'...'`` Unicode scalar literal."""
-    if line[i : i + 2] != "c'":
-        raise AssertionError("match_char_literal called with non-char prefix")
-    start = i + 2
-    j = start
-    while j < len(line):
-        if line[j] == "\\" and j + 1 < len(line):
-            j += 2
-            continue
-        if line[j] == "'":
-            return line[start:j], j + 1
-        j += 1
-    raise SyntaxError(f"Unterminated char literal starting at column {i + 1}")
-
-
 def match_string_literal(i: int, line: str) -> tuple[str, int]:
     """Match a single-quoted string literal starting at ``line[i]``.
 
@@ -305,6 +338,7 @@ def match_string_interpolation(i: int, line: str) -> tuple[str, int] | None:
 
         if ch == "}" and depth == 1:
             if not block_has_content:
+                assert block_start is not None
                 raise SyntaxError(f"Empty interpolation body at column {block_start - 1}")
             depth = 0
             block_start = None
@@ -373,6 +407,9 @@ def match_string_interpolation_internals(lexeme: str) -> list[tuple[str, int, bo
 
 __all__ = [
     "match_byte_literal",
+    "match_char_literal",
+    "decode_char_literal",
+    "decode_string_value",
     "match_complex_literal",
     "match_float_literal",
     "match_integer_literal",
@@ -380,8 +417,6 @@ __all__ = [
     "match_special_literal",
     "match_string_interpolation",
     "match_string_interpolation_internals",
-    "match_char_literal",
-    "decode_string_value",
     "match_string_literal",
     "valid_exponent",
 ]

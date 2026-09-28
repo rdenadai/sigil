@@ -149,6 +149,16 @@ def test_static_array_len_and_get_are_typed() -> None:
     assert result["diagnostics"] == []
 
 
+def test_string_escape_errors_are_reported_during_analysis() -> None:
+    with pytest.raises(Exception):
+        analyze(
+            r"""
+            fn main() -> None:
+                let value: string = '\q'
+            """
+        )
+
+
 def test_static_array_index_iteration_is_typed() -> None:
     result = analyze(
         """
