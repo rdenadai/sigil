@@ -7,6 +7,7 @@ from llvmlite import ir
 from src.analyzer.symbols import RecordSymbol
 from src.analyzer.types import (
     ArrayType,
+    ClassType,
     CollectionType,
     GenericType,
     MapType,
@@ -215,13 +216,12 @@ class RecordCodegenMixin:
             function_type = ir.FunctionType(ir.IntType(8).as_pointer(), (ir.IntType(8).as_pointer(),))
             name = "sigil_map_copy_frozen"
         elif isinstance(semantic_type, ArrayType):
-            result = ir.Constant(self._llvm_type(semantic_type), None)
-            for index in range(semantic_type.length):
-                child = self._builder.extract_value(value, index)
-                result = self._builder.insert_value(
-                    result, self._copy_frozen_record_field(child, semantic_type.element), index
-                )
-            return result
+            runtime = self.module.globals.get("sigil_array_copy_frozen") or ir.Function(
+                self.module,
+                ir.FunctionType(ir.IntType(8).as_pointer(), (ir.IntType(8).as_pointer(),)),
+                name="sigil_array_copy_frozen",
+            )
+            return self._builder.call(runtime, (value,), name="array_field_copy")
         elif isinstance(semantic_type, TupleType):
             result = ir.Constant(self._llvm_type(semantic_type), None)
             for index, child_type in enumerate(semantic_type.elements):
@@ -276,6 +276,22 @@ class RecordCodegenMixin:
             self._builder.branch(continue_block)
             self._builder.position_at_end(continue_block)
             return self._builder.load(result_slot, name="record_result_copy_result")
+        elif isinstance(semantic_type, (ClassType, GenericType)) and (
+            isinstance(semantic_type, ClassType) or isinstance(semantic_type.base, ClassType)
+        ):
+            value_type = self._llvm_type(semantic_type)
+            source_slot = self._builder.alloca(value_type, name="class_snapshot_source")
+            destination_slot = self._builder.alloca(value_type, name="class_snapshot_destination")
+            self._builder.store(value, source_slot)
+            callbacks = self._emit_type_ops_callbacks(semantic_type)
+            self._builder.call(
+                callbacks[0],
+                (
+                    self._builder.bitcast(destination_slot, ir.IntType(8).as_pointer()),
+                    self._builder.bitcast(source_slot, ir.IntType(8).as_pointer()),
+                ),
+            )
+            return self._builder.load(destination_slot, name="class_snapshot")
         elif isinstance(semantic_type, RecordType) or (
             isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, RecordType)
         ):
@@ -306,7 +322,7 @@ class RecordCodegenMixin:
         if isinstance(semantic_type, (CollectionType, MapType)):
             return True
         if isinstance(semantic_type, ArrayType):
-            return self._record_field_requires_copy(semantic_type.element)
+            return True
         if isinstance(semantic_type, OptionType):
             return self._record_field_requires_copy(semantic_type.inner)
         if isinstance(semantic_type, ResultType):
@@ -322,6 +338,10 @@ class RecordCodegenMixin:
                 self._record_field_requires_copy(field)
                 for field in self._record_field_types[self._record_layout_name(semantic_type)].values()
             )
+        if isinstance(semantic_type, ClassType) or (
+            isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, ClassType)
+        ):
+            return True
         return False
 
     def _emit_record_field_access(self, receiver: ir.Value, receiver_type: object, field_name: str) -> ir.Value:

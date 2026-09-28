@@ -6,6 +6,7 @@ from src.analyzer.schema import TypeMismatchError
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, VariableSymbol
 from src.analyzer.types import (
     CALLABLE,
+    ArrayType,
     BOOL,
     CHAR,
     ClassType,
@@ -159,16 +160,18 @@ class CallableAnalyzerMixin:
                 valid_collection = isinstance(source_type, CollectionType) and source_type.name.startswith(
                     ("list[", "set[")
                 )
+                valid_array = isinstance(source_type, ArrayType)
                 valid_map = isinstance(source_type, MapType)
                 if (
                     not valid_tuple
                     and not valid_collection
                     and not valid_map
+                    and not valid_array
                     and not isinstance(source_type, (RangeType,))
                     and source_type != STRING
                 ):
                     self._raise_error(
-                        "iter requires a variadic tuple, list, set, range, or string", node, TypeMismatchError
+                        "iter requires a variadic tuple, list, set, array, range, or string", node, TypeMismatchError
                     )
             if node.value == "next" and not isinstance(self._node_type(arguments[0]), IteratorType):
                 self._raise_error("next expects Iterator", node, TypeMismatchError)
@@ -300,6 +303,8 @@ class CallableAnalyzerMixin:
         if isinstance(source_type, TupleType) and source_type.variadic and source_type.elements:
             return source_type.elements[0]
         if isinstance(source_type, CollectionType) and source_type.name.startswith(("list[", "set[")):
+            return source_type.element
+        if isinstance(source_type, ArrayType):
             return source_type.element
         if isinstance(source_type, MapType):
             return EntryType(source_type.key, source_type.value)

@@ -24,7 +24,7 @@ def test_codegen_lowers_class_field_layout_and_access() -> None:
     analysis = SemanticAnalyzer(Parser(tokens).parse()).analyze()
     ir_text = CodeGenerator(analysis).generate()
 
-    assert '%"sigil.class.Counter" = type {i64, %"sigil.vtable.Counter"*, i32}' in ir_text
+    assert '%"sigil.class.Counter" = type {i64, %"sigil.vtable.Counter"*, i64, i32}' in ir_text
     assert 'call i8* @"malloc"' in ir_text
     assert "store i32 0" in ir_text
     assert 'call void @"sigil_class_release"' in ir_text

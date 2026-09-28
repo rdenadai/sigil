@@ -8,6 +8,7 @@ from llvmlite import ir
 from src.analyzer.symbols import ClassSymbol
 from src.analyzer.types import (
     BOOL,
+    BYTE,
     ArrayType,
     INT64,
     ClassType,
@@ -160,81 +161,88 @@ class CallsCodegenMixin:
             return self._builder.extract_value(receiver, field_index, name=f"entry_{field_name}")
         if isinstance(receiver_type, ArrayType) and member.type == ASTType.CALL_EXPRESSION:
             call_arguments = member.metadata.get("bound_arguments", member.children)
+            array_runtime = {
+                "len": ("sigil_array_len", ir.IntType(64), (ir.IntType(8).as_pointer(),)),
+                "get": (
+                    "sigil_array_get",
+                    ir.IntType(8),
+                    (ir.IntType(8).as_pointer(), ir.IntType(64), ir.IntType(8).as_pointer()),
+                ),
+                "set": (
+                    "sigil_array_set",
+                    ir.IntType(8),
+                    (ir.IntType(8).as_pointer(), ir.IntType(64), ir.IntType(8).as_pointer()),
+                ),
+                "contains": (
+                    "sigil_array_contains",
+                    ir.IntType(8),
+                    (ir.IntType(8).as_pointer(), ir.IntType(8).as_pointer()),
+                ),
+            }
             if member.value == "contains":
                 needle = self._emit_expression(call_arguments[0], receiver_type.element)
-                found = ir.Constant(ir.IntType(1), 0)
-                for index in range(receiver_type.length):
-                    element = self._builder.extract_value(receiver, index, name="array_contains_element")
-                    if isinstance(element.type, (ir.FloatType, ir.DoubleType)):
-                        match = self._builder.fcmp_ordered("==", element, needle, name="array_contains_match")
-                    elif isinstance(element.type, (ir.IntType, ir.PointerType)):
-                        match = self._builder.icmp_signed("==", element, needle, name="array_contains_match")
-                    else:
-                        raise self._error(f"array.contains does not support element type {receiver_type.element}")
-                    found = self._builder.or_(found, match, name="array_contains_result")
-                return found
+                element_type = self._collection_element_llvm_type(receiver_type.element)
+                if receiver_type.element == BOOL:
+                    needle = self._builder.zext(needle, element_type, name="bool_array_value")
+                value_slot = self._builder.alloca(element_type, name="array_contains_value")
+                self._builder.store(needle, value_slot)
+                runtime_name, return_type, argument_types = array_runtime["contains"]
+                runtime = self.module.globals.get(runtime_name) or ir.Function(
+                    self.module, ir.FunctionType(return_type, argument_types), name=runtime_name
+                )
+                result = self._builder.call(runtime, (receiver, self._void_pointer(value_slot)))
+                return self._builder.icmp_unsigned("!=", result, ir.Constant(ir.IntType(8), 0), name="array_contains")
             if member.value == "len":
                 if call_arguments:
                     raise self._error("array.len expects no arguments")
-                return ir.Constant(ir.IntType(64), receiver_type.length)
+                runtime_name, return_type, argument_types = array_runtime["len"]
+                runtime = self.module.globals.get(runtime_name) or ir.Function(
+                    self.module, ir.FunctionType(return_type, argument_types), name=runtime_name
+                )
+                return self._builder.call(runtime, (receiver,), name="length")
             if member.value == "get":
-                array_slot = self._builder.alloca(self._llvm_type(receiver_type), name="array_get_value")
-                self._builder.store(receiver, array_slot)
+                element_type = self._collection_element_llvm_type(receiver_type.element)
                 index = self._emit_expression(call_arguments[0], INT64)
-                is_negative = self._builder.icmp_signed(
-                    "<", index, ir.Constant(ir.IntType(64), 0), name="array_index_negative"
+                if index.type.width < 64:
+                    index = (
+                        self._builder.zext(index, ir.IntType(64), name="array_index")
+                        if self._analysis["node_types"].get(id(call_arguments[0])) == BYTE
+                        else self._builder.sext(index, ir.IntType(64), name="array_index")
+                    )
+                value_slot = self._builder.alloca(element_type, name="array_get_value")
+                runtime_name, return_type, argument_types = array_runtime["get"]
+                runtime = self.module.globals.get(runtime_name) or ir.Function(
+                    self.module, ir.FunctionType(return_type, argument_types), name=runtime_name
                 )
-                is_too_large = self._builder.icmp_signed(
-                    ">=", index, ir.Constant(ir.IntType(64), receiver_type.length), name="array_index_too_large"
+                found = self._builder.call(runtime, (receiver, index, self._void_pointer(value_slot)))
+                self._trap_on_runtime_failure(found, "array_get")
+                value = self._builder.load(value_slot, name="array_element")
+                return (
+                    self._builder.trunc(value, ir.IntType(1), name="bool_array_element")
+                    if receiver_type.element == BOOL
+                    else value
                 )
-                out_of_bounds = self._builder.or_(is_negative, is_too_large, name="array_index_out_of_bounds")
-                trap_block = self._builder.function.append_basic_block("array_get_trap")
-                continue_block = self._builder.function.append_basic_block("array_get_continue")
-                self._builder.cbranch(out_of_bounds, trap_block, continue_block)
-                trap_builder = ir.IRBuilder(trap_block)
-                trap = self.module.globals.get("llvm.trap") or ir.Function(
-                    self.module, ir.FunctionType(ir.VoidType(), ()), name="llvm.trap"
-                )
-                trap_builder.call(trap, ())
-                trap_builder.unreachable()
-                self._builder.position_at_end(continue_block)
-                element_ptr = self._builder.gep(
-                    array_slot, [ir.Constant(ir.IntType(64), 0), index], inbounds=True, name="array_element_ptr"
-                )
-                element = self._builder.load(element_ptr, name="array_element")
-                self._retain_managed(element, receiver_type.element)
-                return element
             if member.value == "set":
-                array_slot = receiver_slot_override or self._locals.get(str(node.value))
-                if array_slot is None:
-                    raise self._error("array.set requires a local array receiver")
                 index = self._emit_expression(call_arguments[0], INT64)
+                if index.type.width < 64:
+                    extension = (
+                        self._builder.zext
+                        if self._analysis["node_types"].get(id(call_arguments[0])) == BYTE
+                        else self._builder.sext
+                    )
+                    index = extension(index, ir.IntType(64), name="array_index")
                 value = self._emit_expression(call_arguments[1], receiver_type.element)
-                is_negative = self._builder.icmp_signed(
-                    "<", index, ir.Constant(ir.IntType(64), 0), name="array_index_negative"
+                element_type = self._collection_element_llvm_type(receiver_type.element)
+                if receiver_type.element == BOOL:
+                    value = self._builder.zext(value, element_type, name="bool_array_value")
+                value_slot = self._builder.alloca(element_type, name="array_set_value")
+                self._builder.store(value, value_slot)
+                runtime_name, return_type, argument_types = array_runtime["set"]
+                runtime = self.module.globals.get(runtime_name) or ir.Function(
+                    self.module, ir.FunctionType(return_type, argument_types), name=runtime_name
                 )
-                is_too_large = self._builder.icmp_signed(
-                    ">=", index, ir.Constant(ir.IntType(64), receiver_type.length), name="array_index_too_large"
-                )
-                out_of_bounds = self._builder.or_(is_negative, is_too_large, name="array_index_out_of_bounds")
-                trap_block = self._builder.function.append_basic_block("array_set_trap")
-                continue_block = self._builder.function.append_basic_block("array_set_continue")
-                self._builder.cbranch(out_of_bounds, trap_block, continue_block)
-                trap_builder = ir.IRBuilder(trap_block)
-                trap = self.module.globals.get("llvm.trap") or ir.Function(
-                    self.module, ir.FunctionType(ir.VoidType(), ()), name="llvm.trap"
-                )
-                trap_builder.call(trap, ())
-                trap_builder.unreachable()
-                self._builder.position_at_end(continue_block)
-                element_ptr = self._builder.gep(
-                    array_slot, [ir.Constant(ir.IntType(64), 0), index], inbounds=True, name="array_element_ptr"
-                )
-                self._retain_managed(value, receiver_type.element)
-                self._release_managed(
-                    self._builder.load(element_ptr, name="array_element_to_replace"), receiver_type.element
-                )
-                self._builder.store(value, element_ptr)
+                success = self._builder.call(runtime, (receiver, index, self._void_pointer(value_slot)))
+                self._trap_on_runtime_failure(success, "array_set")
                 if call_arguments[1].type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
                     self._release_managed(value, receiver_type.element)
                 return ir.Constant(ir.IntType(1), 0)
@@ -296,6 +304,25 @@ class CallsCodegenMixin:
                 if receiver_type.element == BOOL:
                     value = self._builder.trunc(value, ir.IntType(1), name="bool_element")
                 return value
+            if receiver_type.name.startswith("set[") and member.value == "len":
+                runtime_type = ir.FunctionType(ir.IntType(64), (ir.IntType(8).as_pointer(),))
+                runtime = self.module.globals.get("sigil_set_len") or ir.Function(
+                    self.module, runtime_type, name="sigil_set_len"
+                )
+                return self._builder.call(runtime, (receiver,), name="length")
+            if receiver_type.name.startswith("set[") and member.value == "contains":
+                element_type = self._collection_element_llvm_type(receiver_type.element)
+                runtime_type = ir.FunctionType(ir.IntType(8), (ir.IntType(8).as_pointer(), ir.IntType(8).as_pointer()))
+                runtime = self.module.globals.get("sigil_set_contains") or ir.Function(
+                    self.module, runtime_type, name="sigil_set_contains"
+                )
+                value = self._emit_expression(call_arguments[0], receiver_type.element)
+                if receiver_type.element == BOOL:
+                    value = self._builder.zext(value, element_type, name="bool_value")
+                value_slot = self._builder.alloca(element_type, name="set_contains_value")
+                self._builder.store(value, value_slot)
+                result = self._builder.call(runtime, (receiver, self._void_pointer(value_slot)))
+                return self._builder.icmp_unsigned("!=", result, ir.Constant(ir.IntType(8), 0), name="set_contains")
         if isinstance(receiver_type, MapType) and member.type == ASTType.CALL_EXPRESSION:
             call_arguments = member.metadata.get("bound_arguments", member.children)
             key_type, value_type = receiver_type.key, receiver_type.value
@@ -389,7 +416,7 @@ class CallsCodegenMixin:
             if field_index is None:
                 raise self._error(f"Unknown lowered field '{member.value}'")
             field_pointer = self._builder.gep(
-                receiver, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), field_index + 2)], inbounds=True
+                receiver, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), field_index + 3)], inbounds=True
             )
             field_value = self._builder.load(field_pointer, name=str(member.value))
             field_type = self._class_field_types[layout_name][str(member.value)]

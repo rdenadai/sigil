@@ -273,7 +273,9 @@ class ExpressionParserMixin(CallableParserMixin):
                 elif type(token_s.type) is TokenLiteral:
                     segments.append(self._expression())
                 else:
-                    raise ParserError("Unexpected token in string interpolation", token_s.type, token_s.value)
+                    raise ParserError(
+                        "Unexpected token in string template", token_s.type, token_s.value, token_s.line, token_s.column
+                    )
             # Consume closing backtick
             self._accept({TokenDelimiter.BACKSTICK})
             return ASTNode(type=ASTType.STRING_TEMPLATE, children=segments, token=token)

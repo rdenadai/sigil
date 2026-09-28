@@ -19,8 +19,24 @@ def test_codegen_lowers_immutable_int32_array() -> None:
     analysis = SemanticAnalyzer(Parser(tokens).parse()).analyze()
     ir_text = CodeGenerator(analysis).generate()
 
-    assert "alloca [3 x i32]" in ir_text
-    assert "insertvalue [3 x i32]" in ir_text
+    assert 'call i8* @"sigil_array_new"' in ir_text
+    assert 'call void @"sigil_array_release"' in ir_text
+
+
+def test_codegen_releases_temporary_array_after_print() -> None:
+    source = dedent(
+        """
+        fn main() -> None:
+            print(![1, 2, 3])
+        """
+    )
+    tokens = Lexer("arrays.sl", source.splitlines()).tokenize()
+    analysis = SemanticAnalyzer(Parser(tokens).parse()).analyze()
+    ir_text = CodeGenerator(analysis).generate()
+
+    print_call = ir_text.index('call void @"sigil_print_i32_array"')
+    release_call = ir_text.index('call void @"sigil_array_release"', print_call)
+    assert print_call < release_call
 
 
 def test_codegen_lowers_array_with_computed_elements() -> None:
@@ -36,7 +52,7 @@ def test_codegen_lowers_array_with_computed_elements() -> None:
     ir_text = CodeGenerator(analysis).generate()
 
     binding.parse_assembly(ir_text).verify()
-    assert "insertvalue [2 x i32]" in ir_text
+    assert 'call i8* @"sigil_array_new"' in ir_text
 
 
 def test_codegen_preserves_static_array_type_in_fields_and_signatures() -> None:
@@ -113,8 +129,7 @@ def test_codegen_lowers_static_array_len_and_get() -> None:
     ir_text = CodeGenerator(analysis).generate()
 
     binding.parse_assembly(ir_text).verify()
-    assert "array_element_ptr" in ir_text
-    assert "array_get_trap" in ir_text
+    assert 'call i8 @"sigil_array_get"' in ir_text
 
 
 def test_codegen_lowers_builtin_len_for_static_array() -> None:
@@ -163,7 +178,7 @@ def test_codegen_lowers_static_array_contains() -> None:
     ir_text = CodeGenerator(analysis).generate()
 
     binding.parse_assembly(ir_text).verify()
-    assert "array_contains_match" in ir_text
+    assert 'call i8 @"sigil_array_contains"' in ir_text
 
 
 def test_codegen_lowers_empty_array_contains_as_false() -> None:
@@ -179,7 +194,7 @@ def test_codegen_lowers_empty_array_contains_as_false() -> None:
     ir_text = CodeGenerator(analysis).generate()
 
     binding.parse_assembly(ir_text).verify()
-    assert "array_contains_match" not in ir_text
+    assert 'call i8 @"sigil_array_contains"' in ir_text
 
 
 def test_codegen_lowers_float64_array_contains() -> None:
@@ -195,7 +210,7 @@ def test_codegen_lowers_float64_array_contains() -> None:
     ir_text = CodeGenerator(analysis).generate()
 
     binding.parse_assembly(ir_text).verify()
-    assert "array_contains_match" in ir_text
+    assert 'call i8 @"sigil_array_contains"' in ir_text
 
 
 def test_codegen_lowers_static_array_set_on_class_field() -> None:
@@ -235,7 +250,7 @@ def test_codegen_uses_declared_array_element_type_on_return() -> None:
     ir_text = CodeGenerator(analysis).generate()
 
     binding.parse_assembly(ir_text).verify()
-    assert 'define [2 x i64] @"make"' in ir_text
+    assert 'define i8* @"make"' in ir_text
 
 
 def test_codegen_tracks_managed_array_elements() -> None:

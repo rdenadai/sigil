@@ -307,6 +307,16 @@ def test_parser_nested_interpolation_raises(
     assert any("Nested braces" in str(e) for e in excinfo.value.exceptions)
 
 
+def test_parser_char_literal(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse("fn main() -> None:\n    let value: char = c'x'\n")
+    assert find_first(ast, ASTType.CHAR_LITERAL) is not None
+
+
+def test_parser_literal_template_interpolation(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse("fn main() -> None:\n    let value: string = `value {1}`\n")
+    assert find_first(ast, ASTType.INTEGER_LITERAL) is not None
+
+
 def test_parser_backtick_inside_interpolation_raises(
     parse: Callable[[str], dict[str, Any]],
 ) -> None:

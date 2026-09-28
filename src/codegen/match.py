@@ -185,7 +185,7 @@ class MatchCodegenMixin:
             layout_name = semantic_type.name
             for field in pattern.children:
                 field_type = self._class_field_types[layout_name][str(field.value)]
-                field_index = self._class_fields[layout_name][str(field.value)] + 2
+                field_index = self._class_fields[layout_name][str(field.value)] + 3
                 field_pointer = self._builder.gep(
                     value,
                     [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), field_index)],
@@ -268,7 +268,7 @@ class MatchCodegenMixin:
         for field in pattern.children:
             field_name = str(field.value)
             field_type = self._class_field_types[layout_name][field_name]
-            field_index = self._class_fields[layout_name][field_name] + 2
+            field_index = self._class_fields[layout_name][field_name] + 3
             field_pointer = self._builder.gep(
                 value,
                 [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), field_index)],
@@ -319,7 +319,7 @@ class MatchCodegenMixin:
             for field in pattern.children:
                 field_name = str(field.value)
                 field_type = self._class_field_types[layout_name][field_name]
-                field_index = self._class_fields[layout_name][field_name] + 2
+                field_index = self._class_fields[layout_name][field_name] + 3
                 field_pointer = self._builder.gep(
                     value,
                     [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), field_index)],

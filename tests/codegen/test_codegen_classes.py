@@ -342,7 +342,7 @@ def test_codegen_lowers_parameterized_inherited_layout_method_and_constructor() 
     ).analyze()
     ir_text = CodeGenerator(analysis).generate()
 
-    assert '%"sigil.class.Child.int32" = type {i64, %"sigil.vtable.Child.int32"*, i32}' in ir_text
+    assert '%"sigil.class.Child.int32" = type {i64, %"sigil.vtable.Child.int32"*, i64, i32}' in ir_text
     assert 'define %"sigil.class.Child.int32"* @"Child.int32.new"' in ir_text
     assert 'define i32 @"Child.int32.get"' in ir_text
 
@@ -373,7 +373,7 @@ def test_codegen_lowers_concrete_inherited_generic_layout_method_and_constructor
     ).analyze()
     ir_text = CodeGenerator(analysis).generate()
 
-    assert '%"sigil.class.IntChild" = type {i64, %"sigil.vtable.IntChild"*, i32}' in ir_text
+    assert '%"sigil.class.IntChild" = type {i64, %"sigil.vtable.IntChild"*, i64, i32}' in ir_text
     assert 'define %"sigil.class.IntChild"* @"IntChild.new"' in ir_text
     assert 'define i32 @"IntChild.get"' in ir_text
 

@@ -255,6 +255,9 @@ class OwnershipCodegenMixin:
         elif isinstance(semantic_type, IteratorType):
             name = f"sigil_iterator_{operation}"
             function_type = ir.FunctionType(ir.VoidType(), (ir.IntType(8).as_pointer(),))
+        elif isinstance(semantic_type, ArrayType):
+            name = f"sigil_array_{operation}"
+            function_type = ir.FunctionType(ir.VoidType(), (ir.IntType(8).as_pointer(),))
         elif isinstance(semantic_type, CollectionType):
             if not semantic_type.name.startswith(("list[", "set[")):
                 return None
@@ -299,10 +302,8 @@ class OwnershipCodegenMixin:
             self._builder.call(runtime, (value,))
             return
         if isinstance(semantic_type, ArrayType):
-            for index in range(semantic_type.length):
-                self._retain_managed(
-                    self._builder.extract_value(value, index, name="array_element_to_retain"), semantic_type.element
-                )
+            runtime = self._managed_runtime(semantic_type, "retain")
+            self._builder.call(runtime, (value,))
             return
         if isinstance(semantic_type, (RecordType, GenericType)) and (
             isinstance(semantic_type, RecordType) or isinstance(semantic_type.base, RecordType)
@@ -385,10 +386,8 @@ class OwnershipCodegenMixin:
             self._builder.call(runtime, (value,))
             return
         if isinstance(semantic_type, ArrayType):
-            for index in range(semantic_type.length):
-                self._release_managed(
-                    self._builder.extract_value(value, index, name="array_element_to_release"), semantic_type.element
-                )
+            runtime = self._managed_runtime(semantic_type, "release")
+            self._builder.call(runtime, (value,))
             return
         if isinstance(semantic_type, (RecordType, GenericType)) and (
             isinstance(semantic_type, RecordType) or isinstance(semantic_type.base, RecordType)

@@ -71,6 +71,7 @@ class StatementAnalyzerMixin(AnalyzerBase):
             declared_hint
             if isinstance(declared_hint, FunctionType)
             or isinstance(declared_hint, ResultType)
+            or isinstance(declared_hint, (ArrayType, CollectionType, MapType, TupleType))
             or self._nested_result_context(declared_hint) is not None
             or value_node.type == ASTType.TRY_EXPRESSION
             or (isinstance(declared_hint, GenericType) and isinstance(declared_hint.base, RecordType))
@@ -103,6 +104,13 @@ class StatementAnalyzerMixin(AnalyzerBase):
 
         if node.value.declared_type is not None and self._contains_unknown(declared):
             self._raise_error(f"Unknown type in declaration '{name}'", node)
+        if (
+            value.type in {ASTType.SET_LITERAL, ASTType.LIST_LITERAL, ASTType.MAP_LITERAL, ASTType.ARRAY_LITERAL}
+            and not value.children
+            and isinstance(declared, (ArrayType, CollectionType, MapType))
+        ):
+            self._record_type(value, declared)
+            value_type = declared
         if isinstance(declared, OptionType) and value.type == ASTType.NONE_LITERAL:
             self._record_type(value, declared)
         if (

@@ -165,7 +165,7 @@ def test_codegen_discovers_record_layouts_from_function_signatures_and_nested_fi
     assert '%"sigil.record.Pair.int32" = type {i32}' in ir_text
 
 
-def test_codegen_does_not_route_generic_class_equality_through_record_typeops() -> None:
+def test_codegen_compares_generic_class_identity_ids() -> None:
     ir_text = _generate(
         dedent(
             """
@@ -185,7 +185,7 @@ def test_codegen_does_not_route_generic_class_equality_through_record_typeops() 
         )
     )
 
-    assert 'icmp eq %"sigil.class.Box.int32"*' in ir_text
+    assert "icmp eq i64" in ir_text
 
 
 def test_analyzer_rejects_record_with_unsupported_field() -> None:

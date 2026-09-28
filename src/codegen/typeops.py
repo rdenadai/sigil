@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from llvmlite import ir
 
+from src.analyzer.symbols import ClassSymbol
 from src.analyzer.types import (
     BOOL,
     BYTE,
@@ -101,12 +102,16 @@ class TypeOpsCodegenMixin:
             isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, RecordType)
         ):
             return True
+        if isinstance(semantic_type, ClassType) or (
+            isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, ClassType)
+        ):
+            return True
         if isinstance(semantic_type, TupleType) and semantic_type.variadic:
             return True
         if isinstance(semantic_type, IteratorType):
             return True
         if isinstance(semantic_type, ArrayType):
-            return self._type_ops_copy_owns(semantic_type.element)
+            return True
         if isinstance(semantic_type, OptionType):
             return self._type_ops_copy_owns(semantic_type.inner)
         if isinstance(semantic_type, ResultType):
@@ -122,7 +127,7 @@ class TypeOpsCodegenMixin:
         if semantic_type in {NONE, BOOL, BYTE, CHAR, INT8, INT32, INT64, FLOAT32, FLOAT64, STRING}:
             callbacks = self._emit_scalar_type_ops(semantic_type)
         elif isinstance(semantic_type, ArrayType):
-            callbacks = self._emit_array_type_ops(semantic_type)
+            callbacks = self._emit_handle_type_ops(semantic_type)
         elif isinstance(semantic_type, OptionType):
             callbacks = self._emit_option_type_ops(semantic_type)
         elif isinstance(semantic_type, ResultType):
@@ -155,8 +160,250 @@ class TypeOpsCodegenMixin:
             callbacks = self._emit_handle_type_ops(semantic_type)
         else:
             raise self._error(f"TypeOps does not support '{semantic_type}' yet")
+        content_equal = self._emit_content_equal(semantic_type, callbacks)
+        callbacks = (*callbacks, content_equal)
         self._type_ops_callbacks_cache[semantic_type] = callbacks
         return callbacks
+
+    def _emit_content_equal(self, semantic_type: SemanticType, callbacks: tuple[ir.Function, ...]) -> ir.Function:
+        if isinstance(semantic_type, ClassType) and semantic_type.name == "PipelineError":
+            function = self._new_type_ops_function(
+                f".sigil.typeops.{semantic_type}.content_equal",
+                ir.IntType(1),
+                (ir.IntType(8).as_pointer(), ir.IntType(8).as_pointer()),
+            )
+            builder = ir.IRBuilder(function.append_basic_block("entry"))
+            builder.ret(builder.call(callbacks[4], function.args))
+            return function
+        if isinstance(semantic_type, ClassType) or (
+            isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, ClassType)
+        ):
+            return self._emit_class_content_equal(semantic_type)
+        if isinstance(semantic_type, OptionType):
+            return self._emit_option_content_equal(semantic_type)
+        if isinstance(semantic_type, ResultType):
+            return self._emit_result_content_equal(semantic_type)
+        if isinstance(semantic_type, TupleType) and not semantic_type.variadic:
+            fields = [
+                (self._emit_type_ops_callbacks(element), index) for index, element in enumerate(semantic_type.elements)
+            ]
+            return self._emit_sequence_content_equal(
+                str(semantic_type), self._type_ops_llvm_type(semantic_type), fields
+            )
+        if isinstance(semantic_type, RecordType) or (
+            isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, RecordType)
+        ):
+            layout_name = self._record_layout_name(semantic_type)
+            fields = [
+                (self._emit_type_ops_callbacks(field_type), index)
+                for field_name, index in self._record_fields[layout_name].items()
+                for field_type in (self._record_field_types[layout_name][field_name],)
+            ]
+            return self._emit_sequence_content_equal(str(semantic_type), self._record_types[layout_name], fields)
+        if isinstance(semantic_type, (ArrayType, CollectionType, MapType)) or (
+            isinstance(semantic_type, TupleType) and semantic_type.variadic
+        ):
+            pointer = ir.IntType(8).as_pointer()
+            function = self._new_type_ops_function(
+                f".sigil.typeops.{semantic_type}.content_equal", ir.IntType(1), (pointer, pointer)
+            )
+            builder = ir.IRBuilder(function.append_basic_block("entry"))
+            runtime_name = self._handle_runtime_name(semantic_type, "content_equals")
+            runtime = self.module.globals.get(runtime_name) or ir.Function(
+                self.module, ir.FunctionType(ir.IntType(1), (pointer, pointer)), name=runtime_name
+            )
+            value_type = self._type_ops_llvm_type(semantic_type)
+            left = builder.load(builder.bitcast(function.args[0], value_type.as_pointer()))
+            right = builder.load(builder.bitcast(function.args[1], value_type.as_pointer()))
+            builder.ret(builder.call(runtime, (left, right)))
+            return function
+        return callbacks[4]
+
+    def _emit_sequence_content_equal(
+        self, suffix: str, value_type: ir.Type, fields: list[tuple[tuple[ir.Function, ...], int]]
+    ) -> ir.Function:
+        pointer = ir.IntType(8).as_pointer()
+        function = self._new_type_ops_function(
+            f".sigil.typeops.{suffix}.content_equal", ir.IntType(1), (pointer, pointer)
+        )
+        builder = ir.IRBuilder(function.append_basic_block("entry"))
+        result = ir.Constant(ir.IntType(1), 1)
+        for callbacks, index in fields:
+            same = builder.call(
+                callbacks[6],
+                (
+                    self._field_pointer(builder, function.args[0], value_type, index),
+                    self._field_pointer(builder, function.args[1], value_type, index),
+                ),
+            )
+            result = builder.and_(result, same)
+        builder.ret(result)
+        return function
+
+    def _emit_option_content_equal(self, semantic_type: OptionType) -> ir.Function:
+        pointer = ir.IntType(8).as_pointer()
+        value_type = self._type_ops_llvm_type(semantic_type)
+        child = self._emit_type_ops_callbacks(semantic_type.inner)
+        function = self._new_type_ops_function(
+            f".sigil.typeops.{semantic_type}.content_equal", ir.IntType(1), (pointer, pointer)
+        )
+        builder = ir.IRBuilder(function.append_basic_block("entry"))
+        left_tag = builder.load(self._typed_field_pointer(builder, function.args[0], value_type, 0))
+        right_tag = builder.load(self._typed_field_pointer(builder, function.args[1], value_type, 0))
+        same_tag = builder.icmp_unsigned("==", left_tag, right_tag)
+        same_block = function.append_basic_block("same_tag")
+        different_block = function.append_basic_block("different_tag")
+        present_block = function.append_basic_block("both_present")
+        absent_block = function.append_basic_block("both_absent")
+        merge_block = function.append_basic_block("merge")
+        builder.cbranch(same_tag, same_block, different_block)
+        builder.position_at_end(same_block)
+        builder.cbranch(left_tag, present_block, absent_block)
+        builder.position_at_end(present_block)
+        present_equal = builder.call(
+            child[6],
+            (
+                self._field_pointer(builder, function.args[0], value_type, 1),
+                self._field_pointer(builder, function.args[1], value_type, 1),
+            ),
+        )
+        builder.branch(merge_block)
+        builder.position_at_end(absent_block)
+        builder.branch(merge_block)
+        builder.position_at_end(different_block)
+        builder.branch(merge_block)
+        builder.position_at_end(merge_block)
+        result = builder.phi(ir.IntType(1))
+        result.add_incoming(present_equal, present_block)
+        result.add_incoming(ir.Constant(ir.IntType(1), 1), absent_block)
+        result.add_incoming(ir.Constant(ir.IntType(1), 0), different_block)
+        builder.ret(result)
+        return function
+
+    def _emit_result_content_equal(self, semantic_type: ResultType) -> ir.Function:
+        pointer = ir.IntType(8).as_pointer()
+        value_type = self._type_ops_llvm_type(semantic_type)
+        success = self._emit_type_ops_callbacks(semantic_type.success)
+        error = self._emit_type_ops_callbacks(semantic_type.error)
+        function = self._new_type_ops_function(
+            f".sigil.typeops.{semantic_type}.content_equal", ir.IntType(1), (pointer, pointer)
+        )
+        builder = ir.IRBuilder(function.append_basic_block("entry"))
+        left_tag = builder.load(self._typed_field_pointer(builder, function.args[0], value_type, 0))
+        right_tag = builder.load(self._typed_field_pointer(builder, function.args[1], value_type, 0))
+        same_tag = builder.icmp_unsigned("==", left_tag, right_tag)
+        same_block = function.append_basic_block("same_tag")
+        different_block = function.append_basic_block("different_tag")
+        success_block = function.append_basic_block("success")
+        error_block = function.append_basic_block("error")
+        merge_block = function.append_basic_block("merge")
+        builder.cbranch(same_tag, same_block, different_block)
+        builder.position_at_end(same_block)
+        builder.cbranch(
+            builder.icmp_unsigned("==", left_tag, ir.Constant(ir.IntType(8), 1)), success_block, error_block
+        )
+        builder.position_at_end(success_block)
+        success_equal = builder.call(
+            success[6],
+            (
+                self._field_pointer(builder, function.args[0], value_type, 1),
+                self._field_pointer(builder, function.args[1], value_type, 1),
+            ),
+        )
+        builder.branch(merge_block)
+        builder.position_at_end(error_block)
+        error_equal = builder.call(
+            error[6],
+            (
+                self._field_pointer(builder, function.args[0], value_type, 2),
+                self._field_pointer(builder, function.args[1], value_type, 2),
+            ),
+        )
+        builder.branch(merge_block)
+        builder.position_at_end(different_block)
+        builder.branch(merge_block)
+        builder.position_at_end(merge_block)
+        result = builder.phi(ir.IntType(1))
+        result.add_incoming(success_equal, success_block)
+        result.add_incoming(error_equal, error_block)
+        result.add_incoming(ir.Constant(ir.IntType(1), 0), different_block)
+        builder.ret(result)
+        return function
+
+    def _emit_class_content_equal(self, semantic_type: SemanticType) -> ir.Function:
+        pointer = ir.IntType(8).as_pointer()
+        function = self._new_type_ops_function(
+            f".sigil.typeops.{semantic_type}.content_equal", ir.IntType(1), (pointer, pointer)
+        )
+        builder = ir.IRBuilder(function.append_basic_block("entry"))
+        static_name = semantic_type.name if isinstance(semantic_type, ClassType) else semantic_type.base.name
+        static_layout = (
+            semantic_type.name
+            if isinstance(semantic_type, ClassType)
+            else self._specialized_class_name(semantic_type.base.name, semantic_type.arguments)
+        )
+        static_type = self._class_types[static_layout]
+        left = builder.load(builder.bitcast(function.args[0], pointer.as_pointer()))
+        right = builder.load(builder.bitcast(function.args[1], pointer.as_pointer()))
+        left_static = builder.bitcast(left, static_type.as_pointer())
+        right_static = builder.bitcast(right, static_type.as_pointer())
+        left_identity = builder.load(
+            builder.gep(left_static, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 2)])
+        )
+        right_identity = builder.load(
+            builder.gep(right_static, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 2)])
+        )
+        identities_match = builder.icmp_unsigned("==", left_identity, right_identity)
+        left_vtable_pointer = builder.gep(left_static, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 1)])
+        left_vtable = builder.bitcast(builder.load(left_vtable_pointer), pointer)
+        false_block = function.append_basic_block("different_identity")
+        merge_block = function.append_basic_block("content_equal_merge")
+        candidates = []
+        for candidate_name in self._vtable_globals:
+            symbol = self._analysis["symbols"].get(candidate_name.split(".", 1)[0])
+            if candidate_name == static_layout or (isinstance(symbol, ClassSymbol) and static_name in symbol.mro):
+                candidates.append(candidate_name)
+        check_blocks = [function.append_basic_block(f"content_equal_check_{index}") for index in range(len(candidates))]
+        compare_blocks = [function.append_basic_block(f"content_equal_compare_{index}") for index in candidates]
+        builder.cbranch(identities_match, check_blocks[0] if check_blocks else false_block, false_block)
+        equal_values = []
+        for index, candidate_name in enumerate(candidates):
+            builder.position_at_end(check_blocks[index])
+            candidate_vtable = self._vtable_globals[candidate_name].bitcast(pointer)
+            matches = builder.icmp_unsigned("==", left_vtable, candidate_vtable)
+            next_block = check_blocks[index + 1] if index + 1 < len(candidates) else false_block
+            builder.cbranch(matches, compare_blocks[index], next_block)
+
+            builder.position_at_end(compare_blocks[index])
+            candidate_type = self._class_types[candidate_name]
+            left_candidate = builder.bitcast(left, candidate_type.as_pointer())
+            right_candidate = builder.bitcast(right, candidate_type.as_pointer())
+            equal = ir.Constant(ir.IntType(1), 1)
+            for field_name, field_type in self._class_field_types[candidate_name].items():
+                field_index = self._class_fields[candidate_name][field_name] + 3
+                left_field = builder.gep(
+                    left_candidate, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), field_index)]
+                )
+                right_field = builder.gep(
+                    right_candidate, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), field_index)]
+                )
+                field_callbacks = self._emit_type_ops_callbacks(field_type)
+                same = builder.call(
+                    field_callbacks[6], (builder.bitcast(left_field, pointer), builder.bitcast(right_field, pointer))
+                )
+                equal = builder.and_(equal, same)
+            builder.branch(merge_block)
+            equal_values.append((equal, compare_blocks[index]))
+
+        builder.position_at_end(false_block)
+        builder.branch(merge_block)
+        builder.position_at_end(merge_block)
+        result = builder.phi(ir.IntType(1), name="class_content_equal")
+        result.add_incoming(ir.Constant(ir.IntType(1), 0), false_block)
+        for equal, block in equal_values:
+            result.add_incoming(equal, block)
+        builder.ret(result)
+        return function
 
     def _emit_array_type_ops(self, semantic_type: ArrayType) -> tuple[ir.Function, ...]:
         child = self._emit_type_ops_callbacks(semantic_type.element)
@@ -287,9 +534,21 @@ class TypeOpsCodegenMixin:
         hash_function = self._new_type_ops_function(f".sigil.typeops.{semantic_type}.hash", ir.IntType(64), (pointer,))
         builder = ir.IRBuilder(hash_function.append_basic_block("entry"))
         present = builder.load(self._typed_field_pointer(builder, hash_function.args[0], value_type, 0))
+        present_block = hash_function.append_basic_block("present")
+        absent_block = hash_function.append_basic_block("absent")
+        merge_block = hash_function.append_basic_block("merge")
+        builder.cbranch(present, present_block, absent_block)
+        builder.position_at_end(present_block)
         payload = self._field_pointer(builder, hash_function.args[0], value_type, 1)
-        payload_hash = builder.call(child[5], (payload,))
-        payload_hash = builder.select(present, payload_hash, ir.Constant(ir.IntType(64), 0))
+        present_hash = builder.call(child[5], (payload,))
+        builder.branch(merge_block)
+        builder.position_at_end(absent_block)
+        absent_hash = ir.Constant(ir.IntType(64), 0)
+        builder.branch(merge_block)
+        builder.position_at_end(merge_block)
+        payload_hash = builder.phi(ir.IntType(64))
+        payload_hash.add_incoming(present_hash, present_block)
+        payload_hash.add_incoming(absent_hash, absent_block)
         builder.ret(builder.xor(payload_hash, builder.zext(present, ir.IntType(64))))
         return (*callbacks, hash_function)
 
@@ -432,7 +691,106 @@ class TypeOpsCodegenMixin:
             copied = builder.load(source)
             builder.store(copied, destination)
             builder.call(runtime, (copied,))
-        elif isinstance(semantic_type, (CollectionType, MapType)) or (
+        elif isinstance(semantic_type, ClassType) and semantic_type.name == "PipelineError":
+            builder.store(builder.load(source), destination)
+        elif isinstance(semantic_type, (ClassType, GenericType)) and (
+            isinstance(semantic_type, ClassType) or isinstance(semantic_type.base, ClassType)
+        ):
+            malloc = self.module.globals.get("malloc") or ir.Function(
+                self.module,
+                ir.FunctionType(pointer, (ir.IntType(64),)),
+                name="malloc",
+            )
+            freeze = self.module.globals.get("sigil_class_freeze") or ir.Function(
+                self.module, ir.FunctionType(ir.VoidType(), (pointer,)), name="sigil_class_freeze"
+            )
+            static_name = semantic_type.name if isinstance(semantic_type, ClassType) else semantic_type.base.name
+            static_layout = (
+                semantic_type.name
+                if isinstance(semantic_type, ClassType)
+                else self._specialized_class_name(semantic_type.base.name, semantic_type.arguments)
+            )
+            candidates = []
+            for candidate_name in self._vtable_globals:
+                symbol = self._analysis["symbols"].get(candidate_name.split(".", 1)[0])
+                if candidate_name == static_layout or (isinstance(symbol, ClassSymbol) and static_name in symbol.mro):
+                    candidates.append(candidate_name)
+
+            source_object = builder.bitcast(builder.load(source), self._class_types[static_layout].as_pointer())
+            source_vtable_pointer = builder.gep(
+                source_object, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 1)]
+            )
+            source_vtable = builder.bitcast(builder.load(source_vtable_pointer), pointer)
+            merge_block = copy.append_basic_block("class_snapshot_merge")
+            invalid_block = copy.append_basic_block("class_snapshot_invalid")
+            check_blocks = [
+                copy.append_basic_block(f"class_snapshot_check_{index}") for index in range(len(candidates))
+            ]
+            clone_blocks = [copy.append_basic_block(f"class_snapshot_clone_{index}") for index in candidates]
+            builder.branch(check_blocks[0] if check_blocks else invalid_block)
+            cloned_values = []
+            for index, candidate_name in enumerate(candidates):
+                builder.position_at_end(check_blocks[index])
+                candidate_vtable = self._vtable_globals[candidate_name].bitcast(pointer)
+                matches = builder.icmp_unsigned("==", source_vtable, candidate_vtable)
+                next_block = check_blocks[index + 1] if index + 1 < len(candidates) else None
+                builder.cbranch(matches, clone_blocks[index], next_block or invalid_block)
+
+                builder.position_at_end(clone_blocks[index])
+                candidate_type = self._class_types[candidate_name]
+                source_candidate = builder.bitcast(builder.load(source), candidate_type.as_pointer())
+                class_size = builder.ptrtoint(
+                    builder.gep(ir.Constant(candidate_type.as_pointer(), None), [ir.Constant(ir.IntType(32), 1)]),
+                    ir.IntType(64),
+                )
+                clone = builder.bitcast(builder.call(malloc, (class_size,)), candidate_type.as_pointer())
+                builder.store(
+                    ir.Constant(ir.IntType(64), 1),
+                    builder.gep(clone, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 0)]),
+                )
+                builder.store(
+                    self._vtable_globals[candidate_name],
+                    builder.gep(clone, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 1)]),
+                )
+                clone_identity = builder.gep(clone, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 2)])
+                source_identity = builder.gep(
+                    source_candidate, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 2)]
+                )
+                builder.store(builder.load(source_identity), clone_identity)
+                for field_name, field_type in self._class_field_types[candidate_name].items():
+                    field_index = self._class_fields[candidate_name][field_name] + 3
+                    destination_field = builder.gep(
+                        clone, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), field_index)]
+                    )
+                    source_field = builder.gep(
+                        source_candidate, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), field_index)]
+                    )
+                    field_callbacks = self._emit_type_ops_callbacks(field_type)
+                    builder.call(
+                        field_callbacks[0],
+                        (builder.bitcast(destination_field, pointer), builder.bitcast(source_field, pointer)),
+                    )
+                builder.call(freeze, (builder.bitcast(clone, pointer),))
+                clone_value = builder.bitcast(clone, pointer)
+                builder.branch(merge_block)
+                cloned_values.append((clone_value, clone_blocks[index]))
+
+            builder.position_at_end(invalid_block)
+            abort = self.module.globals.get("abort") or ir.Function(
+                self.module, ir.FunctionType(ir.VoidType(), ()), name="abort"
+            )
+            builder.call(abort, ())
+            builder.unreachable()
+            if candidates:
+                builder.position_at_end(merge_block)
+                clone_result = builder.phi(pointer, name="class_snapshot")
+                for value, block in cloned_values:
+                    clone_result.add_incoming(value, block)
+                builder.store(clone_result, destination)
+            else:
+                builder.position_at_end(merge_block)
+                builder.store(ir.Constant(pointer, None), destination)
+        elif isinstance(semantic_type, (ArrayType, CollectionType, MapType)) or (
             isinstance(semantic_type, TupleType) and semantic_type.variadic
         ):
             runtime_name = self._handle_runtime_name(semantic_type, "copy_frozen")
@@ -470,7 +828,7 @@ class TypeOpsCodegenMixin:
 
         freeze = self._new_type_ops_function(f".sigil.typeops.{suffix}.freeze", ir.IntType(1), (pointer,))
         builder = ir.IRBuilder(freeze.append_basic_block("entry"))
-        if isinstance(semantic_type, (CollectionType, MapType)) or (
+        if isinstance(semantic_type, (ArrayType, CollectionType, MapType)) or (
             isinstance(semantic_type, TupleType) and semantic_type.variadic
         ):
             runtime_name = self._handle_runtime_name(semantic_type, "freeze")
@@ -485,7 +843,45 @@ class TypeOpsCodegenMixin:
 
         equal = self._new_type_ops_function(f".sigil.typeops.{suffix}.equal", ir.IntType(1), (pointer, pointer))
         builder = ir.IRBuilder(equal.append_basic_block("entry"))
-        if isinstance(semantic_type, (CollectionType, MapType)) or (
+        if isinstance(semantic_type, ClassType) and semantic_type.name == "PipelineError":
+            left_value = builder.load(builder.bitcast(equal.args[0], value_type.as_pointer()))
+            right_value = builder.load(builder.bitcast(equal.args[1], value_type.as_pointer()))
+            builder.ret(builder.icmp_unsigned("==", left_value, right_value))
+            hash_function = self._new_type_ops_function(f".sigil.typeops.{suffix}.hash", ir.IntType(64), (pointer,))
+            hash_builder = ir.IRBuilder(hash_function.append_basic_block("entry"))
+            value = hash_builder.load(hash_builder.bitcast(hash_function.args[0], value_type.as_pointer()))
+            hash_builder.ret(hash_builder.ptrtoint(value, ir.IntType(64)))
+            return copy, retain, release, freeze, equal, hash_function
+        if isinstance(semantic_type, (ClassType, GenericType)) and (
+            isinstance(semantic_type, ClassType) or isinstance(semantic_type.base, ClassType)
+        ):
+            class_name = (
+                semantic_type.name
+                if isinstance(semantic_type, ClassType)
+                else self._specialized_class_name(semantic_type.base.name, semantic_type.arguments)
+            )
+            class_type = self._class_types[class_name]
+            left_value = builder.load(builder.bitcast(equal.args[0], value_type.as_pointer()))
+            right_value = builder.load(builder.bitcast(equal.args[1], value_type.as_pointer()))
+            left_object = builder.bitcast(left_value, class_type.as_pointer())
+            right_object = builder.bitcast(right_value, class_type.as_pointer())
+            left_identity = builder.load(
+                builder.gep(left_object, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 2)])
+            )
+            right_identity = builder.load(
+                builder.gep(right_object, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 2)])
+            )
+            builder.ret(builder.icmp_unsigned("==", left_identity, right_identity))
+            hash_function = self._new_type_ops_function(f".sigil.typeops.{suffix}.hash", ir.IntType(64), (pointer,))
+            hash_builder = ir.IRBuilder(hash_function.append_basic_block("entry"))
+            value = hash_builder.load(hash_builder.bitcast(hash_function.args[0], value_type.as_pointer()))
+            class_object = hash_builder.bitcast(value, class_type.as_pointer())
+            identity_pointer = hash_builder.gep(
+                class_object, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 2)]
+            )
+            hash_builder.ret(hash_builder.load(identity_pointer))
+            return copy, retain, release, freeze, equal, hash_function
+        if isinstance(semantic_type, (ArrayType, CollectionType, MapType)) or (
             isinstance(semantic_type, TupleType) and semantic_type.variadic
         ):
             runtime_name = self._handle_runtime_name(semantic_type, "equals")
@@ -523,6 +919,8 @@ class TypeOpsCodegenMixin:
     def _handle_runtime_name(semantic_type: SemanticType, operation: str) -> str:
         if isinstance(semantic_type, MapType):
             kind = "map"
+        elif isinstance(semantic_type, ArrayType):
+            kind = "array"
         elif isinstance(semantic_type, CollectionType):
             kind = semantic_type.name.split("[", 1)[0]
         elif isinstance(semantic_type, IteratorType):
@@ -576,7 +974,16 @@ class TypeOpsCodegenMixin:
         if self._type_ops_type.is_opaque:
             pointer = ir.IntType(8).as_pointer()
             self._type_ops_type.set_body(
-                ir.IntType(64), ir.IntType(64), ir.IntType(8), pointer, pointer, pointer, pointer, pointer, pointer
+                ir.IntType(64),
+                ir.IntType(64),
+                ir.IntType(8),
+                pointer,
+                pointer,
+                pointer,
+                pointer,
+                pointer,
+                pointer,
+                pointer,
             )
 
     def _emit_scalar_type_ops(self, semantic_type: SemanticType) -> tuple[ir.Function, ...]:
@@ -682,10 +1089,7 @@ class TypeOpsCodegenMixin:
 
     def _type_ops_size(self, semantic_type: SemanticType) -> int:
         if isinstance(semantic_type, ArrayType):
-            return self._round_up(
-                self._type_ops_size(semantic_type.element) * semantic_type.length,
-                self._type_ops_alignment(semantic_type),
-            )
+            return 8
         if isinstance(semantic_type, OptionType):
             return self._round_up(1, self._type_ops_alignment(semantic_type.inner)) + self._type_ops_size(
                 semantic_type.inner
@@ -720,7 +1124,7 @@ class TypeOpsCodegenMixin:
 
     def _type_ops_alignment(self, semantic_type: SemanticType) -> int:
         if isinstance(semantic_type, ArrayType):
-            return self._type_ops_alignment(semantic_type.element)
+            return 8
         if isinstance(semantic_type, OptionType):
             return max(1, self._type_ops_alignment(semantic_type.inner))
         if isinstance(semantic_type, ResultType):
@@ -765,7 +1169,7 @@ class TypeOpsCodegenMixin:
         if semantic_type == FLOAT32:
             return ir.FloatType()
         if isinstance(semantic_type, ArrayType):
-            return ir.ArrayType(self._type_ops_llvm_type(semantic_type.element), semantic_type.length)
+            return ir.IntType(8).as_pointer()
         if isinstance(semantic_type, OptionType):
             return ir.LiteralStructType([ir.IntType(1), self._type_ops_llvm_type(semantic_type.inner)])
         if isinstance(semantic_type, ResultType):

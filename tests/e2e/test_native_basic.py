@@ -62,6 +62,20 @@ def test_native_compiler_iterates_unicode_strings_by_scalar(tmp_path: Path) -> N
     assert result.stdout == "3\n0\nA\n1\né\n2\n🙂\n"
 
 
+def test_native_compiler_preserves_embedded_nul_in_strings(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        r"""fn main() -> None:
+    let value: string = 'a\0b'
+    print(len(value))
+""",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "3\n"
+
+
 def test_native_compiler_iter_builtin_uses_unicode_scalars(tmp_path: Path) -> None:
     result = run_program(
         tmp_path,
@@ -541,6 +555,91 @@ def test_native_compiler_next_advances_shared_cursor(tmp_path: Path) -> None:
 
     assert result.returncode == 0, result.stderr
     assert result.stdout == "3\n"
+
+
+def test_native_compiler_invalidates_list_iterator_after_append(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> Result[None, PipelineError]:
+    let values: list[int32] = [1, 2]
+    let cursor: Iterator[int32] = iter(values)
+    let first: Result[Option[int32], PipelineError] = next(cursor)
+    values.append(3)
+    let second: Option[int32] = try next(cursor)
+    return Ok(None)
+""",
+        capture_native_output=True,
+    )
+
+    assert result.returncode != 0
+
+
+def test_native_compiler_invalidates_map_iterator_after_value_replacement(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> Result[None, PipelineError]:
+    let values: map[int32, int32] = {1: 10}
+    let cursor: Iterator[Entry[int32, int32]] = iter(values)
+    let first: Result[Option[Entry[int32, int32]], PipelineError] = next(cursor)
+    values.set(1, 99)
+    let second: Option[Entry[int32, int32]] = try next(cursor)
+    return Ok(None)
+""",
+        capture_native_output=True,
+    )
+
+    assert result.returncode != 0
+
+
+def test_native_compiler_invalidates_map_iterator_after_class_value_change(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """class Box:
+    value: int32
+
+    fn new(value: int32):
+        self.value = value
+
+fn main() -> Result[None, PipelineError]:
+    let box: Box = Box(1)
+    let values: map[int32, Box] = {1: box}
+    let cursor: Iterator[Entry[int32, Box]] = iter(values)
+    let first: Result[Option[Entry[int32, Box]], PipelineError] = next(cursor)
+    box.value := 2
+    values.set(1, box)
+    let second: Option[Entry[int32, Box]] = try next(cursor)
+    return Ok(None)
+""",
+        capture_native_output=True,
+    )
+
+    assert result.returncode != 0
+
+
+def test_native_compiler_invalidates_map_iterator_after_nested_class_value_change(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """class Box:
+    value: int32
+
+    fn new(value: int32):
+        self.value = value
+
+fn main() -> Result[None, PipelineError]:
+    let box: Box = Box(1)
+    let wrapped: Option[Box] = box
+    let values: map[int32, Option[Box]] = {1: wrapped}
+    let cursor: Iterator[Entry[int32, Option[Box]]] = iter(values)
+    let first: Result[Option[Entry[int32, Option[Box]]], PipelineError] = next(cursor)
+    box.value := 2
+    values.set(1, wrapped)
+    let second: Option[Entry[int32, Option[Box]]] = try next(cursor)
+    return Ok(None)
+""",
+        capture_native_output=True,
+    )
+
+    assert result.returncode != 0
 
 
 def test_native_compiler_transform_handles_different_element_sizes(tmp_path: Path) -> None:
