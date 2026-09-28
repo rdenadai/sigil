@@ -4,7 +4,20 @@ from __future__ import annotations
 
 from llvmlite import ir
 
-from src.analyzer.types import ArrayType, ClassType, GenericType, OptionType, RecordType, ResultType, TupleType
+from src.analyzer.types import (
+    ArrayType,
+    ClassType,
+    CollectionType,
+    FunctionType,
+    GenericType,
+    IteratorType,
+    MapType,
+    OptionType,
+    RecordType,
+    ResultType,
+    STRING,
+    TupleType,
+)
 from src.parser.schema import ASTType
 
 
@@ -90,6 +103,31 @@ class AssignmentsCodegenMixin:
         """Emit LLVM for a local declaration."""
         declaration = node.value
         declared_type = self._substitute_type(self._analysis["node_types"][id(node)], self._type_substitutions)
+        length = len(node.children[0].children) if node.children[0].type == ASTType.ARRAY_LITERAL else None
+        managed_slot = (
+            isinstance(
+                declared_type,
+                (
+                    CollectionType,
+                    MapType,
+                    ClassType,
+                    ArrayType,
+                    RecordType,
+                    GenericType,
+                    TupleType,
+                    IteratorType,
+                    FunctionType,
+                ),
+            )
+            or isinstance(declared_type, OptionType)
+            and self._managed_value_needs_traversal(declared_type)
+            or declared_type == STRING
+            or self._protocol_value_type(declared_type)
+        )
+        if managed_slot:
+            llvm_type = self._llvm_type(declared_type, length=length)
+            slot = self._entry_alloca(llvm_type, declaration.name)
+            self._builder.store(ir.Constant(llvm_type, None), slot)
         value = self._emit_expression(node.children[0], declared_type)
         if node.children[0].type in {
             ASTType.IDENTIFIER,
@@ -97,13 +135,13 @@ class AssignmentsCodegenMixin:
             ASTType.ASSIGNMENT_EXPRESSION,
         }:
             self._retain_managed(value, declared_type)
-        length = len(node.children[0].children) if node.children[0].type == ASTType.ARRAY_LITERAL else None
         llvm_type = (
             value.type
             if node.children[0].type == ASTType.LAMBDA_EXPRESSION and isinstance(value.type, ir.LiteralStructType)
             else self._llvm_type(declared_type, length=length)
         )
-        slot = self._builder.alloca(llvm_type, name=declaration.name)
+        if not managed_slot:
+            slot = self._builder.alloca(llvm_type, name=declaration.name)
         self._builder.store(value, slot)
         self._locals[declaration.name] = slot
         self._local_semantic_types[declaration.name] = declared_type
@@ -125,8 +163,9 @@ class AssignmentsCodegenMixin:
             }
             for type_arguments, signature in specializations:
                 function_name = self._specialized_function_name(f"{declaration.name}.local.{id(node)}", type_arguments)
+                slot = self._entry_alloca(self._llvm_type(signature), f"{declaration.name}.local")
+                self._builder.store(ir.Constant(self._llvm_type(signature), None), slot)
                 value = self._emit_local_function(node, signature=signature, function_name=function_name)
-                slot = self._builder.alloca(value.type, name=f"{declaration.name}.local")
                 self._builder.store(value, slot)
                 resolved_arguments = tuple(
                     self._substitute_type(argument, self._type_substitutions) for argument in type_arguments
@@ -134,8 +173,9 @@ class AssignmentsCodegenMixin:
                 self._generic_local_slots[(id(node), resolved_arguments)] = slot
                 self._track_managed_local(slot, signature)
             return
+        slot = self._entry_alloca(self._llvm_type(declared_type), declaration.name)
+        self._builder.store(ir.Constant(self._llvm_type(declared_type), None), slot)
         value = self._emit_local_function(node)
-        slot = self._builder.alloca(value.type, name=declaration.name)
         self._builder.store(value, slot)
         self._locals[declaration.name] = slot
         self._local_semantic_types[declaration.name] = declared_type

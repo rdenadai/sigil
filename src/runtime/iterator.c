@@ -12,6 +12,8 @@ struct SigilIterator {
     uint8_t map;
     uint8_t adapter;
     uint8_t adapter_error;
+    uint8_t adapter_error_code;
+    uint8_t error_code;
     uint64_t map_key_offset;
     uint64_t map_value_offset;
     int32_t current;
@@ -23,26 +25,19 @@ struct SigilIterator {
     uint64_t refcount;
 };
 
-static sigil_pipeline_error_value iterator_error = {
-    "source_mutated",
-    "source mutated during iteration",
+enum { SIGIL_ERROR_SOURCE_MUTATED, SIGIL_ERROR_NEGATIVE_TAKE, SIGIL_ERROR_NEGATIVE_SKIP };
+
+static const sigil_pipeline_error_value pipeline_errors[] = {
+    {"source_mutated", "source mutated during iteration"},
+    {"negative_take", "take count must be non-negative"},
+    {"negative_skip", "skip count must be non-negative"},
 };
 
-sigil_pipeline_error_value *sigil_pipeline_error(void) {
-    return &iterator_error;
-}
-
-void sigil_pipeline_error_set(uint8_t code) {
-    if (code == 1) {
-        iterator_error.code = "negative_take";
-        iterator_error.message = "take count must be non-negative";
-    } else if (code == 2) {
-        iterator_error.code = "negative_skip";
-        iterator_error.message = "skip count must be non-negative";
-    } else {
-        iterator_error.code = "source_mutated";
-        iterator_error.message = "source mutated during iteration";
-    }
+const sigil_pipeline_error_value *sigil_pipeline_error(const void *value) {
+    const struct SigilIterator *iterator = value;
+    uint8_t code = iterator == NULL ? SIGIL_ERROR_SOURCE_MUTATED : iterator->error_code;
+    if (code >= sizeof(pipeline_errors) / sizeof(pipeline_errors[0])) code = SIGIL_ERROR_SOURCE_MUTATED;
+    return &pipeline_errors[code];
 }
 
 static void *sigil_iterator_new(
@@ -68,6 +63,8 @@ static void *sigil_iterator_new(
     iterator->map = 0;
     iterator->adapter = 0;
     iterator->adapter_error = 0;
+    iterator->adapter_error_code = 0;
+    iterator->error_code = SIGIL_ERROR_SOURCE_MUTATED;
     iterator->done = 0;
     iterator->index = 0;
     iterator->refcount = 1;
@@ -84,6 +81,11 @@ void *sigil_range_iterator_new(int32_t start, int32_t stop, int32_t step, uint8_
     iterator->retain_source = NULL;
     iterator->release_source = NULL;
     iterator->range = 1;
+    iterator->map = 0;
+    iterator->adapter = 0;
+    iterator->adapter_error = 0;
+    iterator->adapter_error_code = 0;
+    iterator->error_code = SIGIL_ERROR_SOURCE_MUTATED;
     iterator->current = start;
     iterator->stop = stop;
     iterator->step = step;
@@ -205,7 +207,10 @@ static void adapter_release(void *source) {
 
 static uint8_t adapter_next(struct SigilIterator *iterator, void *output) {
     struct SigilAdapterSource *adapter = iterator->source;
-    if (iterator->adapter_error != 0) return iterator->adapter_error;
+    if (iterator->adapter_error != 0) {
+        if (iterator->adapter_error_code != 0) iterator->error_code = iterator->adapter_error_code;
+        return iterator->adapter_error;
+    }
     if (!adapter->callback_mode && !adapter->skip && adapter->remaining == 0) return 0;
     if (adapter->callback_mode) {
         uint8_t *input = malloc((size_t)adapter->ops->size);
@@ -214,7 +219,11 @@ static uint8_t adapter_next(struct SigilIterator *iterator, void *output) {
             uint8_t status = sigil_iterator_next(adapter->upstream, input);
             if (status != 1) {
                 free(input);
-                if (status == 2) iterator->adapter_error = 2;
+                if (status == 2) {
+                    iterator->adapter_error = 2;
+                    iterator->adapter_error_code = ((struct SigilIterator *)adapter->upstream)->error_code;
+                    iterator->error_code = iterator->adapter_error_code;
+                }
                 return status;
             }
             status = ((uint8_t (*)(void *, void *, void *, void *))adapter->callback)(
@@ -227,7 +236,11 @@ static uint8_t adapter_next(struct SigilIterator *iterator, void *output) {
             if (adapter->ops->release != NULL) adapter->ops->release(input);
             if (status != 0 || !adapter->skip) {
                 free(input);
-                if (status == 2) iterator->adapter_error = 2;
+                if (status == 2) {
+                    iterator->adapter_error = 2;
+                    iterator->adapter_error_code = SIGIL_ERROR_SOURCE_MUTATED;
+                    iterator->error_code = iterator->adapter_error_code;
+                }
                 return status;
             }
         }
@@ -240,6 +253,10 @@ static uint8_t adapter_next(struct SigilIterator *iterator, void *output) {
             if (status != 1) {
                 free(discarded);
                 iterator->adapter_error = status == 2 ? 2 : 0;
+                if (status == 2) {
+                    iterator->adapter_error_code = ((struct SigilIterator *)adapter->upstream)->error_code;
+                    iterator->error_code = iterator->adapter_error_code;
+                }
                 return status;
             }
             --adapter->remaining;
@@ -248,7 +265,11 @@ static uint8_t adapter_next(struct SigilIterator *iterator, void *output) {
         free(discarded);
     }
     uint8_t status = sigil_iterator_next(adapter->upstream, output);
-    if (status == 2) iterator->adapter_error = 2;
+    if (status == 2) {
+        iterator->adapter_error = 2;
+        iterator->adapter_error_code = ((struct SigilIterator *)adapter->upstream)->error_code;
+        iterator->error_code = iterator->adapter_error_code;
+    }
     if (!adapter->skip && status == 1) --adapter->remaining;
     return status;
 }
@@ -283,7 +304,10 @@ static void *sigil_adapter_new(void *source, const sigil_type_ops *ops, int64_t 
     iterator->map = 0;
     iterator->adapter = 1;
     iterator->adapter_error = count < 0 ? 2 : 0;
-    if (count < 0) sigil_pipeline_error_set(skip ? 2 : 1);
+    iterator->adapter_error_code = count < 0
+        ? (skip ? SIGIL_ERROR_NEGATIVE_SKIP : SIGIL_ERROR_NEGATIVE_TAKE)
+        : 0;
+    iterator->error_code = SIGIL_ERROR_SOURCE_MUTATED;
     iterator->index = 0;
     iterator->refcount = 1;
     return iterator;
@@ -340,6 +364,7 @@ uint8_t sigil_iterator_next(void *value, void *output) {
     if (iterator == NULL) {
         return 2;
     }
+    iterator->error_code = SIGIL_ERROR_SOURCE_MUTATED;
     if (iterator->range) {
         if (iterator->step == 0) return 2;
         if (iterator->done) return 0;

@@ -161,8 +161,6 @@ class BuiltinsCodegenMixin:
         status = self._builder.call(
             runtime, (iterator, self._builder.bitcast(output, ir.IntType(8).as_pointer())), name="iterator_status"
         )
-        if node.children[0].type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
-            self._release_managed(iterator, iterator_type)
         result_type = ResultType(OptionType(element_type), ClassType("PipelineError"))
         result_llvm = self._llvm_type(result_type)
         option_llvm = self._llvm_type(result_type.success)
@@ -190,10 +188,10 @@ class BuiltinsCodegenMixin:
         self._builder.position_at_end(error_block)
         error_runtime = self.module.globals.get("sigil_pipeline_error") or ir.Function(
             self.module,
-            ir.FunctionType(ir.IntType(8).as_pointer(), ()),
+            ir.FunctionType(ir.IntType(8).as_pointer(), (ir.IntType(8).as_pointer(),)),
             name="sigil_pipeline_error",
         )
-        error_payload = self._builder.call(error_runtime, (), name="iterator_error")
+        error_payload = self._builder.call(error_runtime, (iterator,), name="iterator_error")
         error_payload = self._builder.bitcast(error_payload, self._llvm_type(result_type.error))
         error_result = self._builder.insert_value(ir.Constant(result_llvm, None), ir.Constant(ir.IntType(8), 0), 0)
         error_result = self._builder.insert_value(error_result, error_payload, 2)
@@ -204,6 +202,8 @@ class BuiltinsCodegenMixin:
         result.add_incoming(ok, value_end)
         result.add_incoming(empty_result, empty_end)
         result.add_incoming(error_result, error_end)
+        if node.children[0].type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
+            self._release_managed(iterator, iterator_type)
         return result
 
     def _emit_builtin_adapter(self, node: ASTNode, *, skip: bool) -> ir.Value:
@@ -388,9 +388,11 @@ class BuiltinsCodegenMixin:
             (empty_list,),
         )
         error_runtime = self.module.globals.get("sigil_pipeline_error") or ir.Function(
-            self.module, ir.FunctionType(ir.IntType(8).as_pointer(), ()), name="sigil_pipeline_error"
+            self.module,
+            ir.FunctionType(ir.IntType(8).as_pointer(), (ir.IntType(8).as_pointer(),)),
+            name="sigil_pipeline_error",
         )
-        error = self._builder.bitcast(self._builder.call(error_runtime, ()), self._llvm_type(result_type.error))
+        error = self._builder.bitcast(self._builder.call(error_runtime, (source,)), self._llvm_type(result_type.error))
         failure = self._builder.insert_value(ir.Constant(result_llvm, None), ir.Constant(ir.IntType(8), 0), 0)
         failure = self._builder.insert_value(failure, error, 2)
         failure_end = self._builder.block
@@ -459,9 +461,11 @@ class BuiltinsCodegenMixin:
         self._builder.position_at_end(error_block)
         self._release_managed(self._builder.load(accumulator), accumulator_type)
         error_runtime = self.module.globals.get("sigil_pipeline_error") or ir.Function(
-            self.module, ir.FunctionType(ir.IntType(8).as_pointer(), ()), name="sigil_pipeline_error"
+            self.module,
+            ir.FunctionType(ir.IntType(8).as_pointer(), (ir.IntType(8).as_pointer(),)),
+            name="sigil_pipeline_error",
         )
-        error = self._builder.bitcast(self._builder.call(error_runtime, ()), self._llvm_type(result_type.error))
+        error = self._builder.bitcast(self._builder.call(error_runtime, (source,)), self._llvm_type(result_type.error))
         failure = self._builder.insert_value(ir.Constant(result_llvm, None), ir.Constant(ir.IntType(8), 0), 0)
         failure = self._builder.insert_value(failure, error, 2)
         failure_end = self._builder.block
@@ -518,9 +522,11 @@ class BuiltinsCodegenMixin:
         self._builder.branch(merge_block)
         self._builder.position_at_end(error_block)
         error_runtime = self.module.globals.get("sigil_pipeline_error") or ir.Function(
-            self.module, ir.FunctionType(ir.IntType(8).as_pointer(), ()), name="sigil_pipeline_error"
+            self.module,
+            ir.FunctionType(ir.IntType(8).as_pointer(), (ir.IntType(8).as_pointer(),)),
+            name="sigil_pipeline_error",
         )
-        error = self._builder.bitcast(self._builder.call(error_runtime, ()), self._llvm_type(result_type.error))
+        error = self._builder.bitcast(self._builder.call(error_runtime, (source,)), self._llvm_type(result_type.error))
         failure = self._builder.insert_value(ir.Constant(result_llvm, None), ir.Constant(ir.IntType(8), 0), 0)
         failure = self._builder.insert_value(failure, error, 2)
         failure_end = self._builder.block

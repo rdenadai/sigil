@@ -297,8 +297,20 @@ class StatementParserMixin:
             while (current := self._current_token()) and current.type == TokenKeyword.CATCH:
                 catch_token = self._advance()
                 pattern = None
-                if (current := self._current_token()) and current.type != TokenDelimiter.COLON:
+                if (current := self._current_token()) and current.type == TokenKeyword.AS:
+                    self._advance()
+                    identifier = self._match({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER})
+                    pattern = ASTNode(type=ASTType.IDENTIFIER, value=identifier.value, token=identifier)
+                elif current and current.type != TokenDelimiter.COLON:
                     pattern = self._match_pattern()
+                    if self._accept({TokenKeyword.AS}):
+                        identifier = self._match({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER})
+                        pattern = ASTNode(
+                            type=ASTType.BINDING_PATTERN,
+                            value=identifier.value,
+                            children=[pattern],
+                            token=identifier,
+                        )
                 self._match({TokenDelimiter.COLON})
                 self._match({TokenIndentation.NEWLINE})
                 clauses.append(

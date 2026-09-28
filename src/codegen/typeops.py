@@ -449,20 +449,24 @@ class TypeOpsCodegenMixin:
             self._new_type_ops_function(f".sigil.typeops.{suffix}.{operation}", ir.VoidType(), (pointer,))
             for operation in ("retain", "release")
         )
-        runtime_name = self._handle_runtime_name(semantic_type, "retain")
-        runtime = self.module.globals.get(runtime_name) or ir.Function(
-            self.module, ir.FunctionType(ir.VoidType(), (pointer,)), name=runtime_name
-        )
-        builder = ir.IRBuilder(retain.append_basic_block("entry"))
-        builder.call(runtime, (builder.load(builder.bitcast(retain.args[0], value_type.as_pointer())),))
-        builder.ret_void()
-        runtime_name = self._handle_runtime_name(semantic_type, "release")
-        runtime = self.module.globals.get(runtime_name) or ir.Function(
-            self.module, ir.FunctionType(ir.VoidType(), (pointer,)), name=runtime_name
-        )
-        builder = ir.IRBuilder(release.append_basic_block("entry"))
-        builder.call(runtime, (builder.load(builder.bitcast(release.args[0], value_type.as_pointer())),))
-        builder.ret_void()
+        if isinstance(semantic_type, ClassType) and semantic_type.name == "PipelineError":
+            ir.IRBuilder(retain.append_basic_block("entry")).ret_void()
+            ir.IRBuilder(release.append_basic_block("entry")).ret_void()
+        else:
+            runtime_name = self._handle_runtime_name(semantic_type, "retain")
+            runtime = self.module.globals.get(runtime_name) or ir.Function(
+                self.module, ir.FunctionType(ir.VoidType(), (pointer,)), name=runtime_name
+            )
+            builder = ir.IRBuilder(retain.append_basic_block("entry"))
+            builder.call(runtime, (builder.load(builder.bitcast(retain.args[0], value_type.as_pointer())),))
+            builder.ret_void()
+            runtime_name = self._handle_runtime_name(semantic_type, "release")
+            runtime = self.module.globals.get(runtime_name) or ir.Function(
+                self.module, ir.FunctionType(ir.VoidType(), (pointer,)), name=runtime_name
+            )
+            builder = ir.IRBuilder(release.append_basic_block("entry"))
+            builder.call(runtime, (builder.load(builder.bitcast(release.args[0], value_type.as_pointer())),))
+            builder.ret_void()
 
         freeze = self._new_type_ops_function(f".sigil.typeops.{suffix}.freeze", ir.IntType(1), (pointer,))
         builder = ir.IRBuilder(freeze.append_basic_block("entry"))

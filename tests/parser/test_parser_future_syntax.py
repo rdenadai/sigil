@@ -46,6 +46,24 @@ def test_try_statement_parses_catches_and_finally(parse: Callable[[str], dict[st
     assert catch.value.children[0].value == "error"
 
 
+def test_try_statement_parses_catch_as_binding(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse("try:\n    let value: int32 = try Err('bad')\ncatch as error:\n    print(error)\n")
+
+    catch = find_first(ast, ASTType.CATCH_CLAUSE)
+    assert catch is not None
+    assert catch.value.type == ASTType.IDENTIFIER
+    assert catch.value.value == "error"
+
+
+def test_try_statement_parses_pattern_as_binding(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse("try:\n    let value: int32 = try Err('bad')\ncatch Err(error) as failure:\n    print(error)\n")
+
+    catch = find_first(ast, ASTType.CATCH_CLAUSE)
+    assert catch is not None
+    assert catch.value.type == ASTType.BINDING_PATTERN
+    assert catch.value.value == "failure"
+
+
 def test_result_patterns_parse_in_match_arms(parse: Callable[[str], dict[str, Any]]) -> None:
     ast = parse(
         "fn main() -> None:\n"

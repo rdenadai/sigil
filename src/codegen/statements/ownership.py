@@ -24,6 +24,39 @@ from src.parser.schema import ASTType
 
 
 class OwnershipCodegenMixin:
+    def _entry_alloca(self, llvm_type, name: str):
+        current_block = self._builder.block
+        entry = self._builder.function.entry_basic_block
+        builder = ir.IRBuilder(entry)
+        if entry.terminator is not None:
+            builder.position_before(entry.terminator)
+        else:
+            builder.position_at_end(entry)
+        slot = builder.alloca(llvm_type, name=name)
+        builder.store(ir.Constant(llvm_type, None), slot)
+        self._builder.position_at_end(current_block)
+        return slot
+
+    def _save_managed_tracking(self):
+        return (
+            self._list_locals.copy(),
+            self._set_locals.copy(),
+            self._map_locals.copy(),
+            self._class_locals.copy(),
+            self._option_locals.copy(),
+            self._closure_locals.copy(),
+        )
+
+    def _restore_managed_tracking(self, state) -> None:
+        (
+            self._list_locals,
+            self._set_locals,
+            self._map_locals,
+            self._class_locals,
+            self._option_locals,
+            self._closure_locals,
+        ) = state
+
     def _release_active_lambda_parameters(self) -> None:
         for slot, semantic_type in getattr(self, "_active_lambda_parameters", []):
             self._release_managed(self._builder.load(slot, name="lambda_parameter_to_release"), semantic_type)
@@ -98,6 +131,34 @@ class OwnershipCodegenMixin:
         for name in set(self._closure_locals) - closure_names:
             self._release_closure_slot(self._closure_locals[name])
 
+    def _tracked_resources_since(self, snapshot: tuple[int, int, int, int, int, set[str]]):
+        list_count, set_count, map_count, class_count, option_count, closure_names = snapshot
+        resources = []
+        for tracked in (
+            self._list_locals[list_count:],
+            self._set_locals[set_count:],
+            self._map_locals[map_count:],
+            self._class_locals[class_count:],
+            self._option_locals[option_count:],
+        ):
+            resources.extend((slot, semantic_type, False) for slot, semantic_type in tracked)
+        resources.extend((slot, None, True) for name, slot in self._closure_locals.items() if name not in closure_names)
+        return resources
+
+    def _release_saved_resources(self, resources) -> None:
+        for slot, semantic_type, is_closure in resources:
+            if is_closure:
+                self._release_closure_slot(slot)
+            else:
+                self._release_managed(self._builder.load(slot, name="terminal_resource_to_release"), semantic_type)
+
+    def _track_saved_resources(self, resources) -> None:
+        for index, (slot, semantic_type, is_closure) in enumerate(resources):
+            if is_closure:
+                self._closure_locals[f"terminal.{index}"] = slot
+            else:
+                self._track_managed_local(slot, semantic_type)
+
     def _discard_tracked_since(self, snapshot: tuple[int, int, int, int, int, set[str]]) -> None:
         """Discard managed-local tracking added after a snapshot."""
         list_count, set_count, map_count, class_count, option_count, closure_names = snapshot
@@ -156,6 +217,9 @@ class OwnershipCodegenMixin:
             elif statement.type == ASTType.MATCH_STATEMENT:
                 if self._emit_match_statement(statement, "main", is_main=True):
                     return
+            elif statement.type == ASTType.TRY_STATEMENT:
+                if self._emit_try_statement(statement, "main", is_main=True):
+                    return
             elif statement.type == ASTType.RETURN_STATEMENT:
                 value = statement.children[0] if statement.children else None
                 if value is not None:
@@ -203,6 +267,8 @@ class OwnershipCodegenMixin:
         elif self._protocol_value_type(semantic_type):
             name = f"sigil_protocol_{operation}"
             function_type = ir.FunctionType(ir.VoidType(), (ir.IntType(8).as_pointer(), ir.IntType(8).as_pointer()))
+        elif isinstance(semantic_type, ClassType) and semantic_type.name == "PipelineError":
+            return None
         elif isinstance(semantic_type, (ClassType, GenericType)):
             name = f"sigil_class_{operation}"
             function_type = ir.FunctionType(ir.VoidType(), (ir.IntType(8).as_pointer(),))
@@ -416,6 +482,8 @@ class OwnershipCodegenMixin:
             self._set_locals.append((slot, semantic_type))
         elif isinstance(semantic_type, MapType):
             self._map_locals.append((slot, semantic_type))
+        elif isinstance(semantic_type, ClassType) and semantic_type.name == "PipelineError":
+            return
         elif isinstance(semantic_type, ClassType):
             self._class_locals.append((slot, semantic_type))
         elif isinstance(semantic_type, ArrayType):

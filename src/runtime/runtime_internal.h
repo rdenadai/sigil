@@ -139,8 +139,7 @@ uint8_t sigil_map_get(const sigil_map *map, const void *key, void *value_destina
 uint8_t sigil_map_remove(sigil_map *map, const void *key, void *key_destination, void *value_destination);
 uint8_t sigil_map_set(sigil_map *map, const void *key, const void *value);
 uint8_t sigil_map_freeze(sigil_map *map);
-sigil_pipeline_error_value *sigil_pipeline_error(void);
-void sigil_pipeline_error_set(uint8_t code);
+const sigil_pipeline_error_value *sigil_pipeline_error(const void *iterator);
 void sigil_pipeline_error_report(void *error);
 void *sigil_string_iterator_new(sigil_string *string, const sigil_type_ops *ops);
 void *sigil_map_iterator_new(sigil_map *map, const sigil_type_ops *ops, uint64_t key_offset, uint64_t value_offset);

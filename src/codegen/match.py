@@ -228,7 +228,7 @@ class MatchCodegenMixin:
             payload = self._builder.extract_value(value, payload_index, name="match_result_binding_payload")
             self._emit_match_bindings(pattern.children[0], payload, payload_type)
             return
-        if pattern.type == ASTType.IDENTIFIER_PATTERN:
+        if pattern.type in {ASTType.IDENTIFIER_PATTERN, ASTType.IDENTIFIER}:
             self._define_match_binding(str(pattern.value), value, semantic_type)
             return
         if pattern.type == ASTType.BINDING_PATTERN:
