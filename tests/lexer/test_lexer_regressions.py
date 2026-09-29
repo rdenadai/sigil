@@ -183,6 +183,29 @@ def test_invalid_underscore_integer_rejected(bad: str, lex: Callable[[str], list
     assert any("Invalid" in str(e) for e in excinfo.value.exceptions)
 
 
+@pytest.mark.parametrize(
+    "bad",
+    ["0x_FF", "0b_10", "0o7_", "1_.2", "1._2", "1e_2", "1e+_2", "1_e2", "1.0e1_"],
+)
+def test_numeric_separators_must_be_between_digits(bad: str) -> None:
+    from src.lexer.lexer import Lexer
+
+    with pytest.raises(ExceptionGroup) as excinfo:
+        Lexer(filename="bad.sl", lines=[f"let x = {bad}"]).tokenize()
+    assert any("Invalid numeric literal" in str(e) for e in excinfo.value.exceptions)
+
+
+@pytest.mark.parametrize("number", ["0xFF_FF", "0o7_77", "0b1010_0101", "1_000.2_5e1_0", "1_000i"])
+def test_numeric_separators_are_preserved_between_digits(number: str) -> None:
+    from src.lexer.lexer import Lexer
+
+    tokens = Lexer(filename="valid.sl", lines=[f"let x = {number}"]).tokenize()
+    literal = next(
+        token for token in tokens if token.type in {TokenLiteral.INTEGER, TokenLiteral.FLOAT, TokenLiteral.COMPLEX}
+    )
+    assert literal.value == number
+
+
 @pytest.mark.parametrize("float_value", ["1.0", "0.5", ".5", "1e3", "1e-3", "1.0e+3"])
 def test_float_forms_currently_supported(float_value: str, lex: Callable[[str], list[Any]]) -> None:
     types = token_types(lex(f"let x = {float_value}"))

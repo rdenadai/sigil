@@ -87,7 +87,7 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [028](028-iterator-values-and-consumption.md) | Iterator Values and Consumption | partial | 2026-09-21 |  |  | |
 | [029](029-lazy-pipeline-operations.md) | Lazy Pipeline Operations | partial | 2026-09-21 | 2026-09-22 |  | |
 | [030](030-row-polymorphism.md) | Row Polymorphism | proposed | 2026-09-21 |  |  | |
-| [031](031-numeric-literal-separators.md) | Numeric Literal Separators | partial | 2026-09-22 | 2026-09-23 |  | |
+| [031](031-numeric-literal-separators.md) | Numeric Literal Separators | implemented | 2026-09-22 | 2026-09-23 | 2026-09-28 | |
 | [032](032-chained-comparisons.md) | Chained Comparisons | proposed | 2026-09-22 |  |  | |
 | [033](033-surface-ergonomics.md) | Surface Ergonomics | proposed | 2026-09-22 |  |  | |
 | [034](034-structured-diagnostics.md) | Structured Type Diagnostics | partial | 2026-09-22 | 2026-09-23 |  | |

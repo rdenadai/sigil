@@ -20,8 +20,12 @@ fn main() -> None:
     let missing: Option[int32] = None
 ```
 
-Numeric literals may contain underscores for readability. Type conversion is
-explicit where implicit conversion would lose information. See
+Numeric literals may contain underscores between digits for readability,
+including decimal exponents and base-prefixed integers such as `0xFF_FF`.
+Separators cannot touch prefixes, decimal points, or exponent markers. See
+[SEP-031](../../proposals/031-numeric-literal-separators.md) for the full
+literal grammar. Type conversion is explicit where implicit conversion would
+lose information. See
 [`03-primitive-types.sl`](../../examples/01-basics/03-primitive-types.sl).
 
 ## Rules and limits

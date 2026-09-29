@@ -47,6 +47,26 @@ def test_codegen_emits_verifiable_llvm() -> None:
     binding.parse_assembly(ir_text).verify()
 
 
+def test_numeric_separators_compile_to_verified_llvm() -> None:
+    ir_text = CodeGenerator(
+        analyze(
+            """
+            fn main() -> None:
+                let decimal: int32 = 1_000
+                let binary: int32 = 0b1010_0101
+                let hexadecimal: int32 = 0xFF_FF
+                let ratio: float64 = 1_000.25e1_0
+            """
+        )
+    ).generate()
+
+    binding.parse_assembly(ir_text).verify()
+    assert "store i32 1000" in ir_text
+    assert "store i32 165" in ir_text
+    assert "store i32 65535" in ir_text
+    assert "store double 0x42a231c6eb320000" in ir_text
+
+
 def test_codegen_emits_unit_result_and_tuple_iterator_symbols() -> None:
     analysis = analyze(
         """
