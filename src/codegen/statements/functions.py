@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from llvmlite import ir
 
-from src.analyzer.types import ArrayType, FunctionType, INT8, NONE, OptionType, ResultType
+from src.analyzer.types import ArrayType, ClassType, FunctionType, INT8, IteratorType, NONE, OptionType, ResultType
 from src.parser.schema import ASTNode, ASTType
 
 
@@ -569,6 +569,11 @@ class FunctionsCodegenMixin:
                 source_type = self._analysis["node_types"].get(id(current.children[0]))
                 if isinstance(source_type, ResultType):
                     return source_type.error
+            if current.type == ASTType.FOR_STATEMENT:
+                iterators = current.value if isinstance(current.value, list) else []
+                iterable = current.children[len(iterators)]
+                if isinstance(self._analysis["node_types"].get(id(iterable)), IteratorType):
+                    return ClassType("PipelineError")
             pending.extend(reversed([child for child in current.children if hasattr(child, "children")]))
         return None
 

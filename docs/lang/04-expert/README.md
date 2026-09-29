@@ -12,7 +12,7 @@ going, but most are not available in the current compiler.
 4. [Linear and affine values](04-linearity.md) - reserved
 5. [Hot reload](05-hot-reload.md) - reserved
 6. [Macros](06-macros.md) - reserved
-7. [Iterators and lazy pipelines](07-iterators.md) - proposed
+7. [Iterators and lazy pipelines](07-iterators.md) - implemented
 
 Runnable and reserved examples are in
 [`docs/examples/04-expert/`](../../examples/04-expert/). Read each page's

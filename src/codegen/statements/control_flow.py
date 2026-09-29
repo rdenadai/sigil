@@ -8,6 +8,7 @@ from src.analyzer.types import (
     ArrayType,
     BOOL,
     CHAR,
+    ClassType,
     CollectionType,
     INT32,
     INT64,
@@ -60,6 +61,7 @@ class ControlFlowCodegenMixin:
         output = self._builder.alloca(element_llvm, name="iterator_element")
         iterator_slot = self._builder.alloca(ir.IntType(8).as_pointer(), name="iterator_cursor")
         self._builder.store(iterator, iterator_slot)
+        iterator_snapshot = self._cleanup_snapshot()
         self._track_managed_local(iterator_slot, iterator_type)
         status = ir.FunctionType(ir.IntType(8), (ir.IntType(8).as_pointer(), ir.IntType(8).as_pointer()))
         runtime = self.module.globals.get("sigil_iterator_next") or ir.Function(
@@ -117,14 +119,38 @@ class ControlFlowCodegenMixin:
         self._builder.branch(cond_block)
         self._builder.position_at_end(error_block)
         return_type = getattr(self, "_current_return_type", None)
-        if is_main:
-            self._release_lists()
-            self._builder.ret(ir.Constant(ir.IntType(32), 1))
+        handler = getattr(self, "_active_try_handler", None)
+        if handler is not None and handler.get("dispatch") is not None:
+            error_runtime = self.module.globals.get("sigil_pipeline_error") or ir.Function(
+                self.module,
+                ir.FunctionType(ir.IntType(8).as_pointer(), (ir.IntType(8).as_pointer(),)),
+                name="sigil_pipeline_error",
+            )
+            error = self._builder.call(error_runtime, (current_iterator,), name="iterator_error")
+            self._release_tracked_since(iterator_snapshot)
+            error = self._coerce_option_payload(error, handler["error_type"], source_type=ClassType("PipelineError"))
+            self._builder.store(error, handler["error_slot"])
+            self._builder.branch(handler["dispatch"])
         elif isinstance(return_type, ResultType):
+            error_runtime = self.module.globals.get("sigil_pipeline_error") or ir.Function(
+                self.module,
+                ir.FunctionType(ir.IntType(8).as_pointer(), (ir.IntType(8).as_pointer(),)),
+                name="sigil_pipeline_error",
+            )
+            error = self._builder.call(error_runtime, (current_iterator,), name="iterator_error")
             result = ir.Constant(self._llvm_type(return_type), None)
             result = self._builder.insert_value(result, ir.Constant(ir.IntType(8), 0), 0)
+            if isinstance(return_type.error, ClassType) and return_type.error.name == "PipelineError":
+                error = self._builder.bitcast(error, self._llvm_type(return_type.error))
+                result = self._builder.insert_value(result, error, 2)
             self._release_lists()
-            self._builder.ret(result)
+            if is_main:
+                self._builder.ret(self._main_result_status(result))
+            else:
+                self._builder.ret(result)
+        elif is_main:
+            self._release_lists()
+            self._builder.ret(ir.Constant(ir.IntType(32), 1))
         else:
             self._builder.branch(exit_block)
         self._builder.position_at_end(exit_block)

@@ -56,6 +56,70 @@ def test_native_result_try_error_path_returns_without_following_code(tmp_path: P
     assert result.stdout == "true\n"
 
 
+def test_iterator_for_error_runs_catch_and_finally(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> Result[None, PipelineError]:
+    let values: list[int32] = [1, 2]
+    try:
+        for value in iter(values):
+            values.append(3)
+    catch Err(error):
+        print('caught')
+    finally:
+        print('finally')
+    return Ok(None)
+""",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "caught\nfinally\n"
+
+
+def test_iterator_error_can_be_returned_from_catch_after_cursor_cleanup(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> Result[None, PipelineError]:
+    let values: list[int32] = [1, 2]
+    try:
+        for value in iter(values):
+            values.append(3)
+    catch Err(error):
+        return Err(error)
+    return Ok(None)
+""",
+    )
+
+    assert result.returncode != 0
+    assert "pipeline error [source_mutated]: source mutated during iteration" in result.stderr
+
+
+def test_iterator_error_remains_sticky_across_catches(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> Result[None, PipelineError]:
+    let values: list[int32] = [1, 2]
+    let cursor: Iterator[int32] = iter(values)
+    let first: Result[Option[int32], PipelineError] = next(cursor)
+    values.append(3)
+    try:
+        let first_value: Option[int32] = try next(cursor)
+    catch Err(error):
+        print('first error')
+    try:
+        let second_value: Option[int32] = try next(cursor)
+    catch Err(error):
+        print('same error')
+    return Ok(None)
+""",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "first error\nsame error\n"
+
+
 def test_native_result_catch_runs_finally_before_continuing(tmp_path: Path) -> None:
     result = run_program(
         tmp_path,

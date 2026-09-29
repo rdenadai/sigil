@@ -33,8 +33,8 @@ their fields are hashable.
 | `array[T, N]` | `len()`, `get(index)`, `set(index, value)`, `contains(value)`, direct iteration | Length is fixed at compile time. |
 | `list[T]` | `append(value)`, `len()`, `get(index)`, direct iteration | Operation matrix is still expanding. |
 | `set[T]` | `len()`, `contains(value)`, direct iteration | Do not rely on list-style members such as `append` or `get`. |
-| `map[K, V]` | `get(key, fallback)`, `set(key, value)`, `len(value)` | Direct `for` iteration is not supported yet. |
-| `tuple[...]` | Literal creation, fields as values, supported map keys | Direct iteration and tuple ellipsis assignment are incomplete. |
+| `map[K, V]` | `get(key, fallback)`, `set(key, value)`, `len(value)`, `iter(value)` | Iteration yields insertion-ordered `Entry[K, V]` values. |
+| `tuple[...]` | Literal creation, fields as values, supported map keys, `iter(value)` for homogeneous variadic tuples | Direct iteration and tuple ellipsis assignment are incomplete. |
 
 `print` supports homogeneous primitive collections for numeric, boolean, byte,
 character, and string values. Supported map forms include homogeneous numeric
@@ -70,4 +70,5 @@ That is an implementation guarantee, not a user-visible ownership type system.
 
 [Intermediate](README.md) | Next: [Ranges](02-ranges.md)
 Iterator invalidation and lazy consumption are described in
-[SEP-028](../../proposals/028-iterator-values-and-consumption.md).
+[SEP-028](../../proposals/028-iterator-values-and-consumption.md) and
+[SEP-029](../../proposals/029-lazy-pipeline-operations.md).
