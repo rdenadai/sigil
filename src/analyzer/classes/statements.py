@@ -1,0 +1,357 @@
+"""Semantic visitors for class declarations and members."""
+
+from src.analyzer.base import AnalyzerBase
+from src.analyzer.schema import SemanticError, TypeMismatchError
+from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ProtocolSymbol, VariableSymbol
+from src.analyzer.types import (
+    ClassType,
+    FunctionType,
+    GenericType,
+    NONE,
+    OptionType,
+    SemanticType,
+    TypeParameterType,
+)
+from src.parser.schema import ASTNode, ASTType
+
+
+class ClassStatementAnalyzerMixin(AnalyzerBase):
+    def _visit_ClassDeclaration(self, node: ASTNode) -> None:
+        class_symbol = self.current_scope.lookup(node.value)
+        if not isinstance(class_symbol, ClassSymbol):
+            class_type = ClassType(node.value)
+            class_symbol = ClassSymbol(node.value, class_type)
+            self.current_scope.define(node.value, class_symbol)
+        previous_scope = self.current_scope
+        class_symbol.bases = tuple(node.metadata.get("bases", ()))
+        class_symbol.is_abstract = bool(node.metadata.get("is_abstract", False))
+        self._class_stack.append(class_symbol)
+        self._enter_scope()
+        self._push_type_parameters(class_symbol.type_parameters)
+        for base_type in class_symbol.base_types:
+            if not isinstance(base_type, GenericType) or any(
+                isinstance(argument, TypeParameterType) for argument in base_type.arguments
+            ):
+                continue
+            base_symbol = self.current_scope.lookup(base_type.base.name)
+            if isinstance(base_symbol, ClassSymbol):
+                self._validate_type_parameter_bounds(
+                    base_symbol,
+                    dict(zip(base_symbol.type_parameters, base_type.arguments, strict=True)),
+                    node,
+                )
+        for name in class_symbol.type_parameters:
+            self.current_scope.define(name, VariableSymbol(name, self._lookup_type_parameter(name)))
+        self.current_scope.define(
+            "self", VariableSymbol("self", class_symbol.type, is_mutable=True, is_initialized=True)
+        )
+        for member in node.children:
+            if member.type == ASTType.CLASS_ATTRIBUTE:
+                self._visit_ClassAttribute(member, class_symbol)
+            elif member.type == ASTType.CLASS_METHOD:
+                self._visit_ClassMethod(member, class_symbol)
+        self._leave_scope(previous_scope)
+        self._pop_type_parameters()
+        self._class_stack.pop()
+        self._record_type(node, class_symbol.type)
+
+    def _visit_ProtocolDeclaration(self, node: ASTNode) -> None:
+        protocol = self.current_scope.lookup(node.value.name)
+        if not isinstance(protocol, ProtocolSymbol):
+            self._raise_error(f"Protocol '{node.value.name}' already declared", node)
+        self._protocol_self_type = TypeParameterType("Self")
+        self._protocol_associated_types = tuple(
+            member.value.name for member in node.children if member.type == ASTType.PROTOCOL_ASSOCIATED_TYPE
+        )
+        duplicate_names = set(self._protocol_associated_types) & set(node.value.type_parameters)
+        if duplicate_names:
+            self._raise_error(
+                f"Protocol '{protocol.name}' associated type conflicts with type parameter "
+                f"'{next(iter(duplicate_names))}'",
+                node,
+            )
+        self._push_type_parameters(node.value.type_parameters)
+        try:
+            protocol.type_parameters = node.value.type_parameters
+            protocol.type_parameter_bounds = node.value.type_parameter_bounds
+            protocol.associated_types = self._protocol_associated_types
+            for member in node.children:
+                if member.type == ASTType.PROTOCOL_FIELD:
+                    declaration = member.value
+                    field_type = (
+                        self._type_from_ast(declaration.declared_type)
+                        if declaration.declared_type is not None
+                        else self._annotation_type(declaration.attr_type, declaration.type_name)
+                    )
+                    self._validate_protocol_self_type(
+                        protocol.name, "field", declaration.name, field_type, allow_direct_self=False, node=member
+                    )
+                    protocol.attributes[declaration.name] = VariableSymbol(
+                        declaration.name, field_type, is_mutable=True
+                    )
+                elif member.type == ASTType.PROTOCOL_METHOD:
+                    function = member.value.fn
+                    parameters = tuple(
+                        TypeParameterType("Self")
+                        if parameter.name == "self"
+                        else (
+                            self._type_from_ast(parameter.declared_type)
+                            if parameter.declared_type is not None
+                            else self._annotation_type(parameter.value, parameter.type_name)
+                        )
+                        for parameter in function.params
+                    )
+                    returns = (
+                        self._type_from_ast(function.return_type_node)
+                        if function.return_type_node is not None
+                        else self._annotation_type(function.return_type, function.return_type_name)
+                    )
+                    signature = FunctionType(
+                        function.name,
+                        parameters,
+                        returns,
+                        tuple(parameter.name for parameter in function.params),
+                        tuple(parameter.default for parameter in function.params),
+                    )
+                    self._validate_protocol_method_self_types(protocol.name, function.name, signature, node=member)
+                    protocol.methods[function.name] = FunctionSymbol(
+                        function.name,
+                        signature,
+                        declaration=member,
+                    )
+        finally:
+            self._pop_type_parameters()
+            self._protocol_self_type = None
+            self._protocol_associated_types = ()
+
+    def _record_implicit_protocol_implementations(self, node: ASTNode, class_symbol: ClassSymbol) -> None:
+        scope = self.current_scope.enclosing_scope or self.current_scope
+        for protocol in scope.symbols.values():
+            if not isinstance(protocol, ProtocolSymbol) or protocol.type_parameters:
+                continue
+            bindings: dict[str, SemanticType] = {}
+            if protocol.associated_types:
+                try:
+                    self._infer_implemented_associated_types(protocol, class_symbol, node, bindings)
+                except SemanticError:
+                    continue
+                if any(name not in bindings for name in protocol.associated_types):
+                    continue
+            try:
+                self._validate_protocol_conformance(protocol.type, class_symbol.type, node, (), bindings)
+            except SemanticError:
+                continue
+            implementation = (
+                GenericType(protocol.type, (), tuple((name, bindings[name]) for name in protocol.associated_types))
+                if protocol.associated_types
+                else protocol.type
+            )
+            class_symbol.protocol_implementations.setdefault(protocol.name, implementation)
+
+    def _infer_implemented_associated_types(
+        self, protocol: ProtocolSymbol, class_symbol: ClassSymbol, node: ASTNode, bindings: dict[str, SemanticType]
+    ) -> None:
+        receiver_type = (
+            GenericType(
+                class_symbol.type,
+                tuple(
+                    self._lookup_type_parameter(name) or TypeParameterType(name)
+                    for name in class_symbol.type_parameters
+                ),
+            )
+            if class_symbol.type_parameters
+            else class_symbol.type
+        )
+        for name, requirement in protocol.attributes.items():
+            actual = self._class_member(class_symbol, name, "attributes")
+            if actual is not None:
+                owner = self._member_owner(class_symbol, name, "attributes")
+                actual_type = self._substitute_type(
+                    actual.type, self._base_type_bindings(class_symbol, owner, receiver_type)
+                )
+                self._infer_type_arguments(requirement.type, actual_type, bindings, node)
+        for name, requirement in protocol.methods.items():
+            actual = self._class_member(class_symbol, name, "methods")
+            if actual is not None:
+                owner = self._member_owner(class_symbol, name, "methods")
+                actual_type = self._substitute_type(
+                    actual.type, self._base_type_bindings(class_symbol, owner, receiver_type)
+                )
+                if actual.declaration is not None and actual.declaration.value.fn.params:
+                    parameters = list(actual_type.parameters)
+                    if actual.declaration.value.fn.params[0].name == "self":
+                        parameters[0] = class_symbol.type
+                    actual_type = FunctionType(
+                        actual_type.name,
+                        tuple(parameters),
+                        actual_type.returns,
+                        actual_type.parameter_names,
+                        actual_type.defaults,
+                    )
+                self._infer_type_arguments(requirement.type, actual_type, bindings, node)
+
+    def _class_member(self, class_symbol: ClassSymbol, name: str, kind: str):
+        for owner_name in (class_symbol.name,) + class_symbol.mro[1:]:
+            owner = self.current_scope.lookup(owner_name)
+            if isinstance(owner, ClassSymbol) and name in getattr(owner, kind):
+                return getattr(owner, kind)[name]
+        return None
+
+    def _member_owner(self, class_symbol: ClassSymbol, name: str, kind: str) -> str:
+        for owner_name in (class_symbol.name,) + class_symbol.mro[1:]:
+            owner = self.current_scope.lookup(owner_name)
+            if isinstance(owner, ClassSymbol) and name in getattr(owner, kind):
+                return owner_name
+        return class_symbol.name
+
+    def _visit_ClassAttribute(self, node: ASTNode, class_symbol: ClassSymbol) -> None:
+        """Analyze and register a class attribute."""
+        declaration = node.value
+        attr_type = (
+            self._type_from_ast(declaration.declared_type)
+            if declaration.declared_type is not None
+            else self._annotation_type(declaration.attr_type, declaration.type_name)
+        )
+        if declaration.type_name and declaration.declared_type is None:
+            attr_type = self._validate_named_type(declaration.type_name, node)
+        value = self._safe_visit(node.children[0]) if node.children else None
+        synthetic_none = value is not None and value.type == ASTType.NONE_LITERAL and value.token is None
+        value_type = self._node_type(value) if value is not None else NONE
+        expected_type = attr_type.inner if isinstance(attr_type, OptionType) and not synthetic_none else attr_type
+        if value is not None and not synthetic_none and not self._is_assignable(expected_type, value_type, node):
+            self._raise_error(f"Cannot assign {self._node_type(value)} to {attr_type}", node, TypeMismatchError)
+        inherited = next(
+            (
+                self.current_scope.lookup(base_name).attributes[declaration.name]
+                for base_name in class_symbol.mro[1:]
+                if isinstance(self.current_scope.lookup(base_name), ClassSymbol)
+                and declaration.name in self.current_scope.lookup(base_name).attributes
+            ),
+            None,
+        )
+        if inherited is not None and inherited.type != attr_type:
+            self._raise_error(f"Class field '{declaration.name}' changes inherited field type", node)
+        class_symbol.attributes[declaration.name] = VariableSymbol(
+            declaration.name,
+            attr_type,
+            value=value.value if value is not None else None,
+            is_mutable=not declaration.is_const,
+            is_initialized=value is not None and not synthetic_none,
+        )
+        self._record_type(node, attr_type)
+
+    def _visit_ClassMethod(self, node: ASTNode, class_symbol: ClassSymbol) -> None:
+        """Analyze and register a class method."""
+        function = node.value.fn
+        if function.name == "new" and node.value.is_static:
+            self._raise_error("Constructor 'new' cannot be static", node)
+        method_parameters = self._type_parameter_names(function.type_parameters, node)
+        self._push_type_parameters(tuple(class_symbol.type_parameters) + method_parameters)
+        class_self_type = (
+            GenericType(
+                class_symbol.type,
+                tuple(
+                    self._lookup_type_parameter(name) or TypeParameterType(name)
+                    for name in class_symbol.type_parameters
+                ),
+            )
+            if class_symbol.type_parameters
+            else class_symbol.type
+        )
+        parameters = tuple(
+            class_self_type
+            if param.name == "self" or param.type_name == "Self"
+            else self._type_from_ast(param.declared_type)
+            if param.declared_type is not None
+            else self._annotation_type(param.value, param.type_name)
+            for param in function.params
+        )
+        returns = (
+            self._type_from_ast(function.return_type_node)
+            if function.return_type_node is not None
+            else self._annotation_type(function.return_type, function.return_type_name)
+        )
+        if function.name == "new":
+            if (
+                function.return_type_node is None
+                and function.return_type_name is None
+                or function.return_type_name == "Self"
+            ):
+                returns = class_self_type
+            elif returns != class_self_type:
+                self._raise_error("Constructor 'new' must return its class type", node)
+        if function.name == "new":
+            parameters_by_name = {
+                param.name: parameter_type for param, parameter_type in zip(function.params, parameters, strict=True)
+            }
+            for field_name, field in class_symbol.attributes.items():
+                if isinstance(field.type, OptionType) or field.is_initialized:
+                    continue
+                parameter_type = parameters_by_name.get(field_name)
+                if parameter_type is None:
+                    self._raise_error(f"Constructor 'new' requires parameter '{field_name}'", node)
+                if parameter_type != field.type:
+                    self._raise_error(
+                        f"Constructor parameter '{field_name}' expects {field.type}, got {parameter_type}",
+                        node,
+                        TypeMismatchError,
+                    )
+            if any(self._contains_unknown(parameter_type) for parameter_type in parameters):
+                self._raise_error("Constructor 'new' has an unknown parameter type", node)
+        symbol = FunctionSymbol(
+            function.name,
+            FunctionType(
+                function.name,
+                parameters,
+                returns,
+                tuple(param.name for param in function.params),
+                tuple(param.default for param in function.params),
+            ),
+            declaration=node,
+            is_static=node.value.is_static,
+            is_abstract=node.value.is_abstract,
+            type_parameters=method_parameters,
+            type_parameter_bounds=function.type_parameter_bounds,
+        )
+        self._validate_type_parameter_bound_names(symbol, node)
+        if node.value.is_abstract_stub and not class_symbol.is_abstract:
+            self._raise_error("Bodyless methods are only valid in abstract classes", node)
+        if symbol.is_abstract:
+            if symbol.is_static:
+                self._raise_error("Abstract methods cannot be static", node)
+            if function.name == "new":
+                self._raise_error("Constructor 'new' cannot be abstract", node)
+        inherited_method = None
+        for base_name in class_symbol.mro[1:] if class_symbol.mro else class_symbol.bases:
+            base = self.current_scope.lookup(base_name)
+            inherited = base.methods.get(function.name) if isinstance(base, ClassSymbol) else None
+            if inherited is not None:
+                inherited_method = inherited
+                if inherited.is_static != symbol.is_static:
+                    self._raise_error(f"Override '{function.name}' changes static dispatch", node)
+                inherited_signature = self._substitute_type(
+                    inherited.type, self._base_type_bindings(class_symbol, base_name)
+                )
+                inherited_parameters = (
+                    inherited_signature.parameters if inherited.is_static else inherited_signature.parameters[1:]
+                )
+                overriding_parameters = symbol.type.parameters if symbol.is_static else symbol.type.parameters[1:]
+                if function.name != "new" and (
+                    len(inherited.type_parameters) != len(symbol.type_parameters)
+                    or inherited.type_parameter_bounds != symbol.type_parameter_bounds
+                    or inherited_parameters != overriding_parameters
+                    or inherited_signature.returns != symbol.type.returns
+                    or inherited_signature.parameter_names[1 if not inherited.is_static else 0 :]
+                    != symbol.type.parameter_names[1 if not symbol.is_static else 0 :]
+                ):
+                    self._raise_error(f"Override '{function.name}' has incompatible signature", node)
+        if function.name != "new" and node.value.is_override != (inherited_method is not None):
+            expected = "requires" if inherited_method is not None else "is only valid"
+            self._raise_error(f"'override' {expected} an inherited method", node)
+        class_symbol.methods[function.name] = symbol
+        method_node = ASTNode(
+            type=ASTType.FUNCTION_DECLARATION, value=function, children=node.children, token=node.token
+        )
+        if not symbol.is_abstract:
+            self._visit_function_body(method_node)
+        self._pop_type_parameters()
