@@ -53,9 +53,7 @@ static void *sigil_iterator_new(
     uint64_t (*version)(const void *)
 ) {
     struct SigilIterator *iterator = malloc(sizeof(*iterator));
-    if (iterator == NULL) {
-        return NULL;
-    }
+    if (iterator == NULL) sigil_abort_oom();
     retain_source(source);
     iterator->source = source;
     iterator->ops = ops;
@@ -80,7 +78,7 @@ static void *sigil_iterator_new(
 
 void *sigil_range_iterator_new(int32_t start, int32_t stop, int32_t step, uint8_t inclusive) {
     struct SigilIterator *iterator = malloc(sizeof(*iterator));
-    if (iterator == NULL) return NULL;
+    if (iterator == NULL) sigil_abort_oom();
     iterator->source = NULL;
     iterator->ops = NULL;
     iterator->length = NULL;
@@ -242,7 +240,7 @@ static uint8_t adapter_next(struct SigilIterator *iterator, void *output) {
     if (!adapter->callback_mode && !adapter->skip && adapter->remaining == 0) return 0;
     if (adapter->callback_mode) {
         uint8_t *input = malloc((size_t)adapter->ops->size);
-        if (input == NULL) return 2;
+        if (input == NULL) sigil_abort_oom();
         for (;;) {
             uint8_t status = sigil_iterator_next(adapter->upstream, input);
             if (status != 1) {
@@ -275,7 +273,7 @@ static uint8_t adapter_next(struct SigilIterator *iterator, void *output) {
     }
     if (adapter->skip) {
         uint8_t *discarded = malloc((size_t)adapter->value_size);
-        if (discarded == NULL) return 2;
+        if (discarded == NULL) sigil_abort_oom();
         while (adapter->remaining != 0) {
             uint8_t status = sigil_iterator_next(adapter->upstream, discarded);
             if (status != 1) {
@@ -304,7 +302,7 @@ static uint8_t adapter_next(struct SigilIterator *iterator, void *output) {
 
 static void *sigil_adapter_new(void *source, const sigil_type_ops *ops, int64_t count, uint8_t skip) {
     struct SigilAdapterSource *adapter = malloc(sizeof(*adapter));
-    if (adapter == NULL) return NULL;
+    if (adapter == NULL) sigil_abort_oom();
     adapter->upstream = source;
     adapter->ops = ops;
     adapter->remaining = count < 0 ? 0 : (uint64_t)count;
@@ -320,7 +318,7 @@ static void *sigil_adapter_new(void *source, const sigil_type_ops *ops, int64_t 
     if (iterator == NULL) {
         sigil_iterator_release(source);
         free(adapter);
-        return NULL;
+        sigil_abort_oom();
     }
     iterator->source = adapter;
     iterator->ops = ops;
@@ -349,9 +347,12 @@ static void *sigil_callback_iterator_new(void *source, const sigil_type_ops *sou
                                          void *environment,
                                          uint8_t filter) {
     struct SigilAdapterSource *adapter = calloc(1, sizeof(*adapter));
-    if (adapter == NULL) return NULL;
+    if (adapter == NULL) sigil_abort_oom();
     struct SigilIterator *iterator = calloc(1, sizeof(*iterator));
-    if (iterator == NULL) { free(adapter); return NULL; }
+    if (iterator == NULL) {
+        free(adapter);
+        sigil_abort_oom();
+    }
     sigil_iterator_retain(source);
     sigil_closure_retain(environment);
     adapter->upstream = source;

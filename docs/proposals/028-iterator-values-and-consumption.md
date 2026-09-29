@@ -1,16 +1,16 @@
 ---
 sep: 028
 title: Iterator Values and Consumption
-status: partial
+status: implemented
 proposed: 2026-09-21
 approved: 2026-09-22
-implemented:
+implemented: 2026-09-29
 superseded-by:
 ---
 # Iterator Values and Consumption
 
-> **Status:** partial. Tuple-, list-, set-, range-, and string-backed
-> `Iterator[T]`, `iter`, `next`, and direct iterator loops are implemented.
+> **Status:** implemented. Supported collection, array, map, tuple, range, and
+> string sources share single-pass iterator values with mutation-aware errors.
 
 ## Motivation
 
@@ -60,9 +60,10 @@ The first source set is:
 
 Heterogeneous tuples are rejected until a Union/tuple representation exists.
 
-Current implementation supports homogeneous variadic tuples, lists, sets,
-integer ranges, UTF-8 string code-point iteration, and insertion-ordered map
-entries. Arrays, lazy adapters, and mutation invalidation remain pending.
+Implementation supports homogeneous variadic tuples, lists, sets, arrays,
+integer ranges, UTF-8 string code points, and insertion-ordered map entries.
+Mutable collection changes invalidate existing iterators with a sticky
+`PipelineError`.
 
 Every lazy operation accepts either a supported concrete source or an
 `Iterator[T]`. A concrete source creates a fresh cursor for that call. An
@@ -70,10 +71,8 @@ Iterator argument consumes its existing shared cursor. Therefore
 `to_list(values)` starts at the beginning of `values`, while
 `to_list(cursor)` consumes only values remaining in `cursor`.
 
-Arrays are included only after their runtime representation provides shared
-identity and a mutation version. An inline value copy cannot satisfy the
-aliasing and invalidation rules below. The array representation change is an
-explicit implementation prerequisite.
+Arrays use shared reference-backed handles and mutation versions, so aliases
+observe the same source and iterator invalidation state.
 
 ## Semantics
 
@@ -188,22 +187,22 @@ the `source_mutated` error.
 
 ## Open questions
 
-- SEP 018 currently reserves the unit Result representation and native `main`
-  observation required to expose an unhandled `PipelineError`.
+- SEP 018 provides the unit Result representation and native `main` observation
+  required to expose an unhandled `PipelineError`.
 - The exact public spelling is fixed as `iter(source)` and `next(iterator)`;
   a method form such as `cursor.next()` is not part of this SEP.
-- The exact internal status enum and C symbol names remain implementation
-  details, but their ownership contract must be fixed before acceptance.
+- Internal status values and C symbol names are implementation details; the
+  runtime preserves value, exhaustion, and sticky error states.
 - Whether concrete-source `for` eventually migrates to this protocol is a
   later implementation decision.
 
 ## Status
 
-Partial. Tuple-, list-, set-, array-, range-, string-, and map-backed iterators,
-`iter`, `next`, iterator `for` lowering, and collection mutation invalidation
-are implemented. The native Result entry-point boundary and some canonical
-error observation remain pending. This SEP does not implement `yield`, async
-behavior, or user-defined iterators.
+Implemented: supported tuple-, list-, set-, array-, range-, string-, and
+map-backed iterators; shared single-pass cursors; `iter`, `next`, and iterator
+`for`; mutation invalidation; error propagation through loops, handlers, and
+native `main`. This SEP does not define `yield`, async behavior, or
+user-defined iterators.
 
 ## See also
 

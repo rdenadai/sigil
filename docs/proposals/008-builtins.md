@@ -35,9 +35,8 @@ table and lower to runtime calls or LLVM intrinsics during code generation.
 | `range(start, stop)` | same | Builds `range {start, stop, step=1}`. |
 | `range(start, stop, step)` | same | Builds `range {start, stop, step}`. Step can be negative for descending iteration. |
 
-The following lazy pipeline builtins are proposed by SEP 029. They are not
-part of the implemented builtin table until SEP 028 (iterators), SEP 018
-(Result/try), and their codegen/runtime stages are complete:
+The following iterator and lazy pipeline builtins are implemented by SEP 028
+and SEP 029, using the Result contract from SEP 018:
 
 | Builtin | Signature | Notes |
 |---|---|---|

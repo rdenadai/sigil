@@ -1,15 +1,15 @@
 ---
 sep: 029
 title: Lazy Pipeline Operations
-status: partial
+status: implemented
 proposed: 2026-09-21
 approved: 2026-09-22
-implemented:
+implemented: 2026-09-29
 superseded-by:
 ---
 # Lazy Pipeline Operations
 
-> **Status:** partial. Direct `take`, `skip`, `transform`, and `filter` calls
+> **Status:** implemented. Direct `take`, `skip`, `transform`, and `filter` calls
 > are implemented as lazy iterator adapters. `to_list` and `reduce` provide
 > materialization and folding terminals.
 
@@ -187,25 +187,19 @@ before the trap; it is not silently converted to `PipelineError`.
 
 ## Open questions
 
-- The Iterator SEP must settle the internal pull status and ownership ABI.
-- SEP 018 reserves the unit representation and native observation needed for
-  `PipelineError`; this SEP cannot provide `each` or fallible Iterator
-  `for` until those reserved language features exist.
-- Exact analyzer diagnostics and error message wording should be fixed with
-  tests before the SEP moves to `accepted`.
-- Allocation failure codes must be defined or excluded from this contract.
+- SEP 028 defines the internal pull and ownership contract; SEP 018 defines
+  `PipelineError` and native observation.
+- Allocation failures remain process-level runtime failures under SEP 018 and
+  are not converted into `PipelineError` values.
 
 ## Status
 
-Partial. `take` and `skip` accept a supported concrete source or
-`Iterator[T]`; `transform` and `filter` accept the same sources plus a unary
-callback. All four return lazy `Iterator[T]` adapters with O(1) state.
-`to_list` returns `Result[list[T], PipelineError]`; `reduce` returns
-`Result[A, PipelineError]` and uses `(A, T) -> A`; `each` returns
-`Result[None, PipelineError]`. Pipe syntax, mutation errors, and dynamic
-negative-count errors remain pending.
-The implementation depends on SEP 028 for iterator values and remains blocked
-from future mutation-error codes and native error observation details.
+Implemented. `take`, `skip`, `transform`, and `filter` accept supported concrete
+sources or `Iterator[T]` and return lazy adapters. `to_list`, `reduce`, and
+`each` consume shared cursors and return `Result` values. Direct and pipe forms,
+mutation errors, dynamic negative-count errors, and native error observation
+are covered by the compiler pipeline. Allocation failures remain process-level
+runtime failures, not pipeline errors.
 
 ## See also
 

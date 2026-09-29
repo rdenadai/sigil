@@ -85,6 +85,28 @@ def test_codegen_emits_unit_result_and_tuple_iterator_symbols() -> None:
     assert "sigil_iterator_next" in ir_text
 
 
+def test_codegen_releases_iterator_on_normal_exit_after_try_loop() -> None:
+    analysis = analyze(
+        """
+        fn main() -> Result[None, PipelineError]:
+            let values: list[int32] = [1, 2]
+            try:
+                for value in iter(values):
+                    print(value)
+            catch Err(error):
+                print('error')
+            return Ok(None)
+        """
+    )
+
+    ir_text = CodeGenerator(analysis).generate()
+    binding.parse_assembly(ir_text).verify()
+
+    exit_block = re.search(r"(?m)^iterator_exit:\n((?:[ \t].*\n|\n)*)", ir_text)
+    assert exit_block is not None
+    assert 'call void @"sigil_iterator_release"' in exit_block.group(1)
+
+
 def test_codegen_rejects_missing_node_type() -> None:
     analysis = analyze("let value: int32 = 1")
     analysis["node_types"].clear()

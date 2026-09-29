@@ -46,7 +46,7 @@ code generation. The canonical status is the
 3. [Advanced](03-advanced/README.md): model data with records, protocols,
    generics, and explicit success or failure values.
 4. [Expert](04-expert/README.md): explore effects, asynchronous code,
-   ownership, hot reload, macros, and lazy iteration as design previews.
+   ownership, hot reload, and macros as design previews.
 
 ## Runnable Programs
 

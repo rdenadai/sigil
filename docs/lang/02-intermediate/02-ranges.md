@@ -14,8 +14,9 @@ fn main() -> None:
 
 See [`09-ranges.sl`](../../examples/02-intermediate/09-ranges.sl) for the
 supported forms and boundary behavior. `start..stop` excludes `stop`, while
-`start..=stop` includes it. Reverse bounds iterate downward. Materialized range
-values and the broader iterator model remain part of the proposal work.
+`start..=stop` includes it. Reverse bounds iterate downward. Ranges can also be
+wrapped in `Iterator[int32]` values for manual or lazy pipeline consumption;
+see [iterators and lazy pipelines](../04-expert/07-iterators.md).
 
 ## Range Forms
 

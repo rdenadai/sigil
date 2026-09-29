@@ -84,8 +84,8 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [025](025-linear-types.md) | Linear and Affine Values | reserved | 2026-09-11 |  |  | |
 | [026](026-hot-reload.md) | Hot Reload | reserved | 2026-09-11 |  |  | |
 | [027](027-macros.md) | Hygienic Macros | reserved | 2026-09-11 |  |  | |
-| [028](028-iterator-values-and-consumption.md) | Iterator Values and Consumption | partial | 2026-09-21 |  |  | |
-| [029](029-lazy-pipeline-operations.md) | Lazy Pipeline Operations | partial | 2026-09-21 | 2026-09-22 |  | |
+| [028](028-iterator-values-and-consumption.md) | Iterator Values and Consumption | implemented | 2026-09-21 | 2026-09-22 | 2026-09-29 | |
+| [029](029-lazy-pipeline-operations.md) | Lazy Pipeline Operations | implemented | 2026-09-21 | 2026-09-22 | 2026-09-29 | |
 | [030](030-row-polymorphism.md) | Row Polymorphism | proposed | 2026-09-21 |  |  | |
 | [031](031-numeric-literal-separators.md) | Numeric Literal Separators | implemented | 2026-09-22 | 2026-09-23 | 2026-09-28 | |
 | [032](032-chained-comparisons.md) | Chained Comparisons | proposed | 2026-09-22 |  |  | |

@@ -16,7 +16,8 @@ fn main() -> int32:
 
 Function calls and placeholder calls are also supported. See
 [`10-pipe-operator.sl`](../../examples/02-intermediate/10-pipe-operator.sl)
-and the lazy pipeline proposal for future consumption behavior.
+and [lazy pipelines](../04-expert/07-iterators.md) for iterator adapters and
+terminals.
 
 ## Forms
 
@@ -25,7 +26,7 @@ and the lazy pipeline proposal for future consumption behavior.
 - `value |> function(_, argument)` places `value` at `_` instead.
 
 Pipes are expressions, so each stage must produce a value accepted by the next
-stage. They do not make a pipeline lazy by themselves; lazy adapters belong to
-[SEP-029](../../proposals/029-lazy-pipeline-operations.md).
+stage. Iterator adapters in SEP-029 are lazy; terminal operations such as
+`to_list` and `reduce` consume the shared cursor.
 
 [Previous: Ranges](02-ranges.md) | [Intermediate](README.md) | Next: [Classes](04-classes.md)

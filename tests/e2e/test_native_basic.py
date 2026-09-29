@@ -502,6 +502,23 @@ fn main() -> Result[None, PipelineError]:
     assert result.stdout == "2\n4\n6\n"
 
 
+def test_native_compiler_to_list_preserves_upstream_pipeline_error(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> Result[None, PipelineError]:
+    let values: list[int32] = [1, 2]
+    fn mutate(value: int32) -> int32:
+        values.append(3)
+        return value
+    let collected: list[int32] = try to_list(transform(values, mutate))
+    return Ok(None)
+""",
+    )
+
+    assert result.returncode != 0
+    assert "pipeline error [source_mutated]: source mutated during iteration" in result.stderr
+
+
 def test_native_compiler_empty_reduce_returns_seed(tmp_path: Path) -> None:
     result = run_program(
         tmp_path,
@@ -572,6 +589,39 @@ def test_native_compiler_invalidates_list_iterator_after_append(tmp_path: Path) 
     )
 
     assert result.returncode != 0
+    assert "pipeline error [source_mutated]: source mutated during iteration" in result.stderr
+
+
+def test_native_compiler_reports_mutated_iterator_error_from_for_loop(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> Result[None, PipelineError]:
+    let values: list[int32] = [1, 2]
+    for value in iter(values):
+        values.append(3)
+    return Ok(None)
+""",
+    )
+
+    assert result.returncode != 0
+    assert "pipeline error [source_mutated]: source mutated during iteration" in result.stderr
+
+
+def test_native_compiler_returns_mutated_iterator_error_from_for_loop(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn iterate(values: list[int32]) -> Result[None, PipelineError]:
+    for value in iter(values):
+        values.append(3)
+    return Ok(None)
+
+fn main() -> Result[None, PipelineError]:
+    return iterate([1, 2])
+""",
+    )
+
+    assert result.returncode != 0
+    assert "pipeline error [source_mutated]: source mutated during iteration" in result.stderr
 
 
 def test_native_compiler_invalidates_map_iterator_after_value_replacement(tmp_path: Path) -> None:
@@ -589,6 +639,7 @@ def test_native_compiler_invalidates_map_iterator_after_value_replacement(tmp_pa
     )
 
     assert result.returncode != 0
+    assert "pipeline error [source_mutated]: source mutated during iteration" in result.stderr
 
 
 def test_native_compiler_invalidates_map_iterator_after_class_value_change(tmp_path: Path) -> None:
@@ -798,6 +849,7 @@ def test_native_compiler_dynamic_zero_range_step_errors_on_next(tmp_path: Path) 
     )
 
     assert result.returncode != 0
+    assert "pipeline error [source_mutated]" not in result.stderr
 
 
 def test_native_compiler_dynamic_zero_range_step_errors_in_for_loop(tmp_path: Path) -> None:
