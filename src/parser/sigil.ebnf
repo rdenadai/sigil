@@ -313,9 +313,21 @@ literal = integer_literal | float_literal | complex_literal
          | boolean_literal | string_literal | char_literal | byte_literal
         | none_literal | ellipsis_literal | string_template
         | custom_numeric_literal;
-integer_literal = digit, { digit }, [ integer_suffix ];
-float_literal = digit, { digit }, dot, digit, { digit }, [ integer_suffix ];
-complex_literal = ( integer_literal | float_literal ), ( "i" | "j" );
+integer_literal = decimal_integer | binary_integer | octal_integer | hexadecimal_integer;
+decimal_integer = digit_sequence, [ integer_suffix ];
+binary_integer = ( "0b" | "0B" ), binary_digit_sequence;
+octal_integer = ( "0o" | "0O" ), octal_digit_sequence;
+hexadecimal_integer = ( "0x" | "0X" ), hexadecimal_digit_sequence;
+float_literal = digit_sequence, dot, [ digit_sequence ], [ exponent ], [ integer_suffix ]
+              | dot, digit_sequence, [ exponent ], [ integer_suffix ]
+              | digit_sequence, exponent, [ integer_suffix ];
+digit_sequence = digit, { digit | underscore, digit };
+binary_digit_sequence = binary_digit, { binary_digit | underscore, binary_digit };
+octal_digit_sequence = octal_digit, { octal_digit | underscore, octal_digit };
+hexadecimal_digit_sequence = hexadecimal_digit,
+                             { hexadecimal_digit | underscore, hexadecimal_digit };
+exponent = ( "e" | "E" ), [ "+" | "-" ], digit_sequence;
+complex_literal = ( digit_sequence | float_literal ), "i";
 boolean_literal = "true" | "false";
 none_literal = "None";
 ellipsis_literal = "...";
@@ -377,6 +389,10 @@ dedent = "<DEDENT>";
 eof = "<EOF>";
 identifier = letter, { letter | digit | underscore };
 digit = "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9";
+binary_digit = "0" | "1";
+octal_digit = "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7";
+hexadecimal_digit = digit | "a" | "b" | "c" | "d" | "e" | "f"
+                  | "A" | "B" | "C" | "D" | "E" | "F";
 letter = "a" | "b" | "c" | "d" | "e" | "f" | "g" | "h" | "i" | "j"
        | "k" | "l" | "m" | "n" | "o" | "p" | "q" | "r" | "s" | "t"
        | "u" | "v" | "w" | "x" | "y" | "z"

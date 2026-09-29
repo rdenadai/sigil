@@ -63,7 +63,11 @@ def match_integer_literal(lexeme: str) -> TokenLiteral | None:
     single underscores between digits. Rejects leading/trailing/double
     underscores.
     """
-    if "__" in lexeme or lexeme.startswith("_") or lexeme.endswith("_"):
+    if len(lexeme) > 2 and lexeme[0] == "0" and lexeme[1] in "xXoObB":
+        digits = {"x": "0123456789abcdefABCDEF", "o": "01234567", "b": "01"}[lexeme[1].lower()]
+        if not _separators_between_digits(lexeme[2:], digits):
+            return None
+    elif not _separators_between_digits(lexeme, "0123456789"):
         return None
     number = lexeme.replace("_", "")
     if number.isdigit():
@@ -87,13 +91,21 @@ def valid_exponent(exponent: str) -> bool:
     return exponent != "" and exponent.lstrip("+-").isdigit()
 
 
+def _separators_between_digits(value: str, digits: str) -> bool:
+    return all(
+        character != "_"
+        or (index > 0 and value[index - 1] in digits and index + 1 < len(value) and value[index + 1] in digits)
+        for index, character in enumerate(value)
+    )
+
+
 def match_float_literal(lexeme: str) -> TokenLiteral | None:
     """Return FLOAT if ``lexeme`` is a valid float, else None.
 
     Accepts forms with a decimal point (``1.0``, ``.5``) or an exponent
     (``1e3``, ``1.0e+3``), with single underscores between digits.
     """
-    if "__" in lexeme or lexeme.startswith("_") or lexeme.endswith("_"):
+    if not _separators_between_digits(lexeme, "0123456789"):
         return None
 
     number = "".join(lexeme.split("_"))
