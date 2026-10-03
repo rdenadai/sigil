@@ -128,6 +128,8 @@ class ASTType(StrEnum):
     ASSERT_STATEMENT = "AssertStatement"
     CONTINUE_STATEMENT = "ContinueStatement"
     IMPORT_STATEMENT = "ImportStatement"
+    MODULE_DECLARATION = "ModuleDeclaration"
+    EXPORT_DECLARATION = "ExportDeclaration"
     NEWLINE = "NewLine"
     EOF = "EOF"
     INDENT = "Indent"

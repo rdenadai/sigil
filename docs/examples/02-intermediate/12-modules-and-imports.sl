@@ -1,19 +1,7 @@
-# Modules and imports
-
-# Parser-only syntax examples. Module loading and symbol resolution are not
-# implemented yet, so this file is expected to fail semantic analysis.
-import stdlib.math
-
-# Import a single name.
-from math import sqrt
-
-# Import with an alias.
-from math import sqrt as root
-
-# Import multiple names from one module.
-from app.math import sqrt, pow as power
+# Local module imports and aliases
+import app.math
+from app.math import double as twice
 
 fn main() -> None:
-    # This body is illustrative; imports are not currently resolved.
-    let value: int32 = 4
-    print(value)
+    print(app.math.double(3))
+    print(twice(4))

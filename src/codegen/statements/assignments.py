@@ -28,7 +28,14 @@ class AssignmentsCodegenMixin:
             if slot is None:
                 capture = self._active_captures.get(str(target.value))
                 if capture is None:
-                    raise self._error(f"Cannot lower unresolved identifier '{target.value}'")
+                    codegen_name = target.metadata.get("codegen_name")
+                    global_value = self.module.globals.get(codegen_name) if codegen_name else None
+                    if global_value is None and codegen_name and target.metadata.get("resolved_symbol") is not None:
+                        symbol = target.metadata["resolved_symbol"]
+                        global_value = ir.GlobalVariable(self.module, self._llvm_type(symbol.type), name=codegen_name)
+                    if not isinstance(global_value, ir.GlobalVariable):
+                        raise self._error(f"Cannot lower unresolved identifier '{target.value}'")
+                    return self._builder.load(global_value, name="postfix_old")
                 environment, _, index = capture
                 field_pointer = self._builder.gep(
                     environment, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), index)], inbounds=True
@@ -45,7 +52,15 @@ class AssignmentsCodegenMixin:
             if slot is None:
                 capture = self._active_captures.get(str(target.value))
                 if capture is None:
-                    raise self._error(f"Cannot lower unresolved identifier '{target.value}'")
+                    codegen_name = target.metadata.get("codegen_name")
+                    global_value = self.module.globals.get(codegen_name) if codegen_name else None
+                    if global_value is None and codegen_name and target.metadata.get("resolved_symbol") is not None:
+                        symbol = target.metadata["resolved_symbol"]
+                        global_value = ir.GlobalVariable(self.module, self._llvm_type(symbol.type), name=codegen_name)
+                    if not isinstance(global_value, ir.GlobalVariable):
+                        raise self._error(f"Cannot lower unresolved identifier '{target.value}'")
+                    self._builder.store(value, global_value)
+                    return
                 environment, _, index = capture
                 field_pointer = self._builder.gep(
                     environment, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), index)], inbounds=True
@@ -116,6 +131,21 @@ class AssignmentsCodegenMixin:
         declaration = node.value
         declared_type = self._substitute_type(self._analysis["node_types"][id(node)], self._type_substitutions)
         length = len(node.children[0].children) if node.children[0].type == ASTType.ARRAY_LITERAL else None
+        if self._module_initializing:
+            symbol = self._analysis["symbols"].get(declaration.name)
+            codegen_name = getattr(symbol, "codegen_name", None)
+            global_value = self.module.globals.get(codegen_name) if codegen_name else None
+            if not isinstance(global_value, ir.GlobalVariable):
+                raise self._error(f"Missing module global for '{declaration.name}'")
+            value = self._emit_expression(node.children[0], declared_type)
+            if node.children[0].type in {
+                ASTType.IDENTIFIER,
+                ASTType.CLASS_MEMBER_ACCESS,
+                ASTType.ASSIGNMENT_EXPRESSION,
+            }:
+                self._retain_managed(value, declared_type)
+            self._builder.store(value, global_value)
+            return
         managed_slot = (
             isinstance(
                 declared_type,
@@ -196,6 +226,8 @@ class AssignmentsCodegenMixin:
     def _emit_assignment(self, node):
         """Emit LLVM for an assignment expression."""
         target = node.children[0]
+        if target.type == ASTType.CLASS_MEMBER_ACCESS and target.metadata.get("module_member"):
+            return self._emit_module_global_assignment(node, target)
         if target.type == ASTType.CLASS_MEMBER_ACCESS:
             receiver_slot = self._locals.get(str(target.value))
             receiver_type = self._local_semantic_types.get(str(target.value))
@@ -205,14 +237,17 @@ class AssignmentsCodegenMixin:
             if self._protocol_value_type(receiver_type):
                 protocol_name = self._protocol_global_name(receiver_type)
                 field_name = str(member.value)
-                field = self._analysis["symbols"][protocol_name].attributes.get(field_name)
+                protocol = self._analysis["symbols"].get(protocol_name) or self._symbol_by_codegen_name(protocol_name)
+                if protocol is None:
+                    raise self._error(f"Unknown protocol '{protocol_name}' in codegen")
+                field = protocol.attributes.get(field_name)
                 if field is None:
                     raise self._error(f"Unknown protocol field '{field_name}'")
                 field_type = field.type
                 if isinstance(receiver_type, GenericType):
                     bindings = dict(
                         zip(
-                            self._analysis["symbols"][protocol_name].type_parameters,
+                            protocol.type_parameters,
                             receiver_type.arguments,
                             strict=True,
                         )
@@ -281,10 +316,17 @@ class AssignmentsCodegenMixin:
         if target.type != ASTType.IDENTIFIER:
             raise self._error("Only local identifier assignment is supported in main")
         slot = self._locals.get(str(target.value))
+        target_type = self._analysis["node_types"].get(id(target))
+        if slot is None and target.metadata.get("codegen_name"):
+            slot = self.module.globals.get(target.metadata["codegen_name"])
+            if not isinstance(slot, ir.GlobalVariable):
+                slot = ir.GlobalVariable(
+                    self.module, self._llvm_type(target_type), name=target.metadata["codegen_name"]
+                )
         if slot is None:
             raise self._error(f"Cannot assign unresolved identifier '{target.value}'")
         target_name = str(target.value)
-        target_type = self._local_semantic_types[target_name]
+        target_type = self._local_semantic_types.get(target_name, target_type)
         operator = node.token.value if node.token is not None else "="
         if operator not in {"=", ":="}:
             current = self._builder.load(slot, name="current_value")
@@ -293,7 +335,45 @@ class AssignmentsCodegenMixin:
             value = self._emit_compound_value(operator, current, right, target_type)
         else:
             value = self._emit_expression(node.children[1], target_type)
-        target_owned = (
+        target_owned = self._assignment_target_owned(target_type)
+        if node.children[1].type in {
+            ASTType.IDENTIFIER,
+            ASTType.CLASS_MEMBER_ACCESS,
+            ASTType.ASSIGNMENT_EXPRESSION,
+        }:
+            self._retain_managed(value, target_type)
+        if target_owned:
+            self._release_managed(self._builder.load(slot, name="value_to_release"), target_type)
+        self._builder.store(value, slot)
+        return value
+
+    def _emit_module_global_assignment(self, node, target):
+        codegen_name = target.metadata["codegen_name"]
+        target_type = self._analysis["node_types"][id(target)]
+        slot = self.module.globals.get(codegen_name)
+        if not isinstance(slot, ir.GlobalVariable):
+            slot = ir.GlobalVariable(self.module, self._llvm_type(target_type), name=codegen_name)
+        operator = node.token.value if node.token is not None else "="
+        if operator not in {"=", ":="}:
+            current = self._builder.load(slot, name="current_value")
+            right_type = target_type.inner if isinstance(target_type, OptionType) else target_type
+            right = self._emit_expression(node.children[1], right_type)
+            value = self._emit_compound_value(operator, current, right, target_type)
+        else:
+            value = self._emit_expression(node.children[1], target_type)
+        if node.children[1].type in {
+            ASTType.IDENTIFIER,
+            ASTType.CLASS_MEMBER_ACCESS,
+            ASTType.ASSIGNMENT_EXPRESSION,
+        }:
+            self._retain_managed(value, target_type)
+        if self._assignment_target_owned(target_type):
+            self._release_managed(self._builder.load(slot, name="value_to_release"), target_type)
+        self._builder.store(value, slot)
+        return value
+
+    def _assignment_target_owned(self, target_type) -> bool:
+        return (
             self._managed_runtime(target_type, "release") is not None
             or (isinstance(target_type, OptionType) and self._managed_runtime(target_type.inner, "release") is not None)
             or (isinstance(target_type, OptionType) and self._managed_value_needs_traversal(target_type.inner))
@@ -305,16 +385,6 @@ class AssignmentsCodegenMixin:
                 and (isinstance(target_type, RecordType) or isinstance(target_type.base, RecordType))
             )
         )
-        if node.children[1].type in {
-            ASTType.IDENTIFIER,
-            ASTType.CLASS_MEMBER_ACCESS,
-            ASTType.ASSIGNMENT_EXPRESSION,
-        }:
-            self._retain_managed(value, target_type)
-        if target_owned:
-            self._release_managed(self._builder.load(slot, name="value_to_release"), target_type)
-        self._builder.store(value, slot)
-        return value
 
     def _emit_compound_value(self, operator, left, right, semantic_type):
         """Emit the result of a compound assignment."""

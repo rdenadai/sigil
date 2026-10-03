@@ -50,7 +50,8 @@ class CallableAnalyzerMixin:
                 self._raise_error("super is only valid in a derived constructor", node)
             if not self._function_return_types or self._current_function_name != "new":
                 self._raise_error("super is only valid in a constructor", node)
-            parent = self.current_scope.lookup(self._class_stack[-1].mro[1])
+            parent_name = self._class_stack[-1].mro[1]
+            parent = self._class_stack[-1].base_symbols.get(parent_name) or self.current_scope.lookup(parent_name)
             constructor = parent.methods.get("new") if isinstance(parent, ClassSymbol) else None
             if constructor is None and len(self._class_stack[-1].bases) == 1:
                 self._raise_error("Parent class has no constructor", node)
@@ -63,9 +64,13 @@ class CallableAnalyzerMixin:
                 self._check_call(node, signature, bound=False)
             self._record_type(node, NONE)
             return node
-        symbol = self.current_scope.lookup(str(node.value))
+        symbol = node.metadata.get("resolved_symbol") or self.current_scope.lookup(str(node.value))
+        if symbol is not None:
+            node.metadata["resolved_symbol"] = symbol
         is_builtin_call = isinstance(symbol, FunctionSymbol) and symbol.is_builtin
         if isinstance(symbol, ClassSymbol):
+            if symbol.codegen_name is not None:
+                node.metadata["codegen_name"] = symbol.codegen_name
             if symbol.is_abstract:
                 self._raise_error(f"Cannot construct abstract class '{symbol.name}'", node)
             constructor = symbol.methods.get("new")
@@ -90,6 +95,8 @@ class CallableAnalyzerMixin:
             if symbol.declaration.metadata.get("local_function"):
                 node.metadata["local_function"] = True
             node.metadata["function_declaration_id"] = id(symbol.declaration)
+        if isinstance(symbol, FunctionSymbol) and symbol.codegen_name is not None:
+            node.metadata["codegen_name"] = symbol.codegen_name
         if isinstance(symbol, VariableSymbol) and isinstance(symbol.type, PrimitiveType) and symbol.type == CALLABLE:
             self._raise_error(f"Callable '{node.value}' is missing a signature", node, TypeMismatchError)
         signature = symbol.type if isinstance(symbol.type, FunctionType) else symbol.signature
@@ -322,7 +329,7 @@ class CallableAnalyzerMixin:
         names: dict[str, SemanticType] = {}
         required: set[str] = set()
         for base_name in current.mro[1:]:
-            base = self.current_scope.lookup(base_name)
+            base = current.base_symbols.get(base_name) or self.current_scope.lookup(base_name)
             constructor = base.methods.get("new") if isinstance(base, ClassSymbol) else None
             if constructor is None:
                 continue

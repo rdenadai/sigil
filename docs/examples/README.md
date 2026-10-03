@@ -44,7 +44,7 @@ docs/examples/
 | `02-intermediate/11b-abstract-classes.sl` | Abstract classes and abstract methods | passing |
 | `02-intermediate/11c-generic-abstract-classes.sl` | Generic abstract classes with virtual generic methods | passing |
 | `02-intermediate/11d-c3-next-method-resolution.sl` | C3 next-method resolution when an intermediate base skips the override | passing |
-| `02-intermediate/12-modules-and-imports.sl` | `import`, `from`, aliases | xfail semantic |
+| `02-intermediate/12-modules-and-imports.sl` | Local module imports, aliases, and qualified paths | passing |
 | `02-intermediate/13-decorators.sl` | Decorator syntax | xfail semantic |
 | `02-intermediate/14-match.sl` | `match` with patterns and guards | passing |
 | `02-intermediate/15-constructors-and-c3.sl` | Constructors and C3 super delegation | passing |
@@ -67,6 +67,9 @@ docs/examples/
 | `04-expert/24-hot-reload.sl` | `live`, `reloadable` | xfail reserved |
 | `04-expert/25-macros.sl` | Hygienic macros | xfail reserved |
 | `04-expert/26-iterators.sl` | Tuple, list, set, and range iterators | implemented |
+
+`02-intermediate/app/math.sl` is a support module imported by the runnable
+modules example; it is not executed as a standalone program.
 
 The `Status` column mirrors the `RESERVED_FEATURES`,
 `SEMANTIC_FAILURES`, and `CODEGEN_FAILURES` tables in

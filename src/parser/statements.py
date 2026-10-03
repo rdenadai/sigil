@@ -615,7 +615,13 @@ class StatementParserMixin(DeclarationStatementParserMixin):
             parts = [module.value]
             while self._accept({TokenDelimiter.DOT}):
                 parts.append(self._match({TokenIdentifier.IDENTIFIER}).value)
-            return ASTNode(type=ASTType.IMPORT_STATEMENT, value=".".join(parts), token=token)
+            alias = self._match({TokenIdentifier.IDENTIFIER}).value if self._accept({TokenKeyword.AS}) else None
+            return ASTNode(
+                type=ASTType.IMPORT_STATEMENT,
+                value=".".join(parts),
+                token=token,
+                metadata={"alias": alias} if alias is not None else {},
+            )
 
         module = self._match({TokenIdentifier.IDENTIFIER})
         module_parts = [module.value]
@@ -632,6 +638,40 @@ class StatementParserMixin(DeclarationStatementParserMixin):
             if not self._accept({TokenDelimiter.COMMA}):
                 break
         return ASTNode(type=ASTType.IMPORT_STATEMENT, value=".".join(module_parts), children=names, token=token)
+
+    def _module_declaration(self) -> ASTNode:
+        token = self._match({TokenKeyword.MODULE})
+        module = self._match({TokenIdentifier.IDENTIFIER})
+        parts = [module.value]
+        while self._accept({TokenDelimiter.DOT}):
+            parts.append(self._match({TokenIdentifier.IDENTIFIER}).value)
+        return ASTNode(type=ASTType.MODULE_DECLARATION, value=".".join(parts), token=token)
+
+    def _export_declaration(self) -> ASTNode:
+        token = self._match({TokenKeyword.EXPORT})
+        if self._current_token() and self._current_token().type == TokenIdentifier.IDENTIFIER:
+            names = []
+            while True:
+                name = self._match({TokenIdentifier.IDENTIFIER})
+                names.append(ASTNode(type=ASTType.IDENTIFIER, value=name.value, token=name))
+                if not self._accept({TokenDelimiter.COMMA}):
+                    break
+            return ASTNode(type=ASTType.EXPORT_DECLARATION, value="names", children=names, token=token)
+
+        declaration = self._statement()
+        exportable = {
+            ASTType.FUNCTION_DECLARATION,
+            ASTType.CLASS_DECLARATION,
+            ASTType.RECORD_DECLARATION,
+            ASTType.PROTOCOL_DECLARATION,
+            ASTType.VARIABLE_DECLARATION,
+            ASTType.CONSTANT_DECLARATION,
+        }
+        if declaration is None or declaration.type not in exportable:
+            raise ParserError(
+                "export must wrap a declaration or list of names", token.type, token.value, token.line, token.column
+            )
+        return ASTNode(type=ASTType.EXPORT_DECLARATION, value="declaration", children=[declaration], token=token)
 
     def _decorated_statement(self) -> ASTNode:
         token = self._match({TokenOperator.AT})
@@ -673,6 +713,10 @@ class StatementParserMixin(DeclarationStatementParserMixin):
             return self._continue_statement()
         if token.type == TokenKeyword.ASSERT:
             return self._assert_statement()
+        if token.type == TokenKeyword.MODULE:
+            return self._module_declaration()
+        if token.type == TokenKeyword.EXPORT:
+            return self._export_declaration()
         if token.type in {TokenKeyword.IMPORT, TokenKeyword.FROM}:
             return self._import_statement()
         if token.type == TokenOperator.AT:

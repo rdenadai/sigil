@@ -186,6 +186,15 @@ def test_import_statement_shape(parse: Callable[[str], dict[str, Any]]) -> None:
     assert imports[0].value == "foo"
 
 
+def test_import_alias_shape(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse("import app.math as math\n")
+
+    imported = find_first(ast, ASTType.IMPORT_STATEMENT)
+    assert imported is not None
+    assert imported.value == "app.math"
+    assert imported.metadata["alias"] == "math"
+
+
 def test_from_import_as_statement_shape(parse: Callable[[str], dict[str, Any]]) -> None:
     ast = parse("from math.trig import sqrt as root, sin\n")
     imports = find_all(ast, ASTType.IMPORT_STATEMENT)
@@ -193,6 +202,39 @@ def test_from_import_as_statement_shape(parse: Callable[[str], dict[str, Any]]) 
     assert imports[0].value == "math.trig"
     assert imports[0].children[0].value == ("sqrt", "root")
     assert imports[0].children[1].value == ("sin", "sin")
+
+
+def test_module_declaration_shape(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse("module app.math\n")
+
+    declaration = ast["body"][0]
+    assert declaration.type.value == "ModuleDeclaration"
+    assert declaration.value == "app.math"
+
+
+@pytest.mark.parametrize("source", ["import ..outside\n", "from app. import value\n"])
+def test_module_paths_reject_traversal_and_empty_segments(source: str, parse: Callable[[str], dict[str, Any]]) -> None:
+    with pytest.raises(ExceptionGroup):
+        parse(source)
+
+
+def test_export_wraps_a_declaration(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse("export fn add(left: int32, right: int32) -> int32:\n    return left + right\n")
+
+    export = ast["body"][0]
+    assert export.type.value == "ExportDeclaration"
+    assert export.value == "declaration"
+    assert export.children[0].type == ASTType.FUNCTION_DECLARATION
+    assert export.children[0].value.name == "add"
+
+
+def test_export_name_list_shape(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse("export add, VERSION\n")
+
+    export = ast["body"][0]
+    assert export.type.value == "ExportDeclaration"
+    assert export.value == "names"
+    assert [name.value for name in export.children] == ["add", "VERSION"]
 
 
 def test_decorator_attaches_to_function(parse: Callable[[str], dict[str, Any]]) -> None:

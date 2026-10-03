@@ -9,12 +9,13 @@ from pathlib import Path
 import pytest
 from llvmlite import binding
 
-from src.analyzer import SemanticAnalyzer
-from src.codegen import CodeGenerator
 from src.lexer.lexer import Lexer
+from src.module_compiler import analyze_module_graph, compile_module_graph
+from src.module_graph import load_module_graph
 from src.parser.parser import Parser
 
 EXAMPLES_DIR = Path("docs/examples")
+MODULE_SUPPORT_FILES = {"02-intermediate/app/math.sl"}
 
 # Reserved keywords: parser rejects the feature. xfail until promoted.
 RESERVED_FEATURES: dict[str, str] = {
@@ -32,7 +33,6 @@ RESERVED_FEATURES: dict[str, str] = {
 # turns into a CI failure when an example starts passing unexpectedly.
 SEMANTIC_FAILURES: dict[str, str] = {
     "13-decorators.sl": "decorator semantic analysis",
-    "12-modules-and-imports.sl": "module loading and symbol resolution",
 }
 
 CODEGEN_FAILURES: dict[str, str] = {}
@@ -52,6 +52,8 @@ def _example_cases(stage: str) -> list[pytest.param]:
     cases: list[pytest.param] = []
     for path in sorted(EXAMPLES_DIR.rglob("*.sl")):
         case_id = str(path.relative_to(EXAMPLES_DIR))
+        if case_id in MODULE_SUPPORT_FILES:
+            continue
         failure = _failure_for_stage(path.name, stage)
         mark = pytest.mark.xfail(strict=True, reason=f"{failure[0]}: {failure[1]}") if failure else ()
         cases.append(pytest.param(path, id=case_id, marks=mark))
@@ -63,20 +65,26 @@ def _parse_example(path: Path):
     return Parser(Lexer(filename=str(path), lines=src).tokenize()).parse()
 
 
+def _example_graph(path: Path):
+    return load_module_graph(path, _parse_example(path))
+
+
 @pytest.mark.parametrize("path", _example_cases(stage="parse"))
 def test_example_parses(path: Path) -> None:
-    _parse_example(path)
+    _example_graph(path)
 
 
 @pytest.mark.parametrize("path", _example_cases(stage="semantic"))
 def test_example_analyzes(path: Path) -> None:
-    SemanticAnalyzer(_parse_example(path)).analyze()
+    graph = _example_graph(path)
+    analyze_module_graph(graph, path.parent.resolve())
 
 
 @pytest.mark.parametrize("path", _example_cases(stage="codegen"))
 def test_example_compiles_to_verified_llvm(path: Path) -> None:
-    analysis = SemanticAnalyzer(_parse_example(path)).analyze()
-    llvm_ir = CodeGenerator(analysis).generate()
+    graph = _example_graph(path)
+    analyses = analyze_module_graph(graph, path.parent.resolve())
+    llvm_ir = compile_module_graph(graph, analyses)
     binding.parse_assembly(llvm_ir).verify()
 
 
@@ -87,3 +95,4 @@ def test_example_failure_marks_are_scoped_to_pipeline_stage() -> None:
     assert not parse_cases["01-basics/02-variables.sl"].marks
     assert not codegen_cases["02-intermediate/08-collections.sl"].marks
     assert not codegen_cases["01-basics/02-variables.sl"].marks
+    assert "02-intermediate/app/math.sl" not in parse_cases

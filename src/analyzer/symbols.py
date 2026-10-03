@@ -12,6 +12,19 @@ from src.analyzer.types import FunctionType, SemanticType, UnknownType
 class Symbol:
     name: str
     type: SemanticType
+    codegen_name: str | None = field(default=None, kw_only=True)
+
+
+def module_codegen_prefix(module_name: str) -> str:
+    return "sigil_module_" + "".join(f"{len(part)}_{part}_" for part in module_name.split("."))
+
+
+def qualified_codegen_name(module_name: str | None, name: str) -> str:
+    return f"{module_codegen_prefix(module_name)}__{name}" if module_name else name
+
+
+def module_initializer_name(module_name: str) -> str:
+    return f".sigil.module.init.{module_codegen_prefix(module_name)}"
 
 
 @dataclass(slots=True)
@@ -20,6 +33,7 @@ class VariableSymbol(Symbol):
     compile_time_integer: int | None = None
     is_mutable: bool = False
     is_initialized: bool = False
+    is_pub: bool = False
 
 
 @dataclass(slots=True)
@@ -31,6 +45,7 @@ class FunctionSymbol(Symbol):
     type_parameters: tuple[str, ...] = ()
     type_parameter_bounds: tuple[str | Any | None, ...] = ()
     is_builtin: bool = False
+    is_pub: bool = False
 
 
 @dataclass(slots=True)
@@ -46,6 +61,8 @@ class ClassSymbol(Symbol):
     protocol_implementations: dict[str, SemanticType] = field(default_factory=dict)
     protocol_specializations: dict[str, dict[tuple[SemanticType, ...], SemanticType]] = field(default_factory=dict)
     is_abstract: bool = False
+    declaration: Any = None
+    base_symbols: dict[str, ClassSymbol] = field(default_factory=dict)
 
 
 @dataclass(slots=True)
@@ -55,6 +72,7 @@ class RecordSymbol(Symbol):
     type_parameter_bounds: tuple[str | Any | None, ...] = ()
     protocol_implementations: dict[str, SemanticType] = field(default_factory=dict)
     protocol_specializations: dict[str, dict[tuple[SemanticType, ...], SemanticType]] = field(default_factory=dict)
+    declaration: Any = None
 
 
 @dataclass(slots=True)
@@ -64,11 +82,13 @@ class ProtocolSymbol(Symbol):
     associated_types: tuple[str, ...] = ()
     type_parameters: tuple[str, ...] = ()
     type_parameter_bounds: tuple[str | Any | None, ...] = ()
+    declaration: Any = None
 
 
 @dataclass(slots=True)
 class ModuleSymbol(Symbol):
     members: dict[str, Symbol] = field(default_factory=dict)
+    codegen_symbols: dict[str, Symbol] = field(default_factory=dict)
 
 
 class SymbolTable:
@@ -114,4 +134,7 @@ __all__ = [
     "SymbolTable",
     "VariableSymbol",
     "unknown_symbol",
+    "qualified_codegen_name",
+    "module_codegen_prefix",
+    "module_initializer_name",
 ]

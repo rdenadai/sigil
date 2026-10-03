@@ -1,28 +1,31 @@
 ---
 sep: 013
-status: partial
+status: implemented
 proposed: 2026-09-11
 approved: 2026-09-11
-implemented: 
+implemented: 2026-09-29
 superseded-by:
 ---
 # Modules and Imports
 
-> **Status:** partial
+> **Status:** implemented. Local `.sl` modules support imports, explicit exports,
+> dependency analysis, native code generation, and ordered value initialization.
 
 ## Overview
 
-The parser accepts dotted `import` statements and `from module import name`
-clauses with optional `as` aliases. It records the module path and imported
-names as AST nodes. Module loading and symbol resolution belong to the
-analyzer and runtime stages.
+Sigil loads local `.sl` modules relative to the directory containing the entry
+file. A dotted path maps to directories and a `.sl` filename: `app.math`
+resolves to `app/math.sl`. Module declarations are optional for imported files;
+when present, the declared path must match its file path. The entry file is the
+program root and its `main` is the only executable entry point.
 
 ## Syntax
 
-Imports currently parse, but semantic analysis rejects module paths because
-module loading and imported-name resolution are not implemented. The `math`
-and `stdlib.math` examples below are illustrative syntax, not available
-standard-library APIs.
+Imports and module declarations are top-level forms. `import` may bind the
+module's path-derived root namespace, or bind the full module directly under an
+alias. Thus `import app.math` binds `app.math`, while
+`import app.math as math` binds `math`. `from` imports one or more explicitly
+exported names, with optional aliases.
 
 ```text
 import_statement = 'import', module_path, [ 'as', identifier ]
@@ -33,27 +36,62 @@ import_name      = identifier, [ 'as', identifier ]
 ```
 
 `module_path` is a dotted list of identifiers. `import_name` allows a single
-alias per imported name using the `as` keyword.
+alias per imported name using the `as` keyword. A module declaration is
+optional, appears at most once, and must match the file's path when present.
+
+Only explicitly exported declarations and names can be imported. Supported
+exported declarations are functions, classes, records, protocols, `let`, and
+`const`:
+
+```sigil
+export fn double(value: int32) -> int32:
+    return value * 2
+
+export const ANSWER: int32 = 42
+```
+
+`export name, other_name` exports names already declared or imported in that
+module, allowing a facade to re-export another module's public API. Exported
+module-level values initialize once in dependency order before the entry
+module's `main` runs.
+
+`--check` reads imported files for parsing and semantic analysis but does not
+create or modify build artifacts. Imports that resolve outside the entry
+directory, use symlinks, name missing modules or exports, or form a dependency
+cycle are rejected with a source diagnostic. Only the entry file may define
+`main`. A module graph is limited to 256 files and 100 MiB total source; each
+individual file retains the CLI's 10 MiB limit.
 
 ## Semantics
 
-An `import` node stores the dotted module path and any alias. A `from` import
-stores the module path plus imported name and alias pairs. The grammar also
-defines `module` and `export` declarations for re-export and named module
-metadata; these forms are not yet dispatched by the current parser.
+An `import` node stores the dotted module path and optional module alias. A
+`from` import stores the module path plus imported-name and alias pairs. The
+loader parses each reachable file once, validates declared identities and
+exports, rejects cycles, and returns dependency order. The analyzer gives each
+module its own lexical scope, then codegen links its LLVM module with the
+others and invokes each module initializer once before `main`.
 
 ## Examples
 
 ```sigil
-import stdlib.math
-
-from math import sqrt
-from math import sqrt as root
-from app.math import sqrt, pow as power
+import app.math as math
+from app.math import double as twice
 ```
 
-Imports may appear at the top of a file or before any declaration in the
-program body.
+```sigil
+# app/math.sl
+module app.math
+export fn double(value: int32) -> int32:
+    return value * 2
+
+# main.sl
+from app.math import double as twice
+fn main() -> None:
+    print(twice(21))
+```
+
+The standard library is not implicitly searched; every imported path must
+resolve to a local file under the entry directory.
 
 ## Edge cases
 
@@ -61,10 +99,24 @@ program body.
   dots are syntax errors.
 - `from` imports require the `import` keyword and at least one name.
 - An alias applies to one imported name and uses `as`.
-- The grammar includes module and export declarations, but the current
-  parser statement dispatcher does not implement those declarations.
+- `module` and `export` are only valid at module scope.
+- Duplicate local names, duplicate module declarations, and a module path that
+  disagrees with its source path are errors.
+- Cyclic imports are rejected and report the cycle chain.
+- Module count and total source size have explicit limits to bound compiler
+  memory and import-graph work.
+- `export` does not implicitly expose sibling declarations; every imported
+  name must be listed explicitly.
 - Dotted module paths share the parser's identifier rules; numeric segments
   are not allowed.
+
+## Status
+
+Implemented across parser, module loading, semantic analysis, LLVM codegen, and
+native linking. Local modules support explicit exports and re-exports, aliases,
+cycle diagnostics, imported functions and types, shared exported values, and
+dependency-ordered initialization. No package registry or implicit standard
+library lookup is defined by this SEP.
 
 ## See also
 

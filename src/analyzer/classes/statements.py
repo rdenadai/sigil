@@ -42,9 +42,18 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
                 )
         for name in class_symbol.type_parameters:
             self.current_scope.define(name, VariableSymbol(name, self._lookup_type_parameter(name)))
-        self.current_scope.define(
-            "self", VariableSymbol("self", class_symbol.type, is_mutable=True, is_initialized=True)
+        self_type = (
+            GenericType(
+                class_symbol.type,
+                tuple(
+                    self._lookup_type_parameter(name) or TypeParameterType(name)
+                    for name in class_symbol.type_parameters
+                ),
+            )
+            if class_symbol.type_parameters
+            else class_symbol.type
         )
+        self.current_scope.define("self", VariableSymbol("self", self_type, is_mutable=True, is_initialized=True))
         for member in node.children:
             if member.type == ASTType.CLASS_ATTRIBUTE:
                 self._visit_ClassAttribute(member, class_symbol)
@@ -192,14 +201,22 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
 
     def _class_member(self, class_symbol: ClassSymbol, name: str, kind: str):
         for owner_name in (class_symbol.name,) + class_symbol.mro[1:]:
-            owner = self.current_scope.lookup(owner_name)
+            owner = (
+                class_symbol
+                if owner_name == class_symbol.name
+                else class_symbol.base_symbols.get(owner_name) or self.current_scope.lookup(owner_name)
+            )
             if isinstance(owner, ClassSymbol) and name in getattr(owner, kind):
                 return getattr(owner, kind)[name]
         return None
 
     def _member_owner(self, class_symbol: ClassSymbol, name: str, kind: str) -> str:
         for owner_name in (class_symbol.name,) + class_symbol.mro[1:]:
-            owner = self.current_scope.lookup(owner_name)
+            owner = (
+                class_symbol
+                if owner_name == class_symbol.name
+                else class_symbol.base_symbols.get(owner_name) or self.current_scope.lookup(owner_name)
+            )
             if isinstance(owner, ClassSymbol) and name in getattr(owner, kind):
                 return owner_name
         return class_symbol.name
@@ -222,10 +239,15 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
             self._raise_error(f"Cannot assign {self._node_type(value)} to {attr_type}", node, TypeMismatchError)
         inherited = next(
             (
-                self.current_scope.lookup(base_name).attributes[declaration.name]
+                (class_symbol.base_symbols.get(base_name) or self.current_scope.lookup(base_name)).attributes[
+                    declaration.name
+                ]
                 for base_name in class_symbol.mro[1:]
-                if isinstance(self.current_scope.lookup(base_name), ClassSymbol)
-                and declaration.name in self.current_scope.lookup(base_name).attributes
+                if isinstance(
+                    class_symbol.base_symbols.get(base_name) or self.current_scope.lookup(base_name), ClassSymbol
+                )
+                and declaration.name
+                in (class_symbol.base_symbols.get(base_name) or self.current_scope.lookup(base_name)).attributes
             ),
             None,
         )
@@ -237,6 +259,7 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
             value=value.value if value is not None else None,
             is_mutable=not declaration.is_const,
             is_initialized=value is not None and not synthetic_none,
+            is_pub=declaration.is_pub,
         )
         self._record_type(node, attr_type)
 
@@ -312,6 +335,7 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
             is_abstract=node.value.is_abstract,
             type_parameters=method_parameters,
             type_parameter_bounds=function.type_parameter_bounds,
+            is_pub=node.value.is_pub,
         )
         self._validate_type_parameter_bound_names(symbol, node)
         if node.value.is_abstract_stub and not class_symbol.is_abstract:
@@ -323,7 +347,7 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
                 self._raise_error("Constructor 'new' cannot be abstract", node)
         inherited_method = None
         for base_name in class_symbol.mro[1:] if class_symbol.mro else class_symbol.bases:
-            base = self.current_scope.lookup(base_name)
+            base = class_symbol.base_symbols.get(base_name) or self.current_scope.lookup(base_name)
             inherited = base.methods.get(function.name) if isinstance(base, ClassSymbol) else None
             if inherited is not None:
                 inherited_method = inherited

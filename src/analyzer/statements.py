@@ -4,7 +4,14 @@ from __future__ import annotations
 
 from src.analyzer.classes import ClassStatementAnalyzerMixin
 from src.analyzer.schema import TypeMismatchError
-from src.analyzer.symbols import ClassSymbol, FunctionSymbol, VariableSymbol
+from src.analyzer.symbols import (
+    ClassSymbol,
+    FunctionSymbol,
+    ModuleSymbol,
+    Symbol,
+    VariableSymbol,
+    qualified_codegen_name,
+)
 from src.analyzer.types import (
     BOOL,
     ArrayType,
@@ -29,6 +36,7 @@ from src.analyzer.types import (
     ResultType,
     SemanticType,
     TupleType,
+    TypeParameterType,
     UnknownType,
 )
 from src.lexer.token import TokenAnnotationTypes, TokenOperator
@@ -150,17 +158,17 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             self._raise_error(f"Cannot assign {value_type} to {declared}", node, TypeMismatchError)
         self._validate_literal_range(declared, value, node)
         compile_time_integer = self._constant_integer(value)
-        self.current_scope.define(
-            name,
-            VariableSymbol(
-                name=name,
-                type=declared,
-                value=value.value,
-                compile_time_integer=compile_time_integer,
-                is_mutable=is_mutable,
-                is_initialized=True,
-            ),
+        symbol = VariableSymbol(
+            name=name,
+            type=declared,
+            value=value.value,
+            compile_time_integer=compile_time_integer,
+            is_mutable=is_mutable,
+            is_initialized=True,
         )
+        if not self._function_return_types:
+            symbol.codegen_name = qualified_codegen_name(getattr(self, "_module_namespace", None), name)
+        self.current_scope.define(name, symbol)
         self._record_type(node, declared)
 
     def _validate_literal_range(self, declared: SemanticType, value: ASTNode, node: ASTNode) -> None:
@@ -334,13 +342,22 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             if not is_pipeline_result:
                 return_type = INT32
         elif self._class_stack and node.value.name == "new":
+            class_type = self._class_stack[-1].type
+            if self._class_stack[-1].type_parameters:
+                class_type = GenericType(
+                    class_type,
+                    tuple(
+                        self._lookup_type_parameter(name) or TypeParameterType(name)
+                        for name in self._class_stack[-1].type_parameters
+                    ),
+                )
             if (
                 node.value.return_type_node is None
                 and node.value.return_type_name is None
                 or node.value.return_type_name == "Self"
             ):
-                return_type = self._class_stack[-1].type
-            elif return_type != self._class_stack[-1].type:
+                return_type = class_type
+            elif return_type != class_type:
                 self._raise_error("Constructor 'new' must return its class type", node)
         if node.value.return_type_name and node.value.return_type_node is None:
             return_type = self._validate_named_type(node.value.return_type_name, node)
@@ -715,20 +732,76 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             self._raise_error("continue outside loop", node)
 
     def _visit_ImportStatement(self, node: ASTNode) -> None:
+        if id(node) in self._predeclared_imports:
+            return
         module_name = str(node.value)
         module = self.modules.get(module_name)
         if module is None:
             self._raise_error(f"Unknown module '{module_name}'", node)
+        assert isinstance(module, ModuleSymbol)
         if node.children:
             for imported in node.children:
                 name, alias = imported.value
                 symbol = module.members.get(name)
                 if symbol is None:
                     self._raise_error(f"Unknown symbol '{name}' in module '{module_name}'", imported)
+                assert isinstance(symbol, Symbol)
+                if self.current_scope.contains_local(alias):
+                    self._raise_error(f"Import '{alias}' conflicts with an existing name", imported)
                 self.current_scope.define(alias, symbol)
+                self._record_type(imported, symbol.type)
         else:
-            self.current_scope.define(module_name, module)
-            self.current_scope.define(module_name.split(".")[0], module)
+            alias = node.metadata.get("alias")
+            if alias is not None:
+                if self.current_scope.contains_local(alias):
+                    self._raise_error(f"Import '{alias}' conflicts with an existing name", node)
+                self.current_scope.define(alias, module)
+                return
+            parts = module_name.split(".")
+            root_module: ModuleSymbol
+            if len(parts) == 1:
+                root_module = module
+            else:
+                existing_root = self.current_scope.lookup(parts[0])
+                if existing_root is not None and not isinstance(existing_root, ModuleSymbol):
+                    self._raise_error(f"Import '{parts[0]}' conflicts with an existing name", node)
+                if existing_root is None:
+                    existing_root = ModuleSymbol(parts[0], ClassType(parts[0]))
+                    self.current_scope.define(parts[0], existing_root)
+                assert isinstance(existing_root, ModuleSymbol)
+                root_module = existing_root
+                parent = root_module
+                prefix = parts[0]
+                for part in parts[1:-1]:
+                    prefix = f"{prefix}.{part}"
+                    child = parent.members.get(part)
+                    if child is None:
+                        child = ModuleSymbol(part, ClassType(part))
+                        parent.members[part] = child
+                    elif not isinstance(child, ModuleSymbol):
+                        self._raise_error(f"Import '{prefix}' conflicts with an existing name", node)
+                    assert isinstance(child, ModuleSymbol)
+                    parent = child
+                existing_module = parent.members.get(parts[-1])
+                if existing_module is not None and existing_module is not module:
+                    self._raise_error(f"Import '{module_name}' conflicts with an existing name", node)
+                parent.members[parts[-1]] = module
+            if self.current_scope.contains_local(parts[0]) and self.current_scope.lookup(parts[0]) is not root_module:
+                self._raise_error(f"Import '{parts[0]}' conflicts with an existing name", node)
+            self.current_scope.define(parts[0], root_module)
+
+    def _visit_ModuleDeclaration(self, node: ASTNode) -> None:
+        return None
+
+    def _visit_ExportDeclaration(self, node: ASTNode) -> None:
+        for name_node in node.children:
+            name = str(name_node.value)
+            symbol = self.current_scope.lookup(name)
+            if symbol is None or isinstance(symbol, FunctionSymbol) and symbol.is_builtin:
+                self._raise_error(f"Cannot export unknown name '{name}'", name_node)
+            assert isinstance(symbol, Symbol)
+            self._ast.setdefault("module_exports", {})[name] = symbol
+            self._record_type(name_node, symbol.type)
 
     def _visit_Decorator(self, node: ASTNode) -> None:
         self._safe_visit(node.value)

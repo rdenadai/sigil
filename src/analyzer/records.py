@@ -178,7 +178,7 @@ class RecordAnalyzerMixin:
             if name not in supplied and not field.is_initialized:
                 self._raise_error(f"Missing required field '{name}'", node)
         for name in record.type_parameters:
-            if name not in bindings or isinstance(bindings[name], (TypeParameterType, UnknownType)):
+            if name not in bindings or isinstance(bindings[name], UnknownType):
                 self._raise_error(f"Could not infer type parameter '{name}'", node)
         self._validate_type_parameter_bounds(record, bindings, node)
         resolved = tuple(bindings[name] for name in record.type_parameters)
