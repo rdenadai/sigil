@@ -1,0 +1,287 @@
+"""Class, protocol, and record declaration parsing."""
+
+from src.lexer import (
+    TokenAnnotationTypes,
+    TokenDelimiter,
+    TokenIdentifier,
+    TokenIndentation,
+    TokenKeyword,
+    TokenOperator,
+)
+from src.parser.base import ParserBase
+from src.parser.constants import TOKEN_INDENTATION_TYPES
+from src.parser.schema import (
+    ASTClassAttribute,
+    ASTClassMethod,
+    ASTFunctionDeclaration,
+    ASTNode,
+    ASTProtocolAssociatedType,
+    ASTProtocolDeclaration,
+    ASTProtocolField,
+    ASTProtocolMethod,
+    ASTRecordField,
+    ASTType,
+)
+
+
+class DeclarationStatementParserMixin(ParserBase):
+    def _class_attribute_definition(self, is_static: bool, is_pub: bool, is_const: bool) -> ASTNode:
+        """Parse a class attribute declaration and optional initializer."""
+        identifier_token = self._match({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER})
+
+        attr_type = TokenAnnotationTypes.NONE
+        type_name = None
+        declared_type = None
+        if (token := self._current_token()) and token.type == TokenDelimiter.COLON:
+            self._match({TokenDelimiter.COLON})
+            if self._looks_like_generic_type():
+                declared_type = self._parse_type()
+                attr_type = TokenAnnotationTypes.OBJECT
+                type_name = str(declared_type.value)
+            else:
+                attr_type, type_name = self._define_attribute_type()
+
+        value = ASTNode(type=ASTType.NONE_LITERAL, value=None, token=None)
+        if (token := self._current_token()) and token.type == TokenOperator.EQUAL:
+            self._advance()
+            value = self._expression()
+
+        return ASTNode(
+            ASTType.CLASS_ATTRIBUTE,
+            value=ASTClassAttribute(
+                name=identifier_token.value,
+                attr_type=attr_type,
+                is_static=is_static,
+                is_pub=is_pub,
+                is_const=is_const,
+                type_name=type_name,
+                declared_type=declared_type,
+            ),
+            children=[value],
+            token=identifier_token,
+        )
+
+    def _class_statement(self) -> ASTNode:
+        """Parse class declarations with inheritance and members."""
+        is_abstract = bool(self._accept({TokenKeyword.ABSTRACT}))
+        token_c = self._match({TokenKeyword.CLASS})
+        class_name = self._match({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER})
+
+        type_parameters = ()
+        type_parameter_bounds = ()
+        if self._current_token() and self._current_token().type == TokenDelimiter.LBRACKET:
+            type_parameters, type_parameter_bounds = self._parse_type_parameters()
+
+        inheritance = []
+        if self._accept({TokenDelimiter.LPAREN}):
+            inheritance.append(self._parse_type())
+            while self._accept({TokenDelimiter.COMMA}):
+                inheritance.append(self._parse_type())
+            self._match({TokenDelimiter.RPAREN})
+
+        self._match({TokenDelimiter.COLON})
+        self._match({TokenIndentation.NEWLINE})
+        self._match({TokenIndentation.INDENT})
+        members: list[ASTNode] = []
+        while (token := self._current_token()) and token.type != TokenIndentation.DEDENT:
+            if token.type in TOKEN_INDENTATION_TYPES:
+                self._advance()
+                continue
+
+            is_override = bool(self._accept({TokenKeyword.OVERRIDE}))
+            is_static = bool(self._accept({TokenKeyword.STATIC}))
+            is_pub = bool(self._accept({TokenKeyword.PUB}))
+            is_const = bool(self._accept({TokenKeyword.CONST}))
+
+            if (token_n := self._current_token()) and token_n.type in {TokenKeyword.FN, TokenKeyword.FUNCTION}:
+                func = self._function_statement(allow_self=not is_static)
+                members.append(
+                    ASTNode(
+                        type=ASTType.CLASS_METHOD,
+                        value=ASTClassMethod(
+                            fn=func.value,
+                            is_static=is_static,
+                            is_pub=is_pub,
+                            is_override=is_override,
+                            is_abstract=is_abstract and self._is_abstract_stub(func.children),
+                            is_abstract_stub=self._is_abstract_stub(func.children),
+                        ),
+                        children=func.children,
+                        token=func.token,
+                    )
+                )
+            else:
+                members.append(self._class_attribute_definition(is_static, is_pub, is_const))
+
+        self._match({TokenIndentation.DEDENT})
+        return ASTNode(
+            type=ASTType.CLASS_DECLARATION,
+            value=class_name.value,
+            children=members,
+            token=token_c,
+            metadata={
+                "bases": tuple(type_node.value for type_node in inheritance),
+                "base_type_arguments": tuple(inheritance),
+                "is_abstract": is_abstract,
+                "type_parameters": type_parameters,
+                "type_parameter_bounds": type_parameter_bounds,
+            },
+        )
+
+    @staticmethod
+    def _is_abstract_stub(body: list[ASTNode]) -> bool:
+        """Recognize explicit no-body markers allowed in abstract methods."""
+        if len(body) != 1:
+            return False
+        statement = body[0]
+        return (
+            (statement.type == ASTType.IDENTIFIER and statement.value == "pass")
+            or statement.type == ASTType.ELLIPSIS_LITERAL
+            or (statement.type == ASTType.RETURN_STATEMENT and not statement.children)
+        )
+
+    def _protocol_method_signature(self) -> ASTNode:
+        """Parse a bodyless protocol method signature."""
+        token_f = self._match({TokenKeyword.FN, TokenKeyword.FUNCTION})
+        name = self._match({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER})
+        self._match({TokenDelimiter.LPAREN})
+        params = []
+        if (token := self._current_token()) and token.type != TokenDelimiter.RPAREN:
+            params = self._get_wrapped_params(allow_self=True)
+        self._match({TokenDelimiter.RPAREN})
+
+        return_type = TokenAnnotationTypes.NONE
+        return_type_name = None
+        return_type_node = None
+        if self._accept({TokenOperator.ARROW}):
+            if self._looks_like_generic_type():
+                return_type_node = self._parse_type()
+                return_type = TokenAnnotationTypes.OBJECT
+                return_type_name = str(return_type_node.value)
+            else:
+                return_type, return_type_name = self._define_attribute_type()
+        self._match({TokenIndentation.NEWLINE})
+        return ASTNode(
+            type=ASTType.PROTOCOL_METHOD,
+            value=ASTProtocolMethod(
+                fn=ASTFunctionDeclaration(
+                    name=name.value,
+                    params=params,
+                    return_type=return_type,
+                    return_type_name=return_type_name,
+                    return_type_node=return_type_node,
+                )
+            ),
+            token=token_f,
+        )
+
+    def _protocol_field(self) -> ASTNode:
+        """Parse a typed protocol field requirement."""
+        name = self._match({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER})
+        self._match({TokenDelimiter.COLON})
+        if self._looks_like_generic_type():
+            declared_type = self._parse_type()
+            attr_type = TokenAnnotationTypes.OBJECT
+            type_name = str(declared_type.value)
+        else:
+            declared_type = None
+            attr_type, type_name = self._define_attribute_type()
+        self._match({TokenIndentation.NEWLINE})
+        return ASTNode(
+            type=ASTType.PROTOCOL_FIELD,
+            value=ASTProtocolField(name.value, attr_type, type_name, declared_type),
+            token=name,
+        )
+
+    def _protocol_statement(self) -> ASTNode:
+        """Parse a protocol declaration and its indented requirements."""
+        token_p = self._match({TokenKeyword.PROTOCOL})
+        name = self._match({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER})
+        type_parameters = ()
+        type_parameter_bounds = ()
+        if self._current_token() and self._current_token().type == TokenDelimiter.LBRACKET:
+            type_parameters, type_parameter_bounds = self._parse_type_parameters()
+        self._match({TokenDelimiter.COLON})
+        self._match({TokenIndentation.NEWLINE})
+        self._match({TokenIndentation.INDENT})
+
+        members: list[ASTNode] = []
+        while (token := self._current_token()) and token.type != TokenIndentation.DEDENT:
+            if token.type == TokenIndentation.NEWLINE:
+                self._advance()
+                continue
+            if token.type in {TokenKeyword.FN, TokenKeyword.FUNCTION}:
+                members.append(self._protocol_method_signature())
+            elif token.type == TokenKeyword.TYPE:
+                self._advance()
+                associated_name = self._match({TokenIdentifier.IDENTIFIER})
+                self._match({TokenIndentation.NEWLINE})
+                members.append(
+                    ASTNode(
+                        type=ASTType.PROTOCOL_ASSOCIATED_TYPE,
+                        value=ASTProtocolAssociatedType(associated_name.value),
+                        token=associated_name,
+                    )
+                )
+            else:
+                members.append(self._protocol_field())
+        self._match({TokenIndentation.DEDENT})
+        return ASTNode(
+            type=ASTType.PROTOCOL_DECLARATION,
+            value=ASTProtocolDeclaration(name.value, type_parameters, type_parameter_bounds),
+            children=members,
+            token=token_p,
+            metadata={"type_parameter_bounds": type_parameter_bounds},
+        )
+
+    def _record_statement(self) -> ASTNode:
+        """Parse an immutable record declaration and its fields."""
+        token_r = self._match({TokenKeyword.RECORD})
+        name = self._match({TokenIdentifier.IDENTIFIER})
+        type_parameters = ()
+        type_parameter_bounds = ()
+        if self._current_token() and self._current_token().type == TokenDelimiter.LBRACKET:
+            type_parameters, type_parameter_bounds = self._parse_type_parameters()
+        self._match({TokenDelimiter.COLON})
+        self._match({TokenIndentation.NEWLINE})
+        self._match({TokenIndentation.INDENT})
+
+        fields: list[ASTNode] = []
+        while (token := self._current_token()) and token.type != TokenIndentation.DEDENT:
+            if token.type == TokenIndentation.NEWLINE:
+                self._advance()
+                continue
+            field_token = self._match({TokenIdentifier.IDENTIFIER})
+            attr_type = TokenAnnotationTypes.NONE
+            type_name = None
+            declared_type = None
+            if self._accept({TokenDelimiter.COLON}):
+                if self._looks_like_generic_type():
+                    declared_type = self._parse_type()
+                    attr_type = TokenAnnotationTypes.OBJECT
+                    type_name = str(declared_type.value)
+                else:
+                    attr_type, type_name = self._define_attribute_type()
+            default = None
+            if self._accept({TokenOperator.EQUAL}):
+                default = self._expression()
+            self._match({TokenIndentation.NEWLINE})
+            fields.append(
+                ASTNode(
+                    type=ASTType.RECORD_FIELD,
+                    value=ASTRecordField(field_token.value, attr_type, type_name, declared_type, default),
+                    children=[default] if default is not None else [],
+                    token=field_token,
+                )
+            )
+        self._match({TokenIndentation.DEDENT})
+        return ASTNode(
+            type=ASTType.RECORD_DECLARATION,
+            value=name.value,
+            children=fields,
+            token=token_r,
+            metadata={
+                "type_parameters": type_parameters,
+                "type_parameter_bounds": type_parameter_bounds,
+            },
+        )
