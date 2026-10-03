@@ -69,7 +69,7 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [010](010-ranges.md) | Ranges | implemented | 2026-09-11 | 2026-09-11 | 2026-09-14 | |
 | [011](011-pipe.md) | Pipe Operator | implemented | 2026-09-11 | 2026-09-11 | 2026-09-14 | |
 | [012](012-classes.md) | Classes | implemented | 2026-09-11 | 2026-09-18 | 2026-09-18 | |
-| [013](013-modules.md) | Modules and Imports | partial | 2026-09-11 | 2026-09-11 |  | |
+| [013](013-modules.md) | Modules and Imports | implemented | 2026-09-11 | 2026-09-11 | 2026-09-29 | |
 | [014](014-decorators.md) | Decorators | partial | 2026-09-11 | 2026-09-23 |  | |
 | [015](015-match.md) | Match | implemented | 2026-09-11 | 2026-09-12 | 2026-09-22 | |
 | [016](016-records.md) | Records | implemented | 2026-09-11 | 2026-09-18 | 2026-09-18 | |

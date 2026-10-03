@@ -7,7 +7,7 @@ import sys
 import pytest
 
 from tests.e2e.native_harness import E2E_SKIP, ROOT
-from tests.test_examples import CODEGEN_FAILURES, RESERVED_FEATURES, SEMANTIC_FAILURES
+from tests.test_examples import CODEGEN_FAILURES, MODULE_SUPPORT_FILES, RESERVED_FEATURES, SEMANTIC_FAILURES
 
 
 EXAMPLES_DIR = ROOT / "docs/examples"
@@ -31,6 +31,7 @@ EXPECTED_EXIT_CODES = {
     "02-intermediate/11b-abstract-classes.sl": 44,
     "02-intermediate/11c-generic-abstract-classes.sl": 42,
     "02-intermediate/11d-c3-next-method-resolution.sl": 12,
+    "02-intermediate/12-modules-and-imports.sl": 0,
     "02-intermediate/15-constructors-and-c3.sl": 111,
     "02-intermediate/16-implicit-self-and-positional-super.sl": 8,
     "02-intermediate/17-managed-fields-and-main-status.sl": 2,
@@ -54,12 +55,15 @@ EXPECTED_OUTPUTS = {
     "02-intermediate/09-ranges.sl": "0\n1\n2\n0\n1\n2\n3\n3\n2\n1\n0\n1\n2\n2\n3\n4\n10\n8\n6\n4\n2\n0\n10\n1\n20\n2\n30\n",
     "02-intermediate/11-classes.sl": "15\ndefault\n3.14\n",
     "03-advanced/17-result-and-try.sl": "true\ntrue\nfinished\ntrue\n",
+    "02-intermediate/12-modules-and-imports.sl": "6\n8\n",
 }
 
 
 def _passing_examples() -> list[object]:
     cases = []
     for path in sorted(EXAMPLES_DIR.rglob("*.sl")):
+        if str(path.relative_to(EXAMPLES_DIR)) in MODULE_SUPPORT_FILES:
+            continue
         if path.name in RESERVED_FEATURES | SEMANTIC_FAILURES | CODEGEN_FAILURES:
             continue
         cases.append(pytest.param(path, id=str(path.relative_to(EXAMPLES_DIR))))

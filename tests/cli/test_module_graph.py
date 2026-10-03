@@ -1,0 +1,208 @@
+from __future__ import annotations
+
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+import pytest
+
+from src.analyzer.schema import SemanticError
+from src.lexer import Lexer
+from src.module_graph import MAX_MODULE_COUNT, load_module_graph
+from src.parser import Parser
+
+
+def parse(path: Path, source: str) -> dict[str, object]:
+    return Parser(Lexer(str(path), source.splitlines()).tokenize()).parse()
+
+
+def test_module_graph_orders_dependencies_before_entry(tmp_path: Path) -> None:
+    dependency = tmp_path / "math.sl"
+    dependency.write_text("module math\nexport fn twice(value: int32) -> int32:\n    return value * 2\n")
+    entry = tmp_path / "main.sl"
+    entry_source = "import math\nfn main() -> None:\n    print(math.twice(2))\n"
+    entry.write_text(entry_source)
+
+    graph = load_module_graph(entry, parse(entry, entry_source))
+
+    assert graph.initialization_order == ("math", graph.root_name)
+    assert graph.modules["math"].path == dependency.resolve()
+    assert graph.modules[graph.root_name].path == entry.resolve()
+
+
+def test_module_graph_rejects_cycles_with_module_chain(tmp_path: Path) -> None:
+    (tmp_path / "a.sl").write_text("import b\n")
+    (tmp_path / "b.sl").write_text("import a\n")
+    entry = tmp_path / "main.sl"
+    source = "import a\n"
+    entry.write_text(source)
+
+    with pytest.raises(SemanticError, match=r"a -> b -> a"):
+        load_module_graph(entry, parse(entry, source))
+
+
+def test_module_graph_rejects_imports_that_escape_root(tmp_path: Path) -> None:
+    outside = tmp_path / "outside.sl"
+    outside.write_text("export fn secret() -> int32:\n    return 1\n")
+    root = tmp_path / "project"
+    root.mkdir()
+    try:
+        (root / "outside.sl").symlink_to(outside)
+    except OSError as error:
+        pytest.skip(f"symlink creation is unavailable: {error}")
+    entry = root / "main.sl"
+    source = "import outside\n"
+    entry.write_text(source)
+
+    with pytest.raises(SemanticError, match="symlinks"):
+        load_module_graph(entry, parse(entry, source))
+
+
+def test_module_graph_ignores_symlink_matching_module_stem(tmp_path: Path) -> None:
+    (tmp_path / "foo.sl").write_text("export const value: int32 = 1\n")
+    (tmp_path / "target").mkdir()
+    (tmp_path / "foo").symlink_to(tmp_path / "target", target_is_directory=True)
+    entry = tmp_path / "main.sl"
+    source = "import foo\n"
+    entry.write_text(source)
+
+    graph = load_module_graph(entry, parse(entry, source))
+
+    assert graph.modules["foo"].path == (tmp_path / "foo.sl").resolve()
+
+
+def test_module_graph_rejects_case_aliases_of_same_file_on_case_insensitive_fs(tmp_path: Path) -> None:
+    upper = tmp_path / "Math.sl"
+    upper.write_text("export const value: int32 = 1\n")
+    if not (tmp_path / "math.sl").exists():
+        pytest.skip("filesystem is case-sensitive")
+    entry = tmp_path / "main.sl"
+    source = "import Math\nimport math\n"
+    entry.write_text(source)
+
+    with pytest.raises(SemanticError, match="aliases an already loaded module"):
+        load_module_graph(entry, parse(entry, source))
+
+
+def test_module_graph_rejects_identity_that_disagrees_with_path(tmp_path: Path) -> None:
+    (tmp_path / "math.sl").write_text("module geometry\n")
+    entry = tmp_path / "main.sl"
+    source = "import math\n"
+    entry.write_text(source)
+
+    with pytest.raises(SemanticError, match="does not match path 'math'"):
+        load_module_graph(entry, parse(entry, source))
+
+
+def test_module_graph_rejects_main_in_an_imported_module(tmp_path: Path) -> None:
+    (tmp_path / "math.sl").write_text("fn main() -> None:\n    return None\n")
+    entry = tmp_path / "main.sl"
+    source = "import math\n"
+    entry.write_text(source)
+
+    with pytest.raises(SemanticError, match="only the entry module can declare main"):
+        load_module_graph(entry, parse(entry, source))
+
+
+def test_entry_filename_cannot_collide_with_a_dotted_import_path(tmp_path: Path) -> None:
+    package = tmp_path / "app"
+    package.mkdir()
+    dependency = package / "math.sl"
+    dependency.write_text("module app.math\nexport const value: int32 = 1\n")
+    entry = tmp_path / "app.math.sl"
+    source = "import app.math\n"
+    entry.write_text(source)
+
+    graph = load_module_graph(entry, parse(entry, source))
+
+    assert graph.root_name != "app.math"
+    assert graph.modules[graph.root_name].path != dependency.resolve()
+    assert graph.modules["app.math"].path == dependency.resolve()
+
+
+def test_module_graph_limits_total_source_bytes(tmp_path: Path) -> None:
+    (tmp_path / "math.sl").write_text("module math\n")
+    entry = tmp_path / "main.sl"
+    source = "import math\n"
+    entry.write_text(source)
+
+    with pytest.raises(SemanticError, match="total module source exceeds"):
+        load_module_graph(entry, parse(entry, source), max_graph_bytes=len(source) + 1)
+
+
+def test_module_graph_allows_empty_dependency_at_exact_byte_limit(tmp_path: Path) -> None:
+    (tmp_path / "empty.sl").write_bytes(b"")
+    entry = tmp_path / "main.sl"
+    source = "import empty\n"
+    entry.write_text(source)
+
+    graph = load_module_graph(entry, parse(entry, source), max_graph_bytes=len(source.encode("utf-8")))
+
+    assert graph.modules["empty"].dependencies == ()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="FIFO open behavior is POSIX-specific")
+def test_module_reader_rejects_fifo_without_blocking(tmp_path: Path) -> None:
+    fifo = tmp_path / "module.sl"
+    os.mkfifo(fifo)
+    command = [
+        sys.executable,
+        "-c",
+        "import sys\n"
+        "from pathlib import Path\n"
+        "from src.module_graph import read_module_bytes\n"
+        "try:\n    read_module_bytes(Path(sys.argv[1]), Path(sys.argv[1]) / 'module.sl', 100)\n"
+        "except OSError as error:\n    print(error)\n",
+        str(tmp_path),
+    ]
+
+    result = subprocess.run(command, capture_output=True, text=True, timeout=2, check=False)
+
+    assert result.returncode == 0, result.stderr
+    assert "module is not a regular file" in result.stdout
+
+
+def test_module_graph_applies_file_limit_to_entry_source(tmp_path: Path) -> None:
+    entry = tmp_path / "main.sl"
+    source = "fn main() -> None:\n    return None\n"
+    entry.write_text(source)
+
+    with pytest.raises(SemanticError, match="entry module exceeds the source size limit"):
+        load_module_graph(entry, parse(entry, source), max_bytes=4)
+
+
+def test_module_graph_applies_file_limit_to_imported_sources(tmp_path: Path) -> None:
+    (tmp_path / "math.sl").write_text("export const value: int32 = 123456789\n")
+    entry = tmp_path / "main.sl"
+    source = "import math\n"
+    entry.write_text(source)
+
+    with pytest.raises(SemanticError, match="exceeds the source size limit"):
+        load_module_graph(entry, parse(entry, source), max_bytes=16)
+
+
+def test_module_graph_limits_module_count(tmp_path: Path) -> None:
+    (tmp_path / "one.sl").write_text("import two\n")
+    (tmp_path / "two.sl").write_text("export const value: int32 = 1\n")
+    entry = tmp_path / "main.sl"
+    source = "import one\n"
+    entry.write_text(source)
+
+    with pytest.raises(SemanticError, match="module count exceeds"):
+        load_module_graph(entry, parse(entry, source), max_modules=2)
+
+
+def test_module_graph_loads_a_chain_up_to_the_module_limit(tmp_path: Path) -> None:
+    imported_count = MAX_MODULE_COUNT - 1
+    for index in range(imported_count):
+        source = f"import m{index + 1:03}\n" if index + 1 < imported_count else "export const value: int32 = 1\n"
+        (tmp_path / f"m{index:03}.sl").write_text(source)
+    entry = tmp_path / "main.sl"
+    source = "import m000\n"
+    entry.write_text(source)
+
+    graph = load_module_graph(entry, parse(entry, source))
+
+    assert len(graph.modules) == MAX_MODULE_COUNT
+    assert len(graph.initialization_order) == MAX_MODULE_COUNT

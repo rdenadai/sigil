@@ -5,7 +5,15 @@ from __future__ import annotations
 from llvmlite import ir
 
 from src.analyzer.symbols import ClassSymbol, ProtocolSymbol, RecordSymbol
-from src.analyzer.types import ClassType, GenericType, OptionType, ProtocolType, RecordType, TypeParameterType
+from src.analyzer.types import (
+    ClassType,
+    GenericType,
+    OptionType,
+    ProtocolType,
+    RecordType,
+    SemanticType,
+    TypeParameterType,
+)
 from src.parser.schema import ASTNode, ASTType
 
 
@@ -19,7 +27,7 @@ class ProtocolCodegenMixin:
         for symbol in self._analysis["symbols"].values():
             if not isinstance(symbol, ProtocolSymbol):
                 continue
-            protocol_name = symbol.name
+            protocol_name = symbol.codegen_name or symbol.name
             witness_type = self.module.context.get_identified_type(f"sigil.witness.{protocol_name}")
             protocol_type = self.module.context.get_identified_type(f"sigil.protocol.{protocol_name}")
             members = list(symbol.methods) + [name for name in symbol.attributes for _ in (0, 1)]
@@ -57,6 +65,10 @@ class ProtocolCodegenMixin:
             raise self._error(f"Unknown protocol '{protocol.name}' in codegen")
         return protocol_type
 
+    @staticmethod
+    def _protocol_codegen_name(protocol: ProtocolSymbol) -> str:
+        return protocol.codegen_name or protocol.name
+
     def _protocol_value_type(self, semantic_type: object) -> bool:
         return isinstance(semantic_type, ProtocolType) or (
             isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, ProtocolType)
@@ -75,32 +87,62 @@ class ProtocolCodegenMixin:
 
     def _emit_protocol_witnesses(self) -> None:
         self._emit_record_protocol_witnesses()
+        declared_symbols = {
+            id(symbol)
+            for node in self._ast.get("body", [])
+            if node.type == ASTType.CLASS_DECLARATION
+            if isinstance((symbol := self._analysis["symbols"].get(node.value)), ClassSymbol)
+        }
+        classes = [
+            (
+                symbol.name,
+                symbol,
+                symbol.codegen_name or symbol.name,
+                self._class_specializations(alias) if symbol.type_parameters else {()},
+            )
+            for alias, symbol in self._analysis_class_symbols()
+            if id(symbol) not in declared_symbols and not symbol.is_abstract
+        ]
         for node in self._ast.get("body", []):
             if node.type != ASTType.CLASS_DECLARATION:
                 continue
-            class_name = str(node.value)
-            class_symbol = self._analysis["symbols"].get(class_name)
+            source_class_name = str(node.value)
+            class_symbol = self._analysis["symbols"].get(source_class_name)
             if not isinstance(class_symbol, ClassSymbol):
                 continue
+            class_name = class_symbol.codegen_name or source_class_name
             class_specializations = {()}
             if class_symbol.type_parameters:
                 class_specializations = {
                     tuple(call.metadata["resolved_type_arguments"])
                     for call in self._nodes(self._ast)
                     if call.type == ASTType.CALL_EXPRESSION
-                    and call.value == class_name
+                    and call.value == source_class_name
                     and "resolved_type_arguments" in call.metadata
                 }
+            classes.append((source_class_name, class_symbol, class_name, class_specializations))
+        for source_class_name, class_symbol, class_name, class_specializations in classes:
             for type_arguments in class_specializations:
-                class_bindings = dict(zip(class_symbol.type_parameters, type_arguments, strict=True))
+                class_bindings: dict[str, SemanticType] = dict(
+                    zip(class_symbol.type_parameters, type_arguments, strict=True)
+                )
                 specialized_class_name = (
                     self._specialized_class_name(class_name, type_arguments) if type_arguments else class_name
                 )
-                for protocol_name, template in class_symbol.protocol_implementations.items():
-                    protocol = self._analysis["symbols"].get(protocol_name)
+                for protocol_key, template in class_symbol.protocol_implementations.items():
+                    protocol = self._analysis["symbols"].get(protocol_key) or next(
+                        (
+                            symbol
+                            for symbol in self._analysis["symbols"].values()
+                            if isinstance(symbol, ProtocolSymbol)
+                            and (symbol.name == protocol_key or symbol.codegen_name == protocol_key)
+                        ),
+                        None,
+                    )
                     if not isinstance(protocol, ProtocolSymbol):
                         continue
-                    implementation_type = class_symbol.protocol_specializations.get(protocol_name, {}).get(
+                    protocol_name = protocol.codegen_name or protocol.name
+                    implementation_type = class_symbol.protocol_specializations.get(protocol_key, {}).get(
                         type_arguments
                     ) or self._substitute_type(template, class_bindings)
                     instance_key = self._protocol_instance_key(implementation_type)
@@ -155,9 +197,10 @@ class ProtocolCodegenMixin:
         for record_name, symbol in self._analysis["symbols"].items():
             if not isinstance(symbol, RecordSymbol):
                 continue
+            record_name = symbol.codegen_name or record_name
             layouts = [name for name in self._record_types if name == record_name or name.startswith(f"{record_name}.")]
             for layout_name in layouts:
-                arguments = ()
+                arguments: tuple[SemanticType, ...] = ()
                 if "." in layout_name:
                     for specializations in symbol.protocol_specializations.values():
                         for record_arguments in specializations:
@@ -165,12 +208,21 @@ class ProtocolCodegenMixin:
                                 arguments = record_arguments
                     if not arguments:
                         continue
-                bindings = dict(zip(symbol.type_parameters, arguments, strict=True))
-                for protocol_name, template in symbol.protocol_implementations.items():
-                    protocol = self._analysis["symbols"].get(protocol_name)
+                bindings: dict[str, SemanticType] = dict(zip(symbol.type_parameters, arguments, strict=True))
+                for protocol_key, template in symbol.protocol_implementations.items():
+                    protocol = self._analysis["symbols"].get(protocol_key) or next(
+                        (
+                            candidate
+                            for candidate in self._analysis["symbols"].values()
+                            if isinstance(candidate, ProtocolSymbol)
+                            and (candidate.name == protocol_key or candidate.codegen_name == protocol_key)
+                        ),
+                        None,
+                    )
                     if not isinstance(protocol, ProtocolSymbol):
                         continue
-                    implementation = symbol.protocol_specializations.get(protocol_name, {}).get(arguments)
+                    protocol_name = protocol.codegen_name or protocol.name
+                    implementation = symbol.protocol_specializations.get(protocol_key, {}).get(arguments)
                     implementation = implementation or self._substitute_type(template, bindings)
                     instance_key = self._protocol_instance_key(implementation)
                     witness_type = self._protocol_witness_types[protocol_name]
@@ -213,8 +265,10 @@ class ProtocolCodegenMixin:
         adapter = ir.Function(
             self.module,
             ir.FunctionType(return_type, parameters),
-            name=f"sigil.protocol.{protocol.name}.{layout_name}.{field_name}.{suffix}",
+            name=f"sigil.protocol.{self._protocol_codegen_name(protocol)}.{layout_name}.{field_name}.{suffix}",
         )
+        if self._module_name is not None:
+            adapter.linkage = "internal"
         builder = ir.IRBuilder(adapter.append_basic_block("entry"))
         box = self._record_box_types[layout_name]
         receiver = builder.bitcast(adapter.args[0], box.as_pointer())
@@ -298,26 +352,25 @@ class ProtocolCodegenMixin:
         signature = self._substitute_type(method.type, bindings)
         if not signature.parameters or not isinstance(signature.parameters[0], TypeParameterType):
             raise self._error(f"Protocol method '{protocol.name}.{method_name}' must declare Self")
-        source_class_name = class_name.split(".", 1)[0]
-        implementation = next(
+        source_class_name = self._class_source_name(class_name)
+        implementation_owner_symbol = next(
             (
-                owner.methods[method_name]
+                owner
                 for owner_name in (source_class_name, *class_symbol.mro[1:])
-                if isinstance(owner := self._analysis["symbols"].get(owner_name), ClassSymbol)
+                if (owner := self._class_mro_symbol(class_symbol, owner_name)) is not None
                 and method_name in owner.methods
             ),
             None,
         )
+        implementation = (
+            implementation_owner_symbol.methods[method_name] if implementation_owner_symbol is not None else None
+        )
         if implementation is None:
             raise self._error(f"Missing protocol method '{class_name}.{method_name}'")
-        implementation_owner = next(
-            (
-                owner_name
-                for owner_name in (source_class_name, *class_symbol.mro[1:])
-                if isinstance(owner := self._analysis["symbols"].get(owner_name), ClassSymbol)
-                and method_name in owner.methods
-            ),
-            source_class_name,
+        implementation_owner = (
+            implementation_owner_symbol.codegen_name or implementation_owner_symbol.name
+            if implementation_owner_symbol is not None
+            else source_class_name
         )
         parameter_types = tuple(
             self._protocol_llvm_type(protocol.type)
@@ -331,8 +384,12 @@ class ProtocolCodegenMixin:
             [ir.IntType(8).as_pointer(), *parameter_types],
         )
         adapter = ir.Function(
-            self.module, adapter_type, name=f"sigil.protocol.{protocol.name}.{class_name}.{method_name}"
+            self.module,
+            adapter_type,
+            name=f"sigil.protocol.{self._protocol_codegen_name(protocol)}.{class_name}.{method_name}",
         )
+        if self._module_name is not None:
+            adapter.linkage = "internal"
         builder = ir.IRBuilder(adapter.append_basic_block("entry"))
         function_name = f"{class_name}.{method_name}"
         function = self.module.globals.get(function_name)
@@ -351,7 +408,7 @@ class ProtocolCodegenMixin:
         receiver = builder.bitcast(adapter.args[0], implementation_class_type.as_pointer(), name="protocol_receiver")
         call_arguments = []
         expected_witness = self._protocol_witness_globals[
-            (protocol.name, class_name, self._protocol_instance_key(implementation_type))
+            (self._protocol_codegen_name(protocol), class_name, self._protocol_instance_key(implementation_type))
         ]
         for index, parameter in enumerate(signature.parameters[1:], start=1):
             argument = adapter.args[index]
@@ -424,8 +481,13 @@ class ProtocolCodegenMixin:
         adapter = ir.Function(
             self.module,
             ir.FunctionType(return_type, parameters),
-            name=f"sigil.protocol.{protocol.name}.{class_name}.{field_name}.{'write' if write else 'read'}",
+            name=(
+                f"sigil.protocol.{self._protocol_codegen_name(protocol)}.{class_name}.{field_name}."
+                f"{'write' if write else 'read'}"
+            ),
         )
+        if self._module_name is not None:
+            adapter.linkage = "internal"
         builder = ir.IRBuilder(adapter.append_basic_block("entry"))
         receiver = builder.bitcast(
             adapter.args[0], self._class_types[class_name].as_pointer(), name="protocol_receiver"
@@ -435,7 +497,8 @@ class ProtocolCodegenMixin:
             raise self._error(f"Missing protocol field '{class_name}.{field_name}'")
         pointer = builder.gep(receiver, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), field_index + 3)])
         if write:
-            previous_builder = self._builder
+            missing_builder = object()
+            previous_builder = getattr(self, "_builder", missing_builder)
             self._builder = builder
             try:
                 frozen_check = self.module.globals.get("sigil_class_is_frozen") or ir.Function(
@@ -450,7 +513,10 @@ class ProtocolCodegenMixin:
                 self._retain_managed(adapter.args[1], field_type)
                 self._release_managed(builder.load(pointer, name="protocol_field_to_release"), field_type)
             finally:
-                self._builder = previous_builder
+                if previous_builder is missing_builder:
+                    del self._builder
+                else:
+                    self._builder = previous_builder
             builder.store(adapter.args[1], pointer)
             builder.ret_void()
         else:

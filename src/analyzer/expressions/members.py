@@ -3,7 +3,15 @@
 from __future__ import annotations
 
 from src.analyzer.schema import TypeMismatchError
-from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ModuleSymbol, ProtocolSymbol, RecordSymbol, VariableSymbol
+from src.analyzer.symbols import (
+    ClassSymbol,
+    FunctionSymbol,
+    ModuleSymbol,
+    ProtocolSymbol,
+    RecordSymbol,
+    VariableSymbol,
+    qualified_codegen_name,
+)
 from src.analyzer.types import (
     BOOL,
     INT64,
@@ -32,13 +40,14 @@ class MemberExpressionAnalyzerMixin:
         if node.value == "super" and self._class_stack:
             current = self._class_stack[-1]
             base_name = current.mro[1] if len(current.mro) > 1 else (current.bases[0] if current.bases else None)
-            base = self.current_scope.lookup(base_name) if base_name else None
+            base = current.base_symbols.get(base_name) or self.current_scope.lookup(base_name) if base_name else None
             member = node.children[0] if node.children else None
             if not isinstance(base, ClassSymbol) or member is None:
                 self._raise_error("super is only valid inside a derived class", node)
             method = self._find_method(base, str(member.value))
             if method is None or member.type != ASTType.CALL_EXPRESSION:
                 self._raise_error(f"Unknown super member '{member.value}'", member)
+            self._validate_class_member_visibility(base, str(member.value), method, member, "method")
             self._check_call(member, method.type, bound=not method.is_static)
             self._record_type(member, method.type.returns)
             self._record_type(node, method.type.returns)
@@ -49,22 +58,7 @@ class MemberExpressionAnalyzerMixin:
         if receiver is None and "receiver_type" not in node.metadata:
             self._raise_error(f"Undefined variable '{node.value}'", node)
         if isinstance(receiver, ModuleSymbol):
-            if not node.children:
-                self._record_type(node, receiver.type)
-                return node
-            member = node.children[0]
-            member_name = str(member.value)
-            symbol = receiver.members.get(member_name)
-            if symbol is None:
-                self._raise_error(f"Unknown member '{member_name}' on module '{receiver.name}'", member)
-            if isinstance(member, ASTNode) and member.type == ASTType.CALL_EXPRESSION:
-                if isinstance(symbol, FunctionSymbol) and symbol.is_builtin:
-                    for argument in member.children:
-                        self._safe_visit(argument.children[0] if argument.type == ASTType.NAMED_ARGUMENT else argument)
-                else:
-                    self._check_call(member, symbol.type, bound=False)
-            self._record_type(node, symbol.type.returns if isinstance(symbol.type, FunctionType) else symbol.type)
-            return node
+            return self._visit_module_member_access(node, receiver)
         receiver_type = node.metadata.get("receiver_type")
         if receiver_type is None:
             receiver_type = receiver.type
@@ -101,6 +95,7 @@ class MemberExpressionAnalyzerMixin:
             self._record_type(member, result_type)
             self._record_type(node, result_type)
             return node
+
         if isinstance(receiver_type, ArrayType) and node.children:
             member = node.children[0]
             if member.type != ASTType.CALL_EXPRESSION or str(member.value) not in {"contains", "get", "set", "len"}:
@@ -170,6 +165,80 @@ class MemberExpressionAnalyzerMixin:
             return node
         return self._visit_protocol_record_or_class_member(node, receiver, receiver_type)
 
+    def _visit_module_member_access(self, node: ASTNode, module: ModuleSymbol) -> ASTNode:
+        if not node.children:
+            self._record_type(node, module.type)
+            return node
+        member = node.children[0]
+        member_name = str(member.value)
+        symbol = module.members.get(member_name)
+        if symbol is None:
+            self._raise_error(f"Unknown member '{member_name}' on module '{module.name}'", member)
+        if member.type == ASTType.CLASS_MEMBER_ACCESS and member.children:
+            if isinstance(symbol, ClassSymbol):
+                self._record_type(member, symbol.type)
+                self._visit_protocol_record_or_class_member(member, symbol, symbol.type)
+                if member.children[0].type == ASTType.CALL_EXPRESSION:
+                    node.metadata["module_class_static_call"] = True
+                    node.metadata["module_class_static_owner"] = (
+                        member.children[0].metadata.get("resolved_method_owner") or symbol.name
+                    )
+                    node.metadata["module_class_static_symbol"] = symbol
+                self._record_type(node, self._node_type(member))
+                return node
+            if not isinstance(symbol, ModuleSymbol):
+                member.metadata["receiver_type"] = symbol.type
+                self._visit_ClassMemberAccess(member)
+                node.metadata["module_value_access"] = member
+                node.metadata["module_value_symbol"] = symbol
+                for key in ("module_value_access", "module_value_symbol"):
+                    if key in member.metadata:
+                        node.metadata[key] = member.metadata[key]
+                self._record_type(node, self._node_type(member))
+                return node
+            if not isinstance(symbol, ModuleSymbol):
+                self._raise_error(f"'{member_name}' is not a module", member)
+            self._record_type(member, symbol.type)
+            self._visit_module_member_access(member, symbol)
+            if member.metadata.get("module_member_call"):
+                node.metadata["module_member_call"] = True
+                node.metadata["codegen_name"] = member.metadata.get("codegen_name")
+                self._record_type(node, self._node_type(member))
+            else:
+                for key in ("module_class_static_call", "module_class_static_owner", "module_class_static_symbol"):
+                    if key in member.metadata:
+                        node.metadata[key] = member.metadata[key]
+                for key in ("module_member", "codegen_name", "resolved_symbol"):
+                    if key in member.metadata:
+                        node.metadata[key] = member.metadata[key]
+                self._record_type(node, self._node_type(member))
+            return node
+        if member.type == ASTType.CALL_EXPRESSION:
+            member.metadata["resolved_symbol"] = symbol
+            if isinstance(symbol, FunctionSymbol) and symbol.codegen_name is not None:
+                member.metadata["codegen_name"] = symbol.codegen_name
+            self._visit_CallExpression(member)
+            node.metadata["module_member_call"] = True
+            node.metadata["codegen_name"] = getattr(symbol, "codegen_name", None)
+            self._record_type(node, self._node_type(member))
+            return node
+        if isinstance(symbol, VariableSymbol) and member.type == ASTType.CLASS_MEMBER_ACCESS and member.children:
+            node.metadata["module_value_access"] = member
+            node.metadata["module_value_symbol"] = symbol
+        result_type = (
+            symbol.type
+            if isinstance(symbol, FunctionSymbol)
+            else symbol.type.returns
+            if isinstance(symbol.type, FunctionType)
+            else symbol.type
+        )
+        self._record_type(node, result_type)
+        if not isinstance(symbol, ModuleSymbol):
+            node.metadata["module_member"] = True
+            node.metadata["codegen_name"] = getattr(symbol, "codegen_name", None)
+            node.metadata["resolved_symbol"] = symbol
+        return node
+
     def _visit_protocol_record_or_class_member(
         self, node: ASTNode, receiver: object, receiver_type: SemanticType
     ) -> ASTNode:
@@ -179,7 +248,9 @@ class MemberExpressionAnalyzerMixin:
             and node.children
         ):
             protocol_type = receiver_type if isinstance(receiver_type, ProtocolType) else receiver_type.base
-            protocol = self.current_scope.lookup(protocol_type.name)
+            protocol = self.current_scope.lookup(protocol_type.name) or self._lookup_symbol_by_codegen_name(
+                protocol_type.name
+            )
             if not isinstance(protocol, ProtocolSymbol):
                 self._raise_error(f"Type '{receiver_type}' has no members", node)
             member = node.children[0]
@@ -257,7 +328,9 @@ class MemberExpressionAnalyzerMixin:
             return node
         record_type = receiver_type.base if isinstance(receiver_type, GenericType) else receiver_type
         if isinstance(record_type, RecordType):
-            record = self.current_scope.lookup(record_type.name)
+            record = self.current_scope.lookup(record_type.name) or self._lookup_symbol_by_codegen_name(
+                record_type.name
+            )
             if not isinstance(record, RecordSymbol):
                 self._raise_error(f"Type '{receiver_type}' has no members", node)
             member = node.children[0]
@@ -278,7 +351,11 @@ class MemberExpressionAnalyzerMixin:
             self._record_type(node, attribute_type)
             return node
         class_name = receiver_type.base.name if isinstance(receiver_type, GenericType) else receiver_type.name
-        class_symbol = self.current_scope.lookup(class_name) if hasattr(receiver_type, "name") else None
+        class_symbol = (
+            self.current_scope.lookup(class_name) or self._lookup_symbol_by_codegen_name(class_name)
+            if hasattr(receiver_type, "name")
+            else None
+        )
         if not isinstance(class_symbol, ClassSymbol):
             self._raise_error(f"Type '{receiver_type}' has no members", node)
         if not node.children:
@@ -294,12 +371,14 @@ class MemberExpressionAnalyzerMixin:
             method = self._find_method(class_symbol, member_name)
             if method is None:
                 self._raise_error(f"Unknown member '{member_name}' on '{class_symbol.name}'", member)
+            self._validate_class_member_visibility(class_symbol, member_name, method, member, "method")
             if method.is_static and not isinstance(receiver, ClassSymbol):
                 self._raise_error(f"Static method '{member_name}' must be called on its class", member)
             bindings = self._class_type_bindings(receiver_type, class_symbol)
             signature = self._method_signature(class_symbol, receiver_type, member_name, method.type, bindings)
             member.metadata["resolved_method_owner"] = self._method_owner(class_symbol, member_name)
             member.metadata["receiver_class"] = class_name
+            member.metadata["receiver_type"] = receiver_type
             if method.type_parameters:
                 for argument in member.children:
                     self._safe_visit(argument.children[0] if argument.type == ASTType.NAMED_ARGUMENT else argument)
@@ -312,6 +391,7 @@ class MemberExpressionAnalyzerMixin:
         attribute = self._find_attribute(class_symbol, member_name)
         if attribute is None:
             self._raise_error(f"Unknown member '{member_name}' on '{class_symbol.name}'", member)
+        self._validate_class_member_visibility(class_symbol, member_name, attribute, member, "attribute")
         if (
             self._constructor_initialized_fields is not None
             and not self._checking_assignment_target
@@ -328,6 +408,27 @@ class MemberExpressionAnalyzerMixin:
         self._record_type(node, attribute_type)
         return node
 
+    def _validate_class_member_visibility(
+        self,
+        class_symbol: ClassSymbol,
+        member_name: str,
+        member_symbol: FunctionSymbol | VariableSymbol,
+        node: ASTNode,
+        member_kind: str,
+    ) -> None:
+        if member_symbol.is_pub:
+            return
+        owner = class_symbol
+        member_table = "methods" if isinstance(member_symbol, FunctionSymbol) else "attributes"
+        if getattr(class_symbol, member_table).get(member_name) is not member_symbol:
+            for base_name in class_symbol.mro[1:] if class_symbol.mro else class_symbol.bases:
+                base = class_symbol.base_symbols.get(base_name) or self.current_scope.lookup(base_name)
+                if isinstance(base, ClassSymbol) and getattr(base, member_table).get(member_name) is member_symbol:
+                    owner = base
+                    break
+        if owner.codegen_name != qualified_codegen_name(self._module_namespace, owner.name):
+            self._raise_error(f"Cannot access private {member_kind} '{member_name}'", node)
+
     def _class_type_bindings(self, receiver_type: SemanticType, class_symbol: ClassSymbol) -> dict[str, SemanticType]:
         if not isinstance(receiver_type, GenericType):
             return {}
@@ -335,14 +436,14 @@ class MemberExpressionAnalyzerMixin:
 
     def _method_owner(self, class_symbol: ClassSymbol, name: str) -> str | None:
         for owner in class_symbol.mro or (class_symbol.name,):
-            symbol = self.current_scope.lookup(owner)
+            symbol = class_symbol.base_symbols.get(owner) or self.current_scope.lookup(owner)
             if isinstance(symbol, ClassSymbol) and name in symbol.methods:
                 return owner
         return None
 
     def _virtual_method_root(self, class_symbol: ClassSymbol, name: str) -> str:
         for owner in reversed(class_symbol.mro or (class_symbol.name,)):
-            symbol = self.current_scope.lookup(owner)
+            symbol = class_symbol.base_symbols.get(owner) or self.current_scope.lookup(owner)
             if isinstance(symbol, ClassSymbol) and name in symbol.methods:
                 return owner
         return class_symbol.name
@@ -353,7 +454,7 @@ class MemberExpressionAnalyzerMixin:
         if attribute is not None:
             return self._substitute_type(attribute.type, bindings)
         for index, base_name in enumerate(class_symbol.mro[1:] if class_symbol.mro else class_symbol.bases):
-            base = self.current_scope.lookup(base_name)
+            base = class_symbol.base_symbols.get(base_name) or self.current_scope.lookup(base_name)
             if not isinstance(base, ClassSymbol):
                 continue
             base_bindings = dict(bindings)
@@ -371,7 +472,7 @@ class MemberExpressionAnalyzerMixin:
         if method is not None:
             return method
         for base_name in class_symbol.mro[1:] if class_symbol.mro else class_symbol.bases:
-            base = self.current_scope.lookup(base_name)
+            base = class_symbol.base_symbols.get(base_name) or self.current_scope.lookup(base_name)
             if isinstance(base, ClassSymbol) and name in base.methods:
                 return base.methods[name]
         return None
@@ -381,7 +482,7 @@ class MemberExpressionAnalyzerMixin:
         if attribute is not None:
             return attribute
         for base_name in class_symbol.mro[1:] if class_symbol.mro else class_symbol.bases:
-            base = self.current_scope.lookup(base_name)
+            base = class_symbol.base_symbols.get(base_name) or self.current_scope.lookup(base_name)
             if isinstance(base, ClassSymbol) and name in base.attributes:
                 return base.attributes[name]
         return None

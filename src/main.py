@@ -22,10 +22,11 @@ from pathlib import Path
 from pprint import pprint
 
 from src import diagnostics
-from src.analyzer import SemanticAnalyzer
 from src.analyzer.schema import SemanticError, TypeMismatchError
-from src.codegen import CodeGenerator
+from src.codegen.base import CodegenError
 from src.lexer import Lexer
+from src.module_graph import load_module_graph, read_module_bytes
+from src.module_compiler import analyze_module_graph, compile_module_graph
 from src.parser import Parser
 from src.parser.schema import ParserError
 
@@ -131,17 +132,19 @@ def main():
         print(f"Error: File '{input_file}' is not a regular file.", file=sys.stderr)
         return 1
 
+    source_dir = input_file.parent.resolve()
+    source_path = source_dir / input_file.name
     try:
-        size = input_file.stat().st_size
-        if size > MAX_INPUT_BYTES:
-            print(f"Error: input file is too large ({size} bytes).", file=sys.stderr)
-            return 1
-        source_code = input_file.read_text()
-    except OSError as exc:
+        source_bytes = read_module_bytes(source_dir, source_path, MAX_INPUT_BYTES)
+        source_code = source_bytes.decode("utf-8")
+    except OverflowError:
+        print(f"Error: input file exceeds the {MAX_INPUT_BYTES}-byte size limit.", file=sys.stderr)
+        return 1
+    except (OSError, UnicodeError) as exc:
         print(f"Error reading file '{input_file}': {exc}", file=sys.stderr)
         return 1
 
-    source_dir = input_file.resolve().parent
+    size = len(source_bytes)
     build_dir_arg: Path = args.build_dir
     build_dir_path = build_dir_arg if build_dir_arg.is_absolute() else source_dir / build_dir_arg
     name = input_file.stem
@@ -208,10 +211,21 @@ def main():
             pprint(ast)
         ast_path.write_text(repr(ast))
 
-    analysis = None
+    module_graph = None
     if not errors and ast is not None:
         try:
-            analysis = SemanticAnalyzer(ast).analyze()
+            module_graph = load_module_graph(source_path, ast, MAX_INPUT_BYTES, entry_size=size)
+        except* (SemanticError, TypeMismatchError, ParserError, SyntaxError) as eg:
+            errors.extend(eg.exceptions)
+
+    analysis = None
+    module_analyses = None
+    if not errors and ast is not None:
+        try:
+            if module_graph is None:
+                raise RuntimeError("Module graph is missing after successful parsing")
+            module_analyses = analyze_module_graph(module_graph, source_dir)
+            analysis = module_analyses[module_graph.root_name]
         except* (SemanticError, TypeMismatchError) as eg:
             errors.extend(eg.exceptions)
     if not args.check and not errors:
@@ -233,7 +247,13 @@ def main():
             print(f"Error: {exc}", file=sys.stderr)
         return 1
 
-    llvm_ir = CodeGenerator(analysis).generate()
+    if module_graph is None or module_analyses is None:
+        raise RuntimeError("Module analysis is missing after successful semantic analysis")
+    try:
+        llvm_ir = compile_module_graph(module_graph, module_analyses)
+    except (CodegenError, RuntimeError) as error:
+        print(f"Error: LLVM code generation failed: {error}", file=sys.stderr)
+        return 1
     if args.verbose:
         print("\nLLVM IR:")
         print("-" * 20)

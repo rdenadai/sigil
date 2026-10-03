@@ -42,7 +42,7 @@ class FunctionsCodegenMixin:
         if not symbol or not isinstance(symbol.type, FunctionType):
             raise self._error(f"Missing signature for function '{declaration.name}'")
         signature = signature or symbol.type
-        function_name = function_name or declaration.name
+        function_name = function_name or getattr(symbol, "codegen_name", None) or declaration.name
         function_type = self._callable_function_type(signature)
         function = self.module.globals.get(function_name)
         if not isinstance(function, ir.Function):

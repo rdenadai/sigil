@@ -226,6 +226,16 @@ class CoreCodegenMixin:
                         environment, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), index)], inbounds=True
                     )
                     return self._builder.load(field_pointer, name=str(node.value))
+                symbol = node.metadata.get("resolved_symbol") or self._analysis["symbols"].get(str(node.value))
+                codegen_name = node.metadata.get("codegen_name")
+                if codegen_name and not isinstance(getattr(symbol, "type", None), FunctionType):
+                    constant_integer = getattr(symbol, "compile_time_integer", None)
+                    if constant_integer is not None and not getattr(symbol, "is_mutable", True):
+                        return ir.Constant(self._llvm_type(symbol.type), constant_integer)
+                    global_value = self.module.globals.get(codegen_name)
+                    if not isinstance(global_value, ir.GlobalVariable):
+                        global_value = ir.GlobalVariable(self.module, self._llvm_type(symbol.type), name=codegen_name)
+                    return self._builder.load(global_value, name=str(node.value))
                 recursive = getattr(self, "_recursive_functions", {}).get(str(node.value))
                 if recursive is not None:
                     function, environment, signature = recursive
@@ -233,7 +243,7 @@ class CoreCodegenMixin:
                         ir.Constant(self._callable_value_type(signature), None), function, 0, name="recursive_function"
                     )
                     return self._builder.insert_value(value, environment, 1, name="recursive_closure")
-                function_name = str(node.value)
+                function_name = node.metadata.get("codegen_name", str(node.value))
                 if node.metadata.get("local_function") and node.metadata.get("function_declaration_id") is not None:
                     function_name = f"{function_name}.local.{node.metadata['function_declaration_id']}"
                 resolved_type_arguments = node.metadata.get("resolved_type_arguments")
@@ -244,6 +254,16 @@ class CoreCodegenMixin:
                     )
                     function_name = self._specialized_function_name(function_name, resolved_type_arguments)
                 function = self.module.globals.get(function_name)
+                symbol = node.metadata.get("resolved_symbol") or self._analysis["symbols"].get(str(node.value))
+                if (
+                    not isinstance(function, ir.Function)
+                    and node.metadata.get("codegen_name")
+                    and isinstance(getattr(symbol, "type", None), FunctionType)
+                ):
+                    signature = self._substitute_type(
+                        node.metadata.get("specialized_signature", symbol.type), self._type_substitutions
+                    )
+                    function = ir.Function(self.module, self._callable_function_type(signature), name=function_name)
                 if isinstance(function, ir.Function):
                     signature = semantic_type
                     if not isinstance(signature, FunctionType):
@@ -326,7 +346,7 @@ class CoreCodegenMixin:
                 return self._emit_builtin_minmax(node, take_min=True)
             if node.value == "max" and self._is_builtin_call(node.value, node):
                 return self._emit_builtin_minmax(node, take_min=False)
-            constructor_name = str(node.value)
+            constructor_name = node.metadata.get("codegen_name", str(node.value))
             resolved_type_arguments = node.metadata.get("resolved_type_arguments")
             if resolved_type_arguments:
                 constructor_name = self._specialized_class_name(constructor_name, tuple(resolved_type_arguments))
@@ -368,7 +388,7 @@ class CoreCodegenMixin:
                 ):
                     result = self._builder.bitcast(result, llvm_type, name="base_constructor_result")
                 return result
-            function_name = str(node.value)
+            function_name = node.metadata.get("codegen_name", str(node.value))
             if node.metadata.get("local_function") and node.metadata.get("function_declaration_id") is not None:
                 function_name = f"{function_name}.local.{node.metadata['function_declaration_id']}"
             resolved_type_arguments = node.metadata.get("resolved_type_arguments")
@@ -378,6 +398,16 @@ class CoreCodegenMixin:
                 )
                 function_name = self._specialized_function_name(function_name, resolved_type_arguments)
             function = self.module.globals.get(function_name)
+            symbol = node.metadata.get("resolved_symbol") or self._analysis["symbols"].get(str(node.value))
+            if (
+                not isinstance(function, ir.Function)
+                and node.metadata.get("codegen_name")
+                and isinstance(getattr(symbol, "type", None), FunctionType)
+            ):
+                signature = self._substitute_type(
+                    node.metadata.get("specialized_signature", symbol.type), self._type_substitutions
+                )
+                function = ir.Function(self.module, self._callable_function_type(signature), name=function_name)
             arguments, temporaries = self._emit_call_arguments(
                 node.children,
                 node.metadata.get("bound_arguments"),

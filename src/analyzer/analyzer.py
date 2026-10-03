@@ -10,8 +10,16 @@ from src.analyzer.patterns import PatternAnalyzerMixin
 from src.analyzer.records import RecordAnalyzerMixin
 from src.analyzer.expressions import ExpressionAnalyzerMixin
 from src.analyzer.generics import GenericAnalyzerMixin
+from src.analyzer.schema import SemanticError
 from src.analyzer.statements import StatementAnalyzerMixin
-from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ProtocolSymbol, RecordSymbol
+from src.analyzer.symbols import (
+    ClassSymbol,
+    FunctionSymbol,
+    ModuleSymbol,
+    ProtocolSymbol,
+    RecordSymbol,
+    qualified_codegen_name,
+)
 from src.analyzer.types import (
     CALLABLE,
     ArrayType,
@@ -48,8 +56,23 @@ class SemanticAnalyzer(
 ):
     """Analyze a parsed AST and return a mapping-compatible result."""
 
-    def __init__(self, ast: dict[str, Any]):
+    def __init__(
+        self,
+        ast: dict[str, Any],
+        *,
+        modules: dict[str, ModuleSymbol] | None = None,
+        module_name: str | None = None,
+    ):
         super().__init__(ast)
+        self.modules = modules or {}
+        self.module_name = module_name or "main"
+        self._module_namespace = module_name
+        self.exported_symbols: dict[str, Any] = {}
+        for index, node in enumerate(ast.get("body", [])):
+            if node.type == ASTType.EXPORT_DECLARATION and node.value == "declaration":
+                declaration = node.children[0]
+                declaration.metadata["is_exported"] = True
+                ast["body"][index] = declaration
 
     def _register_builtins(self) -> None:
         stringable = ProtocolSymbol("Stringable", ProtocolType("Stringable"))
@@ -149,22 +172,24 @@ class SemanticAnalyzer(
             self._pop_type_parameters()
             if node.type == ASTType.MAIN_DECLARATION:
                 returns = INT32
-            self.current_scope.define(
+            function_symbol = FunctionSymbol(
                 name,
-                FunctionSymbol(
+                FunctionType(
                     name,
-                    FunctionType(
-                        name,
-                        params,
-                        returns,
-                        tuple(param.name for param in node.value.params),
-                        tuple(param.default for param in node.value.params),
-                    ),
-                    node,
-                    type_parameters=type_parameters,
-                    type_parameter_bounds=node.value.type_parameter_bounds,
+                    params,
+                    returns,
+                    tuple(param.name for param in node.value.params),
+                    tuple(param.default for param in node.value.params),
                 ),
+                node,
+                type_parameters=type_parameters,
+                type_parameter_bounds=node.value.type_parameter_bounds,
             )
+            if node.type == ASTType.MAIN_DECLARATION:
+                function_symbol.codegen_name = "main"
+            else:
+                function_symbol.codegen_name = qualified_codegen_name(self._module_namespace, name)
+            self.current_scope.define(name, function_symbol)
         for node in self._ast.get("body", []):
             if node.type in {ASTType.FUNCTION_DECLARATION, ASTType.MAIN_DECLARATION}:
                 symbol = self.current_scope.lookup(node.value.name)
@@ -179,22 +204,23 @@ class SemanticAnalyzer(
                 self._raise_error(f"Class '{node.value}' already declared", node)
             type_parameters = self._type_parameter_names(node.metadata.get("type_parameters", ()), node)
             bases = tuple(node.metadata.get("bases", ()))
-            self.current_scope.define(
+            symbol = ClassSymbol(
                 node.value,
-                ClassSymbol(
-                    node.value,
-                    ClassType(node.value, bases),
-                    bases=bases,
-                    type_parameters=type_parameters,
-                    type_parameter_bounds=node.metadata.get("type_parameter_bounds", ()),
-                    is_abstract=bool(node.metadata.get("is_abstract", False)),
-                ),
+                ClassType(node.value, bases),
+                bases=bases,
+                type_parameters=type_parameters,
+                type_parameter_bounds=node.metadata.get("type_parameter_bounds", ()),
+                is_abstract=bool(node.metadata.get("is_abstract", False)),
+                declaration=node,
             )
+            symbol.codegen_name = qualified_codegen_name(self._module_namespace, node.value)
+            symbol.type = ClassType(symbol.codegen_name, bases)
+            self.current_scope.define(node.value, symbol)
         for node in self._ast.get("body", []):
             if node.type == ASTType.CLASS_DECLARATION:
-                symbol = self.current_scope.lookup(node.value)
-                assert isinstance(symbol, ClassSymbol)
-                self._validate_type_parameter_bound_names(symbol, node)
+                class_symbol = self.current_scope.lookup(node.value)
+                assert isinstance(class_symbol, ClassSymbol)
+                self._validate_type_parameter_bound_names(class_symbol, node)
         self._resolve_class_bases()
         self._validate_class_mro()
 
@@ -205,15 +231,15 @@ class SemanticAnalyzer(
             if self.current_scope.contains_local(node.value):
                 self._raise_error(f"Record '{node.value}' already declared", node)
             type_parameters = self._type_parameter_names(node.metadata.get("type_parameters", ()), node)
-            self.current_scope.define(
+            record_symbol = RecordSymbol(
                 node.value,
-                RecordSymbol(
-                    node.value,
-                    RecordType(node.value),
-                    type_parameters=type_parameters,
-                    type_parameter_bounds=node.metadata.get("type_parameter_bounds", ()),
-                ),
+                RecordType(qualified_codegen_name(self._module_namespace, node.value)),
+                type_parameters=type_parameters,
+                type_parameter_bounds=node.metadata.get("type_parameter_bounds", ()),
+                declaration=node,
             )
+            record_symbol.codegen_name = qualified_codegen_name(self._module_namespace, node.value)
+            self.current_scope.define(node.value, record_symbol)
         for node in self._ast.get("body", []):
             if node.type == ASTType.RECORD_DECLARATION:
                 symbol = self.current_scope.lookup(node.value)
@@ -236,16 +262,16 @@ class SemanticAnalyzer(
                     name for index, name in enumerate(associated_types) if name in associated_types[:index]
                 )
                 self._raise_error(f"Duplicate associated type '{duplicate}'", node)
-            self.current_scope.define(
+            protocol_symbol = ProtocolSymbol(
                 name,
-                ProtocolSymbol(
-                    name,
-                    ProtocolType(name, type_parameters),
-                    type_parameters=type_parameters,
-                    type_parameter_bounds=node.value.type_parameter_bounds,
-                    associated_types=associated_types,
-                ),
+                ProtocolType(qualified_codegen_name(self._module_namespace, name), type_parameters),
+                type_parameters=type_parameters,
+                type_parameter_bounds=node.value.type_parameter_bounds,
+                associated_types=associated_types,
+                declaration=node,
             )
+            protocol_symbol.codegen_name = qualified_codegen_name(self._module_namespace, name)
+            self.current_scope.define(name, protocol_symbol)
         for node in self._ast.get("body", []):
             if node.type == ASTType.PROTOCOL_DECLARATION:
                 symbol = self.current_scope.lookup(node.value.name)
@@ -258,7 +284,9 @@ class SemanticAnalyzer(
         }
         nodes = {node.value: node for node in self._ast.get("body", []) if node.type == ASTType.CLASS_DECLARATION}
         for name, symbol in classes.items():
-            node = nodes[name]
+            node = nodes.get(name)
+            if node is None:
+                continue
             self._push_type_parameters(symbol.type_parameters)
             self._forwarded_type_parameter_bounds = dict(
                 zip(symbol.type_parameters, symbol.type_parameter_bounds, strict=True)
@@ -297,6 +325,12 @@ class SemanticAnalyzer(
                     substitutions.append(dict(zip(base_symbol.type_parameters, arguments, strict=True)))
                 symbol.base_types = tuple(base_types)
                 symbol.base_substitutions = tuple(substitutions)
+                symbol.base_symbols = {}
+                for base_name in symbol.bases:
+                    resolved_base_symbol = self.current_scope.lookup(base_name)
+                    if isinstance(resolved_base_symbol, ClassSymbol):
+                        symbol.base_symbols[base_name] = resolved_base_symbol
+                        symbol.base_symbols.update(resolved_base_symbol.base_symbols)
             finally:
                 self._forwarded_type_parameter_bounds = {}
                 self._pop_type_parameters()
@@ -310,6 +344,9 @@ class SemanticAnalyzer(
 
         def linearize(name: str) -> tuple[str, ...]:
             symbol = classes[name]
+            if name not in nodes:
+                inherited_mro = symbol.mro or (symbol.name, *symbol.bases)
+                return (name, *inherited_mro[1:]) if symbol.name != name else inherited_mro
             if symbol.mro:
                 return symbol.mro
             if name in resolving:
@@ -349,6 +386,9 @@ class SemanticAnalyzer(
 
     def analyze(self):
         self._register_builtins()
+        self._predeclare_imports()
+        if self.diagnostics:
+            return self._finish()
         self._predeclare_protocols()
         self._predeclare_records()
         self._predeclare_classes()
@@ -370,13 +410,37 @@ class SemanticAnalyzer(
             if isinstance(class_symbol, ClassSymbol):
                 self._record_implicit_protocol_implementations(node, class_symbol)
         self._validate_abstract_classes()
+        for node in self._ast.get("body", []):
+            if node.metadata.get("is_exported"):
+                name = node.value.name if hasattr(node.value, "name") else str(node.value)
+                symbol = self.current_scope.lookup(name)
+                if symbol is not None:
+                    self.exported_symbols[name] = symbol
+        self.exported_symbols.update(self._ast.get("module_exports", {}))
         return result
 
+    def _predeclare_imports(self) -> None:
+        for node in self._ast.get("body", []):
+            if node.type == ASTType.IMPORT_STATEMENT:
+                try:
+                    self._visit_ImportStatement(node)
+                except SemanticError as error:
+                    self.diagnostics.append(error)
+                    self._error_nodes.add(id(node))
+                self._predeclared_imports.add(id(node))
+
     def _validate_record_cycles(self) -> None:
-        records = {
-            name: symbol for name, symbol in self.current_scope.symbols.items() if isinstance(symbol, RecordSymbol)
-        }
+        records: dict[str, RecordSymbol] = {}
+        unique_records: dict[int, RecordSymbol] = {}
+        for name, symbol in self.current_scope.symbols.items():
+            if isinstance(symbol, RecordSymbol):
+                records[name] = symbol
+                records[symbol.codegen_name or name] = symbol
+                unique_records[id(symbol)] = symbol
         nodes = {node.value: node for node in self._ast.get("body", []) if node.type == ASTType.RECORD_DECLARATION}
+        for symbol in unique_records.values():
+            if symbol.codegen_name and symbol.declaration is not None:
+                nodes[symbol.codegen_name] = symbol.declaration
 
         def type_depth(semantic_type: SemanticType) -> int:
             if isinstance(semantic_type, GenericType):
@@ -442,16 +506,21 @@ class SemanticAnalyzer(
                 for member in semantic_type.members:
                     visit_type(member, path, node)
 
-        for name, symbol in records.items():
-            visit_record(symbol.type, (), nodes[name])
+        for symbol in unique_records.values():
+            node = symbol.declaration or nodes[symbol.name]
+            visit_record(symbol.type, (), node)
 
     def _validate_class_field_cycles(self, roots: tuple[SemanticType, ...], node: ASTNode) -> None:
-        classes = {
-            name: symbol for name, symbol in self.current_scope.symbols.items() if isinstance(symbol, ClassSymbol)
-        }
+        classes: dict[str, ClassSymbol] = {}
+        for name, symbol in self.current_scope.symbols.items():
+            if isinstance(symbol, ClassSymbol):
+                classes[name] = symbol
+                classes[symbol.codegen_name or name] = symbol
         records = {
             name: symbol for name, symbol in self.current_scope.symbols.items() if isinstance(symbol, RecordSymbol)
         }
+        for symbol in tuple(records.values()):
+            records[symbol.codegen_name or symbol.name] = symbol
 
         def class_name(semantic_type: SemanticType) -> str | None:
             if isinstance(semantic_type, ClassType):
@@ -580,7 +649,10 @@ class SemanticAnalyzer(
                 continue
             abstract_methods: dict[str, FunctionSymbol] = {}
             for owner_name in reversed(symbol.mro or (name,)):
-                owner = self.current_scope.lookup(owner_name)
+                owner = symbol if owner_name == symbol.name else symbol.base_symbols.get(owner_name)
+                if not isinstance(owner, ClassSymbol):
+                    scoped_owner = self.current_scope.lookup(owner_name)
+                    owner = scoped_owner if isinstance(scoped_owner, ClassSymbol) else None
                 if not isinstance(owner, ClassSymbol):
                     continue
                 for method_name, method in owner.methods.items():

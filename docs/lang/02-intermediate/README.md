@@ -10,7 +10,7 @@ pipelines, and object-oriented code.
 2. [Ranges and iteration](02-ranges.md) - implemented
 3. [Pipe expressions](03-pipes.md) - implemented
 4. [Classes and inheritance](04-classes.md) - implemented
-5. [Modules and imports](05-modules.md) - partial
+5. [Modules and imports](05-modules.md) - implemented
 6. [Decorators](06-decorators.md) - partial; parser-supported
 7. [Pattern matching](07-match.md) - partial
 

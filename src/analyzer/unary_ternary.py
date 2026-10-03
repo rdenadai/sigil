@@ -38,6 +38,10 @@ class UnaryTernaryAnalyzerMixin:
             target = node.children[0]
             if target.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
                 self._raise_error("Postfix increment requires mutable assignable target", node, TypeMismatchError)
+            if target.type == ASTType.CLASS_MEMBER_ACCESS and target.metadata.get("module_member"):
+                module_member = target.metadata.get("resolved_symbol")
+                if not isinstance(module_member, VariableSymbol) or not module_member.is_mutable:
+                    self._raise_error("Postfix increment requires mutable target", node, TypeMismatchError)
             if target.type == ASTType.CLASS_MEMBER_ACCESS and target.children and target.children[0].children:
                 self._raise_error("Postfix increment requires mutable assignable target", node, TypeMismatchError)
             symbol = self.current_scope.lookup(str(target.value))

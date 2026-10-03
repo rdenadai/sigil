@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -8,6 +9,16 @@ from tests.e2e.native_harness import E2E_SKIP, run_program
 
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
+
+
+def _llvm_function(ir_text: str, name: str) -> str:
+    match = re.search(
+        rf'^define\b[^\n]*@"?{re.escape(name)}"?\([^\n]*\) \{{.*?^\}}',
+        ir_text,
+        re.MULTILINE | re.DOTALL,
+    )
+    assert match is not None, f"LLVM function '{name}' not found"
+    return match.group()
 
 
 def test_native_result_try_success_path(tmp_path: Path) -> None:
@@ -392,9 +403,9 @@ def test_native_unhandled_try_releases_protected_managed_local(tmp_path: Path) -
 
     assert result.returncode == 0, result.stderr
     assert result.stdout == "finally\ntrue\n"
-    compute_ir = (tmp_path / "build" / "program.ll").read_text().split('define {i8, i32, i8*} @"compute"', 1)[1]
+    compute_ir = _llvm_function((tmp_path / "build" / "program.ll").read_text(), "compute")
     error_finally_ir = compute_ir.split("try_finally_error:", 1)[1].split("try_merge:", 1)[0]
-    assert 'call void @"sigil_list_release"' in error_finally_ir
+    assert re.search(r'call void @"?sigil_list_release"?\(', error_finally_ir)
 
 
 def test_native_result_catch_body_error_does_not_reenter_same_catch(tmp_path: Path) -> None:
@@ -442,8 +453,8 @@ def test_native_error_in_catch_releases_catch_local_before_propagating(tmp_path:
 
     assert result.returncode == 0, result.stderr
     assert result.stdout == "true\n"
-    compute_ir = (tmp_path / "build" / "program.ll").read_text().split('define {i8, i32, i8*} @"compute"', 1)[1]
-    assert 'call void @"sigil_list_release"' in compute_ir
+    compute_ir = _llvm_function((tmp_path / "build" / "program.ll").read_text(), "compute")
+    assert re.search(r'call void @"?sigil_list_release"?\(', compute_ir)
 
 
 def test_native_result_catch_error_runs_own_finally_before_outer_catch(tmp_path: Path) -> None:
@@ -871,9 +882,9 @@ def test_native_catch_return_releases_managed_locals_created_before_error(tmp_pa
 
     assert result.returncode == 0, result.stderr
     assert result.stdout == "true\n"
-    compute_ir = (tmp_path / "build" / "program.ll").read_text().split('define {i8, i32, i8*} @"compute"', 1)[1]
+    compute_ir = _llvm_function((tmp_path / "build" / "program.ll").read_text(), "compute")
     catch_ir = compute_ir.split("try_catch_0:", 1)[1].split("try_next_catch_0:", 1)[0]
-    assert 'call void @"sigil_list_release"' in catch_ir
+    assert re.search(r'call void @"?sigil_list_release"?\(', catch_ir)
 
 
 def test_native_catch_fallthrough_does_not_release_skipped_local(tmp_path: Path) -> None:

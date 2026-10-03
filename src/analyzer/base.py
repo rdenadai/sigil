@@ -5,7 +5,15 @@ from __future__ import annotations
 from typing import Any, Callable
 
 from src.analyzer.result import AnalysisResult
-from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ProtocolSymbol, RecordSymbol, SymbolTable
+from src.analyzer.symbols import (
+    ClassSymbol,
+    FunctionSymbol,
+    ModuleSymbol,
+    ProtocolSymbol,
+    RecordSymbol,
+    Symbol,
+    SymbolTable,
+)
 from src.analyzer.types import (
     BOOL,
     AssociatedType,
@@ -111,6 +119,7 @@ class AnalyzerBase(NodeVisitor):
         self._class_stack: list[Any] = []
         self._error_nodes: set[int] = set()
         self.modules: dict[str, Any] = {}
+        self._predeclared_imports: set[int] = set()
         self._type_parameters: list[dict[str, TypeParameterType]] = []
         self._expected_expression_type: SemanticType | None = None
         self._protocol_self_type: SemanticType | None = None
@@ -218,6 +227,26 @@ class AnalyzerBase(NodeVisitor):
         for parameters in reversed(self._type_parameters):
             if name in parameters:
                 return parameters[name]
+        return None
+
+    def _lookup_symbol_by_codegen_name(self, name: str) -> Symbol | None:
+        scope: SymbolTable | None = self.current_scope
+        seen: set[int] = set()
+        while scope is not None:
+            pending = list(scope.symbols.values())
+            if scope is self.current_scope:
+                pending.extend(getattr(self, "modules", {}).values())
+            while pending:
+                symbol = pending.pop()
+                if id(symbol) in seen:
+                    continue
+                seen.add(id(symbol))
+                if getattr(symbol, "codegen_name", None) == name:
+                    return symbol
+                if isinstance(symbol, ModuleSymbol):
+                    pending.extend(symbol.members.values())
+                    pending.extend(symbol.codegen_symbols.values())
+            scope = scope.enclosing_scope
         return None
 
     def _type_parameter_bound(self, name: str) -> ProtocolSymbol | None:
@@ -493,20 +522,27 @@ class AnalyzerBase(NodeVisitor):
         if isinstance(target, GenericType) and isinstance(target.base, ClassType):
             actual = value.base if isinstance(value, GenericType) else value
             if isinstance(actual, ClassType):
-                class_symbol = self.current_scope.lookup(actual.name)
-                if isinstance(class_symbol, ClassSymbol) and target.base.name in class_symbol.mro:
+                class_symbol = self.current_scope.lookup(actual.name) or self._lookup_symbol_by_codegen_name(
+                    actual.name
+                )
+                target_symbol = self.current_scope.lookup(target.base.name) or self._lookup_symbol_by_codegen_name(
+                    target.base.name
+                )
+                target_name = target_symbol.name if isinstance(target_symbol, ClassSymbol) else target.base.name
+                if isinstance(class_symbol, ClassSymbol) and target_name in class_symbol.mro:
                     bindings = self._base_type_bindings(
-                        class_symbol, target.base.name, value if isinstance(value, GenericType) else actual
+                        class_symbol, target_name, value if isinstance(value, GenericType) else actual
                     )
-                    actual_arguments = tuple(
-                        bindings[name]
-                        for name in getattr(self.current_scope.lookup(target.base.name), "type_parameters", ())
-                    )
+                    actual_arguments = tuple(bindings[name] for name in getattr(target_symbol, "type_parameters", ()))
                     return len(actual_arguments) == len(target.arguments) and all(
                         self._is_assignable(expected, actual_argument, node)
                         for expected, actual_argument in zip(target.arguments, actual_arguments, strict=True)
                     )
-                if isinstance(value, GenericType) and actual.name == target.base.name:
+                if isinstance(value, GenericType) and (
+                    actual.name == target.base.name
+                    or isinstance(target_symbol, ClassSymbol)
+                    and actual.name == target_symbol.type.name
+                ):
                     return len(target.arguments) == len(value.arguments) and all(
                         self._is_assignable(expected, actual_argument, node)
                         for expected, actual_argument in zip(target.arguments, value.arguments, strict=True)
@@ -575,7 +611,9 @@ class AnalyzerBase(NodeVisitor):
             isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, RecordType)
         ):
             record_type = semantic_type.base if isinstance(semantic_type, GenericType) else semantic_type
-            symbol = self.current_scope.lookup(record_type.name)
+            symbol = self.current_scope.lookup(record_type.name) or self._lookup_symbol_by_codegen_name(
+                record_type.name
+            )
             bindings = (
                 dict(zip(symbol.type_parameters, semantic_type.arguments, strict=True))
                 if isinstance(semantic_type, GenericType)
@@ -600,8 +638,12 @@ class AnalyzerBase(NodeVisitor):
             return
         if not isinstance(actual_type, ClassType):
             self._raise_error(f"Type '{value_type}' does not conform to protocol '{protocol_type.name}'", node)
-        class_symbol = self.current_scope.lookup(actual_type.name)
-        protocol_symbol = self.current_scope.lookup(protocol_type.name)
+        class_symbol = self.current_scope.lookup(actual_type.name) or self._lookup_symbol_by_codegen_name(
+            actual_type.name
+        )
+        protocol_symbol = self.current_scope.lookup(protocol_type.name) or self._lookup_symbol_by_codegen_name(
+            protocol_type.name
+        )
         if not isinstance(class_symbol, ClassSymbol) or not isinstance(protocol_symbol, ProtocolSymbol):
             self._raise_error(f"Type '{value_type}' does not conform to protocol '{protocol_type.name}'", node)
         bindings = dict(zip(protocol_symbol.type_parameters, protocol_arguments, strict=True))
@@ -656,7 +698,14 @@ class AnalyzerBase(NodeVisitor):
                 (
                     owner.attributes[name]
                     for owner_name in (class_symbol.name,) + class_symbol.mro[1:]
-                    if isinstance(owner := self.current_scope.lookup(owner_name), ClassSymbol)
+                    if isinstance(
+                        owner := (
+                            class_symbol
+                            if owner_name == class_symbol.name
+                            else self.current_scope.lookup(owner_name) or class_symbol.base_symbols.get(owner_name)
+                        ),
+                        ClassSymbol,
+                    )
                     and name in owner.attributes
                 ),
                 None,
@@ -667,7 +716,14 @@ class AnalyzerBase(NodeVisitor):
                 (
                     owner_name
                     for owner_name in (class_symbol.name,) + class_symbol.mro[1:]
-                    if isinstance(owner := self.current_scope.lookup(owner_name), ClassSymbol)
+                    if isinstance(
+                        owner := (
+                            class_symbol
+                            if owner_name == class_symbol.name
+                            else self.current_scope.lookup(owner_name) or class_symbol.base_symbols.get(owner_name)
+                        ),
+                        ClassSymbol,
+                    )
                     and name in owner.attributes
                 ),
                 class_symbol.name,
@@ -684,7 +740,15 @@ class AnalyzerBase(NodeVisitor):
                 (
                     owner.methods[name]
                     for owner_name in (class_symbol.name,) + class_symbol.mro[1:]
-                    if isinstance(owner := self.current_scope.lookup(owner_name), ClassSymbol) and name in owner.methods
+                    if isinstance(
+                        owner := (
+                            class_symbol
+                            if owner_name == class_symbol.name
+                            else self.current_scope.lookup(owner_name) or class_symbol.base_symbols.get(owner_name)
+                        ),
+                        ClassSymbol,
+                    )
+                    and name in owner.methods
                 ),
                 None,
             )
@@ -695,7 +759,15 @@ class AnalyzerBase(NodeVisitor):
                 (
                     owner_name
                     for owner_name in (class_symbol.name,) + class_symbol.mro[1:]
-                    if isinstance(owner := self.current_scope.lookup(owner_name), ClassSymbol) and name in owner.methods
+                    if isinstance(
+                        owner := (
+                            class_symbol
+                            if owner_name == class_symbol.name
+                            else self.current_scope.lookup(owner_name) or class_symbol.base_symbols.get(owner_name)
+                        ),
+                        ClassSymbol,
+                    )
+                    and name in owner.methods
                 ),
                 class_symbol.name,
             )
@@ -735,8 +807,12 @@ class AnalyzerBase(NodeVisitor):
         associated_bindings: dict[str, SemanticType],
     ) -> None:
         record_type = value_type.base if isinstance(value_type, GenericType) else value_type
-        record_symbol = self.current_scope.lookup(record_type.name)
-        protocol_symbol = self.current_scope.lookup(protocol_type.name)
+        record_symbol = self.current_scope.lookup(record_type.name) or self._lookup_symbol_by_codegen_name(
+            record_type.name
+        )
+        protocol_symbol = self.current_scope.lookup(protocol_type.name) or self._lookup_symbol_by_codegen_name(
+            protocol_type.name
+        )
         if not isinstance(record_symbol, RecordSymbol) or not isinstance(protocol_symbol, ProtocolSymbol):
             self._raise_error(f"Type '{value_type}' does not conform to protocol '{protocol_type.name}'", node)
         if protocol_symbol.methods:

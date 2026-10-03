@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from llvmlite import ir
 
+from src.analyzer.symbols import module_initializer_name
 from src.analyzer.types import (
     ArrayType,
     ClassType,
@@ -189,6 +190,12 @@ class OwnershipCodegenMixin:
         self._loop_targets = []
         self._is_constructor = False
         self._is_main = True
+        for module_name in self._module_initializers:
+            function_name = module_initializer_name(module_name)
+            initializer = self.module.globals.get(function_name)
+            if not isinstance(initializer, ir.Function):
+                initializer = ir.Function(self.module, ir.FunctionType(ir.VoidType(), ()), name=function_name)
+            self._builder.call(initializer, ())
         main_returns_result = node.value.return_type_name == "Result"
         self._current_return_type = ResultType(NONE, ClassType("PipelineError")) if main_returns_result else None
         for statement in node.children:
@@ -247,6 +254,41 @@ class OwnershipCodegenMixin:
                 raise self._error(f"Unsupported statement in main: {statement.type}")
         self._release_lists()
         builder.ret(ir.Constant(int32, 0))
+
+    def _emit_module_initializer(self) -> None:
+        function_name = module_initializer_name(self._module_name)
+        function = ir.Function(self.module, ir.FunctionType(ir.VoidType(), ()), name=function_name)
+        self._builder = ir.IRBuilder(function.append_basic_block("entry"))
+        self._locals = {}
+        self._local_semantic_types = {}
+        self._list_locals = []
+        self._set_locals = []
+        self._map_locals = []
+        self._class_locals = []
+        self._option_locals = []
+        self._expression_temporaries = []
+        self._closure_locals = {}
+        self._loop_targets = []
+        self._is_constructor = False
+        self._is_main = False
+        self._module_initializing = True
+        try:
+            for statement in self._ast.get("body", []):
+                if statement.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}:
+                    self._emit_declaration(statement)
+                elif statement.type == ASTType.ASSIGNMENT_EXPRESSION:
+                    self._emit_assignment(statement)
+                elif statement.type in {
+                    ASTType.CALL_EXPRESSION,
+                    ASTType.CLASS_MEMBER_ACCESS,
+                    ASTType.UNARY_EXPRESSION,
+                    ASTType.TERNARY_EXPRESSION,
+                }:
+                    value = self._emit_expression(statement)
+                    self._release_managed(value, self._analysis["node_types"].get(id(statement)))
+            self._builder.ret_void()
+        finally:
+            self._module_initializing = False
 
     def _managed_runtime(self, semantic_type, operation: str):
         if isinstance(semantic_type, TupleType) and semantic_type.variadic:

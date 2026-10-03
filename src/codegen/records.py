@@ -28,15 +28,27 @@ class RecordCodegenMixin:
             if node.type != ASTType.RECORD_DECLARATION:
                 continue
             symbol = self._analysis["symbols"].get(node.value)
-            specializations = {()}
+            specializations: set[tuple[SemanticType, ...]] = {()}
             if getattr(symbol, "type_parameters", ()):
                 specializations = self._record_specializations(node.value)
             for arguments in specializations:
-                name = self._specialized_record_name(str(node.value), arguments) if arguments else str(node.value)
+                base_name = getattr(symbol, "codegen_name", None) or str(node.value)
+                name = self._specialized_record_name(base_name, arguments) if arguments else base_name
                 layouts[name] = (node, tuple(arguments))
         pending = list(layouts.values())
-        for symbol in self._analysis["symbols"].values():
+        for alias, symbol in self._analysis["symbols"].items():
             if isinstance(symbol, RecordSymbol):
+                if symbol.declaration is not None:
+                    base_name = symbol.codegen_name or alias
+                    imported_specializations: set[tuple[SemanticType, ...]] = (
+                        self._record_specializations(base_name) if symbol.type_parameters else {()}
+                    )
+                    record_node = self._record_declaration_node(base_name)
+                    for arguments in imported_specializations:
+                        name = self._specialized_record_name(base_name, tuple(arguments)) if arguments else base_name
+                        if name not in layouts:
+                            layouts[name] = (record_node, tuple(arguments))
+                            pending.append((record_node, tuple(arguments)))
                 for field in symbol.fields.values():
                     self._collect_record_layouts(field.type, {}, layouts, pending)
             elif hasattr(symbol, "attributes"):
@@ -49,6 +61,8 @@ class RecordCodegenMixin:
         while pending:
             node, arguments = pending.pop()
             symbol = self._analysis["symbols"].get(node.value)
+            if not isinstance(symbol, RecordSymbol):
+                symbol = self._symbol_by_codegen_name(node.metadata.get("codegen_name", ""))
             substitutions = dict(zip(getattr(symbol, "type_parameters", ()), arguments, strict=True))
             for field in symbol.fields.values() if isinstance(symbol, RecordSymbol) else ():
                 self._collect_record_layouts(field.type, substitutions, layouts, pending)
@@ -66,22 +80,18 @@ class RecordCodegenMixin:
     ) -> None:
         semantic_type = self._substitute_type(semantic_type, substitutions)
         if isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, RecordType):
-            record_node = next(
-                node
-                for node in self._ast.get("body", [])
-                if node.type == ASTType.RECORD_DECLARATION and node.value == semantic_type.base.name
-            )
+            if self._has_type_parameter(semantic_type.arguments):
+                return
+            record_node = self._record_declaration_node(semantic_type.base.name)
             name = self._specialized_record_name(semantic_type.base.name, tuple(semantic_type.arguments))
             if name not in layouts:
                 layouts[name] = (record_node, tuple(semantic_type.arguments))
                 pending.append((record_node, tuple(semantic_type.arguments)))
         elif isinstance(semantic_type, RecordType):
-            record_node = next(
-                node
-                for node in self._ast.get("body", [])
-                if node.type == ASTType.RECORD_DECLARATION and node.value == semantic_type.name
-            )
-            layouts.setdefault(semantic_type.name, (record_node, ()))
+            record_node = self._record_declaration_node(semantic_type.name)
+            if semantic_type.name not in layouts:
+                layouts[semantic_type.name] = (record_node, ())
+                pending.append((record_node, ()))
         for attribute in ("inner", "success", "error", "element", "key", "value", "returns"):
             nested = getattr(semantic_type, attribute, None)
             if isinstance(nested, SemanticType):
@@ -91,8 +101,37 @@ class RecordCodegenMixin:
                 if isinstance(nested, SemanticType):
                     self._collect_record_layouts(nested, {}, layouts, pending)
 
+    def _record_declaration_node(self, name: str) -> ASTNode:
+        for node in self._ast.get("body", []):
+            if node.type == ASTType.RECORD_DECLARATION:
+                symbol = self._analysis["symbols"].get(node.value)
+                if getattr(symbol, "codegen_name", node.value) == name:
+                    return node
+        for alias, symbol in self._analysis["symbols"].items():
+            if not isinstance(symbol, RecordSymbol) or symbol.codegen_name != name or symbol.declaration is None:
+                continue
+            declaration = symbol.declaration
+            return ASTNode(
+                type=ASTType.RECORD_DECLARATION,
+                value=alias,
+                children=declaration.children,
+                token=declaration.token,
+                metadata=declaration.metadata,
+            )
+        symbol = self._analysis.get("module_record_symbols", {}).get(name)
+        if isinstance(symbol, RecordSymbol) and symbol.declaration is not None:
+            declaration = symbol.declaration
+            return ASTNode(
+                type=ASTType.RECORD_DECLARATION,
+                value=symbol.name,
+                children=declaration.children,
+                token=declaration.token,
+                metadata={**declaration.metadata, "codegen_name": symbol.codegen_name},
+            )
+        raise self._error(f"Missing record declaration '{name}'")
+
     def _record_specializations(self, record_name: str) -> set[tuple[SemanticType, ...]]:
-        specializations: set[tuple[SemanticType, ...]] = set()
+        specializations: set[tuple[SemanticType, ...]] = set(self._extra_record_specializations.get(record_name, ()))
         for node in self._nodes(self._ast):
             semantic_type = self._analysis["node_types"].get(id(node))
             if (
@@ -132,7 +171,11 @@ class RecordCodegenMixin:
         return f"{type(argument).__name__[:1]}{len(text)}_{escaped}"
 
     def _emit_record_layout(self, node: ASTNode, layout_name: str, type_arguments: tuple[SemanticType, ...]) -> None:
-        symbol = self._analysis["symbols"].get(node.value)
+        symbol = self._symbol_by_codegen_name(node.metadata.get("codegen_name", "")) or self._analysis["symbols"].get(
+            node.value
+        )
+        if not isinstance(symbol, RecordSymbol):
+            symbol = symbol or self._symbol_by_codegen_name(layout_name.split(".", 1)[0])
         if not isinstance(symbol, RecordSymbol):
             raise self._error(f"Missing record symbol '{node.value}'")
         substitutions = dict(zip(symbol.type_parameters, type_arguments, strict=True))
@@ -171,7 +214,11 @@ class RecordCodegenMixin:
         value = ir.Constant(self._record_types[layout_name], None)
         substitutions = {}
         if isinstance(semantic_type, GenericType):
-            symbol = self._analysis["symbols"][semantic_type.base.name]
+            symbol = self._analysis["symbols"].get(semantic_type.base.name) or self._symbol_by_codegen_name(
+                semantic_type.base.name
+            )  # type: ignore[attr-defined]
+            if not isinstance(symbol, RecordSymbol):
+                raise self._error(f"Missing record symbol '{semantic_type.base.name}'")
             substitutions = dict(zip(symbol.type_parameters, semantic_type.arguments, strict=True))
         previous = self._type_substitutions
         self._type_substitutions = substitutions

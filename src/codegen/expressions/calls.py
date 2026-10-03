@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from llvmlite import ir
 
-from src.analyzer.symbols import ClassSymbol
+from src.analyzer.symbols import ClassSymbol, FunctionSymbol, VariableSymbol
 from src.analyzer.types import (
     BOOL,
     BYTE,
@@ -14,6 +14,7 @@ from src.analyzer.types import (
     ClassType,
     EntryType,
     CollectionType,
+    FunctionType,
     GenericType,
     RecordType,
     MapType,
@@ -25,23 +26,206 @@ from src.parser.schema import ASTNode, ASTType
 
 
 class CallsCodegenMixin:
+    def _emit_implicit_class_constructor(
+        self, class_name: str, symbol: ClassSymbol, substitutions: dict[str, SemanticType]
+    ) -> None:
+        class_type = self._class_types[class_name]
+        constructor = ir.Function(self.module, ir.FunctionType(class_type.as_pointer(), ()), name=f"{class_name}.new")
+        state_names = (
+            "_builder",
+            "_locals",
+            "_local_semantic_types",
+            "_list_locals",
+            "_set_locals",
+            "_map_locals",
+            "_class_locals",
+            "_option_locals",
+            "_expression_temporaries",
+            "_closure_locals",
+            "_loop_targets",
+            "_is_constructor",
+            "_is_main",
+            "_current_class",
+            "_current_return_type",
+            "_type_substitutions",
+        )
+        missing = object()
+        state = {name: getattr(self, name, missing) for name in state_names}
+        self._builder = ir.IRBuilder(constructor.append_basic_block("entry"))
+        self._locals = {}
+        self._local_semantic_types = {}
+        self._list_locals = []
+        self._set_locals = []
+        self._map_locals = []
+        self._class_locals = []
+        self._option_locals = []
+        self._expression_temporaries = []
+        self._closure_locals = {}
+        self._loop_targets = []
+        self._is_constructor = False
+        self._is_main = False
+        self._current_class = symbol.name
+        self._current_return_type = symbol.type
+        self._type_substitutions = substitutions
+        try:
+            instance = self._emit_empty_class_instance(class_name, class_type.as_pointer(), substitutions)
+            self._builder.ret(instance)
+        finally:
+            for name, value in state.items():
+                if value is missing:
+                    delattr(self, name)
+                else:
+                    setattr(self, name, value)
+
     def _emit_member_access(
         self, node: ASTNode, receiver_override=None, receiver_type_override=None, receiver_slot_override=None
     ) -> ir.Value:
         """Emit LLVM for member access and method dispatch."""
+        if node.metadata.get("module_value_access"):
+            symbol = node.metadata["module_value_symbol"]
+            codegen_name = symbol.codegen_name
+            global_value = self.module.globals.get(codegen_name)
+            if not isinstance(global_value, ir.GlobalVariable):
+                global_value = ir.GlobalVariable(self.module, self._llvm_type(symbol.type), name=codegen_name)
+            receiver = self._builder.load(global_value, name=str(node.value))
+            return self._emit_member_access(node.metadata["module_value_access"], receiver, symbol.type)
+        if node.metadata.get("module_class_static_call"):
+            access = node
+            while access.children and access.children[0].type == ASTType.CLASS_MEMBER_ACCESS:
+                access = access.children[0]
+            call = access.children[0]
+            owner_name = node.metadata["module_class_static_owner"]
+            class_symbol = node.metadata["module_class_static_symbol"]
+            owner_symbol = (
+                class_symbol
+                if class_symbol.name == owner_name
+                else class_symbol.base_symbols.get(owner_name) or self._class_symbol_by_name(owner_name)
+            )
+            owner_name = getattr(owner_symbol, "codegen_name", None) or owner_name
+            type_arguments = tuple(call.metadata.get("resolved_type_arguments", ()))
+            suffix = self._specialized_function_suffix(type_arguments) if type_arguments else None
+            function_name = f"{owner_name}.{call.value}.{suffix}" if suffix else f"{owner_name}.{call.value}"
+            function = self.module.globals.get(function_name)
+            if not isinstance(function, ir.Function):
+                raise self._error(f"Cannot lower unresolved static method '{call.value}'")
+            arguments, temporaries = self._emit_call_arguments(
+                call.children,
+                call.metadata.get("bound_arguments"),
+                call.metadata.get("bound_argument_names"),
+                call.metadata.get("bound_argument_defaults"),
+                argument_types=call.metadata.get("bound_argument_types"),
+                source_indices=call.metadata.get("bound_argument_source_indices"),
+            )
+            result = self._builder.call(function, arguments, name="module_static_call")
+            self._release_call_temporaries(temporaries)
+            return result
+        if node.metadata.get("module_member_call"):
+            access = node
+            while (
+                access.children
+                and access.children[0].type == ASTType.CLASS_MEMBER_ACCESS
+                and access.children[0].children
+            ):
+                access = access.children[0]
+            member = access.children[0]
+            function_name = node.metadata["codegen_name"]
+            function = self.module.globals.get(function_name)
+            symbol = member.metadata.get("resolved_symbol")
+            type_arguments = tuple(member.metadata.get("resolved_type_arguments", ()))
+            if isinstance(getattr(symbol, "type", None), FunctionType) and type_arguments:
+                function_name = self._specialized_function_name(function_name, type_arguments)
+                function = self.module.globals.get(function_name)
+            if isinstance(symbol, ClassSymbol):
+                class_name = symbol.codegen_name or symbol.name
+                if type_arguments:
+                    class_name = self._specialized_class_name(class_name, type_arguments)
+                constructor = self.module.globals.get(f"{class_name}.new")
+                if isinstance(constructor, ir.Function):
+                    arguments, temporaries = self._emit_call_arguments(
+                        member.children,
+                        member.metadata.get("bound_arguments"),
+                        member.metadata.get("bound_argument_names"),
+                        member.metadata.get("bound_argument_defaults"),
+                        argument_types=member.metadata.get("bound_argument_types"),
+                        source_indices=member.metadata.get("bound_argument_source_indices"),
+                    )
+                    result = self._builder.call(constructor, arguments, name="module_constructor")
+                    self._release_call_temporaries(temporaries)
+                    return result
+                if member.children:
+                    raise self._error(f"Class '{member.value}' has no constructor accepting arguments")
+                semantic_type = self._node_semantic_type(node)
+                substitutions = dict(zip(symbol.type_parameters, type_arguments, strict=True))
+                return self._emit_empty_class_instance(class_name, self._llvm_type(semantic_type), substitutions)
+            if isinstance(symbol, VariableSymbol) and isinstance(symbol.type, FunctionType):
+                global_value = self.module.globals.get(function_name)
+                if not isinstance(global_value, ir.GlobalVariable):
+                    global_value = ir.GlobalVariable(
+                        self.module, self._callable_value_type(symbol.type), name=function_name
+                    )
+                closure = self._builder.load(global_value, name="module_callable")
+                function = self._builder.extract_value(closure, 0, name="module_callable_function")
+                environment = self._builder.extract_value(closure, 1, name="module_callable_environment")
+                arguments, temporaries = self._emit_call_arguments(
+                    member.children,
+                    member.metadata.get("bound_arguments"),
+                    member.metadata.get("bound_argument_names"),
+                    member.metadata.get("bound_argument_defaults"),
+                    argument_types=member.metadata.get("bound_argument_types"),
+                    source_indices=member.metadata.get("bound_argument_source_indices"),
+                )
+                function_type = self._callable_function_type(symbol.type)
+                callable_function = self._builder.bitcast(function, function_type.as_pointer())
+                result = self._builder.call(callable_function, [environment, *arguments], name="module_callable_call")
+                self._release_call_temporaries(temporaries)
+                return result
+            if not isinstance(function, ir.Function) and isinstance(getattr(symbol, "type", None), FunctionType):
+                signature = member.metadata.get("specialized_signature", symbol.type)
+                function = ir.Function(self.module, self._callable_function_type(signature), name=function_name)
+            if not isinstance(function, ir.Function):
+                raise self._error(f"Cannot lower unresolved module function '{member.value}'")
+            arguments, temporaries = self._emit_call_arguments(
+                member.children,
+                member.metadata.get("bound_arguments"),
+                member.metadata.get("bound_argument_names"),
+                member.metadata.get("bound_argument_defaults"),
+                argument_types=member.metadata.get("bound_argument_types"),
+                source_indices=member.metadata.get("bound_argument_source_indices"),
+            )
+            result = self._builder.call(function, [self._null_environment(), *arguments], name="module_call")
+            self._release_call_temporaries(temporaries)
+            return result
+        if node.metadata.get("module_member"):
+            symbol = node.metadata["resolved_symbol"]
+            codegen_name = node.metadata["codegen_name"]
+            if isinstance(symbol, FunctionSymbol):
+                function = self.module.globals.get(codegen_name)
+                if not isinstance(function, ir.Function):
+                    function = ir.Function(self.module, self._callable_function_type(symbol.type), name=codegen_name)
+                callable_type = self._callable_value_type(symbol.type)
+                value = self._builder.insert_value(
+                    ir.Constant(callable_type, None), function, 0, name="module_callable_function"
+                )
+                return self._builder.insert_value(value, self._null_environment(), 1, name="module_callable")
+            global_value = self.module.globals.get(codegen_name)
+            if not isinstance(global_value, ir.GlobalVariable):
+                global_value = ir.GlobalVariable(self.module, self._llvm_type(symbol.type), name=codegen_name)
+            return self._builder.load(global_value, name=str(node.children[0].value))
         receiver_name = "self" if node.value == "super" else str(node.value)
         member = node.children[0]
         class_symbol = self._analysis["symbols"].get(receiver_name)
         if isinstance(class_symbol, ClassSymbol) and member.type == ASTType.CALL_EXPRESSION:
             method = class_symbol.methods.get(str(member.value))
             owner_name = class_symbol.name
+            owner_symbol = class_symbol if method is not None else None
             for base_name in class_symbol.mro[1:] if class_symbol.mro else class_symbol.bases:
-                base = self._analysis["symbols"].get(base_name)
+                base = self._analysis["symbols"].get(base_name) or class_symbol.base_symbols.get(base_name)
                 if method is None and isinstance(base, ClassSymbol) and str(member.value) in base.methods:
                     method = base.methods[str(member.value)]
                     owner_name = base_name
+                    owner_symbol = base
             if method is not None and method.is_static:
-                owner = self._method_owner(owner_name, str(member.value))
+                owner = getattr(owner_symbol, "codegen_name", None) or owner_name
                 method_arguments = tuple(member.metadata.get("resolved_type_arguments", ()))
                 suffix = self._specialized_function_suffix(method_arguments) if method_arguments else None
                 function_name = f"{owner}.{member.value}.{suffix}" if suffix else f"{owner}.{member.value}"
@@ -84,7 +268,9 @@ class CallsCodegenMixin:
                 raise self._error(f"Cannot lower unresolved class receiver '{node.value}'")
         if self._protocol_value_type(receiver_type):
             protocol_name = self._protocol_global_name(receiver_type)
-            protocol = self._analysis["symbols"][protocol_name]
+            protocol = self._analysis["symbols"].get(protocol_name) or self._symbol_by_codegen_name(protocol_name)
+            if protocol is None:
+                raise self._error(f"Unknown protocol '{protocol_name}' in codegen")
             data = self._builder.extract_value(receiver, 0, name="protocol_data")
             witness = self._builder.extract_value(receiver, 1, name="protocol_witness")
             if member.type != ASTType.CALL_EXPRESSION:
@@ -459,8 +645,39 @@ class CallsCodegenMixin:
         )
         function = self.module.globals.get(specialized) if specialized else None
         if function is None and owner:
+            owner_codegen_name = owner
+            dispatch_class_symbol = current_symbol if node.value == "super" else None
+            if node.value == "super" and current_symbol is not None:
+                owner_symbol = current_symbol.base_symbols.get(owner) or self._analysis["symbols"].get(owner)
+                owner_codegen_name = getattr(owner_symbol, "codegen_name", None) or owner
+            else:
+                receiver_symbol = self._class_symbol_by_name(receiver_class_name)
+                dispatch_class_symbol = receiver_symbol
+                owner_symbol = (
+                    receiver_symbol
+                    if receiver_symbol is not None and receiver_symbol.name == owner
+                    else (receiver_symbol.base_symbols.get(owner) if receiver_symbol is not None else None)
+                    or self._class_symbol_by_name(owner)
+                )
+                owner_codegen_name = getattr(owner_symbol, "codegen_name", None) or owner
+            if dispatch_class_symbol is not None and owner_symbol is not None:
+                class_substitutions = (
+                    dict(zip(dispatch_class_symbol.type_parameters, receiver_type.arguments, strict=True))
+                    if isinstance(receiver_type, GenericType)
+                    else self._type_substitutions
+                )
+                owner_substitutions = self._mro_substitutions(dispatch_class_symbol.name, class_substitutions).get(
+                    owner, {}
+                )
+                owner_type_arguments = tuple(
+                    owner_substitutions[name] for name in owner_symbol.type_parameters if name in owner_substitutions
+                )
+                if owner_type_arguments:
+                    owner_codegen_name = self._specialized_class_name(owner_codegen_name, owner_type_arguments)
             function = self.module.globals.get(
-                f"{owner}.{member.value}.{method_suffix}" if method_suffix else f"{owner}.{member.value}"
+                f"{owner_codegen_name}.{member.value}.{method_suffix}"
+                if method_suffix
+                else f"{owner_codegen_name}.{member.value}"
             )
         if function is None and method_suffix:
             return_type = self._analysis["node_types"].get(id(member))

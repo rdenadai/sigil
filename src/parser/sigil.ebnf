@@ -127,7 +127,11 @@ import_statement = "import", module_path, [ "as", identifier ]
 import_name = identifier, [ "as", identifier ];
 module_declaration = "module", module_path, newline;
 module_path = identifier, { dot, identifier };
-export_declaration = "export", ( declaration | identifier, { comma, identifier } );
+export_declaration = "export", ( exportable_declaration
+                                | identifier, { comma, identifier } );
+exportable_declaration = variable_declaration | function_declaration
+                       | class_declaration | record_declaration
+                       | protocol_declaration;
 decorator_statement = "@", expression, newline, declaration;
 macro_declaration = "macro", function_keyword, identifier,
                      lparen, [ macro_parameters ], rparen, colon, block;

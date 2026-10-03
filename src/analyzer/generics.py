@@ -90,14 +90,21 @@ class GenericAnalyzerMixin:
         self, class_symbol: ClassSymbol, base_name: str, receiver_type: SemanticType | None = None
     ) -> dict[str, SemanticType]:
         initial = self._class_type_bindings(receiver_type, class_symbol) if receiver_type else {}
+        target = class_symbol.base_symbols.get(base_name) or self.current_scope.lookup(base_name)
+        if not isinstance(target, ClassSymbol):
+            target = class_symbol.base_symbols.get(base_name)
+        if target is None:
+            target = next(
+                (candidate for candidate in class_symbol.base_symbols.values() if candidate.name == base_name), None
+            )
 
         def walk(owner: ClassSymbol, bindings: dict[str, SemanticType]) -> dict[str, SemanticType]:
-            if owner.name == base_name:
+            if owner is target or owner.name == base_name:
                 return bindings
             for index, parent_name in enumerate(owner.bases):
                 if index >= len(owner.base_types):
                     continue
-                parent = self.current_scope.lookup(parent_name)
+                parent = owner.base_symbols.get(parent_name) or self.current_scope.lookup(parent_name)
                 if not isinstance(parent, ClassSymbol):
                     continue
                 parent_type = self._substitute_type(owner.base_types[index], bindings)
@@ -107,7 +114,7 @@ class GenericAnalyzerMixin:
                     else {}
                 )
                 found = walk(parent, parent_bindings)
-                if found or parent.name == base_name:
+                if found or parent is target or parent.name == base_name:
                     return found
             return {}
 
@@ -120,7 +127,7 @@ class GenericAnalyzerMixin:
         if name in class_symbol.methods:
             return self._substitute_type(method, bindings)
         for base_name in class_symbol.mro[1:] if class_symbol.mro else class_symbol.bases:
-            base = self.current_scope.lookup(base_name)
+            base = class_symbol.base_symbols.get(base_name) or self.current_scope.lookup(base_name)
             if isinstance(base, ClassSymbol) and name in base.methods:
                 return self._substitute_type(method, self._base_type_bindings(class_symbol, base_name, receiver_type))
         return self._substitute_type(method, bindings)
