@@ -41,6 +41,44 @@ def test_check_resolves_local_exported_function(
     assert not build_dir.exists()
 
 
+@pytest.mark.parametrize(
+    ("statement", "message"),
+    [
+        ("state.VALUE := 7", "Cannot assign to constant module member 'VALUE'"),
+        ("state.VALUE++", "Postfix increment requires mutable target"),
+    ],
+)
+def test_check_rejects_mutating_imported_constant(
+    statement: str,
+    message: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    (tmp_path / "state.sl").write_text("export const VALUE: int32 = 1\n", encoding="utf-8")
+    source = tmp_path / "main.sl"
+    source.write_text(f"import state\nfn main() -> None:\n    {statement}\n", encoding="utf-8")
+
+    payload = check_program(monkeypatch, capsys, source, tmp_path / "build")
+
+    assert any(message in item["message"] for item in payload["diagnostics"]), payload
+
+
+def test_check_rejects_unsupported_top_level_control_flow_in_module(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "state.sl").write_text("let value: int32 = 0\nif true:\n    value := 7\n", encoding="utf-8")
+    source = tmp_path / "main.sl"
+    source.write_text("import state\n", encoding="utf-8")
+
+    payload = check_program(monkeypatch, capsys, source, tmp_path / "build")
+
+    assert any(
+        "Top-level ConditionalStatement is not supported during module initialization" in item["message"]
+        for item in payload["diagnostics"]
+    )
+
+
 def test_check_reports_missing_module_at_import_site(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

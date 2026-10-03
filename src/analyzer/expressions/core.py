@@ -306,6 +306,27 @@ class ExpressionAnalyzerMixin(
             self._checking_assignment_target = True
             self._safe_visit(left)
             self._checking_assignment_target = previous_target
+            if left.metadata.get("module_member"):
+                symbol = left.metadata.get("resolved_symbol")
+                member_name = str(left.children[0].value)
+                if not isinstance(symbol, VariableSymbol):
+                    self._raise_error(f"Cannot assign to non-variable module member '{member_name}'", left)
+                if not symbol.is_mutable:
+                    self._raise_error(f"Cannot assign to constant module member '{member_name}'", left)
+                if assignment_operator == "=" and symbol.is_initialized:
+                    self._raise_error("Cannot initialize an initialized variable with '='", node)
+                if assignment_operator == ":=" and not symbol.is_initialized:
+                    self._raise_error("Cannot reassign an uninitialized variable with ':='", node)
+                assigned_type = right_type
+                if assignment_operator not in {"=", ":="}:
+                    if assignment_operator == "**=":
+                        self._raise_error("Compound operator '**=' is not supported", node)
+                    self._binary_result(assignment_operator[:-1], symbol.type, right_type, node)
+                    assigned_type = symbol.type
+                if not self._is_assignable(symbol.type, assigned_type, node):
+                    self._raise_error(f"Cannot assign {right_type} to {symbol.type}", node, TypeMismatchError)
+                self._record_type(node, symbol.type)
+                return node
             receiver = self.current_scope.lookup(str(left.value))
             receiver_type = receiver.type if receiver is not None else None
             attribute = None

@@ -16,6 +16,24 @@ MAX_MODULE_COUNT = 256
 MAX_MODULE_GRAPH_BYTES = 100 * 1024 * 1024
 MAX_MODULE_BYTES = 10 * 1024 * 1024
 ENTRY_MODULE_KEY = "$entry"
+MODULE_INITIALIZER_STATEMENTS = {
+    ASTType.ASSIGNMENT_EXPRESSION,
+    ASTType.CALL_EXPRESSION,
+    ASTType.CLASS_DECLARATION,
+    ASTType.CLASS_MEMBER_ACCESS,
+    ASTType.CONSTANT_DECLARATION,
+    ASTType.DECORATOR,
+    ASTType.EXPORT_DECLARATION,
+    ASTType.FUNCTION_DECLARATION,
+    ASTType.IMPORT_STATEMENT,
+    ASTType.MAIN_DECLARATION,
+    ASTType.MODULE_DECLARATION,
+    ASTType.PROTOCOL_DECLARATION,
+    ASTType.RECORD_DECLARATION,
+    ASTType.TERNARY_EXPRESSION,
+    ASTType.UNARY_EXPRESSION,
+    ASTType.VARIABLE_DECLARATION,
+}
 
 
 class ModuleGraphError(SemanticError):
@@ -355,6 +373,13 @@ def load_module_graph(
             raise ModuleGraphError("only the entry module can declare main", relative_name(path), main_node)
         expected_name = entry.stem if path == entry else name
         validate_module_declaration(ast, path, expected_name)
+        for statement in ast.get("body", []):
+            if statement.type not in MODULE_INITIALIZER_STATEMENTS:
+                raise ModuleGraphError(
+                    f"Top-level {statement.type.value} is not supported during module initialization",
+                    relative_name(path),
+                    statement,
+                )
         dependencies = imports_in(ast, path)
         unit = ModuleUnit(name, path, ast, dependencies)
         modules[name] = unit
