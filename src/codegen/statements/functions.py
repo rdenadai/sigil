@@ -84,6 +84,8 @@ class FunctionsCodegenMixin:
         for statement in statements:
             if statement.type == ASTType.FUNCTION_DECLARATION:
                 self._emit_local_function_declaration(statement)
+            elif statement.type == ASTType.DECORATOR:
+                self._emit_local_decorator_declaration(statement)
             elif statement.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}:
                 self._emit_declaration(statement)
             elif statement.type == ASTType.ASSIGNMENT_EXPRESSION:

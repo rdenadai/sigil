@@ -118,6 +118,17 @@ class ClassType(SemanticType):
 
 
 @dataclass(frozen=True, slots=True, eq=False)
+class ClassValueType(SemanticType):
+    """Opaque nominal class value accepted only at decorator boundaries."""
+
+    instance: SemanticType
+
+    def __init__(self, instance: SemanticType) -> None:
+        object.__setattr__(self, "name", f"ClassValue[{instance}]")
+        object.__setattr__(self, "instance", instance)
+
+
+@dataclass(frozen=True, slots=True, eq=False)
 class RecordType(SemanticType):
     """Named immutable record type."""
 
@@ -371,6 +382,7 @@ __all__ = [
     "CALLABLE",
     "COMPLEX",
     "ClassType",
+    "ClassValueType",
     "CollectionType",
     "ELLIPSIS",
     "FLOAT32",

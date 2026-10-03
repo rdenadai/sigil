@@ -21,6 +21,7 @@ from src.analyzer.types import (
     NONE,
     STRING,
     ClassType,
+    ClassValueType,
     CollectionType,
     FunctionType,
     GenericType,
@@ -60,7 +61,12 @@ class CodegenBase:
         if analysis.get("diagnostics"):
             raise CodegenError("Cannot generate LLVM IR from a failed semantic analysis")
         self._analysis = analysis
-        self._ast = analysis
+        self._ast = dict(analysis)
+        self._decorator_chains: dict[int, tuple[ASTNode, ...]] = {}
+        self._decorator_declaration_indices: dict[int, int] = {}
+        self._decorated_function_slots: dict[str, ir.GlobalVariable] = {}
+        self._decorated_function_signatures: dict[str, FunctionType] = {}
+        self._decorated_class_tokens: dict[str, ir.GlobalVariable] = {}
         self._module_name = module_name
         self._module_initializers = module_initializers
         self._module_initializing = False
@@ -132,6 +138,34 @@ class CodegenBase:
 
     def generate(self) -> str:
         """Return LLVM IR after validating semantic metadata."""
+        body = []
+        for node in self._ast.get("body", []):
+            decorators = []
+            declaration = node
+            while declaration.type == ASTType.DECORATOR:
+                decorators.append(declaration.value)
+                declaration = declaration.children[0]
+            if decorators:
+                self._decorator_chains[id(declaration)] = tuple(decorators)
+                self._decorator_declaration_indices[id(declaration)] = len(self._decorator_declaration_indices)
+            body.append(declaration)
+        self._ast["body"] = body
+        for declaration in body:
+            if declaration.type != ASTType.CLASS_DECLARATION or id(declaration) not in self._decorator_chains:
+                continue
+            symbol = self._analysis["symbols"][str(declaration.value)]
+            type_arguments = self._class_specializations(str(declaration.value)) if symbol.type_parameters else {()}
+            for arguments in type_arguments:
+                name = (
+                    self._specialized_class_name(
+                        getattr(symbol, "codegen_name", None) or str(declaration.value), arguments
+                    )
+                    if arguments
+                    else getattr(symbol, "codegen_name", None) or str(declaration.value)
+                )
+                token = ir.GlobalVariable(self.module, ir.IntType(8), name=f"sigil.class_value.{name}")
+                token.initializer = ir.Constant(ir.IntType(8), 0)
+                self._decorated_class_tokens[name] = token
         self._validate_types()
         if self._module_name is not None:
             self._declare_module_globals()
@@ -170,10 +204,16 @@ class CodegenBase:
             function_name = getattr(symbol, "codegen_name", None) or declaration.name
             if not getattr(symbol, "type_parameters", ()):
                 continue
-            for function_type_arguments, signature in self._generic_function_specializations(declaration.name).items():
-                specialized_name = self._specialized_function_name(function_name, function_type_arguments)
+            for type_arguments, signature in self._generic_function_specializations(declaration.name).items():
+                specialized_name = self._specialized_function_name(function_name, type_arguments)
                 if specialized_name not in self.module.globals:
                     ir.Function(self.module, self._callable_function_type(signature), name=specialized_name)
+                if id(node) in self._decorator_chains:
+                    callable_type = self._callable_value_type(signature)
+                    slot = ir.GlobalVariable(self.module, callable_type, name=f"{specialized_name}.decorated")
+                    slot.initializer = ir.Constant(callable_type, None)
+                    self._decorated_function_slots[specialized_name] = slot
+                    self._decorated_function_signatures[specialized_name] = signature
         for node in self._ast.get("body", []):
             if node.type != ASTType.FUNCTION_DECLARATION:
                 continue
@@ -186,6 +226,12 @@ class CodegenBase:
                 and function_name not in self.module.globals
             ):
                 ir.Function(self.module, self._callable_function_type(symbol.type), name=function_name)
+            if symbol is not None and not getattr(symbol, "type_parameters", ()) and id(node) in self._decorator_chains:
+                callable_type = self._callable_value_type(symbol.type)
+                slot = ir.GlobalVariable(self.module, callable_type, name=f"{function_name}.decorated")
+                slot.initializer = ir.Constant(callable_type, None)
+                self._decorated_function_slots[function_name] = slot
+                self._decorated_function_signatures[function_name] = symbol.type
         for node in self._ast.get("body", []):
             if node.type == ASTType.CLASS_DECLARATION:
                 symbol = self._analysis["symbols"].get(node.value)
@@ -217,19 +263,35 @@ class CodegenBase:
                 function_name = getattr(symbol, "codegen_name", None) or declaration.name
                 type_parameters = getattr(symbol, "type_parameters", ())
                 if not type_parameters:
-                    self._emit_function(node, function_name=function_name)
+                    target_name = (
+                        f"{function_name}.__decorated_original" if id(node) in self._decorator_chains else function_name
+                    )
+                    self._emit_function(node, function_name=target_name)
                     continue
                 function_specializations = self._generic_function_specializations(declaration.name)
                 for function_type_arguments, signature in function_specializations.items():
                     specialized_name = self._specialized_function_name(function_name, function_type_arguments)
-                    function = self.module.globals.get(specialized_name)
+                    target_name = (
+                        f"{specialized_name}.__decorated_original"
+                        if id(node) in self._decorator_chains
+                        else specialized_name
+                    )
+                    function = self.module.globals.get(target_name)
                     if not isinstance(function, ir.Function) or not function.blocks:
                         self._emit_function(
                             node,
                             signature,
-                            specialized_name,
+                            target_name,
                             dict(zip(type_parameters, function_type_arguments, strict=True)),
                         )
+        if self._decorated_function_slots:
+            self._emit_decorator_dispatchers()
+        if self._module_name is not None:
+            for node in self._ast.get("body", []):
+                if id(node) in self._decorator_chains:
+                    self._emit_decorator_initializer_function(node)
+        elif self._decorator_chains:
+            self._emit_decorator_initializer_function()
         if self._module_name is not None:
             self._emit_module_initializer()  # type: ignore[attr-defined]
         main = next((node for node in self._ast.get("body", []) if node.type == ASTType.MAIN_DECLARATION), None)
@@ -342,8 +404,14 @@ class CodegenBase:
                 arguments = call.metadata.get("resolved_type_arguments")
                 if arguments:
                     specializations.add(tuple(arguments))
-        for node in self._nodes(self._ast):
+        nodes = list(self._nodes(self._ast))
+        for decorators in self._decorator_chains.values():
+            for expression in decorators:
+                nodes.extend(self._nodes(expression))
+        for node in nodes:
             semantic_type = self._analysis["node_types"].get(id(node))
+            if isinstance(semantic_type, ClassValueType):
+                semantic_type = semantic_type.instance
             if isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, ClassType):
                 if semantic_type.base.name in {class_name, codegen_name}:
                     arguments = tuple(semantic_type.arguments)
@@ -377,7 +445,24 @@ class CodegenBase:
         pending: list[tuple[str, tuple[object, ...], FunctionType]] = []
         for name, specializations in all_specializations.items():
             pending.extend((name, arguments, signature) for arguments, signature in specializations.items())
-        for call in self._nodes(self._ast):
+        nodes = list(self._nodes(self._ast))
+        local_decorators = {}
+        for candidate in nodes:
+            if candidate.type != ASTType.DECORATOR:
+                continue
+            chain = []
+            target = candidate
+            while target.type == ASTType.DECORATOR:
+                chain.append(target.value)
+                target = target.children[0]
+            if (
+                target.type == ASTType.FUNCTION_DECLARATION
+                and target.metadata.get("local_function")
+                and target.value.type_parameters
+            ):
+                local_decorators[id(target)] = (target, tuple(chain))
+
+        for call in nodes:
             arguments = call.metadata.get("resolved_type_arguments")
             signature = call.metadata.get("specialized_signature")
             if call.type not in {ASTType.CALL_EXPRESSION, ASTType.IDENTIFIER} or not arguments or signature is None:
@@ -388,6 +473,11 @@ class CodegenBase:
             name = str(call.value)
             all_specializations.setdefault(name, {})[arguments] = signature
             pending.append((name, arguments, signature))
+            local_target = local_decorators.get(call.metadata.get("function_declaration_id"))
+            if local_target is not None:
+                declaration, decorators = local_target
+                substitutions = dict(zip(declaration.value.type_parameters, arguments, strict=True))
+                self._add_decorator_expressions_specializations(decorators, substitutions, all_specializations, pending)
         while pending:
             owner_name, type_arguments, _ = pending.pop()
             declaration = declarations.get(owner_name)
@@ -416,7 +506,86 @@ class CodegenBase:
                 if concrete_arguments not in nested_specializations:
                     nested_specializations[concrete_arguments] = concrete_signature
                     pending.append((nested_name, concrete_arguments, concrete_signature))
+            self._add_decorator_specializations(declaration, substitutions, all_specializations, pending)
+        for declaration in self._ast.get("body", []):
+            if declaration.type != ASTType.CLASS_DECLARATION or id(declaration) not in self._decorator_chains:
+                continue
+            symbol = self._analysis["symbols"][str(declaration.value)]
+            for type_arguments in self._class_specializations(str(declaration.value)):
+                substitutions = dict(zip(symbol.type_parameters, type_arguments, strict=True))
+                self._add_decorator_specializations(declaration, substitutions, all_specializations, pending)
+        while pending:
+            owner_name, type_arguments, _ = pending.pop()
+            declaration = declarations.get(owner_name)
+            if declaration is None:
+                continue
+            substitutions = dict(
+                zip(getattr(self._analysis["symbols"][owner_name], "type_parameters", ()), type_arguments, strict=True)
+            )
+            for call in self._nodes(declaration):
+                nested_arguments = call.metadata.get("resolved_type_arguments")
+                nested_signature = call.metadata.get("specialized_signature")
+                if (
+                    call.type not in {ASTType.CALL_EXPRESSION, ASTType.IDENTIFIER}
+                    or not nested_arguments
+                    or nested_signature is None
+                ):
+                    continue
+                concrete_arguments = tuple(
+                    self._substitute_type(argument, substitutions) for argument in nested_arguments
+                )
+                if any(self._contains_unresolved_type(argument) for argument in concrete_arguments):
+                    continue
+                concrete_signature = self._substitute_type(nested_signature, substitutions)
+                nested_name = str(call.value)
+                nested_specializations = all_specializations.setdefault(nested_name, {})
+                if concrete_arguments not in nested_specializations:
+                    nested_specializations[concrete_arguments] = concrete_signature
+                    pending.append((nested_name, concrete_arguments, concrete_signature))
         return all_specializations.get(function_name, {})
+
+    def _add_decorator_specializations(self, declaration, substitutions, specializations, pending) -> None:
+        decorators = self._decorator_chains.get(id(declaration), ())
+        self._add_decorator_expressions_specializations(decorators, substitutions, specializations, pending)
+
+    def _add_decorator_expressions_specializations(self, decorators, substitutions, specializations, pending) -> None:
+        for expression in decorators:
+            arguments = expression.metadata.get("resolved_type_arguments")
+            signature = expression.metadata.get("specialized_signature")
+            if not arguments or signature is None:
+                continue
+            concrete_arguments = tuple(self._substitute_type(argument, substitutions) for argument in arguments)
+            if any(self._contains_unresolved_type(argument) for argument in concrete_arguments):
+                continue
+            concrete_signature = self._substitute_type(signature, substitutions)
+            name = str(expression.value)
+            entries = specializations.setdefault(name, {})
+            if concrete_arguments not in entries:
+                entries[concrete_arguments] = concrete_signature
+                pending.append((name, concrete_arguments, concrete_signature))
+
+    def _contains_unresolved_type(self, semantic_type: object) -> bool:
+        if isinstance(semantic_type, (TypeParameterType, UnknownType)):
+            return True
+        for attribute in (
+            "instance",
+            "parameters",
+            "returns",
+            "inner",
+            "success",
+            "error",
+            "element",
+            "key",
+            "value",
+            "arguments",
+            "elements",
+            "members",
+        ):
+            nested = getattr(semantic_type, attribute, None)
+            values = nested if isinstance(nested, tuple) else (nested,)
+            if any(self._contains_unresolved_type(value) for value in values if value is not None):
+                return True
+        return False
 
     @staticmethod
     def _specialized_function_name(function_name: str, type_arguments: tuple[object, ...]) -> str:
@@ -498,7 +667,17 @@ class CodegenBase:
     def _has_unknown(self, semantic_type: object) -> bool:
         if isinstance(semantic_type, UnknownType):
             return True
-        for attribute in ("inner", "success", "error", "element", "key", "value", "members", "elements"):
+        for attribute in (
+            "inner",
+            "success",
+            "error",
+            "element",
+            "key",
+            "value",
+            "instance",
+            "members",
+            "elements",
+        ):
             nested = getattr(semantic_type, attribute, None)
             if isinstance(nested, tuple) and any(self._has_unknown(item) for item in nested):
                 return True
@@ -567,6 +746,8 @@ class CodegenBase:
                 class_type = self.module.context.get_identified_type(f"sigil.class.{semantic_type.name}")
                 self._class_types[semantic_type.name] = class_type
             return class_type.as_pointer()
+        if isinstance(semantic_type, ClassValueType):
+            return ir.IntType(8).as_pointer()
         if isinstance(semantic_type, RecordType):
             return self._record_llvm_type(semantic_type)
         if isinstance(semantic_type, GenericType):

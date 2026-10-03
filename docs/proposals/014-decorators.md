@@ -1,22 +1,23 @@
 ---
 sep: 014
-status: partial
+status: implemented
 proposed: 2026-09-11
 approved: 2026-09-23
-implemented: 
+implemented: 2026-10-03
 superseded-by:
 ---
 # Decorators
 
-> **Status:** partial. Decorator syntax is parsed; semantic application and
-> runtime invocation remain incomplete.
+> **Status:** implemented. Module functions/classes and local functions can be
+> decorated in single-file programs and imported modules.
 
 ## Overview
 
-Decorators apply an expression to the declaration that immediately follows
-them. The parser records the decorator expression and wraps the decorated
-declaration. Decorator invocation and ordering belong to the analyzer and
-runtime stages.
+`@` is syntax sugar for applying a callable to the declaration that follows.
+The decorated name continues to refer to the callable result. Decorator
+expressions are evaluated once at module initialization, before `main` runs;
+dependencies initialize first. Local function decorators are evaluated each
+time execution reaches that local declaration.
 
 ## Syntax
 
@@ -25,40 +26,65 @@ decorator = '@', expression, newline, declaration
 ```
 
 A decorator expression may be a call or another expression accepted by the
-normal expression parser. The decorated declaration must be a function or
-class declaration.
+normal expression parser. The decorated target is a module-level function or
+class, or a local function. `main`, class-member methods, local classes, and
+other statements are rejected.
 
 ## Semantics
 
-A `DECORATOR` AST node stores the decorator expression and the wrapped
-declaration. Multiple decorators stack top-to-bottom and apply bottom-up.
-Each decorator expression is evaluated in the surrounding scope and the
-result is applied to the next declaration.
+For a stack, expressions evaluate top-to-bottom; results apply bottom-to-top,
+as in Python:
+
+```text
+@outer(config)
+@inner
+fn work(...): ...
+```
+
+is equivalent to `work = outer(config)(inner(work))`. Each expression runs
+once per declaration application. A generic declaration has one application
+per emitted concrete specialization. Every function decorator must accept and
+return a callable with the original positional parameter and result types.
+The decorated declaration retains its parameter names and defaults for
+call-site binding. A class decorator
+receives `ClassValue[T]` and must return the same nominal class identity;
+replacing a class with another type is rejected. `ClassValue[T]` is opaque and exists only for decorator
+signatures, not as a general class-metatype API. `main` cannot be decorated
+because it has a process ABI.
 
 ## Examples
 
 ```sigil
+fn trace(label: string) -> Callable[Callable[int32, int32], Callable[int32, int32]]:
+    fn decorate(wrapped: Callable[int32, int32]) -> Callable[int32, int32]:
+        print(label)
+        return wrapped
+    return decorate
+
 @trace('admin')
 fn process(value: int32) -> int32:
-  return value
+    return value
 
-@logged
-@with_timeout(500)
-fn handle(request: Request) -> Response:
-  return respond(request)
+fn register(component: ClassValue[Service]) -> ClassValue[Service]:
+    print('registered')
+    return component
+
+@register
+class Service:
+    name: string = 'default'
 ```
 
 ## Edge cases
 
-- A decorator must be followed by a declaration; decorating an expression is
-  a parse error.
-- The decorated declaration must be a `fn` or `function` definition or a
-  `class` definition; other statements are rejected.
+- A decorator must be followed by a supported declaration; decorating an
+  expression is a parse error.
+- Function decorators that change parameter or return types are rejected.
+- A class decorator that returns a different class identity traps at runtime.
 - Decorators share their line with the `@` symbol and the expression; the
   next line must begin the declaration.
 - Stacked decorators are stored in declaration order in the AST.
-- Decorator invocation, side effects, and metadata access are not part of
-  parser behavior.
+- Generic functions, classes, and local functions are supported. Class-member
+  methods and local classes are not.
 
 ## See also
 
@@ -68,3 +94,9 @@ fn handle(request: Request) -> Response:
   precede.
 - [Macros](027-macros.md) for the other metaprogramming surface.
 - [Intermediate index](README.md)
+
+## Implementation
+
+Implemented across parser, analyzer, codegen, and native execution for
+single-file programs and imported modules. Runnable coverage program:
+[`13-decorators.sl`](../examples/02-intermediate/13-decorators.sl).
