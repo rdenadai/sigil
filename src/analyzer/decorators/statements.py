@@ -31,6 +31,8 @@ class DecoratorAnalyzerMixin:
             if len(node.children) != 1:
                 self._raise_error("ClassValue expects one class type argument", node)
             instance_type = AnalyzerBase._type_from_ast(self, node.children[0])
+            if isinstance(instance_type, TypeParameterType):
+                return ClassValueType(instance_type)
             class_type = instance_type.base if isinstance(instance_type, GenericType) else instance_type
             if not isinstance(class_type, ClassType):
                 self._raise_error("ClassValue expects a class type", node)

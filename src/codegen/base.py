@@ -446,6 +446,9 @@ class CodegenBase:
         for name, specializations in all_specializations.items():
             pending.extend((name, arguments, signature) for arguments, signature in specializations.items())
         nodes = list(self._nodes(self._ast))
+        for decorators in self._decorator_chains.values():
+            for expression in decorators:
+                nodes.extend(self._nodes(expression))
         local_decorators = {}
         for candidate in nodes:
             if candidate.type != ASTType.DECORATOR:

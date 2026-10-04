@@ -25,6 +25,27 @@ fn main() -> None:
 
 
 @E2E_SKIP
+def test_native_compiler_specializes_generic_decorator_for_nongeneric_function(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn identity[T](wrapped: Callable[T, T]) -> Callable[T, T]:
+    return wrapped
+
+@identity
+fn increment(value: int32) -> int32:
+    return value + 1
+
+fn main() -> None:
+    print(increment(41))
+""",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "42\n"
+
+
+@E2E_SKIP
 def test_native_compiler_initializes_decorators_in_imported_modules(tmp_path: Path) -> None:
     (tmp_path / "decorators.sl").write_text(
         """fn identity(wrapped: Callable[int32, int32]) -> Callable[int32, int32]:
@@ -109,6 +130,73 @@ export echo
 
     assert result.returncode == 0, result.stderr
     assert result.stdout == "42\nsigil\n"
+
+
+@E2E_SKIP
+def test_native_compiler_specializes_imported_generic_decorator_for_nongeneric_function(tmp_path: Path) -> None:
+    (tmp_path / "decorators.sl").write_text(
+        """export fn identity[T](wrapped: Callable[T, T]) -> Callable[T, T]:
+    return wrapped
+""",
+        encoding="utf-8",
+    )
+    (tmp_path / "decorated.sl").write_text(
+        """from decorators import identity
+
+@identity
+fn increment(value: int32) -> int32:
+    return value + 1
+
+export increment
+""",
+        encoding="utf-8",
+    )
+    result = run_program(
+        tmp_path,
+        "from decorated import increment\nfn main() -> None:\n    print(increment(41))\n",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "42\n"
+
+
+@E2E_SKIP
+def test_native_compiler_uses_imported_generic_decorator_for_generic_class(tmp_path: Path) -> None:
+    (tmp_path / "decorators.sl").write_text(
+        """export fn register[T](value: ClassValue[T]) -> ClassValue[T]:
+    print('registered')
+    return value
+""",
+        encoding="utf-8",
+    )
+    (tmp_path / "models.sl").write_text(
+        """from decorators import register
+
+@register
+class Box[U]:
+    pub value: U
+
+    fn new(value: U):
+        self.value = value
+
+export Box
+""",
+        encoding="utf-8",
+    )
+    result = run_program(
+        tmp_path,
+        "from models import Box\n"
+        "fn main() -> None:\n"
+        "    let first: Box[int32] = Box(42)\n"
+        "    let second: Box[string] = Box('sigil')\n"
+        "    print(first.value)\n"
+        "    print(second.value)\n",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "registered\nregistered\n42\nsigil\n"
 
 
 @E2E_SKIP

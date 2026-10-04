@@ -79,6 +79,30 @@ def _walk_ast_nodes(ast: dict[str, Any]):
             pending.append(node.value)
 
 
+def _contains_type_parameter(semantic_type: object) -> bool:
+    if isinstance(semantic_type, TypeParameterType):
+        return True
+    for attribute in (
+        "instance",
+        "parameters",
+        "returns",
+        "inner",
+        "success",
+        "error",
+        "element",
+        "key",
+        "value",
+        "arguments",
+        "elements",
+        "members",
+    ):
+        nested = getattr(semantic_type, attribute, None)
+        values = nested if isinstance(nested, tuple) else (nested,)
+        if any(_contains_type_parameter(value) for value in values if value is not None):
+            return True
+    return False
+
+
 def _propagate_module_specializations(graph: ModuleGraph, analyses: dict[str, Any]) -> None:
     owners: dict[str, tuple[str, str, FunctionSymbol | ClassSymbol]] = {}
     record_owners: dict[str, tuple[str, RecordSymbol]] = {}
@@ -148,6 +172,26 @@ def _propagate_module_specializations(graph: ModuleGraph, analyses: dict[str, An
             if base_target is None or not isinstance(specialized_base, GenericType):
                 continue
             record_class_specialization(caller_name, base_target, tuple(specialized_base.arguments), seen)
+
+    def propagate_decorator_specializations(
+        caller_name: str, decorator_node: ASTNode, substitutions: dict[str, Any]
+    ) -> None:
+        while decorator_node.type == ASTType.DECORATOR:
+            expression = decorator_node.value
+            arguments = tuple(expression.metadata.get("resolved_type_arguments", ()))
+            signature = expression.metadata.get("specialized_signature")
+            target = owners.get(expression.metadata.get("codegen_name"))
+            if arguments and signature is not None and target is not None:
+                owner_name, source_name, symbol = target
+                if owner_name != caller_name and isinstance(symbol, FunctionSymbol) and symbol.type_parameters:
+                    concrete_arguments = tuple(
+                        CodeGenerator._substitute_type(argument, substitutions) for argument in arguments
+                    )
+                    if not any(_contains_type_parameter(argument) for argument in concrete_arguments):
+                        concrete_signature = CodeGenerator._substitute_type(signature, substitutions)
+                        specializations = analyses[owner_name].setdefault("module_generic_specializations", {})
+                        specializations.setdefault(source_name, {})[concrete_arguments] = concrete_signature
+            decorator_node = decorator_node.children[0]
 
     for caller_name, unit in graph.modules.items():
         caller_analysis = analyses[caller_name]
@@ -234,7 +278,7 @@ def _propagate_module_specializations(graph: ModuleGraph, analyses: dict[str, An
                     isinstance(symbol, FunctionSymbol)
                     and symbol.type_parameters
                     and arguments
-                    and not any(isinstance(argument, TypeParameterType) for argument in arguments)
+                    and not any(_contains_type_parameter(argument) for argument in arguments)
                     and signature is not None
                 ):
                     specializations = analyses[owner_name].setdefault("module_generic_specializations", {})
@@ -243,7 +287,7 @@ def _propagate_module_specializations(graph: ModuleGraph, analyses: dict[str, An
                     isinstance(symbol, ClassSymbol)
                     and symbol.type_parameters
                     and arguments
-                    and not any(isinstance(argument, TypeParameterType) for argument in arguments)
+                    and not any(_contains_type_parameter(argument) for argument in arguments)
                 ):
                     specializations = analyses[owner_name].setdefault("module_class_specializations", {})
                     specializations.setdefault(source_name, set()).add(arguments)
@@ -298,6 +342,22 @@ def _propagate_module_specializations(graph: ModuleGraph, analyses: dict[str, An
                             caller_analysis["node_types"][id(node)] = semantic_type
             elif isinstance(symbol, ModuleSymbol):
                 pending.extend(symbol.members.values())
+
+    for module_name, unit in graph.modules.items():
+        analysis = analyses[module_name]
+        class_specializations = analysis.get("module_class_specializations", {})
+        for node in unit.ast.get("body", []):
+            decorator_node = node
+            while decorator_node.type == ASTType.DECORATOR:
+                decorator_node = decorator_node.children[0]
+            if decorator_node.type != ASTType.CLASS_DECLARATION:
+                continue
+            symbol = analysis["symbols"].get(str(decorator_node.value))
+            if not isinstance(symbol, ClassSymbol) or not symbol.type_parameters:
+                continue
+            for arguments in class_specializations.get(symbol.name, set()):
+                substitutions = dict(zip(symbol.type_parameters, arguments, strict=True))
+                propagate_decorator_specializations(module_name, node, substitutions)
 
     for analysis in analyses.values():
         pending = list(analysis["symbols"].values())
