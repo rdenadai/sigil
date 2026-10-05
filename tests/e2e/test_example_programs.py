@@ -56,6 +56,7 @@ EXPECTED_OUTPUTS = {
     "02-intermediate/11-classes.sl": "15\ndefault\n3.14\n",
     "03-advanced/17-result-and-try.sl": "true\ntrue\nfinished\ntrue\n",
     "02-intermediate/12-modules-and-imports.sl": "6\n8\n",
+    "02-intermediate/13-decorators.sl": "called\nregistered\n42\ndefault\n",
 }
 
 

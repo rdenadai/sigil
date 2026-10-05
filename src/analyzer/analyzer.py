@@ -6,6 +6,7 @@ from typing import Any
 
 from src.analyzer.base import AnalyzerBase
 from src.analyzer.collections import CollectionAnalyzerMixin
+from src.analyzer.decorators import DecoratorAnalyzerMixin
 from src.analyzer.patterns import PatternAnalyzerMixin
 from src.analyzer.records import RecordAnalyzerMixin
 from src.analyzer.expressions import ExpressionAnalyzerMixin
@@ -46,6 +47,7 @@ from src.parser.schema import ASTNode, ASTType
 
 
 class SemanticAnalyzer(
+    DecoratorAnalyzerMixin,
     CollectionAnalyzerMixin,
     RecordAnalyzerMixin,
     PatternAnalyzerMixin,
@@ -73,6 +75,12 @@ class SemanticAnalyzer(
                 declaration = node.children[0]
                 declaration.metadata["is_exported"] = True
                 ast["body"][index] = declaration
+
+    @staticmethod
+    def _decorated_declaration(node: ASTNode) -> ASTNode:
+        while node.type == ASTType.DECORATOR and node.children:
+            node = node.children[0]
+        return node
 
     def _register_builtins(self) -> None:
         stringable = ProtocolSymbol("Stringable", ProtocolType("Stringable"))
@@ -149,6 +157,7 @@ class SemanticAnalyzer(
     def _predeclare_functions(self) -> None:
         """Register top-level function signatures before analysis."""
         for node in self._ast.get("body", []):
+            node = self._decorated_declaration(node)
             if node.type not in {ASTType.FUNCTION_DECLARATION, ASTType.MAIN_DECLARATION}:
                 continue
             name = node.value.name
@@ -191,6 +200,7 @@ class SemanticAnalyzer(
                 function_symbol.codegen_name = qualified_codegen_name(self._module_namespace, name)
             self.current_scope.define(name, function_symbol)
         for node in self._ast.get("body", []):
+            node = self._decorated_declaration(node)
             if node.type in {ASTType.FUNCTION_DECLARATION, ASTType.MAIN_DECLARATION}:
                 symbol = self.current_scope.lookup(node.value.name)
                 assert isinstance(symbol, FunctionSymbol)
@@ -198,6 +208,7 @@ class SemanticAnalyzer(
 
     def _predeclare_classes(self) -> None:
         for node in self._ast.get("body", []):
+            node = self._decorated_declaration(node)
             if node.type != ASTType.CLASS_DECLARATION:
                 continue
             if self.current_scope.contains_local(node.value):
@@ -217,6 +228,7 @@ class SemanticAnalyzer(
             symbol.type = ClassType(symbol.codegen_name, bases)
             self.current_scope.define(node.value, symbol)
         for node in self._ast.get("body", []):
+            node = self._decorated_declaration(node)
             if node.type == ASTType.CLASS_DECLARATION:
                 class_symbol = self.current_scope.lookup(node.value)
                 assert isinstance(class_symbol, ClassSymbol)
@@ -282,7 +294,11 @@ class SemanticAnalyzer(
         classes = {
             name: symbol for name, symbol in self.current_scope.symbols.items() if isinstance(symbol, ClassSymbol)
         }
-        nodes = {node.value: node for node in self._ast.get("body", []) if node.type == ASTType.CLASS_DECLARATION}
+        nodes = {
+            node.value: node
+            for node in map(self._decorated_declaration, self._ast.get("body", []))
+            if node.type == ASTType.CLASS_DECLARATION
+        }
         for name, symbol in classes.items():
             node = nodes.get(name)
             if node is None:
@@ -339,7 +355,11 @@ class SemanticAnalyzer(
         classes = {
             name: symbol for name, symbol in self.current_scope.symbols.items() if isinstance(symbol, ClassSymbol)
         }
-        nodes = {node.value: node for node in self._ast.get("body", []) if node.type == ASTType.CLASS_DECLARATION}
+        nodes = {
+            node.value: node
+            for node in map(self._decorated_declaration, self._ast.get("body", []))
+            if node.type == ASTType.CLASS_DECLARATION
+        }
         resolving: set[str] = set()
 
         def linearize(name: str) -> tuple[str, ...]:
@@ -404,6 +424,7 @@ class SemanticAnalyzer(
             if isinstance(semantic_type, (ArrayType, CollectionType, MapType, TupleType, IteratorType)):
                 self._validate_class_field_cycles((semantic_type,), node)
         for node in self._ast.get("body", []):
+            node = self._decorated_declaration(node)
             if node.type != ASTType.CLASS_DECLARATION:
                 continue
             class_symbol = self.current_scope.lookup(node.value)
@@ -643,7 +664,11 @@ class SemanticAnalyzer(
 
     def _validate_abstract_classes(self) -> None:
         """Reject concrete classes that retain abstract methods."""
-        nodes = {node.value: node for node in self._ast.get("body", []) if node.type == ASTType.CLASS_DECLARATION}
+        nodes = {
+            node.value: node
+            for node in map(self._decorated_declaration, self._ast.get("body", []))
+            if node.type == ASTType.CLASS_DECLARATION
+        }
         for name, symbol in self.current_scope.symbols.items():
             if not isinstance(symbol, ClassSymbol) or symbol.is_abstract:
                 continue

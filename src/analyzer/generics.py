@@ -6,6 +6,7 @@ from src.analyzer.symbols import ClassSymbol
 from src.analyzer.types import (
     AssociatedType,
     ArrayType,
+    ClassValueType,
     CollectionType,
     FunctionType,
     GenericType,
@@ -305,6 +306,9 @@ class GenericAnalyzerMixin:
             (RangeType, ("element",)),
             (IteratorType, ("element",)),
         )
+        if isinstance(expected, ClassValueType) and isinstance(actual, ClassValueType):
+            self._infer_type_arguments(expected.instance, actual.instance, bindings, node)
+            return
         for type_class, fields in pairs:
             if isinstance(expected, type_class) and isinstance(actual, type_class):
                 for field in fields:
@@ -338,6 +342,8 @@ class GenericAnalyzerMixin:
                 semantic_type.parameter_names,
                 semantic_type.defaults,
             )
+        if isinstance(semantic_type, ClassValueType):
+            return ClassValueType(self._substitute_type(semantic_type.instance, bindings))
         if isinstance(semantic_type, ArrayType):
             return ArrayType(self._substitute_type(semantic_type.element, bindings), semantic_type.length)
         if isinstance(semantic_type, CollectionType):
