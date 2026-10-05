@@ -463,6 +463,34 @@ fn main() -> None:
 
 
 @E2E_SKIP
+def test_native_compiler_defers_nested_class_decorator_specializations(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn register[T](value: ClassValue[T]) -> ClassValue[T]:
+    print('registered')
+    return value
+
+@register
+class Box[U]:
+    pub value: U
+
+    fn new(value: U):
+        self.value = value
+
+fn main() -> None:
+    let first: Box[int32] = Box(42)
+    let second: Box[string] = Box('sigil')
+    print(first.value)
+    print(second.value)
+""",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "registered\nregistered\n42\nsigil\n"
+
+
+@E2E_SKIP
 def test_native_compiler_applies_decorator_to_local_function(tmp_path: Path) -> None:
     result = run_program(
         tmp_path,

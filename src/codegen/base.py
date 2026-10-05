@@ -471,7 +471,7 @@ class CodegenBase:
             if call.type not in {ASTType.CALL_EXPRESSION, ASTType.IDENTIFIER} or not arguments or signature is None:
                 continue
             arguments = tuple(arguments)
-            if any(isinstance(argument, TypeParameterType) for argument in arguments):
+            if any(self._contains_unresolved_type(argument) for argument in arguments):
                 continue
             name = str(call.value)
             all_specializations.setdefault(name, {})[arguments] = signature

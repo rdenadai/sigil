@@ -65,6 +65,28 @@ def test_codegen_lowers_specialized_generic_function_value() -> None:
     assert 'insertvalue {i32 (i8*, i32)*, i8*} zeroinitializer, i32 (i8*, i32)* @"identity.int32"' in ir_text
 
 
+def test_codegen_does_not_collect_unresolved_generic_decorator_specialization() -> None:
+    source = dedent(
+        """
+        fn register[T](value: ClassValue[T]) -> ClassValue[T]:
+            return value
+
+        @register
+        class Box[U]:
+            value: U
+
+        fn main() -> None:
+            print(0)
+        """
+    )
+    tokens = Lexer("generic_decorators.sl", source.splitlines()).tokenize()
+    analysis = SemanticAnalyzer(Parser(tokens).parse()).analyze()
+    generator = CodeGenerator(analysis)
+    generator.generate()
+
+    assert generator._generic_function_specializations("register") == {}
+
+
 def test_codegen_monomorphizes_generic_function_value_inside_generic_function() -> None:
     ir_text = generate(
         """
