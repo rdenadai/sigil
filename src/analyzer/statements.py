@@ -145,7 +145,12 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                     lower, upper = INTEGER_LIMITS[declared.element]
                     constant_narrowing = number is not None and lower <= number <= upper
                 if not self._is_assignable(declared.element, element_type, element) and not constant_narrowing:
-                    self._raise_error(f"Cannot assign {element_type} to {declared.element}", element, TypeMismatchError)
+                    self._raise_error(
+                        f"Cannot assign {element_type} to {declared.element}",
+                        element,
+                        TypeMismatchError,
+                        code="E0300",
+                    )
             self._record_type(value, declared)
             value_type = declared
 
@@ -155,7 +160,14 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             if number is not None:
                 constant_narrowing = True
         if not self._is_assignable(declared, value_type, node) and not constant_narrowing:
-            self._raise_error(f"Cannot assign {value_type} to {declared}", node, TypeMismatchError)
+            self._raise_error(
+                f"Cannot assign {value_type} to {declared}",
+                node,
+                TypeMismatchError,
+                code="E0300",
+                note=f"The declaration requires {declared}",
+                help=f"Provide a value of type {declared}",
+            )
         self._validate_literal_range(declared, value, node)
         compile_time_integer = self._constant_integer(value)
         symbol = VariableSymbol(
@@ -396,6 +408,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                         f"Default for parameter '{param.name}' expects {parameter_type}, got {self._node_type(default)}",
                         param.default,
                         TypeMismatchError,
+                        code="E0300",
                     )
             self.current_scope.define(
                 param.name,
@@ -590,7 +603,14 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                 else self._is_assignable(expected, actual, node)
             )
         if not valid_return:
-            self._raise_error(f"Cannot return {actual} from function returning {expected}", node, TypeMismatchError)
+            self._raise_error(
+                f"Cannot return {actual} from function returning {expected}",
+                node,
+                TypeMismatchError,
+                code="E0300",
+                note=f"The function is declared to return {expected}",
+                help=f"Return a value of type {expected}",
+            )
         if self._class_stack and self._current_function_name == "new":
             missing = {
                 name
@@ -638,7 +658,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
     def _visit_IfStatement(self, node: ASTNode) -> None:
         condition = self._safe_visit(node.value)
         if not isinstance(self._node_type(condition), UnknownType) and self._node_type(condition) != BOOL:
-            self._raise_error("If condition requires bool", node, TypeMismatchError)
+            self._raise_error("If condition requires bool", node, TypeMismatchError, code="E0300")
         self._visit_scoped_children(node.children)
 
     _visit_ElseIfStatement = _visit_IfStatement
@@ -657,7 +677,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
         if node.value is not None:
             condition = self._safe_visit(node.value)
             if not isinstance(self._node_type(condition), UnknownType) and self._node_type(condition) != BOOL:
-                self._raise_error("Loop condition requires bool", node, TypeMismatchError)
+                self._raise_error("Loop condition requires bool", node, TypeMismatchError, code="E0300")
         self._loop_depth += 1
         self._visit_scoped_children(node.children)
         self._loop_depth -= 1
@@ -725,7 +745,9 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
         condition = self._safe_visit(node.children[0])
         condition_type = self._node_type(condition)
         if condition_type != BOOL:
-            self._raise_error(f"assert requires bool condition, got {condition_type}", node, TypeMismatchError)
+            self._raise_error(
+                f"assert requires bool condition, got {condition_type}", node, TypeMismatchError, code="E0300"
+            )
 
     def _visit_ContinueStatement(self, node: ASTNode) -> None:
         if self._loop_depth == 0:

@@ -238,13 +238,11 @@ def main():
         if args.format == "json":
             diagnostics.emit(errors, file=input_file.name, out=sys.stdout)
         else:
-            for exc in errors:
-                print(f"Error: {exc}", file=sys.stderr)
+            sys.stderr.write(diagnostics.render_text(errors, file=input_file.name, source=source_code))
         return 0
 
     if errors:
-        for exc in errors:
-            print(f"Error: {exc}", file=sys.stderr)
+        sys.stderr.write(diagnostics.render_text(errors, file=input_file.name, source=source_code))
         return 1
 
     if module_graph is None or module_analyses is None:

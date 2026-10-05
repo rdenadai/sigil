@@ -156,9 +156,19 @@ class CallableAnalyzerMixin:
                 "each": 2,
             }[node.value]
             if expected != -1 and len(arguments) != expected:
-                self._raise_error(f"{node.value} expects {expected} argument(s), got {len(arguments)}", node)
+                self._raise_error(
+                    f"{node.value} expects {expected} argument(s), got {len(arguments)}",
+                    node,
+                    code="E0306",
+                    help=f"Provide {expected} arguments",
+                )
             if node.value == "range" and len(arguments) not in {1, 2, 3}:
-                self._raise_error(f"range expects 1, 2, or 3 arguments, got {len(arguments)}", node)
+                self._raise_error(
+                    f"range expects 1, 2, or 3 arguments, got {len(arguments)}",
+                    node,
+                    code="E0306",
+                    help="Provide one, two, or three arguments",
+                )
             if node.value == "range" and len(arguments) == 3 and self._constant_integer(arguments[2]) == 0:
                 self._raise_error("range step cannot be zero", arguments[2], TypeMismatchError)
             if node.value == "iter":
@@ -178,19 +188,27 @@ class CallableAnalyzerMixin:
                     and source_type != STRING
                 ):
                     self._raise_error(
-                        "iter requires a variadic tuple, list, set, array, range, or string", node, TypeMismatchError
+                        "iter requires a variadic tuple, list, set, array, range, or string",
+                        node,
+                        TypeMismatchError,
+                        code="E0307",
                     )
             if node.value == "next" and not isinstance(self._node_type(arguments[0]), IteratorType):
-                self._raise_error("next expects Iterator", node, TypeMismatchError)
+                self._raise_error("next expects Iterator", node, TypeMismatchError, code="E0307")
             if node.value in {"take", "skip"}:
                 source_type = self._node_type(arguments[0])
                 if self._iterator_element_type(source_type) is None:
                     self._raise_error(
-                        f"{node.value} expects an iterable source as its first argument", node, TypeMismatchError
+                        f"{node.value} expects an iterable source as its first argument",
+                        node,
+                        TypeMismatchError,
+                        code="E0307",
                     )
                 count = self._node_type(arguments[1])
                 if count not in {INT8, INT32, INT64}:
-                    self._raise_error(f"{node.value} expects an integer count", arguments[1], TypeMismatchError)
+                    self._raise_error(
+                        f"{node.value} expects an integer count", arguments[1], TypeMismatchError, code="E0307"
+                    )
                 literal = self._constant_integer(arguments[1])
                 if literal is not None and literal < 0:
                     self._raise_error(f"{node.value} count cannot be negative", arguments[1], TypeMismatchError)
@@ -200,49 +218,61 @@ class CallableAnalyzerMixin:
                 source_element = self._iterator_element_type(source_type)
                 if source_element is None:
                     self._raise_error(
-                        f"{node.value} expects an iterable source as its first argument", node, TypeMismatchError
+                        f"{node.value} expects an iterable source as its first argument",
+                        node,
+                        TypeMismatchError,
+                        code="E0307",
                     )
                 if not isinstance(callback_type, FunctionType) or len(callback_type.parameters) != 1:
-                    self._raise_error(f"{node.value} expects a unary callback", arguments[1], TypeMismatchError)
+                    self._raise_error(
+                        f"{node.value} expects a unary callback", arguments[1], TypeMismatchError, code="E0307"
+                    )
                 elif callback_type.parameters[0] != source_element:
                     self._raise_error(
                         f"{node.value} callback parameter does not match element type",
                         arguments[1],
                         TypeMismatchError,
+                        code="E0307",
                     )
                 elif node.value == "transform" and callback_type.returns == NONE:
-                    self._raise_error("transform callback must return a value", arguments[1], TypeMismatchError)
+                    self._raise_error(
+                        "transform callback must return a value", arguments[1], TypeMismatchError, code="E0307"
+                    )
                 if node.value == "filter" and callback_type.returns != BOOL:
-                    self._raise_error("filter callback must return bool", arguments[1], TypeMismatchError)
+                    self._raise_error("filter callback must return bool", arguments[1], TypeMismatchError, code="E0307")
             if is_terminal_builtin and self._iterator_element_type(self._node_type(arguments[0])) is None:
-                self._raise_error("to_list expects an iterable source", node, TypeMismatchError)
+                self._raise_error("to_list expects an iterable source", node, TypeMismatchError, code="E0307")
             if is_reduce_builtin:
                 source_element = self._iterator_element_type(self._node_type(arguments[0]))
                 seed_type = self._node_type(arguments[1])
                 callback_type = self._node_type(arguments[2])
                 if source_element is None:
-                    self._raise_error("reduce expects an iterable source", node, TypeMismatchError)
+                    self._raise_error("reduce expects an iterable source", node, TypeMismatchError, code="E0307")
                 if not isinstance(callback_type, FunctionType) or len(callback_type.parameters) != 2:
-                    self._raise_error("reduce expects a binary callback", arguments[2], TypeMismatchError)
+                    self._raise_error("reduce expects a binary callback", arguments[2], TypeMismatchError, code="E0307")
                 elif callback_type.parameters[0] != seed_type or callback_type.parameters[1] != source_element:
                     self._raise_error(
                         "reduce callback parameters do not match seed and element types",
                         arguments[2],
                         TypeMismatchError,
+                        code="E0307",
                     )
                 elif callback_type.returns != seed_type:
                     self._raise_error(
-                        "reduce callback must return the accumulator type", arguments[2], TypeMismatchError
+                        "reduce callback must return the accumulator type",
+                        arguments[2],
+                        TypeMismatchError,
+                        code="E0307",
                     )
             if is_each_builtin:
                 source_element = self._iterator_element_type(self._node_type(arguments[0]))
                 callback_type = self._node_type(arguments[1])
                 if source_element is None:
-                    self._raise_error("each expects an iterable source", node, TypeMismatchError)
+                    self._raise_error("each expects an iterable source", node, TypeMismatchError, code="E0307")
                 if not isinstance(callback_type, FunctionType) or len(callback_type.parameters) != 1:
-                    self._raise_error("each expects a unary callback", arguments[1], TypeMismatchError)
+                    self._raise_error("each expects a unary callback", arguments[1], TypeMismatchError, code="E0307")
                 elif callback_type.parameters[0] != source_element or callback_type.returns != NONE:
-                    self._raise_error("each callback must be T -> None", arguments[1], TypeMismatchError)
+                    self._raise_error("each callback must be T -> None", arguments[1], TypeMismatchError, code="E0307")
             self._validate_builtin_arguments(node, arguments)
         if not (isinstance(symbol, FunctionSymbol) and symbol.is_builtin):
             signature = self._specialize_call(node, signature, symbol)
@@ -256,6 +286,7 @@ class CallableAnalyzerMixin:
                     f"{node.value} payload {actual_payload} is not assignable to {expected_payload}",
                     arguments[0],
                     TypeMismatchError,
+                    code="E0307",
                 )
         elif is_builtin_call and node.value == "Ok" and arguments:
             result_type = ResultType(self._node_type(arguments[0]), UnknownType("unknown Result error"))

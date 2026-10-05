@@ -215,21 +215,25 @@ class ExpressionAnalyzerMixin(
         numeric = integers | {FLOAT32, FLOAT64, COMPLEX}
         if operator in {"and", "or"}:
             if left != BOOL or right != BOOL:
-                self._raise_error(f"Logical operator '{operator}' requires bool operands", node, TypeMismatchError)
+                self._raise_error(
+                    f"Logical operator '{operator}' requires bool operands", node, TypeMismatchError, code="E0300"
+                )
             return BOOL
         if operator in {"==", "!="}:
             if left != right and not (left == COMPLEX and right in numeric or right == COMPLEX and left in numeric):
-                self._raise_error(f"Cannot compare {left} with {right}", node, TypeMismatchError)
+                self._raise_error(f"Cannot compare {left} with {right}", node, TypeMismatchError, code="E0300")
             return BOOL
         if operator == "in":
             if not self._is_membership(left, right):
-                self._raise_error(f"Cannot check membership of {left} in {right}", node, TypeMismatchError)
+                self._raise_error(
+                    f"Cannot check membership of {left} in {right}", node, TypeMismatchError, code="E0300"
+                )
             return BOOL
         if operator in {"is", "is not"}:
             return BOOL
         if operator in {"<", "<=", ">", ">="}:
             if left != right or left not in integers | {FLOAT32, FLOAT64}:
-                self._raise_error(f"Cannot compare {left} with {right}", node, TypeMismatchError)
+                self._raise_error(f"Cannot compare {left} with {right}", node, TypeMismatchError, code="E0300")
             return BOOL
         if operator in {"+", "-", "*", "/"} and (
             left == COMPLEX and right in numeric or right == COMPLEX and left in numeric
@@ -251,15 +255,22 @@ class ExpressionAnalyzerMixin(
                     return FLOAT64
             return promoted
         if operator == "**" and (left == COMPLEX or right == COMPLEX):
-            self._raise_error("Cannot perform operation '**' with complex operands", node, TypeMismatchError)
+            self._raise_error(
+                "Cannot perform operation '**' with complex operands", node, TypeMismatchError, code="E0300"
+            )
         if left != right or left not in numeric:
             self._raise_error(
-                f"Cannot perform operation '{operator}' between {left} and {right}", node, TypeMismatchError
+                f"Cannot perform operation '{operator}' between {left} and {right}",
+                node,
+                TypeMismatchError,
+                code="E0300",
             )
         if operator in {"&", "|", "^", "<<", ">>", "~"} and left not in integers:
-            self._raise_error(f"Operator '{operator}' requires integer operands", node, TypeMismatchError)
+            self._raise_error(f"Operator '{operator}' requires integer operands", node, TypeMismatchError, code="E0300")
         if operator in {"//", "%"} and left == COMPLEX:
-            self._raise_error(f"Operator '{operator}' does not support complex operands", node, TypeMismatchError)
+            self._raise_error(
+                f"Operator '{operator}' does not support complex operands", node, TypeMismatchError, code="E0300"
+            )
         if operator == "/":
             if left in {BYTE, INT8, INT32}:
                 return FLOAT32
@@ -324,7 +335,13 @@ class ExpressionAnalyzerMixin(
                     self._binary_result(assignment_operator[:-1], symbol.type, right_type, node)
                     assigned_type = symbol.type
                 if not self._is_assignable(symbol.type, assigned_type, node):
-                    self._raise_error(f"Cannot assign {right_type} to {symbol.type}", node, TypeMismatchError)
+                    self._raise_error(
+                        f"Cannot assign {right_type} to {symbol.type}",
+                        node,
+                        TypeMismatchError,
+                        code="E0300",
+                        help=f"Provide a value of type {symbol.type}",
+                    )
                 self._record_type(node, symbol.type)
                 return node
             receiver = self.current_scope.lookup(str(left.value))
@@ -381,7 +398,10 @@ class ExpressionAnalyzerMixin(
                     right_type = attribute_type
                 if not self._is_assignable(attribute_type, right_type, node):
                     self._raise_error(
-                        f"Cannot assign {self._node_type(right)} to {attribute_type}", node, TypeMismatchError
+                        f"Cannot assign {self._node_type(right)} to {attribute_type}",
+                        node,
+                        TypeMismatchError,
+                        code="E0300",
                     )
                 self._record_type(node, attribute_type)
                 return node
@@ -425,7 +445,12 @@ class ExpressionAnalyzerMixin(
                         self._binary_result(assignment_operator[:-1], payload_type, right_type, node)
                         assigned_type = attribute_type
                     if not can_assign(attribute_type, assigned_type):
-                        self._raise_error(f"Cannot assign {right_type} to {attribute_type}", node, TypeMismatchError)
+                        self._raise_error(
+                            f"Cannot assign {right_type} to {attribute_type}",
+                            node,
+                            TypeMismatchError,
+                            code="E0300",
+                        )
                     if self._constructor_initialized_fields is not None and str(left.value) == "self":
                         self._constructor_initialized_fields.add(field_name)
                         if self._constructor_assigned_fields is not None:
@@ -472,7 +497,7 @@ class ExpressionAnalyzerMixin(
             if constant_narrowing:
                 self._validate_literal_range(symbol.type, right, node)
         if not self._is_assignable(symbol.type, assigned_type, node) and not constant_narrowing:
-            self._raise_error(f"Cannot assign {right_type} to {symbol.type}", node, TypeMismatchError)
+            self._raise_error(f"Cannot assign {right_type} to {symbol.type}", node, TypeMismatchError, code="E0300")
         if isinstance(symbol, VariableSymbol):
             symbol.is_initialized = True
             symbol.compile_time_integer = self._constant_integer(right) if assignment_operator in {"=", ":="} else None
@@ -488,9 +513,9 @@ class ExpressionAnalyzerMixin(
         target = self._annotation_type(node.value)
         for source in operands:
             if target == COMPLEX and source == COMPLEX:
-                self._raise_error("Cannot use complex as a complex component", node, TypeMismatchError)
+                self._raise_error("Cannot use complex as a complex component", node, TypeMismatchError, code="E0300")
             if not can_cast(source, target):
-                self._raise_error(f"Cannot cast {source} to {target}", node, TypeMismatchError)
+                self._raise_error(f"Cannot cast {source} to {target}", node, TypeMismatchError, code="E0300")
         self._record_type(node, target)
         return node
 
@@ -511,15 +536,21 @@ class ExpressionAnalyzerMixin(
         if isinstance(value_type, ResultType):
             if not self._function_return_types or not isinstance(self._function_return_types[-1], ResultType):
                 self._raise_error(
-                    "try expression requires enclosing function to return Result", node, TypeMismatchError
+                    "try expression requires enclosing function to return Result",
+                    node,
+                    TypeMismatchError,
+                    code="E0300",
                 )
             expected = self._function_return_types[-1]
             if not can_assign(expected.error, value_type.error):
                 self._raise_error(
-                    "try expression error type is incompatible with enclosing Result", node, TypeMismatchError
+                    "try expression error type is incompatible with enclosing Result",
+                    node,
+                    TypeMismatchError,
+                    code="E0300",
                 )
             return self._record_type(node, value_type.success) and node
-        self._raise_error("try expression requires Result value", node, TypeMismatchError)
+        self._raise_error("try expression requires Result value", node, TypeMismatchError, code="E0300")
 
     def _visit_StringTemplate(self, node: ASTNode) -> ASTNode:
         for child in node.children:
@@ -749,7 +780,12 @@ class ExpressionAnalyzerMixin(
             and not any(default is not None for default in defaults)
             and len(arguments) != len(parameters)
         ):
-            self._raise_error(f"Function expects {len(parameters)} arguments, got {len(arguments)}", node)
+            self._raise_error(
+                f"Function expects {len(parameters)} arguments, got {len(arguments)}",
+                node,
+                code="E0306",
+                help=f"Provide {len(parameters)} arguments",
+            )
         next_position = 0
         named_seen = False
         for argument in arguments:
@@ -768,7 +804,12 @@ class ExpressionAnalyzerMixin(
                 if named_seen:
                     self._raise_error("Positional argument cannot follow named argument", argument)
                 if next_position >= len(parameters):
-                    self._raise_error(f"Function expects at most {len(parameters)} arguments", node)
+                    self._raise_error(
+                        f"Function expects at most {len(parameters)} arguments",
+                        node,
+                        code="E0306",
+                        help=f"Provide no more than {len(parameters)} arguments",
+                    )
                 bound_arguments[next_position] = argument
                 supplied[next_position] = True
                 source_indices.append(next_position)
@@ -777,7 +818,12 @@ class ExpressionAnalyzerMixin(
             if bound_arguments[index] is None:
                 default = defaults[index] if index < len(defaults) else None
                 if default is None:
-                    self._raise_error(f"Missing required argument '{names[index]}'", node)
+                    self._raise_error(
+                        f"Missing required argument '{names[index]}'",
+                        node,
+                        code="E0306",
+                        help=f"Provide argument '{names[index]}'",
+                    )
                 bound_arguments[index] = default
             argument = bound_arguments[index]
             if not self._is_assignable(expected, self._node_type(argument), argument):
@@ -785,6 +831,9 @@ class ExpressionAnalyzerMixin(
                     f"Argument {index + 1} expects {expected}, got {self._node_type(argument)}",
                     argument,
                     TypeMismatchError,
+                    code="E0307",
+                    note=f"Parameter '{names[index]}' is declared as {expected}",
+                    help=f"Pass a value of type {expected}",
                 )
         if require_named and any(argument.type != ASTType.NAMED_ARGUMENT for argument in arguments):
             self._raise_error("Multiple-inheritance super requires named arguments", node)

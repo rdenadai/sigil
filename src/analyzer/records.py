@@ -98,7 +98,12 @@ class RecordAnalyzerMixin:
                         field_type, self._node_type(value), member
                     ):
                         self._raise_error(
-                            f"Cannot assign {self._node_type(value)} to {field_type}", member, TypeMismatchError
+                            f"Cannot assign {self._node_type(value)} to {field_type}",
+                            member,
+                            TypeMismatchError,
+                            code="E0303",
+                            note=f"Record field '{declaration.name}' is declared as {field_type}",
+                            help=f"Provide a value of type {field_type}",
                         )
                 record.fields[declaration.name] = VariableSymbol(
                     declaration.name,
@@ -165,7 +170,13 @@ class RecordAnalyzerMixin:
             seen.add(name)
             field = record.fields.get(name)
             if field is None:
-                self._raise_error(f"Unknown field '{name}'", field_node)
+                self._raise_error(
+                    f"Unknown field '{name}'",
+                    field_node,
+                    code="E0308",
+                    note=f"Record '{record.name}' does not declare a field named '{name}'",
+                    help="Use one of the record's declared fields",
+                )
             previous_expected = self._expected_expression_type
             self._expected_expression_type = self._substitute_type(field.type, bindings)
             try:
@@ -176,7 +187,13 @@ class RecordAnalyzerMixin:
             self._validate_record_storage(self._substitute_type(field.type, bindings), field_node)
         for name, field in record.fields.items():
             if name not in supplied and not field.is_initialized:
-                self._raise_error(f"Missing required field '{name}'", node)
+                self._raise_error(
+                    f"Missing required field '{name}'",
+                    node,
+                    code="E0302",
+                    note=f"Record '{record.name}' declares '{name}' without a default",
+                    help=f"Provide a value for '{name}'",
+                )
         for name in record.type_parameters:
             if name not in bindings or isinstance(bindings[name], UnknownType):
                 self._raise_error(f"Could not infer type parameter '{name}'", node)
@@ -188,7 +205,14 @@ class RecordAnalyzerMixin:
             expected = self._substitute_type(field.type, bindings)
             actual = self._node_type(field_node.children[0])
             if not self._is_assignable(expected, actual, field_node):
-                self._raise_error(f"Cannot assign {actual} to {expected}", field_node, TypeMismatchError)
+                self._raise_error(
+                    f"Cannot assign {actual} to {expected}",
+                    field_node,
+                    TypeMismatchError,
+                    code="E0303",
+                    note=f"Record field '{field.name}' is declared as {expected}",
+                    help=f"Pass a value of type {expected}",
+                )
         node.metadata["resolved_type_arguments"] = resolved
         self._record_type(node, result)
         return node

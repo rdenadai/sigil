@@ -79,20 +79,22 @@ class UnaryTernaryAnalyzerMixin:
                     if attribute is not None and not attribute.is_mutable:
                         self._raise_error("Postfix increment requires mutable target", node, TypeMismatchError)
             if operand_type not in NUMERIC_TYPES:
-                self._raise_error("Postfix increment requires numeric target", node, TypeMismatchError)
+                self._raise_error("Postfix increment requires numeric target", node, TypeMismatchError, code="E0300")
             result_type = operand_type
         elif node.value == TokenKeyword.NOT:
             if operand_type != BOOL:
-                self._raise_error("Unary 'not' requires bool", node, TypeMismatchError)
+                self._raise_error("Unary 'not' requires bool", node, TypeMismatchError, code="E0300")
             result_type = BOOL
         elif node.value == TokenOperator.TILDE:
             if operand_type not in {INT8, INT32, INT64}:
-                self._raise_error("Unary '~' requires integer operand", node, TypeMismatchError)
+                self._raise_error("Unary '~' requires integer operand", node, TypeMismatchError, code="E0300")
             result_type = operand_type
         elif node.value == TokenOperator.MINUS and operand_type == BYTE:
-            self._raise_error("Unary '-' requires signed numeric operand", node, TypeMismatchError)
+            self._raise_error("Unary '-' requires signed numeric operand", node, TypeMismatchError, code="E0300")
         elif operand_type not in NUMERIC_TYPES:
-            self._raise_error(f"Unary operator requires numeric operand, got {operand_type}", node, TypeMismatchError)
+            self._raise_error(
+                f"Unary operator requires numeric operand, got {operand_type}", node, TypeMismatchError, code="E0300"
+            )
         else:
             result_type = operand_type
         return self._record_type(node, result_type) and node
@@ -100,7 +102,7 @@ class UnaryTernaryAnalyzerMixin:
     def _visit_TernaryExpression(self, node: ASTNode) -> ASTNode:
         condition = self._safe_visit(node.children[0])
         if not isinstance(self._node_type(condition), UnknownType) and self._node_type(condition) != BOOL:
-            self._raise_error("Ternary condition requires bool", node, TypeMismatchError)
+            self._raise_error("Ternary condition requires bool", node, TypeMismatchError, code="E0300")
         true_value = self._safe_visit(node.children[1])
         false_value = self._safe_visit(node.children[2])
         result_type = common_type(self._node_type(true_value), self._node_type(false_value))

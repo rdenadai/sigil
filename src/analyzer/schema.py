@@ -24,11 +24,18 @@ class SemanticError(Exception):
         message: str,
         line: int | None = None,
         column: int | None = None,
+        *,
+        code: str | None = None,
+        note: str | None = None,
+        help: str | None = None,
     ):
         super().__init__(message)
         self.message = message
         self.line = line
         self.column = column
+        self.code = code
+        self.note = note
+        self.help = help
 
     def __str__(self) -> str:
         location = f" at line {self.line}, column {self.column}" if self.line and self.column else ""

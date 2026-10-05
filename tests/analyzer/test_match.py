@@ -3,6 +3,7 @@ from textwrap import dedent
 import pytest
 
 from src.analyzer import SemanticAnalyzer
+from src import diagnostics
 from src.lexer import Lexer
 from src.parser import Parser
 
@@ -116,9 +117,9 @@ def test_match_rejects_duplicate_struct_fields() -> None:
 
 def test_match_rejects_non_integer_range_endpoints() -> None:
     source = """
-    fn classify(value: int32) -> int32:
+    fn classify(value: int32, start: int32) -> int32:
         return match value:
-            1..=2.5 => 1
+            -start..=2 => 1
             _ => 0
     """
 
@@ -126,6 +127,7 @@ def test_match_rejects_non_integer_range_endpoints() -> None:
         analyze(source)
 
     assert any("range endpoints" in str(item) for item in error.value.exceptions)
+    assert diagnostics.build_diagnostic(error.value.exceptions[0], "match.sl")["code"] == "type-mismatch"
 
 
 def test_match_rejects_irrefutable_pattern_before_later_arm() -> None:
@@ -155,3 +157,4 @@ def test_match_rejects_descending_range_pattern() -> None:
         analyze(source)
 
     assert any("must not exceed" in str(item) for item in error.value.exceptions)
+    assert diagnostics.build_diagnostic(error.value.exceptions[0], "match.sl")["code"] == "type-mismatch"

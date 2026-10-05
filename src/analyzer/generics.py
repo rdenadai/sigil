@@ -77,14 +77,26 @@ class GenericAnalyzerMixin:
                         )
                 target = GenericType(protocol.type, arguments) if arguments else protocol.type
                 if source is None or source != target:
-                    self._raise_error(f"Type '{value}' does not conform to protocol '{protocol.name}'", node)
+                    self._raise_error(
+                        f"Type '{value}' does not conform to protocol '{protocol.name}'",
+                        node,
+                        code="E0304",
+                        help=f"Use a type that satisfies protocol '{protocol.name}'",
+                    )
             else:
                 associated_bindings = {}
                 if isinstance(bound, ASTNode):
                     bound_type = self._type_from_ast(bound)
                     if isinstance(bound_type, GenericType):
                         associated_bindings = dict(bound_type.associated_bindings)
-                self._validate_protocol_conformance(protocol.type, value, node, arguments, associated_bindings)
+                self._validate_protocol_conformance(
+                    protocol.type,
+                    value,
+                    node,
+                    arguments,
+                    associated_bindings,
+                    error_code="E0304",
+                )
 
     def _base_type_bindings(
         self, class_symbol: ClassSymbol, base_name: str, receiver_type: SemanticType | None = None
@@ -258,7 +270,13 @@ class GenericAnalyzerMixin:
         return result
 
     def _infer_type_arguments(
-        self, expected: SemanticType, actual: SemanticType, bindings: dict[str, SemanticType], node: ASTNode
+        self,
+        expected: SemanticType,
+        actual: SemanticType,
+        bindings: dict[str, SemanticType],
+        node: ASTNode,
+        *,
+        error_code: str | None = None,
     ) -> None:
         if isinstance(expected, (TypeParameterType, AssociatedType)):
             previous = bindings.get(expected.name)
@@ -270,9 +288,12 @@ class GenericAnalyzerMixin:
                     self._raise_error(
                         f"Associated type '{expected.name}' has conflicting inferred bindings: {previous} and {actual}",
                         node,
+                        code=error_code,
                     )
                 self._raise_error(
-                    f"Conflicting inference for type parameter '{expected.name}': {previous} and {actual}", node
+                    f"Conflicting inference for type parameter '{expected.name}': {previous} and {actual}",
+                    node,
+                    code=error_code,
                 )
             bindings[expected.name] = actual
             return
@@ -287,20 +308,22 @@ class GenericAnalyzerMixin:
         for type_class, fields in pairs:
             if isinstance(expected, type_class) and isinstance(actual, type_class):
                 for field in fields:
-                    self._infer_type_arguments(getattr(expected, field), getattr(actual, field), bindings, node)
+                    self._infer_type_arguments(
+                        getattr(expected, field), getattr(actual, field), bindings, node, error_code=error_code
+                    )
                 return
         if isinstance(expected, TupleType) and isinstance(actual, TupleType):
             for left, right in zip(expected.elements, actual.elements, strict=False):
-                self._infer_type_arguments(left, right, bindings, node)
+                self._infer_type_arguments(left, right, bindings, node, error_code=error_code)
         elif isinstance(expected, ArrayType) and isinstance(actual, ArrayType) and expected.length == actual.length:
-            self._infer_type_arguments(expected.element, actual.element, bindings, node)
+            self._infer_type_arguments(expected.element, actual.element, bindings, node, error_code=error_code)
         elif isinstance(expected, GenericType) and isinstance(actual, GenericType) and expected.base == actual.base:
             for left, right in zip(expected.arguments, actual.arguments, strict=True):
-                self._infer_type_arguments(left, right, bindings, node)
+                self._infer_type_arguments(left, right, bindings, node, error_code=error_code)
         elif isinstance(expected, FunctionType) and isinstance(actual, FunctionType):
             for left, right in zip(expected.parameters, actual.parameters, strict=False):
-                self._infer_type_arguments(left, right, bindings, node)
-            self._infer_type_arguments(expected.returns, actual.returns, bindings, node)
+                self._infer_type_arguments(left, right, bindings, node, error_code=error_code)
+            self._infer_type_arguments(expected.returns, actual.returns, bindings, node, error_code=error_code)
 
     def _substitute_type(self, semantic_type: SemanticType, bindings: dict[str, SemanticType]) -> SemanticType:
         if isinstance(semantic_type, TypeParameterType):
