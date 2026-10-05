@@ -198,9 +198,13 @@ class OwnershipCodegenMixin:
             self._builder.call(initializer, ())
         main_returns_result = node.value.return_type_name == "Result"
         self._current_return_type = ResultType(NONE, ClassType("PipelineError")) if main_returns_result else None
+        if not getattr(self, "_module_initializers", ()):
+            self._emit_decorator_initializer_call()
         for statement in node.children:
             if statement.type == ASTType.FUNCTION_DECLARATION:
                 self._emit_local_function_declaration(statement)
+            elif statement.type == ASTType.DECORATOR:
+                self._emit_local_decorator_declaration(statement)
             elif statement.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}:
                 self._emit_declaration(statement)
             elif statement.type == ASTType.ASSIGNMENT_EXPRESSION:
@@ -274,7 +278,9 @@ class OwnershipCodegenMixin:
         self._module_initializing = True
         try:
             for statement in self._ast.get("body", []):
-                if statement.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}:
+                if statement.type in {ASTType.FUNCTION_DECLARATION, ASTType.CLASS_DECLARATION}:
+                    self._emit_decorator_initializer_call(statement)
+                elif statement.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}:
                     self._emit_declaration(statement)
                 elif statement.type == ASTType.ASSIGNMENT_EXPRESSION:
                     self._emit_assignment(statement)
@@ -286,6 +292,7 @@ class OwnershipCodegenMixin:
                 }:
                     value = self._emit_expression(statement)
                     self._release_managed(value, self._analysis["node_types"].get(id(statement)))
+            self._emit_decorator_initializer_call()
             self._builder.ret_void()
         finally:
             self._module_initializing = False

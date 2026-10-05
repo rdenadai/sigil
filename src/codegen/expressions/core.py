@@ -243,7 +243,10 @@ class CoreCodegenMixin:
                         ir.Constant(self._callable_value_type(signature), None), function, 0, name="recursive_function"
                     )
                     return self._builder.insert_value(value, environment, 1, name="recursive_closure")
-                function_name = node.metadata.get("codegen_name", str(node.value))
+                symbol = node.metadata.get("resolved_symbol") or self._analysis["symbols"].get(str(node.value))
+                function_name = (
+                    node.metadata.get("codegen_name") or getattr(symbol, "codegen_name", None) or str(node.value)
+                )
                 if node.metadata.get("local_function") and node.metadata.get("function_declaration_id") is not None:
                     function_name = f"{function_name}.local.{node.metadata['function_declaration_id']}"
                 resolved_type_arguments = node.metadata.get("resolved_type_arguments")
@@ -254,10 +257,9 @@ class CoreCodegenMixin:
                     )
                     function_name = self._specialized_function_name(function_name, resolved_type_arguments)
                 function = self.module.globals.get(function_name)
-                symbol = node.metadata.get("resolved_symbol") or self._analysis["symbols"].get(str(node.value))
                 if (
                     not isinstance(function, ir.Function)
-                    and node.metadata.get("codegen_name")
+                    and (node.metadata.get("codegen_name") or getattr(symbol, "codegen_name", None))
                     and isinstance(getattr(symbol, "type", None), FunctionType)
                 ):
                     signature = self._substitute_type(

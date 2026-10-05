@@ -238,11 +238,52 @@ def test_export_name_list_shape(parse: Callable[[str], dict[str, Any]]) -> None:
 
 
 def test_decorator_attaches_to_function(parse: Callable[[str], dict[str, Any]]) -> None:
-    ast = parse("@trace\nfn main() -> None:\n    let x: int32 = 1\n")
+    ast = parse("@trace\nfn process() -> None:\n    return None\n")
     decorator = find_first(ast, ASTType.DECORATOR)
     assert decorator is not None
-    assert decorator.value == "trace"
-    assert decorator.children[0].type == ASTType.MAIN_DECLARATION
+    assert decorator.value.type == ASTType.IDENTIFIER
+    assert decorator.value.value == "trace"
+    assert decorator.children[0].type == ASTType.FUNCTION_DECLARATION
+
+
+def test_decorator_preserves_factory_expression(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse("@trace('admin')\nfn process() -> None:\n    return None\n")
+    decorator = find_first(ast, ASTType.DECORATOR)
+
+    assert decorator is not None
+    assert decorator.value.type == ASTType.CALL_EXPRESSION
+    assert decorator.value.value == "trace"
+    assert decorator.value.children[0].value == "admin"
+
+
+def test_stacked_decorators_keep_source_order(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse("@outer(1)\n@inner\nfn process() -> None:\n    return None\n")
+    outer = find_first(ast, ASTType.DECORATOR)
+
+    assert outer is not None
+    assert outer.value.type == ASTType.CALL_EXPRESSION
+    assert outer.value.value == "outer"
+    inner = outer.children[0]
+    assert inner.type == ASTType.DECORATOR
+    assert inner.value.type == ASTType.IDENTIFIER
+    assert inner.value.value == "inner"
+    assert inner.children[0].type == ASTType.FUNCTION_DECLARATION
+
+
+@pytest.mark.parametrize(
+    ("source", "message"),
+    [
+        ("@trace\nfn main() -> None:\n    return None\n", "Decorators cannot be applied to main"),
+        ("@trace\nlet value: int32 = 1\n", "Decorators may only precede function or class declarations"),
+    ],
+)
+def test_decorator_rejects_unsupported_targets(
+    parse: Callable[[str], dict[str, Any]], source: str, message: str
+) -> None:
+    with pytest.raises(ExceptionGroup) as error:
+        parse(source)
+
+    assert any(message in str(exception) for exception in error.value.exceptions)
 
 
 # ----- Regression: uninitialized declarations must not share ASTNodes -----

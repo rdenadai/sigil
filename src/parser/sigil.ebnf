@@ -132,7 +132,15 @@ export_declaration = "export", ( exportable_declaration
 exportable_declaration = variable_declaration | function_declaration
                        | class_declaration | record_declaration
                        | protocol_declaration;
-decorator_statement = "@", expression, newline, declaration;
+decorator_statement = "@", expression, newline, decorated_declaration;
+decorated_declaration = decorated_function_declaration | class_declaration;
+decorated_function_declaration = [ async ], [ reloadable ], function_keyword,
+                                identifier, [ type_parameters ], lparen,
+                                [ parameter_list ], rparen, [ arrow, type ],
+                                [ effect_clause ], colon, block;
+(* Decorated functions may be module-level or local, but never `main`. Class
+   decorators apply only to module-level classes; class methods and local
+   classes are not decorator targets. *)
 macro_declaration = "macro", function_keyword, identifier,
                      lparen, [ macro_parameters ], rparen, colon, block;
 macro_invocation = identifier,

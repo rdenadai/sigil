@@ -1,22 +1,35 @@
 # Decorators
 
-**Status: partial; parser-supported, semantic analysis incomplete.** See
+**Status: implemented.** Imported-module declarations are initialized with
+their dependencies before `main`. Class-member methods and local classes are
+not decorated. See
 [SEP-014](../../proposals/014-decorators.md).
 
-Decorators are declarations placed above a function, class, or other supported
-declaration. They describe a transformation or registration applied to the
-declaration.
+Decorators are Python-style syntax sugar for applying callables to supported
+declarations. Expressions evaluate top-to-bottom and apply bottom-to-top. A
+function decorator must return a callable with the same positional parameter
+and result types; the declaration retains its parameter names and defaults. A
+class decorator receives an opaque `ClassValue[T]` and must return that same
+class identity. Module decorators run during dependency-ordered initialization
+before `main`; local function decorators run when the local declaration
+executes. Generic declarations receive one application per emitted
+specialization.
 
 ```sigil
-@trace
-fn greet() -> None:
-    print('hello')
+fn trace(prefix: string) -> Callable[Callable[int32, int32], Callable[int32, int32]]:
+    fn decorate(wrapped: Callable[int32, int32]) -> Callable[int32, int32]:
+        print(prefix)
+        return wrapped
+    return decorate
+
+@trace('greeting')
+fn greet(value: int32) -> int32:
+    return value
 ```
 
-Decorator semantic analysis is not complete and the compiler does not currently
-support this feature end to end. The syntax is preserved in
-[`13-decorators.sl`](../../examples/02-intermediate/13-decorators.sl), which is
-currently a strict semantic xfail. The proposal defines ordering and argument
-rules.
+See [`13-decorators.sl`](../../examples/02-intermediate/13-decorators.sl) for
+an executable example with a closure-backed function decorator and class
+registration. Imported-module decorators are covered by native integration
+tests.
 
 [Previous: Modules](05-modules.md) | [Intermediate](README.md) | Next: [Match](07-match.md)

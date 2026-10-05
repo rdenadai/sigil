@@ -32,7 +32,6 @@ RESERVED_FEATURES: dict[str, str] = {
 # Known gaps after parsing. Strict xfail keeps each exception explicit and
 # turns into a CI failure when an example starts passing unexpectedly.
 SEMANTIC_FAILURES: dict[str, str] = {
-    "13-decorators.sl": "decorator semantic analysis",
 }
 
 CODEGEN_FAILURES: dict[str, str] = {}
