@@ -213,6 +213,154 @@ def test_check_json_includes_lexer_errors(
     assert any(d["stage"] == "lexer" for d in payload["diagnostics"])
 
 
+def test_check_text_renders_stable_type_error_code(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = tmp_path / "bad.sl"
+    source.write_text("fn main() -> None:\n    let value: int32 = 'bad'\n")
+
+    rc = run_main(monkeypatch, str(source), "--check")
+
+    assert rc == 0
+    captured = capsys.readouterr()
+    assert "error[E0300]: Cannot assign string to int32" in captured.err
+    assert "--> bad.sl:2:" in captured.err
+    assert "let value: int32 = 'bad'" in captured.err
+
+
+@pytest.mark.parametrize(
+    ("source_text", "expected_code"),
+    [
+        ("fn main() -> None:\n    let value: int32 = 'bad'\n", "E0300"),
+        (
+            "record Point:\n    x: int32\nfn main() -> None:\n    let point = Point {}\n",
+            "E0302",
+        ),
+        (
+            "record Point:\n    x: int32\nfn main() -> None:\n    let point = Point { x: 'bad' }\n",
+            "E0303",
+        ),
+        (
+            "protocol Sized:\n    length: int32\n"
+            "record Box[T: Sized]:\n    value: T\n"
+            "fn main() -> None:\n    let box: Box[int32] = Box[int32] { value: 1 }\n",
+            "E0304",
+        ),
+        (
+            "protocol Sized:\n    length: int32\n"
+            "class Wrong:\n    value: int32 = 0\n"
+            "fn use(value: Sized) -> None:\n    return\n"
+            "fn main() -> None:\n    use(Wrong())\n",
+            "E0305",
+        ),
+        (
+            "protocol Producer:\n    type Item\n"
+            "    fn first(self) -> Item\n    fn second(self) -> Item\n"
+            "class Wrong:\n"
+            "    fn first(self) -> int32:\n        return 1\n"
+            "    fn second(self) -> string:\n        return ''\n"
+            "fn use(value: Producer) -> None:\n    return\n"
+            "fn main() -> None:\n    use(Wrong())\n",
+            "E0305",
+        ),
+        (
+            "protocol Producer:\n    type Item\n"
+            "    fn first(self) -> Item\n    fn second(self) -> Item\n"
+            "class Wrong:\n"
+            "    fn first(self) -> int32:\n        return 1\n"
+            "    fn second(self) -> string:\n        return ''\n"
+            "fn use[T: Producer](value: T) -> None:\n    return\n"
+            "fn main() -> None:\n    use(Wrong())\n",
+            "E0304",
+        ),
+        (
+            "protocol Producer:\n    type Item\n"
+            "record Wrong:\n    first: int32\n    second: string\n"
+            "fn use(value: Producer) -> None:\n    return\n"
+            "fn main() -> None:\n    let wrong = Wrong { first: 1, second: '' }\n    use(wrong)\n",
+            "E0305",
+        ),
+        (
+            "protocol Producer:\n    type Item\n"
+            "record Wrong:\n    first: int32\n    second: string\n"
+            "fn use[T: Producer](value: T) -> None:\n    return\n"
+            "fn main() -> None:\n    let wrong = Wrong { first: 1, second: '' }\n    use(wrong)\n",
+            "E0304",
+        ),
+        ("fn main() -> None:\n    print()\n", "E0306"),
+        ("fn main() -> None:\n    range(1, 2, 3, 4)\n", "E0306"),
+        (
+            "fn add(left: int32, right: int32) -> int32:\n    return left + right\n"
+            "fn main() -> None:\n    let result = add(1)\n",
+            "E0306",
+        ),
+        (
+            "fn add(left: int32) -> int32:\n    return left\n"
+            "fn main() -> None:\n    let result = add(1, 2)\n",
+            "E0306",
+        ),
+        (
+            "fn add(left: int32) -> int32:\n    return left\nfn main() -> None:\n    let result = add('bad')\n",
+            "E0307",
+        ),
+        (
+            "record Point:\n    x: int32\nfn main() -> None:\n    let point = Point { z: 1 }\n",
+            "E0308",
+        ),
+        (
+            "record Point:\n    x: int32\n"
+            "fn main() -> None:\n    let point = Point { x: 1 }\n    print(point.z)\n",
+            "E0308",
+        ),
+    ],
+)
+def test_check_json_uses_stable_type_diagnostic_codes(
+    source_text: str,
+    expected_code: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    source = tmp_path / "bad.sl"
+    source.write_text(source_text)
+
+    rc = run_main(monkeypatch, str(source), "--check", "--format=json")
+
+    assert rc == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert [diagnostic["code"] for diagnostic in payload["diagnostics"]] == [expected_code]
+
+
+def test_check_text_adds_record_field_note_and_help(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = tmp_path / "bad.sl"
+    source.write_text(
+        "record Point:\n    x: int32\nfn main() -> None:\n    let point = Point { x: 'bad' }\n"
+    )
+
+    rc = run_main(monkeypatch, str(source), "--check")
+
+    assert rc == 0
+    rendered = capsys.readouterr().err
+    assert "error[E0303]: Cannot assign string to int32" in rendered
+    assert "= note: Record field 'x' is declared as int32" in rendered
+    assert "= help: Pass a value of type int32" in rendered
+
+
+def test_ternary_value_constraint_keeps_legacy_type_mismatch_code(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = tmp_path / "bad.sl"
+    source.write_text("fn main() -> None:\n    let value = true ? None : None\n")
+
+    rc = run_main(monkeypatch, str(source), "--check", "--format=json")
+
+    assert rc == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["diagnostics"][0]["code"] == "type-mismatch"
+
+
 def test_format_json_without_check_is_rejected(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

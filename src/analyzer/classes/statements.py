@@ -158,7 +158,13 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
             class_symbol.protocol_implementations.setdefault(protocol.name, implementation)
 
     def _infer_implemented_associated_types(
-        self, protocol: ProtocolSymbol, class_symbol: ClassSymbol, node: ASTNode, bindings: dict[str, SemanticType]
+        self,
+        protocol: ProtocolSymbol,
+        class_symbol: ClassSymbol,
+        node: ASTNode,
+        bindings: dict[str, SemanticType],
+        *,
+        error_code: str | None = None,
     ) -> None:
         receiver_type = (
             GenericType(
@@ -178,7 +184,7 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
                 actual_type = self._substitute_type(
                     actual.type, self._base_type_bindings(class_symbol, owner, receiver_type)
                 )
-                self._infer_type_arguments(requirement.type, actual_type, bindings, node)
+                self._infer_type_arguments(requirement.type, actual_type, bindings, node, error_code=error_code)
         for name, requirement in protocol.methods.items():
             actual = self._class_member(class_symbol, name, "methods")
             if actual is not None:
@@ -197,7 +203,7 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
                         actual_type.parameter_names,
                         actual_type.defaults,
                     )
-                self._infer_type_arguments(requirement.type, actual_type, bindings, node)
+                self._infer_type_arguments(requirement.type, actual_type, bindings, node, error_code=error_code)
 
     def _class_member(self, class_symbol: ClassSymbol, name: str, kind: str):
         for owner_name in (class_symbol.name,) + class_symbol.mro[1:]:
@@ -236,7 +242,13 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
         value_type = self._node_type(value) if value is not None else NONE
         expected_type = attr_type.inner if isinstance(attr_type, OptionType) and not synthetic_none else attr_type
         if value is not None and not synthetic_none and not self._is_assignable(expected_type, value_type, node):
-            self._raise_error(f"Cannot assign {self._node_type(value)} to {attr_type}", node, TypeMismatchError)
+            self._raise_error(
+                f"Cannot assign {self._node_type(value)} to {attr_type}",
+                node,
+                TypeMismatchError,
+                code="E0300",
+                help=f"Provide a value of type {attr_type}",
+            )
         inherited = next(
             (
                 (class_symbol.base_symbols.get(base_name) or self.current_scope.lookup(base_name)).attributes[
@@ -318,6 +330,7 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
                         f"Constructor parameter '{field_name}' expects {field.type}, got {parameter_type}",
                         node,
                         TypeMismatchError,
+                        code="E0300",
                     )
             if any(self._contains_unknown(parameter_type) for parameter_type in parameters):
                 self._raise_error("Constructor 'new' has an unknown parameter type", node)

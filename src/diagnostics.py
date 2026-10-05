@@ -10,7 +10,7 @@ tooling (VS Code, etc.). The envelope is a single JSON object on stdout:
             {
                 "stage": "lexer" | "parser" | "analyzer",
                 "severity": "error" | "warning",
-                "code": "E0001" | null,
+                "code": "E0300" | "type-mismatch" | null,
                 "message": "Unterminated string literal",
                 "line": 3,
                 "column": 5,
@@ -89,6 +89,7 @@ def build_diagnostic(exc: BaseException, default_file: str) -> dict[str, Any]:
     column = getattr(exc, "column", None)
     file = getattr(exc, "filename", None) or default_file
     stage, code = _stage_and_code(exc)
+    code = getattr(exc, "code", None) or code
 
     if line is None and stage == "lexer":
         msg_file, msg_line, msg_column = _from_lexer_message(str(exc))
@@ -113,6 +114,44 @@ def build_diagnostic(exc: BaseException, default_file: str) -> dict[str, Any]:
         "endLine": None,
         "endColumn": None,
     }
+
+
+def render_text(exceptions: list[BaseException], file: str, source: str | None = None) -> str:
+    """Render diagnostics for humans while preserving legacy output for uncoded errors."""
+    rendered: list[str] = []
+    source_lines = source.splitlines() if source is not None else []
+    for exception in exceptions:
+        for exc in _flatten(exception):
+            diagnostic = build_diagnostic(exc, file)
+            code = diagnostic["code"]
+            if code in {None, "semantic", "type-mismatch"}:
+                rendered.append(f"Error: {exc}")
+                continue
+
+            rendered.append(f"error[{code}]: {diagnostic['message']}")
+            line = diagnostic["line"]
+            column = diagnostic["column"]
+            diagnostic_file = diagnostic["file"]
+            if line is not None and column is not None:
+                rendered.append(f"  --> {diagnostic_file}:{line}:{column}")
+                if diagnostic_file == file and 1 <= line <= len(source_lines):
+                    source_line = source_lines[line - 1]
+                    gutter_width = max(2, len(str(max(line, len(source_lines)))))
+                    separator = f"{'':>{gutter_width}} |"
+                    rendered.extend(
+                        (
+                            separator,
+                            f"{line:>{gutter_width}} | {source_line}",
+                            f"{separator} {' ' * (column - 1)}^",
+                        )
+                    )
+            note = getattr(exc, "note", None)
+            if note:
+                rendered.append(f"   = note: {note}")
+            help_text = getattr(exc, "help", None)
+            if help_text:
+                rendered.append(f"   = help: {help_text}")
+    return "\n".join(rendered) + ("\n" if rendered else "")
 
 
 def emit(

@@ -336,7 +336,13 @@ class MemberExpressionAnalyzerMixin:
             member = node.children[0]
             attribute = record.fields.get(str(member.value))
             if attribute is None:
-                self._raise_error(f"Unknown member '{member.value}' on '{record.name}'", member)
+                self._raise_error(
+                    f"Unknown member '{member.value}' on '{record.name}'",
+                    member,
+                    code="E0308",
+                    note=f"Record '{record.name}' does not declare a field named '{member.value}'",
+                    help="Use one of the record's declared fields",
+                )
             bindings = (
                 dict(zip(record.type_parameters, receiver_type.arguments, strict=True))
                 if isinstance(receiver_type, GenericType)

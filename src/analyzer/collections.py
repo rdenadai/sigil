@@ -102,7 +102,7 @@ class CollectionAnalyzerMixin(AnalyzerBase):
         left_type = self._node_type(left)
         right_type = self._node_type(right)
         if left_type not in INTEGER_TYPES or right_type not in INTEGER_TYPES:
-            self._raise_error("Range bounds must be integer types", node, TypeMismatchError)
+            self._raise_error("Range bounds must be integer types", node, TypeMismatchError, code="E0300")
         element_type = common_type(left_type, right_type)
         inclusive = node.value == TokenOperator.RANGE_INCLUSIVE
         self._record_type(node, RangeType(element_type, inclusive))

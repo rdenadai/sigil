@@ -131,11 +131,18 @@ class AnalyzerBase(NodeVisitor):
         message: str,
         node: ASTNode | None,
         error_class: type[SemanticError] = SemanticError,
+        *,
+        code: str | None = None,
+        note: str | None = None,
+        help: str | None = None,
     ) -> None:
         raise error_class(
             message,
             line=node.token.line if node and node.token else None,
             column=node.token.column if node and node.token else None,
+            code=code,
+            note=note,
+            help=help,
         )
 
     def _record_type(self, node: ASTNode, semantic_type: SemanticType) -> SemanticType:
@@ -629,15 +636,27 @@ class AnalyzerBase(NodeVisitor):
         node: ASTNode | None,
         protocol_arguments: tuple[SemanticType, ...] = (),
         associated_bindings: dict[str, SemanticType] | None = None,
+        *,
+        error_code: str = "E0305",
     ) -> None:
         actual_type = value_type.base if isinstance(value_type, GenericType) else value_type
         if isinstance(actual_type, RecordType):
             self._validate_record_protocol_conformance(
-                protocol_type, value_type, node, protocol_arguments, associated_bindings or {}
+                protocol_type,
+                value_type,
+                node,
+                protocol_arguments,
+                associated_bindings or {},
+                error_code=error_code,
             )
             return
         if not isinstance(actual_type, ClassType):
-            self._raise_error(f"Type '{value_type}' does not conform to protocol '{protocol_type.name}'", node)
+            self._raise_error(
+                f"Type '{value_type}' does not conform to protocol '{protocol_type.name}'",
+                node,
+                code=error_code,
+                help=f"Provide a type that satisfies protocol '{protocol_type.name}'",
+            )
         class_symbol = self.current_scope.lookup(actual_type.name) or self._lookup_symbol_by_codegen_name(
             actual_type.name
         )
@@ -645,7 +664,12 @@ class AnalyzerBase(NodeVisitor):
             protocol_type.name
         )
         if not isinstance(class_symbol, ClassSymbol) or not isinstance(protocol_symbol, ProtocolSymbol):
-            self._raise_error(f"Type '{value_type}' does not conform to protocol '{protocol_type.name}'", node)
+            self._raise_error(
+                f"Type '{value_type}' does not conform to protocol '{protocol_type.name}'",
+                node,
+                code=error_code,
+                help=f"Provide a type that satisfies protocol '{protocol_type.name}'",
+            )
         bindings = dict(zip(protocol_symbol.type_parameters, protocol_arguments, strict=True))
         if associated_bindings:
             bindings.update(associated_bindings)
@@ -663,7 +687,9 @@ class AnalyzerBase(NodeVisitor):
         )
         inferred_bindings: dict[str, SemanticType] = {}
         if protocol_symbol.associated_types and not associated_bindings:
-            self._infer_implemented_associated_types(protocol_symbol, class_symbol, node, inferred_bindings)
+            self._infer_implemented_associated_types(
+                protocol_symbol, class_symbol, node, inferred_bindings, error_code=error_code
+            )
             bindings.update(inferred_bindings)
         concrete_bindings = dict(bindings)
         if isinstance(value_type, GenericType):
@@ -674,7 +700,9 @@ class AnalyzerBase(NodeVisitor):
         missing = [name for name in protocol_symbol.associated_types if name not in concrete_bindings]
         if missing:
             self._raise_error(
-                f"Protocol '{protocol_type.name}' requires explicit associated type binding '{missing[0]}'", node
+                f"Protocol '{protocol_type.name}' requires explicit associated type binding '{missing[0]}'",
+                node,
+                code=error_code,
             )
         implementation_bindings = {
             name: inferred_bindings.get(name, value)
@@ -692,6 +720,7 @@ class AnalyzerBase(NodeVisitor):
                 f"Class '{class_symbol.name}' has conflicting associated type bindings for protocol "
                 f"'{protocol_symbol.name}'",
                 node,
+                code=error_code,
             )
         for name, field in protocol_symbol.attributes.items():
             actual = next(
@@ -711,7 +740,11 @@ class AnalyzerBase(NodeVisitor):
                 None,
             )
             if actual is None:
-                self._raise_error(f"Protocol '{protocol_type.name}' requires field '{name}'", node)
+                self._raise_error(
+                    f"Protocol '{protocol_type.name}' requires field '{name}'",
+                    node,
+                    code=error_code,
+                )
             owner_name = next(
                 (
                     owner_name
@@ -732,9 +765,13 @@ class AnalyzerBase(NodeVisitor):
                 actual.type, self._base_type_bindings(class_symbol, owner_name, value_type)
             )
             if not self._protocol_types_match(field.type, actual_type, concrete_bindings):
-                self._raise_error(f"Protocol '{protocol_type.name}' field '{name}' has incompatible type", node)
+                self._raise_error(
+                    f"Protocol '{protocol_type.name}' field '{name}' has incompatible type", node, code=error_code
+                )
             if field.is_mutable and not actual.is_mutable:
-                self._raise_error(f"Protocol '{protocol_type.name}' field '{name}' must be mutable", node)
+                self._raise_error(
+                    f"Protocol '{protocol_type.name}' field '{name}' must be mutable", node, code=error_code
+                )
         for name, method in protocol_symbol.methods.items():
             actual = next(
                 (
@@ -753,7 +790,7 @@ class AnalyzerBase(NodeVisitor):
                 None,
             )
             if actual is None:
-                self._raise_error(f"Protocol '{protocol_type.name}' requires method '{name}'", node)
+                self._raise_error(f"Protocol '{protocol_type.name}' requires method '{name}'", node, code=error_code)
             expected = self._substitute_protocol_type(method.type, concrete_bindings)
             owner_name = next(
                 (
@@ -786,7 +823,11 @@ class AnalyzerBase(NodeVisitor):
                     actual_signature.defaults,
                 )
             if not self._protocol_types_match(expected, actual_signature, bindings):
-                self._raise_error(f"Protocol '{protocol_type.name}' method '{name}' has incompatible signature", node)
+                self._raise_error(
+                    f"Protocol '{protocol_type.name}' method '{name}' has incompatible signature",
+                    node,
+                    code=error_code,
+                )
         if not isinstance(value_type, GenericType) or existing is None:
             class_symbol.protocol_implementations[protocol_symbol.name] = implementation
         if isinstance(value_type, GenericType):
@@ -805,6 +846,8 @@ class AnalyzerBase(NodeVisitor):
         node: ASTNode | None,
         protocol_arguments: tuple[SemanticType, ...],
         associated_bindings: dict[str, SemanticType],
+        *,
+        error_code: str,
     ) -> None:
         record_type = value_type.base if isinstance(value_type, GenericType) else value_type
         record_symbol = self.current_scope.lookup(record_type.name) or self._lookup_symbol_by_codegen_name(
@@ -814,10 +857,17 @@ class AnalyzerBase(NodeVisitor):
             protocol_type.name
         )
         if not isinstance(record_symbol, RecordSymbol) or not isinstance(protocol_symbol, ProtocolSymbol):
-            self._raise_error(f"Type '{value_type}' does not conform to protocol '{protocol_type.name}'", node)
+            self._raise_error(
+                f"Type '{value_type}' does not conform to protocol '{protocol_type.name}'",
+                node,
+                code=error_code,
+                help=f"Provide a type that satisfies protocol '{protocol_type.name}'",
+            )
         if protocol_symbol.methods:
             self._raise_error(
-                f"Record '{record_type.name}' cannot conform to protocol '{protocol_type.name}' with methods", node
+                f"Record '{record_type.name}' cannot conform to protocol '{protocol_type.name}' with methods",
+                node,
+                code=error_code,
             )
         bindings = dict(zip(protocol_symbol.type_parameters, protocol_arguments, strict=True))
         bindings.update(associated_bindings)
@@ -827,18 +877,28 @@ class AnalyzerBase(NodeVisitor):
         for name, requirement in protocol_symbol.attributes.items():
             actual = record_symbol.fields.get(name)
             if actual is None:
-                self._raise_error(f"Protocol '{protocol_type.name}' requires field '{name}'", node)
-            self._infer_type_arguments(requirement.type, self._substitute_type(actual.type, bindings), inferred, node)
+                self._raise_error(f"Protocol '{protocol_type.name}' requires field '{name}'", node, code=error_code)
+            self._infer_type_arguments(
+                requirement.type,
+                self._substitute_type(actual.type, bindings),
+                inferred,
+                node,
+                error_code=error_code,
+            )
         bindings.update(inferred)
         missing = [name for name in protocol_symbol.associated_types if name not in bindings]
         if missing:
             self._raise_error(
-                f"Protocol '{protocol_type.name}' requires explicit associated type binding '{missing[0]}'", node
+                f"Protocol '{protocol_type.name}' requires explicit associated type binding '{missing[0]}'",
+                node,
+                code=error_code,
             )
         for name, requirement in protocol_symbol.attributes.items():
             actual = record_symbol.fields[name]
             if not self._protocol_types_match(requirement.type, self._substitute_type(actual.type, bindings), bindings):
-                self._raise_error(f"Protocol '{protocol_type.name}' field '{name}' has incompatible type", node)
+                self._raise_error(
+                    f"Protocol '{protocol_type.name}' field '{name}' has incompatible type", node, code=error_code
+                )
         implementation_bindings = {
             name: bindings[name] for name in protocol_symbol.associated_types if name in bindings
         }

@@ -73,6 +73,60 @@ def test_type_mismatch_error_uses_structured_code() -> None:
     assert diag["code"] == "type-mismatch"
 
 
+def test_explicit_diagnostic_metadata_keeps_json_v1_fields() -> None:
+    exc = TypeMismatchError(
+        "Cannot assign string to int32",
+        line=1,
+        column=5,
+        code="E0303",
+        note="Field 'count' is declared as int32",
+        help="Pass an int32 value",
+    )
+
+    diag = diagnostics.build_diagnostic(exc, default_file="bad.sl")
+
+    assert diag["code"] == "E0303"
+    assert set(diag) == {
+        "stage",
+        "severity",
+        "code",
+        "message",
+        "file",
+        "line",
+        "column",
+        "endLine",
+        "endColumn",
+    }
+
+
+def test_text_renderer_shows_code_source_note_and_help() -> None:
+    exc = TypeMismatchError(
+        "Cannot assign string to int32",
+        line=1,
+        column=5,
+        code="E0303",
+        note="Field 'count' is declared as int32",
+        help="Pass an int32 value",
+    )
+
+    rendered = diagnostics.render_text([exc], file="bad.sl", source="let x: int32 = 'bad'\n")
+
+    assert "error[E0303]: Cannot assign string to int32" in rendered
+    assert "--> bad.sl:1:5" in rendered
+    assert "1 | let x: int32 = 'bad'" in rendered
+    assert "   |     ^" in rendered
+    assert "= note: Field 'count' is declared as int32" in rendered
+    assert "= help: Pass an int32 value" in rendered
+
+
+def test_text_renderer_keeps_unlocated_diagnostics_serializable() -> None:
+    exc = SemanticError("Protocol conformance failed", code="E0305")
+
+    rendered = diagnostics.render_text([exc], file="bad.sl")
+
+    assert rendered == "error[E0305]: Protocol conformance failed\n"
+
+
 def test_lexer_message_with_file_line_column_regex() -> None:
     exc = SyntaxError(
         "Invalid casing for reserved word 'Int' at foo.sl:4:7",

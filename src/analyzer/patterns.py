@@ -51,7 +51,7 @@ class PatternAnalyzerMixin(AnalyzerBase):
             if len(arm.children) == 3:
                 guard = self._safe_visit(arm.children[1])
                 if not isinstance(self._node_type(guard), UnknownType) and self._node_type(guard) != BOOL:
-                    self._raise_error("Match guard requires bool", arm.children[1], TypeMismatchError)
+                    self._raise_error("Match guard requires bool", arm.children[1], TypeMismatchError, code="E0300")
                 offset = 2
             result = self._safe_visit(arm.children[offset])
             result_types.append(self._node_type(result))
@@ -69,7 +69,7 @@ class PatternAnalyzerMixin(AnalyzerBase):
     def _analyze_pattern(self, pattern: ASTNode, subject_type: SemanticType) -> dict[str, SemanticType]:
         if pattern.type == ASTType.RESULT_PATTERN:
             if not isinstance(subject_type, ResultType):
-                self._raise_error("Result pattern requires a Result value", pattern, TypeMismatchError)
+                self._raise_error("Result pattern requires a Result value", pattern, TypeMismatchError, code="E0300")
                 return {}
             payload_type = subject_type.success if pattern.value == "Ok" else subject_type.error
             self._record_type(pattern, subject_type)
@@ -94,7 +94,9 @@ class PatternAnalyzerMixin(AnalyzerBase):
             return first
         if pattern.type == ASTType.TUPLE_PATTERN:
             if not isinstance(subject_type, TupleType) or len(subject_type.elements) != len(pattern.children):
-                self._raise_error("Tuple pattern does not match subject tuple", pattern, TypeMismatchError)
+                self._raise_error(
+                    "Tuple pattern does not match subject tuple", pattern, TypeMismatchError, code="E0300"
+                )
                 return {}
             tuple_bindings: dict[str, SemanticType] = {}
             for child, child_type in zip(pattern.children, subject_type.elements, strict=True):
@@ -102,13 +104,16 @@ class PatternAnalyzerMixin(AnalyzerBase):
             return tuple_bindings
         if pattern.type == ASTType.RANGE_PATTERN:
             if subject_type not in {INT8, INT32, INT64}:
-                self._raise_error("Range pattern requires an integer subject", pattern, TypeMismatchError)
+                self._raise_error("Range pattern requires an integer subject", pattern, TypeMismatchError, code="E0300")
             left, right = pattern.children
             left_type = self._node_type(self._safe_visit(left))
             right_type = self._node_type(self._safe_visit(right))
             if left_type != subject_type or right_type != subject_type:
                 self._raise_error(
-                    "Match range endpoints must match the integer subject type", pattern, TypeMismatchError
+                    "Match range endpoints must match the integer subject type",
+                    pattern,
+                    TypeMismatchError,
+                    code="E0300",
                 )
             left_value = self._pattern_integer_value(left)
             right_value = self._pattern_integer_value(right)
@@ -120,13 +125,15 @@ class PatternAnalyzerMixin(AnalyzerBase):
             return {}
         if pattern.type == ASTType.STRUCT_PATTERN:
             if not isinstance(subject_type, ClassType):
-                self._raise_error("Struct pattern requires a class subject", pattern, TypeMismatchError)
+                self._raise_error("Struct pattern requires a class subject", pattern, TypeMismatchError, code="E0300")
             class_symbol = self.current_scope.lookup(subject_type.name)
             if not isinstance(class_symbol, ClassSymbol):
                 self._raise_error(f"Unknown class '{subject_type.name}'", pattern)
                 return {}
             if pattern.value != subject_type.name:
-                self._raise_error("Struct pattern type does not match subject", pattern, TypeMismatchError)
+                self._raise_error(
+                    "Struct pattern type does not match subject", pattern, TypeMismatchError, code="E0300"
+                )
             struct_bindings: dict[str, SemanticType] = {}
             fields: set[str] = set()
             for field in pattern.children:
@@ -147,7 +154,7 @@ class PatternAnalyzerMixin(AnalyzerBase):
         literal = self._safe_visit(pattern)
         literal_type = self._node_type(literal)
         if literal_type != subject_type and subject_type not in {UnknownType()}:
-            self._raise_error("Match pattern type does not match subject", pattern, TypeMismatchError)
+            self._raise_error("Match pattern type does not match subject", pattern, TypeMismatchError, code="E0300")
         return {}
 
     def _add_pattern_binding(

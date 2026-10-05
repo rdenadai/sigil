@@ -8,8 +8,8 @@ superseded-by:
 ---
 # Structured Type Diagnostics
 
-> **Status:** partial. The CLI exposes a stable JSON diagnostics envelope;
-> SEP-specific type codes, notes, spans, and fixes remain incomplete.
+> **Status:** partial. The CLI exposes a stable JSON diagnostics envelope and
+> human-readable type errors; structured type codes are adopted incrementally.
 
 ## Motivation
 
@@ -39,6 +39,10 @@ code, message, and source location fields. It does not yet contain structured
 notes, help text, end spans, or fix edits; adding those fields requires a
 versioned schema decision.
 
+Human-readable output may show a source line, start-column underline, note, and
+help text when the analyzer has reliable data. The JSON renderer does not add
+fields for note or help, preserving the v1 envelope.
+
 ## Semantics
 
 Type diagnostics use stable codes and preserve the distinction between source
@@ -60,8 +64,8 @@ type-oriented codes are:
 The first mention of a type is fully printed. Repeated long types may be
 abbreviated. Human-readable notes point to declaration sites when available,
 and help text must be actionable without requiring users to infer the
-compiler's intent. The current analyzer still emits generic codes such as
-`type-mismatch`; adopting the `E0300` family is part of this SEP.
+compiler's intent. Analyzer errors receive codes at their source; uncategorized
+errors may continue to use legacy codes while coverage advances.
 
 `E0301` is reserved until structural row types are implemented. The remaining
 codes may be adopted incrementally as analyzer errors gain stable categories.
@@ -96,15 +100,18 @@ The human renderer may show these sections before the machine schema grows.
 
 ## Open questions
 
-- Exact assignment of codes for future analyzer errors.
+- Exact assignment of codes for future analyzer error categories.
 - Whether fix suggestions should expose structured edits in a later diagnostics
   schema version.
 
 ## Status
 
-The format is proposed. Implementation should first map existing
-`SemanticError` subclasses to codes and improve human output without changing
-the `sigilc.diagnostics/1` envelope.
+The JSON envelope remains `sigilc.diagnostics/1`. The analyzer assigns the
+initial E0300 and E0302-E0308 codes to general mismatches, record fields,
+generic bounds, protocol conformance, and call arguments. E0301 remains reserved
+for row types. Text output renders coded errors with source locations and
+optional notes/help; uncategorized errors retain legacy rendering. Structured
+notes, help, end spans, and fix edits in JSON remain future versioned work.
 
 ## See also
 
