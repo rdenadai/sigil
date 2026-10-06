@@ -7,6 +7,13 @@ Arithmetic operators include `+`, `-`, `*`, `/`, and `%`. Comparisons include
 `not`. Bitwise operators and compound assignments are part of the language
 surface.
 
+**Chained ordered comparisons are implemented** (see
+[SEP-032](../../proposals/032-chained-comparisons.md)). Chains such as
+`low <= value < high` compare adjacent operands, evaluate each operand once
+from left to right, and stop at the first false comparison. Only `<`, `<=`,
+`>`, and `>=` can be chained; equality, membership, and identity comparisons
+remain binary.
+
 ```sigil
 fn main() -> None:
     let value: int32 = 10

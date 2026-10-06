@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import ast
-from copy import deepcopy
 
 from llvmlite import ir
 
@@ -474,6 +473,8 @@ class CoreCodegenMixin:
             return self._emit_member_access(node)
         if node.type == ASTType.ASSIGNMENT_EXPRESSION:
             return self._emit_assignment(node)
+        if node.type == ASTType.CHAINED_COMPARISON_EXPRESSION:
+            return self._emit_chained_comparison_expression(node)
         if node.type == ASTType.LOGICAL_EXPRESSION:
             left = self._emit_expression(node.children[0])
             right = self._emit_expression(node.children[1])
@@ -482,43 +483,7 @@ class CoreCodegenMixin:
                 return self._builder.and_(left, right, name="logical_and")
             if operator == "or":
                 return self._builder.or_(left, right, name="logical_or")
-            comparisons = {"==": "==", "!=": "!=", "<": "<", "<=": "<=", ">": ">", ">=": ">="}
-            predicate = comparisons.get(operator)
-            if predicate is None:
-                raise self._error(f"Unsupported logical operator '{operator}'")
-            left_semantic_type = self._analysis["node_types"].get(id(node.children[0]))
-            right_semantic_type = self._analysis["node_types"].get(id(node.children[1]))
-            if operator in {"==", "!="} and (left_semantic_type == COMPLEX or right_semantic_type == COMPLEX):
-                if not self._is_complex_value(left):
-                    left = self._promote_to_complex(left, node.children[0])
-                if not self._is_complex_value(right):
-                    right = self._promote_to_complex(right, node.children[1])
-            if isinstance(left.type, ir.FloatType):
-                return self._builder.fcmp_ordered(predicate, left, right, name="comparison")
-            if operator in {"==", "!="}:
-                record_type = self._analysis["node_types"].get(id(node.children[0]))
-                if (
-                    isinstance(record_type, RecordType)
-                    or (isinstance(record_type, GenericType) and isinstance(record_type.base, RecordType))
-                    or isinstance(record_type, OptionType)
-                    or isinstance(record_type, ResultType)
-                    or record_type == STRING
-                    or isinstance(record_type, ClassType)
-                    or (isinstance(record_type, GenericType) and isinstance(record_type.base, ClassType))
-                ):
-                    result = self._emit_typeops_equality(left, right, record_type)
-                    return (
-                        self._builder.xor(result, ir.Constant(ir.IntType(1), 1), name="tagged_not_equal")
-                        if operator == "!="
-                        else result
-                    )
-            if operator in {"==", "!="} and self._is_complex_value(left) and self._is_complex_value(right):
-                return self._emit_complex_compare(operator, left, right)
-            left_type = self._analysis["node_types"].get(id(node.children[0]))
-            right_type = self._analysis["node_types"].get(id(node.children[1]))
-            if left_type == BYTE and right_type == BYTE:
-                return self._builder.icmp_unsigned(predicate, left, right, name="comparison")
-            return self._builder.icmp_signed(predicate, left, right, name="comparison")
+            return self._emit_comparison(node, left, right, operator)
         if node.type == ASTType.BINARY_EXPRESSION:
             left = self._emit_expression(node.children[0])
             right = self._emit_expression(node.children[1])
@@ -609,11 +574,96 @@ class CoreCodegenMixin:
             return self._emit_cast_expression(node)
         raise self._error(f"Unsupported main expression: {node.type.value}")
 
+    def _emit_chained_comparison_expression(self, node: ASTNode) -> ir.Value:
+        operators = node.value
+        operands = node.children
+        if len(operands) != len(operators) + 1 or not operators:
+            raise self._error("Malformed chained comparison")
+
+        function = self._builder.function
+        false_block = function.append_basic_block("comparison_chain_false")
+        merge_block = function.append_basic_block("comparison_chain_merge")
+        left_node = operands[0]
+        left = self._emit_expression(left_node)
+        last_comparison = None
+        last_predecessor = None
+
+        for index, operator in enumerate(operators):
+            right_node = operands[index + 1]
+            right = self._emit_expression(right_node)
+            comparison_node = ASTNode(
+                type=ASTType.LOGICAL_EXPRESSION,
+                value=operator,
+                children=[left_node, right_node],
+                token=node.metadata["operator_tokens"][index],
+            )
+            comparison = self._emit_comparison(comparison_node, left, right, operator.value)
+            predecessor = self._builder.block
+            if index + 1 == len(operators):
+                last_comparison = comparison
+                last_predecessor = predecessor
+                self._builder.cbranch(comparison, merge_block, false_block)
+                continue
+
+            next_block = function.append_basic_block("comparison_chain_next")
+            self._builder.cbranch(comparison, next_block, false_block)
+            self._builder.position_at_end(next_block)
+            left_node, left = right_node, right
+
+        self._builder.position_at_end(false_block)
+        self._builder.branch(merge_block)
+        self._builder.position_at_end(merge_block)
+        result = self._builder.phi(ir.IntType(1), name="comparison_chain_result")
+        result.add_incoming(ir.Constant(ir.IntType(1), 0), false_block)
+        if last_comparison is not None and last_predecessor is not None:
+            result.add_incoming(last_comparison, last_predecessor)
+        return result
+
+    def _emit_comparison(self, node: ASTNode, left: ir.Value, right: ir.Value, operator: str) -> ir.Value:
+        comparisons = {"==": "==", "!=": "!=", "<": "<", "<=": "<=", ">": ">", ">=": ">="}
+        predicate = comparisons.get(operator)
+        if predicate is None:
+            raise self._error(f"Unsupported logical operator '{operator}'")
+        left_semantic_type = self._node_semantic_type(node.children[0])
+        right_semantic_type = self._node_semantic_type(node.children[1])
+        if operator in {"==", "!="} and (left_semantic_type == COMPLEX or right_semantic_type == COMPLEX):
+            if not self._is_complex_value(left):
+                left = self._promote_to_complex(left, node.children[0])
+            if not self._is_complex_value(right):
+                right = self._promote_to_complex(right, node.children[1])
+        if isinstance(left.type, (ir.FloatType, ir.DoubleType)):
+            return self._builder.fcmp_ordered(predicate, left, right, name="comparison")
+        if operator in {"==", "!="}:
+            record_type = left_semantic_type
+            if (
+                isinstance(record_type, RecordType)
+                or (isinstance(record_type, GenericType) and isinstance(record_type.base, RecordType))
+                or isinstance(record_type, OptionType)
+                or isinstance(record_type, ResultType)
+                or record_type == STRING
+                or isinstance(record_type, ClassType)
+                or (isinstance(record_type, GenericType) and isinstance(record_type.base, ClassType))
+            ):
+                result = self._emit_typeops_equality(left, right, record_type)
+                return (
+                    self._builder.xor(result, ir.Constant(ir.IntType(1), 1), name="tagged_not_equal")
+                    if operator == "!="
+                    else result
+                )
+        if operator in {"==", "!="} and self._is_complex_value(left) and self._is_complex_value(right):
+            return self._emit_complex_compare(operator, left, right)
+        if left_semantic_type == BYTE and right_semantic_type == BYTE:
+            return self._builder.icmp_unsigned(predicate, left, right, name="comparison")
+        return self._builder.icmp_signed(predicate, left, right, name="comparison")
+
     def _replace_pipe_placeholder(self, node: ASTNode, value: ASTNode) -> ASTNode:
         if node.type == ASTType.IDENTIFIER and node.value == "_":
             return value
-        lowered = deepcopy(node)
+        lowered = ASTNode(type=node.type, value=node.value, token=node.token, metadata=dict(node.metadata))
         lowered.children = [self._replace_pipe_placeholder(child, value) for child in node.children]
+        semantic_type = self._node_semantic_type(node)
+        if semantic_type is not None:
+            self._synthetic_node_types[id(lowered)] = semantic_type
         return lowered
 
     def _emit_typeops_equality(self, left: ir.Value, right: ir.Value, semantic_type: object) -> ir.Value:

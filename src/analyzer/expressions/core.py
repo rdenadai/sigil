@@ -210,6 +210,29 @@ class ExpressionAnalyzerMixin(
         self._record_type(result, result_type)
         return result
 
+    def _visit_ChainedComparisonExpression(self, node: ASTNode) -> ASTNode:
+        previous_expected = self._expected_expression_type
+        setattr(self, "_expected_expression_type", None)
+        try:
+            operand_types = [self._node_type(self._safe_visit(operand)) for operand in node.children]
+        finally:
+            self._expected_expression_type = previous_expected
+        operator_tokens = node.metadata["operator_tokens"]
+        for index, operator in enumerate(node.value):
+            left_type = operand_types[index]
+            right_type = operand_types[index + 1]
+            if isinstance(left_type, UnknownType) or isinstance(right_type, UnknownType):
+                continue
+            comparison = ASTNode(
+                type=ASTType.LOGICAL_EXPRESSION,
+                value=operator,
+                children=node.children[index : index + 2],
+                token=operator_tokens[index],
+            )
+            self._binary_result(operator.value, left_type, right_type, comparison)
+        self._record_type(node, BOOL)
+        return node
+
     def _binary_result(self, operator: str, left: SemanticType, right: SemanticType, node: ASTNode) -> SemanticType:
         integers = {BYTE, INT8, INT32, INT64}
         numeric = integers | {FLOAT32, FLOAT64, COMPLEX}
@@ -716,8 +739,24 @@ class ExpressionAnalyzerMixin(
             return result
         lowered_rhs = self._replace_placeholder(rhs, left)
         result = self._safe_visit(lowered_rhs)
+        if isinstance(result, ASTNode):
+            self._copy_pipe_analysis(result, rhs)
         self._record_type(node, self._node_type(result))
         return result
+
+    def _copy_pipe_analysis(self, analyzed: ASTNode, original: ASTNode) -> None:
+        if original.type == ASTType.IDENTIFIER and original.value == "_":
+            semantic_type = self.node_types.get(id(analyzed))
+            if semantic_type is not None:
+                self.node_types[id(original)] = semantic_type
+            return
+        semantic_type = self.node_types.get(id(analyzed))
+        if semantic_type is not None:
+            self.node_types[id(original)] = semantic_type
+        original.metadata.update(analyzed.metadata)
+        for analyzed_child, original_child in zip(analyzed.children, original.children, strict=False):
+            if isinstance(analyzed_child, ASTNode) and isinstance(original_child, ASTNode):
+                self._copy_pipe_analysis(analyzed_child, original_child)
 
     def _replace_placeholder(self, node: ASTNode, value: ASTNode) -> ASTNode:
         if node.type == ASTType.IDENTIFIER and node.value == "_":

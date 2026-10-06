@@ -314,6 +314,47 @@ def test_expression_node_value_is_enum(
     assert node.value is expected
 
 
+# Coverage: docs/examples/01-basics/09-chained-comparisons.sl
+def test_ordered_comparison_chain_keeps_flat_operand_order(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse("fn main() -> None:\n    let result = 0 < read() <= 5 > -1\n")
+    chain = find_first(ast, ASTType.CHAINED_COMPARISON_EXPRESSION)
+
+    assert chain is not None
+    assert chain.value == (TokenOperator.LESS, TokenOperator.LESS_EQUAL, TokenOperator.GREATER)
+    assert len(chain.children) == 4
+    assert [token.value for token in chain.metadata["operator_tokens"]] == ["<", "<=", ">"]
+
+
+@pytest.mark.parametrize(
+    "expression",
+    [
+        "1 == 2 == 3",
+        "1 < 2 == 3",
+        "1 == 2 < 3",
+        "1 in values in other",
+        "1 not in values not in other",
+        "1 is 2 is 3",
+    ],
+)
+def test_non_ordered_comparison_cannot_join_a_chain(parse: Callable[[str], dict[str, Any]], expression: str) -> None:
+    from src.parser import ParserError
+
+    with pytest.raises(ExceptionGroup) as error:
+        parse(f"fn main() -> None:\n    let result = {expression}\n")
+
+    assert any("Only ordered comparison operators can be chained" in str(item) for item in error.value.exceptions)
+    assert any(isinstance(item, ParserError) for item in error.value.exceptions)
+
+
+def test_parenthesized_comparison_remains_a_single_comparison(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse("fn main() -> None:\n    let result = (1 == 2) == false\n")
+    comparisons = find_all(ast, ASTType.LOGICAL_EXPRESSION)
+
+    assert len(comparisons) == 2
+    assert comparisons[0].value == TokenOperator.EQUAL_EQUAL
+    assert comparisons[1].value == TokenOperator.EQUAL_EQUAL
+
+
 # ----- Pipe expressions -----
 
 
