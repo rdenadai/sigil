@@ -214,9 +214,13 @@ logical_and_expression = junction_expression, { ( "and" | "∧" ), junction_expr
 junction_expression = comparison_expression
                      | ( "any" | "all" | "∃" | "∀" ), lparen, expression, rparen;
 comparison_expression = bitwise_or_expression,
-                        { comparison_operator, bitwise_or_expression };
-comparison_operator = "==" | "!=" | "<" | "<=" | ">" | ">="
-                     | "in" | "∈" | "not" "in" | "is" | "is" "not";
+                        [ ordered_comparison_operator, bitwise_or_expression,
+                          { ordered_comparison_operator, bitwise_or_expression }
+                        | non_chained_comparison_operator, bitwise_or_expression ];
+ordered_comparison_operator = "<" | "<=" | ">" | ">=";
+non_chained_comparison_operator = "==" | "!=" | "in" | "∈" | "not" "in"
+                                | "is" | "is" "not";
+comparison_operator = ordered_comparison_operator | non_chained_comparison_operator;
 bitwise_or_expression = bitwise_xor_expression, { bar, bitwise_xor_expression };
 bitwise_xor_expression = bitwise_and_expression, { caret, bitwise_and_expression };
 bitwise_and_expression = shift_expression, { ampersand, shift_expression };

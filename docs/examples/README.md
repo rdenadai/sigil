@@ -14,7 +14,7 @@ parser support lands. The expected state is enforced by that test.
 ```
 docs/examples/
   README.md
-  01-basics/        (01-08, plus 07b and 07c)
+  01-basics/        (01-09, plus 07b and 07c)
   02-intermediate/  (08-17)
   03-advanced/      (15-20)
   04-expert/        (20-26; 20 is shared with advanced)
@@ -34,6 +34,7 @@ docs/examples/
 | `01-basics/07b-named-and-default-arguments.sl` | Named and default parameters | passing |
 | `01-basics/07c-local-functions-captures-and-generics.sl` | Local functions: captures, recursion, generic local calls | passing |
 | `01-basics/08-builtins-and-casts.sl` | Built-ins, primitive casts, and complex values | passing |
+| `01-basics/09-chained-comparisons.sl` | Ordered comparison chains with single evaluation and short-circuiting | passing |
 | `02-intermediate/08-collections.sl` | Lists, arrays, tuples, sets, maps | passing |
 | `02-intermediate/08a-collection-operations.sl` | Current array, list, set, and map operations | passing |
 | `02-intermediate/08c-collection-lifetimes.sl` | Collection aliases and returned values | passing |

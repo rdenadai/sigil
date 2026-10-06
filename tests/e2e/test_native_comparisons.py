@@ -1,0 +1,129 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from tests.e2e.native_harness import E2E_SKIP, run_program
+
+
+# Coverage: docs/examples/01-basics/09-chained-comparisons.sl
+pytestmark = [pytest.mark.e2e, E2E_SKIP]
+
+
+def test_native_chained_comparison_evaluates_operands_once_in_order(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn left() -> int32:
+    print('left')
+    return 0
+
+fn middle() -> int32:
+    let values: list[int32] = [1]
+    print('middle')
+    return values.get(0)
+
+fn right() -> int32:
+    print('right')
+    return 2
+
+fn main() -> None:
+    print(left() < middle() <= right())
+""",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "left\nmiddle\nright\ntrue\n"
+
+
+def test_native_chained_comparison_short_circuits_later_operands(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn later() -> int32:
+    let values: list[int32] = [4]
+    print('later')
+    return values.get(0)
+
+fn main() -> None:
+    print(1 < 0 < later())
+    print(0 < 1 < 0 < later())
+""",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "false\nfalse\n"
+
+
+def test_native_chained_comparison_supports_mixed_directions_and_numeric_types(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> None:
+    let integers = int64(0) < int64(1) <= int64(2) > int64(0)
+    let single = float32(0.0) < float32(1.0) <= float32(2.0)
+    let double = float64(0.0) < float64(1.0) < float64(2.0)
+    let bytes = b'A' < b'B' <= b'C'
+    print(integers)
+    print(single)
+    print(double)
+    print(bytes)
+""",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "true\ntrue\ntrue\ntrue\n"
+
+
+def test_native_chained_comparison_in_return_pipe(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn is_between(value: int32) -> bool:
+    return value |> _ > 0 < 10
+
+fn main() -> None:
+    print(is_between(5))
+""",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "true\n"
+
+
+def test_native_chained_comparison_as_call_argument_pipe(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+"""fn report(value: bool) -> None:
+    print(value)
+    return None
+
+fn main() -> None:
+    report(5 |> _ > 0 < 10)
+""",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "true\n"
+
+
+def test_native_chained_pipe_can_compare_len_of_temporary_collection(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn make_value() -> int32:
+    print('element')
+    return 1
+
+fn in_range(value: int32) -> bool:
+    return value |> _ < len([make_value()]) < 10
+
+fn main() -> None:
+    print(in_range(0))
+""",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "element\ntrue\n"

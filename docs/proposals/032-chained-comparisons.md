@@ -1,14 +1,15 @@
 ---
 sep: 032
-status: proposed
+status: implemented
 proposed: 2026-09-22
-approved:
-implemented:
+approved: 2026-10-05
+implemented: 2026-10-05
 superseded-by:
 ---
 # Chained Comparisons
 
-> **Status:** proposed
+> **Status:** implemented. Ordered comparison chains evaluate each operand
+> once and short-circuit from left to right.
 
 ## Motivation
 
@@ -46,24 +47,25 @@ operand is evaluated once, including middle operands with side effects:
 0 < read_value() < 100
 ```
 
-is equivalent to the conceptual form:
+has the conceptual form:
 
 ```sigil
 let temporary = read_value()
 0 < temporary and temporary < 100
 ```
 
-Lowering must create hygienic temporaries before type checking and code
-generation. The representation may be an AST node or a later IR construct; the
-source-visible scope must not contain the generated binding. Evaluation is
-left-to-right: each comparison is checked before the next operand is evaluated,
-and the conjunction short-circuits on the first false result.
+The implementation represents a chain as one AST node with ordered operands
+and operator tokens. Codegen carries middle values in SSA, without creating
+source-visible bindings or heap temporaries. Evaluation is left-to-right: each
+comparison is checked before the next operand is evaluated, and the chain
+short-circuits on the first false result.
 
 Supported operators are `<`, `<=`, `>`, and `>=`. Mixed directions such as
 `0 < value > -10` are accepted because each adjacent comparison is independent.
 `==`, `!=`, `in`, `is`, and their existing variants remain ordinary binary
 comparisons and cannot occur in a chain. Parentheses remain the escape hatch
-when a user intends nested binary comparisons.
+when a user intends nested binary comparisons. A chain with any other comparison
+operator is rejected by the parser at the offending operator.
 
 ## Examples
 
@@ -80,8 +82,8 @@ The first form remains valid and is the explicit spelling of the lowered form.
 ## Edge cases
 
 - A chain with one comparison keeps its existing binary-expression behavior.
-- Equality or membership operators inside a chain produce a parse or semantic
-  diagnostic rather than silently changing meaning.
+- Equality, membership, and identity operators inside a chain produce a parser
+  diagnostic at the offending operator.
 - The right operand of a failed comparison is not evaluated.
 
 ## Alternatives considered
@@ -92,16 +94,12 @@ The first form remains valid and is the explicit spelling of the lowered form.
 - Evaluate middle operands more than once. Rejected because it changes existing
   expression behavior and is unsafe for effectful calls.
 
-## Open questions
-
-- Whether generated temporaries are represented explicitly in the AST or in a
-  later lowering IR remains an implementation decision.
-
 ## Status
 
-The feature is proposed. Implementation must preserve the existing comparison
-operator set and align with the precedence layers in
-`src/parser/sigil.ebnf` and `src/parser/expressions.py`.
+The parser, analyzer, LLVM codegen, and native examples support ordered
+comparison chains. Tests cover single evaluation, evaluation order,
+short-circuiting, integer and floating-point comparisons, and rejection of
+non-chainable operators. Equality, membership, and identity remain binary.
 
 ## See also
 

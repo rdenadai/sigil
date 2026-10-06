@@ -214,6 +214,14 @@ def test_ternary_requires_boolean_condition() -> None:
     rejects("let value = 1 ? 2 : 3", "Ternary condition requires bool")
 
 
+# Coverage: docs/examples/01-basics/09-chained-comparisons.sl
+def test_chained_comparison_checks_each_adjacent_operand_pair() -> None:
+    rejects(
+        "let value = 0 < 1 < 'text'",
+        "Cannot compare int32 with string",
+    )
+
+
 def test_ternary_supports_same_type_and_numeric_promotion() -> None:
     result = analyze(
         """

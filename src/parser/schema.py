@@ -56,6 +56,7 @@ class ASTType(StrEnum):
     PROGRAM = "Program"
     BINARY_EXPRESSION = "BinaryExpression"
     LOGICAL_EXPRESSION = "LogicalExpression"
+    CHAINED_COMPARISON_EXPRESSION = "ChainedComparisonExpression"
     UNARY_EXPRESSION = "UnaryExpression"
     IDENTIFIER = "Identifier"
     VARIABLE_DECLARATION = "VariableDeclaration"

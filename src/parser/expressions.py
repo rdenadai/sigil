@@ -31,6 +31,13 @@ from src.parser.schema import (
     ParserError,
 )
 
+ORDERED_COMPARISON_OPERATORS = {
+    TokenOperator.LESS,
+    TokenOperator.LESS_EQUAL,
+    TokenOperator.GREATER,
+    TokenOperator.GREATER_EQUAL,
+}
+
 
 class ExpressionParserMixin(CallableParserMixin):
     """Expression-level grammar: literals, operators, types, and pipes."""
@@ -464,11 +471,15 @@ class ExpressionParserMixin(CallableParserMixin):
 
     def _comparison_expression(self) -> ASTNode:
         """Parses comparison operators."""
-        node = self._bitwise_or_expression()
+        operands = [self._bitwise_or_expression()]
+        operators = []
+        operator_tokens = []
+        syntax_tokens = []
 
         while True:
             token = self._current_token()
             operator = None
+            syntax_token = token
             if (
                 token
                 and token.type == TokenKeyword.IS
@@ -491,14 +502,42 @@ class ExpressionParserMixin(CallableParserMixin):
             else:
                 break
             right = self._bitwise_or_expression()
-            node = ASTNode(
+            operands.append(right)
+            operators.append(operator.type)
+            operator_tokens.append(operator)
+            syntax_tokens.append(syntax_token)
+
+        if not operators:
+            return operands[0]
+        if len(operators) == 1:
+            return ASTNode(
                 type=ASTType.LOGICAL_EXPRESSION,
-                value=operator.type,
-                children=[node, right],
-                token=operator,
+                value=operators[0],
+                children=operands,
+                token=operator_tokens[0],
             )
 
-        return node
+        invalid_index = next(
+            (index for index, operator in enumerate(operators) if operator not in ORDERED_COMPARISON_OPERATORS),
+            None,
+        )
+        if invalid_index is not None:
+            token = syntax_tokens[invalid_index]
+            raise ParserError(
+                "Only ordered comparison operators can be chained",
+                str(token.type),
+                token.value,
+                token.line,
+                token.column,
+            )
+
+        return ASTNode(
+            type=ASTType.CHAINED_COMPARISON_EXPRESSION,
+            value=tuple(operators),
+            children=operands,
+            token=operator_tokens[0],
+            metadata={"operator_tokens": tuple(operator_tokens)},
+        )
 
     def _logical_and_expression(self) -> ASTNode:
         """Parses logical AND."""
