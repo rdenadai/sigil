@@ -594,34 +594,47 @@ class BuiltinsCodegenMixin(PipelineTerminalsCodegenMixin):
     def _emit_builtin_len(self, node: ASTNode, llvm_type: ir.Type) -> ir.Value:
         if len(node.children) != 1:
             raise self._error("len requires exactly one argument")
-        semantic_type = self._analysis["node_types"].get(id(node.children[0]))
+        argument = node.children[0]
+        semantic_type = self._node_semantic_type(argument)
+        is_temporary = argument.type not in {
+            ASTType.IDENTIFIER,
+            ASTType.CLASS_MEMBER_ACCESS,
+            ASTType.ASSIGNMENT_EXPRESSION,
+        }
         if isinstance(semantic_type, ArrayType):
+            value = self._emit_expression(argument)
+            if is_temporary:
+                self._release_managed(value, semantic_type)
             return ir.Constant(ir.IntType(32), semantic_type.length)
-        value = self._emit_expression(node.children[0])
+        value = self._emit_expression(argument)
         int64 = ir.IntType(64)
         int32 = ir.IntType(32)
-        collection_type = self._analysis["node_types"].get(id(node.children[0]))
+        collection_type = semantic_type
         if semantic_type == STRING:
             runtime = self.module.globals.get("sigil_string_scalar_length") or ir.Function(
                 self.module, ir.FunctionType(int64, (ir.IntType(8).as_pointer(),)), name="sigil_string_scalar_length"
             )
             raw_length = self._builder.call(runtime, (value,), name="string_scalar_length")
-            return self._builder.trunc(raw_length, int32, name="string_length")
-        if isinstance(collection_type, CollectionType):
+            length = self._builder.trunc(raw_length, int32, name="string_length")
+        elif isinstance(collection_type, CollectionType):
             kind = "set" if collection_type.name.startswith("set[") else "list"
             runtime_name = f"sigil_{kind}_len"
             runtime = self.module.globals.get(runtime_name) or ir.Function(
                 self.module, ir.FunctionType(int64, (ir.IntType(8).as_pointer(),)), name=runtime_name
             )
             raw_length = self._builder.call(runtime, (value,), name="collection_length_raw")
-            return self._builder.trunc(raw_length, int32, name="collection_length")
-        if isinstance(collection_type, MapType):
+            length = self._builder.trunc(raw_length, int32, name="collection_length")
+        elif isinstance(collection_type, MapType):
             runtime = self.module.globals.get("sigil_map_len") or ir.Function(
                 self.module, ir.FunctionType(int64, (ir.IntType(8).as_pointer(),)), name="sigil_map_len"
             )
             raw_length = self._builder.call(runtime, (value,), name="collection_length_raw")
-            return self._builder.trunc(raw_length, int32, name="collection_length")
-        raise self._error(f"len does not support argument type {value.type}")
+            length = self._builder.trunc(raw_length, int32, name="collection_length")
+        else:
+            raise self._error(f"len does not support argument type {value.type}")
+        if is_temporary:
+            self._release_managed(value, semantic_type)
+        return length
 
     def _emit_builtin_abs(self, node: ASTNode) -> ir.Value:
         if len(node.children) != 1:

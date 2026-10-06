@@ -1,5 +1,9 @@
 # Built-ins and primitive casts
 
+fn array_value() -> int32:
+    print('array element evaluated')
+    return 7
+
 fn main() -> int32:
     let values: list[int32] = [7, 35]
     let fixed: array[int32, 2] = ![7, 35]
@@ -15,6 +19,9 @@ fn main() -> int32:
     print(min(7, 35))
     print(max(7, 35))
     assert(len(values) == 2)
+    print(len([7]))
+    print(len('abc'))
+    print(len(![array_value()]))
 
     # Casts use type(value) syntax and are not ordinary built-ins.
     let wide: int64 = int64(35)
