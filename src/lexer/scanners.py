@@ -7,8 +7,32 @@ inline.
 """
 
 import ast
+import re
 
 from src.lexer.token import TokenLiteral
+
+_CUSTOM_NUMERIC_BODY = re.compile(
+    r"(?:0[xX][0-9a-fA-F](?:_?[0-9a-fA-F])*|0[oO][0-7](?:_?[0-7])*|0[bB][01](?:_?[01])*|"
+    r"(?:[0-9](?:_?[0-9])*(?:\.(?:[0-9](?:_?[0-9])*)?)?(?:[eE][+-]?[0-9](?:_?[0-9])*)?|"
+    r"\.[0-9](?:_?[0-9])*(?:[eE][+-]?[0-9](?:_?[0-9])*)?))"
+)
+
+
+def split_custom_numeric_literal(lexeme: str) -> tuple[str, str]:
+    """Split a scanner-validated custom numeric token into body and suffix."""
+    match = _CUSTOM_NUMERIC_BODY.match(lexeme)
+    if match is None or match.end() == len(lexeme):
+        raise ValueError(f"Invalid custom numeric literal '{lexeme}'")
+    return lexeme[: match.end()], lexeme[match.end() :]
+
+
+def is_custom_numeric_suffix(lexeme: str) -> bool:
+    """Return whether ``lexeme`` follows numeric-suffix identifier rules."""
+    return (
+        bool(lexeme)
+        and lexeme[0].isalpha()
+        and all(character.isalpha() or "0" <= character <= "9" or character == "_" for character in lexeme[1:])
+    )
 
 
 def match_special_literal(lexeme: str) -> TokenLiteral | None:
@@ -200,58 +224,95 @@ def match_numeric_literal(
     literal.
     """
     start = i
-    L = len(line)
-    has_dot, has_e = False, False
+    length = len(line)
 
-    # Consume prefixed integers (0x/0o/0b) as a single candidate so that
-    # `0x1F` classifies as one INTEGER and `0xZZ` errors as one token.
-    if i + 1 < L and line[i] == "0" and line[i + 1] in "xXoObB":
-        i += 2
-        while i < L and (line[i].isalnum() or line[i] == "_"):
-            i += 1
-        lexeme = line[start:i]
-        if (token_type := match_integer_literal(lexeme)) is not None:
-            return (token_type, lexeme, i)
-        raise SyntaxError(f"Invalid numeric literal: '{lexeme}' at {filename}:{line_number}:{start + 1}")
+    def identifier_end(index: int) -> int:
+        while index < length and (line[index].isalnum() or line[index] == "_"):
+            index += 1
+        return index
 
-    while i < L:
-        ch = line[i]
-        if ch.isdigit() or ch == "_":
+    def digit_sequence_end(index: int, valid_digits: str) -> int:
+        while index < length:
+            if line[index] in valid_digits:
+                index += 1
+            elif line[index] == "_" and index + 1 < length and line[index + 1] in valid_digits:
+                index += 1
+            else:
+                break
+        return index
+
+    if i + 1 < length and line[i] == "0" and line[i + 1] in "xXoObB":
+        base_marker = line[i + 1].lower()
+        valid_digits = {
+            "x": "0123456789abcdefABCDEF",
+            "o": "01234567",
+            "b": "01",
+        }[base_marker]
+        i = digit_sequence_end(i + 2, valid_digits)
+        number = line[start:i]
+        if match_integer_literal(number) is None:
+            candidate_end = identifier_end(i)
+            candidate = line[start:candidate_end]
+            raise SyntaxError(f"Invalid numeric literal: '{candidate}' at {filename}:{line_number}:{start + 1}")
+        if i < length and line[i].isdigit():
+            candidate_end = digit_sequence_end(i, "0123456789")
+            candidate = line[start:candidate_end]
+            raise SyntaxError(f"Invalid numeric literal: '{candidate}' at {filename}:{line_number}:{start + 1}")
+    else:
+        if line[i] == ".":
             i += 1
-        elif ch == "." and not has_dot and not has_e and not (i + 1 < L and line[i + 1] == "."):
-            has_dot = True
-            i += 1
-        elif ch in "eE" and not has_e:
-            has_e = True
-            i += 1
-            if i < L and line[i] in "+-":
-                i += 1
-        elif ch == "i" and i > start:
-            i += 1
-            break
-        elif ch.isalpha() or ch == "_":
-            while i < L and (line[i].isalnum() or line[i] == "_" or ord(line[i]) > 127):
-                i += 1
-            break
+            i = digit_sequence_end(i, "0123456789")
         else:
-            break
+            i = digit_sequence_end(i, "0123456789")
+            if i < length and line[i] == "." and not line.startswith("..", i):
+                i += 1
+                i = digit_sequence_end(i, "0123456789")
 
-    lexeme = line[start:i]
-    if not lexeme or lexeme == ".":
+        if i < length and line[i] in "eE":
+            exponent_end = i + 1
+            if exponent_end < length and line[exponent_end] in "+-":
+                exponent_end += 1
+            if exponent_end < length and line[exponent_end].isdigit():
+                i = digit_sequence_end(exponent_end, "0123456789")
+            elif (
+                exponent_end > i + 1
+                or (exponent_end < length and line[exponent_end] == "_")
+                or (exponent_end < length and not line[exponent_end].isalpha())
+            ):
+                candidate_end = identifier_end(i)
+                candidate = line[start : max(exponent_end, candidate_end)]
+                raise SyntaxError(f"Invalid numeric literal: '{candidate}' at {filename}:{line_number}:{start + 1}")
+
+    number = line[start:i]
+    if not number or number == ".":
         return None
+    token_type = match_float_literal(number) or match_integer_literal(number)
+    if token_type is None:
+        raise SyntaxError(f"Invalid numeric literal: '{number}' at {filename}:{line_number}:{start + 1}")
 
-    # The order of checks is important to avoid misclassification.
-    # A complex number like '3i' could be seen as an integer '3'.
-    # A float '3.0' could be seen as an integer '3'.
-    # Order: Complex -> Float -> Integer
-    if (token_type := match_complex_literal(lexeme)) is not None:
-        return (token_type, lexeme, i)
-    if (token_type := match_float_literal(lexeme)) is not None:
-        return (token_type, lexeme, i)
-    if (token_type := match_integer_literal(lexeme)) is not None:
-        return (token_type, lexeme, i)
+    if i < length and line[i] == "_":
+        candidate_end = identifier_end(i)
+        candidate = line[start:candidate_end]
+        raise SyntaxError(f"Invalid numeric literal: '{candidate}' at {filename}:{line_number}:{start + 1}")
+    if i < length and ord(line[i]) > 127 and not line[i].isalpha():
+        raise SyntaxError(f"Invalid numeric suffix at {filename}:{line_number}:{i + 1}")
 
-    raise SyntaxError(f"Invalid numeric literal: '{lexeme}' at {filename}:{line_number}:{start + 1}")
+    suffix_end = identifier_end(i) if i < length and line[i].isalpha() else i
+    suffix = line[i:suffix_end]
+    if suffix.startswith("_"):
+        raise SyntaxError(
+            f"Invalid numeric literal: '{line[start:suffix_end]}' at {filename}:{line_number}:{start + 1}"
+        )
+    if suffix:
+        if suffix_end < length and ord(line[suffix_end]) > 127 and not line[suffix_end].isalnum():
+            raise SyntaxError(f"Invalid numeric suffix at {filename}:{line_number}:{suffix_end + 1}")
+        lexeme = line[start:suffix_end]
+        if not is_custom_numeric_suffix(suffix):
+            raise SyntaxError(f"Invalid numeric suffix: '{suffix}' at {filename}:{line_number}:{i + 1}")
+        if suffix == "i":
+            return TokenLiteral.COMPLEX, lexeme, suffix_end
+        return TokenLiteral.CUSTOM_NUMERIC, lexeme, suffix_end
+    return token_type, number, i
 
 
 def match_byte_literal(i: int, line: str) -> tuple[str, int]:

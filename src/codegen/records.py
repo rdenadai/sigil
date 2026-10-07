@@ -58,6 +58,11 @@ class RecordCodegenMixin:
                     self._collect_record_layouts(method.type, {}, layouts, pending)
             elif hasattr(symbol, "type"):
                 self._collect_record_layouts(symbol.type, {}, layouts, pending)
+        for node in self._nodes(self._ast):  # type: ignore[attr-defined]
+            if node.type == ASTType.CUSTOM_NUMERIC_LITERAL:
+                semantic_type = self._analysis["node_types"].get(id(node))  # type: ignore[attr-defined]
+                if isinstance(semantic_type, SemanticType):
+                    self._collect_record_layouts(semantic_type, {}, layouts, pending)
         while pending:
             node, arguments = pending.pop()
             symbol = self._analysis["symbols"].get(node.value)

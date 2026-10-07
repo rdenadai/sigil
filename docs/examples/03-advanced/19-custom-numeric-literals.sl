@@ -6,13 +6,21 @@ record Meter:
 
 literal m: Meter = Meter { value: $value }
 
-# Distance expressed with the `m` suffix.
-let distance: Meter = 10m
-
-# Time expressed with the `s` suffix.
+# Time conversion returns a numeric value for arithmetic.
 literal s: float64 = $value
-let elapsed: float64 = 3.5s
 
 fn main() -> None:
+    # Distance expressed with the `m` suffix.
+    let distance: Meter = 10m
+    let negative_distance: Meter = -10m
+
+    # Time expressed with the `s` suffix.
+    let elapsed: float64 = 3.5s
     print(distance.value)
+    print(negative_distance.value)
     print(elapsed)
+    print(50s - 10s)
+    print(50s - (-10s))
+    print(-10s)
+    print(-(-10s))
+    print(-(10s))

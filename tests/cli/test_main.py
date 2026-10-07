@@ -228,6 +228,32 @@ def test_check_text_renders_stable_type_error_code(
     assert "let value: int32 = 'bad'" in captured.err
 
 
+def test_check_json_reports_prefixed_complex_overflow_before_codegen(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    huge_hex = "0x" + "f" * 300 + "i"
+    source = tmp_path / "bad-complex.sl"
+    source.write_text(f"fn main() -> None:\n    let value = {huge_hex}\n")
+    build_dir = tmp_path / "build"
+
+    rc = run_main(
+        monkeypatch,
+        str(source),
+        "--build-dir",
+        str(build_dir),
+        "--check",
+        "--format=json",
+    )
+
+    assert rc == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert any(
+        item["stage"] == "analyzer" and "Complex literal component is out of range for float64" in item["message"]
+        for item in payload["diagnostics"]
+    )
+    assert not build_dir.exists()
+
+
 @pytest.mark.parametrize(
     ("source_text", "expected_code"),
     [

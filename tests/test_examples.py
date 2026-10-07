@@ -20,7 +20,6 @@ MODULE_SUPPORT_FILES = {"02-intermediate/app/math.sl"}
 # Reserved keywords: parser rejects the feature. xfail until promoted.
 RESERVED_FEATURES: dict[str, str] = {
     "18-junctions.sl": "junctions",
-    "19-custom-numeric-literals.sl": "custom numeric literals",
     "20-effects.sl": "algebraic effects",
     "21-async-await-yield.sl": "async/await/yield",
     "22-regions-and-defer.sl": "regions and defer",

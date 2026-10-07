@@ -30,6 +30,13 @@ NUMERIC_TYPES = {BYTE, INT8, INT32, INT64, FLOAT32, FLOAT64, COMPLEX}
 
 class UnaryTernaryAnalyzerMixin:
     def _visit_UnaryExpression(self, node: ASTNode) -> ASTNode:
+        if node.metadata.get("negate_custom_payload"):
+            operand = node.children[0]
+            operand.metadata["negative_payload"] = True
+            operand.metadata["negative_token"] = node.token
+            value = self._safe_visit(operand)
+            return self._record_type(node, self._node_type(value)) and node
+
         operand = self._safe_visit(node.children[0])
         operand_type = self._node_type(operand) if isinstance(operand, ASTNode) else UnknownType()
         if isinstance(operand_type, UnknownType):

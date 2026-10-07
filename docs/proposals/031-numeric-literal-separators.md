@@ -41,9 +41,11 @@ particular, each separator production requires a digit on both sides. Examples
 such as `0x_FF`, `1_.2`, `1._2`, and `1e+_2` are invalid.
 
 The lexer validates separator placement while retaining the original spelling
-in the token. Numeric consumers remove separators before conversion. This
-feature does not add custom numeric suffixes; those remain reserved by
-[SEP 020](020-custom-numeric-literals.md).
+in the token. Numeric consumers remove separators before conversion. Custom
+suffixes are parsed after the maximal valid numeric body as specified by
+[SEP 020](020-custom-numeric-literals.md); an underscore between digits remains
+part of the numeric body. Since identifiers begin with a letter, a malformed
+underscore cannot start a custom numeric suffix.
 
 ## Semantics
 

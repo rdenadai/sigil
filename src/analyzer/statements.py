@@ -8,6 +8,7 @@ from src.analyzer.symbols import (
     ClassSymbol,
     FunctionSymbol,
     ModuleSymbol,
+    NumericLiteralSymbol,
     Symbol,
     VariableSymbol,
     qualified_codegen_name,
@@ -40,6 +41,7 @@ from src.analyzer.types import (
     UnknownType,
 )
 from src.lexer.token import TokenAnnotationTypes, TokenOperator
+from src.lexer.scanners import is_custom_numeric_suffix
 from src.parser.schema import ASTNode, ASTType
 
 INTEGER_LIMITS = {
@@ -62,6 +64,10 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
 
     def _visit_ConstantDeclaration(self, node: ASTNode) -> None:
         self._visit_declaration(node, is_mutable=False)
+
+    def _visit_LiteralDeclaration(self, node: ASTNode) -> None:
+        if id(node) not in getattr(self, "_predeclared_numeric_literal_nodes", set()):
+            self._raise_error("Numeric literal declarations must be at module scope", node)
 
     def _visit_declaration(self, node: ASTNode, *, is_mutable: bool) -> None:
         """Analyze and register a variable or constant declaration."""
@@ -765,13 +771,26 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             for imported in node.children:
                 name, alias = imported.value
                 symbol = module.members.get(name)
-                if symbol is None:
+                numeric_literal = module.numeric_literals.get(name)
+                if symbol is None and numeric_literal is None:
                     self._raise_error(f"Unknown symbol '{name}' in module '{module_name}'", imported)
-                assert isinstance(symbol, Symbol)
-                if self.current_scope.contains_local(alias):
-                    self._raise_error(f"Import '{alias}' conflicts with an existing name", imported)
-                self.current_scope.define(alias, symbol)
-                self._record_type(imported, symbol.type)
+                if symbol is not None:
+                    assert isinstance(symbol, Symbol)
+                    if self.current_scope.contains_local(alias):
+                        self._raise_error(f"Import '{alias}' conflicts with an existing name", imported)
+                    self.current_scope.define(alias, symbol)
+                    self._record_type(imported, symbol.type)
+                if numeric_literal is not None:
+                    if alias == "i":
+                        self._raise_error("Numeric literal suffix 'i' is reserved for complex literals", imported)
+                    if not is_custom_numeric_suffix(alias):
+                        self._raise_error("Numeric literal suffix must use identifier characters", imported)
+                    numeric_literals: dict[str, NumericLiteralSymbol] = getattr(self, "numeric_literals", {})
+                    existing_literal = numeric_literals.get(alias)
+                    if existing_literal is not None and existing_literal is not numeric_literal:
+                        self._raise_error(f"Numeric literal suffix '{alias}' already imported", imported)
+                    numeric_literals[alias] = numeric_literal
+                    self._record_type(imported, numeric_literal.type)
         else:
             alias = node.metadata.get("alias")
             if alias is not None:
