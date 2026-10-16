@@ -12,6 +12,15 @@ fn fail() -> string & {IO}:
     perform IO.read('unused')
     return 'unreachable'
 
+effect Choice:
+    fn pick() -> int32
+
+fn choose() -> int32 & {Choice}:
+    try:
+        return perform Choice.pick() + 10
+    finally:
+        print('choice cleanup')
+
 fn main() -> None:
     # A handler intercepts each effect operation.
     handle greet():
@@ -21,3 +30,13 @@ fn main() -> None:
     # `abort` exits the handled computation with a compatible return value.
     handle fail():
         effect IO.read(prompt) => abort 'fallback'
+
+    # Multi-shot resume copies locals after the perform, then joins the two
+    # completed branches in the handler; no OS threads are needed. Each
+    # resumed branch and the discarded original frame run choice cleanup.
+    let total: int32 = handle choose():
+        effect Choice.pick():
+            let first: int32 = resume 1
+            let second: int32 = resume 2
+            return first + second
+    print(total)

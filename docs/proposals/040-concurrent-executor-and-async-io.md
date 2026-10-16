@@ -1,0 +1,309 @@
+---
+sep: 040
+status: proposed
+proposed: 2026-10-08
+approved:
+implemented:
+superseded-by:
+---
+# Concurrent Executor and Async I/O
+
+> **Status:** proposed. The native executor, `std.io`, and `std.net` do not exist
+> in the current compiler.
+
+## Motivation
+
+SEP-022 specifies suspension; SEP-023 defines cold `Task[T]` values and their
+`await`/`spawn` surface. Neither defines how I/O becomes ready, where tasks
+are scheduled, or how a program runs concurrently while one task waits for
+I/O. This SEP owns that runtime boundary and its public asynchronous I/O APIs.
+
+## Public surface and names
+
+`std.io` and `std.net` are compiler-owned modules imported explicitly. Only
+the `std` root path is reserved; local `io.sl` and `net.sl` continue to resolve
+normally under SEP-013. The compiler does not implicitly import either module
+or search a package registry. `IoError`, `NetError`, and `TcpStream` are types
+exported by those modules, not lexer keywords or global builtins. Source code
+imports the types by name for annotations: `from std.net import TcpStream`.
+
+The global builtins `spawn` and `cancel` and the type `Task[T] & {E}` belong to
+SEP-023. The existing keywords `async` and `await` also belong there. No
+public `Scheduler`, `Executor`, `Reactor`, `Future`, `Promise`, or `Fiber` type
+is introduced. `IO` in SEP-022 remains an ordinary user-declared effect and
+does not name this runtime's private I/O operations. Awaiting a `std.io` or
+`std.net` Task does not require a user-declared `effect IO` handler.
+
+The following signatures are conceptual contracts; module member access uses
+Sigil's normal `import std.io as io` / `import std.net as net` syntax. Each
+function returns a cold Task whose operation starts when it is awaited or
+spawned:
+
+| Module call | Result of calling |
+|---|---|
+| `io.sleep(milliseconds: int64)` | `Task[Result[None, IoError]]` |
+| `io.read_line()` | `Task[Result[Option[string], IoError]]` |
+| `io.read_file(path: string)` | `Task[Result[list[byte], IoError]]` |
+| `io.write_file(path: string, data: list[byte])` | `Task[Result[None, IoError]]` |
+| `net.resolve(host: string)` | `Task[Result[list[string], NetError]]` |
+| `net.connect(host: string, port: int32)` | `Task[Result[TcpStream, NetError]]` |
+| `net.read(stream: TcpStream, count: int32)` | `Task[Result[Option[list[byte]], NetError]]` |
+| `net.write(stream: TcpStream, data: list[byte])` | `Task[Result[None, NetError]]` |
+| `net.close(stream: TcpStream)` | `Task[Result[None, NetError]]` |
+
+The first TCP API is a **client** API: `connect`, `read`, `write`, and `close`.
+Listening and accepting server connections are outside this SEP. Native tests
+can use a loopback server fixture without promising public server APIs.
+
+Reads on one `TcpStream` are serialized FIFO and consume disjoint bytes;
+writes on that stream have a separate FIFO queue and preserve submission
+order. Read and write directions may progress concurrently. An observed
+remote EOF is sticky: subsequent reads return `Ok(None)` until local close.
+`net.read(stream, 0)` returns `Ok(Some([]))` without consuming data while the
+stream is open, except that an already-observed EOF returns `Ok(None)`.
+After local close, every new read or write returns `Err` with code `closed`.
+For positive `count`, `net.read` returns `Ok(Some(bytes))` with 1 through
+`count` bytes as soon as data is available; it need not fill the request.
+`Ok(None)` means EOF with no remaining bytes. Buffered bytes are returned
+before EOF is reported.
+
+`net.write` succeeds when libuv/OS completes the local write of all bytes from
+that call, or returns its own error; an OS failure may follow a partial write
+and cannot roll back bytes already accepted locally. Success does not guarantee
+the peer received or processed the bytes. Scheduling attempts admission;
+only an admitted write copies or freezes its `list[byte]` input. Later caller
+mutations cannot race the reactor.
+Each stream has an implementation-defined finite limit on native write chunks
+waiting or in flight. A write whose first chunk cannot be admitted because
+other writes occupy that limit returns `Err` with stable code `backpressure`:
+it accepts no bytes and takes no snapshot. The same result applies to a
+second oversized write while an earlier oversized snapshot remains active.
+The caller may await earlier writes and try again. A single write larger than
+the native limit is allowed when its first chunk fits: one Task owns an
+immutable snapshot of the whole input and streams ordered chunks through the
+bounded native queue. Only one such
+oversized input snapshot is admitted per stream at a time. The native limit
+does not bound the memory needed for that one source snapshot; allocation
+failure retains SEP-018's process-level behavior. Further queued writes keep
+their FIFO position, and a full queue can still reject them with
+`backpressure`. Cancelling a queued write frees its native capacity;
+cancelling an in-flight or chunked write stops later chunks but cannot undo
+bytes already accepted locally. A cancelled write Task has no `Result`.
+
+Scheduling `net.close` marks the stream closing: new operations fail with
+`closed`; outstanding accepted writes drain locally in FIFO order and retain
+their individual success/error results; pending reads finish with `closed`.
+Then the stream releases its native handle. `net.close` is idempotent.
+Cancelling a pending close forces native shutdown, cancels remaining writes, and releases the
+handle when its final callback completes. A write failure does not prevent
+the close from releasing the handle. After the drain attempt, `net.close`
+returns the first failure or cancellation among outstanding writes in FIFO
+order, if any; otherwise it
+returns a native close failure, if any, or `Ok(None)`. Each write still retains
+its own result unless cancelled. If an accepted write is cancelled while close
+is pending, close still releases the handle but reports incomplete drain as
+`Err` with code `net_failure` and a cancellation message at that write's FIFO
+position; the write Task remains cancelled. A successful close confirms only
+local queue drain, not delivery to the peer. Repeated closes observe the same
+terminal result.
+
+If a pending close is cancelled, no terminal Result exists to repeat. Once
+its forced native shutdown completes, a later `net.close(stream)` returns
+`Err` with code `closed` rather than promising a drain.
+Other close Tasks already pending on that stream also return `Err` with code
+`closed` after the forced shutdown; cancelling one close never reports a
+successful drain through another.
+
+The runtime tracks user aliases separately from internal holds by I/O Tasks
+and native callbacks. If the last user alias of a `TcpStream` is dropped with
+no explicit close already scheduled, it starts an implicit native shutdown
+even when pending I/O still holds the stream. Pending reads finish with
+`Err(closed)`; unfinished writes are cancelled, so later chunks stop and any
+awaiters are cancelled under SEP-023. Bytes already accepted locally cannot
+be undone. Internal holds keep the stream and write snapshots alive through
+their final callbacks; the event loop stays alive until native shutdown
+completes. Implicit close has no caller to observe errors and does not promise
+a drained write. A scheduled explicit `net.close` continues its drain if the
+last user alias drops, even if nobody awaits its result. Use
+`await net.close(stream)` to inspect whether accepted writes drained locally.
+
+`io.read_line()` serializes concurrent readers of stdin FIFO: each successful
+line goes to one reader, `Some('')` is an empty line, and EOF remains `None`
+for every later reader. Cancelling a reader before line delivery removes it
+from the queue. Bytes already read for that reader remain buffered: the next
+complete line goes to the first active reader, or waits for a future reader
+if none is active. If EOF arrives with buffered bytes but no line ending,
+those bytes form a final `Some(line)` for the first active or future reader;
+only the following read returns `None`. This also applies after cancellation
+of an earlier reader, matching synchronous `input()`. Cancelled code is never
+resumed. `io.write_file` overwrites the target; errors and cancellation may
+leave a partial file and do not promise atomic replacement.
+When scheduled, `io.write_file` copies or freezes its `list[byte]` input so
+later caller mutations cannot change written bytes. Its worker retains that
+snapshot until its completion callback, even if the Task is cancelled.
+Concurrent writes to the same path have OS-defined ordering. Paths use the
+process working directory and OS permissions, not module import paths.
+`io.read_file` accepts existing regular files; `io.write_file` may create a
+regular file or overwrite an existing one. Directories, FIFOs, devices,
+sockets, and symlinks resolving to non-regular files return `Err` with code
+`invalid_argument`. The runtime must avoid a blocking open on such paths and
+validate the opened handle's type after opening, including when a path changes
+between checks. A non-regular path must not strand a file worker or delay
+executor shutdown indefinitely. A pre-open path check followed by `uv_fs_open`
+and a post-open type check alone cannot enforce this: the target can change
+while the worker opens it. Libuv's `UV_FS_O_NONBLOCK` is unavailable on Windows,
+and `uv_cancel` cannot interrupt an executing file request. Before file APIs
+are delivered, each supported platform needs a demonstrated safe-open path
+that preserves this guarantee under concurrent path replacement.
+`io.read_line` returns a UTF-8 `string` using Sigil's string-decoding rules;
+it replaces malformed subsequences with `U+FFFD` and removes the line ending,
+as `input()` does today. File and TCP operations preserve arbitrary bytes as
+`list[byte]`. The native runtime may store that list compactly without adding
+a new public byte type.
+
+Milliseconds are nonnegative; invalid dynamic durations, counts, ports, and
+paths produce the corresponding `Err`. Compile-time-known invalid constants
+may be diagnosed earlier. `io.sleep(0)` schedules a next-turn wake-up instead
+of busy-spinning. `net.read` counts must be nonnegative; `net.connect` ports
+must be between 1 and 65535. Empty file paths or DNS hostnames are invalid.
+DNS results are textual addresses; their OS-provided order is not a stability
+guarantee. A lookup with no usable addresses returns `Err` with NetError code
+`dns_failed`. `net.connect` may resolve hostnames internally.
+
+## Typed errors and cancellation
+
+Both error types are nominal records with the familiar SEP-018 shape:
+
+```sigil
+record IoError:
+    code: string
+    message: string
+
+record NetError:
+    code: string
+    message: string
+```
+
+`IoError` reserves stable codes `invalid_argument`, `not_found`,
+`permission_denied`, `already_exists`, `closed`, and `io_failure`. `NetError`
+reserves `invalid_argument`, `dns_failed`, `connection_refused`,
+`connection_reset`, `network_unreachable`, `timed_out`, `closed`,
+`backpressure`, and `net_failure`. The runtime maps OS errors to these
+platform-independent codes and includes operation context in `message`;
+it does not expose epoll, kqueue,
+IOCP, or libuv error codes as the stable `code` field. Other failures map to
+`io_failure` or `net_failure` rather than introducing unreviewed stable codes.
+Allocation failure remains a process-level runtime failure as in SEP-018.
+At an async `main` boundary, `Err(IoError)` or `Err(NetError)` prints its
+stable code and message to stderr and exits nonzero, as SEP-018 already does
+for `PipelineError`; the numeric exit status is not a stable part of the API.
+
+Cancellation is not an `Err`. `cancel(task)` follows SEP-023: it abandons that
+Task, cancels its awaiters, and releases owned resources when safe. Cancelling
+one of several awaiters does not cancel their shared target. Some queued file
+or DNS operations cannot be interrupted at the OS level; their workers finish,
+but callbacks discard results, keep required buffers alive until completion,
+and never wake cancelled user code. Cancelling a pending TCP Task removes its
+read or write from the queue when possible. Local close wakes pending reads
+with `closed` unless their Tasks were cancelled; admitted writes drain unless
+the close itself is cancelled.
+
+## Executor and reactor
+
+One event-loop thread executes all Sigil Task code. Tasks progress until an
+`await`, another suspension point, completion, or cancellation; the ready
+queue runs FIFO without preempting CPU-bound code. The reactor sleeps when no
+Task is ready, wakes on I/O/timers, and queues continuations instead of
+running user code reentrantly in a libuv callback. A Task is cold until
+`await` or `spawn`, runs once, and caches its result for all awaiters. A
+suspended Task retains its frame, handler context, and managed values.
+`spawn` requires an active async executor and cannot silently enqueue work
+from a synchronous `main`. A `handle` inside a Task joins children spawned
+under its effect scope before it returns, suspending only the current Task.
+The executor may release an unobserved `Err` result from a spawned child, but
+does not implicitly turn it into a failure of `async main` (SEP-023).
+
+The C runtime uses libuv for sockets, timers, DNS, stdin, and file operations
+across Linux, macOS, and Windows. Libuv may use helper workers where the OS
+does not provide portable nonblocking file or DNS calls, but these workers
+never execute Sigil Task code. CPU work remains sequential on the event-loop
+thread. Multiple tasks waiting for I/O progress concurrently, not in parallel.
+Multi-shot effect continuations in SEP-022 keep their own cloning rules;
+each `resume` creates an async branch with a cloned delimited continuation,
+while ordinary Task `await` wake-ups resume their branch one-shot. The public
+Task handle still runs and completes only once.
+
+`async fn main` starts and owns the loop (SEP-023). Normal main completion
+waits for spawned children before loop shutdown; explicit cancellation unwinds
+and releases a child. Cancellation of main cancels and joins its remaining
+children, waits for native callbacks, and exits nonzero rather than producing
+an `Err`. A synchronous `input()` inside an async function is a
+compile-time error because it blocks the entire loop; `io.read_line()` is the
+replacement. Synchronous `print()` remains available but may block stdout and
+is not an async I/O guarantee. Foreign blocking calls are outside this SEP.
+
+## Toolchain and delivery gates
+
+Libuv is a justified native C dependency: maintaining separate epoll, kqueue,
+and IOCP reactors would multiply correctness and ownership risks. This SEP
+does not add a Python dependency. The build must locate, link, and package
+libuv on all supported platforms. The current CLI selects `cl.exe` on Windows
+but still passes Unix-style `-o`; native Windows support therefore requires
+fixing its compile/link command before the platform can be claimed supported.
+
+The implementation is not complete until CI runs parser/type tests and native
+programs on Linux, macOS, and Windows. Each platform must verify two Tasks
+overlapping timers and TCP I/O, stdin/file/DNS completion, cancellation while
+I/O is pending, shared awaiters, cleanup/ownership, no event-loop busy-spin,
+and no Sigil Task execution on libuv worker threads. File tests must also
+exercise special paths and replacement during opening, including between
+check and open if a pre-check is used. The Windows gate cannot rely on
+`UV_FS_O_NONBLOCK` or cancellation of a running worker. DNS cancellation tests
+must let an in-flight worker complete without
+resuming cancelled Task code or releasing frames or buffers before its callback.
+CI must verify a clean program using `async fn main`, not merely that libuv
+links. The Forgejo CI configuration currently runs only Ubuntu and must gain
+macOS/Windows runners before this SEP can become `implemented`.
+
+## Implementation sequence
+
+1. Land SEP-022 typed effects and resumable frames, with multi-shot tests and
+   a hook to park/wake a one-shot Task; do not add libuv to this stage.
+2. Land SEP-023 `Task[T] & {E}` typing, cold Task creation, `spawn`, `cancel`,
+   `await`, async entry and lifetime tests, initially driven by a deterministic
+   in-memory scheduler for tests.
+3. Add libuv-backed FIFO loop, timers and client TCP, then stdin, file, and
+   DNS operations. Map native errors into `IoError`/`NetError`; snapshot
+   `io.write_file` input at scheduling and admitted `net.write` input at
+    admission. Bound native queued chunks, stream a single oversized write
+    without requiring user chunking,
+   return `backpressure` if admission is blocked by earlier writes, and
+    release snapshots after completion or cancellation callbacks. Distinguish
+    user aliases from internal I/O holds so last-user-drop shutdown cancels
+    pending I/O without waiting for their references to reach zero.
+4. Fix CLI linking and package libuv, run the platform matrix, test real I/O
+   overlap and cleanup, then promote the user guide and examples. The separate
+   generator contract in SEP-041 is not a prerequisite for this executor.
+
+## Alternatives considered
+
+- Build three custom reactors. Rejected due to epoll/kqueue/IOCP portability
+  and cancellation complexity.
+- Run one OS thread per Task. Rejected: it violates the cooperative single
+  Task-thread contract and complicates shared ownership.
+- Make the executor a public type. Rejected: `async fn main`, `spawn`, and
+  `await` cover the public lifecycle without premature scheduler APIs.
+
+## Status
+
+This design is proposed. Nothing in this SEP is currently parsed or runnable.
+SEP-022 and SEP-023 own the language syntax and Task type; SEP-013 owns import
+resolution, and SEP-018 owns existing `Result` and `PipelineError` behavior.
+
+## See also
+
+- [Algebraic Effects](022-effects.md)
+- [Async and Await](023-async-await.md)
+- [Modules and Imports](013-modules.md)
+- [Result and Try](018-result-and-try.md)
+- [Generators and Yield](041-generators-and-yield.md)

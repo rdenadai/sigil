@@ -24,10 +24,10 @@ statement = declaration
           | conditional_statement
           | loop_statement
           | for_statement
-          | match_statement
-          | try_statement
-            | effect_statement
-            | handler_statement
+           | match_statement
+           | try_statement
+           | handler_statement
+           | yield_statement
             | region_statement
            | return_statement
            | assert_statement
@@ -65,14 +65,18 @@ compound_operator = "+=" | "-=" | "*=" | "/=" | "//=" | "%=" | "**="
                    | "&=" | "|=" | "^=" | "<<=" | ">>=";
 
 function_declaration = [ async ], [ reloadable ], function_keyword,
-                         function_name, [ type_parameters ], lparen, [ parameter_list ], rparen,
-                        [ arrow, type ], [ effect_clause ], colon, block;
+                          function_name, [ type_parameters ], lparen, [ parameter_list ], rparen,
+                         [ arrow, function_return_type ], [ effect_clause ], colon, block;
 function_keyword = "fn" | "function";
 function_name = identifier | "main";
 parameter_list = parameter, { comma, parameter };
 parameter = identifier, [ colon, type ], [ equal, expression ];
 method_parameter = ( "self" | identifier ), [ colon, type ], [ equal, expression ];
 effect_clause = ampersand, lbrace, effect_type, { comma, effect_type }, rbrace;
+(* Unparenthesized `-> Task[T] & {E}` describes an effectful factory.
+   `-> (Task[T] & {E})` describes a pure factory returning a Task with
+   latent effects. The same grouping applies to Callable return values. *)
+function_return_type = plain_type | lparen, effectful_type, rparen;
 
 class_declaration = [ "abstract" ], "class", identifier,
                      [ type_parameters ], [ parent_list ], colon, class_block;
@@ -91,9 +95,9 @@ class_member = [ "static" ], [ "pub" ], [ "const" ], identifier,
 (* Class attributes and methods are private by default. `pub` explicitly opts
    a member into the public interface; there is no `private` modifier. *)
 method_declaration = [ "override" ], [ async ], [ reloadable ], function_keyword,
-                     identifier, lparen, [ method_parameter,
-                     { comma, method_parameter } ], rparen,
-                      [ arrow, type ], [ effect_clause ], colon, block;
+                      identifier, lparen, [ method_parameter,
+                      { comma, method_parameter } ], rparen,
+                       [ arrow, function_return_type ], [ effect_clause ], colon, block;
 (* An abstract method uses the normal colon-and-block form. A single `pass`,
    `...`, or bare `return` statement marks it as declaration-only. A concrete
    subclass must implement every inherited abstract method. *)
@@ -110,8 +114,8 @@ protocol_declaration = "protocol", identifier, [ type_parameters ], colon,
 protocol_block = indent, { protocol_member }, dedent;
 protocol_member = protocol_method_signature | associated_type | protocol_field;
 protocol_method_signature = function_keyword, identifier, lparen,
-                   [ method_parameter, { comma, method_parameter } ], rparen,
-                   [ arrow, type ], [ effect_clause ], newline;
+                    [ method_parameter, { comma, method_parameter } ], rparen,
+                    [ arrow, function_return_type ], [ effect_clause ], newline;
 associated_type = "type", identifier, newline;
 protocol_field = identifier, colon, type, newline;
 enum_declaration = "enum", identifier, colon, indented_names;
@@ -137,9 +141,9 @@ exportable_declaration = variable_declaration | function_declaration
 decorator_statement = "@", expression, newline, decorated_declaration;
 decorated_declaration = decorated_function_declaration | class_declaration;
 decorated_function_declaration = [ async ], [ reloadable ], function_keyword,
-                                identifier, [ type_parameters ], lparen,
-                                [ parameter_list ], rparen, [ arrow, type ],
-                                [ effect_clause ], colon, block;
+                                 identifier, [ type_parameters ], lparen,
+                                 [ parameter_list ], rparen, [ arrow, function_return_type ],
+                                 [ effect_clause ], colon, block;
 (* Decorated functions may be module-level or local, but never `main`. Class
    decorators apply only to module-level classes; class methods and local
    classes are not decorator targets. *)
@@ -249,13 +253,12 @@ factor = literal
        | try_expression
         | perform_expression
         | handle_expression
-       | resume_expression
-       | abort_expression
+        | resume_expression
+        | abort_expression
        | allocation_expression
        | heap_expression
        | region_expression
        | async_expression
-       | yield_expression
        | until_expression
        | quote_expression
        | parenthesized_expression
@@ -285,7 +288,8 @@ call_argument = expression | identifier, equal, expression;
                  { dot, identifier, [ lbracket, type, { comma, type }, rbracket ] };
 self_expression = "self";
 lambda_expression = ( "lambda" | lambda_symbol ), [ parameter_list ],
-                    [ arrow, type ], double_arrow, expression;
+                     [ arrow, function_return_type ], [ effect_clause ],
+                     double_arrow, expression;
 try_expression = "try", expression;
 quote_expression = "quote", colon, block | "unquote", expression;
 macro_splice = dollar, identifier;
@@ -305,9 +309,13 @@ set_or_map_literal = lbrace, [ map_entry_or_expression,
                                { comma, map_entry_or_expression } ], rbrace;
 map_entry_or_expression = expression, [ colon, expression ];
 
-type = [ type_qualifier ], base_type;
+type = plain_type | effectful_type;
+plain_type = [ type_qualifier ], base_type;
+effectful_type = ( function_type | task_type ), effect_clause;
 type_qualifier = "linear" | "affine" | "count" | "at_least";
-base_type = generic_type | function_type | primitive_type | custom_type;
+base_type = task_type | generic_type | function_type | primitive_type | custom_type;
+(* `Task` is a compiler-owned generic type name, not a lexer keyword. *)
+task_type = "Task", lbracket, type, rbracket;
   generic_type = "array", lbracket, type, comma, expression, rbracket
                  | ( "list" | "set" | "map" ), lbracket,
                    type, { comma, type }, rbracket
@@ -324,7 +332,7 @@ primitive_type = "byte" | "char" | "int8" | "int32" | "int64"
                | "float32" | "float64" | "complex" | "bool" | "string"
                | "None" | "Ellipsis" | "Object" | "Callable";
 custom_type = "Self" | identifier;
-effect_type = identifier, [ lbracket, type, { comma, type }, rbracket ];
+effect_type = identifier;
 type_parameters = lbracket, type_parameter, { comma, type_parameter }, rbracket;
 type_parameter = identifier | bounded_type_parameter;
 bounded_type_parameter = identifier, colon, type;
@@ -366,23 +374,25 @@ custom_numeric_suffix = identifier;
 (* ------------------------------------------------------------------------- *)
 
 effect_declaration = "effect", identifier, colon, effect_block;
-effect_block = indent, { effect_operation }, dedent;
+effect_block = newline, indent, effect_operation, { effect_operation }, dedent;
 effect_operation = function_keyword, identifier,
-                   lparen, [ parameter_list ], rparen,
-                    [ arrow, type ], newline;
-effect_statement = "effect", identifier, colon, block;
-handler_statement = "handle", expression, colon, block;
+                   lparen, [ effect_parameters ], rparen,
+                   arrow, type, newline;
+effect_parameters = identifier, colon, type,
+                    { comma, identifier, colon, type };
+handler_statement = "handle", expression, colon, handler_block;
 handle_expression = "handle", expression, colon, handler_block;
-handler_block = newline, indent, { handler_clause }, dedent;
+handler_block = newline, indent, handler_clause, { handler_clause }, dedent;
 handler_clause = "effect", effect_operation_ref, lparen,
-                 [ parameter_list ], rparen, double_arrow,
-                 handler_action, newline;
-handler_action = "resume", expression | "abort", expression;
+                  [ handler_bindings ], rparen,
+                  ( double_arrow, handler_action, newline | colon, block );
+handler_bindings = identifier, { comma, identifier };
+handler_action = resume_expression | abort_expression;
 effect_operation_ref = identifier, dot, identifier;
 perform_expression = "perform", effect_operation_ref, lparen,
-                     [ expression, { comma, expression } ], rparen;
-resume_expression = "resume", [ expression ];
-abort_expression = "abort", [ expression ];
+                      [ expression, { comma, expression } ], rparen;
+resume_expression = "resume", expression;
+abort_expression = "abort", expression;
 until_expression = "until", lbrace, effect_type, rbrace, colon, block;
 
 region_statement = "region", identifier, colon, block;
@@ -391,8 +401,7 @@ heap_expression = "to_heap", expression;
 region_expression = "to_region", expression;
 
 async_expression = "await", expression;
-yield_expression = "yield", [ expression ];
-yield_from_expression = "yield", "from", expression;
+yield_statement = "yield", [ "from", expression | expression ];
 
 reload_declaration = "reloadable", function_declaration;
 migration_declaration = "migrate", identifier, colon, block;

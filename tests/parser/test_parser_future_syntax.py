@@ -183,18 +183,43 @@ def test_effect_handler_resume_and_abort(parse: Callable[[str], dict[str, Any]])
         "    effect Error.raise(error) => abort error\n"
     )
     assert find_first(ast, "HandleExpression") is not None
+    clauses = find_all(ast, "HandlerClause")
+    assert [clause.value for clause in clauses] == ["IO.request", "Error.raise"]
+    assert [clause.children[-1].type for clause in clauses] == ["ResumeExpression", "AbortExpression"]
+    assert [clause.children[-1].children[0].value for clause in clauses] == ["fallback", "error"]
 
 
-@future("docs/examples/04-expert/21-async-await-yield.sl: async syntax")
-def test_async_await_and_yield(parse: Callable[[str], dict[str, Any]]) -> None:
+@future("docs/examples/04-expert/21-async-await.sl: async and await syntax")
+def test_async_and_await(parse: Callable[[str], dict[str, Any]]) -> None:
     ast = parse(
-        "async fn fetch_user(id: int32) -> User:\n"
-        "    let response = await http_get('/users/{id}')\n"
-        "    return await parse_json(response)\n\n"
-        "fn counter(start: int32) -> Generator[int32]:\n"
-        "    yield start\n"
+        "async fn fetch_user(id: int32) -> string:\n"
+        "    return await fetch(id)\n\n"
+        "async fn main() -> None:\n"
+        "    print(await fetch_user(1))\n"
     )
-    assert find_first(ast, "AsyncFunctionDeclaration") is not None
+    assert len(ast["body"]) == 2
+    assert all(
+        "Async" in str(node.type)
+        or node.metadata.get("is_async")
+        or getattr(node.value, "is_async", False)
+        for node in ast["body"]
+    )
+    awaits = find_all(ast, "AwaitExpression")
+    assert len(awaits) == 2
+    assert [node.children[0].value for node in awaits] == ["fetch", "fetch_user"]
+
+
+@future("docs/examples/04-expert/21b-generators.sl: yield and yield from")
+def test_generator_yield_and_delegation(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse(
+        "fn counter(start: int32) -> Iterator[int32]:\n"
+        "    yield start\n"
+        "    yield from [start + 1, start + 2]\n"
+    )
+    assert find_first(ast, "YieldStatement") is not None
+    delegation = find_first(ast, "YieldFromStatement")
+    assert delegation is not None
+    assert delegation.children[0].type == ASTType.LIST_LITERAL
 
 
 @future("docs/examples/04-expert/22-regions-and-defer.sl: region allocation and cleanup")

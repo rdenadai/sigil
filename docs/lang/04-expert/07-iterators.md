@@ -23,6 +23,9 @@ fn main() -> Result[None, PipelineError]:
 
 Iterators are shared, single-pass cursors. Mutable collection changes invalidate
 their iterators with `PipelineError`; errors propagate through `next`, `for`,
-and pipeline terminals.
+and pipeline terminals. Future `yield` functions will return this same
+`Iterator[T]`, as proposed by
+[SEP-041](../../proposals/041-generators-and-yield.md); generator syntax is
+not implemented.
 
-[Previous: Macros](06-macros.md) | [Expert](README.md) | [Language guide](../README.md)
+[Previous: Macros](06-macros.md) | [Expert](README.md) | [Next: Generators](08-generators.md)

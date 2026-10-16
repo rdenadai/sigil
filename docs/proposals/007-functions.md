@@ -51,13 +51,15 @@ earlier parameters. Later parameters are not visible. Semantic analysis
 rejects unknown or duplicate names, positional arguments after named ones,
 and missing required arguments. For the special entry point, `fn main()` and
 `fn main() -> None` accept `return None` or no return and generate native status
-code `0`. A bare `return` is valid only for the implicit status form `fn main()`.
+code `0`. In ordinary functions, a bare `return` is valid only for the implicit
+status form `fn main()`. SEP-041 proposes a separate, unavailable generator
+rule: bare `return` ends the iterator without a value.
 Use `fn main() -> int32` with an integer expression for an explicit status.
-The proposed Result boundary also permits
-`fn main() -> Result[None, E]`: `Ok(None)` exits with status `0`, while
-`Err(error)` is rendered to stderr and exits nonzero according to SEP 018.
-This form is reserved until Result codegen and the process boundary are
-implemented.
+`fn main() -> Result[None, PipelineError]` is implemented by SEP-018:
+`Ok(None)` exits with status `0`, while `Err(error)` is rendered to stderr and
+exits nonzero. SEP-023/040 specify an unavailable async entry extension for
+`Result[None, IoError]` and `Result[None, NetError]`; those types and boundaries
+are not yet available.
 
 Top-level functions may appear before or after `main`. A named function inside
 another function or block is visible from its declaration to the end of that
@@ -133,6 +135,13 @@ fn main() -> int32:
 Bare `Callable`
 is parser-supported for compatibility but semantic analysis rejects it in
 variable declarations and parameters. Use a typed `Callable[...]` signature.
+
+SEP-022 specifies `Callable[P, R] & {E}` for a callable that may perform `E`
+when invoked. This effect suffix, effectful lambda typing, and its interaction
+with cold `Task[T] & {E}` are accepted designs but not supported by the current
+parser or analyzer. In function return annotations, parentheses distinguish a
+returned effectful Task from an effectful factory: `-> (Task[T] & {E})` versus
+`-> Task[T] & {E}`. See [Async and Await](023-async-await.md).
 
 Defaults require an explicit parameter type. Parameters may use earlier
 parameters in their defaults, but cannot refer to themselves, later parameters,

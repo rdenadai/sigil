@@ -21,7 +21,8 @@ MODULE_SUPPORT_FILES = {"02-intermediate/app/math.sl"}
 RESERVED_FEATURES: dict[str, str] = {
     "18-junctions.sl": "junctions",
     "20-effects.sl": "algebraic effects",
-    "21-async-await-yield.sl": "async/await/yield",
+    "21-async-await.sl": "docs/examples/04-expert/21-async-await.sl: async/await and Task",
+    "21b-generators.sl": "docs/examples/04-expert/21b-generators.sl: yield/yield from generators",
     "22-regions-and-defer.sl": "regions and defer",
     "23-linear-types.sl": "linear and affine types",
     "24-hot-reload.sl": "hot reload",
@@ -69,7 +70,7 @@ def _example_graph(path: Path):
 
 @pytest.mark.parametrize("path", _example_cases(stage="parse"))
 def test_example_parses(path: Path) -> None:
-    _example_graph(path)
+    _parse_example(path)
 
 
 @pytest.mark.parametrize("path", _example_cases(stage="semantic"))
