@@ -50,6 +50,18 @@ and SEP 029, using the Result contract from SEP 018:
 | `reduce(source, seed, f)` | `(Iterator[T], A, (A, T) -> A) -> Result[A, PipelineError]` | Left fold. |
 | `each(source, f)` | `(Iterator[T], T -> None) -> Result[None, PipelineError]` | Terminal side effects. |
 
+SEP-023 specifies two additional global builtins, **not currently available**:
+`spawn(task: Task[T] & {E}) -> (Task[T] & {E}) & {E}` checks `E` when
+scheduling and returns the same handle with its pending effects intact;
+`cancel(task) -> None` is idempotent. They are callable names, not new lexer
+keywords. Asynchronous file, stdin, timer, DNS, and TCP calls are instead
+members of the explicitly imported `std.io` and `std.net` modules proposed by
+SEP-040. Existing `input()` is synchronous and will be rejected inside future
+`async fn`, including through helpers and effect-bearing callable values:
+the analyzer will infer the compiler-owned `Blocking` effect described by
+SEP-022. Existing `print()` remains synchronous and may block; it is not
+tracked as `Blocking` in this first contract.
+
 ## Casts
 
 Casts use the parser's `type(value)` syntax. They are not builtins; the
@@ -188,10 +200,8 @@ fn main() -> None:
   argument types. Unresolved generic type parameters are rejected by the
   analyzer instead of reaching codegen. Concrete specializations such as
   `print(value)` in `show[int32]` work.
-- Manual iterator consumption with `iter(source)` and `next(iterator)` is
-  proposed by SEP 028. The current for-loop emitter remains the only
-  implemented consumer of iterables. Custom iteration types require a
-  separate effort.
+- Custom iteration types require a separate effort; `iter`, `next`, and
+  iterator `for` already work for the sources supported by SEP-028.
 - `assert <condition>, <message>` — a custom message form is not yet
   parsed; today the runtime always reports "condition is false".
 - Range struct is opaque and codegen-defined; programs cannot

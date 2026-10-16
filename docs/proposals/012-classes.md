@@ -57,6 +57,14 @@ field without an initializer starts as `None`; an initializer for `Option[T]`
 must have type `T`. Other fields without an initializer must be assigned by
 `new` before the instance is returned.
 
+**Accepted effect-typing extension (SEP-022; unavailable today):** field
+initializers selected for the concrete layout after C3 and field redeclarations
+run before the `new` body. Only their effects contribute to construction: an
+inherited initializer replaced or removed by a redeclaration does not run and
+adds no effect. A later assignment in `new` does not undo the selected
+initializer's effects. Inferred `Blocking` rejects construction in an async
+Task but remains valid in synchronous code.
+
 Managed fields, including class values and managed `Option[T]` payloads, are
 released when their owning instance is destroyed. Replacing a managed field
 releases its previous value. A field redeclaration in a derived class must keep
@@ -189,6 +197,17 @@ Method lookup checks that sequence from left to right. A method in `Diamond`
 therefore calls `Left`, then `Right`, then `Root` when every implementation
 cooperates with `super`.
 
+**Accepted effect-typing extension (SEP-022; unavailable today):** an override
+may remove effects but cannot add any effect absent from the inherited method,
+including inferred `Blocking`. Calls through a base-typed value retain the
+base method's effect upper bound, so dynamic dispatch cannot hide a blocking
+subclass method.
+
+When C3 selects an inherited method without a new override, that winning
+method must also have effects within every same-name contract exposed by the
+derived class's bases. This includes effects inferred from method bodies, so
+multiple inheritance cannot hide `Blocking` from a base-typed call.
+
 The cooperative call path is:
 
 ```text
@@ -273,6 +292,12 @@ class C(A, B):
     super(a=a, b=b)
     self.c = c
 ```
+
+**Accepted effect-typing extension (SEP-022; unavailable today):** defaults
+evaluated for omitted parent constructor arguments contribute their effects to
+the derived construction call, whether `super(...)` is explicit or implicit.
+An inferred `Blocking` effect in such a default rejects construction in an
+async Task. Passing an explicit argument skips that default and its effects.
 
 Each constructor in the concrete C3 chain runs once, against the concrete
 class layout. There is no `__init__` syntax in Sigil. `**kwargs` and argument

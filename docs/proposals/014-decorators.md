@@ -52,6 +52,20 @@ replacing a class with another type is rejected. `ClassValue[T]` is opaque and e
 signatures, not as a general class-metatype API. `main` cannot be decorated
 because it has a process ABI.
 
+**Accepted effect-typing extension (SEP-022; unavailable today):** evaluating
+each decorator expression and applying its result contribute effects when the
+declaration executes, not when the decorated function is later called. A local
+decorator with `Blocking` is therefore rejected inside an async function;
+module-level application runs before the async executor starts. The decorated
+name adopts the effective effects of the returned Callable, even if they
+differ from those of the original function. Parameter and result types still
+follow the rule above; later calls cannot erase effects added by a wrapper.
+Original parameter defaults also remain bound to the decorated name with their
+own call-time effects. Omitting an argument evaluates its default and checks
+those effects even if the returned Callable is pure; supplying the argument
+skips the default. Aliases and `Callable` annotations cannot erase these
+immediate effects.
+
 ## Examples
 
 ```sigil

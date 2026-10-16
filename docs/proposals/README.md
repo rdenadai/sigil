@@ -78,8 +78,8 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [019](019-junctions.md) | Junctions | reserved | 2026-09-11 |  |  | |
 | [020](020-custom-numeric-literals.md) | Custom Numeric Literals | reserved | 2026-09-11 |  |  | |
 | [021](021-generics.md) | Generics | implemented | 2026-09-15 | 2026-09-15 | 2026-09-22 | |
-| [022](022-effects.md) | Algebraic Effects | reserved | 2026-09-11 |  |  | |
-| [023](023-async-await-yield.md) | Async, Await, and Yield | reserved | 2026-09-11 |  |  | |
+| [022](022-effects.md) | Algebraic Effects | accepted | 2026-09-11 | 2026-10-08 |  | |
+| [023](023-async-await.md) | Async and Await | accepted | 2026-09-11 | 2026-10-08 |  | |
 | [024](024-regions.md) | Regions and Cleanup | reserved | 2026-09-11 |  |  | |
 | [025](025-linear-types.md) | Linear and Affine Values | reserved | 2026-09-11 |  |  | |
 | [026](026-hot-reload.md) | Hot Reload | reserved | 2026-09-11 |  |  | |
@@ -96,6 +96,18 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [037](037-test-runner.md) | Built-in Test Runner | proposed | 2026-09-22 |  |  | |
 | [038](038-ffi.md) | Foreign Function Interface | proposed | 2026-09-22 |  |  | |
 | [039](039-package-manager.md) | Package Manager and Single-File Scripts | proposed | 2026-09-22 |  |  | |
+| [040](040-concurrent-executor-and-async-io.md) | Concurrent Executor and Async I/O | proposed | 2026-10-08 |  |  | |
+| [041](041-generators-and-yield.md) | Generators and Yield | proposed | 2026-10-08 |  |  | |
+
+## Implementation order for effects and async
+
+The accepted effect and Task contracts lead into the proposed runtime and
+generator contracts: implement SEP-022's suspension/ownership first, then
+SEP-023's cold Tasks and async main, then SEP-040's libuv I/O and platform
+delivery. SEP-041 is an independent later generator implementation over the
+already implemented Iterator contract in SEP-028. See the
+[implementation plan](../plans/2026-10-08-effects-async-implementation.md)
+for test gates, native ownership, and cross-platform delivery requirements.
 
 Proposal examples illustrate contracts and may be non-runnable. Runnable user
 examples belong in `docs/examples/` and are covered by

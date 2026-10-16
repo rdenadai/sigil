@@ -80,6 +80,16 @@ nonzero status is an implementation detail; the error code and message are
 the stable observable data. This boundary lets native tests observe errors
 without requiring `match`.
 
+**Proposed async entry extension (SEP-023/040; unavailable today):**
+`async fn main` may return `Result[None, IoError]` or
+`Result[None, NetError]` after explicitly importing the error type from
+`std.io` or `std.net`. `Ok(None)` exits successfully; `Err` prints that
+record's stable `code` and `message` and exits nonzero. An async main using
+both error domains must handle or translate one before using `try` to
+propagate the other; no implicit conversion or record Union is promised.
+SEP-040 owns the new error records and codes. This addition does not change
+the currently implemented `PipelineError` boundary or `Result` layout.
+
 The expression form is `try expression`:
 
 ```sigil

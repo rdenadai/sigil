@@ -93,6 +93,15 @@ fn main() -> None:
 The standard library is not implicitly searched; every imported path must
 resolve to a local file under the entry directory.
 
+**Proposed exception (SEP-040; unavailable today):** the compiler-owned
+`std.io` and `std.net` paths resolve without user `.sl` files, but still
+require explicit imports. `std` becomes a reserved module root; local
+`io.sl`/`net.sl` continue to resolve normally as `import io`/`import net`.
+Native type names such as `IoError`, `NetError`, and `TcpStream` require a
+`from std.io import IoError` or `from std.net import TcpStream` when used in
+annotations. This is a future import-resolution extension, not current
+standard-library lookup behavior.
+
 ## Edge cases
 
 - Module paths require identifiers separated by dots; trailing or leading
@@ -116,7 +125,8 @@ Implemented across parser, module loading, semantic analysis, LLVM codegen, and
 native linking. Local modules support explicit exports and re-exports, aliases,
 cycle diagnostics, imported functions and types, shared exported values, and
 dependency-ordered initialization. No package registry or implicit standard
-library lookup is defined by this SEP.
+library lookup is implemented. SEP-040 proposes only the explicit `std`
+exception above; no package registry or arbitrary implicit import is implied.
 
 ## See also
 
@@ -125,4 +135,6 @@ library lookup is defined by this SEP.
   bring into scope.
 - [Primitive types](003-primitive-types.md) for imported type
   names.
+- [Concurrent Executor and Async I/O](040-concurrent-executor-and-async-io.md)
+  for proposed compiler-owned `std` modules.
 - [Intermediate index](README.md)

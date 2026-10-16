@@ -1,68 +1,268 @@
 ---
 sep: 022
-status: reserved
+status: accepted
 proposed: 2026-09-11
-approved: 
-implemented: 
+approved: 2026-10-08
+implemented:
 superseded-by:
 ---
 # Algebraic Effects
 
-> **Status:** reserved
+> **Status:** accepted design; syntax and runtime remain reserved by the compiler.
 
 ## Overview
 
-Effects declare named operations. A computation can perform an operation, and a
-handler can intercept it. Handlers resume the suspended operation or abort the
-handled computation.
+Effects declare named operations independently of their implementation. A
+computation performs an operation; the nearest compatible handler intercepts
+it, resumes the suspended computation, or aborts the whole `handle`.
 
 ## Syntax
 
-The canonical surface uses explicit operation declarations, an effect clause on
-function signatures, qualified `perform` calls, and handler clauses:
+Operations require an explicit return type, including `-> None`, and have no
+bodies or parameter defaults. Function and method signatures state their
+immediate effects after the return type:
 
 ```sigil
 effect IO:
-  fn read(prompt: string) -> string
-  fn write(text: string) -> None
+    fn read(prompt: string) -> string
+    fn write(text: string) -> None
 
 fn greet() -> None & {IO}:
-  let name: string = perform IO.read('name?')
-  perform IO.write(`hello, {name}`)
+    let name: string = perform IO.read('name?')
+    perform IO.write(`hello, {name}`)
 
 fn main() -> None:
-  handle greet():
-    effect IO.read(prompt) => resume 'mocked'
-    effect IO.write(text) => resume None
+    handle greet():
+        effect IO.read(prompt) => resume 'mocked'
+        effect IO.write(text) => resume None
 ```
 
-`resume value` supplies the result of the suspended `perform`. `abort value`
-exits the handled computation early; its value must match the computation's
-return type.
+The short clause resumes once or aborts immediately. For multi-shot handlers,
+the same clause has a block. Each `resume value` returns the completed branch's
+result to that block; `return` in the block sets the result of the `handle`:
+
+```sigil
+effect Choice:
+    fn pick() -> int32
+
+fn choose() -> int32 & {Choice}:
+    return perform Choice.pick() + 10
+
+fn main() -> None:
+    let total: int32 = handle choose():
+        effect Choice.pick():
+            let first: int32 = resume 1
+            let second: int32 = resume 2
+            return first + second
+    print(total)  # 23
+```
+
+`resume value` must match the operation's return type, including explicit
+`resume None`. Its own result has the handled computation's return type. In a
+short clause, `=> resume value` means `return resume value`. `abort value` is
+terminal: it exits the entire `handle` immediately and requires a value
+compatible with the handled computation's return type. It cannot be followed
+by another resume. `return` inside a handler clause exits that clause, not the
+surrounding function. A handler without a perform returns its computation's
+ordinary result. A `handle` used as a statement discards that result.
 
 ## Semantics
 
-Resuming continues the operation's suspended computation. Aborting terminates
-the handled computation with a compatible return value. Operations not handled
-by the nearest handler propagate outward. A missing compatible handler is a
-static error once effect checking is implemented.
+Continuations are delimited by the `handle` and multi-shot: each `resume`
+clones the suspended stack and locals as they were at `perform`. The prefix
+before `perform` runs once; the suffix runs once per resume. Managed references
+in each clone are retained and released independently. Heap objects reachable
+through those references remain shared, so mutations and external side effects
+from an earlier branch can be observed by later branches. A resumed branch
+reinstalls the same handler (deep handling); an effect not matched there
+propagates to the nearest outer compatible handler. Suspended frames cannot be
+used after their handler's lifetime ends.
 
-`handle expression:` returns the handled expression's normal return type. It
-does not wrap that result in `Option`.
+Inside an async Task, each `resume` clones the delimited continuation into
+its own async branch. An `await` suspends and wakes that branch once; it does
+not clone the branch on wake-up. The clause receives each completed branch's
+result from its `resume`, and the original Task completes once when the
+`handle` finishes. Branches retain their own frames and handler context until
+completion or cancellation, following the same cleanup rules as synchronous
+clones.
+
+The body of a handler clause runs outside that handler: a `perform` in the
+clause searches the next compatible outer handler, even for the operation the
+clause handles. Only a resumed branch reinstalls the inner handler.
+
+The handler retains the original suspended frame while it can still call
+`resume`. Each resumed clone owns its own locals and runs its due `finally`
+and cleanup once when that branch completes or is abandoned. On a normal
+handler return, the original frame is discarded: its due `finally` and cleanup
+also run once, even if other clones have already completed. For two completed
+resumes through a `finally`, that `finally` therefore runs three times: once
+per clone and once for the abandoned original. It sees shared heap state as
+left by earlier branches. `abort` is terminal and discards the original plus
+any still-active clones, running each frame's due cleanup exactly once.
+
+In an async context, a `handle` waits cooperatively for Tasks spawned under it
+before leaving its scope; handlers therefore never outlive their lexical
+boundary through a pending Task. On normal exit those children finish before
+the original frame is discarded. Its due cleanup may spawn more children;
+the handler stays live and waits for them too. On `abort`, existing children
+are cancelled and unwound before the handler releases its frames; cleanup may
+spawn further children, which are cancelled and joined as well. The handler
+leaves only after all due frame cleanup has run and no children remain in its
+scope, including children started by other children's cleanup. Waiting
+suspends the current Task; it does not block the executor thread (SEP-023/040).
+Completed branches are not undone by either handler return or `abort`.
+
+If the Task executing a `handle` is cancelled, the handler cancels and joins
+all children spawned under that scope, including those created during frame or
+child cleanup, before releasing its frames. Native callbacks that still own
+those frames finish before their final release. This uses the same lifetime
+boundary as `abort`, without turning cancellation into an `Err`.
+
+The analyzer resolves operation argument and result types, effect declarations,
+handler bindings, duplicate clauses, and unreachable actions. It checks that
+an effectful call or `perform` is covered by an active handler or declared in
+the enclosing function's effect set. A direct `perform E.op` can be discharged
+when that operation is covered. A call typed with effect `E` may perform any
+operation declared by `E`; it is discharged only when the active handler stack
+together covers every operation of `E`. Otherwise `E` remains in the enclosing
+function's effect set, even if some operations are handled locally. A pure
+function cannot silently call an effectful one. Unhandled user-declared effects
+at a program entry point are static errors. Inferred `Blocking` is permitted
+at a synchronous entry point, but cannot be discharged by a handler or used
+in an async entry point. Effects are part of callable values, too:
+
+```sigil
+fn ask(prompt: string) -> string & {IO}:
+    return perform IO.read(prompt)
+
+let read_name: Callable[string, string] & {IO} = ask
+```
+
+The value names a declared effectful function, not an effect operation itself;
+operations are invoked with `perform`. `Callable[P, R] & {E}` describes a
+callable whose invocation may perform `E`. Assignments and indirect calls
+preserve/check that set; effects are invariant across callable assignments.
+Bare `Callable[P, R]` is pure.
+Lambdas may use the same suffix after their return annotation, for example
+`lambda prompt: string -> string & {IO} => perform IO.read(prompt)`; local
+functions are subject to the same rule. `IO` is an ordinary
+user-declared effect name, not a compiler keyword or the `std.io` module.
+
+`Blocking` is a compiler-owned effect name, not a keyword, builtin function,
+or operation that can be declared with `effect`, invoked with `perform`, or
+discharged by `handle`. The analyzer infers it from synchronous `input()` and
+propagates it through direct calls, imported functions, recursion, generic
+specializations, local functions, lambdas, and callable values. Synchronous
+functions remain callable without spelling `& {Blocking}` in every source
+declaration; their effective signatures retain the inferred effect so it
+cannot be erased by assignment to a pure `Callable[P, R]`. A value may expose
+it explicitly as `Callable[P, R] & {Blocking}`. If an explicit effect clause
+also names user effects, the inferred `Blocking` joins that effect set.
+`async fn` and Tasks scheduled or awaited by it reject any reachable
+`Blocking` effect, even through an indirect callable. `print()` remains an
+explicitly allowed synchronous operation that can itself block on stdout;
+arbitrary foreign blocking calls are not analyzed until their own FFI contract
+exists (SEP-038).
+
+Lazy `transform` and `filter` retain callbacks for later pulls, but return
+plain `Iterator[T]` with no effect set. Their callbacks must therefore be
+effect-set pure when the adapter is created: user-declared effects and inferred
+`Blocking` are rejected, including through imported or generic callables.
+`print()` remains the documented exception. The eager `reduce` and `each`
+terminals instead propagate their callback effects at the call site, so an
+async caller cannot hide `Blocking` inside a terminal callback. Effect-bearing
+iterators are outside this contract (SEP-029/041).
+
+An overriding method's effective effects must be a subset of the inherited
+method's effects, including inferred `Blocking`; a pure base method cannot
+acquire a blocking override through dynamic dispatch. The same rule applies
+to methods satisfying a protocol requirement: a pure protocol method cannot
+gain effects through a witness. Check this after transitive inference and
+generic specialization, so calls through base- or protocol-typed values keep
+their declared effect upper bound (SEP-012/017).
+
+In multiple inheritance, the concrete method selected by C3 must also stay
+within the effect set of every same-name method exposed through a base type,
+even when the derived class declares no override. Otherwise a base-typed call
+could dispatch to an effect that its signature does not permit.
+
+Default arguments are evaluated at the call when omitted. Their effective
+effects join the call's effects, including when an omitted `super(...)` causes
+the C3 constructor chain to evaluate a parent's default. Derived construction
+cannot hide `Blocking` from an inherited default; a supplied argument does not
+evaluate that default (SEP-007/012).
+
+Class field initializers selected for the concrete layout after C3 and field
+redeclarations run before the `new` body. Construction carries only those
+initializers' effective effects: a replaced or removed inherited initializer
+does not run, while a later assignment in `new` does not undo a selected
+initializer's effects. An initializer that reaches `input()` therefore
+prevents construction in async code (SEP-012).
+
+Omitted record fields evaluate their defaults during construction. Their
+effects join the record construction's effects; explicitly supplied fields
+skip their defaults and their effects (SEP-016).
+
+Decorator expressions and decorator application contribute effects when the
+declaration executes: once during module initialization or each time a local
+declaration is reached. A local decorator calling `input()` is invalid inside
+async code even when the decorated function's body is pure. The decorated
+name retains the effective effects of the returned Callable, which may differ
+from the original function's effects; later calls must check that set
+(SEP-014). The original parameter defaults remain attached to the decorated
+name separately from the returned Callable's effects. When a decorated call
+omits an argument, its default's immediate effects still run and must be
+checked, even if the replacement Callable is pure; an explicit argument skips
+them. Passing the decorated name through an alias or `Callable` cannot erase
+those conditional default effects.
+
+String interpolation of a concrete class value invokes its `to_string()`
+method. The template propagates that method's effective effects just like an
+explicit call, rejecting `Blocking` inside async code. An effectful concrete
+`to_string()` may be interpolated where its effects are allowed, but it does
+not satisfy the compiler-owned pure `Stringable` protocol (SEP-005/017).
+
+An `async fn f() -> T & {E}` has latent effects when called: its cold result is
+`Task[T] & {E}` (SEP-023). To distinguish the effects of a synchronous factory
+from those of its returned Task, parentheses delimit the returned type:
+`fn make() -> (Task[T] & {IO})` returns an effectful Task, while
+`fn make() -> Task[T] & {IO}` performs `IO` when the function runs. Scheduling
+and asynchronous I/O are specified by SEP-023 and SEP-040, not this SEP.
+
+Omitted defaults of an `async fn` remain call-time work, separate from its
+latent body effects. Their effects are checked when creating the Task, even if
+it is never scheduled; an explicit argument skips its default. Assignments,
+imports, and `Callable` values must preserve those immediate default effects
+so an indirect call cannot erase `Blocking`. The Task retains only the body's
+pending effects, which are checked again at `spawn` or `await` (SEP-023).
 
 ## Status
 
-Effect typing, continuation behavior, handlers, and parser support are not
-implemented. The syntax is reserved, but the canonical design is fixed around
-qualified operations and explicit `resume`/`abort` actions.
+The design is accepted, but the lexer-reserved syntax is not parsed or executed.
+The canonical example remains a strict parser xfail in
+[`20-effects.sl`](../examples/04-expert/20-effects.sl). Parser, type analysis,
+LLVM codegen, native multi-shot execution, and ownership verification must
+pass before marking this SEP implemented.
 
 ## Edge Cases
 
-- Effect operation declarations use `fn` signatures and no body.
-- Function effects use `-> Return & {Effect, ...}`.
-- `perform` uses a qualified operation such as `IO.read(value)`.
-- Handler clauses use `effect Effect.operation(args) => resume|abort value`.
-- Unhandled effects propagate to an outer handler or produce an analysis error.
+- Effects can be named in function/method signatures, callable annotations,
+  and latent Task types. They do not make `IO` or `Task` lexer keywords.
+- Effect declarations are monomorphic in this SEP. Parameterized effect names
+  would require their own matching and handler-instantiation rules.
+- `Blocking` is reserved in the effect namespace for the compiler. A source
+  declaration `effect Blocking:` and `perform Blocking.operation()` are errors.
+- `perform` always uses a qualified operation such as `IO.read(value)`.
+- An unmatched operation propagates to an outer handler. With no compatible
+  handler or declared effect at the boundary, analysis rejects the program.
+- `resume` and `abort` outside a handler clause are errors. Every path through
+  a nonterminal handler block must return a compatible handle result.
+- Multi-shot does not imply parallel execution; branches run sequentially
+  unless a future Task scheduler explicitly interleaves them.
+- `spawn` is only valid while an async executor is running. A Task scheduled
+  under a handler completes or is cancelled before that handler returns.
+- Leaving a handler without any `resume` still discards its suspended frame and
+  runs due `finally`; dropping a continuation is not merely freeing its bytes.
 
 ## See Also
 
@@ -70,3 +270,5 @@ qualified operations and explicit `resume`/`abort` actions.
 - [Match](015-match.md) for consuming effect-produced values.
 - [Try and Result](018-result-and-try.md)
 - [Regions and cleanup](024-regions.md)
+- [Async and Await](023-async-await.md)
+- [Concurrent Executor and Async I/O](040-concurrent-executor-and-async-io.md)
