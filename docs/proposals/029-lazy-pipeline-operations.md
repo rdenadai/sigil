@@ -96,6 +96,13 @@ Each consumed item moves through the adapter chain in source order.
 - `take(0)` performs no source pull and invokes no callback.
 - No callback executes more than once for a consumed item.
 
+**Accepted effect-typing extension (SEP-022; unavailable today):** because
+`Iterator[T]` carries no effect set, `transform` and `filter` require
+effect-set-pure callbacks at adapter creation. A callback with a user-declared
+effect or inferred `Blocking` is rejected even when imported or passed through
+a generic function; pulling the iterator later cannot hide such effects.
+Synchronous `print()` remains permitted under SEP-022's explicit exception.
+
 Adapters use O(1) pipeline memory. `to_list()` is the explicit materialization
 boundary and returns an independent list.
 
@@ -111,6 +118,11 @@ boundary and returns an independent list.
   and returns `Ok(None)` after exhaustion.
 - All terminals release current values, callbacks, accumulators, and partial
   output exactly once on success, short circuit, or error.
+
+Under SEP-022's future effect checking, `reduce` and `each` propagate callback
+effects when the terminal runs. An async caller rejects a terminal callback
+with `Blocking`; a user effect must be handled or declared at that call site.
+The returned `Result` does not carry pending callback effects.
 
 A terminal may be followed by an ordinary scalar pipe after an explicit
 `try` boundary:

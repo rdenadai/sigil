@@ -39,6 +39,11 @@ implement methods in their body. A record can satisfy a field-only protocol,
 including generic field requirements, when used as a protocol value. Equality
 compares corresponding fields in declaration order.
 
+**Accepted effect-typing extension (SEP-022; unavailable today):** an omitted
+field's default contributes its effects to record construction. An explicitly
+supplied field skips that default, including inferred `Blocking`. Constructing
+a record with a blocking omitted default is invalid in async code.
+
 Records accept primitives, strings, records, tuples, options, arrays,
 and collections when all nested values are record-storable. Result and union
 fields remain unsupported until their value ABIs are complete. Classes, protocol

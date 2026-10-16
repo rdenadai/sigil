@@ -75,6 +75,14 @@ their object through the ownership runtime. A `Self` argument crossing
 an erased protocol boundary is checked against the receiver witness; a mismatch
 traps rather than invoking an incompatible implementation.
 
+**Accepted effect-typing extension (SEP-022; unavailable today):** an
+implementing method's effective effects must be a subset of those in the
+protocol requirement, including inferred `Blocking`. A pure protocol method
+cannot dispatch to an effectful witness. The compiler-owned `Stringable`
+protocol is pure; a concrete class with an effectful `to_string()` cannot
+conform to it, although concrete-value interpolation may call that method and
+propagate its effects (SEP-005).
+
 ## Status
 
 Protocol declarations, structural conformance, associated-type inference,
