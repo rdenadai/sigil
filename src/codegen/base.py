@@ -660,7 +660,7 @@ class CodegenBase:
             yield value
             if value.type == ASTType.LITERAL_DECLARATION:
                 return
-            if isinstance(value.value, ASTNode):
+            if value.type in {ASTType.MATCH_EXPRESSION, ASTType.MATCH_STATEMENT} and isinstance(value.value, ASTNode):
                 yield from self._nodes(value.value)
             for child in value.children:
                 yield from self._nodes(child)
