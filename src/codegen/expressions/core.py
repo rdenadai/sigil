@@ -41,6 +41,20 @@ class CoreCodegenMixin:
 
     def _emit_expression(self, node: ASTNode, expected_type: object | None = None) -> ir.Value:
         """Emit LLVM for an expression node."""
+        if node.type == ASTType.CUSTOM_NUMERIC_LITERAL:
+            expanded = node.metadata.get("expanded_expression")
+            if not isinstance(expanded, ASTNode):
+                raise self._error("Custom numeric literal is missing its analyzed expansion")
+            value = self._emit_expression(expanded)
+            target_type = expected_type or self._node_semantic_type(node)
+            target_llvm = self._llvm_type(target_type)
+            if isinstance(target_llvm, (ir.FloatType, ir.DoubleType)):
+                return self._promote_float_operand(value, expanded, target_llvm)
+            if isinstance(target_llvm, ir.IntType):
+                return self._promote_integer_operand(value, expanded, target_llvm)
+            if target_type == COMPLEX and not self._is_complex_value(value):
+                return self._promote_to_complex(value, expanded)
+            return value
         if node.type == ASTType.MATCH_EXPRESSION:
             return self._emit_match_expression(node, expected_type)
         if node.type == ASTType.PIPE_EXPRESSION:
@@ -80,13 +94,29 @@ class CoreCodegenMixin:
                     ASTType.FLOAT_LITERAL,
                     ASTType.BOOLEAN_LITERAL,
                     ASTType.STRING_LITERAL,
+                    ASTType.UNARY_EXPRESSION,
                 }
                 or isinstance(expected_type, (OptionType, ResultType, UnionType))
                 or (node.type == ASTType.TRY_EXPRESSION and not isinstance(expected_type, ResultType))
             )
             else self._node_semantic_type(node)
         )
-        if node.type == ASTType.IDENTIFIER and not isinstance(expected_type, (OptionType, UnionType)):
+        resolved_symbol = node.metadata.get("resolved_symbol")
+        codegen_name = node.metadata.get("codegen_name")
+        source_binding = (
+            node.type == ASTType.IDENTIFIER
+            and not node.metadata.get("local_function")
+            and (
+                node.metadata.get("numeric_literal_source_binding")
+                or codegen_name is not None
+                and getattr(resolved_symbol, "codegen_name", None) == codegen_name
+            )
+        )
+        if (
+            node.type == ASTType.IDENTIFIER
+            and not isinstance(expected_type, (OptionType, UnionType))
+            and not source_binding
+        ):
             semantic_type = self._local_semantic_types.get(str(node.value), semantic_type)
         if semantic_type is not None and self._type_substitutions:
             semantic_type = self._substitute_type(semantic_type, self._type_substitutions)
@@ -147,7 +177,15 @@ class CoreCodegenMixin:
             slot = self._builder.alloca(self._complex_type, name="complex_literal")
             value = ir.Constant(self._complex_type, None)
             value = self._builder.insert_value(value, ir.Constant(ir.DoubleType(), 0.0), 0, name="complex_real")
-            imaginary = float(str(node.value)[:-1].replace("_", ""))
+            imaginary_literal = str(node.value)[:-1].replace("_", "")
+            try:
+                imaginary = (
+                    float(int(imaginary_literal, 0))
+                    if imaginary_literal.lower().startswith(("0x", "0o", "0b"))
+                    else float(imaginary_literal)
+                )
+            except OverflowError:
+                raise self._error("Complex literal component is out of range for float64") from None
             value = self._builder.insert_value(value, ir.Constant(ir.DoubleType(), imaginary), 1, name="complex_imag")
             self._builder.store(value, slot)
             return slot
@@ -206,7 +244,7 @@ class CoreCodegenMixin:
             )
             return ir.Constant(llvm_type, [ir.Constant(ir.IntType(1), 0), payload])
         if node.type == ASTType.IDENTIFIER:
-            if str(node.value) in self._default_values:
+            if str(node.value) in self._default_values and not node.metadata.get("numeric_literal_source_binding"):
                 return self._default_values[str(node.value)]
             if node.metadata.get("local_function") and node.metadata.get("function_declaration_id") is not None:
                 type_arguments = tuple(
@@ -216,8 +254,17 @@ class CoreCodegenMixin:
                 slot = self._generic_local_slots.get((node.metadata["function_declaration_id"], type_arguments))
                 if slot is not None:
                     return self._builder.load(slot, name=str(node.value))
+            symbol = node.metadata.get("resolved_symbol") or self._analysis["symbols"].get(str(node.value))
+            codegen_name = node.metadata.get("codegen_name") or getattr(symbol, "codegen_name", None)
+            source_binding = (
+                codegen_name is not None
+                and getattr(symbol, "codegen_name", None) == codegen_name
+                and not node.metadata.get("local_function")
+            ) or bool(node.metadata.get("numeric_literal_source_binding"))
             slot = self._locals.get(str(node.value))
-            if slot is None:
+            if slot is not None and not source_binding:
+                return self._builder.load(slot, name=str(node.value))
+            if not source_binding:
                 capture = self._active_captures.get(str(node.value))
                 if capture is not None:
                     environment, _, index = capture
@@ -225,16 +272,6 @@ class CoreCodegenMixin:
                         environment, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), index)], inbounds=True
                     )
                     return self._builder.load(field_pointer, name=str(node.value))
-                symbol = node.metadata.get("resolved_symbol") or self._analysis["symbols"].get(str(node.value))
-                codegen_name = node.metadata.get("codegen_name")
-                if codegen_name and not isinstance(getattr(symbol, "type", None), FunctionType):
-                    constant_integer = getattr(symbol, "compile_time_integer", None)
-                    if constant_integer is not None and not getattr(symbol, "is_mutable", True):
-                        return ir.Constant(self._llvm_type(symbol.type), constant_integer)
-                    global_value = self.module.globals.get(codegen_name)
-                    if not isinstance(global_value, ir.GlobalVariable):
-                        global_value = ir.GlobalVariable(self.module, self._llvm_type(symbol.type), name=codegen_name)
-                    return self._builder.load(global_value, name=str(node.value))
                 recursive = getattr(self, "_recursive_functions", {}).get(str(node.value))
                 if recursive is not None:
                     function, environment, signature = recursive
@@ -242,40 +279,43 @@ class CoreCodegenMixin:
                         ir.Constant(self._callable_value_type(signature), None), function, 0, name="recursive_function"
                     )
                     return self._builder.insert_value(value, environment, 1, name="recursive_closure")
-                symbol = node.metadata.get("resolved_symbol") or self._analysis["symbols"].get(str(node.value))
-                function_name = (
-                    node.metadata.get("codegen_name") or getattr(symbol, "codegen_name", None) or str(node.value)
+            if codegen_name and not isinstance(getattr(symbol, "type", None), FunctionType):
+                constant_integer = getattr(symbol, "compile_time_integer", None)
+                if constant_integer is not None and not getattr(symbol, "is_mutable", True):
+                    return ir.Constant(self._llvm_type(symbol.type), constant_integer)
+                global_value = self.module.globals.get(codegen_name)
+                if not isinstance(global_value, ir.GlobalVariable):
+                    global_value = ir.GlobalVariable(self.module, self._llvm_type(symbol.type), name=codegen_name)
+                return self._builder.load(global_value, name=str(node.value))
+            function_name = codegen_name or str(node.value)
+            if node.metadata.get("local_function") and node.metadata.get("function_declaration_id") is not None:
+                function_name = f"{function_name}.local.{node.metadata['function_declaration_id']}"
+            resolved_type_arguments = node.metadata.get("resolved_type_arguments")
+            if resolved_type_arguments:
+                resolved_type_arguments = tuple(
+                    self._substitute_type(argument, self._type_substitutions) for argument in resolved_type_arguments
                 )
-                if node.metadata.get("local_function") and node.metadata.get("function_declaration_id") is not None:
-                    function_name = f"{function_name}.local.{node.metadata['function_declaration_id']}"
-                resolved_type_arguments = node.metadata.get("resolved_type_arguments")
-                if resolved_type_arguments:
-                    resolved_type_arguments = tuple(
-                        self._substitute_type(argument, self._type_substitutions)
-                        for argument in resolved_type_arguments
-                    )
-                    function_name = self._specialized_function_name(function_name, resolved_type_arguments)
-                function = self.module.globals.get(function_name)
-                if (
-                    not isinstance(function, ir.Function)
-                    and (node.metadata.get("codegen_name") or getattr(symbol, "codegen_name", None))
-                    and isinstance(getattr(symbol, "type", None), FunctionType)
-                ):
-                    signature = self._substitute_type(
-                        node.metadata.get("specialized_signature", symbol.type), self._type_substitutions
-                    )
-                    function = ir.Function(self.module, self._callable_function_type(signature), name=function_name)
-                if isinstance(function, ir.Function):
-                    signature = semantic_type
-                    if not isinstance(signature, FunctionType):
-                        raise self._error(f"Function '{node.value}' is missing a signature")
-                    callable_type = self._callable_value_type(signature)
-                    value = self._builder.insert_value(
-                        ir.Constant(callable_type, None), function, 0, name="callable_function"
-                    )
-                    return self._builder.insert_value(value, self._null_environment(), 1, name="callable")
-                raise self._error(f"Cannot lower unresolved identifier '{node.value}'")
-            return self._builder.load(slot, name=str(node.value))
+                function_name = self._specialized_function_name(function_name, resolved_type_arguments)
+            function = self.module.globals.get(function_name)
+            if (
+                not isinstance(function, ir.Function)
+                and (node.metadata.get("codegen_name") or getattr(symbol, "codegen_name", None))
+                and isinstance(getattr(symbol, "type", None), FunctionType)
+            ):
+                signature = self._substitute_type(
+                    node.metadata.get("specialized_signature", symbol.type), self._type_substitutions
+                )
+                function = ir.Function(self.module, self._callable_function_type(signature), name=function_name)
+            if isinstance(function, ir.Function):
+                signature = semantic_type
+                if not isinstance(signature, FunctionType):
+                    raise self._error(f"Function '{node.value}' is missing a signature")
+                callable_type = self._callable_value_type(signature)
+                value = self._builder.insert_value(
+                    ir.Constant(callable_type, None), function, 0, name="callable_function"
+                )
+                return self._builder.insert_value(value, self._null_environment(), 1, name="callable")
+            raise self._error(f"Cannot lower unresolved identifier '{node.value}'")
         if node.type == ASTType.CALL_EXPRESSION:
             if node.value == "super":
                 if not self._current_class:
@@ -685,6 +725,8 @@ class CoreCodegenMixin:
     def _emit_unary_expression(self, node: ASTNode, semantic_type: object) -> ir.Value:
         operand_node = node.children[0]
         operand_type = self._analysis["node_types"].get(id(operand_node))
+        if node.metadata.get("negate_custom_payload"):
+            return self._emit_expression(operand_node)
         if node.value in {TokenOperator.INCREMENT, TokenOperator.DECREMENT}:
             old_value = self._read_assignable(operand_node)
             if operand_type == COMPLEX:
@@ -727,8 +769,13 @@ class CoreCodegenMixin:
         if node.value == TokenOperator.TILDE:
             return self._builder.xor(operand, ir.Constant(operand.type, -1), name="complement")
         if isinstance(operand.type, ir.IntType):
-            return self._checked_integer_operation("-", ir.Constant(operand.type, 0), operand)
-        return self._builder.fsub(ir.Constant(operand.type, 0.0), operand, name="negated")
+            result = self._checked_integer_operation("-", ir.Constant(operand.type, 0), operand)
+        else:
+            result = self._builder.fsub(ir.Constant(operand.type, 0.0), operand, name="negated")
+        target = self._llvm_type(semantic_type)
+        if isinstance(target, (ir.FloatType, ir.DoubleType)):
+            return self._promote_float_operand(result, node, target)
+        return result
 
     def _emit_ternary_expression(self, node: ASTNode, semantic_type: object) -> ir.Value:
         condition = self._emit_expression(node.children[0])

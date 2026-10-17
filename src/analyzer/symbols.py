@@ -86,9 +86,19 @@ class ProtocolSymbol(Symbol):
 
 
 @dataclass(slots=True)
+class NumericLiteralSymbol(Symbol):
+    conversion: Any = None
+    declaration: Any = None
+    module_name: str | None = None
+    origin_scope: SymbolTable | None = None
+    origin_literals: dict[str, NumericLiteralSymbol] = field(default_factory=dict)
+
+
+@dataclass(slots=True)
 class ModuleSymbol(Symbol):
     members: dict[str, Symbol] = field(default_factory=dict)
     codegen_symbols: dict[str, Symbol] = field(default_factory=dict)
+    numeric_literals: dict[str, NumericLiteralSymbol] = field(default_factory=dict)
 
 
 class SymbolTable:
@@ -128,6 +138,7 @@ __all__ = [
     "ClassSymbol",
     "FunctionSymbol",
     "ModuleSymbol",
+    "NumericLiteralSymbol",
     "ProtocolSymbol",
     "RecordSymbol",
     "Symbol",

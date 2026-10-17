@@ -658,8 +658,16 @@ class CodegenBase:
     def _nodes(self, value: object):
         if isinstance(value, ASTNode):
             yield value
+            if value.type == ASTType.LITERAL_DECLARATION:
+                return
+            if value.type in {ASTType.MATCH_EXPRESSION, ASTType.MATCH_STATEMENT} and isinstance(value.value, ASTNode):
+                yield from self._nodes(value.value)
             for child in value.children:
                 yield from self._nodes(child)
+            if value.type == ASTType.CUSTOM_NUMERIC_LITERAL:
+                expanded = value.metadata.get("expanded_expression")
+                if isinstance(expanded, ASTNode):
+                    yield from self._nodes(expanded)
         elif isinstance(value, dict):
             for child in value.values():
                 yield from self._nodes(child)

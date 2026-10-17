@@ -5,12 +5,19 @@ from __future__ import annotations
 import ast
 from copy import deepcopy
 from src.analyzer.base import LITERAL_TYPES, AnalyzerBase
+from src.analyzer.expressions.numeric_literals import NumericLiteralAnalyzerMixin
 from src.lexer.scanners import decode_char_literal, decode_string_value
 from src.analyzer.expressions.members import MemberExpressionAnalyzerMixin
 from src.analyzer.callables import CallableAnalyzerMixin
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.unary_ternary import UnaryTernaryAnalyzerMixin
-from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ProtocolSymbol, RecordSymbol, VariableSymbol
+from src.analyzer.symbols import (
+    ClassSymbol,
+    FunctionSymbol,
+    ProtocolSymbol,
+    RecordSymbol,
+    VariableSymbol,
+)
 from src.analyzer.types import (
     BOOL,
     ArrayType,
@@ -62,7 +69,11 @@ def _has_stringable_method(symbol: ClassSymbol) -> bool:
 
 
 class ExpressionAnalyzerMixin(
-    MemberExpressionAnalyzerMixin, UnaryTernaryAnalyzerMixin, CallableAnalyzerMixin, AnalyzerBase
+    NumericLiteralAnalyzerMixin,
+    MemberExpressionAnalyzerMixin,
+    UnaryTernaryAnalyzerMixin,
+    CallableAnalyzerMixin,
+    AnalyzerBase,
 ):
     """Expression visitors mixed into ``SemanticAnalyzer``."""
 
@@ -108,6 +119,18 @@ class ExpressionAnalyzerMixin(
                 self._raise_error(str(error), node)
             if not _is_unicode_scalar(ord(decoded)):
                 self._raise_error("char literal must decode to exactly one Unicode scalar", node)
+        elif node.type == ASTType.COMPLEX_LITERAL:
+            component = str(node.value)[:-1].replace("_", "")
+            if component.lower().startswith(("0x", "0o", "0b")):
+                try:
+                    float(int(component, 0))
+                except OverflowError:
+                    self._raise_error(
+                        "Complex literal component is out of range for float64",
+                        node,
+                        TypeMismatchError,
+                        code="E0300",
+                    )
         elif node.type == ASTType.STRING_LITERAL:
             try:
                 decoded = decode_string_value(str(node.value))
@@ -143,6 +166,12 @@ class ExpressionAnalyzerMixin(
                 if symbol.declaration.metadata.get("local_function"):
                     node.metadata["local_function"] = True
                 node.metadata["function_declaration_id"] = id(symbol.declaration)
+            if (
+                symbol.codegen_name is not None
+                and getattr(self, "_literal_expansion_stack", ())
+                and not node.metadata.get("local_function")
+            ):
+                node.metadata["numeric_literal_source_binding"] = True
             if symbol.type_parameters:
                 type_arguments = node.metadata.get("type_arguments", ())
                 if not type_arguments:
@@ -173,6 +202,8 @@ class ExpressionAnalyzerMixin(
             return node
         if getattr(symbol, "codegen_name", None) is not None:
             node.metadata["codegen_name"] = symbol.codegen_name
+            if getattr(self, "_literal_expansion_stack", ()) and not node.metadata.get("local_function"):
+                node.metadata["numeric_literal_source_binding"] = True
         self._record_type(node, symbol.type)
         return node
 

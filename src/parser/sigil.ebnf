@@ -42,6 +42,7 @@ declaration = variable_declaration
             | function_declaration
             | class_declaration
             | record_declaration
+            | literal_declaration
             | protocol_declaration
             | enum_declaration
             | struct_declaration
@@ -55,6 +56,7 @@ declaration = variable_declaration
 variable_declaration = [ ownership_qualifier ], [ "live" ],
                        ( "let" | "const" ), identifier,
                        [ colon, type ], equal, expression;
+literal_declaration = "literal", identifier, colon, type, equal, expression;
 ownership_qualifier = "linear" | "affine";
 assignment_statement = assignment_target, assignment_operator, expression;
 assignment_target = identifier | member_access | destructuring_target;
@@ -135,7 +137,7 @@ export_declaration = "export", ( exportable_declaration
                                 | identifier, { comma, identifier } );
 exportable_declaration = variable_declaration | function_declaration
                        | class_declaration | record_declaration
-                       | protocol_declaration;
+                       | protocol_declaration | literal_declaration;
 decorator_statement = "@", expression, newline, decorated_declaration;
 decorated_declaration = decorated_function_declaration | class_declaration;
 decorated_function_declaration = [ async ], [ reloadable ], function_keyword,
@@ -236,6 +238,7 @@ unary_expression = [ ( "not" | "¬" | minus | tilde ) ], postfix_expression;
 postfix_expression = factor, [ increment | decrement ];
 
 factor = literal
+        | numeric_value_placeholder
         | identifier
         | explicit_generic_function_value
         | self_expression
@@ -259,7 +262,8 @@ factor = literal
        | until_expression
        | quote_expression
        | parenthesized_expression
-       | placeholder_expression;
+        | placeholder_expression;
+numeric_value_placeholder = "$", "value";
   call_expression = ( explicit_generic_application | identifier | "super" | member_access ), lparen,
                     [ call_argument, { comma, call_argument } ], rparen;
   (* `complex` is parsed as a dedicated constructor. It accepts one or two
@@ -338,20 +342,20 @@ literal = integer_literal | float_literal | complex_literal
         | none_literal | ellipsis_literal | string_template
         | custom_numeric_literal;
 integer_literal = decimal_integer | binary_integer | octal_integer | hexadecimal_integer;
-decimal_integer = digit_sequence, [ integer_suffix ];
+decimal_integer = digit_sequence;
 binary_integer = ( "0b" | "0B" ), binary_digit_sequence;
 octal_integer = ( "0o" | "0O" ), octal_digit_sequence;
 hexadecimal_integer = ( "0x" | "0X" ), hexadecimal_digit_sequence;
-float_literal = digit_sequence, dot, [ digit_sequence ], [ exponent ], [ integer_suffix ]
-              | dot, digit_sequence, [ exponent ], [ integer_suffix ]
-              | digit_sequence, exponent, [ integer_suffix ];
+float_literal = digit_sequence, dot, [ digit_sequence ], [ exponent ]
+              | dot, digit_sequence, [ exponent ]
+              | digit_sequence, exponent;
 digit_sequence = digit, { digit | underscore, digit };
 binary_digit_sequence = binary_digit, { binary_digit | underscore, binary_digit };
 octal_digit_sequence = octal_digit, { octal_digit | underscore, octal_digit };
 hexadecimal_digit_sequence = hexadecimal_digit,
                              { hexadecimal_digit | underscore, hexadecimal_digit };
 exponent = ( "e" | "E" ), [ "+" | "-" ], digit_sequence;
-complex_literal = ( digit_sequence | float_literal ), "i";
+complex_literal = ( integer_literal | float_literal ), "i";
 boolean_literal = "true" | "false";
 none_literal = "None";
 ellipsis_literal = "...";
@@ -360,8 +364,10 @@ char_literal = "c", single_quote, { character | escape }, single_quote;
 byte_literal = "b", single_quote, { character | escape }, single_quote;
 string_template = backtick, { character | interpolation }, backtick;
 interpolation = lbrace, expression, rbrace;
-custom_numeric_literal = number, identifier;
-integer_suffix = identifier;
+custom_numeric_literal = number, custom_numeric_suffix;
+custom_numeric_suffix = identifier;
+(* Exact suffix `i` is consumed as a complex literal before custom suffixes.
+   Other suffixes begin after the maximal valid integer or float body. *)
 
 (* ------------------------------------------------------------------------- *)
 (* Effects, regions, async, hot reload, and cleanup                           *)
@@ -423,7 +429,8 @@ letter = "a" | "b" | "c" | "d" | "e" | "f" | "g" | "h" | "i" | "j"
        | "u" | "v" | "w" | "x" | "y" | "z"
        | "A" | "B" | "C" | "D" | "E" | "F" | "G" | "H" | "I" | "J"
        | "K" | "L" | "M" | "N" | "O" | "P" | "Q" | "R" | "S" | "T"
-       | "U" | "V" | "W" | "X" | "Y" | "Z";
+        | "U" | "V" | "W" | "X" | "Y" | "Z"
+        | ? Unicode letter from general category L ?;
 underscore = "_";
 character = ? any source character except quote, backtick, or newline ?;
 escape = "\\", ? escaped character ?;

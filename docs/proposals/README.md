@@ -76,7 +76,7 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [017](017-protocols.md) | Protocols | implemented | 2026-09-11 | 2026-09-11 | 2026-09-18 | |
 | [018](018-result-and-try.md) | Result and Try | implemented | 2026-09-11 | 2026-09-12 | 2026-09-24 | |
 | [019](019-junctions.md) | Junctions | reserved | 2026-09-11 |  |  | |
-| [020](020-custom-numeric-literals.md) | Custom Numeric Literals | reserved | 2026-09-11 |  |  | |
+| [020](020-custom-numeric-literals.md) | Custom Numeric Literals | implemented | 2026-09-11 | 2026-10-07 | 2026-10-07 | |
 | [021](021-generics.md) | Generics | implemented | 2026-09-15 | 2026-09-15 | 2026-09-22 | |
 | [022](022-effects.md) | Algebraic Effects | accepted | 2026-09-11 | 2026-10-08 |  | |
 | [023](023-async-await.md) | Async and Await | accepted | 2026-09-11 | 2026-10-08 |  | |

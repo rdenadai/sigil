@@ -39,6 +39,7 @@ def analyze_module_graph(graph: ModuleGraph, source_dir: Path) -> dict[str, Any]
                 for symbol in analysis["symbols"].values()
                 if isinstance(getattr(symbol, "codegen_name", None), str)
             },
+            numeric_literals=analyzer.exported_numeric_literals,
         )
     record_symbols = {
         symbol.codegen_name: symbol
@@ -74,9 +75,13 @@ def _walk_ast_nodes(ast: dict[str, Any]):
         if not isinstance(node, ASTNode):
             continue
         yield node
-        pending.extend(child for child in node.children if isinstance(child, ASTNode))
-        if node.type == ASTType.DECORATOR and isinstance(node.value, ASTNode):
+        if isinstance(node.value, ASTNode):
             pending.append(node.value)
+        pending.extend(child for child in node.children if isinstance(child, ASTNode))
+        if node.type == ASTType.CUSTOM_NUMERIC_LITERAL:
+            expanded = node.metadata.get("expanded_expression")
+            if isinstance(expanded, ASTNode):
+                pending.append(expanded)
 
 
 def _contains_type_parameter(semantic_type: object) -> bool:

@@ -255,10 +255,78 @@ def test_any_and_all_junctions(parse: Callable[[str], dict[str, Any]]) -> None:
     assert find_first(ast, "JunctionExpression") is not None
 
 
-@future("docs/examples/03-advanced/19-custom-numeric-literals.sl: literal declarations")
 def test_custom_numeric_literal_declaration(parse: Callable[[str], dict[str, Any]]) -> None:
     ast = parse("record Meter:\n    value: float64\n\nliteral m: Meter = Meter { value: $value }\n")
     assert find_first(ast, "LiteralDeclaration") is not None
+
+
+def test_literal_declaration_parses_payload_placeholder(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse("literal m: float64 = $value * $value\n")
+
+    declaration = find_first(ast, ASTType.LITERAL_DECLARATION)
+
+    assert declaration is not None
+    assert declaration.value == "m"
+    assert find_first(declaration, ASTType.NUMERIC_VALUE_PLACEHOLDER) is not None
+
+
+def test_unicode_letter_is_valid_literal_suffix(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse("literal mètre: float64 = $value\n")
+
+    declaration = find_first(ast, ASTType.LITERAL_DECLARATION)
+
+    assert declaration is not None
+    assert declaration.value == "mètre"
+
+
+def test_literal_suffix_rejects_non_identifier_characters(parse: Callable[[str], dict[str, Any]]) -> None:
+    with pytest.raises(ExceptionGroup) as error:
+        parse("literal m🙂: float64 = $value\n")
+
+    assert any("must use identifier characters" in str(item) for item in error.value.exceptions)
+
+
+def test_custom_numeric_use_rejects_non_identifier_suffix_characters(parse: Callable[[str], dict[str, Any]]) -> None:
+    with pytest.raises(ExceptionGroup):
+        parse("fn main() -> None:\n    let value = 10m🙂\n")
+
+
+def test_custom_numeric_literal_keeps_suffix_and_numeric_payload(
+    parse: Callable[[str], dict[str, Any]],
+) -> None:
+    ast = parse("fn main() -> None:\n    let length = 10m\n")
+
+    custom_literal = find_first(ast, ASTType.CUSTOM_NUMERIC_LITERAL)
+
+    assert custom_literal is not None
+    assert custom_literal.value == "m"
+    assert custom_literal.children[0].value == "10"
+
+
+def test_export_literal_declaration_parses(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse("export literal m: float64 = $value\n")
+
+    assert find_first(ast, ASTType.LITERAL_DECLARATION) is not None
+
+
+@pytest.mark.parametrize("suffix", ["_m", "🙂"])
+def test_literal_suffix_must_start_with_identifier_letter(
+    parse: Callable[[str], dict[str, Any]], suffix: str
+) -> None:
+    with pytest.raises(ExceptionGroup) as error:
+        parse(f"literal {suffix}: float64 = $value\n")
+
+    assert any("Numeric literal suffix must use identifier characters" in str(item) for item in error.value.exceptions)
+
+
+def test_unary_minus_marks_custom_payload_but_parentheses_escape(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse("fn main() -> None:\n    let payload = - 10m\n    let result = -(10m)\n")
+    unary_nodes = [node.children[0] for node in find_all(ast, ASTType.VARIABLE_DECLARATION)]
+    payload_minus = unary_nodes[0]
+    result_minus = unary_nodes[1]
+
+    assert payload_minus.metadata["negate_custom_payload"] is True
+    assert result_minus.children[0].metadata["parenthesized"] is True
 
 
 @future("docs/examples/04-expert/24-hot-reload.sl: live and reloadable")

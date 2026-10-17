@@ -30,6 +30,7 @@ from src.parser.schema import (
     ASTType,
     ParserError,
 )
+from src.parser.numeric_literals import NumericLiteralParserMixin
 
 ORDERED_COMPARISON_OPERATORS = {
     TokenOperator.LESS,
@@ -39,7 +40,7 @@ ORDERED_COMPARISON_OPERATORS = {
 }
 
 
-class ExpressionParserMixin(CallableParserMixin):
+class ExpressionParserMixin(CallableParserMixin, NumericLiteralParserMixin):
     """Expression-level grammar: literals, operators, types, and pipes."""
 
     def _factor(self) -> ASTNode:
@@ -60,6 +61,9 @@ class ExpressionParserMixin(CallableParserMixin):
         if token_type_class is TokenLiteral and token.type == TokenLiteral.CHAR:
             self._advance()
             return ASTNode(type=ASTType.CHAR_LITERAL, value=token.value, token=token)
+
+        if token_type_class is TokenLiteral and token.type == TokenLiteral.CUSTOM_NUMERIC:
+            return self._parse_custom_numeric_literal(token)
 
         if token_type_class is TokenLiteral and token.type == TokenLiteral.INTEGER:
             self._advance()
@@ -162,7 +166,12 @@ class ExpressionParserMixin(CallableParserMixin):
             self._advance()
             node = self._expression()
             self._match({TokenDelimiter.RPAREN})
+            if node.type == ASTType.CUSTOM_NUMERIC_LITERAL:
+                node.metadata["parenthesized"] = True
             return node
+
+        if token.type == TokenOperator.DOLLAR:
+            return self._parse_numeric_value_placeholder(token)
 
         # Identifier / member access
         if token.type in {
@@ -378,12 +387,19 @@ class ExpressionParserMixin(CallableParserMixin):
         }:
             self._advance()
             right = self._unary()
-            return ASTNode(
+            node = ASTNode(
                 type=ASTType.UNARY_EXPRESSION,
                 value=token.type,
                 children=[right],
                 token=token,
             )
+            if (
+                token.type == TokenOperator.MINUS
+                and right.type == ASTType.CUSTOM_NUMERIC_LITERAL
+                and not right.metadata.get("parenthesized")
+            ):
+                node.metadata["negate_custom_payload"] = True
+            return node
         node = self._factor()
         if token := self._accept({TokenOperator.INCREMENT, TokenOperator.DECREMENT}):
             return ASTNode(type=ASTType.UNARY_EXPRESSION, value=token.type, children=[node], token=token)

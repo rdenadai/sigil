@@ -17,6 +17,7 @@ from src.analyzer.symbols import (
     ClassSymbol,
     FunctionSymbol,
     ModuleSymbol,
+    NumericLiteralSymbol,
     ProtocolSymbol,
     RecordSymbol,
     qualified_codegen_name,
@@ -41,6 +42,7 @@ from src.analyzer.types import (
     SemanticType,
     TupleType,
     TypeParameterType,
+    UnknownType,
     UnionType,
 )
 from src.parser.schema import ASTNode, ASTType
@@ -70,6 +72,10 @@ class SemanticAnalyzer(
         self.module_name = module_name or "main"
         self._module_namespace = module_name
         self.exported_symbols: dict[str, Any] = {}
+        self.numeric_literals: dict[str, NumericLiteralSymbol] = {}
+        self.exported_numeric_literals: dict[str, NumericLiteralSymbol] = {}
+        self._predeclared_numeric_literal_nodes: set[int] = set()
+        self._literal_expansion_stack: list[int] = []
         for index, node in enumerate(ast.get("body", [])):
             if node.type == ASTType.EXPORT_DECLARATION and node.value == "declaration":
                 declaration = node.children[0]
@@ -414,7 +420,13 @@ class SemanticAnalyzer(
         self._predeclare_classes()
         self._predeclare_compile_time_values()
         self._predeclare_functions()
+        self._predeclare_numeric_literals()
+        if self.diagnostics:
+            return self._finish()
         result = super().analyze()
+        self._validate_numeric_literal_templates()
+        if self.diagnostics:
+            return self._finish()
         self._validate_record_cycles()
         pending = list(self._ast.get("body", []))
         while pending:
@@ -433,12 +445,90 @@ class SemanticAnalyzer(
         self._validate_abstract_classes()
         for node in self._ast.get("body", []):
             if node.metadata.get("is_exported"):
+                if node.type == ASTType.LITERAL_DECLARATION:
+                    literal = self.numeric_literals.get(str(node.value))
+                    if literal is not None:
+                        self.exported_numeric_literals[str(node.value)] = literal
+                    continue
                 name = node.value.name if hasattr(node.value, "name") else str(node.value)
                 symbol = self.current_scope.lookup(name)
                 if symbol is not None:
                     self.exported_symbols[name] = symbol
         self.exported_symbols.update(self._ast.get("module_exports", {}))
         return result
+
+    def _predeclare_numeric_literals(self) -> None:
+        for node in self._ast.get("body", []):
+            if node.type != ASTType.LITERAL_DECLARATION:
+                continue
+            suffix = str(node.value)
+            if suffix == "i":
+                self.diagnostics.append(
+                    SemanticError(
+                        "Numeric literal suffix 'i' is reserved for complex literals",
+                        line=node.token.line if node.token else None,
+                        column=node.token.column if node.token else None,
+                    )
+                )
+                continue
+            if suffix in self.numeric_literals:
+                token = node.metadata.get("suffix_token", node.token)
+                self.diagnostics.append(
+                    SemanticError(
+                        f"Numeric literal suffix '{suffix}' already declared or imported",
+                        line=token.line if token else None,
+                        column=token.column if token else None,
+                    )
+                )
+                continue
+
+            conversion = node.children[1]
+            placeholders = self._numeric_literal_placeholders(conversion)
+            if not placeholders:
+                token = node.metadata.get("suffix_token", node.token)
+                self.diagnostics.append(
+                    SemanticError(
+                        "Numeric literal conversion must contain '$value'",
+                        line=token.line if token else None,
+                        column=token.column if token else None,
+                    )
+                )
+                continue
+            try:
+                declared_type = self._type_from_ast(node.children[0])
+            except SemanticError as error:
+                self.diagnostics.append(error)
+                continue
+            if isinstance(declared_type, UnknownType) or self._contains_unknown(declared_type):
+                self.diagnostics.append(
+                    SemanticError(
+                        f"Unknown result type for numeric literal suffix '{suffix}'",
+                        line=node.token.line if node.token else None,
+                        column=node.token.column if node.token else None,
+                    )
+                )
+                continue
+
+            self.numeric_literals[suffix] = NumericLiteralSymbol(
+                name=suffix,
+                type=declared_type,
+                conversion=conversion,
+                declaration=node,
+                module_name=self.module_name,
+                origin_scope=self.current_scope,
+                origin_literals=self.numeric_literals,
+            )
+            self._predeclared_numeric_literal_nodes.add(id(node))
+
+    @staticmethod
+    def _numeric_literal_placeholders(node: ASTNode) -> list[ASTNode]:
+        placeholders = [node] if node.type == ASTType.NUMERIC_VALUE_PLACEHOLDER else []
+        if isinstance(node.value, ASTNode):
+            placeholders.extend(SemanticAnalyzer._numeric_literal_placeholders(node.value))
+        for child in node.children:
+            if isinstance(child, ASTNode):
+                placeholders.extend(SemanticAnalyzer._numeric_literal_placeholders(child))
+        return placeholders
 
     def _predeclare_imports(self) -> None:
         for node in self._ast.get("body", []):

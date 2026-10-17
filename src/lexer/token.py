@@ -211,6 +211,7 @@ class TokenLiteral(TokenType):
     INTEGER = "INTEGER"
     FLOAT = "FLOAT"
     COMPLEX = "COMPLEX"
+    CUSTOM_NUMERIC = "CUSTOM_NUMERIC"
     BOOLEAN = "BOOLEAN"
     STRING = "STRING"
     CHAR = "CHAR"

@@ -29,6 +29,7 @@ from src.parser.schema import (
     ASTTypeValue,
     ParserError,
 )
+from src.lexer.scanners import is_custom_numeric_suffix
 
 
 class StatementParserMixin(DeclarationStatementParserMixin):
@@ -647,6 +648,29 @@ class StatementParserMixin(DeclarationStatementParserMixin):
             parts.append(self._match({TokenIdentifier.IDENTIFIER}).value)
         return ASTNode(type=ASTType.MODULE_DECLARATION, value=".".join(parts), token=token)
 
+    def _literal_declaration(self) -> ASTNode:
+        token = self._match({TokenKeyword.LITERAL})
+        suffix = self._match({TokenIdentifier.IDENTIFIER})
+        if not is_custom_numeric_suffix(suffix.value):
+            raise ParserError(
+                "Numeric literal suffix must use identifier characters",
+                suffix.type,
+                suffix.value,
+                suffix.line,
+                suffix.column,
+            )
+        self._match({TokenDelimiter.COLON})
+        declared_type = self._parse_type()  # type: ignore[attr-defined]
+        self._match({TokenOperator.EQUAL})
+        expression = self._expression()  # type: ignore[attr-defined]
+        return ASTNode(
+            type=ASTType.LITERAL_DECLARATION,
+            value=suffix.value,
+            children=[declared_type, expression],
+            token=token,
+            metadata={"suffix_token": suffix},
+        )
+
     def _export_declaration(self) -> ASTNode:
         token = self._match({TokenKeyword.EXPORT})
         if self._current_token() and self._current_token().type == TokenIdentifier.IDENTIFIER:
@@ -666,6 +690,7 @@ class StatementParserMixin(DeclarationStatementParserMixin):
             ASTType.PROTOCOL_DECLARATION,
             ASTType.VARIABLE_DECLARATION,
             ASTType.CONSTANT_DECLARATION,
+            ASTType.LITERAL_DECLARATION,
         }
         if declaration is None or declaration.type not in exportable:
             raise ParserError(
@@ -695,6 +720,8 @@ class StatementParserMixin(DeclarationStatementParserMixin):
 
         if token.type in {TokenKeyword.LET, TokenKeyword.CONST}:
             return self._assignment()
+        if token.type == TokenKeyword.LITERAL:
+            return self._literal_declaration()
         if (
             token.type == TokenKeyword.TRY
             and self._next_token() is not None
