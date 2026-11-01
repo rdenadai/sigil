@@ -78,6 +78,35 @@ def test_native_compiler_traps_compound_option_none(tmp_path: Path) -> None:
     assert result.returncode != 0
 
 
+def test_native_compiler_checks_unsigned_byte_compound_overflow(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> None:
+    let value: byte = byte(255)
+    value += byte(1)
+""",
+        capture_native_output=True,
+    )
+
+    assert result.returncode != 0
+    assert result.stderr == ""
+
+
+def test_native_compiler_shifts_unsigned_byte_compound_right(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> None:
+    let value: byte = byte(128)
+    value >>= byte(1)
+    print(value)
+""",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "64\n"
+
+
 def test_native_compiler_compounds_option_field_payload(tmp_path: Path) -> None:
     result = run_program(
         tmp_path,

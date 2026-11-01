@@ -32,6 +32,145 @@ def test_complex_rejects_ordering_and_floor_division() -> None:
     rejects("let value = 1i // 2i", "does not support")
 
 
+@pytest.mark.parametrize(
+    "source",
+    (
+        "let values: list[complex] = []",
+        "let values = [complex(1.0, 2.0)]",
+        "let values: array[complex, 1] = ![complex(1.0, 2.0)]",
+        "let values: set[Option[complex]] = {}",
+        "let values: map[int32, complex] = {}",
+        "let values: list[Value] = []\nrecord Value:\n    item: complex",
+        "let values = {1: complex(1.0, 2.0)}",
+    ),
+)
+def test_complex_collections_are_rejected_during_analysis(source: str) -> None:
+    rejects(source, "Complex values are not supported as collection elements")
+
+
+def test_generic_collection_return_is_rejected_when_specialized_to_complex() -> None:
+    rejects(
+        """fn collect[T](value: T) -> list[T]:
+    return [value]
+
+fn main() -> None:
+    let values = collect(complex(1.0, 2.0))
+""",
+        "Complex values are not supported as collection elements",
+    )
+
+
+def test_generic_local_collection_is_rejected_when_specialized_to_complex() -> None:
+    rejects(
+        """fn main() -> None:
+    print(count(complex(1.0, 2.0)))
+
+fn count[T](value: T) -> int32:
+    let values: list[T] = [value]
+    return len(values)
+""",
+        "Complex values are not supported as collection elements",
+    )
+
+
+def test_nested_local_collection_uses_outer_generic_binding() -> None:
+    rejects(
+        """fn main() -> None:
+    print(outer(complex(1.0, 2.0)))
+
+fn outer[T](value: T) -> int32:
+    fn inner() -> int32:
+        let values: list[T] = [value]
+        return len(values)
+    return inner()
+""",
+        "Complex values are not supported as collection elements",
+    )
+
+
+def test_nested_generic_shadowing_does_not_use_outer_complex_binding() -> None:
+    analyze(
+        """fn main() -> None:
+    print(outer(complex(1.0, 2.0)))
+
+fn outer[T](value: T) -> int32:
+    fn inner[T](value: T) -> int32:
+        let values: list[T] = [value]
+        return len(values)
+    return inner[int32](1)
+"""
+    )
+
+
+def test_nested_generic_specialization_inherits_outer_complex_binding() -> None:
+    rejects(
+        """fn main() -> None:
+    print(outer(complex(1.0, 2.0)))
+
+fn outer[T](value: T) -> int32:
+    fn inner[U](item: U) -> int32:
+        let values: list[U] = [item]
+        return len(values)
+    return inner[T](value)
+""",
+        "Complex values are not supported as collection elements",
+    )
+
+
+def test_generic_recursive_specialization_that_grows_is_rejected() -> None:
+    with pytest.raises(ExceptionGroup) as error:
+        analyze(
+            """fn grow[T](value: T) -> int32:
+    return grow[list[T]]([value])
+
+fn main() -> None:
+    print(grow[int32](1))
+"""
+        )
+
+    assert any("recursively expands type arguments" in str(item) for item in error.value.exceptions)
+
+
+def test_stable_generic_recursion_does_not_trigger_expansion_error() -> None:
+    result = analyze(
+        """fn identity[T](value: T) -> T:
+    return identity[T](value)
+
+fn main() -> None:
+    let value: int32 = identity[int32](1)
+"""
+    )
+
+    assert str(result["node_types"][id(result["body"][1].children[0].children[0])]) == "int32"
+
+
+def test_generic_class_collection_is_rejected_when_specialized_to_complex() -> None:
+    rejects(
+        """class Box[T]:
+    values: list[T] = []
+
+    fn new(value: T):
+        self.values = [value]
+
+fn main() -> None:
+    let box: Box[complex] = Box[complex](complex(1.0, 2.0))
+""",
+        "Complex values are not supported as collection elements",
+    )
+
+
+def test_generic_class_collection_validation_is_independent_of_declaration_order() -> None:
+    rejects(
+        """fn main() -> None:
+    let box: Box[complex] = Box[complex]()
+
+class Box[T]:
+    values: list[T] = []
+""",
+        "Complex values are not supported as collection elements",
+    )
+
+
 def test_integer_division_returns_float() -> None:
     result = analyze("let value = 1 / 2")
 

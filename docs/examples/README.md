@@ -58,7 +58,7 @@ docs/examples/
 | `03-advanced/16-protocols.sl` | Protocols | passing |
 | `03-advanced/16b-generic-protocol-specializations.sl` | Generic protocol with distinct witness specializations | passing |
 | `03-advanced/17-result-and-try.sl` | `Result`, `try`, `try expr` | passing |
-| `03-advanced/18-junctions.sl` | `any`, `all` | xfail reserved |
+| `03-advanced/18-junctions.sl` | Junction values, distribution, collapse, narrowing, and printing | passing |
 | `03-advanced/19-custom-numeric-literals.sl` | Numeric suffix declarations, conversion, signed payloads, and arithmetic | passing |
 | `03-advanced/20-generics.sl` | Generic functions, classes, and bounds | passing |
 | `04-expert/20-effects.sl` | Effects and handlers | xfail reserved |

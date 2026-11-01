@@ -20,6 +20,25 @@ def _generate(source: str) -> str:
     return CodeGenerator(analysis).generate()
 
 
+def test_codegen_skips_nonconforming_protocol_retype_alternative() -> None:
+    ir_text = _generate(
+        """
+        protocol HasValue:
+            fn current(self) -> int32
+
+        class Plain:
+            pub fn other(self) -> int32:
+                return 7
+
+        fn main() -> None:
+            let narrow: any[Plain] = any(Plain())
+            let widened: any[HasValue, Plain] = narrow
+        """
+    )
+
+    assert "sigil.witness.HasValue.Plain" not in ir_text
+
+
 def test_codegen_lowers_print_int32() -> None:
     ir_text = _generate(
         """
@@ -86,6 +105,263 @@ def test_codegen_lowers_len_string_via_scalar_length() -> None:
     )
     assert 'declare i64 @"sigil_string_scalar_length"' in ir_text
     assert "sigil_string_scalar_length" in ir_text
+
+
+def test_codegen_releases_junction_write_result_used_by_len() -> None:
+    ir_text = _generate(
+        """
+        class Item:
+            name: string = ''
+
+        fn make_name() -> string:
+            return `name`
+
+        fn main() -> None:
+            let items: any[Item] = any(Item())
+            print(len(items.name := make_name()))
+        """
+    )
+    main_ir = ir_text.split('define i32 @"main"', maxsplit=1)[1].split("\ndefine ", maxsplit=1)[0]
+    assert 'call void @"sigil_string_release"(i8* %"call")' in main_ir
+
+
+def test_codegen_releases_owned_junction_write_used_as_member() -> None:
+    ir_text = _generate(
+        """
+        class Item:
+            name: string = ''
+
+        fn make_name() -> string:
+            return `name`
+
+        fn main() -> None:
+            let items: any[Item] = any(Item())
+            let names: any[string] = any(items.name := make_name())
+        """
+    )
+    main_ir = ir_text.split('define i32 @"main"', maxsplit=1)[1].split("\ndefine ", maxsplit=1)[0]
+    assert 'call void @"sigil_string_release"' in main_ir
+
+
+def test_codegen_does_not_retain_owned_junction_write_in_ternary() -> None:
+    ir_text = _generate(
+        """
+        class Item:
+            name: string = ''
+
+        fn make_name() -> string:
+            return `name`
+
+        fn main() -> None:
+            let items: any[Item] = any(Item())
+            let selected: string = true ? (items.name := make_name()) : 'other'
+        """
+    )
+    main_ir = ir_text.split('define i32 @"main"', maxsplit=1)[1].split("\ndefine ", maxsplit=1)[0]
+    assert 'call void @"sigil_string_retain"' not in main_ir
+
+
+def test_codegen_releases_owned_junction_field_before_unary_result() -> None:
+    ir_text = _generate(
+        """
+        class Box:
+            enabled: bool = true
+
+        fn main() -> None:
+            let boxes: any[Box] = any(Box())
+            print(not boxes.enabled)
+        """
+    )
+    main_ir = ir_text.split('define i32 @"main"', maxsplit=1)[1].split("\ndefine ", maxsplit=1)[0]
+    assert main_ir.count('call void @"sigil_junction_release"') >= 3
+
+
+def test_codegen_retains_borrowed_junction_write_return_value() -> None:
+    ir_text = _generate(
+        """
+        class Box:
+            name: string = ''
+
+        fn write_name(boxes: any[Box], source: string) -> string:
+            return boxes.name := source
+
+        fn main() -> None:
+            let boxes: any[Box] = any()
+            let result: string = write_name(boxes, `kept`)
+        """
+    )
+    write_ir = ir_text.split('define i8* @"write_name"', maxsplit=1)[1].split("\ndefine ", maxsplit=1)[0]
+    assert write_ir.count('call void @"sigil_string_retain"') >= 2
+
+
+def test_codegen_does_not_retain_owned_junction_field_when_reassigning() -> None:
+    ir_text = _generate(
+        """
+        class Box:
+            enabled: bool = true
+
+        fn main() -> None:
+            let boxes: any[Box] = any(Box())
+            let selected: any[bool] = any(false)
+            selected := boxes.enabled
+        """
+    )
+    main_ir = ir_text.split('define i32 @"main"', maxsplit=1)[1].split("\ndefine ", maxsplit=1)[0]
+    assert main_ir.count('call void @"sigil_junction_retain"') == 1
+
+
+def test_codegen_releases_owned_junction_write_used_in_binary_operation() -> None:
+    ir_text = _generate(
+        """
+        class Box:
+            name: string = ''
+
+        fn make_name() -> string:
+            return `name`
+
+        fn main() -> None:
+            let boxes: any[Box] = any(Box())
+            let names: any[string] = any(`name`)
+            let matches: any[bool] = names == (boxes.name := make_name())
+        """
+    )
+    main_ir = ir_text.split('define i32 @"main"', maxsplit=1)[1].split("\ndefine ", maxsplit=1)[0]
+    binary_call = main_ir.index('call i8* @"sigil_junction_map_binary"')
+    scalar_wrapper = main_ir.rfind('call i8* @"sigil_junction_new"', 0, binary_call)
+    assert 'call void @"sigil_string_release"' in main_ir[scalar_wrapper:binary_call]
+
+
+def test_codegen_releases_nested_junction_write_used_by_len() -> None:
+    ir_text = _generate(
+        """
+        class Item:
+            name: string = ''
+
+        fn make_name() -> string:
+            return `name`
+
+        fn main() -> None:
+            let items: any[Item] = any(Item())
+            let length: int32 = len(items.name := (items.name := make_name()))
+        """
+    )
+    main_ir = ir_text.split('define i32 @"main"', maxsplit=1)[1].split("\ndefine ", maxsplit=1)[0]
+    length_call = main_ir.index('call i64 @"sigil_string_scalar_length"')
+    assert 'call void @"sigil_string_release"' in main_ir[length_call:]
+
+
+def test_codegen_releases_nested_junction_write_used_by_distributed_call() -> None:
+    ir_text = _generate(
+        """
+        class Item:
+            name: string = ''
+
+        fn measure(id: int32, value: string) -> int32:
+            return len(value) + id
+
+        fn make_name() -> string:
+            return `name`
+
+        fn main() -> None:
+            let items: any[Item] = any(Item())
+            let sizes: any[int32] = measure(any(1), items.name := (items.name := make_name()))
+        """
+    )
+    main_ir = ir_text.split('define i32 @"main"', maxsplit=1)[1].split("\ndefine ", maxsplit=1)[0]
+    call_index = main_ir.index('call i8* @"sigil_junction_map_call"')
+    assert 'call void @"sigil_string_release"' in main_ir[call_index:]
+
+
+def test_codegen_wraps_scalar_for_junction_option_field() -> None:
+    ir_text = _generate(
+        """
+        class Box:
+            value: Option[int32]
+
+        fn main() -> None:
+            let boxes: any[Box] = any(Box())
+            boxes.value := 42
+        """
+    )
+    assert "insertvalue {i1, i32} zeroinitializer, i1 1" in ir_text
+    assert 'insertvalue {i1, i32} %"option_present", i32' in ir_text
+    assert 'store i32 42, i32* %"junction_write_value"' in ir_text
+
+
+def test_codegen_releases_scalar_receiver_method_result_after_print() -> None:
+    ir_text = _generate(
+        """
+        class Counter:
+            pub fn value(self, value: int32) -> int32:
+                return value
+
+        fn main() -> None:
+            let counter: Counter = Counter()
+            print(counter.value(any(1, 2)))
+        """
+    )
+    main_ir = ir_text.split('define i32 @"main"', maxsplit=1)[1].split("\ndefine ", maxsplit=1)[0]
+    print_call = main_ir.index('call void @"sigil_junction_print_value"')
+    assert 'call void @"sigil_junction_release"' in main_ir[print_call:]
+
+
+def test_codegen_transfers_scalar_receiver_method_result_to_declaration() -> None:
+    ir_text = _generate(
+        """
+        class Counter:
+            pub fn value(self, value: int32) -> int32:
+                return value
+
+        fn main() -> None:
+            let counter: Counter = Counter()
+            let result: any[int32] = counter.value(any(1, 2))
+        """
+    )
+    main_ir = ir_text.split('define i32 @"main"', maxsplit=1)[1].split("\ndefine ", maxsplit=1)[0]
+    assert main_ir.count('call void @"sigil_junction_retain"') == 1
+
+
+def test_codegen_releases_scalar_method_result_after_chained_member_access() -> None:
+    ir_text = _generate(
+        """
+        class Item:
+            value: int32 = 0
+
+        class Factory:
+            pub fn make(self, value: int32) -> Item:
+                return Item()
+
+        fn main() -> None:
+            let factory: Factory = Factory()
+            print(factory.make(any(1, 2)).value)
+        """
+    )
+    main_ir = ir_text.split('define i32 @"main"', maxsplit=1)[1].split("\ndefine ", maxsplit=1)[0]
+    first_call = main_ir.index('call i8* @"sigil_junction_map_call"')
+    second_call = main_ir.index('call i8* @"sigil_junction_map_call"', first_call + 1)
+    assert main_ir[second_call:].count('call void @"sigil_junction_release"') >= 2
+
+
+def test_codegen_keeps_junction_receiver_alive_while_evaluating_field_write_value() -> None:
+    ir_text = _generate(
+        """
+        class Box:
+            value: int32 = 0
+
+        fn next_value() -> int32:
+            return 42
+
+        fn main() -> None:
+            let boxes: any[Box] = any(Box())
+            boxes.value := next_value()
+        """
+    )
+    main_ir = ir_text.split('define i32 @"main"', maxsplit=1)[1].split("\ndefine ", maxsplit=1)[0]
+    receiver_retain = main_ir.index('call void @"sigil_junction_retain"')
+    value_call = main_ir.index('call i32 @"next_value"')
+    field_write = main_ir.index('call void @"sigil_junction_map_write"')
+    receiver_release = main_ir.index('call void @"sigil_junction_release"', field_write)
+    assert receiver_retain < value_call < field_write < receiver_release
 
 
 def test_codegen_lowers_len_list_via_generic_runtime() -> None:

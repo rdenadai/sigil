@@ -13,6 +13,7 @@ from src.analyzer.types import (
     GenericType,
     MapType,
     OptionType,
+    RangeType,
     ResultType,
     STRING,
     SemanticType,
@@ -90,20 +91,28 @@ class OwnershipCodegenMixin:
             self._expression_temporaries = []
         self._expression_temporaries.append((value, semantic_type))
 
-    def _release_expression_temporaries(self, temporaries: list[tuple[ir.Value, SemanticType]]) -> None:
+    def _forget_expression_temporary(self, value: ir.Value) -> None:
         tracked = getattr(self, "_expression_temporaries", [])
-        for value, semantic_type in temporaries:
+        for index, (tracked_value, _) in enumerate(tracked):
+            if tracked_value is value:
+                del tracked[index]
+                break
+
+    def _release_expression_temporary(self, value: ir.Value, semantic_type: SemanticType) -> None:
+        if self._type_ops_contains_complex(semantic_type):
+            self._release_typeops_value(value, semantic_type)
+        else:
             self._release_managed(value, semantic_type)
-            for index, (tracked_value, _) in enumerate(tracked):
-                if tracked_value is value:
-                    del tracked[index]
-                    break
+        self._forget_expression_temporary(value)
+
+    def _release_expression_temporaries(self, temporaries: list[tuple[ir.Value, SemanticType]]) -> None:
+        for value, semantic_type in temporaries:
+            self._release_expression_temporary(value, semantic_type)
 
     def _drain_expression_temporaries(self) -> None:
         tracked = getattr(self, "_expression_temporaries", [])
-        for value, semantic_type in reversed(tracked):
-            self._release_managed(value, semantic_type)
-        tracked.clear()
+        for value, semantic_type in reversed(tracked.copy()):
+            self._release_expression_temporary(value, semantic_type)
 
     def _cleanup_snapshot(self) -> tuple[int, int, int, int, int, set[str]]:
         """Capture managed-local tracking state."""
@@ -128,7 +137,11 @@ class OwnershipCodegenMixin:
         for slot, semantic_type in self._class_locals[class_count:]:
             self._release_managed(self._builder.load(slot, name="branch_class_to_release"), semantic_type)
         for slot, semantic_type in self._option_locals[option_count:]:
-            self._release_managed(self._builder.load(slot, name="branch_option_to_release"), semantic_type)
+            value = self._builder.load(slot, name="branch_option_to_release")
+            if self._type_ops_contains_complex(semantic_type):
+                self._release_typeops_value(value, semantic_type)
+            else:
+                self._release_managed(value, semantic_type)
         for name in set(self._closure_locals) - closure_names:
             self._release_closure_slot(self._closure_locals[name])
 
@@ -150,6 +163,10 @@ class OwnershipCodegenMixin:
         for slot, semantic_type, is_closure in resources:
             if is_closure:
                 self._release_closure_slot(slot)
+            elif self._type_ops_contains_complex(semantic_type):
+                self._release_typeops_value(
+                    self._builder.load(slot, name="terminal_resource_to_release"), semantic_type
+                )
             else:
                 self._release_managed(self._builder.load(slot, name="terminal_resource_to_release"), semantic_type)
 
@@ -208,7 +225,15 @@ class OwnershipCodegenMixin:
             elif statement.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}:
                 self._emit_declaration(statement)
             elif statement.type == ASTType.ASSIGNMENT_EXPRESSION:
-                self._emit_assignment(statement)
+                value = self._emit_assignment(statement)
+                if statement.metadata.get("junction_member_write_result_owned"):
+                    self._release_managed(value, self._analysis["node_types"].get(id(statement)))
+                elif statement.metadata.get("junction_member_write_plan") and statement.children[1].type not in {
+                    ASTType.IDENTIFIER,
+                    ASTType.CLASS_MEMBER_ACCESS,
+                    ASTType.ASSIGNMENT_EXPRESSION,
+                }:
+                    self._release_managed(value, self._analysis["node_types"].get(id(statement.children[1])))
             elif statement.type in {
                 ASTType.CLASS_MEMBER_ACCESS,
                 ASTType.CALL_EXPRESSION,
@@ -219,9 +244,16 @@ class OwnershipCodegenMixin:
                 value = self._emit_expression(
                     statement, self._current_return_type if statement.type == ASTType.TRY_EXPRESSION else None
                 )
-                if statement.type != ASTType.CLASS_MEMBER_ACCESS:
+                if (
+                    statement.type != ASTType.CLASS_MEMBER_ACCESS
+                    or self._junction_member_expression_owned(statement)
+                    or self._member_access_returns_call(statement)
+                ):
                     semantic_type = self._analysis["node_types"].get(id(statement))
-                    self._release_managed(value, semantic_type)
+                    if statement.metadata.get("owned_typeops_result"):
+                        self._release_expression_temporary(value, semantic_type)
+                    else:
+                        self._release_managed(value, semantic_type)
             elif statement.type == ASTType.CONDITIONAL_STATEMENT:
                 if self._emit_conditional(statement, "main", is_main=True):
                     return
@@ -256,6 +288,7 @@ class OwnershipCodegenMixin:
                     return
             elif statement.type not in {ASTType.NEWLINE}:
                 raise self._error(f"Unsupported statement in main: {statement.type}")
+            self._drain_expression_temporaries()
         self._release_lists()
         builder.ret(ir.Constant(int32, 0))
 
@@ -283,7 +316,15 @@ class OwnershipCodegenMixin:
                 elif statement.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}:
                     self._emit_declaration(statement)
                 elif statement.type == ASTType.ASSIGNMENT_EXPRESSION:
-                    self._emit_assignment(statement)
+                    value = self._emit_assignment(statement)
+                    if statement.metadata.get("junction_member_write_result_owned"):
+                        self._release_managed(value, self._analysis["node_types"].get(id(statement)))
+                    elif statement.metadata.get("junction_member_write_plan") and statement.children[1].type not in {
+                        ASTType.IDENTIFIER,
+                        ASTType.CLASS_MEMBER_ACCESS,
+                        ASTType.ASSIGNMENT_EXPRESSION,
+                    }:
+                        self._release_managed(value, self._analysis["node_types"].get(id(statement.children[1])))
                 elif statement.type in {
                     ASTType.CALL_EXPRESSION,
                     ASTType.CLASS_MEMBER_ACCESS,
@@ -292,6 +333,7 @@ class OwnershipCodegenMixin:
                 }:
                     value = self._emit_expression(statement)
                     self._release_managed(value, self._analysis["node_types"].get(id(statement)))
+                self._drain_expression_temporaries()
             self._emit_decorator_initializer_call()
             self._builder.ret_void()
         finally:
@@ -303,6 +345,9 @@ class OwnershipCodegenMixin:
             function_type = ir.FunctionType(ir.VoidType(), (ir.IntType(8).as_pointer(),))
         elif isinstance(semantic_type, IteratorType):
             name = f"sigil_iterator_{operation}"
+            function_type = ir.FunctionType(ir.VoidType(), (ir.IntType(8).as_pointer(),))
+        elif isinstance(semantic_type, RangeType):
+            name = f"sigil_range_{operation}"
             function_type = ir.FunctionType(ir.VoidType(), (ir.IntType(8).as_pointer(),))
         elif isinstance(semantic_type, ArrayType):
             name = f"sigil_array_{operation}"
@@ -414,7 +459,7 @@ class OwnershipCodegenMixin:
             witness = self._builder.bitcast(self._builder.extract_value(value, 1), ir.IntType(8).as_pointer())
             self._builder.call(runtime, (self._builder.extract_value(value, 0), witness))
             return
-        if isinstance(semantic_type, (ClassType, GenericType)):
+        if isinstance(semantic_type, (ClassType, GenericType, RangeType)):
             value = self._builder.bitcast(value, ir.IntType(8).as_pointer(), name="class_to_retain")
         self._builder.call(runtime, (value,))
 
@@ -498,7 +543,7 @@ class OwnershipCodegenMixin:
             witness = self._builder.bitcast(self._builder.extract_value(value, 1), ir.IntType(8).as_pointer())
             self._builder.call(runtime, (self._builder.extract_value(value, 0), witness))
             return
-        if isinstance(semantic_type, (ClassType, GenericType)):
+        if isinstance(semantic_type, (ClassType, GenericType, RangeType)):
             value = self._builder.bitcast(value, ir.IntType(8).as_pointer(), name="class_to_release")
         self._builder.call(runtime, (value,))
 
@@ -542,7 +587,7 @@ class OwnershipCodegenMixin:
             self._option_locals.append((slot, semantic_type))
         elif isinstance(semantic_type, TupleType) and semantic_type.variadic:
             self._option_locals.append((slot, semantic_type))
-        elif isinstance(semantic_type, IteratorType):
+        elif isinstance(semantic_type, (IteratorType, RangeType)):
             self._option_locals.append((slot, semantic_type))
         elif isinstance(semantic_type, TupleType) and self._managed_value_needs_traversal(semantic_type):
             self._option_locals.append((slot, semantic_type))
@@ -556,6 +601,8 @@ class OwnershipCodegenMixin:
             self._managed_runtime(semantic_type.inner, "release") is not None
             or self._managed_value_needs_traversal(semantic_type.inner)
         ):
+            self._option_locals.append((slot, semantic_type))
+        elif self._type_ops_contains_complex(semantic_type):
             self._option_locals.append((slot, semantic_type))
         elif isinstance(semantic_type, ResultType) and self._managed_value_needs_traversal(semantic_type):
             self._option_locals.append((slot, semantic_type))

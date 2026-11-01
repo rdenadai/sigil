@@ -282,7 +282,11 @@ class CollectionCodegenMixin:
         self._release_maps()
         self._release_classes()
         for slot, semantic_type in self._option_locals:
-            self._release_managed(self._builder.load(slot, name="option_to_release"), semantic_type)
+            value = self._builder.load(slot, name="option_to_release")
+            if self._type_ops_contains_complex(semantic_type):
+                self._release_typeops_value(value, semantic_type)
+            else:
+                self._release_managed(value, semantic_type)
         self._release_closures()
 
     def _release_maps(self) -> None:

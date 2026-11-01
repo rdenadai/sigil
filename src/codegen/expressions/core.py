@@ -10,7 +10,9 @@ from src.analyzer.types import (
     ArrayType,
     BYTE,
     COMPLEX,
+    INT8,
     INT32,
+    INT64,
     NONE,
     ClassType,
     CollectionType,
@@ -19,6 +21,7 @@ from src.analyzer.types import (
     RecordType,
     MapType,
     OptionType,
+    RangeType,
     ResultType,
     STRING,
     TupleType,
@@ -97,6 +100,8 @@ class CoreCodegenMixin:
                     ASTType.UNARY_EXPRESSION,
                 }
                 or isinstance(expected_type, (OptionType, ResultType, UnionType))
+                or node.type == ASTType.CALL_EXPRESSION
+                and self._node_semantic_type(node) is None
                 or (node.type == ASTType.TRY_EXPRESSION and not isinstance(expected_type, ResultType))
             )
             else self._node_semantic_type(node)
@@ -191,6 +196,18 @@ class CoreCodegenMixin:
             return slot
         if node.type == ASTType.STRING_LITERAL:
             return self._emit_string_value(str(node.value))
+        if node.type == ASTType.RANGE_EXPRESSION:
+            if not isinstance(semantic_type, RangeType) or semantic_type.element not in {BYTE, INT8, INT32, INT64}:
+                raise self._error("First-class ranges require integer bounds")
+            start = self._emit_expression(node.children[0], semantic_type.element)
+            stop = self._emit_expression(node.children[1], semantic_type.element)
+            if semantic_type.element in {BYTE, INT8}:
+                extension = self._builder.zext if semantic_type.element == BYTE else self._builder.sext
+                start = extension(start, ir.IntType(32))
+                stop = extension(stop, ir.IntType(32))
+            ascending = self._builder.icmp_signed("<=", start, stop)
+            step = self._builder.select(ascending, ir.Constant(start.type, 1), ir.Constant(start.type, -1))
+            return self._emit_range_value(start, stop, step, ir.Constant(ir.IntType(8), int(semantic_type.inclusive)))
         if node.type == ASTType.STRING_TEMPLATE:
             return self._emit_string_template(node)
         if node.type == ASTType.RECORD_LITERAL:
@@ -239,7 +256,9 @@ class CoreCodegenMixin:
             payload_type = llvm_type.elements[1]
             payload = (
                 ir.Constant(payload_type, None)
-                if isinstance(payload_type, (ir.PointerType, ir.LiteralStructType, ir.ArrayType))
+                if isinstance(
+                    payload_type, (ir.PointerType, ir.LiteralStructType, ir.IdentifiedStructType, ir.ArrayType)
+                )
                 else ir.Constant(payload_type, 0)
             )
             return ir.Constant(llvm_type, [ir.Constant(ir.IntType(1), 0), payload])
@@ -262,7 +281,9 @@ class CoreCodegenMixin:
                 and not node.metadata.get("local_function")
             ) or bool(node.metadata.get("numeric_literal_source_binding"))
             slot = self._locals.get(str(node.value))
-            if slot is not None and not source_binding:
+            if slot is not None and (
+                not source_binding or slot is getattr(self, "_junction_branch_view_slots", {}).get(str(node.value))
+            ):
                 return self._builder.load(slot, name=str(node.value))
             if not source_binding:
                 capture = self._active_captures.get(str(node.value))
@@ -469,17 +490,17 @@ class CoreCodegenMixin:
                     environment = self._builder.extract_value(closure, 1, name="closure_environment")
                     result = self._builder.call(function_pointer, [environment, *arguments], name="closure_call")
                     self._release_call_temporaries(temporaries)
-                    return result
+                    return self._mark_owned_typeops_result(node, result)
             recursive = getattr(self, "_recursive_functions", {}).get(str(node.value))
             if recursive is not None:
                 function, environment, _ = recursive
                 result = self._builder.call(function, [environment, *arguments], name="recursive_call")
                 self._release_call_temporaries(temporaries)
-                return result
+                return self._mark_owned_typeops_result(node, result)
             if isinstance(function, ir.Function):
                 result = self._builder.call(function, [self._null_environment(), *arguments], name="call")
                 self._release_call_temporaries(temporaries)
-                return result
+                return self._mark_owned_typeops_result(node, result)
             slot = self._locals.get(str(node.value))
             if slot is not None:
                 closure = self._builder.load(slot, name="closure")
@@ -487,7 +508,7 @@ class CoreCodegenMixin:
                 environment = self._builder.extract_value(closure, 1, name="closure_environment")
                 result = self._builder.call(function_pointer, [environment, *arguments], name="closure_call")
                 self._release_call_temporaries(temporaries)
-                return result
+                return self._mark_owned_typeops_result(node, result)
             capture = self._active_captures.get(str(node.value))
             if capture is not None:
                 environment, _, index = capture
@@ -499,7 +520,7 @@ class CoreCodegenMixin:
                 environment = self._builder.extract_value(closure, 1, name="closure_environment")
                 result = self._builder.call(function_pointer, [environment, *arguments], name="closure_call")
                 self._release_call_temporaries(temporaries)
-                return result
+                return self._mark_owned_typeops_result(node, result)
             raise self._error(f"Cannot lower unresolved function '{node.value}'")
         if node.type == ASTType.LAMBDA_EXPRESSION:
             return self._emit_lambda(node)
@@ -711,6 +732,13 @@ class CoreCodegenMixin:
         right_slot = self._builder.alloca(right.type, name="tagged_right")
         self._builder.store(left, left_slot)
         self._builder.store(right, right_slot)
+        if self._type_ops_contains_complex(semantic_type):
+            callback = self._emit_type_ops_callbacks(semantic_type)[4]
+            return self._builder.call(
+                callback,
+                (self._void_pointer(left_slot), self._void_pointer(right_slot)),
+                name="complex_payload_equal",
+            )
         descriptor = self._type_ops_descriptor(semantic_type)
         equal = self._builder.load(
             self._builder.gep(descriptor, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 7)])
@@ -753,6 +781,9 @@ class CoreCodegenMixin:
                     if node.value == TokenOperator.INCREMENT
                     else self._builder.fsub(old_value, one, name="postfix_new")
                 )
+            if self._type_ops_contains_complex(operand_type):
+                old_value = self._copy_typeops_value(old_value, operand_type, track=True)
+                node.metadata["owned_typeops_result"] = True
             self._write_assignable(operand_node, new_value, operand_type)
             return old_value
 
@@ -991,7 +1022,14 @@ class CoreCodegenMixin:
                     inbounds=True,
                 )
                 default_node = default or ASTNode(type=ASTType.NONE_LITERAL, value=None, token=None)
-                self._builder.store(self._emit_expression(default_node, field_type), field_pointer)
+                value = self._emit_expression(default_node, field_type)
+                value, _ = self._retype_junction_value(default_node, value, field_type)
+                if self._type_ops_contains_complex(field_type):
+                    source = value
+                    value = self._copy_typeops_value(value, field_type)
+                    if self._is_raw_typeops_literal(default_node):
+                        self._release_raw_typeops_argument(default_node, source, field_type)
+                self._builder.store(value, field_pointer)
         finally:
             self._type_substitutions = previous_substitutions
         return instance

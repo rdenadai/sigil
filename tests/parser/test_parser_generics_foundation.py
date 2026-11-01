@@ -90,6 +90,33 @@ def test_explicit_generic_function_value_preserves_specialization_metadata(
     assert [argument.value for argument in value.metadata["type_arguments"]] == ["INT32"]
 
 
+def test_parser_defers_ambiguous_lowercase_generic_reference_to_analysis(
+    parse: Callable[[str], dict[str, Any]],
+) -> None:
+    ast = parse(
+        "class widget:\n    value: int32 = 1\n"
+        "fn identity[T](value: T) -> T:\n    return value\n"
+        "fn main() -> None:\n    let f = identity[widget]\n"
+    )
+
+    declaration = find_all(ast, ASTType.VARIABLE_DECLARATION)[0]
+    value = declaration.children[0]
+    assert value.type == ASTType.INDEX_EXPRESSION
+    assert value.children[0].value == "identity"
+    assert value.children[1].value == "widget"
+
+
+def test_explicit_generic_function_value_accepts_multiple_lowercase_types(
+    parse: Callable[[str], dict[str, Any]],
+) -> None:
+    ast = parse("fn main() -> None:\n    let f = choose[widget, gadget]\n")
+
+    declaration = find_all(ast, ASTType.VARIABLE_DECLARATION)[0]
+    value = declaration.children[0]
+    assert value.type == ASTType.IDENTIFIER
+    assert [argument.value for argument in value.metadata["type_arguments"]] == ["widget", "gadget"]
+
+
 def test_normative_grammar_allows_standalone_explicit_generic_values() -> None:
     grammar = Path("src/parser/sigil.ebnf").read_text()
     factor = grammar.split("factor = ", 1)[1].split("call_expression = ", 1)[0]

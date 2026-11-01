@@ -233,6 +233,7 @@ class RecordCodegenMixin:
                 if field_node is None:
                     raise self._error(f"Record '{layout_name}' has required field '{field_name}'")
                 field_value = self._emit_expression(field_node, field_types[field_name])
+                field_value, retyped = self._retype_junction_value(field_node, field_value, field_types[field_name])
                 source_value = field_value
                 field_value = self._copy_frozen_record_field(field_value, field_types[field_name])
                 copied_collection = self._record_field_requires_copy(field_types[field_name])
@@ -244,6 +245,7 @@ class RecordCodegenMixin:
                         ASTType.ASSIGNMENT_EXPRESSION,
                     }
                     and not copied_collection
+                    and not retyped
                 ):
                     self._retain_managed(field_value, field_types[field_name])
                 if copied_collection and field_node.type not in {

@@ -45,6 +45,20 @@ def test_native_compiler_executes_float_comparison(tmp_path: Path) -> None:
     assert result.returncode == 42, result.stderr
 
 
+def test_native_compiler_executes_float64_comparison(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> None:
+    print(float64(1.5) < float64(2.5))
+    print(float64(2.5) >= float64(2.5))
+""",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "true\ntrue\n"
+
+
 def test_native_compiler_iterates_unicode_strings_by_scalar(tmp_path: Path) -> None:
     result = run_program(
         tmp_path,

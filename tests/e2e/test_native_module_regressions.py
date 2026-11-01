@@ -1,12 +1,113 @@
 from __future__ import annotations
 
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
-from tests.e2e.native_harness import E2E_SKIP, run_program
+from tests.e2e.native_harness import E2E_SKIP, ROOT, run_program
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
+
+
+def test_native_compiler_specializes_imported_generic_in_indexed_callable_receiver(tmp_path: Path) -> None:
+    (tmp_path / "selectors.sl").write_text(
+        "export fn select_index[T](value: T) -> int32:\n    return 0\n",
+        encoding="utf-8",
+    )
+    result = run_program(
+        tmp_path,
+        """from selectors import select_index
+
+fn increment(value: int32) -> int32:
+    return value + 1
+
+fn main() -> None:
+    let actions: any[Callable[int32, int32]] = any(increment)
+    print(actions[select_index[int32](0)](5))
+""",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "any(6)\n"
+
+
+def test_analyzer_rejects_imported_generic_collection_specialized_to_complex(tmp_path: Path) -> None:
+    (tmp_path / "collections.sl").write_text(
+        "export fn collect[T](value: T) -> int32:\n    let values: list[T] = [value]\n    return len(values)\n",
+        encoding="utf-8",
+    )
+    result = run_program(
+        tmp_path,
+        "from collections import collect\nfn main() -> None:\n    print(collect(complex(1.0, 2.0)))\n",
+        capture_native_output=True,
+    )
+
+    assert result.returncode != 0
+    assert "Complex values are not supported as collection elements" in result.stderr
+    assert "TypeOps does not support" not in result.stderr
+
+
+def test_analyzer_keeps_generic_validation_metadata_through_reexport(tmp_path: Path) -> None:
+    (tmp_path / "collections.sl").write_text(
+        "export fn collect[T](value: T) -> int32:\n    let values: list[T] = [value]\n    return len(values)\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "facade.sl").write_text("from collections import collect\nexport collect\n", encoding="utf-8")
+    result = run_program(
+        tmp_path,
+        "from facade import collect\nfn main() -> None:\n    print(collect(complex(1.0, 2.0)))\n",
+        capture_native_output=True,
+    )
+
+    assert result.returncode != 0
+    assert "Complex values are not supported as collection elements" in result.stderr
+    assert "TypeOps does not support" not in result.stderr
+
+
+def test_analyzer_validates_nested_generic_collection_in_imported_function(tmp_path: Path) -> None:
+    (tmp_path / "functions.sl").write_text(
+        "export fn outer[T](value: T) -> int32:\n"
+        "    fn inner[U](item: U) -> int32:\n"
+        "        let values: list[U] = [item]\n"
+        "        return len(values)\n"
+        "    return inner[T](value)\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "facade.sl").write_text("from functions import outer\nexport outer\n", encoding="utf-8")
+    result = run_program(
+        tmp_path,
+        "from facade import outer\nfn main() -> None:\n    print(outer(complex(1.0, 2.0)))\n",
+        capture_native_output=True,
+    )
+
+    assert result.returncode != 0
+    assert "Complex values are not supported as collection elements" in result.stderr
+    assert "TypeOps does not support" not in result.stderr
+
+
+def test_analyzer_rejects_imported_generic_class_collection_specialized_to_complex(tmp_path: Path) -> None:
+    (tmp_path / "collections.sl").write_text(
+        "export class Box[T]:\n"
+        "    pub fn count(self, value: T) -> int32:\n"
+        "        let values: list[T] = [value]\n"
+        "        return len(values)\n",
+        encoding="utf-8",
+    )
+    result = run_program(
+        tmp_path,
+        "from collections import Box\n"
+        "fn main() -> None:\n"
+        "    let box: Box[complex] = Box[complex]()\n"
+        "    print(box.count(complex(1.0, 2.0)))\n",
+        capture_native_output=True,
+    )
+
+    assert result.returncode != 0
+    assert "Complex values are not supported as collection elements" in result.stderr
+    assert "TypeOps does not support" not in result.stderr
 
 
 def test_native_compiler_inherits_generic_method_through_aliased_base(tmp_path: Path) -> None:
@@ -284,6 +385,23 @@ def test_native_compiler_calls_exported_callable_variable_through_module(tmp_pat
     assert result.stdout == "42\n"
 
 
+def test_native_compiler_calls_indexed_callable_junction_from_module(tmp_path: Path) -> None:
+    (tmp_path / "actions.sl").write_text(
+        "fn increment(value: int32) -> int32:\n    return value + 1\n"
+        "fn double(value: int32) -> int32:\n    return value * 2\n"
+        "export let choices: any[Callable[int32, int32]] = any(increment, double)\n",
+        encoding="utf-8",
+    )
+    result = run_program(
+        tmp_path,
+        "import actions\nfn main() -> None:\n    let i: int32 = 1\n    print(actions.choices[i](5))\n",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "any(10)\n"
+
+
 def test_native_compiler_propagates_record_layout_from_generic_return(tmp_path: Path) -> None:
     (tmp_path / "boxes.sl").write_text(
         "export record Box[T]:\n    value: T\n"
@@ -543,6 +661,591 @@ def test_native_compiler_conforms_imported_class_to_aliased_protocol(tmp_path: P
 
     assert result.returncode == 0, result.stderr
     assert result.stdout == "9\n"
+
+
+def test_native_compiler_projects_imported_protocol_junction_field(tmp_path: Path) -> None:
+    (tmp_path / "contracts.sl").write_text(
+        "export class Leaf:\n    pub value: int32 = 7\nexport protocol HasItems:\n    items: any[Leaf]\n",
+        encoding="utf-8",
+    )
+
+    result = run_program(
+        tmp_path,
+        """from contracts import HasItems, Leaf
+
+class Box:
+    pub items: any[Leaf] = any(Leaf(), Leaf())
+
+fn main() -> None:
+    let boxes: any[HasItems] = any(Box())
+    print(boxes.items.value)
+""",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "any(any(7, 7))\n"
+
+
+def test_native_compiler_snapshots_protocol_value_returned_from_imported_module(tmp_path: Path) -> None:
+    (tmp_path / "model.sl").write_text(
+        "export protocol Sized:\n    length: int32\n"
+        "class Inner:\n    pub length: int32 = 9\n"
+        "export fn make() -> Sized:\n    return Inner()\n",
+        encoding="utf-8",
+    )
+    result = run_program(
+        tmp_path,
+        """from model import Sized, make
+
+class Holder:
+    pub item: Sized
+
+    fn new(item: Sized) -> Holder:
+        self.item = item
+        return self
+
+fn main() -> None:
+    let source: Sized = make()
+    let values: any[Holder] = any(Holder(source))
+    source.length = 10
+    print(values.item.length)
+""",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "any(9)\n"
+
+
+@pytest.mark.parametrize(("abstract", "body"), [("", "return 1"), ("abstract ", "pass")])
+def test_native_compiler_dispatches_imported_generic_override_through_junction_base(
+    tmp_path: Path, abstract: str, body: str
+) -> None:
+    (tmp_path / "base.sl").write_text(
+        f"export {abstract}class Mapper[T]:\n    pub fn echo[U](self, value: U) -> int32:\n        {body}\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "child.sl").write_text(
+        "from base import Mapper\n"
+        "export class Child(Mapper[int32]):\n"
+        "    override fn echo[U](self, value: U) -> int32:\n        return 2\n"
+        "export fn make() -> Child:\n    return Child()\n",
+        encoding="utf-8",
+    )
+    result = run_program(
+        tmp_path,
+        "from base import Mapper\nfrom child import make\n"
+        "fn main() -> None:\n"
+        "    let values: any[Mapper[int32]] = wrap(make())\n"
+        "    print(values.echo[int32](7))\n"
+        "fn wrap(source: Mapper[int32]) -> any[Mapper[int32]]:\n"
+        "    return any(source)\n",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "any(2)\n"
+
+
+def test_native_compiler_snapshots_imported_subclass_hidden_by_base_return_type(tmp_path: Path) -> None:
+    (tmp_path / "base.sl").write_text("export class Base[T]:\n    pub value: int32 = 1\n", encoding="utf-8")
+    (tmp_path / "child.sl").write_text(
+        "from base import Base\n"
+        "class Child(Base[int32]):\n    pub marker: int32 = 2\n"
+        "export fn make() -> Base[int32]:\n"
+        "    let value: Base[int32] = Child()\n"
+        "    return value\n",
+        encoding="utf-8",
+    )
+    result = run_program(
+        tmp_path,
+        "from base import Base\nfrom child import make\n"
+        "fn main() -> None:\n"
+        "    let values: any[Base[int32]] = any(make())\n"
+        "    print(values.value)\n",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "any(1)\n"
+
+
+def test_native_compiler_snapshots_imported_generic_subclass_hidden_by_base_return_type(tmp_path: Path) -> None:
+    (tmp_path / "base.sl").write_text("export class Base[T]:\n    pub value: int32 = 1\n", encoding="utf-8")
+    (tmp_path / "child.sl").write_text(
+        "from base import Base\n"
+        "class Child[T](Base[T]):\n    pub marker: int32 = 2\n"
+        "export fn make() -> Base[int32]:\n"
+        "    let value: Base[int32] = Child[int32]()\n"
+        "    return value\n",
+        encoding="utf-8",
+    )
+    result = run_program(
+        tmp_path,
+        "from base import Base\nfrom child import make\n"
+        "fn main() -> None:\n"
+        "    let values: any[Base[int32]] = any(make())\n"
+        "    print(values.value)\n",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "any(1)\n"
+
+
+def test_native_compiler_avoids_specializing_same_named_imported_descendant(tmp_path: Path) -> None:
+    (tmp_path / "base.sl").write_text("export class Base[T]:\n    pub value: int32 = 1\n", encoding="utf-8")
+    (tmp_path / "remote.sl").write_text(
+        "from base import Base\n"
+        "class Child[T](Base[T]):\n    pub marker: int32 = 9\n"
+        "export fn ping() -> int32:\n    return 1\n",
+        encoding="utf-8",
+    )
+    result = run_program(
+        tmp_path,
+        "from base import Base\nimport remote\n"
+        "class Child[T]:\n    pub value: int32 = 3\n"
+        "fn main() -> None:\n"
+        "    let own: Child[int32] = Child[int32]()\n"
+        "    let base: Base[int32] = Base[int32]()\n"
+        "    let values: any[Base[int32]] = any(base)\n"
+        "    print(values.value)\n"
+        "    print(own.value)\n",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "any(1)\n3\n"
+
+
+def test_native_compiler_avoids_specializing_exported_class_with_local_name(tmp_path: Path) -> None:
+    (tmp_path / "remote.sl").write_text(
+        "export class Child[T, U]:\n    pub value: int32 = 9\n", encoding="utf-8"
+    )
+    result = run_program(
+        tmp_path,
+        "import remote\n"
+        "class Child[T]:\n    pub value: int32 = 3\n"
+        "fn main() -> None:\n"
+        "    let own: Child[int32] = Child[int32]()\n"
+        "    print(own.value)\n",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "3\n"
+
+
+def test_native_compiler_avoids_specializing_local_override_from_imported_descendant(tmp_path: Path) -> None:
+    (tmp_path / "base.sl").write_text(
+        "export class Base[T]:\n"
+        "    pub fn echo[U](self, value: U) -> int32:\n        return 1\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "remote.sl").write_text(
+        "from base import Base\n"
+        "class Child(Base[int32]):\n"
+        "    override fn echo[U](self, value: U) -> int32:\n        return 2\n"
+        "export fn make() -> Base[int32]:\n"
+        "    let value: Base[int32] = Child()\n"
+        "    return value\n",
+        encoding="utf-8",
+    )
+    result = run_program(
+        tmp_path,
+        "from base import Base\nfrom remote import make\n"
+        "class Child:\n"
+        "    pub fn echo[U, V](self, left: U, right: V) -> int32:\n        return 3\n"
+        "fn main() -> None:\n"
+        "    let values: any[Base[int32]] = any(make())\n"
+        "    print(values.echo[int32](7))\n",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "any(2)\n"
+
+
+def test_native_compiler_uses_imported_mro_with_local_same_named_class(tmp_path: Path) -> None:
+    (tmp_path / "base.sl").write_text(
+        "export class Base[T]:\n"
+        "    pub value: T\n"
+        "    fn new(value: T):\n        self.value = value\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "remote.sl").write_text(
+        "from base import Base\n"
+        "class Child(Base[int32]):\n"
+        "    pub marker: int32 = 2\n"
+        "    fn new(value: int32):\n        super(value)\n"
+        "export fn make() -> Base[int32]:\n"
+        "    let value: Base[int32] = Child(7)\n"
+        "    return value\n",
+        encoding="utf-8",
+    )
+    result = run_program(
+        tmp_path,
+        "from base import Base\nfrom remote import make\n"
+        "class Child:\n    pub marker: int32 = 3\n"
+        "fn main() -> None:\n"
+        "    let values: any[Base[int32]] = any(make())\n"
+        "    print(true)\n",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "true\n"
+
+
+def test_native_compiler_specializes_imported_override_for_later_junction_member(tmp_path: Path) -> None:
+    (tmp_path / "first.sl").write_text(
+        "export class First:\n"
+        "    pub fn echo[U](self, value: U) -> int32:\n        return 1\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "base.sl").write_text(
+        "export class Base[T]:\n"
+        "    pub fn echo[U](self, value: U) -> int32:\n        return 2\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "child.sl").write_text(
+        "from base import Base\n"
+        "class Child(Base[int32]):\n"
+        "    override fn echo[U](self, value: U) -> int32:\n        return 3\n"
+        "export fn make() -> Base[int32]:\n"
+        "    let value: Base[int32] = Child()\n"
+        "    return value\n",
+        encoding="utf-8",
+    )
+    result = run_program(
+        tmp_path,
+        "from first import First\nfrom base import Base\nfrom child import make\n"
+        "fn main() -> None:\n"
+        "    let values: any[First, Base[int32]] = any(First(), make())\n"
+        "    print(values.echo[int32](7))\n",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "any(1, 3)\n"
+
+
+def test_native_compiler_specializes_junction_method_inside_generic_function(tmp_path: Path) -> None:
+    (tmp_path / "base.sl").write_text(
+        "export class Base[T]:\n"
+        "    pub fn echo[U](self, value: U) -> int32:\n        return 1\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "child.sl").write_text(
+        "from base import Base\n"
+        "export class Child(Base[int32]):\n"
+        "    override fn echo[U](self, value: U) -> int32:\n        return 2\n",
+        encoding="utf-8",
+    )
+    result = run_program(
+        tmp_path,
+        "from base import Base\nfrom child import Child\n"
+        "fn invoke[T](values: any[Base[int32]], value: T) -> any[int32]:\n"
+        "    return values.echo[T](value)\n"
+        "fn main() -> None:\n"
+        "    let base: Base[int32] = Child()\n"
+        "    let values: any[Base[int32]] = any(base)\n"
+        "    print(invoke[int32](values, 7))\n"
+        "    print(invoke[string](values, 'x'))\n",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "any(2)\nany(2)\n"
+
+
+def test_native_compiler_specializes_ordinary_method_inside_generic_function(tmp_path: Path) -> None:
+    (tmp_path / "api.sl").write_text(
+        "export class Box:\n"
+        "    pub fn echo[U](self, value: U) -> U:\n        return value\n",
+        encoding="utf-8",
+    )
+    result = run_program(
+        tmp_path,
+        "from api import Box\n"
+        "fn wrap[T](box: Box, value: T) -> T:\n"
+        "    return box.echo[T](value)\n"
+        "fn main() -> None:\n"
+        "    print(wrap[int32](Box(), 7))\n",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "7\n"
+
+
+def test_native_compiler_specializes_junction_method_inside_generic_method(tmp_path: Path) -> None:
+    (tmp_path / "base.sl").write_text(
+        "export class Base:\n"
+        "    pub fn echo[U](self, value: U) -> int32:\n        return 1\n",
+        encoding="utf-8",
+    )
+    result = run_program(
+        tmp_path,
+        "from base import Base\n"
+        "class Wrapper:\n"
+        "    pub fn invoke[T](self, values: any[Base], value: T) -> any[int32]:\n"
+        "        return values.echo[T](value)\n"
+        "fn main() -> None:\n"
+        "    let wrapper: Wrapper = Wrapper()\n"
+        "    let values: any[Base] = any(Base())\n"
+        "    print(wrapper.invoke[int32](values, 7))\n",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "any(1)\n"
+
+
+def test_native_compiler_takes_qualified_generic_function_as_value(tmp_path: Path) -> None:
+    (tmp_path / "functions.sl").write_text(
+        "export fn identity[T](value: T) -> T:\n    return value\n", encoding="utf-8"
+    )
+    result = run_program(
+        tmp_path,
+        "import functions\n"
+        "fn main() -> None:\n"
+        "    let callback = functions.identity[int32]\n"
+        "    print(callback(7))\n",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "7\n"
+
+
+def test_native_compiler_takes_qualified_generic_function_with_named_type_as_value(tmp_path: Path) -> None:
+    (tmp_path / "functions.sl").write_text(
+        "export fn identity[T](value: T) -> T:\n    return value\n", encoding="utf-8"
+    )
+    result = run_program(
+        tmp_path,
+        "import functions\n"
+        "class widget:\n    pub value: int32 = 7\n"
+        "fn main() -> None:\n"
+        "    let callback = functions.identity[widget]\n"
+        "    let result: widget = callback(widget())\n"
+        "    print(result.value)\n",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "7\n"
+
+
+def test_native_compiler_specializes_qualified_function_value_in_generic_wrapper(tmp_path: Path) -> None:
+    (tmp_path / "functions.sl").write_text(
+        "export fn identity[T](value: T) -> T:\n    return value\n", encoding="utf-8"
+    )
+    result = run_program(
+        tmp_path,
+        "import functions\n"
+        "fn wrap[T](value: T) -> T:\n"
+        "    let callback = functions.identity[T]\n"
+        "    return callback(value)\n"
+        "fn main() -> None:\n"
+        "    print(wrap[int32](7))\n",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "7\n"
+
+
+def test_native_compiler_specializes_qualified_callback_in_generic_method(tmp_path: Path) -> None:
+    (tmp_path / "functions.sl").write_text(
+        "export fn identity[T](value: T) -> T:\n    return value\n", encoding="utf-8"
+    )
+    (tmp_path / "wrapper.sl").write_text(
+        "import functions\n"
+        "export class Wrapper:\n"
+        "    pub fn echo[T](self, value: T) -> T:\n"
+        "        let callback = functions.identity[T]\n"
+        "        return callback(value)\n",
+        encoding="utf-8",
+    )
+    result = run_program(
+        tmp_path,
+        "from wrapper import Wrapper\n"
+        "fn main() -> None:\n"
+        "    let wrapper: Wrapper = Wrapper()\n"
+        "    print(wrapper.echo[int32](42))\n",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "42\n"
+
+
+def test_analyzer_rejects_recursive_growth_of_generic_method_type_arguments(tmp_path: Path) -> None:
+    source = tmp_path / "recursive.sl"
+    source.write_text(
+        "class Box:\n"
+        "    pub fn grow[T](self, value: T) -> int32:\n"
+        "        return self.grow[list[T]]([value])\n"
+        "fn main() -> None:\n"
+        "    print(Box().grow[int32](1))\n",
+        encoding="utf-8",
+    )
+    result = subprocess.run(
+        [sys.executable, "-m", "src.main", str(source)],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=8,
+    )
+
+    assert result.returncode != 0
+    assert "recursively expands type arguments" in result.stderr
+
+
+def test_native_compiler_resolves_qualified_generic_bound_from_owner_module(tmp_path: Path) -> None:
+    (tmp_path / "functions.sl").write_text(
+        "export protocol HasValue:\n    value: int32\n"
+        "export fn identity[T: HasValue](value: T) -> T:\n    return value\n",
+        encoding="utf-8",
+    )
+    result = run_program(
+        tmp_path,
+        "import functions\n"
+        "class Item:\n    pub value: int32 = 7\n"
+        "fn main() -> None:\n"
+        "    let callback = functions.identity[Item]\n"
+        "    let result: Item = callback(Item())\n"
+        "    print(result.value)\n",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "7\n"
+
+
+def test_analyzer_rejects_undeclared_qualified_function_type_argument(tmp_path: Path) -> None:
+    (tmp_path / "functions.sl").write_text(
+        "export fn identity[T](value: T) -> T:\n    return value\n", encoding="utf-8"
+    )
+    result = run_program(
+        tmp_path,
+        "import functions\n"
+        "fn main() -> None:\n"
+        "    let callback = functions.identity[T]\n",
+    )
+
+    assert result.returncode != 0
+    assert "Unknown type" in result.stderr
+    assert "LLVM code generation failed" not in result.stderr
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "    let callback = functions.collect[complex]\n    print(callback(complex(1.0, 2.0)))\n",
+        "    print(wrap[complex](complex(1.0, 2.0)))\n",
+    ],
+)
+def test_analyzer_rejects_complex_collection_in_qualified_generic_value(tmp_path: Path, body: str) -> None:
+    (tmp_path / "functions.sl").write_text(
+        "export fn collect[T](value: T) -> int32:\n"
+        "    let values: list[T] = [value]\n"
+        "    return len(values)\n",
+        encoding="utf-8",
+    )
+    result = run_program(
+        tmp_path,
+        "import functions\n"
+        "fn wrap[T](value: T) -> int32:\n"
+        "    let callback = functions.collect[T]\n"
+        "    return callback(value)\n"
+        "fn main() -> None:\n"
+        + body,
+    )
+
+    assert result.returncode != 0
+    assert "Complex values are not supported as collection elements" in result.stderr
+    assert "LLVM code generation failed" not in result.stderr
+
+
+def test_native_compiler_snapshots_generic_base_protocol_with_child_instance(tmp_path: Path) -> None:
+    (tmp_path / "base.sl").write_text(
+        "export protocol HasValue:\n    value: int32\n"
+        "export class Base[T]:\n    pub value: int32 = 1\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "child.sl").write_text(
+        "from base import Base\n"
+        "export class Child(Base[int32]):\n    pub marker: int32 = 2\n",
+        encoding="utf-8",
+    )
+    result = run_program(
+        tmp_path,
+        "from base import Base, HasValue\nfrom child import Child\n"
+        "fn main() -> None:\n"
+        "    let base: Base[int32] = Child()\n"
+        "    let view: HasValue = base\n"
+        "    let values: any[HasValue] = any(view)\n"
+        "    print(values.value)\n",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "any(1)\n"
+
+
+def test_native_compiler_keeps_map_iterator_when_imported_subclass_value_is_unchanged(tmp_path: Path) -> None:
+    (tmp_path / "base.sl").write_text(
+        "export class Base[T]:\n    pub value: int32 = 1\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "child.sl").write_text(
+        "from base import Base\nexport class Child(Base[int32]):\n    pub marker: int32 = 2\n",
+        encoding="utf-8",
+    )
+    result = run_program(
+        tmp_path,
+        "from base import Base\nfrom child import Child\n"
+        "fn main() -> None:\n"
+        "    let item: Base[int32] = Child()\n"
+        "    let values: map[int32, Base[int32]] = {1: item}\n"
+        "    let cursor: Iterator[Entry[int32, Base[int32]]] = iter(values)\n"
+        "    let first: Result[Option[Entry[int32, Base[int32]]], PipelineError] = next(cursor)\n"
+        "    values.set(1, item)\n"
+        "    let second: Result[Option[Entry[int32, Base[int32]]], PipelineError] = next(cursor)\n"
+        "    print(second == Ok(None))\n",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "true\n"
+
+
+def test_native_compiler_distributes_shared_imported_method_default(tmp_path: Path) -> None:
+    (tmp_path / "shared.sl").write_text("export fn default_value() -> int32:\n    return 1\n", encoding="utf-8")
+    for name, type_name in (("left", "First"), ("right", "Second")):
+        (tmp_path / f"{name}.sl").write_text(
+            f"from shared import default_value\n"
+            f"export class {type_name}:\n"
+            "    pub fn value(self, amount: int32 = default_value()) -> int32:\n"
+            "        return amount\n",
+            encoding="utf-8",
+        )
+    result = run_program(
+        tmp_path,
+        "from left import First\nfrom right import Second\n"
+        "fn main() -> None:\n"
+        "    let values: any[all[First, Second]] = any(all(First(), Second()))\n"
+        "    print(values.value())\n",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "any(all(1, 1))\n"
 
 
 def test_native_compiler_conforms_imported_record_to_aliased_protocol(tmp_path: Path) -> None:

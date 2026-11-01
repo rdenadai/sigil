@@ -5,6 +5,7 @@ from __future__ import annotations
 from src.analyzer.base import AnalyzerBase
 from src.analyzer.types import (
     ArrayType,
+    BYTE,
     CollectionType,
     INT8,
     INT32,
@@ -21,7 +22,7 @@ from src.lexer.token import TokenOperator
 from src.parser.schema import ASTNode
 
 
-INTEGER_TYPES = {INT8, INT32, INT64}
+INTEGER_TYPES = {BYTE, INT8, INT32, INT64}
 
 
 class CollectionAnalyzerMixin(AnalyzerBase):
@@ -37,6 +38,7 @@ class CollectionAnalyzerMixin(AnalyzerBase):
                 self._record_type(node, self._expected_expression_type)
                 return node
         element_type = self._common_elements(elements)
+        self._reject_complex_collection_element(element_type, node)
         self._record_type(node, CollectionType("list", element_type))
         return node
 
@@ -46,6 +48,7 @@ class CollectionAnalyzerMixin(AnalyzerBase):
             self._record_type(node, self._expected_expression_type)
             return node
         element_type = self._common_elements(elements)
+        self._reject_complex_collection_element(element_type, node)
         self._record_type(node, ArrayType(element_type, len(node.children)))
         return node
 
@@ -59,6 +62,7 @@ class CollectionAnalyzerMixin(AnalyzerBase):
                 self._record_type(node, self._expected_expression_type)
                 return node
         element_type = self._common_elements(elements)
+        self._reject_complex_collection_element(element_type, node)
         self._record_type(node, CollectionType("set", element_type))
         return node
 
@@ -84,8 +88,11 @@ class CollectionAnalyzerMixin(AnalyzerBase):
             keys.append(self._node_type(entry.children[0]))
             values.append(self._node_type(entry.children[1]))
         key_type = self._common_elements(tuple(keys))
+        value_type = self._common_elements(tuple(values))
+        self._reject_complex_collection_element(key_type, node)
+        self._reject_complex_collection_element(value_type, node)
         self._validate_hashable_key(key_type, node)
-        self._record_type(node, MapType(key_type, self._common_elements(tuple(values))))
+        self._record_type(node, MapType(key_type, value_type))
         return node
 
     def _common_elements(self, elements: tuple[SemanticType, ...]) -> SemanticType:

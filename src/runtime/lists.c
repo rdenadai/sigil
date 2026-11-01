@@ -134,6 +134,30 @@ sigil_list *sigil_list_copy_frozen(const sigil_list *source) {
     return NULL;
 }
 
+sigil_list *sigil_list_retype(const sigil_list *source, const sigil_type_ops *target_ops,
+                              void (*convert)(const void *source, void *target)) {
+    if (source == NULL || target_ops == NULL || convert == NULL) abort();
+    sigil_list *result = sigil_list_new(target_ops, NULL, 0);
+    if (result == NULL) sigil_abort_oom();
+    if (source->length != 0) {
+        result->data = sigil_payload_alloc(target_ops, source->length);
+        if (result->data == NULL) {
+            sigil_list_release(result);
+            sigil_abort_oom();
+        }
+        result->capacity = source->length;
+        for (uint64_t index = 0; index < source->length; ++index) {
+            convert(sigil_list_at(source, index), sigil_list_at(result, index));
+            result->length = index + 1;
+        }
+    }
+    if (!sigil_list_freeze(result)) {
+        sigil_list_release(result);
+        abort();
+    }
+    return result;
+}
+
 void sigil_list_retain(sigil_list *list) {
     if (list != NULL) {
         ++list->refcount;
@@ -351,6 +375,34 @@ sigil_set *sigil_set_copy_frozen(const sigil_set *source) {
     if (copy == NULL || sigil_set_freeze(copy)) return copy;
     sigil_set_release(copy);
     return NULL;
+}
+
+sigil_set *sigil_set_retype(const sigil_set *source, const sigil_type_ops *target_ops,
+                            void (*convert)(const void *source, void *target)) {
+    if (source == NULL || target_ops == NULL || convert == NULL) abort();
+    sigil_set *result = sigil_set_new(target_ops, NULL, 0);
+    if (result == NULL) sigil_abort_oom();
+    void *value = sigil_payload_alloc(target_ops, 1);
+    if (value == NULL) {
+        sigil_set_release(result);
+        sigil_abort_oom();
+    }
+    for (uint64_t index = 0; index < source->list->length; ++index) {
+        convert(sigil_list_at(source->list, index), value);
+        if (!sigil_set_insert(result, value) && !sigil_set_contains(result, value)) {
+            if (target_ops->release != NULL) target_ops->release(value);
+            free(value);
+            sigil_set_release(result);
+            sigil_abort_oom();
+        }
+        if (target_ops->release != NULL) target_ops->release(value);
+    }
+    free(value);
+    if (!sigil_set_freeze(result)) {
+        sigil_set_release(result);
+        abort();
+    }
+    return result;
 }
 
 void sigil_set_retain(sigil_set *set) { if (set != NULL) ++set->refcount; }

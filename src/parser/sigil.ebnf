@@ -216,9 +216,7 @@ pipe_rhs = identifier | call_expression | placeholder_expression;
 ternary_expression = logical_or_expression,
                      [ question, expression, colon, expression ];
 logical_or_expression = logical_and_expression, { ( "or" | "∨" ), logical_and_expression };
-logical_and_expression = junction_expression, { ( "and" | "∧" ), junction_expression };
-junction_expression = comparison_expression
-                     | ( "any" | "all" | "∃" | "∀" ), lparen, expression, rparen;
+logical_and_expression = comparison_expression, { ( "and" | "∧" ), comparison_expression };
 comparison_expression = bitwise_or_expression,
                         [ ordered_comparison_operator, bitwise_or_expression,
                           { ordered_comparison_operator, bitwise_or_expression }
@@ -235,9 +233,16 @@ additive_expression = term, { ( plus | minus ), term };
 term = power_expression, { ( multiply | divide | floor_div | mod ), power_expression };
 power_expression = unary_expression, { power, unary_expression };
 unary_expression = [ ( "not" | "¬" | minus | tilde ) ], postfix_expression;
-postfix_expression = factor, [ increment | decrement ];
+postfix_expression = factor, { index_access, [ indexed_junction_call ] | junction_member_access },
+                     [ increment | decrement ];
+index_access = lbracket, expression, rbracket;
+indexed_junction_call = lparen, [ call_argument, { comma, call_argument } ], rparen;
+junction_member_access = dot, identifier,
+                         [ lbracket, type_argument, { comma, type_argument }, rbracket ],
+                         [ lparen, [ call_argument, { comma, call_argument } ], rparen ];
 
-factor = literal
+factor = junction_literal
+        | literal
         | numeric_value_placeholder
         | identifier
         | explicit_generic_function_value
@@ -245,27 +250,30 @@ factor = literal
         | complex_constructor
         | call_expression
         | record_literal
-       | member_access
-       | lambda_expression
-       | collection_literal
-       | tuple_literal
-       | match_expression
-       | try_expression
+        | member_access
+        | lambda_expression
+        | collection_literal
+        | tuple_literal
+        | match_expression
+        | try_expression
         | perform_expression
         | handle_expression
         | resume_expression
         | abort_expression
-       | allocation_expression
-       | heap_expression
-       | region_expression
-       | async_expression
-       | until_expression
-       | quote_expression
-       | parenthesized_expression
+        | allocation_expression
+        | heap_expression
+        | region_expression
+        | async_expression
+        | yield_expression
+        | until_expression
+        | quote_expression
+        | parenthesized_expression
         | placeholder_expression;
+junction_literal = ( "any" | "all" | "∃" | "∀" ), lparen,
+                   [ expression, { comma, expression } ], rparen;
 numeric_value_placeholder = "$", "value";
-  call_expression = ( explicit_generic_application | identifier | "super" | member_access ), lparen,
-                    [ call_argument, { comma, call_argument } ], rparen;
+call_expression = ( explicit_generic_application | identifier | "super" | member_access ), lparen,
+                  [ call_argument, { comma, call_argument } ], rparen;
   (* `complex` is parsed as a dedicated constructor. It accepts one or two
      positional components, or named `real` and `imag` components, but never
      mixes positional and named components. Missing components are zero. *)
@@ -313,9 +321,10 @@ type = plain_type | effectful_type;
 plain_type = [ type_qualifier ], base_type;
 effectful_type = ( function_type | task_type ), effect_clause;
 type_qualifier = "linear" | "affine" | "count" | "at_least";
-base_type = task_type | generic_type | function_type | primitive_type | custom_type;
+base_type = junction_type | task_type | generic_type | function_type | primitive_type | custom_type;
 (* `Task` is a compiler-owned generic type name, not a lexer keyword. *)
 task_type = "Task", lbracket, type, rbracket;
+junction_type = ( "any" | "all" | "∃" | "∀" ), lbracket, type, { comma, type }, rbracket;
   generic_type = "array", lbracket, type, comma, expression, rbracket
                  | ( "list" | "set" | "map" ), lbracket,
                    type, { comma, type }, rbracket

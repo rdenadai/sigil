@@ -7,12 +7,14 @@ from llvmlite import ir
 from src.analyzer.types import (
     ArrayType,
     BOOL,
+    BYTE,
     CHAR,
     ClassType,
     CollectionType,
     INT32,
     INT64,
     IteratorType,
+    JunctionType,
     RangeType,
     ResultType,
     STRING,
@@ -37,6 +39,8 @@ class ControlFlowCodegenMixin:
             terminated = self._emit_for_collection(iterators, iterable_node, node, iterable_index)
         elif isinstance(iterable_type, IteratorType):
             terminated = self._emit_for_iterator(iterators, iterable_node, node, iterable_index, function_name, is_main)
+        elif isinstance(iterable_type, JunctionType):
+            terminated = self._emit_for_junction(iterators, iterable_node, node, iterable_index, function_name, is_main)
         elif iterable_type == STRING:
             terminated = self._emit_for_string(iterators, iterable_node, node, iterable_index)
         else:
@@ -46,6 +50,68 @@ class ControlFlowCodegenMixin:
         self._locals = previous_locals
         self._local_semantic_types = previous_semantic_types
         return terminated
+
+    def _emit_for_junction(self, iterators, iterable_node, node, iterable_index, function_name, is_main) -> bool:
+        if len(iterators) != 1:
+            raise self._error("Junction iteration requires one binding")
+        junction_type = self._substitute_type(self._analysis["node_types"][id(iterable_node)], self._type_substitutions)
+        source = self._emit_expression(iterable_node, junction_type)
+        source_slot = self._entry_alloca(self._llvm_type(junction_type), "for_junction_source")
+        self._builder.store(source, source_slot)
+        if self._junction_expression_is_borrowed(iterable_node):
+            self._retain_managed(source, junction_type)
+        self._track_managed_local(source_slot, junction_type)
+
+        index_slot = self._builder.alloca(ir.IntType(64), name="for_junction_index")
+        self._builder.store(ir.Constant(ir.IntType(64), 0), index_slot)
+        condition_block = self._builder.function.append_basic_block("for_junction_cond")
+        body_block = self._builder.function.append_basic_block("for_junction_body")
+        step_block = self._builder.function.append_basic_block("for_junction_step")
+        exit_block = self._builder.function.append_basic_block("for_junction_exit")
+        self._builder.branch(condition_block)
+        self._builder.position_at_end(condition_block)
+        current_index = self._builder.load(index_slot, name="for_junction_current_index")
+        pointer = ir.IntType(8).as_pointer()
+        length_runtime = self.module.globals.get("sigil_junction_length") or ir.Function(
+            self.module, ir.FunctionType(ir.IntType(64), (pointer,)), name="sigil_junction_length"
+        )
+        length = self._builder.call(length_runtime, (self._builder.load(source_slot),), name="for_junction_length")
+        condition = self._builder.icmp_unsigned("<", current_index, length, name="for_junction_condition")
+        self._builder.cbranch(condition, body_block, exit_block)
+
+        self._builder.position_at_end(body_block)
+        body_snapshot = self._cleanup_snapshot()
+        saved_scope = self._save_local_scope()
+        self._loop_targets.append((step_block, exit_block, body_snapshot))
+        binding = iterators[0]
+        if binding.value != "_":
+            view_runtime = self.module.globals.get("sigil_junction_single") or ir.Function(
+                self.module, ir.FunctionType(pointer, (pointer, ir.IntType(64))), name="sigil_junction_single"
+            )
+            view = self._builder.call(
+                view_runtime, (self._builder.load(source_slot), current_index), name="for_junction_view"
+            )
+            view_type = JunctionType(junction_type.mode, junction_type.members)
+            binding_slot = self._entry_alloca(self._llvm_type(view_type), str(binding.value))
+            self._builder.store(view, binding_slot)
+            self._locals[str(binding.value)] = binding_slot
+            self._local_semantic_types[str(binding.value)] = view_type
+            self._track_managed_local(binding_slot, view_type)
+        body_terminated = self._emit_function_block(node.children[iterable_index + 1 :], function_name, is_main=is_main)
+        self._loop_targets.pop()
+        self._restore_local_scope(saved_scope)
+        if not body_terminated:
+            self._release_tracked_since(body_snapshot)
+            self._discard_tracked_since(body_snapshot)
+            self._builder.branch(step_block)
+        else:
+            self._discard_tracked_since(body_snapshot)
+        self._builder.position_at_end(step_block)
+        incremented = self._builder.add(current_index, ir.Constant(ir.IntType(64), 1), name="for_junction_step_value")
+        self._builder.store(incremented, index_slot)
+        self._builder.branch(condition_block)
+        self._builder.position_at_end(exit_block)
+        return False
 
     def _emit_for_iterator(self, iterators, iterable_node, node, iterable_index, function_name, is_main) -> bool:
         iterator_type = self._analysis["node_types"][id(iterable_node)]
@@ -169,6 +235,9 @@ class ControlFlowCodegenMixin:
         if iterable_node.type == ASTType.RANGE_EXPRESSION:
             start = self._emit_expression(iterable_node.children[0], element_type)
             stop = self._emit_expression(iterable_node.children[1], element_type)
+            if element_type == BYTE:
+                start = self._builder.zext(start, ir.IntType(32))
+                stop = self._builder.zext(stop, ir.IntType(32))
         else:
             start = ir.Constant(self._llvm_type(element_type), 0)
             range_struct = self._emit_expression(iterable_node)
@@ -176,6 +245,9 @@ class ControlFlowCodegenMixin:
             start = self._builder.extract_value(range_struct_value, 0, name="range_start")
             stop = self._builder.extract_value(range_struct_value, 1, name="range_stop")
             step = self._builder.extract_value(range_struct_value, 2, name="range_step")
+            inclusive = self._builder.extract_value(range_struct_value, 3, name="range_inclusive")
+            if iterable_node.type == ASTType.CALL_EXPRESSION:
+                self._release_managed(range_struct, iterable_type)
             return self._emit_for_range_dispatch(
                 iterators,
                 iterable_node,
@@ -224,7 +296,13 @@ class ControlFlowCodegenMixin:
         iterator = iterators[0]
         slot = self._builder.alloca(start.type, name=iterator.value)
         self._builder.store(start, slot)
-        self._locals[iterator.value] = slot
+        element_llvm_type = self._llvm_type(element_type)
+        narrow_slot = (
+            self._builder.alloca(element_llvm_type, name=f"{iterator.value}_value")
+            if start.type != element_llvm_type
+            else slot
+        )
+        self._locals[iterator.value] = narrow_slot
         self._local_semantic_types[iterator.value] = element_type
         cond_block = self._builder.function.append_basic_block("for_cond")
         body_block = self._builder.function.append_basic_block("for_body")
@@ -245,13 +323,28 @@ class ControlFlowCodegenMixin:
         self._builder.position_at_end(cond_eval_block)
         current = self._builder.load(slot, name="for_current")
         step_positive = self._builder.icmp_signed(">", step, ir.Constant(step.type, 0), name="step_pos")
-        positive_operator = "<=" if inclusive else "<"
-        negative_operator = ">=" if inclusive else ">"
-        cond_pos = self._builder.icmp_signed(positive_operator, current, stop, name="for_cond_pos")
-        cond_neg = self._builder.icmp_signed(negative_operator, current, stop, name="for_cond_neg")
+        if isinstance(inclusive, ir.Value):
+            is_inclusive = self._builder.icmp_unsigned("!=", inclusive, ir.Constant(inclusive.type, 0))
+            cond_pos = self._builder.select(
+                is_inclusive,
+                self._builder.icmp_signed("<=", current, stop),
+                self._builder.icmp_signed("<", current, stop),
+            )
+            cond_neg = self._builder.select(
+                is_inclusive,
+                self._builder.icmp_signed(">=", current, stop),
+                self._builder.icmp_signed(">", current, stop),
+            )
+        else:
+            positive_operator = "<=" if inclusive else "<"
+            negative_operator = ">=" if inclusive else ">"
+            cond_pos = self._builder.icmp_signed(positive_operator, current, stop, name="for_cond_pos")
+            cond_neg = self._builder.icmp_signed(negative_operator, current, stop, name="for_cond_neg")
         cond = self._builder.select(step_positive, cond_pos, cond_neg, name="for_cond")
         self._builder.cbranch(cond, body_block, exit_block)
         self._builder.position_at_end(body_block)
+        if narrow_slot is not slot:
+            self._builder.store(self._builder.trunc(self._builder.load(slot), element_llvm_type), narrow_slot)
         body_snapshot = self._cleanup_snapshot()
         saved_scope = self._save_local_scope()
         self._loop_targets.append((step_block, exit_block, body_snapshot))
@@ -513,7 +606,7 @@ class ControlFlowCodegenMixin:
             condition_block = self._builder.function.append_basic_block("loop_cond")
             self._builder.branch(condition_block)
             self._builder.position_at_end(condition_block)
-            condition = self._emit_expression(node.value)
+            condition = self._emit_expression(node.value, BOOL)
             self._builder.cbranch(condition, body_block, exit_block)
         self._builder.position_at_end(body_block)
         body_snapshot = self._cleanup_snapshot()
@@ -571,16 +664,45 @@ class ControlFlowCodegenMixin:
 
     def _emit_conditional(self, node, function_name: str, is_main: bool = False) -> bool:
         merge_block = self._builder.function.append_basic_block("if_merge")
+        previous_views = getattr(self, "_junction_branch_view_slots", {})
         branch_terminations = []
         has_else = False
+        narrowing = None
+        has_direct_else = len(node.children) == 2 and node.children[1].type == ASTType.ELSE_STATEMENT
+        if (len(node.children) == 1 or has_direct_else) and node.children[0].type != ASTType.ELSE_STATEMENT:
+            narrowing = self._junction_narrowing_source(node.children[0].value)
+        mask = mask_type = None
+        narrowing_source = None
+        if narrowing is not None:
+            source_name, source_type = narrowing
+            source_slot = self._junction_receiver_slot(source_name)
+            if source_slot is None:
+                raise self._error(f"Cannot lower unresolved junction '{source_name}'")
+            narrowing_source = self._builder.load(source_slot, name=f"{source_name}_junction_snapshot")
+            self._retain_managed(narrowing_source, source_type)
+            mask = self._emit_expression(node.children[0].value)
+            mask_type = self._analysis["node_types"][id(node.children[0].value)]
+            collapse = self.module.globals.get("sigil_junction_collapse_bool") or ir.Function(
+                self.module,
+                ir.FunctionType(ir.IntType(8), (ir.IntType(8).as_pointer(),)),
+                name="sigil_junction_collapse_bool",
+            )
+            condition = self._builder.trunc(
+                self._builder.call(collapse, (mask,), name="junction_if_collapse"), ir.IntType(1)
+            )
 
         for branch in node.children:
             if branch.type == ASTType.ELSE_STATEMENT:
                 has_else = True
                 snapshot = self._cleanup_snapshot()
                 saved_scope = self._save_local_scope()
+                if narrowing is not None:
+                    self._bind_junction_branch_view(narrowing, narrowing_source, mask, keep_true=False)
+                    self._release_managed(mask, mask_type)
+                    self._release_managed(narrowing_source, source_type)
                 terminated = self._emit_function_block(branch.children, function_name, is_main)
                 self._restore_local_scope(saved_scope)
+                self._junction_branch_view_slots = previous_views
                 branch_terminations.append(terminated)
                 if not terminated:
                     self._release_tracked_since(snapshot)
@@ -590,14 +712,19 @@ class ControlFlowCodegenMixin:
 
             then_block = self._builder.function.append_basic_block("if_then")
             next_block = self._builder.function.append_basic_block("if_next")
-            condition = self._emit_expression(branch.value)
-            self._builder.cbranch(condition, then_block, next_block)
+            branch_condition = condition if narrowing is not None else self._emit_expression(branch.value, BOOL)
+            self._builder.cbranch(branch_condition, then_block, next_block)
 
             self._builder.position_at_end(then_block)
             snapshot = self._cleanup_snapshot()
             saved_scope = self._save_local_scope()
+            if narrowing is not None:
+                self._bind_junction_branch_view(narrowing, narrowing_source, mask, keep_true=True)
+                self._release_managed(mask, mask_type)
+                self._release_managed(narrowing_source, source_type)
             terminated = self._emit_function_block(branch.children, function_name, is_main)
             self._restore_local_scope(saved_scope)
+            self._junction_branch_view_slots = previous_views
             branch_terminations.append(terminated)
             if not terminated:
                 self._release_tracked_since(snapshot)
@@ -606,6 +733,10 @@ class ControlFlowCodegenMixin:
             self._builder.position_at_end(next_block)
 
         if not has_else:
+            if narrowing is not None:
+                self._builder.position_at_end(next_block)
+                self._release_managed(mask, mask_type)
+                self._release_managed(narrowing_source, source_type)
             self._builder.branch(merge_block)
             branch_terminations.append(False)
 
@@ -615,3 +746,45 @@ class ControlFlowCodegenMixin:
 
         self._builder.position_at_end(merge_block)
         return False
+
+    def _junction_narrowing_source(self, condition):
+        if (
+            condition is None
+            or condition.type not in {ASTType.BINARY_EXPRESSION, ASTType.LOGICAL_EXPRESSION}
+            or len(condition.children) != 2
+        ):
+            return None
+        left, right = condition.children
+        if left.type != ASTType.IDENTIFIER:
+            return None
+        source_type = self._analysis["node_types"].get(id(left))
+        right_type = self._analysis["node_types"].get(id(right))
+        if (
+            not isinstance(source_type, JunctionType)
+            or isinstance(right_type, JunctionType)
+            or any(isinstance(member, JunctionType) for member in source_type.members)
+        ):
+            return None
+        operator = condition.value[1] if isinstance(condition.value, list) else condition.value
+        operator = getattr(operator, "value", operator)
+        if operator not in {"==", "!=", "<", "<=", ">", ">="}:
+            return None
+        return str(left.value), source_type
+
+    def _bind_junction_branch_view(self, narrowing, source, mask, *, keep_true: bool) -> None:
+        name, semantic_type = narrowing
+        pointer = ir.IntType(8).as_pointer()
+        filter_function = self.module.globals.get("sigil_junction_filter") or ir.Function(
+            self.module, ir.FunctionType(pointer, (pointer, pointer, ir.IntType(8))), name="sigil_junction_filter"
+        )
+        filtered = self._builder.call(
+            filter_function,
+            (source, mask, ir.Constant(ir.IntType(8), int(keep_true))),
+            name="junction_branch_view",
+        )
+        slot = self._entry_alloca(self._llvm_type(semantic_type), f"{name}_junction_view")
+        self._builder.store(filtered, slot)
+        self._locals[name] = slot
+        self._local_semantic_types[name] = semantic_type
+        self._junction_branch_view_slots = {**getattr(self, "_junction_branch_view_slots", {}), name: slot}
+        self._track_managed_local(slot, semantic_type)

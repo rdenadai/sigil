@@ -16,10 +16,13 @@ from src.analyzer.types import (
     CollectionType,
     FunctionType,
     GenericType,
+    JunctionType,
     RecordType,
     MapType,
     OptionType,
+    ResultType,
     SemanticType,
+    TupleType,
     TypeParameterType,
 )
 from src.parser.schema import ASTNode, ASTType
@@ -118,7 +121,7 @@ class CallsCodegenMixin:
             )
             result = self._builder.call(function, arguments, name="module_static_call")
             self._release_call_temporaries(temporaries)
-            return result
+            return self._mark_owned_typeops_result(node, result)
         if node.metadata.get("module_member_call"):
             access = node
             while (
@@ -178,7 +181,7 @@ class CallsCodegenMixin:
                 callable_function = self._builder.bitcast(function, function_type.as_pointer())
                 result = self._builder.call(callable_function, [environment, *arguments], name="module_callable_call")
                 self._release_call_temporaries(temporaries)
-                return result
+                return self._mark_owned_typeops_result(node, result)
             if not isinstance(function, ir.Function) and isinstance(getattr(symbol, "type", None), FunctionType):
                 signature = member.metadata.get("specialized_signature", symbol.type)
                 function = ir.Function(self.module, self._callable_function_type(signature), name=function_name)
@@ -194,15 +197,25 @@ class CallsCodegenMixin:
             )
             result = self._builder.call(function, [self._null_environment(), *arguments], name="module_call")
             self._release_call_temporaries(temporaries)
-            return result
+            return self._mark_owned_typeops_result(node, result)
         if node.metadata.get("module_member"):
             symbol = node.metadata["resolved_symbol"]
             codegen_name = node.metadata["codegen_name"]
             if isinstance(symbol, FunctionSymbol):
-                function = self.module.globals.get(codegen_name)
+                type_arguments = tuple(
+                    self._substitute_type(argument, self._type_substitutions)
+                    for argument in node.metadata.get("resolved_type_arguments", ())
+                )
+                function_name = (
+                    self._specialized_function_name(codegen_name, type_arguments) if type_arguments else codegen_name
+                )
+                signature = self._substitute_type(
+                    node.metadata.get("specialized_signature", symbol.type), self._type_substitutions
+                )
+                function = self.module.globals.get(function_name)
                 if not isinstance(function, ir.Function):
-                    function = ir.Function(self.module, self._callable_function_type(symbol.type), name=codegen_name)
-                callable_type = self._callable_value_type(symbol.type)
+                    function = ir.Function(self.module, self._callable_function_type(signature), name=function_name)
+                callable_type = self._callable_value_type(signature)
                 value = self._builder.insert_value(
                     ir.Constant(callable_type, None), function, 0, name="module_callable_function"
                 )
@@ -242,7 +255,7 @@ class CallsCodegenMixin:
                 )
                 result = self._builder.call(function, arguments, name="static_call")
                 self._release_call_temporaries(temporaries)
-                return result
+                return self._mark_owned_typeops_result(node, result)
         slot = self._locals.get(receiver_name)
         receiver_type = receiver_type_override or self._local_semantic_types.get(receiver_name)
         if receiver_type is not None and self._type_substitutions:
@@ -606,6 +619,9 @@ class CallsCodegenMixin:
             )
             field_value = self._builder.load(field_pointer, name=str(member.value))
             field_type = self._class_field_types[layout_name][str(member.value)]
+            if self._type_ops_contains_complex(field_type):
+                field_value = self._copy_typeops_value(field_value, field_type, track=True)
+                node.metadata["owned_typeops_result"] = True
             if member.type == ASTType.CLASS_MEMBER_ACCESS and member.children:
                 return self._emit_member_access(member, field_value, field_type, field_pointer)
             return field_value
@@ -633,8 +649,15 @@ class CallsCodegenMixin:
             if isinstance(receiver_type, GenericType)
             else receiver_type.name
         )
-        method_arguments = tuple(member.metadata.get("resolved_type_arguments", ()))
+        method_arguments = tuple(
+            self._substitute_type(argument, self._type_substitutions)
+            for argument in member.metadata.get("resolved_type_arguments", ())
+        )
         method_suffix = self._specialized_function_suffix(method_arguments) if method_arguments else None
+        parameter_types = tuple(
+            self._substitute_type(parameter, self._type_substitutions)
+            for parameter in member.metadata.get("bound_argument_types", ())
+        )
         layout_function = self.module.globals.get(
             f"{layout_name}.{member.value}.{method_suffix}" if method_suffix else f"{layout_name}.{member.value}"
         )
@@ -681,8 +704,8 @@ class CallsCodegenMixin:
             )
         if function is None and method_suffix:
             return_type = self._analysis["node_types"].get(id(member))
-            parameter_types = tuple(member.metadata.get("bound_argument_types", ()))
             if return_type is not None:
+                return_type = self._substitute_type(return_type, self._type_substitutions)
                 function = ir.Function(
                     self.module,
                     ir.FunctionType(
@@ -702,7 +725,7 @@ class CallsCodegenMixin:
             member.metadata.get("bound_argument_defaults"),
             receiver,
             receiver_type,
-            argument_types=member.metadata.get("bound_argument_types"),
+            argument_types=parameter_types,
             source_indices=member.metadata.get("bound_argument_source_indices"),
         )
         arguments = [receiver, *arguments]
@@ -713,7 +736,7 @@ class CallsCodegenMixin:
         if method_suffix and node.value != "super" and slot_key not in self._vtable_slots.get(layout_name, {}):
             result = self._builder.call(function, arguments, name="generic_method_call")
             self._release_call_temporaries(temporaries)
-            return result
+            return self._mark_owned_typeops_result(node, result)
         if node.value != "super":
             slot_index = self._vtable_slots[layout_name][slot_key]
             vtable_pointer = self._builder.gep(
@@ -733,7 +756,7 @@ class CallsCodegenMixin:
         else:
             result = self._builder.call(function, arguments, name="method_call")
         self._release_call_temporaries(temporaries)
-        return result
+        return self._mark_owned_typeops_result(node, result)
 
     def _trap_on_runtime_failure(self, result, name: str) -> None:
         success = self._builder.icmp_unsigned("!=", result, ir.Constant(result.type, 0), name=f"{name}_ok")
@@ -747,6 +770,53 @@ class CallsCodegenMixin:
         self._builder.call(trap, ())
         self._builder.unreachable()
         self._builder.position_at_end(continue_block)
+
+    def _retype_junction_value(self, node: ASTNode, value: ir.Value, expected_type: object):
+        source_type = self._node_semantic_type(node)
+        if not isinstance(source_type, JunctionType) or not isinstance(expected_type, JunctionType):
+            return value, False
+        if source_type == expected_type:
+            return value, False
+        converted = self._emit_junction_retype(value, source_type, expected_type)
+        if converted is None:
+            return value, False
+        if not self._junction_expression_is_borrowed(node):
+            self._release_expression_temporary(value, source_type)
+        return converted, True
+
+    def _is_raw_typeops_literal(self, node: ASTNode) -> bool:
+        return node.type == ASTType.TUPLE_LITERAL or (
+            node.type == ASTType.CALL_EXPRESSION
+            and node.value in {"Ok", "Err"}
+            and self._is_builtin_call(node.value, node)
+        )
+
+    def _own_typeops_argument(self, node: ASTNode, value: ir.Value, semantic_type: object) -> ir.Value:
+        if not self._is_raw_typeops_literal(node) or not self._type_ops_contains_complex(semantic_type):
+            return value
+        owned = self._copy_typeops_value(value, semantic_type)
+        self._release_raw_typeops_argument(node, value, semantic_type)
+        return owned
+
+    def _release_raw_typeops_argument(self, node: ASTNode, value: ir.Value, semantic_type: object) -> None:
+        if node.metadata.get("owned_typeops_result"):
+            return
+        if node.type == ASTType.TUPLE_LITERAL and isinstance(semantic_type, TupleType) and not semantic_type.variadic:
+            for index, (child, child_type) in enumerate(zip(node.children, semantic_type.elements, strict=True)):
+                self._release_raw_typeops_argument(child, self._builder.extract_value(value, index), child_type)
+            return
+        if (
+            node.type == ASTType.CALL_EXPRESSION
+            and isinstance(semantic_type, ResultType)
+            and node.value in {"Ok", "Err"}
+        ):
+            is_ok = node.value == "Ok"
+            child_type = semantic_type.success if is_ok else semantic_type.error
+            self._release_raw_typeops_argument(
+                node.children[0], self._builder.extract_value(value, 1 if is_ok else 2), child_type
+            )
+            return
+        self._release_managed(value, semantic_type)
 
     def _emit_call_arguments(
         self,
@@ -781,6 +851,8 @@ class CallsCodegenMixin:
                 parameter_index = source_indices[source_index] if source_indices is not None else source_index
             expected_type = argument_types[parameter_index] if argument_types is not None else None
             argument = self._emit_expression(node, expected_type)
+            argument, retyped = self._retype_junction_value(node, argument, expected_type)
+            argument = self._own_typeops_argument(node, argument, expected_type or self._node_semantic_type(node))
             if expected_type is not None and not isinstance(expected_type, TypeParameterType):
                 expected_llvm_type = self._llvm_type(expected_type)
                 if isinstance(argument.type, ir.PointerType) and isinstance(expected_llvm_type, ir.PointerType):
@@ -789,7 +861,11 @@ class CallsCodegenMixin:
             if parameter_index >= len(evaluated):
                 evaluated.extend([None] * (parameter_index + 1 - len(evaluated)))
             evaluated[parameter_index] = argument
-            if node.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
+            if (
+                retyped
+                or node.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}
+                or self._junction_member_expression_owned(node)
+            ):
                 semantic_type = (
                     argument_types[parameter_index]
                     if argument_types is not None and parameter_index < len(argument_types)
@@ -806,10 +882,13 @@ class CallsCodegenMixin:
                     )
                     or self._managed_value_needs_traversal(semantic_type)
                     or self._managed_runtime(semantic_type, "release") is not None
+                    or self._is_raw_typeops_literal(node)
+                    and self._type_ops_contains_complex(semantic_type)
                 ):
                     temporary = (argument, semantic_type)
                     temporaries.append(temporary)
-                    self._track_expression_temporary(*temporary)
+                    if not any(value is argument for value, _ in getattr(self, "_expression_temporaries", ())):
+                        self._track_expression_temporary(*temporary)
             if bound_names is not None and parameter_index < len(bound_names):
                 self._default_values[bound_names[parameter_index]] = argument
         if bound_arguments is not None:
@@ -817,8 +896,16 @@ class CallsCodegenMixin:
                 if evaluated[index] is None:
                     expected_type = argument_types[index] if argument_types is not None else None
                     argument = self._emit_expression(node, expected_type)
+                    argument, retyped = self._retype_junction_value(node, argument, expected_type)
+                    argument = self._own_typeops_argument(
+                        node, argument, expected_type or self._node_semantic_type(node)
+                    )
                     evaluated[index] = argument
-                    if node.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
+                    if (
+                        retyped
+                        or node.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}
+                        or self._junction_member_expression_owned(node)
+                    ):
                         semantic_type = (
                             argument_types[index]
                             if argument_types is not None
@@ -835,10 +922,13 @@ class CallsCodegenMixin:
                             )
                             or self._managed_value_needs_traversal(semantic_type)
                             or self._managed_runtime(semantic_type, "release") is not None
+                            or self._is_raw_typeops_literal(node)
+                            and self._type_ops_contains_complex(semantic_type)
                         ):
                             temporary = (argument, semantic_type)
                             temporaries.append(temporary)
-                            self._track_expression_temporary(*temporary)
+                            if not any(value is argument for value, _ in getattr(self, "_expression_temporaries", ())):
+                                self._track_expression_temporary(*temporary)
                     if bound_names is not None and index < len(bound_names):
                         self._default_values[bound_names[index]] = argument
                 arguments.append(evaluated[index])

@@ -19,10 +19,18 @@ from src.parser.constants import (
 from src.parser.decorators import DecoratorParserMixin
 from src.parser.expressions import ExpressionParserMixin
 from src.parser.generics import GenericParserMixin
+from src.parser.junctions import JunctionParserMixin
 from src.parser.statements import StatementParserMixin
 
 
-class Parser(GenericParserMixin, ExpressionParserMixin, DecoratorParserMixin, StatementParserMixin, ParserBase):
+class Parser(
+    GenericParserMixin,
+    JunctionParserMixin,
+    ExpressionParserMixin,
+    DecoratorParserMixin,
+    StatementParserMixin,
+    ParserBase,
+):
     """Recursive-descent parser for Sigil.
 
     Cursor and recovery live in ``ParserBase``; the grammar is split

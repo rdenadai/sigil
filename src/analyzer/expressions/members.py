@@ -21,6 +21,7 @@ from src.analyzer.types import (
     EntryType,
     FunctionType,
     GenericType,
+    JunctionType,
     MapType,
     PrimitiveType,
     ProtocolType,
@@ -59,15 +60,24 @@ class MemberExpressionAnalyzerMixin:
             self._raise_error(f"Undefined variable '{node.value}'", node)
         if isinstance(receiver, ModuleSymbol):
             return self._visit_module_member_access(node, receiver)
+        if node.children and node.children[0].type != ASTType.CALL_EXPRESSION:
+            if node.children[0].metadata.get("type_arguments"):
+                self._raise_error("Type arguments require a function", node.children[0])  # type: ignore[attr-defined]
         receiver_type = node.metadata.get("receiver_type")
         if receiver_type is None:
             receiver_type = receiver.type
         if isinstance(receiver_type, EntryType) and node.children:
-            member_name = str(node.children[0].value)
+            member = node.children[0]
+            member_name = str(member.value)
             if member_name not in {"key", "value"}:
-                self._raise_error(f"Unknown Entry member '{member_name}'", node.children[0])
-            self._record_type(node.children[0], receiver_type.elements[0 if member_name == "key" else 1])
-            self._record_type(node, receiver_type.elements[0 if member_name == "key" else 1])
+                self._raise_error(f"Unknown Entry member '{member_name}'", member)
+            field_type = receiver_type.elements[0 if member_name == "key" else 1]
+            if member.children:
+                member.metadata["receiver_type"] = field_type
+                self._safe_visit(member)
+                field_type = self._node_type(member)
+            self._record_type(member, field_type)
+            self._record_type(node, field_type)
             return node
         from src.analyzer.types import CollectionType
 
@@ -208,12 +218,21 @@ class MemberExpressionAnalyzerMixin:
                 for key in ("module_class_static_call", "module_class_static_owner", "module_class_static_symbol"):
                     if key in member.metadata:
                         node.metadata[key] = member.metadata[key]
-                for key in ("module_member", "codegen_name", "resolved_symbol"):
+                for key in (
+                    "module_member",
+                    "codegen_name",
+                    "resolved_symbol",
+                    "resolved_type_arguments",
+                    "specialized_signature",
+                ):
                     if key in member.metadata:
                         node.metadata[key] = member.metadata[key]
                 self._record_type(node, self._node_type(member))
             return node
         if member.type == ASTType.CALL_EXPRESSION:
+            if isinstance(symbol, VariableSymbol) and isinstance(symbol.type, JunctionType):
+                if len(member.metadata.get("type_arguments", ())) == 1:
+                    return self._call_indexed_junction_field(node, member)
             member.metadata["resolved_symbol"] = symbol
             if isinstance(symbol, FunctionSymbol) and symbol.codegen_name is not None:
                 member.metadata["codegen_name"] = symbol.codegen_name
@@ -225,19 +244,68 @@ class MemberExpressionAnalyzerMixin:
         if isinstance(symbol, VariableSymbol) and member.type == ASTType.CLASS_MEMBER_ACCESS and member.children:
             node.metadata["module_value_access"] = member
             node.metadata["module_value_symbol"] = symbol
-        result_type = (
-            symbol.type
-            if isinstance(symbol, FunctionSymbol)
-            else symbol.type.returns
-            if isinstance(symbol.type, FunctionType)
-            else symbol.type
-        )
+        type_arguments = member.metadata.get("type_arguments", ())
+        if type_arguments and not isinstance(symbol, FunctionSymbol):
+            self._raise_error("Type arguments require a function", member)  # type: ignore[attr-defined]
+        if type_arguments and isinstance(symbol, FunctionSymbol):
+            if len(type_arguments) != len(symbol.type_parameters):
+                self._raise_error(
+                    f"Function '{symbol.name}' expects {len(symbol.type_parameters)} type argument(s)", member
+                )
+            bindings = dict(
+                zip(
+                    symbol.type_parameters,
+                    (self._type_from_ast(argument) for argument in type_arguments),
+                    strict=True,
+                )
+            )
+            if any(isinstance(value, UnknownType) for value in bindings.values()):
+                self._raise_error("Unknown type argument in generic function value", member, TypeMismatchError)
+            self._validate_type_parameter_bounds(symbol, bindings, member)
+            result_type = self._substitute_type(symbol.type, bindings)
+            for parameter in result_type.parameters:
+                self._validate_complex_collection_types(parameter, member)
+            self._validate_complex_collection_types(result_type.returns, member)
+            if isinstance(symbol.declaration, ASTNode):
+                self._deferred_generic_collection_checks.append((symbol.declaration, dict(bindings), member))
+            for target in (node, member):
+                target.metadata["resolved_type_arguments"] = tuple(bindings[name] for name in symbol.type_parameters)
+                target.metadata["specialized_signature"] = result_type
+            self._record_type(member, result_type)
+        else:
+            result_type = (
+                symbol.type
+                if isinstance(symbol, FunctionSymbol)
+                else symbol.type.returns
+                if isinstance(symbol.type, FunctionType)
+                else symbol.type
+            )
         self._record_type(node, result_type)
         if not isinstance(symbol, ModuleSymbol):
             node.metadata["module_member"] = True
             node.metadata["codegen_name"] = getattr(symbol, "codegen_name", None)
             node.metadata["resolved_symbol"] = symbol
         return node
+
+    def _call_indexed_junction_field(self, node: ASTNode, member: ASTNode) -> ASTNode:
+        field = ASTNode(type=ASTType.CLASS_MEMBER_ACCESS, value=member.value, token=member.token)
+        field_access = ASTNode(
+            type=ASTType.CLASS_MEMBER_ACCESS,
+            value=node.value,
+            children=[field],
+            token=node.token,
+            metadata=dict(node.metadata),
+        )
+        index = ASTNode(
+            type=ASTType.INDEX_EXPRESSION,
+            children=[field_access, member.metadata["type_arguments"][0]],
+            token=member.token,
+        )
+        node.type = ASTType.CALL_EXPRESSION
+        node.value = "__junction_index_call"
+        node.children = member.children
+        node.metadata = {"junction_callable_receiver_expression": index}
+        return getattr(self, "visit")(node)
 
     def _visit_protocol_record_or_class_member(
         self, node: ASTNode, receiver: object, receiver_type: SemanticType
@@ -255,18 +323,22 @@ class MemberExpressionAnalyzerMixin:
                 self._raise_error(f"Type '{receiver_type}' has no members", node)
             member = node.children[0]
             member_name = str(member.value)
+            bindings = {"Self": receiver_type}
+            if isinstance(receiver_type, GenericType):
+                bindings.update(zip(protocol_type.type_parameters, receiver_type.arguments, strict=True))
+                bindings.update(dict(receiver_type.associated_bindings))
+            bound_type = self._type_parameter_bound_type(receiver_type.name)
+            if isinstance(bound_type, GenericType) and isinstance(bound_type.base, ProtocolType):
+                bindings.update(zip(bound_type.base.type_parameters, bound_type.arguments, strict=True))
+                bindings.update(dict(bound_type.associated_bindings))
             if member.type == ASTType.CALL_EXPRESSION:
                 method = protocol.methods.get(member_name)
                 if method is None:
+                    attribute = protocol.attributes.get(member_name)
+                    if attribute is not None and len(member.metadata.get("type_arguments", ())) == 1:
+                        if isinstance(self._substitute_type(attribute.type, bindings), JunctionType):
+                            return self._call_indexed_junction_field(node, member)
                     self._raise_error(f"Unknown member '{member_name}' on '{protocol.name}'", member)
-                bindings = {"Self": receiver_type}
-                if isinstance(receiver_type, GenericType):
-                    bindings.update(zip(protocol_type.type_parameters, receiver_type.arguments, strict=True))
-                    bindings.update(dict(receiver_type.associated_bindings))
-                bound_type = self._type_parameter_bound_type(receiver_type.name)
-                if isinstance(bound_type, GenericType) and isinstance(bound_type.base, ProtocolType):
-                    bindings.update(zip(bound_type.base.type_parameters, bound_type.arguments, strict=True))
-                    bindings.update(dict(bound_type.associated_bindings))
                 signature = self._substitute_type(method.type, bindings)
                 unbound = self._unbound_associated_type(signature.returns)
                 if unbound is not None:
@@ -280,11 +352,7 @@ class MemberExpressionAnalyzerMixin:
             attribute = protocol.attributes.get(member_name)
             if attribute is None:
                 self._raise_error(f"Unknown member '{member_name}' on '{protocol.name}'", member)
-            attribute_bindings = {"Self": receiver_type}
-            if isinstance(receiver_type, GenericType):
-                attribute_bindings.update(zip(protocol_type.type_parameters, receiver_type.arguments, strict=True))
-                attribute_bindings.update(dict(receiver_type.associated_bindings))
-            attribute_type = self._substitute_type(attribute.type, attribute_bindings)
+            attribute_type = self._substitute_type(attribute.type, bindings)
             if member.children:
                 member.metadata["receiver_type"] = attribute_type
                 self._safe_visit(member)
@@ -309,6 +377,10 @@ class MemberExpressionAnalyzerMixin:
             if member.type == ASTType.CALL_EXPRESSION:
                 method = protocol.methods.get(member_name)
                 if method is None:
+                    attribute = protocol.attributes.get(member_name)
+                    if attribute is not None and len(member.metadata.get("type_arguments", ())) == 1:
+                        if isinstance(self._substitute_type(attribute.type, bindings), JunctionType):
+                            return self._call_indexed_junction_field(node, member)
                     self._raise_error(f"Unknown member '{member_name}' on '{protocol.name}'", member)
                 signature = self._substitute_type(method.type, bindings)
                 self._check_call(member, signature, bound=True)
@@ -349,6 +421,12 @@ class MemberExpressionAnalyzerMixin:
                 else {}
             )
             attribute_type = self._substitute_type(attribute.type, bindings)
+            if (
+                member.type == ASTType.CALL_EXPRESSION
+                and len(member.metadata.get("type_arguments", ())) == 1
+                and isinstance(attribute_type, JunctionType)
+            ):
+                return self._call_indexed_junction_field(node, member)
             if member.children:
                 member.metadata["receiver_type"] = attribute_type
                 self._safe_visit(member)
@@ -364,6 +442,7 @@ class MemberExpressionAnalyzerMixin:
         )
         if not isinstance(class_symbol, ClassSymbol):
             self._raise_error(f"Type '{receiver_type}' has no members", node)
+        assert isinstance(class_symbol, ClassSymbol)
         if not node.children:
             self._record_type(node, receiver_type)
             return node
@@ -376,6 +455,14 @@ class MemberExpressionAnalyzerMixin:
                 self._raise_error(f"Cannot construct abstract class '{class_symbol.name}'", member)
             method = self._find_method(class_symbol, member_name)
             if method is None:
+                type_arguments = member.metadata.get("type_arguments", ())
+                attribute = self._find_attribute(class_symbol, member_name)
+                if (
+                    attribute is not None
+                    and len(type_arguments) == 1
+                    and isinstance(self._member_type(class_symbol, receiver_type, member_name), JunctionType)
+                ):
+                    return self._call_indexed_junction_field(node, member)
                 self._raise_error(f"Unknown member '{member_name}' on '{class_symbol.name}'", member)
             self._validate_class_member_visibility(class_symbol, member_name, method, member, "method")
             if method.is_static and not isinstance(receiver, ClassSymbol):

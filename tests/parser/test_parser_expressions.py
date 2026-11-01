@@ -5,7 +5,7 @@ import pytest
 
 from conftest import find_all, find_first
 from src.lexer import TokenAnnotationTypes, TokenKeyword, TokenOperator
-from src.parser import ASTNode, ASTType
+from src.parser import ASTNode, ASTType, ParserError
 
 # ----- Literals & declarations -----
 
@@ -155,6 +155,23 @@ def test_comparison_expression_shape(parse: Callable[[str], dict[str, Any]]) -> 
     assert logical.value == "<="
 
 
+def test_ordered_comparison_chain_has_dedicated_ast_node(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse("fn main() -> None:\n    let c: bool = 0 < value <= 10\n")
+    chain = find_first(ast, ASTType.CHAINED_COMPARISON_EXPRESSION)
+    assert chain is not None
+    assert len(chain.children) == 3
+    assert tuple(operator.value for operator in chain.value) == ("<", "<=")
+
+
+def test_equality_cannot_be_chained(parse: Callable[[str], dict[str, Any]]) -> None:
+    with pytest.raises(ExceptionGroup) as error:
+        parse("fn main() -> None:\n    let c: bool = a == b == c\n")
+    assert any(
+        isinstance(item, ParserError) and "Only ordered comparison operators can be chained" in str(item)
+        for item in error.value.exceptions
+    )
+
+
 def test_logical_and_or(parse: Callable[[str], dict[str, Any]]) -> None:
     ast = parse("fn main() -> None:\n    let c: bool = a and b or c\n")
     logicals = find_all(ast, ASTType.LOGICAL_EXPRESSION)
@@ -226,9 +243,25 @@ def test_function_call_nested(parse: Callable[[str], dict[str, Any]]) -> None:
 
 def test_nested_member_calls(parse: Callable[[str], dict[str, Any]]) -> None:
     ast = parse("fn main() -> None:\n    let x = a.b().c\n")
-    call = find_first(ast, ASTType.CALL_EXPRESSION)
-    assert call is not None
-    assert find_first(ast, ASTType.CLASS_MEMBER_ACCESS) is not None
+    access = next(
+        node for node in find_all(ast, ASTType.CLASS_MEMBER_ACCESS) if node.metadata.get("junction_receiver_expression")
+    )
+
+    assert access.metadata["junction_receiver_expression"].children[0].type == ASTType.CALL_EXPRESSION
+
+
+def test_member_call_after_nested_field_can_continue_with_field(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse("fn main() -> None:\n    let x = box.inner.get().value\n")
+    access = next(
+        node for node in find_all(ast, ASTType.CLASS_MEMBER_ACCESS) if node.metadata.get("junction_receiver_expression")
+    )
+    receiver = access.metadata["junction_receiver_expression"]
+    while receiver.type == ASTType.CLASS_MEMBER_ACCESS and receiver.children:
+        receiver = receiver.children[0]
+
+    assert access.children[0].value == "value"
+    assert receiver.type == ASTType.CALL_EXPRESSION
+    assert receiver.value == "get"
 
 
 # ----- String template -----

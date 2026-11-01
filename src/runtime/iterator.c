@@ -11,6 +11,7 @@ struct SigilIterator {
     uint64_t (*version)(const void *source);
     uint64_t captured_version;
     uint8_t range;
+    uint8_t range_format;
     uint8_t map;
     uint8_t adapter;
     uint8_t adapter_error;
@@ -19,14 +20,75 @@ struct SigilIterator {
     uint8_t error;
     uint64_t map_key_offset;
     uint64_t map_value_offset;
-    int32_t current;
-    int32_t stop;
-    int32_t step;
+    int64_t current;
+    int64_t stop;
+    int64_t step;
     uint8_t inclusive;
     uint8_t done;
     uint64_t index;
     uint64_t refcount;
 };
+
+struct SigilRangeOwner {
+    uint64_t refcount;
+};
+
+struct SigilRangeValue {
+    struct SigilRangeOwner owner;
+    struct {
+        int32_t start;
+        int32_t stop;
+        int32_t step;
+        uint8_t inclusive;
+    } range;
+};
+
+struct SigilRangeValue64 {
+    struct SigilRangeOwner owner;
+    struct {
+        int64_t start;
+        int64_t stop;
+        int64_t step;
+        uint8_t inclusive;
+    } range;
+};
+
+void *sigil_range_new(int32_t start, int32_t stop, int32_t step, uint8_t inclusive) {
+    struct SigilRangeValue *value = malloc(sizeof(*value));
+    if (value == NULL) sigil_abort_oom();
+    value->owner.refcount = 1;
+    value->range.start = start;
+    value->range.stop = stop;
+    value->range.step = step;
+    value->range.inclusive = inclusive;
+    return &value->range;
+}
+
+void *sigil_range_new_i64(int64_t start, int64_t stop, int64_t step, uint8_t inclusive) {
+    struct SigilRangeValue64 *value = malloc(sizeof(*value));
+    if (value == NULL) sigil_abort_oom();
+    value->owner.refcount = 1;
+    value->range.start = start;
+    value->range.stop = stop;
+    value->range.step = step;
+    value->range.inclusive = inclusive;
+    return &value->range;
+}
+
+_Static_assert(offsetof(struct SigilRangeValue, range) == offsetof(struct SigilRangeValue64, range),
+               "range owner offsets must match");
+
+static struct SigilRangeOwner *sigil_range_owner(void *value) {
+    return (struct SigilRangeOwner *)((uint8_t *)value - offsetof(struct SigilRangeValue, range));
+}
+
+void sigil_range_retain(void *value) {
+    if (value != NULL) ++sigil_range_owner(value)->refcount;
+}
+
+void sigil_range_release(void *value) {
+    if (value != NULL && --sigil_range_owner(value)->refcount == 0) free(sigil_range_owner(value));
+}
 
 enum { SIGIL_ERROR_SOURCE_MUTATED, SIGIL_ERROR_NEGATIVE_TAKE, SIGIL_ERROR_NEGATIVE_SKIP };
 
@@ -64,6 +126,7 @@ static void *sigil_iterator_new(
     iterator->version = version;
     iterator->captured_version = version == NULL ? 0 : version(source);
     iterator->range = 0;
+    iterator->range_format = 0;
     iterator->map = 0;
     iterator->adapter = 0;
     iterator->adapter_error = 0;
@@ -88,6 +151,7 @@ void *sigil_range_iterator_new(int32_t start, int32_t stop, int32_t step, uint8_
     iterator->version = NULL;
     iterator->captured_version = 0;
     iterator->range = 1;
+    iterator->range_format = 0;
     iterator->map = 0;
     iterator->adapter = 0;
     iterator->adapter_error = 0;
@@ -101,6 +165,27 @@ void *sigil_range_iterator_new(int32_t start, int32_t stop, int32_t step, uint8_
     iterator->done = 0;
     iterator->index = 0;
     iterator->refcount = 1;
+    return iterator;
+}
+
+void *sigil_range_iterator_new_i64(int64_t start, int64_t stop, int64_t step, uint8_t inclusive) {
+    struct SigilIterator *iterator = sigil_range_iterator_new(0, 0, 1, inclusive);
+    iterator->current = start;
+    iterator->stop = stop;
+    iterator->step = step;
+    iterator->range_format = 1;
+    return iterator;
+}
+
+void *sigil_range_iterator_new_i8(int32_t start, int32_t stop, int32_t step, uint8_t inclusive) {
+    struct SigilIterator *iterator = sigil_range_iterator_new(start, stop, step, inclusive);
+    iterator->range_format = 2;
+    return iterator;
+}
+
+void *sigil_range_iterator_new_byte(int32_t start, int32_t stop, int32_t step, uint8_t inclusive) {
+    struct SigilIterator *iterator = sigil_range_iterator_new(start, stop, step, inclusive);
+    iterator->range_format = 3;
     return iterator;
 }
 
@@ -412,10 +497,18 @@ uint8_t sigil_iterator_next(void *value, void *output) {
             ? (iterator->inclusive ? iterator->current <= iterator->stop : iterator->current < iterator->stop)
             : (iterator->inclusive ? iterator->current >= iterator->stop : iterator->current > iterator->stop);
         if (!in_bounds) return 0;
-        *(int32_t *)output = iterator->current;
-        int64_t next = (int64_t)iterator->current + iterator->step;
-        if (next > INT32_MAX || next < INT32_MIN) iterator->done = 1;
-        else iterator->current = (int32_t)next;
+        if (iterator->range_format == 1) *(int64_t *)output = iterator->current;
+        else if (iterator->range_format == 2) *(int8_t *)output = (int8_t)iterator->current;
+        else if (iterator->range_format == 3) *(uint8_t *)output = (uint8_t)iterator->current;
+        else *(int32_t *)output = (int32_t)iterator->current;
+        if ((iterator->step > 0 && iterator->current > INT64_MAX - iterator->step) ||
+            (iterator->step < 0 && iterator->current < INT64_MIN - iterator->step)) {
+            iterator->done = 1;
+        } else {
+            int64_t next = iterator->current + iterator->step;
+            if (iterator->range_format != 1 && (next > INT32_MAX || next < INT32_MIN)) iterator->done = 1;
+            else iterator->current = next;
+        }
         return 1;
     }
     if (iterator->map) {

@@ -11,6 +11,7 @@ from src.analyzer.patterns import PatternAnalyzerMixin
 from src.analyzer.records import RecordAnalyzerMixin
 from src.analyzer.expressions import ExpressionAnalyzerMixin
 from src.analyzer.generics import GenericAnalyzerMixin
+from src.analyzer.junctions import JunctionAnalyzerMixin
 from src.analyzer.schema import SemanticError
 from src.analyzer.statements import StatementAnalyzerMixin
 from src.analyzer.symbols import (
@@ -49,6 +50,7 @@ from src.parser.schema import ASTNode, ASTType
 
 
 class SemanticAnalyzer(
+    JunctionAnalyzerMixin,
     DecoratorAnalyzerMixin,
     CollectionAnalyzerMixin,
     RecordAnalyzerMixin,
@@ -196,7 +198,7 @@ class SemanticAnalyzer(
                     tuple(param.name for param in node.value.params),
                     tuple(param.default for param in node.value.params),
                 ),
-                node,
+                declaration=node,
                 type_parameters=type_parameters,
                 type_parameter_bounds=node.value.type_parameter_bounds,
             )
@@ -423,7 +425,7 @@ class SemanticAnalyzer(
         self._predeclare_numeric_literals()
         if self.diagnostics:
             return self._finish()
-        result = super().analyze()
+        super().analyze()
         self._validate_numeric_literal_templates()
         if self.diagnostics:
             return self._finish()
@@ -443,6 +445,17 @@ class SemanticAnalyzer(
             if isinstance(class_symbol, ClassSymbol):
                 self._record_implicit_protocol_implementations(node, class_symbol)
         self._validate_abstract_classes()
+        pending_nodes = list(self._ast.get("body", []))
+        while pending_nodes:
+            node = pending_nodes.pop()
+            pending_nodes.extend(node.children)
+            semantic_type = self.node_types.get(id(node))
+            if semantic_type is None:
+                continue
+            try:
+                self._validate_complex_collection_types(semantic_type, node)
+            except SemanticError as error:
+                self.diagnostics.append(error)
         for node in self._ast.get("body", []):
             if node.metadata.get("is_exported"):
                 if node.type == ASTType.LITERAL_DECLARATION:
@@ -455,7 +468,50 @@ class SemanticAnalyzer(
                 if symbol is not None:
                     self.exported_symbols[name] = symbol
         self.exported_symbols.update(self._ast.get("module_exports", {}))
-        return result
+        self._attach_specialization_body_types()
+        return self._finish()
+
+    def _attach_specialization_body_types(self) -> None:
+        local_nodes = set()
+        pending_nodes = list(self._ast.get("body", []))
+        while pending_nodes:
+            node = pending_nodes.pop()
+            local_nodes.add(id(node))
+            pending_nodes.extend(node.children)
+        functions: dict[int, FunctionSymbol] = {}
+        for symbol in self.current_scope.symbols.values():
+            if isinstance(symbol, FunctionSymbol):
+                functions[id(symbol)] = symbol
+            elif isinstance(symbol, (ClassSymbol, ProtocolSymbol)):
+                for method in symbol.methods.values():
+                    functions[id(method)] = method
+        for function in functions.values():
+            declaration = function.declaration
+            if not isinstance(declaration, ASTNode) or id(declaration) not in local_nodes:
+                continue
+            pending_nodes = [declaration]
+            body_types = {}
+            declaration_nodes = []
+            while pending_nodes:
+                node = pending_nodes.pop()
+                declaration_nodes.append(node)
+                semantic_type = self.node_types.get(id(node))
+                if semantic_type is not None:
+                    body_types[id(node)] = semantic_type
+                pending_nodes.extend(node.children)
+            declaration.metadata["specialization_node_types"] = body_types
+            for nested in declaration_nodes:
+                if nested is declaration or nested.type != ASTType.FUNCTION_DECLARATION:
+                    continue
+                nested_nodes = [nested]
+                nested_types = {}
+                while nested_nodes:
+                    nested_node = nested_nodes.pop()
+                    semantic_type = body_types.get(id(nested_node))
+                    if semantic_type is not None:
+                        nested_types[id(nested_node)] = semantic_type
+                    nested_nodes.extend(nested_node.children)
+                nested.metadata["specialization_node_types"] = nested_types
 
     def _predeclare_numeric_literals(self) -> None:
         for node in self._ast.get("body", []):

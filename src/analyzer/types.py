@@ -74,6 +74,22 @@ class GenericType(SemanticType):
 
 
 @dataclass(frozen=True, slots=True, eq=False)
+class JunctionType(SemanticType):
+    """Ordered multi-value type with existential or universal collapse."""
+
+    mode: str
+    members: tuple[SemanticType, ...]
+
+    def __init__(self, mode: str, members: tuple[SemanticType, ...]) -> None:
+        mode = mode.lower()
+        if mode not in {"any", "all"} or not members:
+            raise ValueError("junction types require mode 'any' or 'all' and at least one member type")
+        object.__setattr__(self, "name", f"{mode}[{', '.join(map(str, members))}]")
+        object.__setattr__(self, "mode", mode)
+        object.__setattr__(self, "members", members)
+
+
+@dataclass(frozen=True, slots=True, eq=False)
 class OptionType(SemanticType):
     inner: SemanticType
 
@@ -250,6 +266,18 @@ def can_assign(target: SemanticType, value: SemanticType) -> bool:
             )
             and _same_callable_type(target.returns, value.returns)
         )
+    if isinstance(target, JunctionType) and isinstance(value, JunctionType):
+        return target.mode == value.mode and all(
+            any(can_assign(allowed_type, member_type) for allowed_type in target.members)
+            for member_type in value.members
+        )
+    if target == BOOL and isinstance(value, JunctionType):
+        return all(
+            all(can_assign(BOOL, nested_member) for nested_member in member_type.members)
+            if isinstance(member_type, JunctionType)
+            else can_assign(BOOL, member_type)
+            for member_type in value.members
+        )
     if target == value:
         return True
     if value == NONE and isinstance(target, OptionType):
@@ -367,6 +395,9 @@ def common_type(left: SemanticType, right: SemanticType) -> SemanticType:
         return right
     if left == right:
         return left
+    if isinstance(left, JunctionType) and isinstance(right, JunctionType) and left.mode == right.mode:
+        members = tuple(dict.fromkeys((*left.members, *right.members)))
+        return JunctionType(left.mode, members)
     if left in _NUMERIC_INDEX and right in _NUMERIC_INDEX:
         return promote_numeric(left, right)
     if can_assign(left, right):
@@ -389,6 +420,7 @@ __all__ = [
     "FLOAT64",
     "FunctionType",
     "GenericType",
+    "JunctionType",
     "AssociatedType",
     "ArrayType",
     "INT8",
