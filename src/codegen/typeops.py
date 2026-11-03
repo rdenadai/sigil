@@ -1393,8 +1393,16 @@ class TypeOpsCodegenMixin:
         builder = builder or self._builder
         pointer = ir.IntType(8).as_pointer()
         value_type = self._llvm_type(semantic_type)
-        source = builder.alloca(value_type, name="complex_copy_source")
-        destination = builder.alloca(value_type, name="complex_copy_destination")
+        source = (
+            self._entry_alloca(value_type, "complex_copy_source")
+            if builder is self._builder
+            else builder.alloca(value_type, name="complex_copy_source")
+        )
+        destination = (
+            self._entry_alloca(value_type, "complex_copy_destination")
+            if builder is self._builder
+            else builder.alloca(value_type, name="complex_copy_destination")
+        )
         builder.store(value, source)
         callbacks = self._emit_type_ops_callbacks(semantic_type)
         builder.call(callbacks[0], (builder.bitcast(destination, pointer), builder.bitcast(source, pointer)))
@@ -1408,16 +1416,22 @@ class TypeOpsCodegenMixin:
     ) -> None:
         builder = builder or self._builder
         pointer = ir.IntType(8).as_pointer()
-        slot = builder.alloca(self._llvm_type(semantic_type), name="complex_release_value")
+        slot = (
+            self._entry_alloca(self._llvm_type(semantic_type), "complex_release_value")
+            if builder is self._builder
+            else builder.alloca(self._llvm_type(semantic_type), name="complex_release_value")
+        )
         builder.store(value, slot)
         callbacks = self._emit_type_ops_callbacks(semantic_type)
         builder.call(callbacks[2], (builder.bitcast(slot, pointer),))
 
     def _mark_owned_typeops_result(self, node: ASTNode, value: ir.Value) -> ir.Value:
-        semantic_type = self._node_semantic_type(node)
+        semantic_type = self._substitute_type(self._node_semantic_type(node), self._type_substitutions)
         if self._type_ops_contains_complex(semantic_type):
             node.metadata["owned_typeops_result"] = True
             self._track_expression_temporary(value, semantic_type)
+        else:
+            node.metadata.pop("owned_typeops_result", None)
         return value
 
     def _copy_complex_value(self, value: ir.Value, builder: ir.IRBuilder | None = None) -> ir.Value:

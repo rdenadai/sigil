@@ -4827,6 +4827,98 @@ fn main() -> None:
             "any(6)\n",
             id="indexed-record-callable-field-releases-view",
         ),
+        pytest.param(
+            """fn identity[T](value: T) -> T:
+    return value
+
+fn wrap[T](value: T) -> T:
+    let result: T = identity(value)
+    return result
+
+fn main() -> None:
+    print(wrap[complex](complex(1.0, 2.0)))
+""",
+            "1+2i\n",
+            id="generic-complex-result-does-not-leak",
+        ),
+        pytest.param(
+            """class Box[T]:
+    pub value: T
+
+    fn new(value: T) -> Box[T]:
+        self.value = value
+        return self
+
+fn main() -> None:
+    let box: Box[int32] = Box[int32](7)
+    print(box.value)
+""",
+            "7\n",
+            id="generic-class-local-releases-owner",
+        ),
+        pytest.param(
+            """protocol HasValue:
+    value: int32
+
+class Box:
+    pub value: int32 = 7
+
+fn main() -> None:
+    let box: Box = Box()
+    let values: any[HasValue] = any(box)
+    print(values.value)
+""",
+            "any(7)\n",
+            id="borrowed-class-to-protocol-junction-retains-once",
+        ),
+        pytest.param(
+            """protocol HasName:
+    fn name(self) -> string
+
+class Box:
+    pub fn name(self) -> string:
+        return 'ok'
+
+fn main() -> None:
+    let values: any[HasName] = any(Box())
+    print(values.name())
+""",
+            "any('ok')\n",
+            id="protocol-junction-method-releases-owned-result",
+        ),
+        pytest.param(
+            """protocol HasValue:
+    fn value(self) -> complex
+
+class Box:
+    pub fn value(self) -> complex:
+        return complex(1.0, 2.0)
+
+fn main() -> None:
+    let values: any[HasValue] = any(Box())
+    print(values.value())
+""",
+            "any(1+2i)\n",
+            id="protocol-junction-method-releases-complex-result",
+        ),
+        pytest.param(
+            """protocol HasClone:
+    value: int32
+    fn clone(self) -> Self
+
+class Box:
+    pub value: int32 = 7
+
+    pub fn clone(self) -> Box:
+        return self
+
+fn main() -> None:
+    let values: any[HasClone] = any(Box())
+    print(values.clone().value)
+""",
+            "any(7)\n",
+            id="protocol-junction-method-retains-self-result",
+        ),
     ],
 )
 def test_native_compiler_releases_managed_junction_payloads(
@@ -4839,6 +4931,29 @@ def test_native_compiler_releases_managed_junction_payloads(
     )
     assert result.returncode == 0, result.stderr
 
+    llvm = (tmp_path / "build" / "program.ll").read_text()
+    llvm = "\n".join(
+        line.rsplit(" {", 1)[0] + " sanitize_address {" if line.startswith("define ") else line
+        for line in llvm.splitlines()
+    )
+    instrumented_ir = tmp_path / "build" / "program_asan.ll"
+    instrumented_object = tmp_path / "build" / "program_asan.o"
+    instrument = subprocess.run(
+        ["opt", "-passes=asan", "-S", "-o", instrumented_ir, "-"],
+        input=llvm,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert instrument.returncode == 0, instrument.stderr
+    assert "__asan_report" in instrumented_ir.read_text()
+    lower = subprocess.run(
+        ["llc", "-filetype=obj", instrumented_ir, "-o", instrumented_object],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert lower.returncode == 0, lower.stderr
     executable = tmp_path / "program_asan"
     build = subprocess.run(
         [
@@ -4846,7 +4961,7 @@ def test_native_compiler_releases_managed_junction_payloads(
             "-fsanitize=address",
             "-fno-omit-frame-pointer",
             "-g",
-            tmp_path / "build" / "program.o",
+            instrumented_object,
             *sorted((ROOT / "src/runtime").glob("*.c")),
             "-no-pie",
             "-o",

@@ -30,6 +30,8 @@ def test_analyzer_infers_heterogeneous_junction_members_and_contextual_empty() -
     junction_types = [result["node_types"][id(node)].name for node in junctions]
 
     assert junction_types == ["any[int32, string]", "all[int32]"]
+    assert junctions[0].metadata["junction_resolved_member_types"] == (INT32, STRING)
+    assert junctions[1].metadata["junction_resolved_member_types"] == ()
 
 
 def test_analyzer_rejects_empty_junction_without_type_context() -> None:
@@ -670,6 +672,22 @@ def test_analyzer_preserves_nested_junction_argument_modes_in_scalar_method_resu
     call = next(node for node in find_all(result, ASTType.CALL_EXPRESSION) if node.value == "add")
 
     assert result["node_types"][id(call)].name == "any[all[int32, int32], all[int32, int32]]"
+
+
+def test_analyzer_combines_nested_junction_argument_modes_at_same_level() -> None:
+    result = analyze(
+        """fn add(left: int32, right: int32) -> int32:
+    return left + right
+
+fn main() -> None:
+    let left: any[all[int32]] = any(all(1, 2))
+    let right: all[any[int32]] = all(any(10, 20))
+    let values = add(left, right)
+"""
+    )
+    call = next(node for node in find_all(result, ASTType.CALL_EXPRESSION) if node.value == "add")
+
+    assert result["node_types"][id(call)].name == "any[all[int32]]"
 
 
 def test_analyzer_preserves_nested_argument_mode_on_junction_receiver() -> None:

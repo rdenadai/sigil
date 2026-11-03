@@ -157,7 +157,9 @@ class FunctionsCodegenMixin:
                     )
                 retyped = False
                 if statement.children:
-                    source_type = self._node_semantic_type(statement.children[0])
+                    source_type = self._substitute_type(
+                        self._node_semantic_type(statement.children[0]), self._type_substitutions
+                    )
                     if (
                         isinstance(source_type, JunctionType)
                         and isinstance(current_return_type, JunctionType)

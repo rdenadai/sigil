@@ -309,6 +309,59 @@ def test_native_compiler_specializes_imported_generic_class_methods_per_receiver
     assert result.stdout == "42\nok\n"
 
 
+def test_native_compiler_keeps_same_named_module_method_specializations_separate(tmp_path: Path) -> None:
+    for module, result_value in (("left", 1), ("right", 2)):
+        (tmp_path / f"{module}.sl").write_text(
+            "export class Box:\n"
+            "    pub fn echo[T](self, value: T) -> int32:\n"
+            f"        return {result_value}\n",
+            encoding="utf-8",
+        )
+    result = run_program(
+        tmp_path,
+        """from left import Box as First
+from right import Box as Second
+
+fn main() -> None:
+    let first: any[First] = any(First())
+    let second: any[Second] = any(Second())
+    print(first.echo[int32](7))
+    print(second.echo[int32](7))
+""",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "any(1)\nany(2)\n"
+
+
+def test_native_compiler_does_not_specialize_local_same_named_method_from_import(tmp_path: Path) -> None:
+    (tmp_path / "remote.sl").write_text(
+        "export class Box:\n"
+        "    pub fn echo[T](self, value: T) -> int32:\n"
+        "        return 7\n",
+        encoding="utf-8",
+    )
+    result = run_program(
+        tmp_path,
+        """from remote import Box as Remote
+
+class Box:
+    pub fn echo[T](self, value: T) -> int32:
+        let items: list[T] = [value]
+        return len(items)
+
+fn main() -> None:
+    let boxes: any[Remote] = any(Remote())
+    print(boxes.echo[complex](complex(1.0, 2.0)))
+""",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "any(7)\n"
+
+
 def test_native_compiler_shares_generic_vtable_slots_across_consumers(tmp_path: Path) -> None:
     (tmp_path / "box.sl").write_text(
         "export class Box:\n    pub fn echo[T](self, value: T) -> T:\n        return value\n",
@@ -400,6 +453,21 @@ def test_native_compiler_calls_indexed_callable_junction_from_module(tmp_path: P
 
     assert result.returncode == 0, result.stderr
     assert result.stdout == "any(10)\n"
+
+
+def test_native_compiler_keeps_borrowed_module_field_after_discarded_read(tmp_path: Path) -> None:
+    (tmp_path / "state.sl").write_text(
+        "export let values: any[int32] = any(7)\n",
+        encoding="utf-8",
+    )
+    result = run_program(
+        tmp_path,
+        "import state\nstate.values\nfn main() -> None:\n    print(state.values)\n",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "any(7)\n"
 
 
 def test_native_compiler_propagates_record_layout_from_generic_return(tmp_path: Path) -> None:

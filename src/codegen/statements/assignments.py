@@ -152,7 +152,7 @@ class AssignmentsCodegenMixin:
             if not isinstance(global_value, ir.GlobalVariable):
                 raise self._error(f"Missing module global for '{declaration.name}'")
             value = self._emit_expression(node.children[0], declared_type)
-            source_type = self._node_semantic_type(node.children[0])
+            source_type = self._substitute_type(self._node_semantic_type(node.children[0]), self._type_substitutions)
             retyped = False
             if (
                 isinstance(source_type, JunctionType)
@@ -204,7 +204,7 @@ class AssignmentsCodegenMixin:
             slot = self._entry_alloca(llvm_type, declaration.name)
             self._builder.store(ir.Constant(llvm_type, None), slot)
         value = self._emit_expression(node.children[0], declared_type)
-        source_type = self._node_semantic_type(node.children[0])
+        source_type = self._substitute_type(self._node_semantic_type(node.children[0]), self._type_substitutions)
         retyped = False
         if (
             isinstance(source_type, JunctionType)
@@ -458,6 +458,8 @@ class AssignmentsCodegenMixin:
             self._builder.store(stored_value, slot)
             if node.children[1].metadata.get("owned_typeops_result"):
                 self._release_expression_temporary(source_value, source_type or target_type)
+            elif self._is_raw_typeops_literal(node.children[1]):
+                self._release_raw_typeops_argument(node.children[1], source_value, target_type)
             node.metadata["owned_typeops_result"] = True
             return result_value
         target_owned = self._assignment_target_owned(target_type)

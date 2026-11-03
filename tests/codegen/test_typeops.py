@@ -45,6 +45,22 @@ def test_borrowed_tuple_with_complex_copies_string_only_once() -> None:
     assert 'call void @"sigil_string_retain"' not in main_ir
 
 
+def test_typeops_copy_inside_loop_allocates_scratch_in_entry() -> None:
+    source = """fn main() -> None:
+    let value: complex = complex(1.0, 2.0)
+    for index in range(3):
+        let copied: complex = value
+        print(copied)
+"""
+    analysis = SemanticAnalyzer(Parser(Lexer("typeops-loop.sl", source.splitlines()).tokenize()).parse()).analyze()
+    ir_text = CodeGenerator(analysis).generate()
+
+    main_ir = ir_text.split('define i32 @"main"', maxsplit=1)[1].split("\ndefine ", maxsplit=1)[0]
+    loop_ir = main_ir.split("for_body:", maxsplit=1)[1]
+    assert 'alloca %"sigil.complex"*' not in loop_ir
+    assert 'alloca %"sigil.complex"*' in main_ir
+
+
 def test_codegen_emits_typeops_for_static_array_list_elements() -> None:
     source = dedent(
         """

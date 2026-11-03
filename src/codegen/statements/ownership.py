@@ -332,7 +332,16 @@ class OwnershipCodegenMixin:
                     ASTType.TERNARY_EXPRESSION,
                 }:
                     value = self._emit_expression(statement)
-                    self._release_managed(value, self._analysis["node_types"].get(id(statement)))
+                    if (
+                        statement.type != ASTType.CLASS_MEMBER_ACCESS
+                        or self._junction_member_expression_owned(statement)
+                        or self._member_access_returns_call(statement)
+                    ):
+                        semantic_type = self._analysis["node_types"].get(id(statement))
+                        if statement.metadata.get("owned_typeops_result"):
+                            self._release_expression_temporary(value, semantic_type)
+                        else:
+                            self._release_managed(value, semantic_type)
                 self._drain_expression_temporaries()
             self._emit_decorator_initializer_call()
             self._builder.ret_void()
@@ -577,7 +586,9 @@ class OwnershipCodegenMixin:
             self._map_locals.append((slot, semantic_type))
         elif isinstance(semantic_type, ClassType) and semantic_type.name == "PipelineError":
             return
-        elif isinstance(semantic_type, ClassType):
+        elif isinstance(semantic_type, ClassType) or (
+            isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, ClassType)
+        ):
             self._class_locals.append((slot, semantic_type))
         elif isinstance(semantic_type, ArrayType):
             self._option_locals.append((slot, semantic_type))

@@ -1289,16 +1289,18 @@ class JunctionAnalyzerMixin:
 
     @classmethod
     def _junction_nested_call_result(cls, members: tuple[SemanticType, ...], result_type: SemanticType) -> SemanticType:
-        for index, member_type in enumerate(members):
-            if isinstance(member_type, JunctionType):
-                return JunctionType(
-                    member_type.mode,
-                    tuple(
-                        cls._junction_nested_call_result((*members[:index], child, *members[index + 1 :]), result_type)
-                        for child in member_type.members
-                    ),
-                )
-        return result_type
+        nested = [(index, member) for index, member in enumerate(members) if isinstance(member, JunctionType)]
+        if not nested:
+            return result_type
+        combinations = [members]
+        for index, junction in nested:
+            combinations = [
+                (*combo[:index], child, *combo[index + 1 :]) for combo in combinations for child in junction.members
+            ]
+        return JunctionType(
+            nested[0][1].mode,
+            tuple(cls._junction_nested_call_result(combo, result_type) for combo in combinations),
+        )
 
     @classmethod
     def _junction_callable_members(cls, semantic_type: SemanticType) -> tuple[FunctionType, ...] | None:

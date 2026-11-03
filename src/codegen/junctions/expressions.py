@@ -1194,15 +1194,17 @@ class JunctionCodegenMixin:
         return function
 
     def _emit_junction_literal(self, node: ASTNode) -> ir.Value:
-        junction_type = self._node_semantic_type(node)
+        junction_type = self._substitute_type(self._node_semantic_type(node), self._type_substitutions)
         if not isinstance(junction_type, JunctionType):
             raise self._error("Junction literal has no junction semantic type")
 
         members: list[tuple[ir.Value, SemanticType, bool]] = []
         resolved_types = node.metadata.get("junction_resolved_member_types", ())
         for index, child in enumerate(node.children):
-            actual_type = self._node_semantic_type(child)
-            member_type = resolved_types[index] if index < len(resolved_types) else actual_type
+            actual_type = self._substitute_type(self._node_semantic_type(child), self._type_substitutions)
+            member_type = self._substitute_type(
+                resolved_types[index] if index < len(resolved_types) else actual_type, self._type_substitutions
+            )
             if member_type is None:
                 raise self._error("Junction member is missing semantic type")
             protocol_retype = isinstance(actual_type, (OptionType, ResultType)) and self._junction_protocol_conversion(

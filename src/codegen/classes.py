@@ -12,9 +12,11 @@ from src.analyzer.types import (
     ArrayType,
     ClassType,
     CollectionType,
+    EntryType,
     FunctionType,
     GenericType,
     IteratorType,
+    JunctionType,
     MapType,
     NONE,
     OptionType,
@@ -41,6 +43,8 @@ class ClassCodegenMixin:
                 receiver_class = getattr(receiver_symbol, "name", None) or receiver_name
                 if receiver_class is None:
                     continue
+                if receiver_symbol is not None and self._analysis["symbols"].get(receiver_class) is not receiver_symbol:
+                    receiver_class = receiver_symbol.codegen_name or receiver_class
                 method_arguments = tuple(arguments)
                 if self._has_type_parameter(method_arguments):
                     continue
@@ -747,6 +751,11 @@ class ClassCodegenMixin:
                 ClassCodegenMixin._substitute_type(semantic_type.key, substitutions),
                 ClassCodegenMixin._substitute_type(semantic_type.value, substitutions),
             )
+        if isinstance(semantic_type, JunctionType):
+            return JunctionType(
+                semantic_type.mode,
+                tuple(ClassCodegenMixin._substitute_type(member, substitutions) for member in semantic_type.members),
+            )
         if isinstance(semantic_type, OptionType):
             return OptionType(ClassCodegenMixin._substitute_type(semantic_type.inner, substitutions))
         if isinstance(semantic_type, ResultType):
@@ -756,6 +765,11 @@ class ClassCodegenMixin:
             )
         if isinstance(semantic_type, IteratorType):
             return IteratorType(ClassCodegenMixin._substitute_type(semantic_type.element, substitutions))
+        if isinstance(semantic_type, EntryType):
+            return EntryType(
+                ClassCodegenMixin._substitute_type(semantic_type.elements[0], substitutions),
+                ClassCodegenMixin._substitute_type(semantic_type.elements[1], substitutions),
+            )
         if isinstance(semantic_type, TupleType):
             return TupleType(
                 tuple(ClassCodegenMixin._substitute_type(item, substitutions) for item in semantic_type.elements),

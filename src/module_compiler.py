@@ -96,7 +96,7 @@ def analyze_module_graph(graph: ModuleGraph, source_dir: Path) -> dict[str, Any]
             for name, symbol in class_symbols.items()
             if name in referenced_class_names and name not in local_class_names
         }
-    _propagate_module_specializations(graph, analyses)
+    _propagate_module_specializations(graph, analyses, source_dir)
     class_specializations = {
         symbol.codegen_name: analysis.get("module_class_specializations", {}).get(symbol.name, set())
         for analysis in analyses.values()
@@ -256,7 +256,7 @@ def _generic_specialization_too_deep(semantic_type: SemanticType) -> bool:
     return False
 
 
-def _propagate_module_specializations(graph: ModuleGraph, analyses: dict[str, Any]) -> None:
+def _propagate_module_specializations(graph: ModuleGraph, analyses: dict[str, Any], source_dir: Path) -> None:
     owners: dict[str, tuple[str, str, FunctionSymbol | ClassSymbol]] = {}
     record_owners: dict[str, tuple[str, RecordSymbol]] = {}
     for module_name, unit in graph.modules.items():
@@ -333,9 +333,17 @@ def _propagate_module_specializations(graph: ModuleGraph, analyses: dict[str, An
         arguments: tuple[Any, ...],
         method_owner_name: str | None,
         slot_root: str | None,
+        origin: ASTNode,
     ) -> None:
         if any(_generic_specialization_too_deep(argument) for argument in arguments):
-            raise TypeMismatchError(f"Generic specialization of '{method_name}' recursively expands type arguments")
+            token = origin.token
+            error = TypeMismatchError(
+                f"Generic specialization of '{method_name}' recursively expands type arguments",
+                token.line if token is not None else None,
+                token.column if token is not None else None,
+            )
+            attach_filename(error, graph.modules[caller_name].path.relative_to(source_dir).as_posix())
+            raise error
         if any(_contains_type_parameter(argument) for argument in arguments):
             return
 
@@ -378,9 +386,14 @@ def _propagate_module_specializations(graph: ModuleGraph, analyses: dict[str, An
             slot_roots = analyses[module_name].setdefault("module_class_method_slot_roots", {})
             slot_roots.setdefault(class_name, {}).setdefault(method_name, {})[arguments] = root
         caller_specializations = analyses[caller_name].setdefault("module_class_method_specializations", {})
-        caller_specializations.setdefault(receiver_source, {}).setdefault(method_name, set()).add(arguments)
+        caller_class_name = (
+            receiver_source
+            if analyses[caller_name]["symbols"].get(receiver_source) is receiver_symbol
+            else receiver_symbol.codegen_name or receiver_source
+        )
+        caller_specializations.setdefault(caller_class_name, {}).setdefault(method_name, set()).add(arguments)
         caller_slot_roots = analyses[caller_name].setdefault("module_class_method_slot_roots", {})
-        caller_slot_roots.setdefault(receiver_source, {}).setdefault(method_name, {})[arguments] = root
+        caller_slot_roots.setdefault(caller_class_name, {}).setdefault(method_name, {})[arguments] = root
         for codegen_name, (candidate_module, candidate_name, candidate_symbol) in owners.items():
             if not isinstance(candidate_symbol, ClassSymbol):
                 continue
@@ -409,7 +422,7 @@ def _propagate_module_specializations(graph: ModuleGraph, analyses: dict[str, An
                 CodeGenerator._substitute_type(argument, substitutions) for argument in method_arguments
             )
             record_junction_method_specialization(
-                caller_name, receiver_name, method_name, concrete_arguments, method_owner, slot_root
+                caller_name, receiver_name, method_name, concrete_arguments, method_owner, slot_root, call
             )
         if call.type == ASTType.CALL_EXPRESSION and call.metadata.get("resolved_method_owner"):
             method_arguments = tuple(call.metadata.get("resolved_type_arguments", ()))
@@ -425,6 +438,7 @@ def _propagate_module_specializations(graph: ModuleGraph, analyses: dict[str, An
                     concrete_arguments,
                     call.metadata["resolved_method_owner"],
                     call.metadata.get("virtual_slot_root"),
+                    call,
                 )
 
     def propagate_decorator_specializations(
@@ -461,6 +475,7 @@ def _propagate_module_specializations(graph: ModuleGraph, analyses: dict[str, An
                         tuple(arguments),
                         method_owner,
                         slot_root,
+                        node,
                     )
                 arguments = tuple(node.metadata.get("resolved_type_arguments", ()))
                 signature = node.metadata.get("specialized_signature")
@@ -499,14 +514,15 @@ def _propagate_module_specializations(graph: ModuleGraph, analyses: dict[str, An
                                     candidate_name,
                                     candidate_symbol,
                                 ) in owners.items():
-                                    if not isinstance(candidate_symbol, ClassSymbol) or (
-                                        candidate_symbol.codegen_name != method_owner_symbol.codegen_name
-                                        and method_owner_symbol.name not in candidate_symbol.mro
-                                        and not any(
-                                            base.codegen_name == method_owner_symbol.codegen_name
-                                            for base in candidate_symbol.base_symbols.values()
-                                        )
-                                    ):
+                                    if not isinstance(candidate_symbol, ClassSymbol):
+                                        continue
+                                    pending_bases = list(candidate_symbol.base_symbols.values())
+                                    inherits_method = candidate_symbol.codegen_name == method_owner_symbol.codegen_name
+                                    while pending_bases and not inherits_method:
+                                        base = pending_bases.pop()
+                                        inherits_method = base.codegen_name == method_owner_symbol.codegen_name
+                                        pending_bases.extend(base.base_symbols.values())
+                                    if not inherits_method:
                                         continue
                                     method_slot_specializations.setdefault(codegen_name, {}).setdefault(
                                         method.name, {}
@@ -639,11 +655,16 @@ def _propagate_module_specializations(graph: ModuleGraph, analyses: dict[str, An
             seen_slots.add(id(symbol))
             if isinstance(symbol, ClassSymbol):
                 methods = method_slot_specializations.get(symbol.codegen_name or "", {})
+                class_name = (
+                    symbol.name
+                    if analysis["symbols"].get(symbol.name) is symbol
+                    else symbol.codegen_name or symbol.name
+                )
                 for method_name, specializations in methods.items():
                     analysis.setdefault("module_class_method_specializations", {}).setdefault(
-                        symbol.name, {}
+                        class_name, {}
                     ).setdefault(method_name, set()).update(specializations)
-                    analysis.setdefault("module_class_method_slot_roots", {}).setdefault(symbol.name, {}).setdefault(
+                    analysis.setdefault("module_class_method_slot_roots", {}).setdefault(class_name, {}).setdefault(
                         method_name, {}
                     ).update(specializations)
                 pending.extend(symbol.base_symbols.values())

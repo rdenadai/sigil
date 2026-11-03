@@ -79,6 +79,41 @@ fn main() -> None:
 
 
 @E2E_SKIP
+def test_native_compiler_constructs_junction_from_generic_value(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn wrap[T](value: T) -> any[T]:
+    return any(value)
+
+fn main() -> None:
+    print(wrap[int32](7))
+""",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "any(7)\n"
+
+
+@E2E_SKIP
+def test_native_compiler_stores_junction_from_generic_value(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn wrap[T](value: T) -> any[T]:
+    let choices: any[T] = any(value)
+    return choices
+
+fn main() -> None:
+    print(wrap[int32](7))
+""",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "any(7)\n"
+
+
+@E2E_SKIP
 def test_native_compiler_preserves_scalar_method_nested_argument_modes(tmp_path: Path) -> None:
     result = run_program(
         tmp_path,
@@ -98,6 +133,44 @@ fn main() -> None:
 
     assert result.returncode == 0, result.stderr
     assert result.stdout == "any(all(2, 3), all(4, 5))\n"
+
+
+@E2E_SKIP
+def test_native_compiler_preserves_nested_shape_with_two_distributed_arguments(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn add(left: int32, right: int32) -> int32:
+    return left + right
+
+fn main() -> None:
+    let left: any[all[int32]] = any(all(1, 2), all(3, 4))
+    let right: any[int32] = any(10, 20)
+    print(add(left, right))
+""",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "any(all(11, 12), all(21, 22), all(13, 14), all(23, 24))\n"
+
+
+@E2E_SKIP
+def test_native_compiler_preserves_modes_from_both_nested_arguments(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn add(left: int32, right: int32) -> int32:
+    return left + right
+
+fn main() -> None:
+    let left: any[all[int32]] = any(all(1, 2))
+    let right: all[any[int32]] = all(any(10, 20))
+    print(add(left, right))
+""",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "any(all(11, 21, 12, 22))\n"
 
 
 @E2E_SKIP

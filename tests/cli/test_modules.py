@@ -41,6 +41,26 @@ def test_check_resolves_local_exported_function(
     assert not build_dir.exists()
 
 
+def test_check_locates_recursive_method_specialization_in_imported_module(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "box.sl").write_text(
+        "export class Box:\n"
+        "    pub fn grow[T](self, value: T) -> int32:\n"
+        "        return self.grow[list[T]]([value])\n",
+        encoding="utf-8",
+    )
+    source = tmp_path / "main.sl"
+    source.write_text("from box import Box\nfn main() -> None:\n    print(Box().grow[int32](1))\n", encoding="utf-8")
+    build_dir = tmp_path / "build"
+
+    payload = check_program(monkeypatch, capsys, source, build_dir)
+
+    diagnostic = next(item for item in payload["diagnostics"] if "recursively expands" in item["message"])
+    assert (diagnostic["file"], diagnostic["line"], diagnostic["column"]) == ("box.sl", 3, 20)
+    assert not build_dir.exists()
+
+
 @pytest.mark.parametrize(
     ("statement", "message"),
     [
