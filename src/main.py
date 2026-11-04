@@ -273,6 +273,7 @@ def main():
     link_command = [c_compiler(), str(obj_path)]
     runtime_sources = (
         "ownership.c",
+        "junctions.c",
         "arrays.c",
         "lists.c",
         "tuples.c",

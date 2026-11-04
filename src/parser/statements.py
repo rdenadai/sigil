@@ -51,7 +51,13 @@ class StatementParserMixin(DeclarationStatementParserMixin):
             if (next_t := self._current_token()) and (
                 next_t.type in COLLECTION_ANNOTATIONS
                 or (
-                    next_t.type in {TokenIdentifier.IDENTIFIER, TokenKeyword.UNION}
+                    next_t.type
+                    in {
+                        TokenIdentifier.IDENTIFIER,
+                        TokenKeyword.UNION,
+                        TokenKeyword.ANY,
+                        TokenKeyword.ALL,
+                    }
                     and self._next_token() is not None
                     and self._next_token().type == TokenDelimiter.LBRACKET
                 )
@@ -539,10 +545,13 @@ class StatementParserMixin(DeclarationStatementParserMixin):
                     and self._next_token() is not None
                     and self._next_token().type == TokenDelimiter.LBRACKET
                 )
-                if token_an.type in COLLECTION_ANNOTATIONS or is_named_generic:
+                is_junction_type = token_an.type in {TokenKeyword.ANY, TokenKeyword.ALL}
+                if token_an.type in COLLECTION_ANNOTATIONS or is_named_generic or is_junction_type:
                     return_type_node = self._parse_type()
                     if return_type_node.value in COLLECTION_ANNOTATIONS:
                         attr_type = return_type_node.value
+                    elif return_type_node.type == ASTType.JUNCTION_TYPE:
+                        attr_type = TokenAnnotationTypes.OBJECT
                     else:
                         attr_type = TokenAnnotationTypes.OBJECT
                         return_type_name = str(return_type_node.value)

@@ -4,6 +4,7 @@ from src.codegen.base import CodegenBase, CodegenError
 from src.codegen.casts import CastCodegenMixin
 from src.codegen.classes import ClassCodegenMixin
 from src.codegen.decorators import DecoratorCodegenMixin
+from src.codegen.junctions import JunctionCallsCodegenMixin, JunctionCodegenMixin
 from src.codegen.records import RecordCodegenMixin
 from src.codegen.protocols import ProtocolCodegenMixin
 from src.codegen.collections import CollectionCodegenMixin
@@ -13,6 +14,8 @@ from src.codegen.statements import StatementCodegenMixin
 
 
 class CodeGenerator(
+    JunctionCallsCodegenMixin,
+    JunctionCodegenMixin,
     DecoratorCodegenMixin,
     ClassCodegenMixin,
     RecordCodegenMixin,

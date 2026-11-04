@@ -23,6 +23,7 @@ from src.analyzer.types import (
     INT32,
     INT64,
     NONE,
+    JunctionType,
     STRING,
     ClassType,
     CollectionType,
@@ -84,6 +85,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             declared_hint
             if isinstance(declared_hint, FunctionType)
             or isinstance(declared_hint, ResultType)
+            or isinstance(declared_hint, OptionType)
             or isinstance(declared_hint, (ArrayType, CollectionType, MapType, TupleType))
             or self._nested_result_context(declared_hint) is not None
             or value_node.type == ASTType.TRY_EXPRESSION
@@ -709,6 +711,10 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             bindings = (iterable_type.element,)
         elif isinstance(iterable_type, IteratorType):
             bindings = (INT64, iterable_type.element) if len(iterators) == 2 else (iterable_type.element,)
+        elif isinstance(iterable_type, JunctionType):
+            if len(iterators) != 1:
+                self._raise_error("Junction iteration requires one binding", node, TypeMismatchError)
+            bindings = (JunctionType(iterable_type.mode, iterable_type.members),)
         elif isinstance(iterable_type, MapType):
             self._raise_error("map iteration is not supported", iterable, TypeMismatchError)
         elif isinstance(iterable_type, TupleType):

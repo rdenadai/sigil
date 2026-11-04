@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from src.analyzer.symbols import ClassSymbol
+from src.analyzer.schema import TypeMismatchError
+from src.analyzer.symbols import ClassSymbol, ProtocolSymbol
 from src.analyzer.types import (
     AssociatedType,
     ArrayType,
@@ -11,6 +12,7 @@ from src.analyzer.types import (
     FunctionType,
     GenericType,
     IteratorType,
+    JunctionType,
     MapType,
     OptionType,
     ProtocolType,
@@ -26,13 +28,31 @@ from src.parser.schema import ASTNode, ASTType
 
 
 class GenericAnalyzerMixin:
-    def _bound_protocol(self, bound: object, node: ASTNode) -> tuple[object, tuple[SemanticType, ...]]:
+    def _bound_protocol_symbol(self, name: str, owner: object):
+        for module in self.modules.values():
+            symbols = (*module.members.values(), *module.codegen_symbols.values())
+            if any(candidate is owner for candidate in symbols):
+                protocol = next(
+                    (
+                        candidate
+                        for candidate in symbols
+                        if isinstance(candidate, ProtocolSymbol) and candidate.name == name
+                    ),
+                    None,
+                )
+                if protocol is not None:
+                    return protocol
+        return self.current_scope.lookup(name)
+
+    def _bound_protocol(
+        self, bound: object, node: ASTNode, owner: object = None
+    ) -> tuple[object, tuple[SemanticType, ...]]:
         if isinstance(bound, ASTNode):
             bound_type = self._type_from_ast(bound)
-            protocol = self.current_scope.lookup(str(bound.value))
+            protocol = self._bound_protocol_symbol(str(bound.value), owner)
             arguments = bound_type.arguments if isinstance(bound_type, GenericType) else ()
         else:
-            protocol = self.current_scope.lookup(bound) if bound else None
+            protocol = self._bound_protocol_symbol(str(bound), owner) if bound else None
             arguments = ()
         if protocol is None:
             self._raise_error(f"Unknown protocol bound '{bound}'", node)
@@ -51,11 +71,11 @@ class GenericAnalyzerMixin:
             if bound is None:
                 continue
             if not isinstance(bound, ASTNode):
-                protocol = self.current_scope.lookup(bound)
+                protocol = self._bound_protocol_symbol(str(bound), symbol)
                 if protocol is None or not isinstance(protocol.type, ProtocolType):
                     self._raise_error(f"Unknown protocol bound '{bound}'", node)
             else:
-                self._bound_protocol(bound, node)
+                self._bound_protocol(bound, node, symbol)
 
     def _validate_type_parameter_bounds(self, symbol: object, bindings: dict[str, SemanticType], node: ASTNode) -> None:
         self._validate_type_parameter_bound_names(symbol, node)
@@ -64,7 +84,7 @@ class GenericAnalyzerMixin:
         ):
             if bound is None:
                 continue
-            protocol, arguments = self._bound_protocol(bound, node)
+            protocol, arguments = self._bound_protocol(bound, node, symbol)
             value = bindings[name]
             if isinstance(value, TypeParameterType):
                 source = self._type_parameter_bound_type(value.name)
@@ -165,19 +185,25 @@ class GenericAnalyzerMixin:
         )
         inferred: dict[str, SemanticType] = {}
         parameters = signature.parameters[1:] if signature.parameter_names[:1] == ("self",) else signature.parameters
-        for parameter, argument in zip(
-            parameters, self._call_argument_types(node, parameters, signature.parameter_names), strict=True
-        ):
-            if argument is not None:
-                self._infer_type_arguments(parameter, argument, inferred, node)
-        if self._expected_expression_type is not None:
-            self._infer_type_arguments(signature.returns, self._expected_expression_type, inferred, node)
+        argument_nodes = self._call_argument_nodes(node, parameters, signature.parameter_names)
+        if not explicit_nodes:
+            for parameter, argument in zip(parameters, argument_nodes, strict=True):
+                if argument is not None and not (argument.type == ASTType.JUNCTION_LITERAL and not argument.children):
+                    self._infer_type_arguments(parameter, self._node_type(argument), inferred, node)
+            if self._expected_expression_type is not None:
+                self._infer_type_arguments(signature.returns, self._expected_expression_type, inferred, node)
         bindings.update({name: bindings.get(name, value) for name, value in inferred.items()})
         for name in type_parameters:
             if name not in bindings or isinstance(bindings[name], UnknownType):
                 self._raise_error(f"Could not infer type parameter '{name}'", node)
         self._validate_type_parameter_bounds(symbol, bindings, node)
         specialized = self._substitute_type(signature, bindings)
+        for parameter in specialized.parameters:
+            self._validate_complex_collection_types(parameter, node)
+        self._validate_complex_collection_types(specialized.returns, node)
+        declaration = getattr(symbol, "declaration", None)
+        if isinstance(declaration, ASTNode):
+            self._deferred_generic_collection_checks.append((declaration, dict(bindings), node))
         node.metadata["resolved_type_arguments"] = tuple(bindings[name] for name in type_parameters)
         node.metadata["specialized_signature"] = specialized
         return specialized
@@ -201,13 +227,15 @@ class GenericAnalyzerMixin:
         )
         parameters = signature.parameters[1:] if signature.parameter_names[:1] == ("self",) else signature.parameters
         for argument in node.children:
-            self._safe_visit(argument.children[0] if argument.type == ASTType.NAMED_ARGUMENT else argument)
+            value = argument.children[0] if argument.type == ASTType.NAMED_ARGUMENT else argument
+            if value.type != ASTType.JUNCTION_LITERAL or value.children:
+                self._safe_visit(value)
         inferred: dict[str, SemanticType] = {}
         for parameter, argument in zip(
-            parameters, self._call_argument_types(node, parameters, signature.parameter_names), strict=True
+            parameters, self._call_argument_nodes(node, parameters, signature.parameter_names), strict=True
         ):
-            if argument is not None:
-                self._infer_type_arguments(parameter, argument, inferred, node)
+            if argument is not None and not (argument.type == ASTType.JUNCTION_LITERAL and not argument.children):
+                self._infer_type_arguments(parameter, self._node_type(argument), inferred, node)
         if (
             isinstance(self._expected_expression_type, GenericType)
             and self._expected_expression_type.base == symbol.type
@@ -219,6 +247,8 @@ class GenericAnalyzerMixin:
                 self._raise_error(f"Could not infer type parameter '{name}'", node)
         self._validate_type_parameter_bounds(symbol, bindings, node)
         resolved = tuple(bindings[name] for name in type_parameters)
+        class_bindings = dict(zip(type_parameters, resolved, strict=True))
+        self._deferred_generic_class_checks.append((symbol, class_bindings, node))
         specialized = self._substitute_type(signature, bindings)
         specialized = FunctionType(
             specialized.name,
@@ -231,9 +261,33 @@ class GenericAnalyzerMixin:
         node.metadata["specialized_signature"] = specialized
         return specialized
 
+    def _validate_specialized_generic_class(
+        self, symbol: ClassSymbol, class_bindings: dict[str, SemanticType], node: ASTNode
+    ) -> None:
+        for attribute in symbol.attributes.values():
+            self._validate_complex_collection_types(self._substitute_type(attribute.type, class_bindings), node)
+        for method in symbol.methods.values():
+            method_bindings = {
+                name: value for name, value in class_bindings.items() if name not in method.type_parameters
+            }
+            specialized_method = self._substitute_type(method.type, method_bindings)
+            for parameter in specialized_method.parameters:
+                self._validate_complex_collection_types(parameter, node)
+            self._validate_complex_collection_types(specialized_method.returns, node)
+            if isinstance(method.declaration, ASTNode):
+                self._deferred_generic_collection_checks.append((method.declaration, method_bindings, node))
+
     def _call_argument_types(
         self, node: ASTNode, parameters: tuple[SemanticType, ...], names: tuple[str, ...]
     ) -> list[SemanticType | None]:
+        return [
+            self._node_type(value) if value is not None else None
+            for value in self._call_argument_nodes(node, parameters, names)
+        ]
+
+    def _call_argument_nodes(
+        self, node: ASTNode, parameters: tuple[SemanticType, ...], names: tuple[str, ...]
+    ) -> list[ASTNode | None]:
         values: list[ASTNode | None] = [None] * len(parameters)
         names = names[1:] if names[:1] == ("self",) else names
         indices = {name: index for index, name in enumerate(names)}
@@ -246,7 +300,7 @@ class GenericAnalyzerMixin:
             elif position < len(values):
                 values[position] = argument
                 position += 1
-        return [self._node_type(value) if value is not None else None for value in values]
+        return values
 
     def _visit_call_arguments(self, node: ASTNode, signature: FunctionType) -> list[ASTNode]:
         """Visit arguments with parameter types available as expected context."""
@@ -279,6 +333,16 @@ class GenericAnalyzerMixin:
         *,
         error_code: str | None = None,
     ) -> None:
+        if isinstance(expected, TypeParameterType) and isinstance(actual, JunctionType):
+            if not actual.members or any(member != actual.members[0] for member in actual.members[1:]):
+                self._raise_error(
+                    f"Cannot infer type parameter '{expected.name}' from heterogeneous junction",
+                    node,
+                    TypeMismatchError,
+                    code=error_code,
+                )
+            self._infer_type_arguments(expected, actual.members[0], bindings, node, error_code=error_code)
+            return
         if isinstance(expected, (TypeParameterType, AssociatedType)):
             previous = bindings.get(expected.name)
             if previous is not None and isinstance(previous, TypeParameterType):
@@ -308,6 +372,44 @@ class GenericAnalyzerMixin:
         )
         if isinstance(expected, ClassValueType) and isinstance(actual, ClassValueType):
             self._infer_type_arguments(expected.instance, actual.instance, bindings, node)
+            return
+        if isinstance(expected, JunctionType) and isinstance(actual, JunctionType) and expected.mode == actual.mode:
+            if len(expected.members) == 1:
+                expected_member = expected.members[0]
+                if isinstance(expected_member, TypeParameterType) and any(
+                    member != actual.members[0] for member in actual.members[1:]
+                ):
+                    self._raise_error(
+                        f"Cannot infer type parameter '{expected_member.name}' from heterogeneous junction",
+                        node,
+                        TypeMismatchError,
+                        code=error_code,
+                    )
+                for member in actual.members:
+                    self._infer_type_arguments(expected_member, member, bindings, node)
+            else:
+                fixed = [member for member in expected.members if not self._contains_type_parameter(member)]
+                remaining = [
+                    member
+                    for member in dict.fromkeys(actual.members)
+                    if not any(self._junction_member_assignable(allowed, member, node) for allowed in fixed)
+                ]
+                generic = [member for member in expected.members if self._contains_type_parameter(member)]
+                generic.sort(key=lambda member: isinstance(member, TypeParameterType))
+                for expected_member in generic:
+                    match = next(
+                        (
+                            member
+                            for member in remaining
+                            if isinstance(expected_member, TypeParameterType)
+                            or type(expected_member) is type(member)
+                            and (not isinstance(expected_member, GenericType) or expected_member.base == member.base)
+                        ),
+                        None,
+                    )
+                    if match is not None:
+                        remaining.remove(match)
+                        self._infer_type_arguments(expected_member, match, bindings, node)
             return
         for type_class, fields in pairs:
             if isinstance(expected, type_class) and isinstance(actual, type_class):
@@ -344,6 +446,11 @@ class GenericAnalyzerMixin:
             )
         if isinstance(semantic_type, ClassValueType):
             return ClassValueType(self._substitute_type(semantic_type.instance, bindings))
+        if isinstance(semantic_type, JunctionType):
+            return JunctionType(
+                semantic_type.mode,
+                tuple(self._substitute_type(member, bindings) for member in semantic_type.members),
+            )
         if isinstance(semantic_type, ArrayType):
             return ArrayType(self._substitute_type(semantic_type.element, bindings), semantic_type.length)
         if isinstance(semantic_type, CollectionType):

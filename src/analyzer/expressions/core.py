@@ -200,6 +200,8 @@ class ExpressionAnalyzerMixin(
                 self._raise_error(f"Function '{node.value}' is not generic", node)
             self._record_type(node, symbol.type)
             return node
+        if node.metadata.get("type_arguments"):
+            self._raise_error("Type arguments require a function", node)
         if getattr(symbol, "codegen_name", None) is not None:
             node.metadata["codegen_name"] = symbol.codegen_name
             if getattr(self, "_literal_expansion_stack", ()) and not node.metadata.get("local_function"):

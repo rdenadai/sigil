@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from llvmlite import ir
 
-from src.analyzer.symbols import ClassSymbol
+from src.analyzer.symbols import ClassSymbol, module_codegen_prefix
 from src.analyzer.types import (
     BOOL,
     BYTE,
     CHAR,
+    COMPLEX,
     FLOAT32,
     FLOAT64,
     INT8,
@@ -19,27 +20,31 @@ from src.analyzer.types import (
     ArrayType,
     ClassType,
     CollectionType,
+    FunctionType,
     GenericType,
     RecordType,
     MapType,
     OptionType,
+    RangeType,
     ResultType,
     SemanticType,
     TupleType,
     IteratorType,
 )
+from src.parser.schema import ASTNode
 
 
 class TypeOpsCodegenMixin:
     """Emit immutable descriptors for concrete scalar values."""
 
-    def _type_ops_descriptor(self, semantic_type: SemanticType) -> ir.GlobalVariable:
+    def _type_ops_descriptor(self, semantic_type: SemanticType, *, allow_complex: bool = False) -> ir.GlobalVariable:
+        supported_complex = allow_complex and self._type_ops_contains_complex(semantic_type)
+        if not self._type_ops_supported(semantic_type) and not supported_complex:
+            raise self._error(f"TypeOps does not support '{semantic_type}' yet")
         descriptor = self._type_ops_cache.get(semantic_type)
         if descriptor is not None:
             return descriptor
 
-        if not self._type_ops_supported(semantic_type):
-            raise self._error(f"TypeOps does not support '{semantic_type}' yet")
         self._ensure_type_ops_type()
         callbacks = self._emit_type_ops_callbacks(semantic_type)
         descriptor = ir.GlobalVariable(self.module, self._type_ops_type, name=f".sigil.typeops.{semantic_type}")
@@ -73,8 +78,10 @@ class TypeOpsCodegenMixin:
                 isinstance(semantic_type, TupleType)
                 and all(self._type_ops_supported(element, seen) for element in semantic_type.elements)
             )
-            or isinstance(semantic_type, IteratorType)
+            or isinstance(semantic_type, (IteratorType, RangeType))
+            or isinstance(semantic_type, FunctionType)
             or isinstance(semantic_type, (CollectionType, MapType, ClassType))
+            or self._protocol_value_type(semantic_type)
             or (isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, ClassType))
             or (isinstance(semantic_type, RecordType) and self._record_typeops_supported(semantic_type, seen))
             or (
@@ -98,6 +105,8 @@ class TypeOpsCodegenMixin:
             seen.remove(layout_name)
 
     def _type_ops_copy_owns(self, semantic_type: SemanticType) -> bool:
+        if semantic_type in {COMPLEX, STRING} or self._protocol_value_type(semantic_type):
+            return True
         if isinstance(semantic_type, (CollectionType, MapType, RecordType)) or (
             isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, RecordType)
         ):
@@ -108,7 +117,9 @@ class TypeOpsCodegenMixin:
             return True
         if isinstance(semantic_type, TupleType) and semantic_type.variadic:
             return True
-        if isinstance(semantic_type, IteratorType):
+        if isinstance(semantic_type, (IteratorType, RangeType)):
+            return True
+        if isinstance(semantic_type, FunctionType):
             return True
         if isinstance(semantic_type, ArrayType):
             return True
@@ -124,7 +135,31 @@ class TypeOpsCodegenMixin:
         callbacks = self._type_ops_callbacks_cache.get(semantic_type)
         if callbacks is not None:
             return callbacks
-        if semantic_type in {NONE, BOOL, BYTE, CHAR, INT8, INT32, INT64, FLOAT32, FLOAT64, STRING}:
+        pointer = ir.IntType(8).as_pointer()
+        suffix = str(semantic_type)
+        declared = (
+            self._new_type_ops_function(f".sigil.typeops.{suffix}.copy", ir.VoidType(), (pointer, pointer)),
+            self._new_type_ops_function(f".sigil.typeops.{suffix}.retain", ir.VoidType(), (pointer,)),
+            self._new_type_ops_function(f".sigil.typeops.{suffix}.release", ir.VoidType(), (pointer,)),
+            self._new_type_ops_function(f".sigil.typeops.{suffix}.freeze", ir.IntType(1), (pointer,)),
+            self._new_type_ops_function(f".sigil.typeops.{suffix}.equal", ir.IntType(1), (pointer, pointer)),
+            self._new_type_ops_function(f".sigil.typeops.{suffix}.hash", ir.IntType(64), (pointer,)),
+        )
+        if isinstance(
+            semantic_type,
+            (ClassType, OptionType, ResultType, TupleType, ArrayType, CollectionType, MapType, RecordType),
+        ) or (isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, (ClassType, RecordType))):
+            content_equal = self._new_type_ops_function(
+                f".sigil.typeops.{suffix}.content_equal", ir.IntType(1), (pointer, pointer)
+            )
+        else:
+            content_equal = declared[4]
+        self._type_ops_callbacks_cache[semantic_type] = (*declared, content_equal)
+        if semantic_type == COMPLEX:
+            callbacks = self._emit_complex_type_ops()
+        elif self._protocol_value_type(semantic_type):
+            callbacks = self._emit_protocol_type_ops(semantic_type)
+        elif semantic_type in {NONE, BOOL, BYTE, CHAR, INT8, INT32, INT64, FLOAT32, FLOAT64, STRING}:
             callbacks = self._emit_scalar_type_ops(semantic_type)
         elif isinstance(semantic_type, ArrayType):
             callbacks = self._emit_handle_type_ops(semantic_type)
@@ -138,8 +173,10 @@ class TypeOpsCodegenMixin:
                 if semantic_type.variadic
                 else self._emit_tuple_type_ops(semantic_type)
             )
-        elif isinstance(semantic_type, IteratorType):
+        elif isinstance(semantic_type, (IteratorType, RangeType)):
             callbacks = self._emit_handle_type_ops(semantic_type)
+        elif isinstance(semantic_type, FunctionType):
+            callbacks = self._emit_callable_type_ops(semantic_type)
         elif isinstance(semantic_type, RecordType) or (
             isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, RecordType)
         ):
@@ -342,6 +379,8 @@ class TypeOpsCodegenMixin:
             if isinstance(semantic_type, ClassType)
             else self._specialized_class_name(semantic_type.base.name, semantic_type.arguments)
         )
+        base_symbol = self._class_symbol_by_name(static_name.split(".", 1)[0])
+        base_source_name = base_symbol.name if isinstance(base_symbol, ClassSymbol) else static_name
         static_type = self._class_types[static_layout]
         left = builder.load(builder.bitcast(function.args[0], pointer.as_pointer()))
         right = builder.load(builder.bitcast(function.args[1], pointer.as_pointer()))
@@ -360,8 +399,10 @@ class TypeOpsCodegenMixin:
         merge_block = function.append_basic_block("content_equal_merge")
         candidates = []
         for candidate_name in self._vtable_globals:
-            symbol = self._analysis["symbols"].get(candidate_name.split(".", 1)[0])
-            if candidate_name == static_layout or (isinstance(symbol, ClassSymbol) and static_name in symbol.mro):
+            symbol = self._class_symbol_by_name(candidate_name.split(".", 1)[0])
+            if isinstance(symbol, ClassSymbol) and symbol.is_abstract:
+                continue
+            if candidate_name == static_layout or (isinstance(symbol, ClassSymbol) and base_source_name in symbol.mro):
                 candidates.append(candidate_name)
         check_blocks = [function.append_basic_block(f"content_equal_check_{index}") for index in range(len(candidates))]
         compare_blocks = [function.append_basic_block(f"content_equal_compare_{index}") for index in candidates]
@@ -469,6 +510,118 @@ class TypeOpsCodegenMixin:
         builder.ret(builder.load(result))
         hash_function = self._emit_sequence_hash(suffix, value_type, fields)
         return copy, retain, release, freeze, equal, hash_function
+
+    def _emit_protocol_type_ops(self, semantic_type: SemanticType) -> tuple[ir.Function, ...]:
+        pointer = ir.IntType(8).as_pointer()
+        value_type = self._llvm_type(semantic_type)
+        suffix = str(semantic_type)
+        retain_runtime = self.module.globals.get("sigil_protocol_retain") or ir.Function(
+            self.module,
+            ir.FunctionType(ir.VoidType(), (pointer, pointer)),
+            name="sigil_protocol_retain",
+        )
+        release_runtime = self.module.globals.get("sigil_protocol_release") or ir.Function(
+            self.module,
+            ir.FunctionType(ir.VoidType(), (pointer, pointer)),
+            name="sigil_protocol_release",
+        )
+
+        copy = self._new_type_ops_function(f".sigil.typeops.{suffix}.copy", ir.VoidType(), (pointer, pointer))
+        builder = ir.IRBuilder(copy.append_basic_block("entry"))
+        source = builder.load(builder.bitcast(copy.args[1], value_type.as_pointer()))
+        data = builder.extract_value(source, 0)
+        is_frozen = self.module.globals.get("sigil_class_is_frozen") or ir.Function(
+            self.module, ir.FunctionType(ir.IntType(8), (pointer,)), name="sigil_class_is_frozen"
+        )
+        frozen = builder.call(is_frozen, (data,))
+        builder.call(self._emit_protocol_snapshot_copy(semantic_type), copy.args)
+        clone = builder.load(builder.bitcast(copy.args[0], value_type.as_pointer()))
+        freeze_block = copy.append_basic_block("preserve_frozen")
+        ready_block = copy.append_basic_block("snapshot_ready")
+        builder.cbranch(builder.icmp_unsigned("!=", frozen, ir.Constant(frozen.type, 0)), freeze_block, ready_block)
+        builder.position_at_end(freeze_block)
+        class_freeze = self.module.globals.get("sigil_class_freeze") or ir.Function(
+            self.module, ir.FunctionType(ir.VoidType(), (pointer,)), name="sigil_class_freeze"
+        )
+        builder.call(class_freeze, (builder.extract_value(clone, 0),))
+        builder.branch(ready_block)
+        builder.position_at_end(ready_block)
+        builder.ret_void()
+
+        retain = self._new_type_ops_function(f".sigil.typeops.{suffix}.retain", ir.VoidType(), (pointer,))
+        builder = ir.IRBuilder(retain.append_basic_block("entry"))
+        value = builder.load(builder.bitcast(retain.args[0], value_type.as_pointer()))
+        builder.call(
+            retain_runtime,
+            (builder.extract_value(value, 0), builder.bitcast(builder.extract_value(value, 1), pointer)),
+        )
+        builder.ret_void()
+
+        release = self._new_type_ops_function(f".sigil.typeops.{suffix}.release", ir.VoidType(), (pointer,))
+        builder = ir.IRBuilder(release.append_basic_block("entry"))
+        value = builder.load(builder.bitcast(release.args[0], value_type.as_pointer()))
+        builder.call(
+            release_runtime,
+            (builder.extract_value(value, 0), builder.bitcast(builder.extract_value(value, 1), pointer)),
+        )
+        builder.ret_void()
+
+        freeze = self._new_type_ops_function(f".sigil.typeops.{suffix}.freeze", ir.IntType(1), (pointer,))
+        builder = ir.IRBuilder(freeze.append_basic_block("entry"))
+        class_freeze = self.module.globals.get("sigil_class_freeze") or ir.Function(
+            self.module, ir.FunctionType(ir.VoidType(), (pointer,)), name="sigil_class_freeze"
+        )
+        value = builder.load(builder.bitcast(freeze.args[0], value_type.as_pointer()))
+        builder.call(class_freeze, (builder.extract_value(value, 0),))
+        builder.ret(ir.Constant(ir.IntType(1), 1))
+
+        equal = self._new_type_ops_function(f".sigil.typeops.{suffix}.equal", ir.IntType(1), (pointer, pointer))
+        builder = ir.IRBuilder(equal.append_basic_block("entry"))
+        left = builder.load(builder.bitcast(equal.args[0], value_type.as_pointer()))
+        right = builder.load(builder.bitcast(equal.args[1], value_type.as_pointer()))
+        left_identity = self._emit_protocol_identity_value(builder, left)
+        right_identity = self._emit_protocol_identity_value(builder, right)
+        builder.ret(builder.icmp_unsigned("==", left_identity, right_identity))
+
+        hash_function = self._new_type_ops_function(f".sigil.typeops.{suffix}.hash", ir.IntType(64), (pointer,))
+        builder = ir.IRBuilder(hash_function.append_basic_block("entry"))
+        value = builder.load(builder.bitcast(hash_function.args[0], value_type.as_pointer()))
+        builder.ret(self._emit_protocol_identity_value(builder, value))
+        return copy, retain, release, freeze, equal, hash_function
+
+    def _emit_protocol_identity_value(self, builder: ir.IRBuilder, value: ir.Value) -> ir.Value:
+        pointer = ir.IntType(8).as_pointer()
+        witness = builder.extract_value(value, 1)
+        slot = len(witness.type.pointee.elements) - 1
+        callback = builder.load(
+            builder.gep(witness, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), slot)])
+        )
+        identity = ir.FunctionType(ir.IntType(64), (pointer,)).as_pointer()
+        return builder.call(builder.bitcast(callback, identity), (builder.extract_value(value, 0),))
+
+    def _emit_protocol_snapshot_copy(self, semantic_type: SemanticType) -> ir.Function:
+        pointer = ir.IntType(8).as_pointer()
+        function = self._new_type_ops_function(
+            f".sigil.typeops.{semantic_type}.snapshot", ir.VoidType(), (pointer, pointer)
+        )
+        if function.blocks:
+            return function
+        builder = ir.IRBuilder(function.append_basic_block("entry"))
+        protocol_type = self._llvm_type(semantic_type)
+        value = builder.load(builder.bitcast(function.args[1], protocol_type.as_pointer()))
+        data = builder.extract_value(value, 0)
+        witness = builder.extract_value(value, 1)
+        snapshot_slot = len(witness.type.pointee.elements) - 2
+        snapshot_pointer = builder.load(
+            builder.gep(witness, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), snapshot_slot)])
+        )
+        snapshot_type = ir.FunctionType(pointer, (pointer,)).as_pointer()
+        clone = builder.call(builder.bitcast(snapshot_pointer, snapshot_type), (data,))
+        builder.store(
+            builder.insert_value(value, clone, 0), builder.bitcast(function.args[0], protocol_type.as_pointer())
+        )
+        builder.ret_void()
+        return function
 
     def _emit_option_type_ops(self, semantic_type: OptionType) -> tuple[ir.Function, ...]:
         child = self._emit_type_ops_callbacks(semantic_type.inner)
@@ -676,6 +829,50 @@ class TypeOpsCodegenMixin:
         callbacks.append(hash_function)
         return tuple(callbacks)
 
+    def _emit_callable_type_ops(self, semantic_type: FunctionType) -> tuple[ir.Function, ...]:
+        pointer = ir.IntType(8).as_pointer()
+        value_type = self._llvm_type(semantic_type)
+        suffix = str(semantic_type)
+        copy = self._new_type_ops_function(f".sigil.typeops.{suffix}.copy", ir.VoidType(), (pointer, pointer))
+        builder = ir.IRBuilder(copy.append_basic_block("entry"))
+        value = builder.load(builder.bitcast(copy.args[1], value_type.as_pointer()))
+        builder.store(value, builder.bitcast(copy.args[0], value_type.as_pointer()))
+        retain_runtime = self.module.globals.get("sigil_closure_retain") or ir.Function(
+            self.module, ir.FunctionType(ir.VoidType(), (pointer,)), name="sigil_closure_retain"
+        )
+        builder.call(retain_runtime, (builder.extract_value(value, 1),))
+        builder.ret_void()
+
+        callbacks = [copy]
+        for operation in ("retain", "release"):
+            callback = self._new_type_ops_function(f".sigil.typeops.{suffix}.{operation}", ir.VoidType(), (pointer,))
+            builder = ir.IRBuilder(callback.append_basic_block("entry"))
+            value = builder.load(builder.bitcast(callback.args[0], value_type.as_pointer()))
+            runtime_name = f"sigil_closure_{operation}"
+            runtime = self.module.globals.get(runtime_name) or ir.Function(
+                self.module, ir.FunctionType(ir.VoidType(), (pointer,)), name=runtime_name
+            )
+            builder.call(runtime, (builder.extract_value(value, 1),))
+            builder.ret_void()
+            callbacks.append(callback)
+
+        freeze = self._new_type_ops_function(f".sigil.typeops.{suffix}.freeze", ir.IntType(1), (pointer,))
+        ir.IRBuilder(freeze.append_basic_block("entry")).ret(ir.Constant(ir.IntType(1), 1))
+        equal = self._new_type_ops_function(f".sigil.typeops.{suffix}.equal", ir.IntType(1), (pointer, pointer))
+        builder = ir.IRBuilder(equal.append_basic_block("entry"))
+        left = builder.load(builder.bitcast(equal.args[0], value_type.as_pointer()))
+        right = builder.load(builder.bitcast(equal.args[1], value_type.as_pointer()))
+        same_function = builder.icmp_unsigned("==", builder.extract_value(left, 0), builder.extract_value(right, 0))
+        same_environment = builder.icmp_unsigned("==", builder.extract_value(left, 1), builder.extract_value(right, 1))
+        builder.ret(builder.and_(same_function, same_environment))
+        hash_function = self._new_type_ops_function(f".sigil.typeops.{suffix}.hash", ir.IntType(64), (pointer,))
+        builder = ir.IRBuilder(hash_function.append_basic_block("entry"))
+        value = builder.load(builder.bitcast(hash_function.args[0], value_type.as_pointer()))
+        function_hash = builder.ptrtoint(builder.extract_value(value, 0), ir.IntType(64))
+        environment_hash = builder.ptrtoint(builder.extract_value(value, 1), ir.IntType(64))
+        builder.ret(builder.xor(function_hash, environment_hash))
+        return (*callbacks, freeze, equal, hash_function)
+
     def _emit_handle_type_ops(self, semantic_type: SemanticType) -> tuple[ir.Function, ...]:
         pointer = ir.IntType(8).as_pointer()
         value_type = self._type_ops_llvm_type(semantic_type)
@@ -684,13 +881,15 @@ class TypeOpsCodegenMixin:
         builder = ir.IRBuilder(copy.append_basic_block("entry"))
         destination = builder.bitcast(copy.args[0], value_type.as_pointer())
         source = builder.bitcast(copy.args[1], value_type.as_pointer())
-        if isinstance(semantic_type, IteratorType):
-            runtime = self.module.globals.get("sigil_iterator_retain") or ir.Function(
-                self.module, ir.FunctionType(ir.VoidType(), (pointer,)), name="sigil_iterator_retain"
+        snapshot_token = None
+        if isinstance(semantic_type, (IteratorType, RangeType)):
+            runtime_name = "sigil_range_retain" if isinstance(semantic_type, RangeType) else "sigil_iterator_retain"
+            runtime = self.module.globals.get(runtime_name) or ir.Function(
+                self.module, ir.FunctionType(ir.VoidType(), (pointer,)), name=runtime_name
             )
             copied = builder.load(source)
             builder.store(copied, destination)
-            builder.call(runtime, (copied,))
+            builder.call(runtime, (builder.bitcast(copied, pointer),))
         elif isinstance(semantic_type, ClassType) and semantic_type.name == "PipelineError":
             builder.store(builder.load(source), destination)
         elif isinstance(semantic_type, (ClassType, GenericType)) and (
@@ -710,13 +909,23 @@ class TypeOpsCodegenMixin:
                 if isinstance(semantic_type, ClassType)
                 else self._specialized_class_name(semantic_type.base.name, semantic_type.arguments)
             )
+            base_symbol = self._class_symbol_by_name(static_name.split(".", 1)[0])
+            base_source_name = base_symbol.name if isinstance(base_symbol, ClassSymbol) else static_name
             candidates = []
             for candidate_name in self._vtable_globals:
-                symbol = self._analysis["symbols"].get(candidate_name.split(".", 1)[0])
-                if candidate_name == static_layout or (isinstance(symbol, ClassSymbol) and static_name in symbol.mro):
+                symbol = self._class_symbol_by_name(candidate_name.split(".", 1)[0])
+                if isinstance(symbol, ClassSymbol) and symbol.is_abstract:
+                    continue
+                if candidate_name == static_layout or (
+                    isinstance(symbol, ClassSymbol) and base_source_name in symbol.mro
+                ):
                     candidates.append(candidate_name)
 
             source_object = builder.bitcast(builder.load(source), self._class_types[static_layout].as_pointer())
+            enter = self.module.globals.get("sigil_snapshot_enter") or ir.Function(
+                self.module, ir.FunctionType(pointer, (pointer,)), name="sigil_snapshot_enter"
+            )
+            snapshot_token = builder.call(enter, (builder.bitcast(builder.load(source), pointer),))
             source_vtable_pointer = builder.gep(
                 source_object, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 1)]
             )
@@ -743,7 +952,19 @@ class TypeOpsCodegenMixin:
                     builder.gep(ir.Constant(candidate_type.as_pointer(), None), [ir.Constant(ir.IntType(32), 1)]),
                     ir.IntType(64),
                 )
-                clone = builder.bitcast(builder.call(malloc, (class_size,)), candidate_type.as_pointer())
+                allocation = builder.call(malloc, (class_size,))
+                missing = builder.icmp_unsigned("==", allocation, ir.Constant(pointer, None))
+                failed_allocation = copy.append_basic_block(f"class_snapshot_oom_{index}")
+                ready = copy.append_basic_block(f"class_snapshot_ready_{index}")
+                builder.cbranch(missing, failed_allocation, ready)
+                failure_builder = ir.IRBuilder(failed_allocation)
+                abort = self.module.globals.get("abort") or ir.Function(
+                    self.module, ir.FunctionType(ir.VoidType(), ()), name="abort"
+                )
+                failure_builder.call(abort, ())
+                failure_builder.unreachable()
+                builder.position_at_end(ready)
+                clone = builder.bitcast(allocation, candidate_type.as_pointer())
                 builder.store(
                     ir.Constant(ir.IntType(64), 1),
                     builder.gep(clone, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 0)]),
@@ -765,15 +986,19 @@ class TypeOpsCodegenMixin:
                     source_field = builder.gep(
                         source_candidate, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), field_index)]
                     )
-                    field_callbacks = self._emit_type_ops_callbacks(field_type)
+                    copy_field = (
+                        self._emit_protocol_snapshot_copy(field_type)
+                        if self._protocol_value_type(field_type)
+                        else self._emit_type_ops_callbacks(field_type)[0]
+                    )
                     builder.call(
-                        field_callbacks[0],
+                        copy_field,
                         (builder.bitcast(destination_field, pointer), builder.bitcast(source_field, pointer)),
                     )
                 builder.call(freeze, (builder.bitcast(clone, pointer),))
                 clone_value = builder.bitcast(clone, pointer)
                 builder.branch(merge_block)
-                cloned_values.append((clone_value, clone_blocks[index]))
+                cloned_values.append((clone_value, builder.block))
 
             builder.position_at_end(invalid_block)
             abort = self.module.globals.get("abort") or ir.Function(
@@ -801,6 +1026,11 @@ class TypeOpsCodegenMixin:
             builder.store(copied, destination)
         else:
             builder.store(builder.load(source), destination)
+        if snapshot_token is not None:
+            leave = self.module.globals.get("sigil_snapshot_leave") or ir.Function(
+                self.module, ir.FunctionType(ir.VoidType(), (pointer,)), name="sigil_snapshot_leave"
+            )
+            builder.call(leave, (snapshot_token,))
         builder.ret_void()
 
         retain, release = (
@@ -816,14 +1046,16 @@ class TypeOpsCodegenMixin:
                 self.module, ir.FunctionType(ir.VoidType(), (pointer,)), name=runtime_name
             )
             builder = ir.IRBuilder(retain.append_basic_block("entry"))
-            builder.call(runtime, (builder.load(builder.bitcast(retain.args[0], value_type.as_pointer())),))
+            retained = builder.load(builder.bitcast(retain.args[0], value_type.as_pointer()))
+            builder.call(runtime, (builder.bitcast(retained, pointer),))
             builder.ret_void()
             runtime_name = self._handle_runtime_name(semantic_type, "release")
             runtime = self.module.globals.get(runtime_name) or ir.Function(
                 self.module, ir.FunctionType(ir.VoidType(), (pointer,)), name=runtime_name
             )
             builder = ir.IRBuilder(release.append_basic_block("entry"))
-            builder.call(runtime, (builder.load(builder.bitcast(release.args[0], value_type.as_pointer())),))
+            released = builder.load(builder.bitcast(release.args[0], value_type.as_pointer()))
+            builder.call(runtime, (builder.bitcast(released, pointer),))
             builder.ret_void()
 
         freeze = self._new_type_ops_function(f".sigil.typeops.{suffix}.freeze", ir.IntType(1), (pointer,))
@@ -925,6 +1157,8 @@ class TypeOpsCodegenMixin:
             kind = semantic_type.name.split("[", 1)[0]
         elif isinstance(semantic_type, IteratorType):
             kind = "iterator"
+        elif isinstance(semantic_type, RangeType):
+            kind = "range"
         elif isinstance(semantic_type, TupleType) and semantic_type.variadic:
             kind = "tuple"
         else:
@@ -1066,6 +1300,146 @@ class TypeOpsCodegenMixin:
         hash_builder.ret(result)
         return copy, retain, release, freeze, equal, hash_function
 
+    def _emit_complex_type_ops(self) -> tuple[ir.Function, ...]:
+        pointer = ir.IntType(8).as_pointer()
+        value_type = self._llvm_type(COMPLEX)
+        copy = self._new_type_ops_function(f".sigil.typeops.{COMPLEX}.copy", ir.VoidType(), (pointer, pointer))
+        builder = ir.IRBuilder(copy.append_basic_block("entry"))
+        source = builder.bitcast(copy.args[1], value_type.as_pointer())
+        destination = builder.bitcast(copy.args[0], value_type.as_pointer())
+        source_value = builder.load(source)
+        malloc = self.module.globals.get("malloc") or ir.Function(
+            self.module, ir.FunctionType(pointer, (ir.IntType(64),)), name="malloc"
+        )
+        allocation = builder.call(malloc, (ir.Constant(ir.IntType(64), 16),), name="complex_copy_allocation")
+        allocation_failed = builder.icmp_unsigned("==", allocation, ir.Constant(pointer, None))
+        failure_block = copy.append_basic_block("allocation_failure")
+        success_block = copy.append_basic_block("allocation_succeeded")
+        builder.cbranch(allocation_failed, failure_block, success_block)
+        failure_builder = ir.IRBuilder(failure_block)
+        abort = self.module.globals.get("abort") or ir.Function(
+            self.module, ir.FunctionType(ir.VoidType(), ()), name="abort"
+        )
+        failure_builder.call(abort, ())
+        failure_builder.unreachable()
+        builder.position_at_end(success_block)
+        copied_value = builder.bitcast(allocation, self._complex_type.as_pointer())
+        builder.store(builder.load(source_value), copied_value)
+        builder.store(copied_value, destination)
+        builder.ret_void()
+
+        retain = self._new_type_ops_function(f".sigil.typeops.{COMPLEX}.retain", ir.VoidType(), (pointer,))
+        ir.IRBuilder(retain.append_basic_block("entry")).ret_void()
+        release = self._new_type_ops_function(f".sigil.typeops.{COMPLEX}.release", ir.VoidType(), (pointer,))
+        builder = ir.IRBuilder(release.append_basic_block("entry"))
+        complex_pointer = builder.load(builder.bitcast(release.args[0], value_type.as_pointer()))
+        free = self.module.globals.get("free") or ir.Function(
+            self.module, ir.FunctionType(ir.VoidType(), (pointer,)), name="free"
+        )
+        builder.call(free, (builder.bitcast(complex_pointer, pointer),))
+        builder.ret_void()
+        freeze = self._new_type_ops_function(f".sigil.typeops.{COMPLEX}.freeze", ir.IntType(1), (pointer,))
+        ir.IRBuilder(freeze.append_basic_block("entry")).ret(ir.Constant(ir.IntType(1), 1))
+
+        equal = self._new_type_ops_function(f".sigil.typeops.{COMPLEX}.equal", ir.IntType(1), (pointer, pointer))
+        builder = ir.IRBuilder(equal.append_basic_block("entry"))
+        left_pointer = builder.load(builder.bitcast(equal.args[0], value_type.as_pointer()))
+        right_pointer = builder.load(builder.bitcast(equal.args[1], value_type.as_pointer()))
+        left = builder.load(left_pointer)
+        right = builder.load(right_pointer)
+        real_equal = builder.fcmp_ordered("==", builder.extract_value(left, 0), builder.extract_value(right, 0))
+        imag_equal = builder.fcmp_ordered("==", builder.extract_value(left, 1), builder.extract_value(right, 1))
+        builder.ret(builder.and_(real_equal, imag_equal))
+
+        hash_function = self._new_type_ops_function(f".sigil.typeops.{COMPLEX}.hash", ir.IntType(64), (pointer,))
+        builder = ir.IRBuilder(hash_function.append_basic_block("entry"))
+        complex_pointer = builder.load(builder.bitcast(hash_function.args[0], value_type.as_pointer()))
+        value = builder.load(complex_pointer)
+        real_bits = builder.bitcast(builder.extract_value(value, 0), ir.IntType(64))
+        imag_bits = builder.bitcast(builder.extract_value(value, 1), ir.IntType(64))
+        zero = ir.Constant(ir.DoubleType(), 0.0)
+        real_bits = builder.select(
+            builder.fcmp_ordered("==", builder.extract_value(value, 0), zero), ir.Constant(ir.IntType(64), 0), real_bits
+        )
+        imag_bits = builder.select(
+            builder.fcmp_ordered("==", builder.extract_value(value, 1), zero), ir.Constant(ir.IntType(64), 0), imag_bits
+        )
+        hash_value = builder.mul(real_bits, ir.Constant(ir.IntType(64), 1099511628211))
+        builder.ret(builder.xor(hash_value, imag_bits))
+        return copy, retain, release, freeze, equal, hash_function
+
+    @staticmethod
+    def _type_ops_contains_complex(semantic_type: SemanticType) -> bool:
+        if semantic_type == COMPLEX:
+            return True
+        if isinstance(semantic_type, OptionType):
+            return TypeOpsCodegenMixin._type_ops_contains_complex(semantic_type.inner)
+        if isinstance(semantic_type, ResultType):
+            return TypeOpsCodegenMixin._type_ops_contains_complex(
+                semantic_type.success
+            ) or TypeOpsCodegenMixin._type_ops_contains_complex(semantic_type.error)
+        if isinstance(semantic_type, TupleType):
+            return any(TypeOpsCodegenMixin._type_ops_contains_complex(item) for item in semantic_type.elements)
+        return False
+
+    def _copy_typeops_value(
+        self,
+        value: ir.Value,
+        semantic_type: SemanticType,
+        builder: ir.IRBuilder | None = None,
+        *,
+        track: bool = False,
+    ) -> ir.Value:
+        builder = builder or self._builder
+        pointer = ir.IntType(8).as_pointer()
+        value_type = self._llvm_type(semantic_type)
+        source = (
+            self._entry_alloca(value_type, "complex_copy_source")
+            if builder is self._builder
+            else builder.alloca(value_type, name="complex_copy_source")
+        )
+        destination = (
+            self._entry_alloca(value_type, "complex_copy_destination")
+            if builder is self._builder
+            else builder.alloca(value_type, name="complex_copy_destination")
+        )
+        builder.store(value, source)
+        callbacks = self._emit_type_ops_callbacks(semantic_type)
+        builder.call(callbacks[0], (builder.bitcast(destination, pointer), builder.bitcast(source, pointer)))
+        result = builder.load(destination)
+        if track:
+            self._track_expression_temporary(result, semantic_type)
+        return result
+
+    def _release_typeops_value(
+        self, value: ir.Value, semantic_type: SemanticType, builder: ir.IRBuilder | None = None
+    ) -> None:
+        builder = builder or self._builder
+        pointer = ir.IntType(8).as_pointer()
+        slot = (
+            self._entry_alloca(self._llvm_type(semantic_type), "complex_release_value")
+            if builder is self._builder
+            else builder.alloca(self._llvm_type(semantic_type), name="complex_release_value")
+        )
+        builder.store(value, slot)
+        callbacks = self._emit_type_ops_callbacks(semantic_type)
+        builder.call(callbacks[2], (builder.bitcast(slot, pointer),))
+
+    def _mark_owned_typeops_result(self, node: ASTNode, value: ir.Value) -> ir.Value:
+        semantic_type = self._substitute_type(self._node_semantic_type(node), self._type_substitutions)
+        if self._type_ops_contains_complex(semantic_type):
+            node.metadata["owned_typeops_result"] = True
+            self._track_expression_temporary(value, semantic_type)
+        else:
+            node.metadata.pop("owned_typeops_result", None)
+        return value
+
+    def _copy_complex_value(self, value: ir.Value, builder: ir.IRBuilder | None = None) -> ir.Value:
+        return self._copy_typeops_value(value, COMPLEX, builder)
+
+    def _release_complex_value(self, value: ir.Value, builder: ir.IRBuilder | None = None) -> None:
+        self._release_typeops_value(value, COMPLEX, builder)
+
     def _emit_sequence_hash(
         self, suffix: str, value_type: ir.Type, fields: list[tuple[tuple[ir.Function, ...], int]]
     ) -> ir.Function:
@@ -1082,12 +1456,18 @@ class TypeOpsCodegenMixin:
         return function
 
     def _new_type_ops_function(self, name: str, return_type: ir.Type, arguments: tuple[ir.Type, ...]) -> ir.Function:
+        if self._module_name is not None:
+            name = f"{module_codegen_prefix(self._module_name)}__{name}"
         existing = self.module.globals.get(name)
         if isinstance(existing, ir.Function):
             return existing
         return ir.Function(self.module, ir.FunctionType(return_type, arguments), name=name)
 
     def _type_ops_size(self, semantic_type: SemanticType) -> int:
+        if self._protocol_value_type(semantic_type):
+            return 16
+        if isinstance(semantic_type, FunctionType):
+            return 16
         if isinstance(semantic_type, ArrayType):
             return 8
         if isinstance(semantic_type, OptionType):
@@ -1123,6 +1503,8 @@ class TypeOpsCodegenMixin:
         return 8
 
     def _type_ops_alignment(self, semantic_type: SemanticType) -> int:
+        if self._protocol_value_type(semantic_type):
+            return 8
         if isinstance(semantic_type, ArrayType):
             return 8
         if isinstance(semantic_type, OptionType):
@@ -1154,6 +1536,12 @@ class TypeOpsCodegenMixin:
         return (value + alignment - 1) // alignment * alignment
 
     def _type_ops_llvm_type(self, semantic_type: SemanticType) -> ir.Type:
+        if self._protocol_value_type(semantic_type):
+            return self._llvm_type(semantic_type)
+        if isinstance(semantic_type, FunctionType):
+            return self._llvm_type(semantic_type)
+        if semantic_type == COMPLEX:
+            return self._llvm_type(COMPLEX)
         if semantic_type == STRING:
             return ir.IntType(8).as_pointer()
         if semantic_type in {BOOL, BYTE, INT8}:
@@ -1170,6 +1558,8 @@ class TypeOpsCodegenMixin:
             return ir.FloatType()
         if isinstance(semantic_type, ArrayType):
             return ir.IntType(8).as_pointer()
+        if isinstance(semantic_type, RangeType):
+            return self._llvm_type(semantic_type)
         if isinstance(semantic_type, OptionType):
             return ir.LiteralStructType([ir.IntType(1), self._type_ops_llvm_type(semantic_type.inner)])
         if isinstance(semantic_type, ResultType):

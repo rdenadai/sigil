@@ -13,6 +13,7 @@ from src.analyzer.types import (
     FLOAT64,
     INT32,
     INT64,
+    INT8,
     CollectionType,
     FLOAT32,
     MapType,
@@ -59,54 +60,82 @@ class BuiltinsCodegenMixin(PipelineTerminalsCodegenMixin):
         )
         source_node = node.children[0]
         if valid_range and source_node.type == ASTType.RANGE_EXPRESSION:
-            range_type = self._range_type
+            wide_range = source_type.element == INT64
+            range_type = self._range64_type if wide_range else self._range_type
+            integer_type = ir.IntType(64 if wide_range else 32)
             range_slot = self._builder.alloca(range_type, name="range_iterator_source")
             start_node, stop_node = source_node.children
             start = (
-                ir.Constant(ir.IntType(32), self._integer_literal_value(start_node))
+                ir.Constant(integer_type, self._integer_literal_value(start_node))
                 if start_node.type == ASTType.INTEGER_LITERAL
                 else self._emit_expression(start_node, source_type.element)
             )
             stop = (
-                ir.Constant(ir.IntType(32), self._integer_literal_value(stop_node))
+                ir.Constant(integer_type, self._integer_literal_value(stop_node))
                 if stop_node.type == ASTType.INTEGER_LITERAL
                 else self._emit_expression(stop_node, source_type.element)
             )
+            if source_type.element in {BYTE, INT8}:
+                extension = self._builder.zext if source_type.element == BYTE else self._builder.sext
+                if start.type != integer_type:
+                    start = extension(start, integer_type)
+                if stop.type != integer_type:
+                    stop = extension(stop, integer_type)
             ascending = self._builder.icmp_signed("<=", start, stop, name="range_ascending")
             step = self._builder.select(
                 ascending,
-                ir.Constant(ir.IntType(32), 1),
-                ir.Constant(ir.IntType(32), -1),
+                ir.Constant(integer_type, 1),
+                ir.Constant(integer_type, -1),
                 name="range_iterator_step",
             )
             value = ir.Constant(range_type, None)
             value = self._builder.insert_value(value, start, 0)
             value = self._builder.insert_value(value, stop, 1)
             value = self._builder.insert_value(value, step, 2)
+            value = self._builder.insert_value(value, ir.Constant(ir.IntType(8), int(source_type.inclusive)), 3)
             self._builder.store(value, range_slot)
             source_value = range_slot
         else:
             source_value = self._emit_expression(source_node, source_type)
         if valid_range:
             range_value = self._builder.load(source_value, name="range_value")
-            runtime = self.module.globals.get("sigil_range_iterator_new") or ir.Function(
+            wide_range = source_type.element == INT64
+            runtime_name = (
+                "sigil_range_iterator_new_i64"
+                if wide_range
+                else "sigil_range_iterator_new_byte"
+                if source_type.element == BYTE
+                else "sigil_range_iterator_new_i8"
+                if source_type.element == INT8
+                else "sigil_range_iterator_new"
+            )
+            integer_type = ir.IntType(64 if wide_range else 32)
+            runtime = self.module.globals.get(runtime_name) or ir.Function(
                 self.module,
                 ir.FunctionType(
                     ir.IntType(8).as_pointer(),
-                    (ir.IntType(32), ir.IntType(32), ir.IntType(32), ir.IntType(8)),
+                    (integer_type, integer_type, integer_type, ir.IntType(8)),
                 ),
-                name="sigil_range_iterator_new",
+                name=runtime_name,
             )
-            return self._builder.call(
+            result = self._builder.call(
                 runtime,
                 (
                     self._builder.extract_value(range_value, 0),
                     self._builder.extract_value(range_value, 1),
                     self._builder.extract_value(range_value, 2),
-                    ir.Constant(ir.IntType(8), int(source_type.inclusive)),
+                    self._builder.extract_value(range_value, 3),
                 ),
                 name="range_iterator",
             )
+            if source_node.type not in {
+                ASTType.RANGE_EXPRESSION,
+                ASTType.IDENTIFIER,
+                ASTType.CLASS_MEMBER_ACCESS,
+                ASTType.ASSIGNMENT_EXPRESSION,
+            }:
+                self._release_managed(source_value, source_type)
+            return result
         if valid_map:
             key_size = self._type_ops_size(source_type.key)
             value_offset = (
@@ -364,16 +393,8 @@ class BuiltinsCodegenMixin(PipelineTerminalsCodegenMixin):
         return function
 
     def _emit_builtin_range(self, node) -> ir.Value:
-        """Lower range(stop), range(start, stop), or range(start, stop, step).
-
-        Produces an opaque sigil.range struct {i32, i32, i32} on the stack
-        and returns a pointer to it. The struct is consumed by the for-loop
-        emitter in src/codegen/statements.py, which extracts the fields and
-        branches on the sign of step to drive ascending or descending
-        iteration.
-        """
+        """Lower range(stop), range(start, stop), or range(start, stop, step)."""
         int32 = ir.IntType(32)
-        range_type = self._range_type
         zero = ir.Constant(int32, 0)
         one = ir.Constant(int32, 1)
         if len(node.children) == 1:
@@ -388,13 +409,21 @@ class BuiltinsCodegenMixin(PipelineTerminalsCodegenMixin):
             start = self._emit_expression(node.children[0], INT32)
             stop = self._emit_expression(node.children[1], INT32)
             step = self._emit_expression(node.children[2], INT32)
-        slot = self._builder.alloca(range_type, name="range")
-        undef = ir.Constant(range_type, None)
-        with_start = self._builder.insert_value(undef, start, 0, name="range_start")
-        with_both = self._builder.insert_value(with_start, stop, 1, name="range_stop")
-        final = self._builder.insert_value(with_both, step, 2, name="range_step")
-        self._builder.store(final, slot)
-        return slot
+        return self._emit_range_value(start, stop, step, ir.Constant(ir.IntType(8), 0))
+
+    def _emit_range_value(self, start: ir.Value, stop: ir.Value, step: ir.Value, inclusive: ir.Value) -> ir.Value:
+        pointer = ir.IntType(8).as_pointer()
+        wide_range = start.type == ir.IntType(64)
+        runtime_name = "sigil_range_new_i64" if wide_range else "sigil_range_new"
+        runtime = self.module.globals.get(runtime_name) or ir.Function(
+            self.module,
+            ir.FunctionType(pointer, (start.type, start.type, start.type, ir.IntType(8))),
+            name=runtime_name,
+        )
+        return self._builder.bitcast(
+            self._builder.call(runtime, (start, stop, step, inclusive), name="range"),
+            (self._range64_type if wide_range else self._range_type).as_pointer(),
+        )
 
     def _emit_builtin_print(self, node: ASTNode) -> ir.Value:
         if not node.children:
@@ -588,6 +617,14 @@ class BuiltinsCodegenMixin(PipelineTerminalsCodegenMixin):
         else:
             raise self._error(f"print does not support argument type {llvm_type}")
         result = self._builder.call(runtime, (value,), name="print_call")
+        argument = node.children[0]
+        if (
+            argument.type == ASTType.ASSIGNMENT_EXPRESSION
+            and argument.metadata.get("junction_member_write_plan")
+            and argument.children[1].type
+            not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS, ASTType.ASSIGNMENT_EXPRESSION}
+        ):
+            self._release_managed(value, self._analysis["node_types"].get(id(argument.children[1])))
         self._release_call_temporaries([])
         return result
 
@@ -596,15 +633,9 @@ class BuiltinsCodegenMixin(PipelineTerminalsCodegenMixin):
             raise self._error("len requires exactly one argument")
         argument = node.children[0]
         semantic_type = self._node_semantic_type(argument)
-        is_temporary = argument.type not in {
-            ASTType.IDENTIFIER,
-            ASTType.CLASS_MEMBER_ACCESS,
-            ASTType.ASSIGNMENT_EXPRESSION,
-        }
         if isinstance(semantic_type, ArrayType):
-            value = self._emit_expression(argument)
-            if is_temporary:
-                self._release_managed(value, semantic_type)
+            value = self._emit_expression(argument, semantic_type)
+            self._release_len_argument(argument, value, semantic_type)
             return ir.Constant(ir.IntType(32), semantic_type.length)
         value = self._emit_expression(argument)
         int64 = ir.IntType(64)
@@ -615,26 +646,40 @@ class BuiltinsCodegenMixin(PipelineTerminalsCodegenMixin):
                 self.module, ir.FunctionType(int64, (ir.IntType(8).as_pointer(),)), name="sigil_string_scalar_length"
             )
             raw_length = self._builder.call(runtime, (value,), name="string_scalar_length")
-            length = self._builder.trunc(raw_length, int32, name="string_length")
-        elif isinstance(collection_type, CollectionType):
+            result = self._builder.trunc(raw_length, int32, name="string_length")
+            self._release_len_argument(argument, value, semantic_type)
+            return result
+        if isinstance(collection_type, CollectionType):
             kind = "set" if collection_type.name.startswith("set[") else "list"
             runtime_name = f"sigil_{kind}_len"
             runtime = self.module.globals.get(runtime_name) or ir.Function(
                 self.module, ir.FunctionType(int64, (ir.IntType(8).as_pointer(),)), name=runtime_name
             )
             raw_length = self._builder.call(runtime, (value,), name="collection_length_raw")
-            length = self._builder.trunc(raw_length, int32, name="collection_length")
-        elif isinstance(collection_type, MapType):
+            result = self._builder.trunc(raw_length, int32, name="collection_length")
+            self._release_len_argument(argument, value, semantic_type)
+            return result
+        if isinstance(collection_type, MapType):
             runtime = self.module.globals.get("sigil_map_len") or ir.Function(
                 self.module, ir.FunctionType(int64, (ir.IntType(8).as_pointer(),)), name="sigil_map_len"
             )
             raw_length = self._builder.call(runtime, (value,), name="collection_length_raw")
-            length = self._builder.trunc(raw_length, int32, name="collection_length")
-        else:
-            raise self._error(f"len does not support argument type {value.type}")
-        if is_temporary:
+            result = self._builder.trunc(raw_length, int32, name="collection_length")
+            self._release_len_argument(argument, value, semantic_type)
+            return result
+        raise self._error(f"len does not support argument type {value.type}")
+
+    def _release_len_argument(self, argument: ASTNode, value: ir.Value, semantic_type: object) -> None:
+        if argument.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS, ASTType.ASSIGNMENT_EXPRESSION}:
             self._release_managed(value, semantic_type)
-        return length
+        self._release_junction_write_argument(argument, value)
+
+    def _release_junction_write_argument(self, argument: ASTNode, value: ir.Value) -> None:
+        if not self._junction_member_write_result_owned(argument):
+            return
+        source = argument.children[1]
+        source_type = self._node_semantic_type(source)
+        self._release_managed(value, source_type)
 
     def _emit_builtin_abs(self, node: ASTNode) -> ir.Value:
         if len(node.children) != 1:

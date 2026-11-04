@@ -245,14 +245,16 @@ def test_linear_and_affine_annotations(parse: Callable[[str], dict[str, Any]]) -
     assert find_first(ast, "LinearType") is not None
 
 
-@future("docs/examples/03-advanced/18-junctions.sl: any/all junctions")
 def test_any_and_all_junctions(parse: Callable[[str], dict[str, Any]]) -> None:
     ast = parse(
         "fn main() -> None:\n"
         "    let possible: any[int32] = any(1, 2, 3)\n"
         "    let guaranteed: all[int32] = all(1, 2, 3)\n"
     )
-    assert find_first(ast, "JunctionExpression") is not None
+    assert find_first(ast, ASTType.JUNCTION_LITERAL) is not None
+    declaration = find_first(ast, ASTType.VARIABLE_DECLARATION)
+    assert declaration is not None
+    assert declaration.value.declared_type.type == ASTType.JUNCTION_TYPE
 
 
 def test_custom_numeric_literal_declaration(parse: Callable[[str], dict[str, Any]]) -> None:

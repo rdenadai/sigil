@@ -36,12 +36,17 @@ fn main() -> Result[None, PipelineError]:
     let person: Person = Person('Alice')
     let people: tuple[Person] = (person,)
     person.name := 'Bob'
+    match people:
+        (snapshot,) if true => print(snapshot.name)
+        _ => print('missing')
+    print(person.name)
     return Ok(None)
 """,
         capture_native_output=True,
     )
 
     assert result.returncode == 0, result.stderr
+    assert result.stdout == "Alice\nBob\n"
 
 
 @E2E_SKIP

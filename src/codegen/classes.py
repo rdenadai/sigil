@@ -12,9 +12,11 @@ from src.analyzer.types import (
     ArrayType,
     ClassType,
     CollectionType,
+    EntryType,
     FunctionType,
     GenericType,
     IteratorType,
+    JunctionType,
     MapType,
     NONE,
     OptionType,
@@ -31,6 +33,27 @@ from src.parser.schema import ASTNode, ASTType
 class ClassCodegenMixin:
     def _collect_generic_method_specializations(self) -> None:
         """Register global calls made by concrete generic method bodies before lowering methods."""
+        junction_specializations = self._analysis.setdefault("module_class_method_specializations", {})
+        junction_slot_roots = self._analysis.setdefault("module_class_method_slot_roots", {})
+        for call in self._nodes(self._ast):
+            for receiver_name, method_name, arguments, _method_owner, slot_root in call.metadata.get(
+                "junction_member_method_specializations", ()
+            ):
+                receiver_symbol = self._class_symbol_by_name(receiver_name) if receiver_name is not None else None
+                receiver_class = getattr(receiver_symbol, "name", None) or receiver_name
+                if receiver_class is None:
+                    continue
+                if receiver_symbol is not None and self._analysis["symbols"].get(receiver_class) is not receiver_symbol:
+                    receiver_class = receiver_symbol.codegen_name or receiver_class
+                method_arguments = tuple(arguments)
+                if self._has_type_parameter(method_arguments):
+                    continue
+                junction_specializations.setdefault(receiver_class, {}).setdefault(method_name, set()).add(
+                    method_arguments
+                )
+                junction_slot_roots.setdefault(receiver_class, {}).setdefault(method_name, {})[method_arguments] = (
+                    slot_root or receiver_class
+                )
         for node in self._ast.get("body", []):
             if node.type != ASTType.CLASS_DECLARATION:
                 continue
@@ -215,6 +238,11 @@ class ClassCodegenMixin:
                 None,
             )
             owner_name, owner_symbol = owner_entry if owner_entry is not None else (None, None)
+            if any(
+                node.type == ASTType.CLASS_DECLARATION and self._analysis["symbols"].get(node.value) is owner_symbol
+                for node in self._ast.get("body", [])
+            ):
+                continue
             method = owner_symbol.methods.get(method_name) if owner_symbol is not None else None
             if method is None or method.type_parameters:
                 continue
@@ -266,6 +294,7 @@ class ClassCodegenMixin:
                 method is None
                 or not method.type_parameters
                 or not method_type_arguments
+                or self._has_type_parameter(method_type_arguments)
                 or not isinstance(signature, FunctionType)
             ):
                 continue
@@ -482,15 +511,20 @@ class ClassCodegenMixin:
                     if arguments and not any(isinstance(argument, TypeParameterType) for argument in arguments):
                         method_specializations.add(arguments)
                         slot_roots.setdefault(arguments, call.metadata.get("virtual_slot_root", owner))
+                owner_name = getattr(owner_symbol, "name", "")
+                owner_codegen_name = getattr(owner_symbol, "codegen_name", None)
+                specialization_key = (
+                    owner_name if self._analysis["symbols"].get(owner_name) is owner_symbol else owner_codegen_name
+                )
                 external_specializations = (
                     self._analysis.get("module_class_method_specializations", {})
-                    .get(getattr(symbol, "name", ""), {})
+                    .get(specialization_key, {})
                     .get(method_name, ())
                 )
                 method_specializations.update(external_specializations)
                 external_roots = (
                     self._analysis.get("module_class_method_slot_roots", {})
-                    .get(getattr(symbol, "name", ""), {})
+                    .get(specialization_key, {})
                     .get(method_name, {})
                 )
                 for arguments in sorted(method_specializations, key=self._specialized_function_suffix):
@@ -619,7 +653,10 @@ class ClassCodegenMixin:
                 inbounds=True,
             )
             value = self._builder.load(pointer, name=f"destroy_{field_name}")
-            self._release_managed(value, field_type)
+            if self._type_ops_contains_complex(field_type):
+                self._release_typeops_value(value, field_type)
+            else:
+                self._release_managed(value, field_type)
         self._builder.ret_void()
 
     def _class_layout_attributes(
@@ -646,9 +683,9 @@ class ClassCodegenMixin:
         """Compose concrete type arguments across every generic MRO edge."""
         source_name = self._class_source_name(class_name)
         result: dict[str, dict[str, SemanticType]] = {source_name: dict(substitutions)}
-        symbol = self._analysis["symbols"].get(source_name)
+        symbol = self._symbol_by_codegen_name(class_name.split(".", 1)[0])
         if symbol is None:
-            symbol = self._symbol_by_codegen_name(class_name)
+            symbol = self._analysis["symbols"].get(source_name)
         if symbol is None:
             return {}
         for owner in getattr(symbol, "mro", ()):
@@ -714,6 +751,11 @@ class ClassCodegenMixin:
                 ClassCodegenMixin._substitute_type(semantic_type.key, substitutions),
                 ClassCodegenMixin._substitute_type(semantic_type.value, substitutions),
             )
+        if isinstance(semantic_type, JunctionType):
+            return JunctionType(
+                semantic_type.mode,
+                tuple(ClassCodegenMixin._substitute_type(member, substitutions) for member in semantic_type.members),
+            )
         if isinstance(semantic_type, OptionType):
             return OptionType(ClassCodegenMixin._substitute_type(semantic_type.inner, substitutions))
         if isinstance(semantic_type, ResultType):
@@ -723,6 +765,11 @@ class ClassCodegenMixin:
             )
         if isinstance(semantic_type, IteratorType):
             return IteratorType(ClassCodegenMixin._substitute_type(semantic_type.element, substitutions))
+        if isinstance(semantic_type, EntryType):
+            return EntryType(
+                ClassCodegenMixin._substitute_type(semantic_type.elements[0], substitutions),
+                ClassCodegenMixin._substitute_type(semantic_type.elements[1], substitutions),
+            )
         if isinstance(semantic_type, TupleType):
             return TupleType(
                 tuple(ClassCodegenMixin._substitute_type(item, substitutions) for item in semantic_type.elements),
@@ -948,7 +995,14 @@ class ClassCodegenMixin:
                     inbounds=True,
                 )
                 default_node = default or ASTNode(type=ASTType.NONE_LITERAL, value=None, token=None)
-                self._builder.store(self._emit_expression(default_node, field_type), field_pointer)
+                value = self._emit_expression(default_node, field_type)
+                value, _ = self._retype_junction_value(default_node, value, field_type)
+                if self._type_ops_contains_complex(field_type):
+                    source = value
+                    value = self._copy_typeops_value(value, field_type)
+                    if self._is_raw_typeops_literal(default_node):
+                        self._release_raw_typeops_argument(default_node, source, field_type)
+                self._builder.store(value, field_pointer)
             effective = [child for child in node.children if child.type != ASTType.NEWLINE]
             has_explicit_super = bool(
                 effective and effective[0].type == ASTType.CALL_EXPRESSION and effective[0].value == "super"
@@ -967,10 +1021,14 @@ class ClassCodegenMixin:
             parameters, function.args[argument_offset:], method_types, strict=True
         ):
             slot = self._builder.alloca(argument.type, name=parameter.name)
-            self._builder.store(argument, slot)
+            value = argument
+            if self._type_ops_contains_complex(parameter_type):
+                value = self._copy_typeops_value(value, parameter_type)
+            self._builder.store(value, slot)
             self._locals[parameter.name] = slot
             self._local_semantic_types[parameter.name] = parameter_type
-            self._retain_managed(argument, parameter_type)
+            if not self._type_ops_contains_complex(parameter_type):
+                self._retain_managed(argument, parameter_type)
             self._track_managed_local(slot, parameter_type)
         previous_substitutions = self._type_substitutions
         self._type_substitutions = substitutions or {}

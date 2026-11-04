@@ -56,7 +56,7 @@ class CastCodegenMixin:
         fixed message and trap. Mirrors the runtime contract of
         sigil_assert_fail in src/runtime/print.c.
         """
-        condition = self._emit_expression(node.children[0])
+        condition = self._emit_expression(node.children[0], BOOL)
         function_type = ir.FunctionType(ir.VoidType(), [ir.IntType(8).as_pointer()])
         runtime = self.module.globals.get("sigil_assert_fail") or ir.Function(
             self.module, function_type, name="sigil_assert_fail"

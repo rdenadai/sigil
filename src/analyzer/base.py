@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Callable
+from typing import Any, Callable, NoReturn
 
 from src.analyzer.result import AnalysisResult
 from src.analyzer.symbols import (
@@ -30,6 +30,7 @@ from src.analyzer.types import (
     INT32,
     INT64,
     IteratorType,
+    JunctionType,
     NONE,
     OBJECT,
     STRING,
@@ -42,6 +43,7 @@ from src.analyzer.types import (
     MapType,
     TupleType,
     OptionType,
+    RangeType,
     ResultType,
     RecordType,
     UnionType,
@@ -49,7 +51,7 @@ from src.analyzer.types import (
     TypeParameterType,
     can_assign,
 )
-from src.analyzer.schema import SemanticError, SemanticExceptionGroup
+from src.analyzer.schema import SemanticError, SemanticExceptionGroup, TypeMismatchError
 from src.lexer.token import TokenAnnotationTypes
 from src.parser.schema import ASTNode, ASTType
 
@@ -125,6 +127,8 @@ class AnalyzerBase(NodeVisitor):
         self._protocol_self_type: SemanticType | None = None
         self._protocol_associated_types: tuple[str, ...] = ()
         self._top_level_compile_time_values: dict[str, int] = {}
+        self._deferred_generic_collection_checks: list[tuple[ASTNode, dict[str, SemanticType], ASTNode]] = []
+        self._deferred_generic_class_checks: list[tuple[ClassSymbol, dict[str, SemanticType], ASTNode]] = []
 
     def _raise_error(
         self,
@@ -135,7 +139,7 @@ class AnalyzerBase(NodeVisitor):
         code: str | None = None,
         note: str | None = None,
         help: str | None = None,
-    ) -> None:
+    ) -> NoReturn:
         raise error_class(
             message,
             line=node.token.line if node and node.token else None,
@@ -162,6 +166,197 @@ class AnalyzerBase(NodeVisitor):
             if isinstance(value, SemanticType) and self._contains_unknown(value):
                 return True
         return False
+
+    def _contains_complex_value(self, semantic_type: SemanticType, seen_records: set[str] | None = None) -> bool:
+        seen_records = set() if seen_records is None else seen_records
+        if semantic_type == COMPLEX:
+            return True
+        if isinstance(semantic_type, OptionType):
+            return self._contains_complex_value(semantic_type.inner, seen_records)
+        if isinstance(semantic_type, ResultType):
+            return self._contains_complex_value(semantic_type.success, seen_records) or self._contains_complex_value(
+                semantic_type.error, seen_records
+            )
+        if isinstance(semantic_type, TupleType):
+            return any(self._contains_complex_value(element, seen_records) for element in semantic_type.elements)
+        if isinstance(semantic_type, ArrayType):
+            return self._contains_complex_value(semantic_type.element, seen_records)
+        if isinstance(semantic_type, CollectionType):
+            return self._contains_complex_value(semantic_type.element, seen_records)
+        if isinstance(semantic_type, MapType):
+            return self._contains_complex_value(semantic_type.key, seen_records) or self._contains_complex_value(
+                semantic_type.value, seen_records
+            )
+        if isinstance(semantic_type, UnionType):
+            return any(self._contains_complex_value(member, seen_records) for member in semantic_type.members)
+        record_type = (
+            semantic_type.base
+            if isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, RecordType)
+            else semantic_type
+        )
+        if isinstance(record_type, RecordType):
+            if record_type.name in seen_records:
+                return False
+            record = self.current_scope.lookup(record_type.name) or self._lookup_symbol_by_codegen_name(
+                record_type.name
+            )
+            if not isinstance(record, RecordSymbol):
+                return False
+            seen_records.add(record_type.name)
+            bindings = (
+                dict(zip(record.type_parameters, semantic_type.arguments, strict=True))
+                if isinstance(semantic_type, GenericType)
+                else {}
+            )
+            try:
+                return any(
+                    self._contains_complex_value(self._substitute_type(field.type, bindings), seen_records)
+                    for field in record.fields.values()
+                )
+            finally:
+                seen_records.remove(record_type.name)
+        return False
+
+    def _reject_complex_collection_element(self, semantic_type: SemanticType, node: ASTNode) -> None:
+        if self._contains_complex_value(semantic_type):
+            self._raise_error(
+                "Complex values are not supported as collection elements",
+                node,
+                TypeMismatchError,
+            )
+
+    def _validate_complex_collection_types(self, semantic_type: SemanticType, node: ASTNode) -> None:
+        if isinstance(semantic_type, (ArrayType, CollectionType)):
+            self._reject_complex_collection_element(semantic_type.element, node)
+            self._validate_complex_collection_types(semantic_type.element, node)
+        elif isinstance(semantic_type, MapType):
+            self._reject_complex_collection_element(semantic_type.key, node)
+            self._reject_complex_collection_element(semantic_type.value, node)
+            self._validate_complex_collection_types(semantic_type.key, node)
+            self._validate_complex_collection_types(semantic_type.value, node)
+        elif isinstance(semantic_type, OptionType):
+            self._validate_complex_collection_types(semantic_type.inner, node)
+        elif isinstance(semantic_type, ResultType):
+            self._validate_complex_collection_types(semantic_type.success, node)
+            self._validate_complex_collection_types(semantic_type.error, node)
+        elif isinstance(semantic_type, TupleType):
+            for element in semantic_type.elements:
+                self._validate_complex_collection_types(element, node)
+        elif isinstance(semantic_type, UnionType):
+            for member in semantic_type.members:
+                self._validate_complex_collection_types(member, node)
+        elif isinstance(semantic_type, FunctionType):
+            for parameter in semantic_type.parameters:
+                self._validate_complex_collection_types(parameter, node)
+            self._validate_complex_collection_types(semantic_type.returns, node)
+
+    def _validate_specialized_generic_body(
+        self,
+        declaration: ASTNode,
+        bindings: dict[str, SemanticType],
+        call_node: ASTNode,
+        seen_specializations: set[tuple[int, tuple[tuple[str, SemanticType], ...]]] | None = None,
+        active_depths: dict[int, list[int]] | None = None,
+    ) -> None:
+        seen_specializations = set() if seen_specializations is None else seen_specializations
+        active_depths = {} if active_depths is None else active_depths
+        key = id(declaration), tuple(sorted(bindings.items()))
+        declaration_id = id(declaration)
+        specialization_depth = max((self._semantic_type_depth(value) for value in bindings.values()), default=0)
+        active = active_depths.get(declaration_id, [])
+        if active and specialization_depth > active[-1]:
+            function = getattr(declaration.value, "fn", declaration.value)
+            function_name = getattr(function, "name", "<anonymous>")
+            self._raise_error(
+                f"Generic specialization of '{function_name}' recursively expands type arguments",
+                call_node,
+                TypeMismatchError,
+            )
+        if key in seen_specializations:
+            return
+        active = active_depths.setdefault(declaration_id, [])
+        active.append(specialization_depth)
+        seen_specializations.add(key)
+        try:
+            pending_nodes = [(declaration, bindings)]
+            body_types = declaration.metadata.get("specialization_node_types", {})
+            while pending_nodes:
+                body_node, body_bindings = pending_nodes.pop()
+                if body_node.type == ASTType.MAIN_DECLARATION:
+                    continue
+                if body_node is not declaration and body_node.type == ASTType.FUNCTION_DECLARATION:
+                    if body_node.value.type_parameters:
+                        continue
+                body_type = body_types.get(id(body_node), self.node_types.get(id(body_node)))
+                if body_type is not None:
+                    self._validate_complex_collection_types(self._substitute_type(body_type, body_bindings), call_node)
+                if body_node.type == ASTType.CALL_EXPRESSION or (
+                    body_node.type in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}
+                    and isinstance(body_node.metadata.get("resolved_symbol"), FunctionSymbol)
+                ):
+                    target = body_node.metadata.get("resolved_symbol")
+                    type_arguments = tuple(body_node.metadata.get("resolved_type_arguments", ()))
+                    target_declaration = getattr(target, "declaration", None)
+                    target_parameters = getattr(target, "type_parameters", ())
+                    if isinstance(target_declaration, ASTNode) and type_arguments:
+                        nested_bindings = {
+                            name: value for name, value in body_bindings.items() if name not in target_parameters
+                        }
+                        concrete_arguments = tuple(
+                            self._substitute_type(argument, body_bindings) for argument in type_arguments
+                        )
+                        nested_bindings.update(zip(target_parameters, concrete_arguments, strict=True))
+                        signature = body_node.metadata.get("specialized_signature")
+                        if isinstance(signature, FunctionType):
+                            specialized_signature = self._substitute_type(signature, body_bindings)
+                            for parameter in specialized_signature.parameters:
+                                self._validate_complex_collection_types(parameter, call_node)
+                            self._validate_complex_collection_types(specialized_signature.returns, call_node)
+                        self._validate_specialized_generic_body(
+                            target_declaration, nested_bindings, call_node, seen_specializations, active_depths
+                        )
+                pending_nodes.extend((child, body_bindings) for child in body_node.children)
+        finally:
+            active.pop()
+            if not active:
+                del active_depths[declaration_id]
+
+    def _semantic_type_depth(self, semantic_type: SemanticType) -> int:
+        depth = 0
+        for attribute in (
+            "inner",
+            "success",
+            "error",
+            "element",
+            "key",
+            "value",
+            "members",
+            "elements",
+            "arguments",
+            "associated_bindings",
+            "parameters",
+            "returns",
+        ):
+            value = getattr(semantic_type, attribute, None)
+            if isinstance(value, SemanticType):
+                depth = max(depth, self._semantic_type_depth(value))
+            elif isinstance(value, tuple):
+                for item in value:
+                    if isinstance(item, SemanticType):
+                        depth = max(depth, self._semantic_type_depth(item))
+                    elif isinstance(item, tuple):
+                        depth = max(
+                            depth,
+                            max(
+                                (
+                                    self._semantic_type_depth(nested)
+                                    for nested in item
+                                    if isinstance(nested, SemanticType)
+                                ),
+                                default=0,
+                            ),
+                        )
+        return depth + 1
 
     def _contains_type_parameter(self, semantic_type: SemanticType) -> bool:
         if isinstance(semantic_type, TypeParameterType):
@@ -380,13 +575,17 @@ class AnalyzerBase(NodeVisitor):
             if len(node.children) != 2:
                 self._raise_error("Array type expects an element type and compile-time length", node)
             element = self._type_from_ast(node.children[0])
+            self._reject_complex_collection_element(element, node)
             length = self._constant_integer(node.children[1])
             if length is None or length < 0 or length > 9223372036854775807:
                 self._raise_error("Array length must be a non-negative compile-time integer", node)
             return ArrayType(element, length)
         if name in {"list", "set"} and len(args) == 1:
+            self._reject_complex_collection_element(args[0], node)
             return CollectionType(name, args[0])
         if name == "map" and len(args) == 2:
+            self._reject_complex_collection_element(args[0], node)
+            self._reject_complex_collection_element(args[1], node)
             self._validate_hashable_key(args[0], node)
             return MapType(args[0], args[1])
         if name == "tuple":
@@ -399,6 +598,10 @@ class AnalyzerBase(NodeVisitor):
             return TupleType(args, variadic=False)
         if name == "option" and len(args) == 1:
             return OptionType(args[0])
+        if name == "range" and len(args) == 1:
+            if args[0] not in {BYTE, INT8, INT32, INT64}:
+                self._raise_error("Range values require integer bounds", node)
+            return RangeType(args[0])
         if name == "result" and len(args) == 2:
             return ResultType(args[0], args[1])
         if name == "iterator" and len(args) == 1:
@@ -605,6 +808,10 @@ class AnalyzerBase(NodeVisitor):
         return can_assign(target, value)
 
     def _validate_hashable_key(self, semantic_type: SemanticType, node: ASTNode | None = None) -> None:
+        if isinstance(semantic_type, JunctionType):
+            for member in semantic_type.members:
+                self._validate_hashable_key(member, node)
+            return
         if isinstance(semantic_type, (CollectionType, MapType, IteratorType)):
             self._raise_error(f"Map key type '{semantic_type}' is not hashable", node)
         if isinstance(semantic_type, ArrayType):
@@ -975,6 +1182,16 @@ class AnalyzerBase(NodeVisitor):
     def analyze(self) -> AnalysisResult:
         for node in self._ast.get("body", []):
             self._safe_visit(node)
+        for symbol, bindings, call_node in self._deferred_generic_class_checks:
+            try:
+                self._validate_specialized_generic_class(symbol, bindings, call_node)
+            except SemanticError as error:
+                self.diagnostics.append(error)
+        for declaration, bindings, call_node in self._deferred_generic_collection_checks:
+            try:
+                self._validate_specialized_generic_body(declaration, bindings, call_node)
+            except SemanticError as error:
+                self.diagnostics.append(error)
         return self._finish()
 
 

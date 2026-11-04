@@ -173,6 +173,44 @@ sigil_map *sigil_map_copy_frozen(const sigil_map *source) {
     return NULL;
 }
 
+sigil_map *sigil_map_retype(const sigil_map *source, const sigil_type_ops *key_ops, const sigil_type_ops *value_ops,
+                            void (*convert_key)(const void *source, void *target),
+                            void (*convert_value)(const void *source, void *target)) {
+    if (source == NULL || key_ops == NULL || value_ops == NULL) abort();
+    sigil_map *result = sigil_map_new(key_ops, value_ops, NULL, NULL, 0);
+    if (result == NULL) sigil_abort_oom();
+    void *key_buffer = convert_key == NULL ? NULL : sigil_alloc_payload(1, (size_t)key_ops->size, key_ops->alignment);
+    void *value_buffer = convert_value == NULL ? NULL : sigil_alloc_payload(1, (size_t)value_ops->size, value_ops->alignment);
+    if ((convert_key != NULL && key_buffer == NULL) || (convert_value != NULL && value_buffer == NULL)) {
+        free(key_buffer); free(value_buffer); sigil_map_release(result); sigil_abort_oom();
+    }
+    for (uint64_t index = 0; index < source->length; ++index) {
+        const void *key = sigil_map_at(source->keys, index, &source->key_ops);
+        const void *value = sigil_map_at(source->values, index, &source->value_ops);
+        if (convert_key != NULL) {
+            convert_key(key, key_buffer); key = key_buffer;
+            uint8_t duplicate;
+            (void)sigil_map_slot(result, key, &duplicate);
+            if (duplicate) {
+                if (key_ops->release != NULL) key_ops->release(key_buffer);
+                free(key_buffer); free(value_buffer); sigil_map_release(result);
+                fputs("Map retype produced duplicate key\n", stderr);
+                abort();
+            }
+        }
+        if (convert_value != NULL) { convert_value(value, value_buffer); value = value_buffer; }
+        uint8_t inserted = sigil_map_set(result, key, value);
+        if (convert_key != NULL && key_ops->release != NULL) key_ops->release(key_buffer);
+        if (convert_value != NULL && value_ops->release != NULL) value_ops->release(value_buffer);
+        if (!inserted) {
+            free(key_buffer); free(value_buffer); sigil_map_release(result); sigil_abort_oom();
+        }
+    }
+    free(key_buffer); free(value_buffer);
+    if (!sigil_map_freeze(result)) { sigil_map_release(result); abort(); }
+    return result;
+}
+
 void sigil_map_retain(sigil_map *map) { if (map != NULL) ++map->refcount; }
 
 void sigil_map_release(sigil_map *map) {

@@ -19,7 +19,6 @@ MODULE_SUPPORT_FILES = {"02-intermediate/app/math.sl"}
 
 # Reserved keywords: parser rejects the feature. xfail until promoted.
 RESERVED_FEATURES: dict[str, str] = {
-    "18-junctions.sl": "junctions",
     "20-effects.sl": "algebraic effects",
     "21-async-await.sl": "docs/examples/04-expert/21-async-await.sl: async/await and Task",
     "21b-generators.sl": "docs/examples/04-expert/21b-generators.sl: yield/yield from generators",
@@ -31,8 +30,7 @@ RESERVED_FEATURES: dict[str, str] = {
 
 # Known gaps after parsing. Strict xfail keeps each exception explicit and
 # turns into a CI failure when an example starts passing unexpectedly.
-SEMANTIC_FAILURES: dict[str, str] = {
-}
+SEMANTIC_FAILURES: dict[str, str] = {}
 
 CODEGEN_FAILURES: dict[str, str] = {}
 

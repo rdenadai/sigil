@@ -1,10 +1,39 @@
 #include "runtime_internal.h"
 
 #include <stdatomic.h>
+#include <stdio.h>
 
 #define SIGIL_CLASS_FROZEN (UINT64_C(1) << 63)
 
 static _Atomic uint64_t next_class_id = 1;
+
+typedef struct sigil_snapshot_frame {
+    const void *source;
+    struct sigil_snapshot_frame *previous;
+} sigil_snapshot_frame;
+
+static _Thread_local sigil_snapshot_frame *active_snapshots;
+
+void *sigil_snapshot_enter(const void *source) {
+    for (sigil_snapshot_frame *frame = active_snapshots; frame != NULL; frame = frame->previous) {
+        if (frame->source == source) {
+            fputs("Cyclic class snapshot\n", stderr);
+            abort();
+        }
+    }
+    sigil_snapshot_frame *frame = malloc(sizeof(*frame));
+    if (frame == NULL) sigil_abort_oom();
+    *frame = (sigil_snapshot_frame){source, active_snapshots};
+    active_snapshots = frame;
+    return frame;
+}
+
+void sigil_snapshot_leave(void *token) {
+    if (token != active_snapshots) abort();
+    sigil_snapshot_frame *frame = token;
+    active_snapshots = frame->previous;
+    free(frame);
+}
 
 uint64_t sigil_class_new_id(void) {
     return atomic_fetch_add_explicit(&next_class_id, 1, memory_order_relaxed);
@@ -45,6 +74,11 @@ void sigil_class_release(void *object) {
 
 void sigil_class_freeze(void *object) {
     if (object != NULL) ((uint64_t *)object)[0] |= SIGIL_CLASS_FROZEN;
+}
+
+void sigil_class_thaw_owned_snapshot(void *object) {
+    if (object == NULL || ((uint64_t *)object)[0] != (SIGIL_CLASS_FROZEN | UINT64_C(1))) abort();
+    ((uint64_t *)object)[0] = 1;
 }
 
 uint8_t sigil_class_is_frozen(const void *object) {

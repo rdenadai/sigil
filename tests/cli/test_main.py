@@ -254,6 +254,60 @@ def test_check_json_reports_prefixed_complex_overflow_before_codegen(
     assert not build_dir.exists()
 
 
+def test_check_json_rejects_unlowerable_junction_retype_without_build(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = tmp_path / "junction.sl"
+    source.write_text(
+        "fn main() -> None:\n"
+        "    let source: range[int32] = 1..=2\n"
+        "    let inner: all[range[int32]] = all(source)\n"
+        "    let wider: any[all[range[int64]]] = any(inner)\n"
+    )
+    build_dir = tmp_path / "build"
+
+    assert run_main(monkeypatch, str(source), "--build-dir", str(build_dir), "--check", "--format=json") == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert any(
+        item["stage"] == "analyzer" and "not allowed by" in item["message"]
+        for item in payload["diagnostics"]
+    )
+    assert not build_dir.exists()
+
+
+@pytest.mark.parametrize(
+    ("declarations", "expected"),
+    [
+        (
+            "    let value: Union[int32, int64] = 42\n"
+            "    let values: any[Union[int32, int64]] = any(value)\n",
+            "not supported as a junction member",
+        ),
+        (
+            "    let source: Iterator[int32] = iter([1])\n"
+            "    let values: any[Iterator[int32]] = any(source)\n"
+            "    let widened: any[Iterator[complex]] = values\n",
+            "Cannot assign",
+        ),
+    ],
+)
+def test_check_json_rejects_members_without_type_ops(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    declarations: str,
+    expected: str,
+) -> None:
+    source = tmp_path / "junction.sl"
+    source.write_text("fn main() -> None:\n" + declarations)
+    build_dir = tmp_path / "build"
+
+    assert run_main(monkeypatch, str(source), "--build-dir", str(build_dir), "--check", "--format=json") == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert any(item["stage"] == "analyzer" and expected in item["message"] for item in payload["diagnostics"])
+    assert not build_dir.exists()
+
+
 @pytest.mark.parametrize(
     ("source_text", "expected_code"),
     [

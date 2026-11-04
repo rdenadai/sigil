@@ -75,6 +75,29 @@ sigil_array *sigil_array_copy_frozen(const sigil_array *source) {
     return NULL;
 }
 
+sigil_array *sigil_array_retype(const sigil_array *source, const sigil_type_ops *target_ops,
+                                void (*convert)(const void *source, void *target)) {
+    if (source == NULL || target_ops == NULL || convert == NULL) abort();
+    sigil_array *result = sigil_array_new(target_ops, NULL, 0);
+    if (result == NULL) sigil_abort_oom();
+    if (source->length != 0) {
+        result->data = sigil_alloc_payload(source->length, (size_t)target_ops->size, target_ops->alignment);
+        if (result->data == NULL) {
+            sigil_array_release(result);
+            sigil_abort_oom();
+        }
+        for (uint64_t index = 0; index < source->length; ++index) {
+            convert(array_at(source, index), array_at(result, index));
+            result->length = index + 1;
+        }
+    }
+    if (!sigil_array_freeze(result)) {
+        sigil_array_release(result);
+        abort();
+    }
+    return result;
+}
+
 void sigil_array_retain(sigil_array *array) { if (array != NULL) ++array->refcount; }
 
 void sigil_array_release(sigil_array *array) {

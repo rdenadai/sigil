@@ -130,7 +130,10 @@ class CodegenBase:
             self._complex_type.set_body(ir.DoubleType(), ir.DoubleType())
         self._range_type = self.module.context.get_identified_type("sigil.range")
         if self._range_type.is_opaque:
-            self._range_type.set_body(ir.IntType(32), ir.IntType(32), ir.IntType(32))
+            self._range_type.set_body(ir.IntType(32), ir.IntType(32), ir.IntType(32), ir.IntType(8))
+        self._range64_type = self.module.context.get_identified_type("sigil.range64")
+        if self._range64_type.is_opaque:
+            self._range64_type.set_body(ir.IntType(64), ir.IntType(64), ir.IntType(64), ir.IntType(8))
 
     @staticmethod
     def _error(message: str) -> CodegenError:
@@ -327,18 +330,23 @@ class CodegenBase:
                     yield from visit(base_name, base_symbol)
             elif isinstance(symbol, ModuleSymbol):
                 for member_name, member in symbol.members.items():
-                    yield from visit(member_name, member)
+                    yield from visit(getattr(member, "codegen_name", None) or member_name, member)
                 for codegen_name, member in symbol.codegen_symbols.items():
                     yield from visit(codegen_name, member)
 
         for name, symbol in self._analysis["symbols"].items():
+            yield from visit(name, symbol)
+        for name, symbol in self._analysis.get("module_class_symbols", {}).items():
             yield from visit(name, symbol)
 
     def _symbol_by_codegen_name(self, codegen_name: str):
         record = self._analysis.get("module_record_symbols", {}).get(codegen_name)
         if record is not None:
             return record
-        pending = list(self._analysis["symbols"].values())
+        pending = [
+            *self._analysis["symbols"].values(),
+            *self._analysis.get("module_class_symbols", {}).values(),
+        ]
         seen: set[int] = set()
         while pending:
             symbol = pending.pop()
@@ -378,11 +386,11 @@ class CodegenBase:
                 self._class_types.setdefault(name, self.module.context.get_identified_type(f"sigil.class.{name}"))
                 self._class_source_names[name] = str(node.value)
                 self._class_type_substitutions[name] = dict(zip(getattr(symbol, "type_parameters", ()), arguments))
-        for _, symbol in self._analysis_class_symbols():
+        for alias, symbol in self._analysis_class_symbols():
             base_name = symbol.codegen_name or symbol.name
             self._class_source_names.setdefault(base_name, symbol.name)
             imported_type_specializations: set[tuple[SemanticType, ...]] = (
-                self._class_specializations(symbol.name) if symbol.type_parameters else {()}
+                self._class_specializations(alias) if symbol.type_parameters else {()}
             )
             for arguments in imported_type_specializations:
                 name = self._specialized_class_name(base_name, arguments) if arguments else base_name
@@ -395,7 +403,8 @@ class CodegenBase:
         symbol = self._analysis["symbols"].get(class_name) or self._class_symbol_by_name(class_name)
         codegen_name = getattr(symbol, "codegen_name", class_name)
         specializations: set[tuple[SemanticType, ...]] = set(self._extra_class_specializations.get(class_name, ()))
-        specializations.update(self._extra_class_specializations.get(getattr(symbol, "name", ""), ()))
+        if class_name == getattr(symbol, "name", None):
+            specializations.update(self._extra_class_specializations.get(symbol.name, ()))
         specializations.update(self._extra_class_specializations.get(codegen_name, ()))
         for call in self._nodes(self._ast):
             if call.type == ASTType.CALL_EXPRESSION and (
@@ -664,6 +673,9 @@ class CodegenBase:
                 yield from self._nodes(value.value)
             for child in value.children:
                 yield from self._nodes(child)
+            receiver = value.metadata.get("junction_receiver_expression")
+            if isinstance(receiver, ASTNode):
+                yield from self._nodes(receiver)
             if value.type == ASTType.CUSTOM_NUMERIC_LITERAL:
                 expanded = value.metadata.get("expanded_expression")
                 if isinstance(expanded, ASTNode):
@@ -744,7 +756,7 @@ class CodegenBase:
         if semantic_type == COMPLEX:
             return self._complex_type.as_pointer()
         if isinstance(semantic_type, RangeType):
-            return self._range_type.as_pointer()
+            return (self._range64_type if semantic_type.element == INT64 else self._range_type).as_pointer()
         if isinstance(semantic_type, IteratorType):
             return ir.IntType(8).as_pointer()
         if isinstance(semantic_type, ProtocolType) or (

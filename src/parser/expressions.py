@@ -135,7 +135,7 @@ class ExpressionParserMixin(CallableParserMixin, NumericLiteralParserMixin):
             and self._next_token()
             and (
                 getattr(self._next_token(), "type", None) == TokenDelimiter.LPAREN
-                or self._looks_like_explicit_application()
+                or self._looks_like_direct_type_application()
             )
         ):
             return self._call_expression()
@@ -180,21 +180,36 @@ class ExpressionParserMixin(CallableParserMixin, NumericLiteralParserMixin):
             TokenKeyword.SELF,
             TokenKeyword.SUPER,
         }:
+            explicit_application = self._looks_like_direct_type_application()
             self._advance()
             node = ASTNode(type=ASTType.IDENTIFIER, value=token.value, token=token)
             if self._current_token() and self._current_token().type == TokenDelimiter.LBRACKET:
-                if self._looks_like_type_arguments():
+                argument = self._next_token()
+                argument_is_call = (
+                    self.pos + 2 < len(self.tokens) and self.tokens[self.pos + 2].type == TokenDelimiter.LPAREN
+                )
+                if self._looks_like_type_arguments() and (
+                    explicit_application
+                    or argument.type != TokenIdentifier.IDENTIFIER
+                    and not argument_is_call
+                    or self._looks_like_multiple_type_arguments()
+                ):
                     node.metadata["type_arguments"] = self._parse_type_arguments()
             # Chain member access (a.b.c)
             nodes = []
             while _ := self._accept({TokenDelimiter.DOT}):
                 member = self._match({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER} | TYPE_ANNOTATIONS)
                 type_arguments = []
-                if self._accept({TokenDelimiter.LBRACKET}):
-                    type_arguments.append(self._parse_type())
-                    while self._accept({TokenDelimiter.COMMA}):
-                        type_arguments.append(self._parse_type())
-                    self._match({TokenDelimiter.RBRACKET})
+                if self._current_token() and self._current_token().type == TokenDelimiter.LBRACKET:
+                    if self._looks_like_valid_type_application() or (
+                        not self._looks_like_explicit_application()
+                        and self._looks_like_type_arguments()
+                        and (
+                            self._next_token().type != TokenIdentifier.IDENTIFIER
+                            or self._looks_like_multiple_type_arguments()
+                        )
+                    ):
+                        type_arguments = self._parse_type_arguments()
                 if (token_n := self._current_token()) and token_n.type == TokenDelimiter.LPAREN:
                     # Function call on member
                     self._match({TokenDelimiter.LPAREN})
@@ -214,14 +229,13 @@ class ExpressionParserMixin(CallableParserMixin, NumericLiteralParserMixin):
                     if type_arguments:
                         call.metadata["type_arguments"] = tuple(type_arguments)
                     nodes.append(call)
+                    if self._current_token() and self._current_token().type == TokenDelimiter.DOT:
+                        break
                 else:
-                    nodes.append(
-                        ASTNode(
-                            type=ASTType.CLASS_MEMBER_ACCESS,
-                            value=member.value,
-                            token=member,
-                        )
-                    )
+                    access = ASTNode(type=ASTType.CLASS_MEMBER_ACCESS, value=member.value, token=member)
+                    if type_arguments:
+                        access.metadata["type_arguments"] = tuple(type_arguments)
+                    nodes.append(access)
             # Chain tree building for member access
             if nodes:
                 node_tree = node
@@ -401,6 +415,66 @@ class ExpressionParserMixin(CallableParserMixin, NumericLiteralParserMixin):
                 node.metadata["negate_custom_payload"] = True
             return node
         node = self._factor()
+        while True:
+            last_member = node
+            while last_member.type == ASTType.CLASS_MEMBER_ACCESS and last_member.children:
+                last_member = last_member.children[0]
+            if token := self._accept({TokenDelimiter.LBRACKET}):
+                index = self._expression()
+                self._match({TokenDelimiter.RBRACKET})
+                node = ASTNode(type=ASTType.INDEX_EXPRESSION, children=[node, index], token=token)
+                continue
+            if node.type == ASTType.INDEX_EXPRESSION and (token := self._accept({TokenDelimiter.LPAREN})):
+                arguments = []
+                if self._current_token() and self._current_token().type != TokenDelimiter.RPAREN:
+                    arguments.append(self._call_argument())
+                    while self._accept({TokenDelimiter.COMMA}):
+                        arguments.append(self._call_argument())
+                self._match({TokenDelimiter.RPAREN})
+                node = ASTNode(
+                    type=ASTType.CALL_EXPRESSION,
+                    value="__junction_index_call",
+                    children=arguments,
+                    token=token,
+                    metadata={"junction_callable_receiver_expression": node},
+                )
+                continue
+            if (
+                self._current_token()
+                and self._current_token().type == TokenDelimiter.DOT
+                and (
+                    node.type in {ASTType.JUNCTION_LITERAL, ASTType.INDEX_EXPRESSION, ASTType.CALL_EXPRESSION}
+                    or last_member.type == ASTType.CALL_EXPRESSION
+                    or node.metadata.get("junction_receiver_expression")
+                )
+            ):
+                self._match({TokenDelimiter.DOT})
+                member = self._match({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER} | TYPE_ANNOTATIONS)
+                type_arguments = ()
+                if self._current_token() and self._current_token().type == TokenDelimiter.LBRACKET:
+                    if self._looks_like_valid_type_application():
+                        type_arguments = self._parse_type_arguments()
+                if self._accept({TokenDelimiter.LPAREN}):
+                    arguments = []
+                    if self._current_token() and self._current_token().type != TokenDelimiter.RPAREN:
+                        arguments.append(self._call_argument())
+                        while self._accept({TokenDelimiter.COMMA}):
+                            arguments.append(self._call_argument())
+                    self._match({TokenDelimiter.RPAREN})
+                    access = ASTNode(type=ASTType.CALL_EXPRESSION, value=member.value, children=arguments, token=member)
+                    if type_arguments:
+                        access.metadata["type_arguments"] = type_arguments
+                else:
+                    access = ASTNode(type=ASTType.CLASS_MEMBER_ACCESS, value=member.value, token=member)
+                node = ASTNode(
+                    type=ASTType.CLASS_MEMBER_ACCESS,
+                    value=f"__junction_receiver_{member.line}_{member.column}",
+                    children=[access],
+                    token=member,
+                    metadata={"junction_receiver_expression": node},
+                )
+                continue
+            break
         if token := self._accept({TokenOperator.INCREMENT, TokenOperator.DECREMENT}):
             return ASTNode(type=ASTType.UNARY_EXPRESSION, value=token.type, children=[node], token=token)
         return node

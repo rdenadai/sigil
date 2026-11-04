@@ -58,6 +58,13 @@ EXPECTED_OUTPUTS = {
     "02-intermediate/09-ranges.sl": "0\n1\n2\n0\n1\n2\n3\n3\n2\n1\n0\n1\n2\n2\n3\n4\n10\n8\n6\n4\n2\n0\n10\n1\n20\n2\n30\n",
     "02-intermediate/11-classes.sl": "15\ndefault\n3.14\n",
     "03-advanced/17-result-and-try.sl": "true\ntrue\nfinished\ntrue\n",
+    "03-advanced/18-junctions.sl": (
+        "true\ntrue\nany(1, 3)\nall(-2)\nany(1, -2, 3)\nall(1, 2, 3)\n"
+        "any(1, 'x')\nany(all(1, 2), 3)\nany()\nany(11, 21, 12, 22)\nany(2, 3)\nany(1, 2)\n"
+        "any(2, 3)\nany(1, 3)\nany(all(1, 2), 3)\nany(all(5, 5), 5)\n"
+        "any(1, 2)\nany(2, 3)\nany(9, 9)\nany(all(2, 3), 4)\n"
+        "any(all(1, 3))\nany([1, 'x'], [2, 'y'])\nany(true)\nany(true)\nany(true)\nany(true)\nany(5)\n"
+    ),
     "03-advanced/19-custom-numeric-literals.sl": "10\n-10\n3.5\n40\n60\n-10\n10\n-10\n",
     "02-intermediate/12-modules-and-imports.sl": "6\n8\n",
     "02-intermediate/13-decorators.sl": "called\nregistered\n42\ndefault\n",

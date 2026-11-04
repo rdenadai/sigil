@@ -22,6 +22,8 @@ static inline void sigil_abort_oom(void) {
     abort();
 }
 
+uint64_t sigil_hash_string(const char *value);
+
 static inline void *sigil_alloc_payload(uint64_t count, size_t size, uint64_t alignment) {
     if (count == 0 || alignment == 0 || (alignment & (alignment - 1)) != 0 || !sigil_allocation_fits(count, size)) {
         return NULL;
@@ -81,6 +83,111 @@ typedef struct {
     sigil_type_ops_equals content_equals;
 } sigil_type_ops;
 
+typedef void (*sigil_junction_print)(const void *value);
+typedef struct sigil_junction sigil_junction;
+
+typedef struct {
+    const sigil_type_ops *ops;
+    const char *type_name;
+    const void *value;
+    sigil_junction_print print;
+} sigil_junction_input;
+
+typedef void (*sigil_junction_apply_binary)(const void *left, const void *right, void *result);
+
+typedef struct {
+    const char *left_type;
+    const char *right_type;
+    const sigil_type_ops *result_ops;
+    const char *result_type;
+    sigil_junction_print result_print;
+    sigil_junction_apply_binary apply;
+} sigil_junction_binary_case;
+
+typedef void (*sigil_junction_apply_unary)(const void *value, void *result);
+
+typedef struct {
+    const char *input_type;
+    const sigil_type_ops *result_ops;
+    const char *result_type;
+    sigil_junction_print result_print;
+    sigil_junction_apply_unary apply;
+} sigil_junction_unary_case;
+
+typedef void (*sigil_junction_apply_write)(const void *receiver, const void *value, const void *previous);
+
+typedef struct {
+    const char *member_type;
+    sigil_junction_apply_write apply;
+    const void *value;
+} sigil_junction_write_case;
+
+typedef void (*sigil_junction_apply_call)(const void *const *arguments, void *result);
+
+typedef struct {
+    const sigil_junction *junction;
+    const sigil_type_ops *ops;
+    const char *type_name;
+    const void *value;
+} sigil_junction_call_argument;
+
+typedef struct {
+    uint64_t argument_count;
+    const char *const *argument_types;
+    const sigil_type_ops *result_ops;
+    const char *result_type;
+    sigil_junction_print result_print;
+    sigil_junction_apply_call apply;
+} sigil_junction_call_case;
+
+typedef struct sigil_junction_retype_case {
+    const char *source_type;
+    const sigil_type_ops *target_ops;
+    const char *target_type;
+    sigil_junction_print target_print;
+    const struct sigil_junction_retype_case *nested_cases;
+    uint64_t nested_count;
+    void (*convert)(const void *source, void *target);
+} sigil_junction_retype_case;
+
+sigil_junction *sigil_junction_new(uint8_t mode, const sigil_junction_input *items, uint64_t length);
+sigil_junction *sigil_junction_retype(const sigil_junction *source, const sigil_junction_retype_case *cases,
+                                     uint64_t case_count);
+uint8_t sigil_junction_collapse_bool(const sigil_junction *junction);
+uint8_t sigil_junction_freeze(const sigil_junction *junction);
+void sigil_junction_retain(sigil_junction *junction);
+void sigil_junction_release(sigil_junction *junction);
+uint64_t sigil_junction_length(const sigil_junction *junction);
+uint8_t sigil_junction_mode(const sigil_junction *junction);
+const sigil_type_ops *sigil_junction_member_ops(const sigil_junction *junction, uint64_t index);
+const char *sigil_junction_member_type(const sigil_junction *junction, uint64_t index);
+const void *sigil_junction_member_value(const sigil_junction *junction, uint64_t index);
+sigil_junction *sigil_junction_single(const sigil_junction *junction, int64_t index);
+sigil_junction *sigil_junction_filter(const sigil_junction *source, const sigil_junction *mask, uint8_t keep_true);
+sigil_junction *sigil_junction_map_binary(const sigil_junction *left, const sigil_junction *right, uint8_t mode,
+                                          const sigil_junction_binary_case *cases, uint64_t case_count);
+sigil_junction *sigil_junction_map_unary(const sigil_junction *operand, uint8_t mode,
+                                         const sigil_junction_unary_case *cases, uint64_t case_count);
+void sigil_junction_map_write(const sigil_junction *receiver, const void *value, const sigil_junction *previous,
+                               const sigil_junction_write_case *cases, uint64_t case_count);
+sigil_junction *sigil_junction_map_call(uint64_t argument_count, const sigil_junction_call_argument *arguments,
+                                       uint8_t mode, const sigil_junction_call_case *cases, uint64_t case_count);
+void sigil_junction_print_value(const sigil_junction *junction, uint8_t newline);
+void sigil_junction_print_nested(const void *value);
+void sigil_junction_print_none(const void *value);
+void sigil_junction_print_bool(const void *value);
+void sigil_junction_print_byte(const void *value);
+void sigil_junction_print_i8(const void *value);
+void sigil_junction_print_i32(const void *value);
+void sigil_junction_print_i64(const void *value);
+void sigil_junction_print_char(const void *value);
+void sigil_junction_print_f32(const void *value);
+void sigil_junction_print_f64(const void *value);
+void sigil_junction_print_complex(const void *value);
+void sigil_junction_print_string(const void *value);
+uint8_t sigil_junction_equals(const sigil_junction *left, const sigil_junction *right);
+uint64_t sigil_junction_hash(const sigil_junction *junction);
+
 typedef struct sigil_list sigil_list;
 typedef struct sigil_tuple sigil_tuple;
 typedef struct sigil_set sigil_set;
@@ -89,6 +196,8 @@ typedef struct sigil_array sigil_array;
 
 sigil_list *sigil_list_new(const sigil_type_ops *ops, const void *values, uint64_t length);
 sigil_list *sigil_list_copy_frozen(const sigil_list *source);
+sigil_list *sigil_list_retype(const sigil_list *source, const sigil_type_ops *target_ops,
+                              void (*convert)(const void *source, void *target));
 uint8_t sigil_list_equals(const sigil_list *left, const sigil_list *right);
 uint8_t sigil_list_content_equals(const sigil_list *left, const sigil_list *right);
 uint64_t sigil_list_hash(const sigil_list *list);
@@ -116,12 +225,21 @@ void *sigil_list_iterator_new(sigil_list *list, const sigil_type_ops *ops);
 void *sigil_array_iterator_new(sigil_array *array, const sigil_type_ops *ops);
 void *sigil_set_iterator_new(sigil_set *set, const sigil_type_ops *ops);
 void *sigil_range_iterator_new(int32_t start, int32_t stop, int32_t step, uint8_t inclusive);
+void *sigil_range_new(int32_t start, int32_t stop, int32_t step, uint8_t inclusive);
+void *sigil_range_new_i64(int64_t start, int64_t stop, int64_t step, uint8_t inclusive);
+void *sigil_range_iterator_new_i64(int64_t start, int64_t stop, int64_t step, uint8_t inclusive);
+void *sigil_range_iterator_new_i8(int32_t start, int32_t stop, int32_t step, uint8_t inclusive);
+void *sigil_range_iterator_new_byte(int32_t start, int32_t stop, int32_t step, uint8_t inclusive);
+void sigil_range_retain(void *value);
+void sigil_range_release(void *value);
 uint8_t sigil_iterator_next(void *value, void *output);
 void sigil_iterator_retain(void *value);
 void sigil_iterator_release(void *value);
 
 sigil_set *sigil_set_new(const sigil_type_ops *ops, const void *values, uint64_t length);
 sigil_set *sigil_set_copy_frozen(const sigil_set *source);
+sigil_set *sigil_set_retype(const sigil_set *source, const sigil_type_ops *target_ops,
+                            void (*convert)(const void *source, void *target));
 uint8_t sigil_set_equals(const sigil_set *left, const sigil_set *right);
 uint8_t sigil_set_content_equals(const sigil_set *left, const sigil_set *right);
 uint64_t sigil_set_hash(const sigil_set *set);
@@ -138,6 +256,9 @@ uint8_t sigil_set_freeze(sigil_set *set);
 sigil_map *sigil_map_new(const sigil_type_ops *key_ops, const sigil_type_ops *value_ops, const void *keys,
                          const void *values, uint64_t length);
 sigil_map *sigil_map_copy_frozen(const sigil_map *source);
+sigil_map *sigil_map_retype(const sigil_map *source, const sigil_type_ops *key_ops, const sigil_type_ops *value_ops,
+                            void (*convert_key)(const void *source, void *target),
+                            void (*convert_value)(const void *source, void *target));
 uint8_t sigil_map_equals(const sigil_map *left, const sigil_map *right);
 uint8_t sigil_map_content_equals(const sigil_map *left, const sigil_map *right);
 uint64_t sigil_map_hash(const sigil_map *map);
@@ -151,6 +272,8 @@ uint8_t sigil_map_set(sigil_map *map, const void *key, const void *value);
 uint8_t sigil_map_freeze(sigil_map *map);
 sigil_array *sigil_array_new(const sigil_type_ops *ops, const void *values, uint64_t length);
 sigil_array *sigil_array_copy_frozen(const sigil_array *source);
+sigil_array *sigil_array_retype(const sigil_array *source, const sigil_type_ops *target_ops,
+                                void (*convert)(const void *source, void *target));
 void sigil_array_retain(sigil_array *array);
 void sigil_array_release(sigil_array *array);
 uint64_t sigil_array_len(const sigil_array *array);
@@ -177,7 +300,10 @@ void *sigil_filter_iterator_new(void *source, const sigil_type_ops *ops, void *c
 void sigil_closure_retain(void *environment);
 void sigil_closure_release(void *environment);
 uint64_t sigil_class_new_id(void);
+void *sigil_snapshot_enter(const void *source);
+void sigil_snapshot_leave(void *token);
 void sigil_class_freeze(void *object);
+void sigil_class_thaw_owned_snapshot(void *object);
 uint8_t sigil_class_is_frozen(const void *object);
 void sigil_print_char(uint32_t value);
 void sigil_print_string(const sigil_string *value);

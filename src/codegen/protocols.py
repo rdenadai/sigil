@@ -32,7 +32,7 @@ class ProtocolCodegenMixin:
             protocol_type = self.module.context.get_identified_type(f"sigil.protocol.{protocol_name}")
             members = list(symbol.methods) + [name for name in symbol.attributes for _ in (0, 1)]
             if witness_type.is_opaque:
-                witness_type.set_body(*([byte_pointer] * len(members)))
+                witness_type.set_body(*([byte_pointer] * (len(members) + 2)))
             if protocol_type.is_opaque:
                 protocol_type.set_body(byte_pointer, witness_type.as_pointer())
             self._protocol_types[protocol_name] = protocol_type
@@ -84,6 +84,65 @@ class ProtocolCodegenMixin:
             return ""
         bindings = ",".join(f"{name}={value}" for name, value in semantic_type.associated_bindings)
         return f"{semantic_type}|{bindings}" if bindings else str(semantic_type)
+
+    def _emit_class_protocol_snapshot(self, class_name: str) -> ir.Function:
+        name = f"sigil.protocol.snapshot.{class_name}"
+        existing = self.module.globals.get(name)
+        if isinstance(existing, ir.Function):
+            return existing
+        pointer = ir.IntType(8).as_pointer()
+        function = ir.Function(self.module, ir.FunctionType(pointer, (pointer,)), name=name)
+        if self._module_name is not None:
+            function.linkage = "internal"
+        builder = ir.IRBuilder(function.append_basic_block("entry"))
+        class_type = self._llvm_type(ClassType(class_name))
+        source = builder.alloca(class_type)
+        destination = builder.alloca(class_type)
+        builder.store(builder.bitcast(function.args[0], class_type), source)
+        callbacks = self._emit_type_ops_callbacks(ClassType(class_name))
+        builder.call(callbacks[0], (builder.bitcast(destination, pointer), builder.bitcast(source, pointer)))
+        clone = builder.bitcast(builder.load(destination), pointer)
+        thaw = self.module.globals.get("sigil_class_thaw_owned_snapshot") or ir.Function(
+            self.module, ir.FunctionType(ir.VoidType(), (pointer,)), name="sigil_class_thaw_owned_snapshot"
+        )
+        builder.call(thaw, (clone,))
+        builder.ret(clone)
+        return function
+
+    def _emit_protocol_identity(self, layout_name: str, *, record: bool) -> ir.Function:
+        name = f"sigil.protocol.identity.{layout_name}"
+        existing = self.module.globals.get(name)
+        if isinstance(existing, ir.Function):
+            return existing
+        pointer = ir.IntType(8).as_pointer()
+        function = ir.Function(self.module, ir.FunctionType(ir.IntType(64), (pointer,)), name=name)
+        if self._module_name is not None:
+            function.linkage = "internal"
+        builder = ir.IRBuilder(function.append_basic_block("entry"))
+        if record:
+            builder.ret(builder.ptrtoint(function.args[0], ir.IntType(64)))
+        else:
+            object_pointer = builder.bitcast(function.args[0], self._class_types[layout_name].as_pointer())
+            identity = builder.gep(object_pointer, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 2)])
+            builder.ret(builder.load(identity))
+        return function
+
+    def _emit_record_protocol_snapshot(self, layout_name: str) -> ir.Function:
+        name = f"sigil.protocol.snapshot.{layout_name}"
+        existing = self.module.globals.get(name)
+        if isinstance(existing, ir.Function):
+            return existing
+        pointer = ir.IntType(8).as_pointer()
+        function = ir.Function(self.module, ir.FunctionType(pointer, (pointer,)), name=name)
+        if self._module_name is not None:
+            function.linkage = "internal"
+        builder = ir.IRBuilder(function.append_basic_block("entry"))
+        retain = self.module.globals.get("sigil_class_retain") or ir.Function(
+            self.module, ir.FunctionType(ir.VoidType(), (pointer,)), name="sigil_class_retain"
+        )
+        builder.call(retain, (function.args[0],))
+        builder.ret(function.args[0])
+        return function
 
     def _emit_protocol_witnesses(self) -> None:
         self._emit_record_protocol_witnesses()
@@ -147,11 +206,10 @@ class ProtocolCodegenMixin:
                     ) or self._substitute_type(template, class_bindings)
                     instance_key = self._protocol_instance_key(implementation_type)
                     witness_type = self._protocol_witness_types[protocol_name]
-                    global_value = ir.GlobalVariable(
-                        self.module,
-                        witness_type,
-                        name=f"sigil.witness.{protocol_name}.{specialized_class_name}.{instance_key}",
-                    )
+                    global_name = f"sigil.witness.{protocol_name}.{specialized_class_name}.{instance_key}"
+                    global_value = self.module.globals.get(global_name)
+                    if not isinstance(global_value, ir.GlobalVariable):
+                        global_value = ir.GlobalVariable(self.module, witness_type, name=global_name)
                     global_value.global_constant = True
                     global_value.linkage = "internal"
                     global_value.initializer = ir.Constant(witness_type, None)
@@ -191,6 +249,14 @@ class ProtocolCodegenMixin:
                                 implementation_type,
                             )
                         )
+                    values.append(
+                        self._emit_class_protocol_snapshot(specialized_class_name).bitcast(ir.IntType(8).as_pointer())
+                    )
+                    values.append(
+                        self._emit_protocol_identity(specialized_class_name, record=False).bitcast(
+                            ir.IntType(8).as_pointer()
+                        )
+                    )
                     global_value.initializer = ir.Constant(witness_type, values)
 
     def _emit_record_protocol_witnesses(self) -> None:
@@ -245,6 +311,10 @@ class ProtocolCodegenMixin:
                                 layout_name, protocol, field_name, field.type, True, implementation
                             )
                         )
+                    values.append(self._emit_record_protocol_snapshot(layout_name).bitcast(ir.IntType(8).as_pointer()))
+                    values.append(
+                        self._emit_protocol_identity(layout_name, record=True).bitcast(ir.IntType(8).as_pointer())
+                    )
                     global_value.initializer = ir.Constant(witness_type, values)
                     self._protocol_witness_globals[(protocol_name, layout_name, instance_key)] = global_value
 
@@ -323,7 +393,19 @@ class ProtocolCodegenMixin:
             self._builder.gep(ir.Constant(box_type.as_pointer(), None), [ir.Constant(ir.IntType(32), 1)]),
             ir.IntType(64),
         )
-        box = self._builder.bitcast(self._builder.call(malloc, (size,)), box_type.as_pointer())
+        allocation = self._builder.call(malloc, (size,))
+        failed = self._builder.icmp_unsigned("==", allocation, ir.Constant(allocation.type, None))
+        failure = self._builder.append_basic_block("record_box_allocation_failed")
+        success = self._builder.append_basic_block("record_box_allocated")
+        self._builder.cbranch(failed, failure, success)
+        self._builder.position_at_end(failure)
+        abort = self.module.globals.get("abort") or ir.Function(
+            self.module, ir.FunctionType(ir.VoidType(), ()), name="abort"
+        )
+        self._builder.call(abort, ())
+        self._builder.unreachable()
+        self._builder.position_at_end(success)
+        box = self._builder.bitcast(allocation, box_type.as_pointer())
         self._builder.store(
             ir.Constant(ir.IntType(64), 1),
             self._builder.gep(box, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 0)]),
@@ -510,14 +592,21 @@ class ProtocolCodegenMixin:
                 self._trap_on_runtime_failure(
                     builder.xor(frozen, ir.Constant(ir.IntType(8), 1)), "protocol_field_write"
                 )
-                self._retain_managed(adapter.args[1], field_type)
-                self._release_managed(builder.load(pointer, name="protocol_field_to_release"), field_type)
+                if self._type_ops_contains_complex(field_type):
+                    value = self._copy_typeops_value(adapter.args[1], field_type, builder)
+                    self._release_typeops_value(
+                        builder.load(pointer, name="protocol_field_to_release"), field_type, builder
+                    )
+                    builder.store(value, pointer)
+                else:
+                    self._retain_managed(adapter.args[1], field_type)
+                    self._release_managed(builder.load(pointer, name="protocol_field_to_release"), field_type)
+                    builder.store(adapter.args[1], pointer)
             finally:
                 if previous_builder is missing_builder:
                     del self._builder
                 else:
                     self._builder = previous_builder
-            builder.store(adapter.args[1], pointer)
             builder.ret_void()
         else:
             builder.ret(builder.load(pointer, name="protocol_field"))

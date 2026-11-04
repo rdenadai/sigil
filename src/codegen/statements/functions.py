@@ -4,7 +4,18 @@ from __future__ import annotations
 
 from llvmlite import ir
 
-from src.analyzer.types import ArrayType, ClassType, FunctionType, INT8, IteratorType, NONE, OptionType, ResultType
+from src.analyzer.types import (
+    BOOL,
+    ArrayType,
+    ClassType,
+    FunctionType,
+    INT8,
+    IteratorType,
+    JunctionType,
+    NONE,
+    OptionType,
+    ResultType,
+)
 from src.parser.schema import ASTNode, ASTType
 
 
@@ -65,10 +76,14 @@ class FunctionsCodegenMixin:
             declaration.params, function.args[1:], signature.parameters, strict=True
         ):
             slot = self._builder.alloca(argument.type, name=parameter.name)
-            self._builder.store(argument, slot)
+            value = argument
+            if self._type_ops_contains_complex(parameter_type):
+                value = self._copy_typeops_value(value, parameter_type)
+            self._builder.store(value, slot)
             self._locals[parameter.name] = slot
             self._local_semantic_types[parameter.name] = parameter_type
-            self._retain_managed(argument, parameter_type)
+            if not self._type_ops_contains_complex(parameter_type):
+                self._retain_managed(argument, parameter_type)
             self._track_managed_local(slot, parameter_type)
         previous_substitutions = self._type_substitutions
         self._type_substitutions = type_substitutions or {}
@@ -89,7 +104,15 @@ class FunctionsCodegenMixin:
             elif statement.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}:
                 self._emit_declaration(statement)
             elif statement.type == ASTType.ASSIGNMENT_EXPRESSION:
-                self._emit_assignment(statement)
+                value = self._emit_assignment(statement)
+                if statement.metadata.get("junction_member_write_result_owned"):
+                    self._release_managed(value, self._analysis["node_types"].get(id(statement)))
+                elif statement.metadata.get("junction_member_write_plan") and statement.children[1].type not in {
+                    ASTType.IDENTIFIER,
+                    ASTType.CLASS_MEMBER_ACCESS,
+                    ASTType.ASSIGNMENT_EXPRESSION,
+                }:
+                    self._release_managed(value, self._analysis["node_types"].get(id(statement.children[1])))
             elif statement.type == ASTType.CONDITIONAL_STATEMENT:
                 if self._emit_conditional(statement, function_name, is_main):
                     return True
@@ -111,7 +134,7 @@ class FunctionsCodegenMixin:
                 elif (
                     statement.children
                     and statement.children[0].type == ASTType.NONE_LITERAL
-                    and current_return_type == NONE
+                    and (current_return_type == NONE or (is_main and current_return_type is None))
                 ):
                     value = ir.Constant(ir.IntType(32), 0)
                 else:
@@ -120,6 +143,7 @@ class FunctionsCodegenMixin:
                             statement.children[0],
                             current_return_type
                             if statement.children[0].type == ASTType.MATCH_EXPRESSION
+                            or current_return_type == BOOL
                             or isinstance(current_return_type, (ArrayType, OptionType, ResultType))
                             or self._protocol_value_type(current_return_type)
                             else None,
@@ -131,9 +155,35 @@ class FunctionsCodegenMixin:
                             else ir.Constant(ir.IntType(32), 0)
                         )
                     )
+                retyped = False
+                if statement.children:
+                    source_type = self._substitute_type(
+                        self._node_semantic_type(statement.children[0]), self._type_substitutions
+                    )
+                    if (
+                        isinstance(source_type, JunctionType)
+                        and isinstance(current_return_type, JunctionType)
+                        and source_type != current_return_type
+                    ):
+                        converted = self._emit_junction_retype(value, source_type, current_return_type)
+                        if converted is not None:
+                            if not self._junction_expression_is_borrowed(statement.children[0]):
+                                self._release_expression_temporary(value, source_type)
+                            value = converted
+                            retyped = True
+                if statement.children and self._type_ops_contains_complex(current_return_type):
+                    if statement.children[0].metadata.get("owned_typeops_result"):
+                        self._forget_expression_temporary(value)
+                    else:
+                        source = value
+                        value = self._copy_typeops_value(value, current_return_type)
+                        if self._is_raw_typeops_literal(statement.children[0]):
+                            self._release_raw_typeops_argument(statement.children[0], source, current_return_type)
                 if (
                     statement.children
-                    and statement.children[0].type in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}
+                    and self._junction_expression_is_borrowed(statement.children[0])
+                    and not retyped
+                    and not self._type_ops_contains_complex(current_return_type)
                     and not (self._is_constructor and statement.children[0].value == "self")
                 ):
                     return_type = getattr(self, "_current_return_type", None)
@@ -147,6 +197,9 @@ class FunctionsCodegenMixin:
                     self._builder.store(value, return_handler["return_slot"])
                     self._builder.branch(return_handler["return_finally"])
                     return True
+                if statement.children and statement.children[0].metadata.get("owned_typeops_result"):
+                    self._forget_expression_temporary(value)
+                self._drain_expression_temporaries()
                 self._release_lists()
                 if is_main and isinstance(current_return_type, ResultType):
                     self._builder.ret(self._main_result_status(value))
@@ -158,16 +211,29 @@ class FunctionsCodegenMixin:
             elif statement.type == ASTType.CALL_EXPRESSION:
                 value = self._emit_expression(statement)
                 if statement.value != "super":
-                    self._release_managed(value, self._analysis["node_types"].get(id(statement)))
+                    semantic_type = self._analysis["node_types"].get(id(statement))
+                    if statement.metadata.get("owned_typeops_result"):
+                        self._release_expression_temporary(value, semantic_type)
+                    else:
+                        self._release_managed(value, semantic_type)
             elif statement.type in {ASTType.UNARY_EXPRESSION, ASTType.TERNARY_EXPRESSION, ASTType.TRY_EXPRESSION}:
                 value = self._emit_expression(
                     statement,
                     self._current_return_type if is_main and statement.type == ASTType.TRY_EXPRESSION else None,
                 )
-                self._release_managed(value, self._analysis["node_types"].get(id(statement)))
+                semantic_type = self._analysis["node_types"].get(id(statement))
+                if statement.metadata.get("owned_typeops_result"):
+                    self._release_expression_temporary(value, semantic_type)
+                else:
+                    self._release_managed(value, semantic_type)
             elif statement.type == ASTType.CLASS_MEMBER_ACCESS:
-                # Field reads borrow the value owned by their receiver.
-                self._emit_expression(statement)
+                value = self._emit_expression(statement)
+                if self._junction_member_expression_owned(statement) or self._member_access_returns_call(statement):
+                    semantic_type = self._analysis["node_types"].get(id(statement))
+                    if statement.metadata.get("owned_typeops_result"):
+                        self._release_expression_temporary(value, semantic_type)
+                    else:
+                        self._release_managed(value, semantic_type)
             elif statement.type == ASTType.ASSERT_STATEMENT:
                 self._emit_assert(statement)
             elif statement.type == ASTType.BREAK_STATEMENT:
@@ -247,6 +313,7 @@ class FunctionsCodegenMixin:
                 continue
             elif statement.type not in {ASTType.NEWLINE}:
                 raise self._error(f"Unsupported statement in function: {statement.type}")
+            self._drain_expression_temporaries()
         return False
 
     def _emit_try_statement(self, node, function_name: str, is_main: bool = False) -> bool:
