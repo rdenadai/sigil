@@ -4940,7 +4940,7 @@ def test_native_compiler_releases_managed_junction_payloads(
     instrumented_object = tmp_path / "build" / "program_asan.o"
     available_passes = subprocess.run(["opt", "--print-passes"], capture_output=True, text=True, check=False)
     assert available_passes.returncode == 0, available_passes.stderr
-    asan_passes = "asan-module,asan" if "asan-module" in available_passes.stdout else "asan"
+    asan_passes = "asan-module" if "asan-module" in available_passes.stdout else "asan"
     instrument = subprocess.run(
         ["opt", f"-passes={asan_passes}", "-S", "-o", instrumented_ir, "-"],
         input=llvm,
