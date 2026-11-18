@@ -617,8 +617,6 @@ class AnalyzerBase(NodeVisitor):
                 return TupleType((args[0],), variadic=True)
             if any(argument == ELLIPSIS for argument in args):
                 self._raise_error("Tuple ellipsis must be the final type argument", node)
-            if not args:
-                self._raise_error("Tuple type expects at least one element type", node)
             return TupleType(args, variadic=False)
         if name == "option" and len(args) == 1:
             return OptionType(args[0])
@@ -848,7 +846,9 @@ class AnalyzerBase(NodeVisitor):
                 element = target.elements[0]
                 if value.variadic:
                     return self._is_assignable(element, value.elements[0], node)
-                return all(self._is_assignable(element, actual, node) for actual in value.elements)
+                return bool(value.elements) and all(
+                    self._is_assignable(element, actual, node) for actual in value.elements
+                )
             return (
                 not value.variadic
                 and len(target.elements) == len(value.elements)

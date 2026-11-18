@@ -349,7 +349,7 @@ def can_assign(target: SemanticType, value: SemanticType) -> bool:
             element = target.elements[0]
             if value.variadic:
                 return can_assign(element, value.elements[0])
-            return all(can_assign(element, actual) for actual in value.elements)
+            return bool(value.elements) and all(can_assign(element, actual) for actual in value.elements)
         return (
             not value.variadic
             and len(target.elements) == len(value.elements)

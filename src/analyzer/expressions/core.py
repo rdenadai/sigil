@@ -247,7 +247,29 @@ class ExpressionAnalyzerMixin(
         previous_expected = self._expected_expression_type
         setattr(self, "_expected_expression_type", None)
         try:
-            operand_types = [self._node_type(self._safe_visit(operand)) for operand in node.children]
+            variables = self._written_constant_symbols(node.children)
+            operand_types = []
+            previous = None
+            continuation: bool | None = True
+            for index, operand in enumerate(node.children):
+                before = [symbol.compile_time_integer for symbol in variables] if continuation is not True else None
+                visited = self._safe_visit(operand)
+                operand_types.append(self._node_type(visited))
+                current = self._constant_integer(visited)  # type: ignore[attr-defined]
+                if before is not None:
+                    for symbol, original in zip(variables, before, strict=True):
+                        if continuation is False or symbol.compile_time_integer != original:
+                            symbol.compile_time_integer = original if continuation is False else None
+                if index:
+                    comparison = self._known_ordered_comparison(previous, current, node.value[index - 1])  # type: ignore[attr-defined]
+                    continuation = (
+                        False
+                        if continuation is False or comparison is False
+                        else None
+                        if continuation is None or comparison is None
+                        else True
+                    )
+                previous = current
         finally:
             self._expected_expression_type = previous_expected
         operator_tokens = node.metadata["operator_tokens"]

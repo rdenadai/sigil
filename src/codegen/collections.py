@@ -94,7 +94,10 @@ class CollectionCodegenMixin:
         )
         for child, value in zip(node.children, values, strict=True):
             if child.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS, ASTType.ASSIGNMENT_EXPRESSION}:
-                self._release_managed(value, element)
+                if child.metadata.get("owned_typeops_result"):
+                    self._release_expression_temporary(value, element)  # type: ignore[attr-defined]
+                else:
+                    self._release_managed(value, element)
         return result
 
     def _emit_array(self, node: ASTNode, element: object) -> ir.Value:
@@ -131,7 +134,10 @@ class CollectionCodegenMixin:
         )
         for child, value in zip(node.children, values, strict=True):
             if child.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS, ASTType.ASSIGNMENT_EXPRESSION}:
-                self._release_managed(value, element)
+                if child.metadata.get("owned_typeops_result"):
+                    self._release_expression_temporary(value, element)  # type: ignore[attr-defined]
+                else:
+                    self._release_managed(value, element)
         return result
 
     def _emit_tuple(self, node: ASTNode, element: object) -> ir.Value:
@@ -167,7 +173,10 @@ class CollectionCodegenMixin:
         )
         for child, value in zip(node.children, values, strict=True):
             if child.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS, ASTType.ASSIGNMENT_EXPRESSION}:
-                self._release_managed(value, element)
+                if child.metadata.get("owned_typeops_result"):
+                    self._release_expression_temporary(value, element)  # type: ignore[attr-defined]
+                else:
+                    self._release_managed(value, element)
         return result
 
     def _emit_set(self, node: ASTNode, element: object) -> ir.Value:
@@ -202,7 +211,10 @@ class CollectionCodegenMixin:
         )
         for child, value in zip(node.children, values, strict=True):
             if child.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS, ASTType.ASSIGNMENT_EXPRESSION}:
-                self._release_managed(value, element)
+                if child.metadata.get("owned_typeops_result"):
+                    self._release_expression_temporary(value, element)  # type: ignore[attr-defined]
+                else:
+                    self._release_managed(value, element)
         return result
 
     def _emit_map(self, node: ASTNode, key_type: object, value_type: object) -> ir.Value:
@@ -260,9 +272,15 @@ class CollectionCodegenMixin:
         )
         for key, value, key_value, value_value in owned_values:
             if key.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS, ASTType.ASSIGNMENT_EXPRESSION}:
-                self._release_managed(key_value, key_type)
+                if key.metadata.get("owned_typeops_result"):
+                    self._release_expression_temporary(key_value, key_type)  # type: ignore[attr-defined]
+                else:
+                    self._release_managed(key_value, key_type)
             if value.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS, ASTType.ASSIGNMENT_EXPRESSION}:
-                self._release_managed(value_value, value_type)
+                if value.metadata.get("owned_typeops_result"):
+                    self._release_expression_temporary(value_value, value_type)  # type: ignore[attr-defined]
+                else:
+                    self._release_managed(value_value, value_type)
         return result
 
     def _release_lists(self) -> None:

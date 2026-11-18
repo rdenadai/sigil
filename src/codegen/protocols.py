@@ -635,7 +635,7 @@ class ProtocolCodegenMixin:
                     builder.xor(frozen, ir.Constant(ir.IntType(8), 1)), "protocol_field_write"
                 )
                 if self._type_ops_contains_complex(field_type):
-                    value = self._copy_typeops_value(adapter.args[1], field_type, builder)
+                    value = self._acquire_value(adapter.args[1], field_type)
                     self._release_typeops_value(
                         builder.load(pointer, name="protocol_field_to_release"), field_type, builder
                     )

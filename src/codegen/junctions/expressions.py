@@ -50,7 +50,7 @@ class JunctionCodegenMixin:
             or self._junction_member_write_result_owned(node)
         )
 
-    def _emit_assignment(self, node: ASTNode) -> ir.Value:
+    def _emit_assignment(self, node: ASTNode, *, discard: bool = False) -> ir.Value:
         if node.metadata.get("junction_member_write_plan"):
             target = node.children[0]
             source_node = target.metadata.get("junction_receiver_expression")
@@ -77,7 +77,7 @@ class JunctionCodegenMixin:
                         self._local_semantic_types[name] = old_type
                     self._release_managed(source, source_type)
             return self._emit_junction_member_write(node)
-        return super()._emit_assignment(node)
+        return super()._emit_assignment(node, discard=discard)
 
     def _llvm_type(self, semantic_type: object, *, length: int | None = None) -> ir.Type:
         if isinstance(semantic_type, JunctionType):
@@ -232,7 +232,11 @@ class JunctionCodegenMixin:
             if node.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS, ASTType.ASSIGNMENT_EXPRESSION} or (
                 self._junction_member_expression_owned(node)
             ):
-                self._release_managed(value, semantic_type)
+                if node.metadata.get("owned_typeops_result"):
+                    self._release_expression_temporary(value, semantic_type)  # type: ignore[attr-defined]
+                    node.metadata.pop("owned_typeops_result", None)
+                else:
+                    self._release_managed(value, semantic_type)
             return self._builder.trunc(result, ir.IntType(1), name="junction_condition")
         if node.type == ASTType.JUNCTION_LITERAL:
             if isinstance(expected_type, OptionType):
@@ -404,10 +408,13 @@ class JunctionCodegenMixin:
         value = ir.Constant(ir.IntType(8), 0) if value_type == NONE else self._emit_expression(value_node, value_type)
         if self._type_ops_contains_complex(value_type):
             source_value = value
-            value = self._copy_typeops_value(value, value_type, track=True)
+            value = self._acquire_value(value, value_type, track=True)  # type: ignore[attr-defined]
             node.metadata["owned_typeops_result"] = True
             if value_node.metadata.get("owned_typeops_result"):
                 self._release_expression_temporary(source_value, value_type)
+            elif self._is_raw_typeops_literal(value_node):  # type: ignore[attr-defined]
+                self._release_raw_typeops_argument(value_node, source_value, value_type)  # type: ignore[attr-defined]
+                getattr(self, "_pending_tuple_owners", {}).pop(id(value_node), None)
         source_slot = self._entry_alloca(
             ir.IntType(8) if value_type == NONE else self._llvm_type(value_type), "junction_write_value"
         )
@@ -643,7 +650,7 @@ class JunctionCodegenMixin:
             finally:
                 self._builder = previous_builder
         if self._type_ops_contains_complex(field_type):
-            value = self._copy_typeops_value(value, field_type, builder)
+            value = self._acquire_value(value, field_type, builder)  # type: ignore[attr-defined]
         if value.type != target_llvm_type:
             if isinstance(value.type, ir.IntType) and isinstance(target_llvm_type, ir.IntType):
                 value = (
@@ -940,7 +947,7 @@ class JunctionCodegenMixin:
             else:
                 value = self._emit_expression(operation, result_type)
             if self._type_ops_contains_complex(result_type):
-                value = self._copy_typeops_value(value, result_type, self._builder)
+                value = self._acquire_value(value, result_type)  # type: ignore[attr-defined]
             destination = self._builder.bitcast(function.args[1], self._llvm_type(result_type).as_pointer())
             self._builder.store(value, destination)
             self._builder.ret_void()
@@ -978,7 +985,11 @@ class JunctionCodegenMixin:
         true_value = self._coerce_ternary_value(true_value, true_node, semantic_type)
         if self._type_ops_contains_complex(semantic_type):
             if not true_owned:
-                true_value = self._copy_typeops_value(true_value, semantic_type)
+                original = true_value
+                true_value = self._acquire_value(true_value, semantic_type)  # type: ignore[attr-defined]
+                if self._is_raw_typeops_literal(true_node):  # type: ignore[attr-defined]
+                    self._release_raw_typeops_argument(true_node, original, semantic_type)  # type: ignore[attr-defined]
+                    getattr(self, "_pending_tuple_owners", {}).pop(id(true_node), None)
         elif not true_retyped and self._junction_expression_is_borrowed(true_node):
             self._retain_managed(true_value, semantic_type)
         for temporary, temporary_type in reversed(getattr(self, "_expression_temporaries", ())[previous_temporaries:]):
@@ -996,7 +1007,11 @@ class JunctionCodegenMixin:
         false_value = self._coerce_ternary_value(false_value, false_node, semantic_type)
         if self._type_ops_contains_complex(semantic_type):
             if not false_owned:
-                false_value = self._copy_typeops_value(false_value, semantic_type)
+                original = false_value
+                false_value = self._acquire_value(false_value, semantic_type)  # type: ignore[attr-defined]
+                if self._is_raw_typeops_literal(false_node):  # type: ignore[attr-defined]
+                    self._release_raw_typeops_argument(false_node, original, semantic_type)  # type: ignore[attr-defined]
+                    getattr(self, "_pending_tuple_owners", {}).pop(id(false_node), None)
         elif not false_retyped and self._junction_expression_is_borrowed(false_node):
             self._retain_managed(false_value, semantic_type)
         for temporary, temporary_type in reversed(getattr(self, "_expression_temporaries", ())[previous_temporaries:]):
@@ -1011,6 +1026,8 @@ class JunctionCodegenMixin:
         if self._type_ops_contains_complex(semantic_type):
             node.metadata["owned_typeops_result"] = True
             self._track_expression_temporary(result, semantic_type)
+        else:
+            node.metadata.pop("owned_typeops_result", None)
         return result
 
     def _emit_distributed_binary(self, node: ASTNode, left_type, right_type) -> ir.Value:
@@ -1175,7 +1192,7 @@ class JunctionCodegenMixin:
             else:
                 value = self._emit_expression(operation, result_type)
             if self._type_ops_contains_complex(result_type):
-                value = self._copy_typeops_value(value, result_type, self._builder)
+                value = self._acquire_value(value, result_type)  # type: ignore[attr-defined]
             destination = self._builder.bitcast(function.args[2], self._llvm_type(result_type).as_pointer())
             self._builder.store(value, destination)
             self._builder.ret_void()
@@ -1719,7 +1736,7 @@ class JunctionCodegenMixin:
                 option_type = option_type.inner
                 class_type = class_type.inner
             if not option_layers and isinstance(class_type, (ClassType, GenericType)):
-                payload = self._copy_typeops_value(payload, class_type, builder)
+                payload = self._snapshot_typeops_value(payload, class_type, builder)  # type: ignore[attr-defined]
                 thaw = self.module.globals.get("sigil_class_thaw_owned_snapshot") or ir.Function(
                     self.module, ir.FunctionType(ir.VoidType(), (pointer,)), name="sigil_class_thaw_owned_snapshot"
                 )
@@ -1736,13 +1753,13 @@ class JunctionCodegenMixin:
         else:
             converted = self._coerce_junction_argument(builder, source, source_type, target_type)
         if isinstance(target_type, OptionType) and self._type_ops_copy_owns(target_type):
-            converted = self._copy_typeops_value(converted, target_type, builder)
+            converted = self._snapshot_typeops_value(converted, target_type, builder)  # type: ignore[attr-defined]
         if isinstance(target_type, ResultType) and (
             self._type_ops_copy_owns(target_type) or STRING in {target_type.success, target_type.error}
         ):
-            converted = self._copy_typeops_value(converted, target_type, builder)
+            converted = self._snapshot_typeops_value(converted, target_type, builder)  # type: ignore[attr-defined]
         if isinstance(target_type, TupleType):
-            converted = self._copy_typeops_value(converted, target_type, builder)
+            converted = self._snapshot_typeops_value(converted, target_type, builder)  # type: ignore[attr-defined]
         if (
             (
                 isinstance(source_type, ClassType)
@@ -1824,9 +1841,7 @@ class JunctionCodegenMixin:
         junction = self._builder.call(runtime, (mode_value, item_pointer, ir.Constant(ir.IntType(64), len(members))))
         for value, member_type, release in members:
             if release:
-                if self._type_ops_contains_complex(member_type) and any(
-                    tracked_value is value for tracked_value, _ in getattr(self, "_expression_temporaries", ())
-                ):
+                if any(tracked_value is value for tracked_value, _ in getattr(self, "_expression_temporaries", ())):
                     self._release_expression_temporary(value, member_type)
                 else:
                     self._release_managed(value, member_type)
@@ -1857,7 +1872,10 @@ class JunctionCodegenMixin:
             or self._junction_member_expression_owned(node.children[0])
             or node.children[0].metadata.get("junction_member_write_result_owned")
         ):
-            self._release_managed(value, semantic_type)
+            if node.children[0].metadata.get("owned_typeops_result"):
+                self._release_expression_temporary(value, semantic_type)  # type: ignore[attr-defined]
+            else:
+                self._release_managed(value, semantic_type)
         return result
 
     def _managed_runtime(self, semantic_type, operation: str):

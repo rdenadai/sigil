@@ -67,8 +67,12 @@ class CollectionAnalyzerMixin(AnalyzerBase):
         return node
 
     def _visit_TupleLiteral(self, node: ASTNode) -> ASTNode:
-        elements = self._element_types(node.children)
-        self._record_type(node, TupleType(elements))
+        elements = []
+        for child in node.children:
+            visited = self._safe_visit(child)
+            elements.append(self._node_type(visited))
+            child.metadata["destructuring_integer"] = self._constant_integer(visited)  # type: ignore[attr-defined]
+        self._record_type(node, TupleType(tuple(elements)))
         return node
 
     def _visit_MapEntry(self, node: ASTNode) -> ASTNode:

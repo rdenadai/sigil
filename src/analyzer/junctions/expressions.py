@@ -1371,8 +1371,7 @@ class JunctionAnalyzerMixin:
         previous_expected = self._expected_expression_type
         self._expected_expression_type = expected
         try:
-            true_value = self._safe_visit(node.children[1])
-            false_value = self._safe_visit(node.children[2])
+            true_value, false_value = self._visit_ternary_branches(node, condition)  # type: ignore[attr-defined]
         finally:
             self._expected_expression_type = previous_expected
         true_type = self._node_type(true_value)

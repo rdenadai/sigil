@@ -72,6 +72,7 @@ class CallsCodegenMixin:
         self._type_substitutions = substitutions
         try:
             instance = self._emit_empty_class_instance(class_name, class_type.as_pointer(), substitutions)
+            self._drain_expression_temporaries()  # type: ignore[attr-defined]
             self._builder.ret(instance)
         finally:
             for name, value in state.items():
@@ -81,9 +82,16 @@ class CallsCodegenMixin:
                     setattr(self, name, value)
 
     def _emit_member_access(
-        self, node: ASTNode, receiver_override=None, receiver_type_override=None, receiver_slot_override=None
+        self,
+        node: ASTNode,
+        receiver_override=None,
+        receiver_type_override=None,
+        receiver_slot_override=None,
+        *,
+        borrowed_result=False,
     ) -> ir.Value:
         """Emit LLVM for member access and method dispatch."""
+        node.metadata.pop("owned_typeops_result", None)
         if node.metadata.get("module_value_access"):
             symbol = node.metadata["module_value_symbol"]
             codegen_name = symbol.codegen_name
@@ -91,7 +99,11 @@ class CallsCodegenMixin:
             if not isinstance(global_value, ir.GlobalVariable):
                 global_value = ir.GlobalVariable(self.module, self._llvm_type(symbol.type), name=codegen_name)
             receiver = self._builder.load(global_value, name=str(node.value))
-            return self._emit_member_access(node.metadata["module_value_access"], receiver, symbol.type)
+            access = node.metadata["module_value_access"]
+            result = self._emit_member_access(access, receiver, symbol.type, borrowed_result=borrowed_result)
+            if access.metadata.get("owned_typeops_result"):
+                node.metadata["owned_typeops_result"] = True
+            return result
         if node.metadata.get("module_class_static_call"):
             access = node
             while access.children and access.children[0].type == ASTType.CLASS_MEMBER_ACCESS:
@@ -277,6 +289,16 @@ class CallsCodegenMixin:
                     environment, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), index)], inbounds=True
                 )
                 receiver = self._builder.load(field_pointer, name=str(node.value))
+            elif isinstance(class_symbol, VariableSymbol) and class_symbol.codegen_name:
+                receiver_type = class_symbol.type
+                global_value = self.module.globals.get(class_symbol.codegen_name)  # type: ignore[attr-defined]
+                if not isinstance(global_value, ir.GlobalVariable):
+                    global_value = ir.GlobalVariable(
+                        self.module,  # type: ignore[attr-defined]
+                        self._llvm_type(receiver_type),  # type: ignore[attr-defined]
+                        name=class_symbol.codegen_name,
+                    )
+                receiver = self._builder.load(global_value, name=receiver_name)
             else:
                 raise self._error(f"Cannot lower unresolved class receiver '{node.value}'")
         if self._protocol_value_type(receiver_type):
@@ -446,7 +468,7 @@ class CallsCodegenMixin:
                 success = self._builder.call(runtime, (receiver, index, self._void_pointer(value_slot)))
                 self._trap_on_runtime_failure(success, "array_set")
                 if call_arguments[1].type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
-                    self._release_managed(value, receiver_type.element)
+                    self._release_expression_temporary(value, receiver_type.element)  # type: ignore[attr-defined]
                 return ir.Constant(ir.IntType(1), 0)
         if isinstance(receiver_type, CollectionType) and member.type == ASTType.CALL_EXPRESSION:
             call_arguments = member.metadata.get("bound_arguments", member.children)
@@ -468,7 +490,7 @@ class CallsCodegenMixin:
                     ASTType.CLASS_MEMBER_ACCESS,
                     ASTType.ASSIGNMENT_EXPRESSION,
                 }:
-                    self._release_managed(value, receiver_type.element)
+                    self._release_expression_temporary(value, receiver_type.element)  # type: ignore[attr-defined]
                 return ir.Constant(ir.IntType(1), 0)
             if receiver_type.name.startswith("list[") and member.value == "len":
                 runtime_type = ir.FunctionType(ir.IntType(64), (ir.IntType(8).as_pointer(),))
@@ -554,9 +576,18 @@ class CallsCodegenMixin:
                     ASTType.ASSIGNMENT_EXPRESSION,
                 }:
                     self._retain_managed(fallback, value_type)
+                elif call_arguments[1].metadata.get("owned_typeops_result"):
+                    self._forget_expression_temporary(fallback)  # type: ignore[attr-defined]
                 self._builder.store(fallback, value_slot)
                 self._builder.call(runtime, (receiver, self._void_pointer(key_slot), self._void_pointer(value_slot)))
                 value = self._builder.load(value_slot, name="map_value")
+                if self._managed_runtime(value_type, "release") is not None or self._managed_value_needs_traversal(  # type: ignore[attr-defined]
+                    value_type
+                ):
+                    node.metadata["owned_typeops_result"] = True
+                    self._track_expression_temporary(value, value_type)  # type: ignore[attr-defined]
+                else:
+                    node.metadata.pop("owned_typeops_result", None)
                 return self._builder.trunc(value, ir.IntType(1), name="bool_map_value") if value_type == BOOL else value
             if member.value == "set":
                 runtime_type = ir.FunctionType(
@@ -586,13 +617,13 @@ class CallsCodegenMixin:
                     ASTType.CLASS_MEMBER_ACCESS,
                     ASTType.ASSIGNMENT_EXPRESSION,
                 }:
-                    self._release_managed(key, key_type)
+                    self._release_expression_temporary(key, key_type)  # type: ignore[attr-defined]
                 if call_arguments[1].type not in {
                     ASTType.IDENTIFIER,
                     ASTType.CLASS_MEMBER_ACCESS,
                     ASTType.ASSIGNMENT_EXPRESSION,
                 }:
-                    self._release_managed(value, value_type)
+                    self._release_expression_temporary(value, value_type)  # type: ignore[attr-defined]
                 return ir.Constant(ir.IntType(1), 0)
             raise self._error(f"Unknown map member '{member.value}'")
 
@@ -604,7 +635,13 @@ class CallsCodegenMixin:
             field_type = self._record_field_types[layout_name][field_name]
             field_value = self._emit_record_field_access(receiver, receiver_type, field_name)
             if member.type == ASTType.CLASS_MEMBER_ACCESS and member.children:
-                return self._emit_member_access(member, field_value, field_type)
+                result = self._emit_member_access(member, field_value, field_type, borrowed_result=borrowed_result)
+                if member.metadata.get("owned_typeops_result"):
+                    node.metadata["owned_typeops_result"] = True
+                else:
+                    node.metadata.pop("owned_typeops_result", None)
+                return result
+            node.metadata.pop("owned_typeops_result", None)
             return field_value
         if not isinstance(receiver_type, (ClassType, GenericType)):
             raise self._error("Class member receiver is not a class")
@@ -622,11 +659,22 @@ class CallsCodegenMixin:
             )
             field_value = self._builder.load(field_pointer, name=str(member.value))
             field_type = self._class_field_types[layout_name][str(member.value)]
-            if self._type_ops_contains_complex(field_type):
-                field_value = self._copy_typeops_value(field_value, field_type, track=True)
+            nested_access = member.type == ASTType.CLASS_MEMBER_ACCESS and bool(member.children)
+            if self._type_ops_contains_complex(field_type) and not nested_access and not borrowed_result:
+                field_value = self._acquire_value(field_value, field_type)  # type: ignore[attr-defined]
+                self._track_expression_temporary(field_value, field_type)  # type: ignore[attr-defined]
                 node.metadata["owned_typeops_result"] = True
+            else:
+                node.metadata.pop("owned_typeops_result", None)
             if member.type == ASTType.CLASS_MEMBER_ACCESS and member.children:
-                return self._emit_member_access(member, field_value, field_type, field_pointer)
+                result = self._emit_member_access(
+                    member, field_value, field_type, field_pointer, borrowed_result=borrowed_result
+                )
+                if member.metadata.get("owned_typeops_result"):
+                    node.metadata["owned_typeops_result"] = True
+                else:
+                    node.metadata.pop("owned_typeops_result", None)
+                return result
             return field_value
         receiver_class_name = receiver_type.base.name if isinstance(receiver_type, GenericType) else receiver_type.name
         owner = (
@@ -805,7 +853,10 @@ class CallsCodegenMixin:
         return converted, True
 
     def _is_raw_typeops_literal(self, node: ASTNode) -> bool:
-        return node.type == ASTType.TUPLE_LITERAL or (
+        if node.type == ASTType.CUSTOM_NUMERIC_LITERAL:
+            expanded = node.metadata.get("expanded_expression")
+            return isinstance(expanded, ASTNode) and self._is_raw_typeops_literal(expanded)
+        return node.type in {ASTType.TUPLE_LITERAL, ASTType.RECORD_LITERAL} or (
             node.type == ASTType.CALL_EXPRESSION
             and node.value in {"Ok", "Err"}
             and self._is_builtin_call(node.value, node)
@@ -814,12 +865,44 @@ class CallsCodegenMixin:
     def _own_typeops_argument(self, node: ASTNode, value: ir.Value, semantic_type: object) -> ir.Value:
         if not self._is_raw_typeops_literal(node) or not self._type_ops_contains_complex(semantic_type):
             return value
-        owned = self._copy_typeops_value(value, semantic_type)
+        owned = self._acquire_value(value, semantic_type)  # type: ignore[attr-defined]
         self._release_raw_typeops_argument(node, value, semantic_type)
         return owned
 
     def _release_raw_typeops_argument(self, node: ASTNode, value: ir.Value, semantic_type: object) -> None:
+        if node.metadata.get("tuple_transferred"):
+            if self._type_ops_contains_complex(semantic_type):  # type: ignore[attr-defined]
+                self._release_typeops_value(value, semantic_type)  # type: ignore[attr-defined]
+            else:
+                self._release_managed(value, semantic_type)  # type: ignore[attr-defined]
+            return
         if node.metadata.get("owned_typeops_result"):
+            return
+        if node.type == ASTType.CUSTOM_NUMERIC_LITERAL:
+            self._release_raw_typeops_argument(node.metadata["expanded_expression"], value, semantic_type)
+            return
+        if isinstance(semantic_type, OptionType) and node.type in {ASTType.RECORD_LITERAL, ASTType.TUPLE_LITERAL}:
+            payload = self._builder.extract_value(value, 1)
+            self._release_raw_typeops_argument(node, payload, semantic_type.inner)
+            return
+        if node.type == ASTType.RECORD_LITERAL and (
+            isinstance(semantic_type, RecordType)
+            or isinstance(semantic_type, GenericType)
+            and isinstance(semantic_type.base, RecordType)
+        ):
+            layout = self._record_layout_name(semantic_type)  # type: ignore[attr-defined]
+            supplied = {str(field.value): field.children[0] for field in node.children}
+            for name, index in self._record_fields[layout].items():  # type: ignore[attr-defined]
+                field = supplied.get(name, self._record_defaults[layout].get(name))  # type: ignore[attr-defined]
+                field_type = self._record_field_types[layout][name]  # type: ignore[attr-defined]
+                field_value = self._builder.extract_value(value, index)
+                if self._record_field_requires_copy(field_type):  # type: ignore[attr-defined]
+                    if self._type_ops_contains_complex(field_type):  # type: ignore[attr-defined]
+                        self._release_typeops_value(field_value, field_type)  # type: ignore[attr-defined]
+                    else:
+                        self._release_managed(field_value, field_type)  # type: ignore[attr-defined]
+                elif field is not None:
+                    self._release_raw_typeops_argument(field, field_value, field_type)
             return
         if node.type == ASTType.TUPLE_LITERAL and isinstance(semantic_type, TupleType) and not semantic_type.variadic:
             for index, (child, child_type) in enumerate(zip(node.children, semantic_type.elements, strict=True)):
@@ -837,6 +920,27 @@ class CallsCodegenMixin:
             )
             return
         self._release_managed(value, semantic_type)
+
+    def _acquire_member_argument(self, node: ASTNode, value: ir.Value, expected_type: object) -> ir.Value:
+        if (
+            node.type != ASTType.CLASS_MEMBER_ACCESS
+            or node.metadata.get("owned_typeops_result")
+            or self._junction_member_expression_owned(node)  # type: ignore[attr-defined]
+        ):
+            return value
+        semantic_type = self._substitute_type(  # type: ignore[attr-defined]
+            expected_type or self._node_semantic_type(node),  # type: ignore[attr-defined]
+            self._type_substitutions,  # type: ignore[attr-defined]
+        )
+        if (
+            self._type_ops_contains_complex(semantic_type)  # type: ignore[attr-defined]
+            or self._managed_runtime(semantic_type, "release") is not None  # type: ignore[attr-defined]
+            or self._managed_value_needs_traversal(semantic_type)  # type: ignore[attr-defined]
+        ):
+            value = self._acquire_value(value, semantic_type)  # type: ignore[attr-defined]
+            self._track_expression_temporary(value, semantic_type)  # type: ignore[attr-defined]
+            node.metadata["owned_typeops_result"] = True
+        return value
 
     def _emit_call_arguments(
         self,
@@ -871,18 +975,25 @@ class CallsCodegenMixin:
                 parameter_index = source_indices[source_index] if source_indices is not None else source_index
             expected_type = argument_types[parameter_index] if argument_types is not None else None
             argument = self._emit_expression(node, expected_type)
+            argument = self._acquire_member_argument(node, argument, expected_type)
             argument, retyped = self._retype_junction_value(node, argument, expected_type)
             argument = self._own_typeops_argument(node, argument, expected_type or self._node_semantic_type(node))
             if expected_type is not None and not isinstance(expected_type, TypeParameterType):
                 expected_llvm_type = self._llvm_type(expected_type)
                 if isinstance(argument.type, ir.PointerType) and isinstance(expected_llvm_type, ir.PointerType):
                     if argument.type != expected_llvm_type:
+                        original = argument
                         argument = self._builder.bitcast(argument, expected_llvm_type, name="argument_cast")
+                        for index, (tracked, tracked_type) in enumerate(getattr(self, "_expression_temporaries", [])):
+                            if tracked is original:
+                                self._expression_temporaries[index] = (argument, tracked_type)
+                                break
             if parameter_index >= len(evaluated):
                 evaluated.extend([None] * (parameter_index + 1 - len(evaluated)))
             evaluated[parameter_index] = argument
             if (
                 retyped
+                or node.metadata.get("owned_typeops_result")
                 or node.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}
                 or self._junction_member_expression_owned(node)
             ):
@@ -925,6 +1036,7 @@ class CallsCodegenMixin:
                         }
                         node = self._cps_specialize_method_default(node, substitutions)  # type: ignore[attr-defined]
                     argument = self._emit_expression(node, expected_type)
+                    argument = self._acquire_member_argument(node, argument, expected_type)
                     argument, retyped = self._retype_junction_value(node, argument, expected_type)
                     argument = self._own_typeops_argument(
                         node, argument, expected_type or self._node_semantic_type(node)
@@ -932,6 +1044,7 @@ class CallsCodegenMixin:
                     evaluated[index] = argument
                     if (
                         retyped
+                        or node.metadata.get("owned_typeops_result")
                         or node.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}
                         or self._junction_member_expression_owned(node)
                     ):

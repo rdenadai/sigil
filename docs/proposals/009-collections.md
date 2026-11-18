@@ -114,7 +114,7 @@ and runtime concerns.
 ## Tuples
 
 Parentheses containing a comma create a tuple. Parentheses without a comma
-group an expression:
+group an expression, except `()`, which is the empty tuple:
 
 ```sigil
 let grouped = (1 + 2)
@@ -136,7 +136,9 @@ let record: tuple[string, int32, bool] = ('Ana', 30, true)
 | `tuple[int32, int32]` | Fixed two-element tuple |
 | `tuple[string, int32, bool]` | Fixed heterogeneous tuple |
 
-`tuple[int32]` is not used as an implicit shorthand for either form.
+`tuple[int32]` is a fixed one-element tuple. `tuple[]` is the fixed empty tuple;
+their literals are `(1,)` and `()` respectively. The empty tuple cannot
+initialize a homogeneous variadic `tuple[T, ...]`.
 
 ### Deep Immutability
 
@@ -159,10 +161,10 @@ let bob = Person('Bob')
 let people: tuple[Person, ...] = (alice, bob)
 ```
 
-`people` and the `Person` value reachable through it are read-only. A later
-assignment to `people`, a field update on its person, or a mutation of a nested
-collection is rejected by semantic analysis. This is a deep rule, not merely a
-restriction on replacing the tuple value itself.
+The tuple and the `Person` value reachable through it are read-only. A mutable
+binding such as `people` may be rebound to another tuple; rebinding does not
+mutate or thaw the original tuple. A field update on its person or a mutation of
+a nested collection is rejected by semantic analysis.
 
 If mutable and immutable views of the same object are needed, create an
 explicit mutable copy before placing the value in a tuple. Aliasing behavior

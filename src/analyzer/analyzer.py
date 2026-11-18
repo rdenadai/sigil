@@ -48,9 +48,11 @@ from src.analyzer.types import (
     UnionType,
 )
 from src.parser.schema import ASTNode, ASTType
+from src.analyzer.destructuring import DestructuringAnalyzerMixin
 
 
 class SemanticAnalyzer(
+    DestructuringAnalyzerMixin,
     JunctionAnalyzerMixin,
     EffectsAnalyzerMixin,
     DecoratorAnalyzerMixin,
@@ -170,6 +172,13 @@ class SemanticAnalyzer(
             node = self._decorated_declaration(node)
             if node.type not in {ASTType.FUNCTION_DECLARATION, ASTType.MAIN_DECLARATION}:
                 continue
+            saved_constants = self._top_level_compile_time_values
+            names, snapshot = self._signature_compile_time_values[id(node)]
+            self._top_level_compile_time_values = {
+                name: snapshot[name] if name in snapshot else saved_constants[name]
+                for name in names
+                if name in snapshot or name in saved_constants
+            }
             name = node.value.name
             self._validate_effect_names(node)
             if self.current_scope.contains_local(name):
@@ -190,6 +199,7 @@ class SemanticAnalyzer(
                 else self._annotation_type(node.value.return_type, node.value.return_type_name)
             )
             self._pop_type_parameters()
+            self._top_level_compile_time_values = saved_constants
             if node.type == ASTType.MAIN_DECLARATION:
                 returns = INT32
             function_symbol = FunctionSymbol(
@@ -465,6 +475,10 @@ class SemanticAnalyzer(
                 self.diagnostics.append(error)
         for node in self._ast.get("body", []):
             if node.metadata.get("is_exported"):
+                if node.type == ASTType.DESTRUCTURING_DECLARATION:
+                    for name in node.metadata["destructuring_names"]:
+                        self.exported_symbols[name] = self.current_scope.lookup(name)
+                    continue
                 if node.type == ASTType.LITERAL_DECLARATION:
                     literal = self.numeric_literals.get(str(node.value))
                     if literal is not None:
@@ -848,12 +862,42 @@ class SemanticAnalyzer(
 
     def _predeclare_compile_time_values(self) -> None:
         """Snapshot top-level integer bindings before function signatures resolve."""
+        self._signature_compile_time_values = {}
+        self._predeclare_constant_environment = True
+        self._predeclare_unknown_names: set[str] = set()
         for node in self._ast.get("body", []):
+            declaration = self._decorated_declaration(node)
+            if declaration.type in {ASTType.FUNCTION_DECLARATION, ASTType.MAIN_DECLARATION}:
+                pending = [parameter.declared_type for parameter in declaration.value.params]
+                pending.append(declaration.value.return_type_node)
+                names = set()
+                while pending:
+                    annotation = pending.pop()
+                    if not isinstance(annotation, ASTNode):
+                        continue
+                    if annotation.type == ASTType.IDENTIFIER:
+                        names.add(str(annotation.value))
+                    pending.extend(annotation.children)
+                self._signature_compile_time_values[id(declaration)] = (
+                    names,
+                    {
+                        name: self._top_level_compile_time_values[name]
+                        for name in names
+                        if name in self._top_level_compile_time_values
+                    },
+                )
+            if node.type == ASTType.DESTRUCTURING_DECLARATION:
+                self._top_level_compile_time_values.update(
+                    self._predeclare_destructuring_constants(node.children[1], node.children[0])
+                )
+                continue
             if node.type not in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION} or not node.children:
                 continue
+            self._predeclare_destructuring_constants(ASTNode(type=ASTType.WILDCARD_PATTERN), node.children[0])
             value = self._constant_integer(node.children[0])
             if value is not None:
                 self._top_level_compile_time_values[node.value.name] = value
+        self._predeclare_constant_environment = False
 
 
 __all__ = ["SemanticAnalyzer"]

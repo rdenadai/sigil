@@ -1218,9 +1218,11 @@ class ClassCodegenMixin:
                 value, _ = self._retype_junction_value(default_node, value, field_type)
                 if self._type_ops_contains_complex(field_type):
                     source = value
-                    value = self._copy_typeops_value(value, field_type)
+                    value = self._acquire_value(value, field_type)  # type: ignore[attr-defined]
                     if self._is_raw_typeops_literal(default_node):
                         self._release_raw_typeops_argument(default_node, source, field_type)
+                else:
+                    self._forget_expression_temporary(value)  # type: ignore[attr-defined]
                 self._builder.store(value, field_pointer)
             effective = [child for child in node.children if child.type != ASTType.NEWLINE]
             has_explicit_super = bool(
@@ -1242,7 +1244,7 @@ class ClassCodegenMixin:
             slot = self._builder.alloca(argument.type, name=parameter.name)
             value = argument
             if self._type_ops_contains_complex(parameter_type):
-                value = self._copy_typeops_value(value, parameter_type)
+                value = self._acquire_value(value, parameter_type)  # type: ignore[attr-defined]
             self._builder.store(value, slot)
             self._locals[parameter.name] = slot
             self._local_semantic_types[parameter.name] = parameter_type

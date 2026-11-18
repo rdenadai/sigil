@@ -83,7 +83,7 @@ class AssignmentsCodegenMixin:
                     if not isinstance(global_value, ir.GlobalVariable):
                         raise self._error(f"Cannot lower unresolved identifier '{target.value}'")
                     if self._type_ops_contains_complex(semantic_type):
-                        value = self._copy_typeops_value(value, semantic_type)
+                        value = self._acquire_value(value, semantic_type)  # type: ignore[attr-defined]
                         self._release_typeops_value(self._builder.load(global_value), semantic_type)
                     self._builder.store(value, global_value)
                     return
@@ -92,12 +92,12 @@ class AssignmentsCodegenMixin:
                     environment, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), index)], inbounds=True
                 )
                 if self._type_ops_contains_complex(semantic_type):
-                    value = self._copy_typeops_value(value, semantic_type)
+                    value = self._acquire_value(value, semantic_type)  # type: ignore[attr-defined]
                     self._release_typeops_value(self._builder.load(field_pointer), semantic_type)
                 self._builder.store(value, field_pointer)
                 return
             if self._type_ops_contains_complex(semantic_type):
-                value = self._copy_typeops_value(value, semantic_type)
+                value = self._acquire_value(value, semantic_type)  # type: ignore[attr-defined]
                 self._release_typeops_value(self._builder.load(slot), semantic_type)
             self._builder.store(value, slot)
             return
@@ -157,7 +157,7 @@ class AssignmentsCodegenMixin:
             receiver, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), field_index + 3)], inbounds=True
         )
         if self._type_ops_contains_complex(semantic_type):
-            value = self._copy_typeops_value(value, semantic_type)
+            value = self._acquire_value(value, semantic_type)  # type: ignore[attr-defined]
             self._release_typeops_value(self._builder.load(field_pointer), semantic_type)
         self._builder.store(value, field_pointer)
 
@@ -187,7 +187,7 @@ class AssignmentsCodegenMixin:
                     value = converted
                     retyped = True
             if self._type_ops_contains_complex(declared_type):
-                copied = self._copy_typeops_value(value, declared_type)
+                copied = self._acquire_value(value, declared_type)
                 if self._is_raw_typeops_literal(node.children[0]):
                     self._release_raw_typeops_argument(node.children[0], value, declared_type)
                 value = copied
@@ -198,6 +198,12 @@ class AssignmentsCodegenMixin:
                 and not self._type_ops_contains_complex(declared_type)
             ):
                 self._retain_managed(value, declared_type)
+            if (
+                node.children[0].metadata.get("owned_typeops_result")
+                and not retyped
+                and not self._type_ops_contains_complex(declared_type)
+            ):
+                self._forget_expression_temporary(value)
             self._builder.store(value, global_value)
             return
         managed_slot = (
@@ -253,6 +259,8 @@ class AssignmentsCodegenMixin:
                 ASTType.ASSIGNMENT_EXPRESSION,
             }
             and not self._junction_member_expression_owned(node.children[0])
+            and not self._member_access_returns_call(node.children[0])  # type: ignore[attr-defined]
+            and not node.children[0].metadata.get("owned_typeops_result")
             and not junction_write_result_owned
             and not node.children[0].metadata.get("junction_member_write_result_owned")
             and not retyped
@@ -261,11 +269,13 @@ class AssignmentsCodegenMixin:
         ):
             self._retain_managed(value, declared_type)
         owned_result = node.children[0].metadata.get("owned_typeops_result", False)
+        if owned_result and not self._type_ops_contains_complex(declared_type):
+            self._forget_expression_temporary(value)
         if self._type_ops_contains_complex(declared_type):
             if owned_result:
                 self._forget_expression_temporary(value)
             else:
-                copied = self._copy_typeops_value(value, declared_type)
+                copied = self._acquire_value(value, declared_type)
                 if self._is_raw_typeops_literal(node.children[0]):
                     self._release_raw_typeops_argument(node.children[0], value, declared_type)
                 value = copied
@@ -315,11 +325,12 @@ class AssignmentsCodegenMixin:
         self._local_semantic_types[declaration.name] = declared_type
         self._track_managed_local(slot, declared_type)
 
-    def _emit_assignment(self, node):
+    def _emit_assignment(self, node, *, discard=False):
         """Emit LLVM for an assignment expression."""
+        node.metadata.pop("owned_typeops_result", None)
         target = node.children[0]
         if target.type == ASTType.CLASS_MEMBER_ACCESS and target.metadata.get("module_member"):
-            return self._emit_module_global_assignment(node, target)
+            return self._emit_module_global_assignment(node, target, discard=discard)
         if target.type == ASTType.CLASS_MEMBER_ACCESS:
             receiver_slot = self._locals.get(str(target.value))
             receiver_type = self._local_semantic_types.get(str(target.value))
@@ -374,7 +385,13 @@ class AssignmentsCodegenMixin:
                 write_callee = self._builder.bitcast(self._builder.load(write_pointer), write_type.as_pointer())
                 self._builder.call(write_callee, (data, value), name="protocol_field_write")
                 if retyped or node.children[1].type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
-                    self._release_managed(value, field_type)
+                    if node.children[1].metadata.get("owned_typeops_result"):
+                        if discard:
+                            self._release_expression_temporary(value, field_type)  # type: ignore[attr-defined]
+                        else:
+                            node.metadata["owned_typeops_result"] = True
+                    else:
+                        self._release_managed(value, field_type)
                 return value
             if not isinstance(receiver_type, (ClassType, GenericType)):
                 raise self._error("Cannot lower unresolved class field assignment")
@@ -408,9 +425,10 @@ class AssignmentsCodegenMixin:
                 source_value = value
                 if source_type is not None and source_type != field_type:
                     value = self._coerce_junction_argument(self._builder, value, source_type, field_type)
-                stored_value = self._copy_typeops_value(value, field_type)
-                result_value = self._copy_typeops_value(value, field_type, track=True)
-                node.metadata["owned_typeops_result"] = True
+                stored_value = self._acquire_value(value, field_type)
+                result_value = stored_value if discard else self._acquire_value(value, field_type, track=True)
+                if not discard:
+                    node.metadata["owned_typeops_result"] = True
                 if node.children[1].metadata.get("owned_typeops_result"):
                     self._release_expression_temporary(source_value, source_type or field_type)
                 elif self._is_raw_typeops_literal(node.children[1]):
@@ -432,7 +450,10 @@ class AssignmentsCodegenMixin:
                 and not retyped
                 and node.children[1].type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}
             ):
-                self._release_managed(value, field_type)
+                if node.children[1].metadata.get("owned_typeops_result"):
+                    self._release_expression_temporary(value, field_type)
+                else:
+                    self._release_managed(value, field_type)
             return value
         if target.type != ASTType.IDENTIFIER:
             raise self._error("Only local identifier assignment is supported in main")
@@ -475,25 +496,30 @@ class AssignmentsCodegenMixin:
             source_value = value
             if source_type is not None and source_type != target_type:
                 value = self._coerce_junction_argument(self._builder, value, source_type, target_type)
-            stored_value = self._copy_typeops_value(value, target_type)
-            result_value = self._copy_typeops_value(value, target_type, track=True)
+            stored_value = self._acquire_value(value, target_type)
+            result_value = stored_value if discard else self._acquire_value(value, target_type, track=True)
             self._release_typeops_value(self._builder.load(slot, name="value_to_release"), target_type)
             self._builder.store(stored_value, slot)
             if node.children[1].metadata.get("owned_typeops_result"):
                 self._release_expression_temporary(source_value, source_type or target_type)
             elif self._is_raw_typeops_literal(node.children[1]):
                 self._release_raw_typeops_argument(node.children[1], source_value, target_type)
-            node.metadata["owned_typeops_result"] = True
+            if not discard:
+                node.metadata["owned_typeops_result"] = True
             return result_value
         target_owned = self._assignment_target_owned(target_type)
-        if self._junction_expression_is_borrowed(node.children[1]) and not retyped:
+        if (
+            self._junction_expression_is_borrowed(node.children[1])
+            or node.children[1].metadata.get("owned_typeops_result")
+        ) and not retyped:
             self._retain_managed(value, target_type)
         if target_owned:
             self._release_managed(self._builder.load(slot, name="value_to_release"), target_type)
         self._builder.store(value, slot)
         return value
 
-    def _emit_module_global_assignment(self, node, target):
+    def _emit_module_global_assignment(self, node, target, *, discard=False):
+        node.metadata.pop("owned_typeops_result", None)
         codegen_name = target.metadata["codegen_name"]
         target_type = self._analysis["node_types"][id(target)]
         slot = self.module.globals.get(codegen_name)
@@ -515,15 +541,19 @@ class AssignmentsCodegenMixin:
             source_value = value
             if source_type is not None and source_type != target_type:
                 value = self._coerce_junction_argument(self._builder, value, source_type, target_type)
-            stored_value = self._copy_typeops_value(value, target_type)
-            result_value = self._copy_typeops_value(value, target_type, track=True)
+            stored_value = self._acquire_value(value, target_type)
+            result_value = stored_value if discard else self._acquire_value(value, target_type, track=True)
             self._release_typeops_value(self._builder.load(slot, name="value_to_release"), target_type)
             self._builder.store(stored_value, slot)
             if node.children[1].metadata.get("owned_typeops_result"):
                 self._release_expression_temporary(source_value, source_type or target_type)
-            node.metadata["owned_typeops_result"] = True
+            if not discard:
+                node.metadata["owned_typeops_result"] = True
             return result_value
-        if self._junction_expression_is_borrowed(node.children[1]) and not retyped:
+        if (
+            self._junction_expression_is_borrowed(node.children[1])
+            or node.children[1].metadata.get("owned_typeops_result")
+        ) and not retyped:
             self._retain_managed(value, target_type)
         if self._assignment_target_owned(target_type):
             self._release_managed(self._builder.load(slot, name="value_to_release"), target_type)

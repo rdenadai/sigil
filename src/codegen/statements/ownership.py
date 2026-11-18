@@ -9,6 +9,7 @@ from src.analyzer.types import (
     ArrayType,
     ClassType,
     CollectionType,
+    COMPLEX,
     FunctionType,
     GenericType,
     MapType,
@@ -26,6 +27,91 @@ from src.parser.schema import ASTType
 
 
 class OwnershipCodegenMixin:
+    def _acquire_value(self, value, semantic_type, builder=None, *, track: bool = False):
+        """Acquire an owner without snapshotting already-frozen handles."""
+        builder = builder or self._builder
+        if isinstance(semantic_type, (OptionType, ResultType)):
+            tag = builder.extract_value(value, 0)
+            present = (
+                tag
+                if isinstance(semantic_type, OptionType)
+                else builder.icmp_unsigned("==", tag, ir.Constant(tag.type, 1))
+            )
+            true_block = builder.function.append_basic_block("acquire_present")
+            false_block = builder.function.append_basic_block("acquire_absent")
+            merge = builder.function.append_basic_block("acquire_merge")
+            builder.cbranch(present, true_block, false_block)
+            builder.position_at_end(true_block)
+            child_type = semantic_type.inner if isinstance(semantic_type, OptionType) else semantic_type.success
+            child = self._acquire_value(builder.extract_value(value, 1), child_type, builder)
+            true_value = builder.insert_value(value, child, 1)
+            true_end = builder.block
+            builder.branch(merge)
+            builder.position_at_end(false_block)
+            false_value = value
+            if isinstance(semantic_type, ResultType):
+                child = self._acquire_value(builder.extract_value(value, 2), semantic_type.error, builder)
+                false_value = builder.insert_value(value, child, 2)
+            false_end = builder.block
+            builder.branch(merge)
+            builder.position_at_end(merge)
+            result = builder.phi(value.type, name="acquired_value")
+            result.add_incoming(true_value, true_end)
+            result.add_incoming(false_value, false_end)
+        elif isinstance(semantic_type, TupleType) and not semantic_type.variadic:
+            result = value
+            for index, element_type in enumerate(semantic_type.elements):
+                element = builder.extract_value(result, index)
+                result = builder.insert_value(result, self._acquire_value(element, element_type, builder), index)
+        elif isinstance(semantic_type, RecordType) or (
+            isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, RecordType)
+        ):
+            result = value
+            layout = self._record_layout_name(semantic_type)  # type: ignore[attr-defined]
+            for name, field_type in self._record_field_types[layout].items():  # type: ignore[attr-defined]
+                index = self._record_fields[layout][name]  # type: ignore[attr-defined]
+                field = builder.extract_value(result, index)
+                result = builder.insert_value(result, self._acquire_value(field, field_type, builder), index)
+        elif semantic_type == COMPLEX or (
+            isinstance(semantic_type, TupleType)
+            and semantic_type.variadic
+            and self._type_ops_contains_complex(semantic_type)  # type: ignore[attr-defined]
+        ):
+            result = self._snapshot_typeops_value(value, semantic_type, builder)  # type: ignore[attr-defined]
+        else:
+            self._retain_managed(value, semantic_type, builder)
+            result = value
+        if track:
+            self._track_expression_temporary(result, semantic_type)
+        return result
+
+    def _handoff_aggregate_owners(self, node, owners, *, start: int) -> None:
+        if not owners:
+            getattr(self, "_pending_tuple_owners", {}).pop(id(node), None)
+            return
+        counts: dict[int, int] = {}
+        for owner_node, value, _ in owners:
+            counts[id(value)] = counts.get(id(value), 0) + 1
+            owner_node.metadata["tuple_transferred"] = True
+        tracked = getattr(self, "_expression_temporaries", [])
+        remaining = []
+        for item in tracked[start:]:
+            key = id(item[0])
+            if counts.get(key, 0):
+                counts[key] -= 1
+            else:
+                remaining.append(item)
+        tracked[start:] = remaining
+        pending = getattr(self, "_pending_tuple_owners", {})
+        pending[id(node)] = owners
+        self._pending_tuple_owners = pending
+
+    def _push_for_scope_snapshot(self, snapshot) -> None:
+        self._for_scope_snapshots = [
+            *getattr(self, "_for_scope_snapshots", []),
+            (self._builder.function, len(self._loop_targets), snapshot),  # type: ignore[attr-defined]
+        ]
+
     def _entry_alloca(self, llvm_type, name: str):
         current_block = self._builder.block
         entry = self._builder.function.entry_basic_block
@@ -57,33 +143,34 @@ class OwnershipCodegenMixin:
             self._class_locals,
             self._option_locals,
             self._closure_locals,
-        ) = state
+        ) = (item.copy() for item in state)
 
     def _release_active_lambda_parameters(self) -> None:
         for slot, semantic_type in getattr(self, "_active_lambda_parameters", []):
-            self._release_managed(self._builder.load(slot, name="lambda_parameter_to_release"), semantic_type)
-        if hasattr(self, "_active_lambda_parameters"):
-            self._active_lambda_parameters.clear()
+            value = self._builder.load(slot, name="lambda_parameter_to_release")
+            if self._type_ops_contains_complex(semantic_type):  # type: ignore[attr-defined]
+                self._release_typeops_value(value, semantic_type)  # type: ignore[attr-defined]
+            else:
+                self._release_managed(value, semantic_type)
 
-    def _dispatch_result_arm(self, value, semantic_type, operation, action: str) -> bool:
+    def _dispatch_result_arm(self, value, semantic_type, operation, action: str, builder=None) -> bool:
         if not self._managed_value_needs_traversal(semantic_type):
             return False
-        tag = self._builder.extract_value(value, 0, name=f"result_tag_to_{action}")
-        success_value = self._builder.extract_value(value, 1, name=f"result_success_to_{action}")
-        error_value = self._builder.extract_value(value, 2, name=f"result_error_to_{action}")
-        success_block = self._builder.function.append_basic_block(f"{action}_result_success")
-        error_block = self._builder.function.append_basic_block(f"{action}_result_error")
-        merge_block = self._builder.function.append_basic_block(f"after_{action}_result")
-        self._builder.cbranch(
-            self._builder.icmp_unsigned("==", tag, ir.Constant(ir.IntType(8), 1)), success_block, error_block
-        )
-        self._builder.position_at_end(success_block)
+        builder = builder or self._builder
+        tag = builder.extract_value(value, 0, name=f"result_tag_to_{action}")
+        success_value = builder.extract_value(value, 1, name=f"result_success_to_{action}")
+        error_value = builder.extract_value(value, 2, name=f"result_error_to_{action}")
+        success_block = builder.function.append_basic_block(f"{action}_result_success")
+        error_block = builder.function.append_basic_block(f"{action}_result_error")
+        merge_block = builder.function.append_basic_block(f"after_{action}_result")
+        builder.cbranch(builder.icmp_unsigned("==", tag, ir.Constant(ir.IntType(8), 1)), success_block, error_block)
+        builder.position_at_end(success_block)
         operation(success_value, semantic_type.success)
-        self._builder.branch(merge_block)
-        self._builder.position_at_end(error_block)
+        builder.branch(merge_block)
+        builder.position_at_end(error_block)
         operation(error_value, semantic_type.error)
-        self._builder.branch(merge_block)
-        self._builder.position_at_end(merge_block)
+        builder.branch(merge_block)
+        builder.position_at_end(merge_block)
         return True
 
     def _track_expression_temporary(self, value: ir.Value, semantic_type: SemanticType) -> None:
@@ -99,6 +186,14 @@ class OwnershipCodegenMixin:
                 break
 
     def _release_expression_temporary(self, value: ir.Value, semantic_type: SemanticType) -> None:
+        semantic_type = next(
+            (
+                tracked_type
+                for tracked_value, tracked_type in getattr(self, "_expression_temporaries", [])
+                if tracked_value is value
+            ),
+            semantic_type,
+        )
         if self._type_ops_contains_complex(semantic_type):
             self._release_typeops_value(value, semantic_type)
         else:
@@ -125,25 +220,78 @@ class OwnershipCodegenMixin:
             set(self._closure_locals),
         )
 
-    def _release_tracked_since(self, snapshot: tuple[int, int, int, int, int, set[str]]) -> None:
+    def _unwind_to_handler(self, handler, extra_snapshot=None) -> None:
+        snapshots = [
+            snapshot
+            for function, depth, snapshot in getattr(self, "_for_scope_snapshots", [])
+            if function is self._builder.function and depth >= handler.get("loop_depth", 0)
+        ]
+        snapshots.extend(
+            snapshot
+            for snapshot in (
+                handler.get("catch_snapshot"),
+                getattr(self, "_active_match_guard_snapshot", None),
+                extra_snapshot,
+            )
+            if snapshot is not None
+        )
+        if snapshots:
+            combined = (
+                *[min(snapshot[index] for snapshot in snapshots) for index in range(5)],
+                set.intersection(*(snapshot[5] for snapshot in snapshots)),
+            )
+            self._release_tracked_since(combined, clear=True)
+
+    def _release_superseded_finally_values(self, handler=None, *, returning: bool = False, loop_depth=None) -> None:
+        for slot, semantic_type, boundary, pending_loop_depth in reversed(getattr(self, "_pending_finally_values", [])):
+            if loop_depth is not None and loop_depth >= pending_loop_depth:
+                continue
+            current = boundary
+            while current is not None and current is not handler:
+                current = current.get("enclosing")
+            if not returning and handler is not None and current is not handler:
+                continue
+            value = self._builder.load(slot, name="superseded_return")
+            if self._type_ops_contains_complex(semantic_type):  # type: ignore[attr-defined]
+                self._release_typeops_value(value, semantic_type)  # type: ignore[attr-defined]
+            else:
+                self._release_managed(value, semantic_type)
+            self._builder.store(ir.Constant(slot.type.pointee, None), slot)
+
+    def _release_tracked_since(
+        self, snapshot: tuple[int, int, int, int, int, set[str]], *, clear: bool = False
+    ) -> None:
         """Release managed locals tracked after a snapshot."""
         list_count, set_count, map_count, class_count, option_count, closure_names = snapshot
         for slot, semantic_type in self._list_locals[list_count:]:
             self._release_managed(self._builder.load(slot, name="branch_list_to_release"), semantic_type)
+            if clear:
+                self._builder.store(ir.Constant(slot.type.pointee, None), slot)
         for slot, semantic_type in self._set_locals[set_count:]:
             self._release_managed(self._builder.load(slot, name="branch_set_to_release"), semantic_type)
+            if clear:
+                self._builder.store(ir.Constant(slot.type.pointee, None), slot)
         for slot, semantic_type in self._map_locals[map_count:]:
             self._release_managed(self._builder.load(slot, name="branch_map_to_release"), semantic_type)
+            if clear:
+                self._builder.store(ir.Constant(slot.type.pointee, None), slot)
         for slot, semantic_type in self._class_locals[class_count:]:
             self._release_managed(self._builder.load(slot, name="branch_class_to_release"), semantic_type)
+            if clear:
+                self._builder.store(ir.Constant(slot.type.pointee, None), slot)
         for slot, semantic_type in self._option_locals[option_count:]:
             value = self._builder.load(slot, name="branch_option_to_release")
             if self._type_ops_contains_complex(semantic_type):
                 self._release_typeops_value(value, semantic_type)
             else:
                 self._release_managed(value, semantic_type)
+            if clear:
+                self._builder.store(ir.Constant(slot.type.pointee, None), slot)
         for name in set(self._closure_locals) - closure_names:
             self._release_closure_slot(self._closure_locals[name])
+            if clear:
+                slot = self._closure_locals[name]
+                self._builder.store(ir.Constant(slot.type.pointee, None), slot)
 
     def _tracked_resources_since(self, snapshot: tuple[int, int, int, int, int, set[str]]):
         list_count, set_count, map_count, class_count, option_count, closure_names = snapshot
@@ -224,9 +372,13 @@ class OwnershipCodegenMixin:
                 self._emit_local_decorator_declaration(statement)
             elif statement.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}:
                 self._emit_declaration(statement)
+            elif statement.type == ASTType.DESTRUCTURING_DECLARATION:
+                self._emit_destructuring(statement)  # type: ignore[attr-defined]
             elif statement.type == ASTType.ASSIGNMENT_EXPRESSION:
-                value = self._emit_assignment(statement)
-                if statement.metadata.get("junction_member_write_result_owned"):
+                value = self._emit_assignment(statement, discard=True)
+                if statement.metadata.get("owned_typeops_result"):
+                    self._release_expression_temporary(value, self._analysis["node_types"].get(id(statement)))  # type: ignore[attr-defined]
+                elif statement.metadata.get("junction_member_write_result_owned"):
                     self._release_managed(value, self._analysis["node_types"].get(id(statement)))
                 elif statement.metadata.get("junction_member_write_plan") and statement.children[1].type not in {
                     ASTType.IDENTIFIER,
@@ -272,6 +424,9 @@ class OwnershipCodegenMixin:
                         builder.ret(ir.Constant(int32, 0))
                         return
                     emitted = self._emit_expression(value, self._current_return_type if main_returns_result else None)
+                    if value.metadata.get("owned_typeops_result"):
+                        self._forget_expression_temporary(emitted)
+                    self._drain_expression_temporaries()
                     self._release_lists()
                     if main_returns_result:
                         builder.ret(self._main_result_status(emitted))
@@ -316,9 +471,13 @@ class OwnershipCodegenMixin:
                     self._emit_decorator_initializer_call(statement)
                 elif statement.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}:
                     self._emit_declaration(statement)
+                elif statement.type == ASTType.DESTRUCTURING_DECLARATION:
+                    self._emit_destructuring(statement)  # type: ignore[attr-defined]
                 elif statement.type == ASTType.ASSIGNMENT_EXPRESSION:
-                    value = self._emit_assignment(statement)
-                    if statement.metadata.get("junction_member_write_result_owned"):
+                    value = self._emit_assignment(statement, discard=True)
+                    if statement.metadata.get("owned_typeops_result"):
+                        self._release_expression_temporary(value, self._analysis["node_types"].get(id(statement)))  # type: ignore[attr-defined]
+                    elif statement.metadata.get("junction_member_write_result_owned"):
                         self._release_managed(value, self._analysis["node_types"].get(id(statement)))
                     elif statement.metadata.get("junction_member_write_plan") and statement.children[1].type not in {
                         ASTType.IDENTIFIER,
@@ -389,25 +548,26 @@ class OwnershipCodegenMixin:
             return None
         return self.module.globals.get(name) or ir.Function(self.module, function_type, name=name)
 
-    def _retain_managed(self, value, semantic_type) -> None:
+    def _retain_managed(self, value, semantic_type, builder=None) -> None:
         """Retain a managed value when its runtime supports it."""
+        builder = builder or self._builder
         if isinstance(semantic_type, TupleType):
             if semantic_type.variadic:
                 runtime = self._managed_runtime(semantic_type, "retain")
-                self._builder.call(runtime, (value,))
+                builder.call(runtime, (value,))
                 return
             for index, element_type in enumerate(semantic_type.elements):
                 self._retain_managed(
-                    self._builder.extract_value(value, index, name="tuple_element_to_retain"), element_type
+                    builder.extract_value(value, index, name="tuple_element_to_retain"), element_type, builder
                 )
             return
         if isinstance(semantic_type, IteratorType):
             runtime = self._managed_runtime(semantic_type, "retain")
-            self._builder.call(runtime, (value,))
+            builder.call(runtime, (value,))
             return
         if isinstance(semantic_type, ArrayType):
             runtime = self._managed_runtime(semantic_type, "retain")
-            self._builder.call(runtime, (value,))
+            builder.call(runtime, (value,))
             return
         if isinstance(semantic_type, (RecordType, GenericType)) and (
             isinstance(semantic_type, RecordType) or isinstance(semantic_type.base, RecordType)
@@ -415,63 +575,65 @@ class OwnershipCodegenMixin:
             layout_name = self._record_layout_name(semantic_type)
             for field_name, field_type in self._record_field_types[layout_name].items():
                 self._retain_managed(
-                    self._builder.extract_value(value, self._record_fields[layout_name][field_name]), field_type
+                    builder.extract_value(value, self._record_fields[layout_name][field_name]), field_type, builder
                 )
             return
         if isinstance(semantic_type, OptionType):
             runtime = self._managed_runtime(semantic_type.inner, "retain")
             if self._managed_value_needs_traversal(semantic_type.inner):
-                present = self._builder.extract_value(value, 0, name="option_present")
-                payload = self._builder.extract_value(value, 1, name="option_payload")
-                retain_block = self._builder.function.append_basic_block("retain_option_payload")
-                continue_block = self._builder.function.append_basic_block("after_retain_option_payload")
-                self._builder.cbranch(present, retain_block, continue_block)
-                self._builder.position_at_end(retain_block)
-                self._retain_managed(payload, semantic_type.inner)
-                self._builder.branch(continue_block)
-                self._builder.position_at_end(continue_block)
+                present = builder.extract_value(value, 0, name="option_present")
+                payload = builder.extract_value(value, 1, name="option_payload")
+                retain_block = builder.function.append_basic_block("retain_option_payload")
+                continue_block = builder.function.append_basic_block("after_retain_option_payload")
+                builder.cbranch(present, retain_block, continue_block)
+                builder.position_at_end(retain_block)
+                self._retain_managed(payload, semantic_type.inner, builder)
+                builder.branch(continue_block)
+                builder.position_at_end(continue_block)
                 return
             if runtime is None:
                 return
-            present = self._builder.extract_value(value, 0, name="option_present")
-            payload = self._builder.extract_value(value, 1, name="option_payload")
-            retain_block = self._builder.function.append_basic_block("retain_option")
-            continue_block = self._builder.function.append_basic_block("after_retain_option")
-            self._builder.cbranch(present, retain_block, continue_block)
-            self._builder.position_at_end(retain_block)
+            present = builder.extract_value(value, 0, name="option_present")
+            payload = builder.extract_value(value, 1, name="option_payload")
+            retain_block = builder.function.append_basic_block("retain_option")
+            continue_block = builder.function.append_basic_block("after_retain_option")
+            builder.cbranch(present, retain_block, continue_block)
+            builder.position_at_end(retain_block)
             if self._protocol_value_type(semantic_type.inner):
-                payload_data = self._builder.extract_value(payload, 0, name="option_protocol_data_to_retain")
-                payload_witness = self._builder.bitcast(
-                    self._builder.extract_value(payload, 1, name="option_protocol_witness_to_retain"),
+                payload_data = builder.extract_value(payload, 0, name="option_protocol_data_to_retain")
+                payload_witness = builder.bitcast(
+                    builder.extract_value(payload, 1, name="option_protocol_witness_to_retain"),
                     ir.IntType(8).as_pointer(),
                 )
-                self._builder.call(runtime, (payload_data, payload_witness))
+                builder.call(runtime, (payload_data, payload_witness))
             elif isinstance(semantic_type.inner, FunctionType):
-                payload = self._builder.extract_value(payload, 1, name="option_callable_environment_to_retain")
+                payload = builder.extract_value(payload, 1, name="option_callable_environment_to_retain")
             elif isinstance(semantic_type.inner, (ClassType, GenericType)):
-                payload = self._builder.bitcast(payload, ir.IntType(8).as_pointer())
+                payload = builder.bitcast(payload, ir.IntType(8).as_pointer())
             if not self._protocol_value_type(semantic_type.inner):
-                self._builder.call(runtime, (payload,))
-            self._builder.branch(continue_block)
-            self._builder.position_at_end(continue_block)
+                builder.call(runtime, (payload,))
+            builder.branch(continue_block)
+            builder.position_at_end(continue_block)
             return
         if isinstance(semantic_type, ResultType):
-            self._dispatch_result_arm(value, semantic_type, self._retain_managed, "retain")
+            self._dispatch_result_arm(
+                value, semantic_type, lambda child, kind: self._retain_managed(child, kind, builder), "retain", builder
+            )
             return
         runtime = self._managed_runtime(semantic_type, "retain")
         if runtime is None:
             return
         if isinstance(semantic_type, FunctionType):
-            value = self._builder.extract_value(value, 1, name="closure_environment_to_retain")
-            self._builder.call(runtime, (value,))
+            value = builder.extract_value(value, 1, name="closure_environment_to_retain")
+            builder.call(runtime, (value,))
             return
         if self._protocol_value_type(semantic_type):
-            witness = self._builder.bitcast(self._builder.extract_value(value, 1), ir.IntType(8).as_pointer())
-            self._builder.call(runtime, (self._builder.extract_value(value, 0), witness))
+            witness = builder.bitcast(builder.extract_value(value, 1), ir.IntType(8).as_pointer())
+            builder.call(runtime, (builder.extract_value(value, 0), witness))
             return
         if isinstance(semantic_type, (ClassType, GenericType, RangeType)):
-            value = self._builder.bitcast(value, ir.IntType(8).as_pointer(), name="class_to_retain")
-        self._builder.call(runtime, (value,))
+            value = builder.bitcast(value, ir.IntType(8).as_pointer(), name="class_to_retain")
+        builder.call(runtime, (value,))
 
     def _release_managed(self, value, semantic_type) -> None:
         """Release a managed value when its runtime supports it."""

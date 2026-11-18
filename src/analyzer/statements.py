@@ -217,10 +217,17 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
         node.metadata["declared_symbol"] = symbol
         self._record_type(node, declared)
 
-    def _validate_literal_range(self, declared: SemanticType, value: ASTNode, node: ASTNode) -> None:
+    def _validate_literal_range(
+        self,
+        declared: SemanticType,
+        value: ASTNode,
+        node: ASTNode,
+        *,
+        integer_snapshot: tuple[int | None] | None = None,
+    ) -> None:
         value_type = self._node_type(value)
         if declared in INTEGER_LIMITS and value_type in {INT8, INT32, INT64}:
-            number = self._constant_integer(value)
+            number = integer_snapshot[0] if integer_snapshot is not None else self._constant_integer(value)
             if number is None:
                 return
             lower, upper = INTEGER_LIMITS[declared]
@@ -242,8 +249,23 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
 
     def _constant_integer(self, node: ASTNode) -> int | None:
         if node.type == ASTType.INTEGER_LITERAL:
-            return int(str(node.value).replace("_", ""), 0)
+            text = str(node.value).replace("_", "")
+            unsigned = text.lstrip("+-")
+            if unsigned.lower().startswith(("0x", "0o", "0b")):
+                return int(text, 0)
+            digits = unsigned.lstrip("0") or "0"
+            try:
+                return int(("-" if text.startswith("-") else "") + digits, 10)
+            except ValueError:
+                self._raise_error("Integer literal is out of range", node)
+                return None
         if node.type == ASTType.IDENTIFIER:
+            if getattr(self, "_predeclare_constant_environment", False):
+                name = str(node.value)
+                if name in getattr(self, "_predeclare_unknown_names", set()):
+                    return None
+                if name in self._top_level_compile_time_values:
+                    return self._top_level_compile_time_values[name]
             symbol = self.current_scope.lookup(str(node.value))
             if isinstance(symbol, VariableSymbol):
                 return symbol.compile_time_integer

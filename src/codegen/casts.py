@@ -79,7 +79,19 @@ class CastCodegenMixin:
         if target_type == COMPLEX:
             return self._cast_to_complex(node)
         source_value = self._emit_expression(node.children[0])
-        return self._lower_cast(target_type, source_value, node)
+        result = self._lower_cast(target_type, source_value, node)
+        if target_type == STRING and self._analysis["node_types"].get(id(node.children[0])) == STRING:  # type: ignore[attr-defined]
+            if node.children[0].metadata.get("owned_typeops_result"):
+                node.metadata["owned_typeops_result"] = True
+            elif self._junction_expression_is_borrowed(node.children[0]):  # type: ignore[attr-defined]
+                self._retain_managed(result, STRING)  # type: ignore[attr-defined]
+                self._track_expression_temporary(result, STRING)  # type: ignore[attr-defined]
+                node.metadata["owned_typeops_result"] = True
+            else:
+                node.metadata.pop("owned_typeops_result", None)
+        else:
+            node.metadata.pop("owned_typeops_result", None)
+        return result
 
     def _lower_cast(self, target_type: SemanticType | None, source: ir.Value, node: ASTNode) -> ir.Value:
         if target_type is None:

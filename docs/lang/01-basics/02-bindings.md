@@ -23,4 +23,21 @@ that must not be reassigned. `:=` is useful for a short local declaration, but
 it does not bypass type checking. Reassigning a value with an incompatible type
 is rejected during semantic analysis.
 
+Tuple and record values can be destructured with `let`. A final `...rest`
+captures the remaining elements of a fixed tuple as another fixed tuple:
+
+```sigil
+let (first, ...rest) = (1, 2, 3)
+let Point { x, y: vertical } = point
+```
+
+Patterns can be nested, use `_` to discard values, and appear at module scope
+or after `export`; `export let` exports every binding, excluding discards.
+`(name)` groups a pattern, `(name,)` matches a singleton tuple, and
+`(...rest,)` captures the entire tuple. An empty rest has type `tuple[]`.
+Bindings can be reassigned, but extracted frozen values stay frozen. `const`,
+class patterns, and variadic tuple destructuring are not supported. See
+[SEP-033](../../proposals/033-surface-ergonomics.md)
+and [`18-destructuring.sl`](../../examples/02-intermediate/18-destructuring.sl).
+
 [Previous: Layout](01-layout.md) | [Basics](README.md) | Next: [Values](03-values.md)

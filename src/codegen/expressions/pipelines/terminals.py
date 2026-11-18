@@ -133,8 +133,26 @@ class PipelineTerminalsCodegenMixin:
         element_llvm = self._llvm_type(iterator_type.element)
         accumulator = self._builder.alloca(accumulator_llvm, name="reduce_accumulator")
         seed = self._emit_expression(node.children[1], accumulator_type)
+        if node.children[1].metadata.get("owned_typeops_result"):
+            self._forget_expression_temporary(seed)  # type: ignore[attr-defined]
+        elif self._type_ops_contains_complex(accumulator_type):  # type: ignore[attr-defined]
+            source_seed = seed
+            seed = self._acquire_value(seed, accumulator_type)  # type: ignore[attr-defined]
+            if self._is_raw_typeops_literal(node.children[1]):  # type: ignore[attr-defined]
+                self._release_raw_typeops_argument(node.children[1], source_seed, accumulator_type)  # type: ignore[attr-defined]
+        elif self._junction_expression_is_borrowed(node.children[1]):  # type: ignore[attr-defined]
+            self._retain_managed(seed, accumulator_type)  # type: ignore[attr-defined]
+        tracked_seed = (
+            self._type_ops_contains_complex(accumulator_type)  # type: ignore[attr-defined]
+            or self._managed_runtime(accumulator_type, "release") is not None  # type: ignore[attr-defined]
+            or self._managed_value_needs_traversal(accumulator_type)  # type: ignore[attr-defined]
+        )  # type: ignore[attr-defined]
+        if tracked_seed:
+            self._track_expression_temporary(seed, accumulator_type)  # type: ignore[attr-defined]
         self._builder.store(seed, accumulator)
         callback = self._emit_expression(node.children[2], callback_type)
+        if tracked_seed:
+            self._forget_expression_temporary(seed)  # type: ignore[attr-defined]
         callback_function = self._builder.extract_value(callback, 0, name="reduce_callback_function")
         callback_environment = self._builder.extract_value(callback, 1, name="reduce_callback_environment")
         output = self._builder.alloca(element_llvm, name="reduce_output")
@@ -168,7 +186,10 @@ class PipelineTerminalsCodegenMixin:
             name="reduce_next",
         )
         self._release_managed(self._builder.load(output), iterator_type.element)
-        self._release_managed(self._builder.load(accumulator), accumulator_type)
+        if self._type_ops_contains_complex(accumulator_type):  # type: ignore[attr-defined]
+            self._release_typeops_value(self._builder.load(accumulator), accumulator_type)  # type: ignore[attr-defined]
+        else:
+            self._release_managed(self._builder.load(accumulator), accumulator_type)
         self._builder.store(next_value, accumulator)
         self._builder.branch(cond_block)
         self._builder.position_at_end(success_block)
@@ -177,7 +198,10 @@ class PipelineTerminalsCodegenMixin:
         success_end = self._builder.block
         self._builder.branch(merge_block)
         self._builder.position_at_end(error_block)
-        self._release_managed(self._builder.load(accumulator), accumulator_type)
+        if self._type_ops_contains_complex(accumulator_type):  # type: ignore[attr-defined]
+            self._release_typeops_value(self._builder.load(accumulator), accumulator_type)  # type: ignore[attr-defined]
+        else:
+            self._release_managed(self._builder.load(accumulator), accumulator_type)
         error_runtime = self.module.globals.get("sigil_pipeline_error") or ir.Function(
             self.module,
             ir.FunctionType(ir.IntType(8).as_pointer(), (ir.IntType(8).as_pointer(),)),
@@ -192,11 +216,14 @@ class PipelineTerminalsCodegenMixin:
         result = self._builder.phi(result_llvm, name="reduce_result")
         result.add_incoming(success, success_end)
         result.add_incoming(failure, failure_end)
-        if node.children[2].type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
-            self._release_managed(callback, callback_type)
+        if node.children[2].metadata.get("owned_typeops_result") or node.children[2].type not in {
+            ASTType.IDENTIFIER,
+            ASTType.CLASS_MEMBER_ACCESS,
+        }:
+            self._release_expression_temporary(callback, callback_type)  # type: ignore[attr-defined]
         if owns_source:
             self._release_managed(source, iterator_type)
-        return result
+        return self._mark_owned_typeops_result(node, result)  # type: ignore[attr-defined]
 
     def _emit_builtin_each(self, node: ASTNode) -> ir.Value:
         callback_type = self._analysis["node_types"][id(node.children[1])]
@@ -255,8 +282,11 @@ class PipelineTerminalsCodegenMixin:
         result = self._builder.phi(result_llvm, name="each_result")
         result.add_incoming(success, success_end)
         result.add_incoming(failure, failure_end)
-        if node.children[1].type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
-            self._release_managed(callback, callback_type)
+        if node.children[1].metadata.get("owned_typeops_result") or node.children[1].type not in {
+            ASTType.IDENTIFIER,
+            ASTType.CLASS_MEMBER_ACCESS,
+        }:
+            self._release_expression_temporary(callback, callback_type)  # type: ignore[attr-defined]
         if owns_source:
             self._release_managed(source, iterator_type)
         return result

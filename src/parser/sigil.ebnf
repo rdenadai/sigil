@@ -54,11 +54,22 @@ declaration = variable_declaration
 
 variable_declaration = [ ownership_qualifier ], [ "live" ],
                        ( "let" | "const" ), identifier,
-                       [ colon, type ], equal, expression;
+                       [ colon, type ], equal, expression
+                     | "let", ( binding_group | binding_tuple | binding_record ), equal, expression;
+declaration_pattern = identifier | placeholder | binding_group | binding_tuple | binding_record;
+binding_group = lparen, declaration_pattern, rparen;
+binding_tuple = lparen, [ declaration_pattern, comma,
+                         [ declaration_pattern, { comma, declaration_pattern },
+                           [ comma, binding_rest ], [ comma ]
+                         | binding_rest, [ comma ] ]
+                       | binding_rest, comma ], rparen;
+binding_rest = ellipsis, ( identifier | placeholder );
+binding_record = identifier, lbrace, [ binding_field, { comma, binding_field }, [ comma ] ], rbrace;
+binding_field = identifier, [ colon, declaration_pattern ];
 literal_declaration = "literal", identifier, colon, type, equal, expression;
 ownership_qualifier = "linear" | "affine";
 assignment_statement = assignment_target, assignment_operator, expression;
-assignment_target = identifier | member_access | destructuring_target;
+assignment_target = identifier | member_access;
 assignment_operator = equal | walrus | compound_operator;
 compound_operator = "+=" | "-=" | "*=" | "/=" | "//=" | "%=" | "**="
                    | "&=" | "|=" | "^=" | "<<=" | ">>=";
@@ -311,8 +322,7 @@ placeholder_expression = placeholder, { expression_operator, expression };
 collection_literal = array_literal | list_literal | set_or_map_literal;
 array_literal = bang, lbracket, [ expression, { comma, expression } ], rbracket;
 list_literal = lbracket, [ expression, { comma, expression } ], rbracket;
-tuple_literal = lparen, expression, comma, expression,
-                { comma, expression }, [ comma ], rparen;
+tuple_literal = lparen, [ expression, comma, [ expression, { comma, expression }, [ comma ] ] ], rparen;
 set_or_map_literal = lbrace, [ map_entry_or_expression,
                                { comma, map_entry_or_expression } ], rbrace;
 map_entry_or_expression = expression, [ colon, expression ];
@@ -331,9 +341,9 @@ junction_type = ( "any" | "all" | "∃" | "∀" ), lbracket, type, { comma, type
                 | identifier, lbracket, type_argument,
                   { comma, type_argument }, rbracket
                 | tuple_type;
-tuple_type = "tuple", lbracket,
-             ( type, comma, ellipsis
-             | type, { comma, type } ), rbracket;
+tuple_type = "tuple", lbracket, [
+              ( type, comma, ellipsis
+              | type, { comma, type } ) ], rbracket;
 (* Tuple values are deeply immutable, including objects and collections
    reachable from their elements. This is a semantic type-system rule. *)
 function_type = "Callable", lbracket, type, { comma, type }, rbracket;
@@ -421,7 +431,6 @@ migration_declaration = "migrate", identifier, colon, block;
 
 block = newline, indent, { statement }, dedent;
 indented_names = newline, indent, identifier, { newline, identifier }, dedent;
-destructuring_target = tuple_pattern | struct_pattern;
 
 newline = "<NEWLINE>";
 indent = "<INDENT>";

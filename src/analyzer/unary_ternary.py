@@ -29,6 +29,22 @@ NUMERIC_TYPES = {BYTE, INT8, INT32, INT64, FLOAT32, FLOAT64, COMPLEX}
 
 
 class UnaryTernaryAnalyzerMixin:
+    def _written_constant_symbols(self, nodes):
+        pending = list(nodes)
+        found: dict[int, VariableSymbol] = {}
+        while pending:
+            current = pending.pop()
+            if current.type == ASTType.LAMBDA_EXPRESSION:
+                continue
+            if current.type == ASTType.ASSIGNMENT_EXPRESSION and current.children:
+                target = current.children[0]
+                if target.type == ASTType.IDENTIFIER:
+                    symbol = self.current_scope.lookup(str(target.value))  # type: ignore[attr-defined]
+                    if isinstance(symbol, VariableSymbol):
+                        found[id(symbol)] = symbol
+            pending.extend(current.children)
+        return list(found.values())
+
     def _visit_UnaryExpression(self, node: ASTNode) -> ASTNode:
         if node.metadata.get("negate_custom_payload"):
             operand = node.children[0]
@@ -106,12 +122,28 @@ class UnaryTernaryAnalyzerMixin:
             result_type = operand_type
         return self._record_type(node, result_type) and node
 
+    def _visit_ternary_branches(self, node: ASTNode, condition: ASTNode):
+        variables = self._written_constant_symbols(node.children[1:])
+        before = [symbol.compile_time_integer for symbol in variables]
+        true_value = self._safe_visit(node.children[1])
+        after_true = [symbol.compile_time_integer for symbol in variables]
+        for symbol, value in zip(variables, before, strict=True):
+            symbol.compile_time_integer = value
+        false_value = self._safe_visit(node.children[2])
+        after_false = [symbol.compile_time_integer for symbol in variables]
+        if condition.type == ASTType.BOOLEAN_LITERAL:
+            selected = after_true if str(condition.value).lower() == "true" else after_false
+        else:
+            selected = [left if left == right else None for left, right in zip(after_true, after_false, strict=True)]
+        for symbol, value in zip(variables, selected, strict=True):
+            symbol.compile_time_integer = value
+        return true_value, false_value
+
     def _visit_TernaryExpression(self, node: ASTNode) -> ASTNode:
         condition = self._safe_visit(node.children[0])
         if not isinstance(self._node_type(condition), UnknownType) and self._node_type(condition) != BOOL:
             self._raise_error("Ternary condition requires bool", node, TypeMismatchError, code="E0300")
-        true_value = self._safe_visit(node.children[1])
-        false_value = self._safe_visit(node.children[2])
+        true_value, false_value = self._visit_ternary_branches(node, condition)
         result_type = common_type(self._node_type(true_value), self._node_type(false_value))
         if result_type == NONE:
             self._raise_error("Ternary result cannot be none", node, TypeMismatchError)

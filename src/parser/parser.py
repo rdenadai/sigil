@@ -17,6 +17,7 @@ from src.parser.constants import (
     TYPE_PARSE,
 )
 from src.parser.decorators import DecoratorParserMixin
+from src.parser.destructuring import DestructuringParserMixin
 from src.parser.expressions import ExpressionParserMixin
 from src.parser.effects import EffectsParserMixin
 from src.parser.generics import GenericParserMixin
@@ -25,6 +26,7 @@ from src.parser.statements import StatementParserMixin
 
 
 class Parser(
+    DestructuringParserMixin,
     GenericParserMixin,
     JunctionParserMixin,
     ExpressionParserMixin,

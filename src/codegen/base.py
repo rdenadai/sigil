@@ -174,8 +174,6 @@ class CodegenBase:
                 token.initializer = ir.Constant(ir.IntType(8), 0)
                 self._decorated_class_tokens[name] = token
         self._validate_types()
-        if self._module_name is not None:
-            self._declare_module_globals()
         self._declare_class_types()
         self._declare_record_types()
         self._declare_protocol_types()
@@ -203,6 +201,9 @@ class CodegenBase:
                 )
                 for type_arguments in imported_type_arguments:
                     self._declare_imported_class_layout(alias, symbol, type_arguments)  # type: ignore[attr-defined]
+        if self._module_name is not None:
+            self._declare_module_globals()
+        function_specializations = None
         for node in self._ast.get("body", []):
             if node.type != ASTType.FUNCTION_DECLARATION:
                 continue
@@ -211,7 +212,9 @@ class CodegenBase:
             function_name = getattr(symbol, "codegen_name", None) or declaration.name
             if not getattr(symbol, "type_parameters", ()):
                 continue
-            for type_arguments, signature in self._generic_function_specializations(declaration.name).items():
+            if function_specializations is None:
+                function_specializations = self._all_generic_function_specializations()
+            for type_arguments, signature in function_specializations.get(declaration.name, {}).items():
                 specialized_name = self._specialized_function_name(function_name, type_arguments)
                 if specialized_name not in self.module.globals:
                     ir.Function(self.module, self._callable_function_type(signature), name=specialized_name)
@@ -264,6 +267,7 @@ class CodegenBase:
                 for type_arguments in class_specializations:
                     self._emit_vtable(self._specialized_class_name(class_name, type_arguments))
         self._emit_protocol_witnesses()
+        function_specializations = None
         for node in self._ast.get("body", []):
             if node.type == ASTType.FUNCTION_DECLARATION:
                 declaration = node.value
@@ -308,8 +312,9 @@ class CodegenBase:
                     )
                     self._emit_function(node, original_signature, function_name=target_name)
                     continue
-                function_specializations = self._generic_function_specializations(declaration.name)
-                for function_type_arguments, signature in function_specializations.items():
+                if function_specializations is None:
+                    function_specializations = self._all_generic_function_specializations()
+                for function_type_arguments, signature in function_specializations.get(declaration.name, {}).items():
                     specialized_name = self._specialized_function_name(function_name, function_type_arguments)
                     target_name = (
                         f"{specialized_name}.__decorated_original"
@@ -341,6 +346,13 @@ class CodegenBase:
 
     def _declare_module_globals(self) -> None:
         for node in self._ast.get("body", []):
+            if node.type == ASTType.DESTRUCTURING_DECLARATION:
+                for name in node.metadata["destructuring_names"]:
+                    symbol = self._analysis["symbols"][name]
+                    llvm_type = self._llvm_type(symbol.type)
+                    global_value = ir.GlobalVariable(self.module, llvm_type, name=symbol.codegen_name)
+                    global_value.initializer = ir.Constant(llvm_type, None)
+                continue
             if node.type not in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}:
                 continue
             declaration = node.value
@@ -481,6 +493,9 @@ class CodegenBase:
         return specializations
 
     def _generic_function_specializations(self, function_name: str) -> dict[tuple[object, ...], FunctionType]:
+        return self._all_generic_function_specializations().get(function_name, {})
+
+    def _all_generic_function_specializations(self) -> dict[str, dict[tuple[object, ...], FunctionType]]:
         """Collect concrete specializations, including nested generic calls."""
         declarations = {
             node.value.name: node for node in self._ast.get("body", []) if node.type == ASTType.FUNCTION_DECLARATION
@@ -661,7 +676,7 @@ class CodegenBase:
                 if concrete_arguments not in nested_specializations:
                     nested_specializations[concrete_arguments] = concrete_signature
                     pending.append((nested_name, concrete_arguments, concrete_signature))
-        return all_specializations.get(function_name, {})
+        return all_specializations
 
     def _add_decorator_specializations(self, declaration, substitutions, specializations, pending) -> None:
         decorators = self._decorator_chains.get(id(declaration), ())
@@ -893,7 +908,9 @@ class CodegenBase:
         if isinstance(semantic_type, TupleType):
             if semantic_type.variadic:
                 return ir.IntType(8).as_pointer()
-            return ir.LiteralStructType([self._llvm_type(element) for element in semantic_type.elements])
+            return ir.LiteralStructType(
+                [self._llvm_type(element) for element in semantic_type.elements] or [ir.IntType(8)]
+            )
         if isinstance(semantic_type, CollectionType) and semantic_type.name.startswith("list["):
             return ir.IntType(8).as_pointer()
         if isinstance(semantic_type, CollectionType) and semantic_type.name.startswith("set["):

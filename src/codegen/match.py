@@ -4,22 +4,78 @@ from __future__ import annotations
 
 from llvmlite import ir
 
-from src.analyzer.types import BOOL, COMPLEX, FLOAT32, FLOAT64, INT8, INT32, INT64, ResultType, TupleType
+from src.analyzer.types import BOOL, COMPLEX, FLOAT32, FLOAT64, INT8, INT32, INT64, STRING, ResultType, TupleType
 from src.lexer.token import TokenOperator
 from src.parser.schema import ASTNode, ASTType
 
 
 class MatchCodegenMixin:
+    def _emit_match_guard(self, arm, index, next_block, binding_snapshot, arm_temporaries):
+        binding_tracking = self._save_managed_tracking()  # type: ignore[attr-defined]
+        result_block = self._builder.function.append_basic_block(f"match_result_{index}")
+        guard_block = self._builder.function.append_basic_block(f"match_guard_{index}")
+        guard_false_block = self._builder.function.append_basic_block(f"match_guard_false_{index}")
+        self._builder.branch(guard_block)
+        self._builder.position_at_end(guard_block)
+        previous_guard_snapshot = getattr(self, "_active_match_guard_snapshot", None)
+        self._active_match_guard_snapshot = previous_guard_snapshot or binding_snapshot
+        try:
+            guard = self._emit_expression(arm.children[1])
+        finally:
+            self._active_match_guard_snapshot = previous_guard_snapshot
+        for temporary, temporary_type in reversed(getattr(self, "_expression_temporaries", [])[len(arm_temporaries) :]):
+            self._release_expression_temporary(temporary, temporary_type)  # type: ignore[attr-defined]
+        self._builder.cbranch(guard, result_block, guard_false_block)
+        self._builder.position_at_end(guard_false_block)
+        self._release_tracked_since(binding_snapshot)
+        self._discard_tracked_since(binding_snapshot)
+        self._builder.branch(next_block)
+        self._restore_managed_tracking(binding_tracking)  # type: ignore[attr-defined]
+        self._builder.position_at_end(result_block)
+
+    def _prepare_match_subject(self, node, subject_type):
+        subject = self._emit_expression(node, subject_type)
+        subject_owners = getattr(self, "_pending_tuple_owners", {}).pop(id(node), [])
+        for _, owner, owner_type in subject_owners:
+            self._track_expression_temporary(owner, owner_type)  # type: ignore[attr-defined]
+        subject_owned = self._match_subject_is_owned(node)
+        tracked_subject = (
+            subject_owned
+            and not subject_owners
+            and not node.metadata.get("owned_typeops_result")
+            and not self._is_raw_typeops_literal(node)  # type: ignore[attr-defined]
+            and (
+                self._managed_runtime(subject_type, "release") is not None  # type: ignore[attr-defined]
+                or self._managed_value_needs_traversal(subject_type)  # type: ignore[attr-defined]
+            )
+        )  # type: ignore[attr-defined]
+        if tracked_subject:
+            self._track_expression_temporary(subject, subject_type)  # type: ignore[attr-defined]
+        return subject, subject_owners, subject_owned, tracked_subject
+
+    def _release_match_subject(self, node, subject, subject_type, subject_slot, subject_owners, tracked_subject):
+        if tracked_subject:
+            self._forget_expression_temporary(subject)  # type: ignore[attr-defined]
+        for _, owner, _ in subject_owners:
+            self._forget_expression_temporary(owner)  # type: ignore[attr-defined]
+        if node.metadata.get("owned_typeops_result"):
+            self._release_expression_temporary(subject, subject_type)  # type: ignore[attr-defined]
+        elif self._is_raw_typeops_literal(node):  # type: ignore[attr-defined]
+            self._release_raw_typeops_argument(node, subject, subject_type)  # type: ignore[attr-defined]
+        else:
+            self._release_managed(self._builder.load(subject_slot, name="match_subject_to_release"), subject_type)
+
     def _emit_match_expression(self, node: ASTNode, expected_type=None) -> ir.Value:
         subject_type = self._analysis["node_types"][id(node.value)]
-        subject = self._emit_expression(node.value, subject_type)
-        subject_owned = self._match_subject_is_owned(node.value)
+        result_semantic_type = expected_type or self._analysis["node_types"][id(node)]  # type: ignore[attr-defined]
+        subject, subject_owners, subject_owned, tracked_subject = self._prepare_match_subject(node.value, subject_type)
         subject_slot = self._builder.alloca(subject.type, name="match_subject")
         self._builder.store(subject, subject_slot)
         merge_block = self._builder.function.append_basic_block("match_merge")
         incoming: list[tuple[ir.Value, ir.Block]] = []
 
         for index, arm in enumerate(node.children):
+            arm_temporaries = list(getattr(self, "_expression_temporaries", []))
             pattern = arm.children[0]
             result_node = arm.children[-1]
             next_block = self._builder.function.append_basic_block(f"match_next_{index}")
@@ -33,28 +89,44 @@ class MatchCodegenMixin:
             binding_snapshot = self._cleanup_snapshot()
             self._emit_match_bindings(pattern, subject_value, subject_type)
             if len(arm.children) == 3:
-                result_block = self._builder.function.append_basic_block(f"match_result_{index}")
-                guard_block = self._builder.function.append_basic_block(f"match_guard_{index}")
-                guard_false_block = self._builder.function.append_basic_block(f"match_guard_false_{index}")
-                self._builder.branch(guard_block)
-                self._builder.position_at_end(guard_block)
-                guard = self._emit_expression(arm.children[1])
-                self._builder.cbranch(guard, result_block, guard_false_block)
-                self._builder.position_at_end(guard_false_block)
-                self._release_tracked_since(binding_snapshot)
-                self._discard_tracked_since(binding_snapshot)
-                self._builder.branch(next_block)
-                self._builder.position_at_end(result_block)
-            else:
-                result_block = arm_block
-
-            if self._builder.block is not result_block:
-                self._builder.position_at_end(result_block)
-            result = self._emit_expression(result_node, expected_type)
+                self._emit_match_guard(arm, index, next_block, binding_snapshot, arm_temporaries)
+            previous_guard_snapshot = getattr(self, "_active_match_guard_snapshot", None)
+            self._active_match_guard_snapshot = previous_guard_snapshot or binding_snapshot
+            try:
+                result = self._emit_expression(result_node, expected_type)
+            finally:
+                self._active_match_guard_snapshot = previous_guard_snapshot
+            original = result
+            original_type = self._substitute_type(  # type: ignore[attr-defined]
+                self._analysis["node_types"].get(id(result_node)),  # type: ignore[attr-defined]
+                self._type_substitutions,  # type: ignore[attr-defined]
+            )
+            if (
+                expected_type is not None
+                and result.type == self._llvm_type(expected_type)  # type: ignore[attr-defined]
+                and result.type != self._llvm_type(original_type)  # type: ignore[attr-defined]
+            ):
+                original_type = expected_type
             if expected_type is not None:
                 result = self._coerce_ternary_value(result, result_node, expected_type)
-            if self._match_result_is_borrowed(result_node):
-                self._retain_managed(result, self._analysis["node_types"].get(id(result_node)))
+            if self._type_ops_contains_complex(result_semantic_type):  # type: ignore[attr-defined]
+                if result_node.metadata.get("owned_typeops_result") and original_type == result_semantic_type:
+                    self._forget_expression_temporary(original)  # type: ignore[attr-defined]
+                else:
+                    result = self._acquire_value(result, result_semantic_type)  # type: ignore[attr-defined]
+                    if result_node.metadata.get("owned_typeops_result"):
+                        self._release_expression_temporary(original, original_type)  # type: ignore[attr-defined]
+                    elif self._is_raw_typeops_literal(result_node):  # type: ignore[attr-defined]
+                        self._release_raw_typeops_argument(result_node, original, original_type)  # type: ignore[attr-defined]
+            elif result_node.metadata.get("owned_typeops_result"):
+                self._forget_expression_temporary(original)  # type: ignore[attr-defined]
+            elif self._match_result_is_borrowed(result_node):
+                self._retain_managed(result, result_semantic_type)
+            for temporary, temporary_type in reversed(
+                getattr(self, "_expression_temporaries", [])[len(arm_temporaries) :]
+            ):
+                self._release_expression_temporary(temporary, temporary_type)  # type: ignore[attr-defined]
+            setattr(self, "_expression_temporaries", arm_temporaries)
             self._release_tracked_since(binding_snapshot)
             self._discard_tracked_since(binding_snapshot)
             result_end = self._builder.block
@@ -69,19 +141,30 @@ class MatchCodegenMixin:
         phi = self._builder.phi(result_type, name="match_result")
         for value, block in incoming:
             phi.add_incoming(value, block)
+        if (
+            self._type_ops_contains_complex(result_semantic_type)  # type: ignore[attr-defined]
+            or self._managed_runtime(result_semantic_type, "release") is not None  # type: ignore[attr-defined]
+            or self._managed_value_needs_traversal(result_semantic_type)  # type: ignore[attr-defined]
+        ):
+            node.metadata["owned_typeops_result"] = True
+            self._track_expression_temporary(phi, result_semantic_type)  # type: ignore[attr-defined]
+        else:
+            node.metadata.pop("owned_typeops_result", None)
         if subject_owned:
-            self._release_managed(self._builder.load(subject_slot, name="match_subject_to_release"), subject_type)
+            self._release_match_subject(
+                node.value, subject, subject_type, subject_slot, subject_owners, tracked_subject
+            )
         return phi
 
     def _emit_match_statement(self, node: ASTNode, function_name: str, is_main: bool = False) -> bool:
         subject_type = self._analysis["node_types"][id(node.value)]
-        subject = self._emit_expression(node.value, subject_type)
-        subject_owned = self._match_subject_is_owned(node.value)
+        subject, subject_owners, subject_owned, tracked_subject = self._prepare_match_subject(node.value, subject_type)
         subject_slot = self._builder.alloca(subject.type, name="match_subject")
         self._builder.store(subject, subject_slot)
         merge_block = self._builder.function.append_basic_block("match_merge")
 
         for index, arm in enumerate(node.children):
+            arm_temporaries = list(getattr(self, "_expression_temporaries", []))
             pattern = arm.children[0]
             next_block = self._builder.function.append_basic_block(f"match_next_{index}")
             arm_block = self._builder.function.append_basic_block(f"match_arm_{index}")
@@ -93,41 +176,51 @@ class MatchCodegenMixin:
             binding_snapshot = self._cleanup_snapshot()
             self._emit_match_bindings(pattern, subject_value, subject_type)
             if len(arm.children) == 3:
-                result_block = self._builder.function.append_basic_block(f"match_result_{index}")
-                guard_block = self._builder.function.append_basic_block(f"match_guard_{index}")
-                guard_false_block = self._builder.function.append_basic_block(f"match_guard_false_{index}")
-                self._builder.branch(guard_block)
-                self._builder.position_at_end(guard_block)
-                guard = self._emit_expression(arm.children[1])
-                self._builder.cbranch(guard, result_block, guard_false_block)
-                self._builder.position_at_end(guard_false_block)
-                self._release_tracked_since(binding_snapshot)
-                self._discard_tracked_since(binding_snapshot)
-                self._builder.branch(next_block)
-                self._builder.position_at_end(result_block)
-            else:
-                result_block = arm_block
-            if self._builder.block is result_block:
-                value = self._emit_expression(arm.children[-1])
-                if not self._match_result_is_borrowed(arm.children[-1]):
-                    self._release_managed(value, self._analysis["node_types"].get(id(arm.children[-1])))
-                self._release_tracked_since(binding_snapshot)
-                self._discard_tracked_since(binding_snapshot)
-                if not self._builder.block.is_terminated:
-                    self._builder.branch(merge_block)
+                self._emit_match_guard(arm, index, next_block, binding_snapshot, arm_temporaries)
+            previous_guard_snapshot = getattr(self, "_active_match_guard_snapshot", None)
+            self._active_match_guard_snapshot = previous_guard_snapshot or binding_snapshot
+            try:
+                if arm.children[-1].type == ASTType.ASSIGNMENT_EXPRESSION:
+                    value = self._emit_assignment(arm.children[-1], discard=True)  # type: ignore[attr-defined]
+                else:
+                    value = self._emit_expression(arm.children[-1])
+            finally:
+                self._active_match_guard_snapshot = previous_guard_snapshot
+            if arm.children[-1].metadata.get("owned_typeops_result"):
+                self._release_expression_temporary(value, self._analysis["node_types"].get(id(arm.children[-1])))  # type: ignore[attr-defined]
+            elif self._is_raw_typeops_literal(arm.children[-1]):  # type: ignore[attr-defined]
+                self._release_raw_typeops_argument(  # type: ignore[attr-defined]
+                    arm.children[-1],
+                    value,
+                    self._analysis["node_types"].get(id(arm.children[-1])),  # type: ignore[attr-defined]
+                )
+                getattr(self, "_pending_tuple_owners", {}).pop(id(arm.children[-1]), None)
+            elif not self._match_result_is_borrowed(arm.children[-1]):
+                self._release_managed(value, self._analysis["node_types"].get(id(arm.children[-1])))
+            for temporary, temporary_type in reversed(
+                getattr(self, "_expression_temporaries", [])[len(arm_temporaries) :]
+            ):
+                self._release_expression_temporary(temporary, temporary_type)  # type: ignore[attr-defined]
+            setattr(self, "_expression_temporaries", arm_temporaries)
+            self._release_tracked_since(binding_snapshot)
+            self._discard_tracked_since(binding_snapshot)
+            if not self._builder.block.is_terminated:
+                self._builder.branch(merge_block)
             self._restore_local_scope(saved_scope)
             self._builder.position_at_end(next_block)
 
         self._builder.unreachable()
         self._builder.position_at_end(merge_block)
         if subject_owned:
-            self._release_managed(self._builder.load(subject_slot, name="match_subject_to_release"), subject_type)
+            self._release_match_subject(
+                node.value, subject, subject_type, subject_slot, subject_owners, tracked_subject
+            )
         return False
 
     def _match_subject_is_owned(self, node: ASTNode) -> bool:
         if node.type == ASTType.CLASS_MEMBER_ACCESS:
             return bool(node.children and node.children[0].type == ASTType.CALL_EXPRESSION)
-        return node.type not in {ASTType.IDENTIFIER}
+        return node.type not in {ASTType.IDENTIFIER, ASTType.ASSIGNMENT_EXPRESSION}
 
     def _match_result_is_borrowed(self, node: ASTNode) -> bool:
         if node.type in {ASTType.IDENTIFIER, ASTType.ASSIGNMENT_EXPRESSION}:
@@ -282,11 +375,14 @@ class MatchCodegenMixin:
             self._emit_match_bindings(field.children[0], field_value, field_type)
 
     def _define_match_binding(self, name: str, value: ir.Value, semantic_type) -> None:
+        if self._type_ops_contains_complex(semantic_type):  # type: ignore[attr-defined]
+            value = self._acquire_value(value, semantic_type)  # type: ignore[attr-defined]
+        else:
+            self._retain_managed(value, semantic_type)
         slot = self._builder.alloca(value.type, name=name)
         self._builder.store(value, slot)
         self._locals[name] = slot
         self._local_semantic_types[name] = semantic_type
-        self._retain_managed(value, semantic_type)
         self._track_managed_local(slot, semantic_type)
 
     def _pattern_binding_names(self, pattern: ASTNode) -> tuple[str, ...]:

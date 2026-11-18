@@ -39,6 +39,8 @@ class StatementParserMixin(DeclarationStatementParserMixin):
         """Parses variable declarations and assignments."""
         token_c = self._match({TokenKeyword.LET, TokenKeyword.CONST})
         is_const = token_c.type == TokenKeyword.CONST if token_c else False
+        if not is_const and self._starts_destructuring():  # type: ignore[attr-defined]
+            return self._destructuring_declaration()  # type: ignore[attr-defined]
         identifier_token = self._match({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER})
 
         attr_type = None
@@ -722,6 +724,7 @@ class StatementParserMixin(DeclarationStatementParserMixin):
             ASTType.RECORD_DECLARATION,
             ASTType.PROTOCOL_DECLARATION,
             ASTType.VARIABLE_DECLARATION,
+            ASTType.DESTRUCTURING_DECLARATION,
             ASTType.CONSTANT_DECLARATION,
             ASTType.LITERAL_DECLARATION,
         }

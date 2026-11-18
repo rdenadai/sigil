@@ -188,6 +188,8 @@ class GenericParserMixin:
             self._match({TokenDelimiter.RBRACKET})
             return ASTNode(type=ASTType.GENERIC_TYPE, value=type_name, children=[element, length], token=token)
 
+        if type_name == TokenAnnotationTypes.TUPLE and self._accept({TokenDelimiter.RBRACKET}):  # type: ignore[attr-defined]
+            return ASTNode(type=ASTType.GENERIC_TYPE, value=type_name, children=[], token=token)
         args = [self._parse_type_argument()]
         while self._accept({TokenDelimiter.COMMA}):
             args.append(self._parse_type_argument())

@@ -872,6 +872,8 @@ class ExpressionParserMixin(CallableParserMixin, NumericLiteralParserMixin):
         first. Used from ``_factor`` to disambiguate ``(a, b)`` (tuple) from
         ``(a + b)`` (grouped expression).
         """
+        if self._next_token() and self._next_token().type == TokenDelimiter.RPAREN:  # type: ignore[attr-defined]
+            return True
         depth = 0
         for token in self.tokens[self.pos :]:
             if token.type == TokenDelimiter.LPAREN:
@@ -918,6 +920,8 @@ class ExpressionParserMixin(CallableParserMixin, NumericLiteralParserMixin):
         top level inside the current paren group).
         """
         token = self._match({TokenDelimiter.LPAREN})
+        if self._accept({TokenDelimiter.RPAREN}):  # type: ignore[attr-defined]
+            return ASTNode(type=ASTType.TUPLE_LITERAL, children=[], token=token)
         elements = [self._expression()]
         while self._accept({TokenDelimiter.COMMA}):
             if (cur := self._current_token()) and cur.type == TokenDelimiter.RPAREN:

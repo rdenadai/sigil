@@ -80,7 +80,7 @@ class FunctionsCodegenMixin:
             slot = self._builder.alloca(argument.type, name=parameter.name)
             value = argument
             if self._type_ops_contains_complex(parameter_type):
-                value = self._copy_typeops_value(value, parameter_type)
+                value = self._acquire_value(value, parameter_type)
             self._builder.store(value, slot)
             self._locals[parameter.name] = slot
             self._local_semantic_types[parameter.name] = parameter_type
@@ -102,6 +102,40 @@ class FunctionsCodegenMixin:
             outcome = self._builder.insert_value(ir.Constant(outcome_type, None), ir.Constant(ir.IntType(8), 0), 0)
             self._builder.ret(self._builder.insert_value(outcome, ir.Constant(ir.IntType(8), 0), 1))
 
+    def _emit_loop_exit(self, kind: str) -> None:
+        if not self._loop_targets:
+            raise self._error(f"{kind} outside loop")
+        target_index = len(self._loop_targets) - 1
+        target = self._loop_targets[-1][1 if kind == "break" else 0]
+        cleanup_snapshot = self._loop_targets[-1][2]
+        active_handler = getattr(self, "_active_try_handler", None)
+        if active_handler is None or active_handler.get("terminal_exits") is None:
+            self._release_superseded_finally_values(loop_depth=target_index)  # type: ignore[attr-defined]
+            self._release_tracked_since(cleanup_snapshot)
+            self._discard_tracked_since(cleanup_snapshot)
+            self._builder.branch(target)
+            return
+        resources = self._tracked_resources_since(cleanup_snapshot)
+        self._discard_tracked_since(cleanup_snapshot)
+        terminal_block = self._builder.function.append_basic_block(f"try_{kind}_finally")
+        enclosing = active_handler.get("enclosing")
+        eligible = []
+        while enclosing is not None:
+            if enclosing.get("terminal_exits") is not None and target_index < enclosing.get("loop_depth", 0):
+                eligible.append(enclosing)
+            enclosing = enclosing.get("enclosing")
+        for index, owner in enumerate(reversed(eligible)):
+            outer_terminal = self._builder.function.append_basic_block(f"try_{kind}_outer_finally")
+            owner["terminal_exits"].append(
+                (outer_terminal, target, resources if index == 0 else [], target_index if index == 0 else None)
+            )
+            target = outer_terminal
+        if eligible:
+            active_handler["terminal_exits"].append((terminal_block, target, [], None))
+        else:
+            active_handler["terminal_exits"].append((terminal_block, target, resources, target_index))
+        self._builder.branch(terminal_block)
+
     def _emit_function_block(self, statements, function_name: str, is_main: bool = False) -> bool:
         """Emit statements until a terminator is produced."""
         for statement in statements:
@@ -111,9 +145,13 @@ class FunctionsCodegenMixin:
                 self._emit_local_decorator_declaration(statement)
             elif statement.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}:
                 self._emit_declaration(statement)
+            elif statement.type == ASTType.DESTRUCTURING_DECLARATION:
+                self._emit_destructuring(statement)  # type: ignore[attr-defined]
             elif statement.type == ASTType.ASSIGNMENT_EXPRESSION:
-                value = self._emit_assignment(statement)
-                if statement.metadata.get("junction_member_write_result_owned"):
+                value = self._emit_assignment(statement, discard=True)
+                if statement.metadata.get("owned_typeops_result"):
+                    self._release_expression_temporary(value, self._analysis["node_types"].get(id(statement)))  # type: ignore[attr-defined]
+                elif statement.metadata.get("junction_member_write_result_owned"):
                     self._release_managed(value, self._analysis["node_types"].get(id(statement)))
                 elif statement.metadata.get("junction_member_write_plan") and statement.children[1].type not in {
                     ASTType.IDENTIFIER,
@@ -184,7 +222,7 @@ class FunctionsCodegenMixin:
                         self._forget_expression_temporary(value)
                     else:
                         source = value
-                        value = self._copy_typeops_value(value, current_return_type)
+                        value = self._acquire_value(value, current_return_type)  # type: ignore[attr-defined]
                         if self._is_raw_typeops_literal(statement.children[0]):
                             self._release_raw_typeops_argument(statement.children[0], source, current_return_type)
                 if (
@@ -201,10 +239,16 @@ class FunctionsCodegenMixin:
                 while return_handler is not None and return_handler.get("return_finally") is None:
                     return_handler = return_handler.get("enclosing")
                 if return_handler is not None:
+                    self._release_superseded_finally_values(return_handler)  # type: ignore[attr-defined]
                     return_handler["return_used"] = True
                     self._builder.store(value, return_handler["return_slot"])
+                    if statement.children and statement.children[0].metadata.get("owned_typeops_result"):
+                        self._forget_expression_temporary(value)  # type: ignore[attr-defined]
+                    self._drain_expression_temporaries()  # type: ignore[attr-defined]
+                    self._unwind_to_handler(return_handler)  # type: ignore[attr-defined]
                     self._builder.branch(return_handler["return_finally"])
                     return True
+                self._release_superseded_finally_values(returning=True)  # type: ignore[attr-defined]
                 if statement.children and statement.children[0].metadata.get("owned_typeops_result"):
                     self._forget_expression_temporary(value)
                 self._drain_expression_temporaries()
@@ -265,71 +309,8 @@ class FunctionsCodegenMixin:
                         self._release_managed(value, semantic_type)
             elif statement.type == ASTType.ASSERT_STATEMENT:
                 self._emit_assert(statement)
-            elif statement.type == ASTType.BREAK_STATEMENT:
-                if not self._loop_targets:
-                    raise self._error("break outside loop")
-                cleanup_snapshot = self._loop_targets[-1][2]
-                active_handler = getattr(self, "_active_try_handler", None)
-                if active_handler is not None and active_handler.get("terminal_exits") is not None:
-                    resources = self._tracked_resources_since(cleanup_snapshot)
-                    self._discard_tracked_since(cleanup_snapshot)
-                    terminal_block = self._builder.function.append_basic_block("try_break_finally")
-                    target = self._loop_targets[-1][1]
-                    enclosing = active_handler.get("enclosing")
-                    target_loop_index = len(self._loop_targets) - 1
-                    eligible = []
-                    while enclosing is not None:
-                        if enclosing.get("terminal_exits") is not None and target_loop_index < enclosing.get(
-                            "loop_depth", 0
-                        ):
-                            eligible.append(enclosing)
-                        enclosing = enclosing.get("enclosing")
-                    for index, owner in enumerate(reversed(eligible)):
-                        outer_terminal = self._builder.function.append_basic_block("try_break_outer_finally")
-                        owner["terminal_exits"].append((outer_terminal, target, resources if index == 0 else []))
-                        target = outer_terminal
-                    if eligible:
-                        active_handler["terminal_exits"].append((terminal_block, target, []))
-                    else:
-                        active_handler["terminal_exits"].append((terminal_block, target, resources))
-                    self._builder.branch(terminal_block)
-                else:
-                    self._release_tracked_since(cleanup_snapshot)
-                    self._discard_tracked_since(cleanup_snapshot)
-                    self._builder.branch(self._loop_targets[-1][1])
-                return True
-            elif statement.type == ASTType.CONTINUE_STATEMENT:
-                if not self._loop_targets:
-                    raise self._error("continue outside loop")
-                cleanup_snapshot = self._loop_targets[-1][2]
-                active_handler = getattr(self, "_active_try_handler", None)
-                if active_handler is not None and active_handler.get("terminal_exits") is not None:
-                    resources = self._tracked_resources_since(cleanup_snapshot)
-                    self._discard_tracked_since(cleanup_snapshot)
-                    terminal_block = self._builder.function.append_basic_block("try_continue_finally")
-                    target = self._loop_targets[-1][0]
-                    enclosing = active_handler.get("enclosing")
-                    target_loop_index = len(self._loop_targets) - 1
-                    eligible = []
-                    while enclosing is not None:
-                        if enclosing.get("terminal_exits") is not None and target_loop_index < enclosing.get(
-                            "loop_depth", 0
-                        ):
-                            eligible.append(enclosing)
-                        enclosing = enclosing.get("enclosing")
-                    for index, owner in enumerate(reversed(eligible)):
-                        outer_terminal = self._builder.function.append_basic_block("try_continue_outer_finally")
-                        owner["terminal_exits"].append((outer_terminal, target, resources if index == 0 else []))
-                        target = outer_terminal
-                    if eligible:
-                        active_handler["terminal_exits"].append((terminal_block, target, []))
-                    else:
-                        active_handler["terminal_exits"].append((terminal_block, target, resources))
-                    self._builder.branch(terminal_block)
-                else:
-                    self._release_tracked_since(cleanup_snapshot)
-                    self._discard_tracked_since(cleanup_snapshot)
-                    self._builder.branch(self._loop_targets[-1][0])
+            elif statement.type in {ASTType.BREAK_STATEMENT, ASTType.CONTINUE_STATEMENT}:
+                self._emit_loop_exit("break" if statement.type == ASTType.BREAK_STATEMENT else "continue")
                 return True
             elif statement.type == ASTType.FOR_STATEMENT:
                 if self._emit_for(statement, function_name, is_main):
@@ -344,6 +325,54 @@ class FunctionsCodegenMixin:
                 raise self._error(f"Unsupported statement in function: {statement.type}")
             self._drain_expression_temporaries()
         return False
+
+    def _emit_pending_value_finally(self, statements, function_name, is_main, slot, semantic_type):
+        previous = getattr(self, "_pending_finally_values", [])
+        if semantic_type is not None and semantic_type != NONE:
+            self._pending_finally_values = [
+                *previous,
+                (slot, semantic_type, getattr(self, "_active_try_handler", None), len(self._loop_targets)),
+            ]
+        try:
+            return self._emit_function_block(statements, function_name, is_main)
+        finally:
+            self._pending_finally_values = previous
+
+    def _emit_return_finally(self, clause, function_name, is_main, return_slot, current_return_type, enclosing_handler):
+        snapshot = self._cleanup_snapshot()
+        terminated = self._emit_pending_value_finally(
+            clause.children, function_name, is_main, return_slot, current_return_type
+        )
+        if not terminated and not self._builder.block.is_terminated:
+            self._release_tracked_since(snapshot)
+            self._discard_tracked_since(snapshot)
+            returned = self._builder.load(return_slot, name="try_return_value")
+            handler = enclosing_handler
+            while handler is not None and handler.get("return_finally") is None:
+                handler = handler.get("enclosing")
+            if handler is not None:
+                self._release_superseded_finally_values(handler)  # type: ignore[attr-defined]
+                handler["return_used"] = True
+                self._builder.store(returned, handler["return_slot"])
+                self._unwind_to_handler(handler)  # type: ignore[attr-defined]
+                self._builder.branch(handler["return_finally"])
+            else:
+                self._release_superseded_finally_values(returning=True)  # type: ignore[attr-defined]
+                self._release_lists()
+                if is_main and isinstance(current_return_type, ResultType):
+                    self._builder.ret(self._main_result_status(returned))
+                elif getattr(self, "_current_effect_signature", None) is not None:
+                    outcome_type = self._effect_outcome_type(current_return_type)
+                    value = ir.Constant(outcome_type, None)
+                    if current_return_type != NONE:
+                        value = self._builder.insert_value(value, returned, 1)
+                    self._builder.ret(value)
+                elif current_return_type == NONE:
+                    self._builder.ret_void()
+                else:
+                    self._builder.ret(returned)
+        else:
+            self._discard_tracked_since(snapshot)
 
     def _emit_try_statement(self, node, function_name: str, is_main: bool = False, *, cleanup: bool = False) -> bool:
         """Lower a Result handler without a finally clause."""
@@ -414,55 +443,11 @@ class FunctionsCodegenMixin:
             else:
                 self._discard_tracked_since(finally_snapshot)
 
-            for terminal_block, target_block, resources in handler_state["terminal_exits"]:
-                self._builder.position_at_end(terminal_block)
-                terminal_tracking = self._save_managed_tracking()
-                terminal_snapshot = self._cleanup_snapshot()
-                self._track_saved_resources(resources)
-                try:
-                    terminal_finally_terminated = self._emit_function_block(
-                        finally_clause.children, function_name, is_main
-                    )
-                    if not terminal_finally_terminated and not self._builder.block.is_terminated:
-                        self._release_tracked_since(terminal_snapshot)
-                        self._discard_tracked_since(terminal_snapshot)
-                        self._builder.branch(target_block)
-                    else:
-                        self._discard_tracked_since(terminal_snapshot)
-                finally:
-                    self._restore_managed_tracking(terminal_tracking)
-
             if protected_terminated and handler_state["return_used"]:
                 self._builder.position_at_end(return_finally)
-                return_snapshot = self._cleanup_snapshot()
-                return_finally_terminated = self._emit_function_block(finally_clause.children, function_name, is_main)
-                if not return_finally_terminated and not self._builder.block.is_terminated:
-                    self._release_tracked_since(return_snapshot)
-                    self._discard_tracked_since(return_snapshot)
-                    returned = self._builder.load(return_slot, name="try_return_value")
-                    return_handler = enclosing_handler
-                    while return_handler is not None and return_handler.get("return_finally") is None:
-                        return_handler = return_handler.get("enclosing")
-                    if return_handler is not None:
-                        return_handler["return_used"] = True
-                        self._builder.store(returned, return_handler["return_slot"])
-                        self._builder.branch(return_handler["return_finally"])
-                    else:
-                        self._release_lists()
-                        if is_main and isinstance(current_return_type, ResultType):
-                            self._builder.ret(self._main_result_status(returned))
-                        elif getattr(self, "_current_effect_signature", None) is not None:
-                            outcome_type = self._effect_outcome_type(current_return_type)
-                            value = ir.Constant(outcome_type, None)
-                            if current_return_type != NONE:
-                                value = self._builder.insert_value(value, returned, 1)
-                            self._builder.ret(value)
-                        elif current_return_type == NONE:
-                            self._builder.ret_void()
-                        else:
-                            self._builder.ret(returned)
-                else:
-                    self._discard_tracked_since(return_snapshot)
+                self._emit_return_finally(
+                    finally_clause, function_name, is_main, return_slot, current_return_type, enclosing_handler
+                )
                 return_finally_emitted = True
 
         self._restore_managed_tracking(protected_tracking)
@@ -484,7 +469,10 @@ class FunctionsCodegenMixin:
             if clause.value is not None:
                 catch_payload_pattern = self._catch_payload_pattern(clause.value)
                 self._emit_match_bindings(catch_payload_pattern, error_value, error_type)
-            self._release_managed(error_value, error_type)
+            if self._type_ops_contains_complex(error_type):  # type: ignore[attr-defined]
+                self._release_typeops_value(error_value, error_type)  # type: ignore[attr-defined]
+            else:
+                self._release_managed(error_value, error_type)  # type: ignore[attr-defined]
             previous_catch_handler = getattr(self, "_active_try_handler", None)
             self._active_try_handler = handler_state
             saved_dispatch = handler_state["dispatch"]
@@ -523,6 +511,41 @@ class FunctionsCodegenMixin:
             self._builder.position_at_end(next_block)
 
         dispatch_tail = self._builder.block
+        if finally_clause is not None:
+            self._restore_managed_tracking(protected_tracking)  # type: ignore[attr-defined]
+            for terminal_block, target_block, resources, loop_depth in handler_state["terminal_exits"]:
+                self._builder.position_at_end(terminal_block)
+                terminal_tracking = self._save_managed_tracking()
+                resource_slots = {id(slot) for slot, _, _ in resources}
+                for tracked in (
+                    self._list_locals,
+                    self._set_locals,
+                    self._map_locals,
+                    self._class_locals,
+                    self._option_locals,
+                ):
+                    tracked[:] = [(slot, kind) for slot, kind in tracked if id(slot) not in resource_slots]
+                self._closure_locals = {
+                    name: slot for name, slot in self._closure_locals.items() if id(slot) not in resource_slots
+                }
+                terminal_snapshot = self._cleanup_snapshot()
+                self._track_saved_resources(resources)
+                try:
+                    terminal_finally_terminated = self._emit_function_block(
+                        finally_clause.children, function_name, is_main
+                    )
+                    if not terminal_finally_terminated and not self._builder.block.is_terminated:
+                        if loop_depth is not None:
+                            self._release_superseded_finally_values(loop_depth=loop_depth)  # type: ignore[attr-defined]
+                        self._release_tracked_since(terminal_snapshot)
+                        self._discard_tracked_since(terminal_snapshot)
+                        self._builder.branch(target_block)
+                    else:
+                        self._discard_tracked_since(terminal_snapshot)
+                finally:
+                    self._restore_managed_tracking(terminal_tracking)
+            self._builder.position_at_end(dispatch_tail)
+            self._restore_managed_tracking(protected_tracking)  # type: ignore[attr-defined]
         self._builder.position_at_end(catch_error_block)
         catch_error = self._builder.load(catch_error_slot, name="try_catch_error_value")
         if finally_clause is not None:
@@ -530,7 +553,9 @@ class FunctionsCodegenMixin:
             previous_handler = getattr(self, "_active_try_handler", None)
             self._active_try_handler = enclosing_handler
             try:
-                catch_finally_terminated = self._emit_function_block(finally_clause.children, function_name, is_main)
+                catch_finally_terminated = self._emit_pending_value_finally(
+                    finally_clause.children, function_name, is_main, catch_error_slot, error_type
+                )
             finally:
                 self._active_try_handler = previous_handler
             if not catch_finally_terminated and not self._builder.block.is_terminated:
@@ -543,12 +568,15 @@ class FunctionsCodegenMixin:
         elif cleanup:
             self._builder.unreachable()
         elif enclosing_handler is not None and enclosing_handler.get("dispatch") is not None:
+            self._release_superseded_finally_values(enclosing_handler)  # type: ignore[attr-defined]
             catch_error = self._coerce_option_payload(
                 catch_error, enclosing_handler["error_type"], source_type=error_type
             )
+            self._unwind_to_handler(enclosing_handler)  # type: ignore[attr-defined]
             self._builder.store(catch_error, enclosing_handler["error_slot"])
             self._builder.branch(enclosing_handler["dispatch"])
         elif isinstance(self._current_return_type, ResultType):
+            self._release_superseded_finally_values()  # type: ignore[attr-defined]
             catch_error = self._coerce_option_payload(
                 catch_error, self._current_return_type.error, source_type=error_type
             )
@@ -574,35 +602,9 @@ class FunctionsCodegenMixin:
         if finally_clause is not None and handler_state["return_used"] and not return_finally_emitted:
             dispatch_tail = self._builder.block
             self._builder.position_at_end(return_finally)
-            return_snapshot = self._cleanup_snapshot()
-            return_finally_terminated = self._emit_function_block(finally_clause.children, function_name, is_main)
-            if not return_finally_terminated and not self._builder.block.is_terminated:
-                self._release_tracked_since(return_snapshot)
-                self._discard_tracked_since(return_snapshot)
-                returned = self._builder.load(return_slot, name="try_return_value")
-                return_handler = enclosing_handler
-                while return_handler is not None and return_handler.get("return_finally") is None:
-                    return_handler = return_handler.get("enclosing")
-                if return_handler is not None:
-                    return_handler["return_used"] = True
-                    self._builder.store(returned, return_handler["return_slot"])
-                    self._builder.branch(return_handler["return_finally"])
-                else:
-                    self._release_lists()
-                    if is_main and isinstance(current_return_type, ResultType):
-                        self._builder.ret(self._main_result_status(returned))
-                    elif getattr(self, "_current_effect_signature", None) is not None:
-                        outcome_type = self._effect_outcome_type(current_return_type)
-                        value = ir.Constant(outcome_type, None)
-                        if current_return_type != NONE:
-                            value = self._builder.insert_value(value, returned, 1)
-                        self._builder.ret(value)
-                    elif current_return_type == NONE:
-                        self._builder.ret_void()
-                    else:
-                        self._builder.ret(returned)
-            else:
-                self._discard_tracked_since(return_snapshot)
+            self._emit_return_finally(
+                finally_clause, function_name, is_main, return_slot, current_return_type, enclosing_handler
+            )
             return_finally_emitted = True
             self._builder.position_at_end(dispatch_tail)
         elif finally_clause is not None and not handler_state["return_used"]:
@@ -618,7 +620,9 @@ class FunctionsCodegenMixin:
             self._builder.position_at_end(error_finally)
             self._restore_managed_tracking(protected_tracking)
             finally_snapshot = self._cleanup_snapshot()
-            finally_terminated = self._emit_function_block(finally_clause.children, function_name, is_main)
+            finally_terminated = self._emit_pending_value_finally(
+                finally_clause.children, function_name, is_main, error_slot, error_type
+            )
             if finally_terminated:
                 self._discard_tracked_since(finally_snapshot)
                 self._builder.position_at_end(merge_block)
@@ -631,9 +635,8 @@ class FunctionsCodegenMixin:
             self._discard_tracked_since(finally_snapshot)
 
         if enclosing_handler is not None and enclosing_handler.get("dispatch") is not None:
-            catch_snapshot = enclosing_handler.get("catch_snapshot")
-            if catch_snapshot is not None:
-                self._release_tracked_since(catch_snapshot)
+            self._release_superseded_finally_values(enclosing_handler)  # type: ignore[attr-defined]
+            self._unwind_to_handler(enclosing_handler)  # type: ignore[attr-defined]
             propagated_error = self._coerce_option_payload(
                 error_value, enclosing_handler["error_type"], source_type=error_type
             )
@@ -657,6 +660,7 @@ class FunctionsCodegenMixin:
             self._restore_managed_tracking(protected_tracking)
             return False
 
+        self._release_superseded_finally_values()  # type: ignore[attr-defined]
         propagated_error = self._coerce_option_payload(
             error_value, self._current_return_type.error, source_type=error_type
         )

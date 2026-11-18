@@ -1,10 +1,10 @@
 from textwrap import dedent
 
 import pytest
-from llvmlite import binding
+from llvmlite import binding, ir
 
 from src.analyzer import SemanticAnalyzer
-from src.analyzer.types import ArrayType, COMPLEX, INT8, INT32, OptionType, TupleType
+from src.analyzer.types import ArrayType, COMPLEX, INT8, INT32, STRING, OptionType, ResultType, TupleType
 from src.codegen import CodeGenerator
 from src.codegen.base import CodegenError
 from src.lexer import Lexer
@@ -41,8 +41,9 @@ def test_borrowed_tuple_with_complex_copies_string_only_once() -> None:
     ir_text = CodeGenerator(analysis).generate()
 
     main_ir = ir_text.split('define i32 @"main"', maxsplit=1)[1].split("\ndefine ", maxsplit=1)[0]
-    assert main_ir.count('.sigil.typeops.tuple[complex, string].copy"') == 2
-    assert 'call void @"sigil_string_retain"' not in main_ir
+    binding.parse_assembly(ir_text).verify()
+    assert main_ir.count('.sigil.typeops.complex.copy"') == 2
+    assert main_ir.count('call void @"sigil_string_retain"') == 2
 
 
 def test_typeops_copy_inside_loop_allocates_scratch_in_entry() -> None:
@@ -236,3 +237,127 @@ def test_owned_class_field_expression_is_not_treated_as_borrowed() -> None:
     field = ASTNode(type=ASTType.CLASS_MEMBER_ACCESS, value="pair", metadata={"owned_typeops_result": True})
 
     assert not generator._junction_expression_is_borrowed(field)
+
+
+def test_aggregate_handoff_preserves_owners_from_outer_expression() -> None:
+    ast = Parser(Lexer("handoff.sl", ["fn main() -> None:", "    return None"]).tokenize()).parse()
+    generator = CodeGenerator(SemanticAnalyzer(ast).analyze())
+    value = ir.Constant(ir.IntType(32), 7)
+    generator._expression_temporaries = [(value, INT32), (value, INT8)]
+    child = ASTNode(type=ASTType.INTEGER_LITERAL, value=7)
+    aggregate = ASTNode(type=ASTType.TUPLE_LITERAL)
+
+    generator._handoff_aggregate_owners(aggregate, [(child, value, INT8)], start=1)
+
+    assert generator._expression_temporaries == [(value, INT32)]
+    assert child.metadata["tuple_transferred"]
+
+
+def test_variadic_tuple_acquisition_retains_and_snapshot_copies() -> None:
+    ast = Parser(Lexer("variadic-ownership.sl", ["fn main() -> None:", "    return None"]).tokenize()).parse()
+    generator = CodeGenerator(SemanticAnalyzer(ast).analyze())
+    generator.generate()
+    kind = TupleType((INT32,), variadic=True)
+    llvm_type = generator._llvm_type(kind)
+    acquire = ir.Function(generator.module, ir.FunctionType(ir.VoidType(), (llvm_type,)), name="acquire_variadic")
+    builder = ir.IRBuilder(acquire.append_basic_block("entry"))
+    generator._builder = builder
+    generator._acquire_value(acquire.args[0], kind, builder)
+    builder.ret_void()
+    snapshot = ir.Function(generator.module, ir.FunctionType(ir.VoidType(), (llvm_type,)), name="snapshot_variadic")
+    builder = ir.IRBuilder(snapshot.append_basic_block("entry"))
+    generator._builder = builder
+    generator._snapshot_typeops_value(snapshot.args[0], kind, builder)
+    builder.ret_void()
+    nested_type = OptionType(kind)
+    nested_llvm_type = generator._llvm_type(nested_type)
+    nested = ir.Function(
+        generator.module, ir.FunctionType(nested_llvm_type, (nested_llvm_type,)), name="acquire_nested"
+    )
+    builder = ir.IRBuilder(nested.append_basic_block("entry"))
+    nested_value = generator._acquire_value(nested.args[0], nested_type, builder)
+    builder.ret(nested_value)
+    result_type = ResultType(kind, TupleType((COMPLEX,), variadic=True))
+    result_llvm_type = generator._llvm_type(result_type)
+    result_fn = ir.Function(
+        generator.module, ir.FunctionType(result_llvm_type, (result_llvm_type,)), name="acquire_result"
+    )
+    builder = ir.IRBuilder(result_fn.append_basic_block("entry"))
+    result_value = generator._acquire_value(result_fn.args[0], result_type, builder)
+    builder.ret(result_value)
+    module = binding.parse_assembly(str(generator.module))
+    module.verify()
+    acquired = str(module.get_function("acquire_variadic"))
+    copied = str(module.get_function("snapshot_variadic"))
+    assert "sigil_tuple_retain" in acquired
+    assert ".copy" not in acquired
+    assert "tuple[int32, ...].copy" in copied
+    nested_ir = str(module.get_function("acquire_nested"))
+    assert "sigil_tuple_retain" in nested_ir
+    assert "tuple[int32, ...].copy" not in nested_ir
+    nested_blocks = {block.name: str(block) for block in module.get_function("acquire_nested").blocks}
+    assert "sigil_tuple_retain" in nested_blocks["acquire_present"]
+    assert "sigil_tuple_retain" not in nested_blocks["acquire_absent"]
+    assert "ret { i1, i8* } %acquired_value" in nested_blocks["acquire_merge"]
+    result_blocks = {block.name: str(block) for block in module.get_function("acquire_result").blocks}
+    assert "sigil_tuple_retain" in result_blocks["acquire_present"]
+    assert "tuple[complex, ...].copy" in result_blocks["acquire_absent"]
+    assert "sigil_tuple_retain" not in result_blocks["acquire_absent"]
+    assert "ret { i8, i8*, i8* } %acquired_value" in result_blocks["acquire_merge"]
+
+
+def test_variadic_complex_acquisition_keeps_existing_snapshot_policy() -> None:
+    ast = Parser(Lexer("variadic-complex.sl", ["fn main() -> None:", "    return None"]).tokenize()).parse()
+    generator = CodeGenerator(SemanticAnalyzer(ast).analyze())
+    generator.generate()
+    kind = TupleType((COMPLEX,), variadic=True)
+    function = ir.Function(generator.module, ir.FunctionType(ir.VoidType(), (generator._llvm_type(kind),)), name="acquire_complex_tail")
+    builder = ir.IRBuilder(function.append_basic_block("entry"))
+    generator._builder = builder
+    generator._acquire_value(function.args[0], kind, builder)
+    builder.ret_void()
+    module = binding.parse_assembly(str(generator.module))
+    module.verify()
+    emitted = str(module.get_function("acquire_complex_tail"))
+    assert "tuple[complex, ...].copy" in emitted
+    assert "sigil_tuple_retain" not in emitted
+
+
+def test_aggregate_ownership_policy_is_independent_of_builder_identity() -> None:
+    source = "fn main() -> None:\n    return None\n"
+    ast = Parser(Lexer("typeops-ownership.sl", source.splitlines()).tokenize()).parse()
+    generator = CodeGenerator(SemanticAnalyzer(ast).analyze())
+    generator.generate()
+    semantic_type = TupleType((COMPLEX, INT32))
+    llvm_type = generator._llvm_type(semantic_type)
+    function = ir.Function(generator.module, ir.FunctionType(ir.VoidType(), (llvm_type,)), name="ownership_policy")
+    builder = ir.IRBuilder(function.append_basic_block("entry"))
+    generator._builder = builder
+
+    generator._acquire_value(function.args[0], semantic_type)
+    builder.ret_void()
+
+    snapshot_function = ir.Function(generator.module, ir.FunctionType(ir.VoidType(), (llvm_type,)), name="snapshot_policy")
+    snapshot_builder = ir.IRBuilder(snapshot_function.append_basic_block("entry"))
+    generator._builder = snapshot_builder
+    generator._snapshot_typeops_value(snapshot_function.args[0], semantic_type, snapshot_builder)
+    snapshot_builder.ret_void()
+
+    other_type = OptionType(TupleType((COMPLEX, STRING)))
+    other_function = ir.Function(
+        generator.module, ir.FunctionType(ir.VoidType(), (generator._llvm_type(other_type),)), name="other_builder"
+    )
+    other_builder = ir.IRBuilder(other_function.append_basic_block("entry"))
+    generator._acquire_value(other_function.args[0], other_type, other_builder)
+    assert generator._builder is snapshot_builder
+    other_builder.ret_void()
+
+    module = binding.parse_assembly(str(generator.module))
+    module.verify()
+    emitted = str(module.get_function("ownership_policy"))
+    assert 'call void @".sigil.typeops.complex.copy"' in emitted or "call void @.sigil.typeops.complex.copy" in emitted
+    assert "tuple[complex, int32].copy" not in emitted
+    assert "tuple[complex, int32].copy" in str(module.get_function("snapshot_policy"))
+    detached = str(module.get_function("other_builder"))
+    assert "sigil_string_retain" in detached
+    assert "tuple[complex, string].copy" not in detached

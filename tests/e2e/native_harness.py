@@ -153,3 +153,7 @@ def run_with_asan(tmp_path: Path, source: str, expected: str, *, input_data: str
     assert checked.returncode == 0, checked.stderr
     assert checked.stdout == expected, (checked.stdout, expected)
     _record_asan_run()
+
+
+def run_asan(tmp_path: Path, source: str, expected: str) -> None:
+    run_with_asan(tmp_path, source, expected)

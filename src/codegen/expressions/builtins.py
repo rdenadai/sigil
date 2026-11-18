@@ -134,7 +134,7 @@ class BuiltinsCodegenMixin(PipelineTerminalsCodegenMixin):
                 ASTType.CLASS_MEMBER_ACCESS,
                 ASTType.ASSIGNMENT_EXPRESSION,
             }:
-                self._release_managed(source_value, source_type)
+                self._release_expression_temporary(source_value, source_type)  # type: ignore[attr-defined]
             return result
         if valid_map:
             key_size = self._type_ops_size(source_type.key)
@@ -162,7 +162,7 @@ class BuiltinsCodegenMixin(PipelineTerminalsCodegenMixin):
                 name="map_iterator",
             )
             if source_node.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
-                self._release_managed(source_value, source_type)
+                self._release_expression_temporary(source_value, source_type)  # type: ignore[attr-defined]
             return iterator
         tuple_value = source_value
         if valid_tuple:
@@ -186,7 +186,7 @@ class BuiltinsCodegenMixin(PipelineTerminalsCodegenMixin):
             name="tuple_iterator",
         )
         if node.children[0].type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
-            self._release_managed(tuple_value, source_type)
+            self._release_expression_temporary(tuple_value, source_type)  # type: ignore[attr-defined]
         return iterator
 
     def _emit_builtin_next(self, node: ASTNode) -> ir.Value:
@@ -247,7 +247,7 @@ class BuiltinsCodegenMixin(PipelineTerminalsCodegenMixin):
         result.add_incoming(empty_result, empty_end)
         result.add_incoming(error_result, error_end)
         if node.children[0].type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
-            self._release_managed(iterator, iterator_type)
+            self._release_expression_temporary(iterator, iterator_type)  # type: ignore[attr-defined]
         return result
 
     def _emit_builtin_adapter(self, node: ASTNode, *, skip: bool) -> ir.Value:
@@ -359,8 +359,11 @@ class BuiltinsCodegenMixin(PipelineTerminalsCodegenMixin):
                 ),
                 name="transform_iterator",
             )
-        if node.children[1].type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
-            self._release_managed(callback, callback_type)
+        if node.children[1].metadata.get("owned_typeops_result") or node.children[1].type not in {
+            ASTType.IDENTIFIER,
+            ASTType.CLASS_MEMBER_ACCESS,
+        }:
+            self._release_expression_temporary(callback, callback_type)  # type: ignore[attr-defined]
         if owns_source:
             self._release_managed(source, iterator_type)
         return result
@@ -457,7 +460,7 @@ class BuiltinsCodegenMixin(PipelineTerminalsCodegenMixin):
                 ASTType.CLASS_MEMBER_ACCESS,
                 ASTType.ASSIGNMENT_EXPRESSION,
             }:
-                self._release_managed(value, semantic_type)
+                self._release_expression_temporary(value, semantic_type)  # type: ignore[attr-defined]
             return result
         if (
             isinstance(semantic_type, CollectionType)
@@ -483,7 +486,7 @@ class BuiltinsCodegenMixin(PipelineTerminalsCodegenMixin):
                 ASTType.CLASS_MEMBER_ACCESS,
                 ASTType.ASSIGNMENT_EXPRESSION,
             }:
-                self._release_managed(value, semantic_type)
+                self._release_expression_temporary(value, semantic_type)  # type: ignore[attr-defined]
             return result
         if isinstance(semantic_type, MapType) and semantic_type.key == STRING and semantic_type.value == INT32:
             value = self._emit_expression(node.children[0], semantic_type)
@@ -498,7 +501,7 @@ class BuiltinsCodegenMixin(PipelineTerminalsCodegenMixin):
                 ASTType.CLASS_MEMBER_ACCESS,
                 ASTType.ASSIGNMENT_EXPRESSION,
             }:
-                self._release_managed(value, semantic_type)
+                self._release_expression_temporary(value, semantic_type)  # type: ignore[attr-defined]
             return result
         if isinstance(semantic_type, MapType) and semantic_type.key == INT32 and semantic_type.value == STRING:
             value = self._emit_expression(node.children[0], semantic_type)
@@ -513,7 +516,7 @@ class BuiltinsCodegenMixin(PipelineTerminalsCodegenMixin):
                 ASTType.CLASS_MEMBER_ACCESS,
                 ASTType.ASSIGNMENT_EXPRESSION,
             }:
-                self._release_managed(value, semantic_type)
+                self._release_expression_temporary(value, semantic_type)  # type: ignore[attr-defined]
             return result
         if (
             isinstance(semantic_type, MapType)
@@ -533,7 +536,7 @@ class BuiltinsCodegenMixin(PipelineTerminalsCodegenMixin):
                 ASTType.CLASS_MEMBER_ACCESS,
                 ASTType.ASSIGNMENT_EXPRESSION,
             }:
-                self._release_managed(value, semantic_type)
+                self._release_expression_temporary(value, semantic_type)  # type: ignore[attr-defined]
             return result
         if isinstance(semantic_type, ArrayType) and semantic_type.element in primitive_prints:
             suffix = primitive_prints[semantic_type.element]
@@ -549,7 +552,7 @@ class BuiltinsCodegenMixin(PipelineTerminalsCodegenMixin):
                 ASTType.CLASS_MEMBER_ACCESS,
                 ASTType.ASSIGNMENT_EXPRESSION,
             }:
-                self._release_managed(value, semantic_type)
+                self._release_expression_temporary(value, semantic_type)  # type: ignore[attr-defined]
             return result
         if (
             isinstance(semantic_type, TupleType)
@@ -618,6 +621,8 @@ class BuiltinsCodegenMixin(PipelineTerminalsCodegenMixin):
             raise self._error(f"print does not support argument type {llvm_type}")
         result = self._builder.call(runtime, (value,), name="print_call")
         argument = node.children[0]
+        if argument.type == ASTType.STRING_LITERAL:
+            self._release_managed(value, STRING)
         if (
             argument.type == ASTType.ASSIGNMENT_EXPRESSION
             and argument.metadata.get("junction_member_write_plan")
@@ -676,8 +681,12 @@ class BuiltinsCodegenMixin(PipelineTerminalsCodegenMixin):
         raise self._error(f"len does not support argument type {value.type}")
 
     def _release_len_argument(self, argument: ASTNode, value: ir.Value, semantic_type: object) -> None:
-        if argument.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS, ASTType.ASSIGNMENT_EXPRESSION}:
-            self._release_managed(value, semantic_type)
+        if argument.metadata.get("owned_typeops_result") or argument.type not in {
+            ASTType.IDENTIFIER,
+            ASTType.CLASS_MEMBER_ACCESS,
+            ASTType.ASSIGNMENT_EXPRESSION,
+        }:
+            self._release_expression_temporary(value, semantic_type)  # type: ignore[attr-defined]
         self._release_junction_write_argument(argument, value)
 
     def _release_junction_write_argument(self, argument: ASTNode, value: ir.Value) -> None:

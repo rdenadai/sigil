@@ -1,20 +1,20 @@
 ---
 sep: 033
-status: proposed
+status: partial
 proposed: 2026-09-22
-approved:
+approved: 2026-11-04
 implemented:
 superseded-by:
 ---
 # Surface Ergonomics
 
-> **Status:** proposed
+> **Status:** partial. Tuple and record `let` destructuring are implemented;
+> spread expressions and option chaining remain proposed.
 
 This SEP groups three closely related expression conveniences: destructuring
 `let`, spread expressions, and option chaining. They reuse existing pattern,
 record, collection, and `OptionType` concepts without introducing a second
-pattern language. The required grammar productions are new; the current parser
-does not yet accept these forms.
+pattern language.
 
 ## Motivation
 
@@ -26,17 +26,28 @@ keeping type checking, ownership, and evaluation rules explicit.
 
 ### Destructuring `let`
 
-`let` accepts the existing tuple and struct pattern forms from SEP 015:
+`let` accepts irrefutable tuple and record patterns:
 
 ```sigil
 let (x, y) = point
 let Person { name, age } = person
 let Point { x: px, y: py } = origin
 let (first, _) = pair
+let (first, ...remaining) = (1, 2, 3)
 ```
 
 The declaration grammar changes from an identifier target to a pattern target.
 The existing `let name: Type = expression` form remains unchanged.
+Bindings work inside functions and at module scope, including `export let`.
+Fixed tuple patterns can end in one `...name` to bind the remaining elements as
+a fixed tuple, or `..._` to discard them. Nested tuples and nominal records may be combined;
+records may omit fields and generic arguments are inferred from the source.
+The initializer is evaluated once. Bindings retain the source's frozen values.
+Without rest, tuple arity must match exactly; with rest, the source must contain
+at least the preceding elements. `(name)` groups a pattern, `(name,)` matches a
+singleton tuple, and `(...rest,)` captures the entire tuple. Empty rest has type
+`tuple[]`. Duplicate binding names and duplicate or unknown fields are errors.
+See [`18-destructuring.sl`](../examples/02-intermediate/18-destructuring.sl).
 
 ### Spread
 
@@ -63,8 +74,8 @@ let name = user?.profile?.display_name ?? 'Anonymous'
 
 ## Semantics
 
-Destructuring checks every selected field or tuple position. Missing fields and
-type mismatches are compile errors. `_` discards a value; no exhaustiveness
+Destructuring checks every selected field or tuple position. A named field absent
+from the record and type mismatches are compile errors. `_` discards a value; no exhaustiveness
 check is added to `let`.
 
 List spread requires a list-compatible source and preserves element order.
@@ -89,12 +100,12 @@ let copy = Config { ...base, debug: true }
 let display = user?.name ?? 'Anonymous'
 ```
 
-These examples are proposed syntax and do not describe currently accepted
-programs.
+The spread and option examples are proposed syntax.
 
 ## Edge cases
 
-- Destructuring a missing record field is an error; `_` explicitly discards it.
+- A field named in the pattern but absent from the record is an error; omitted
+  fields need no `_`.
 - Rest patterns (`...tail`) are new syntax and are not currently accepted by
   the match parser.
 - `?.` on a non-`Option` value and `??` with a non-`Option` left side are type
@@ -104,8 +115,9 @@ programs.
 
 ## Alternatives considered
 
-- Add a new destructuring grammar separate from `match`. Rejected; patterns
-  already provide the correct binding and type-checking model.
+- Add unrelated syntax for destructuring. Rejected; declaration patterns share
+  tuple and record syntax with match patterns, while supporting only irrefutable
+  bindings and also allowing empty tuples and nested discards.
 - Make record spread mutate its source. Rejected; records remain immutable and
   literal construction is easier to reason about.
 - Use `or` instead of `??`. Rejected because option coalescing has type-specific
@@ -121,9 +133,9 @@ programs.
 
 ## Status
 
-The feature is proposed. Implementation must update the normative grammar and
-reuse `tuple_pattern`, `struct_pattern`, `ellipsis_literal`, record typing, and
-`OptionType` rather than creating parallel representations.
+Tuple and record destructuring `let` is implemented. Tuple rest is limited to
+fixed tuples and must be last. Spread, option chaining, `const` destructuring,
+class patterns, and variadic tuple destructuring remain unimplemented.
 
 ## See also
 

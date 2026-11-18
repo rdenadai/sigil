@@ -152,10 +152,8 @@ class JunctionCallsCodegenMixin:
 
     def _release_junction_call_temporaries(self, temporaries) -> None:
         for value, semantic_type in temporaries:
-            if self._type_ops_contains_complex(semantic_type) and any(
-                tracked_value is value for tracked_value, _ in getattr(self, "_expression_temporaries", ())
-            ):
-                self._release_expression_temporary(value, semantic_type)
+            if any(tracked_value is value for tracked_value, _ in getattr(self, "_expression_temporaries", ())):
+                self._release_expression_temporary(value, semantic_type)  # type: ignore[attr-defined]
             else:
                 self._release_managed(value, semantic_type)
 
@@ -586,8 +584,10 @@ class JunctionCallsCodegenMixin:
         previous_builder = self._builder
         previous_locals = self._locals
         previous_types = self._local_semantic_types
+        previous_temporaries = getattr(self, "_expression_temporaries", [])
         try:
             self._builder = ir.IRBuilder(callback.append_basic_block("entry"))
+            self._expression_temporaries = []  # type: ignore[var-annotated]
             receiver_address = self._builder.load(callback.args[0])
             self._locals = {
                 receiver_name: self._builder.bitcast(receiver_address, self._llvm_type(receiver_type).as_pointer())
@@ -611,6 +611,8 @@ class JunctionCallsCodegenMixin:
             if result_type == NONE:
                 value = ir.Constant(output_type, 0)
             self._builder.store(value, self._builder.bitcast(callback.args[1], output_type.as_pointer()))
+            self._forget_expression_temporary(value)  # type: ignore[attr-defined]
+            self._drain_expression_temporaries()  # type: ignore[attr-defined]
             self._builder.ret_void()
         finally:
             for argument in arguments:
@@ -620,6 +622,7 @@ class JunctionCallsCodegenMixin:
             self._builder = previous_builder
             self._locals = previous_locals
             self._local_semantic_types = previous_types
+            self._expression_temporaries = previous_temporaries
         return callback
 
     @staticmethod
@@ -932,7 +935,7 @@ class JunctionCallsCodegenMixin:
         type_ops = self._emit_type_ops_callbacks(result_type)
         if not value_is_owned:
             if self._type_ops_contains_complex(result_type):
-                value = self._copy_typeops_value(value, result_type, builder)
+                value = self._snapshot_typeops_value(value, result_type, builder)  # type: ignore[attr-defined]
                 builder.store(value, owned_slot)
             else:
                 builder.call(type_ops[1], (builder.bitcast(owned_slot, pointer),))
@@ -1051,7 +1054,7 @@ class JunctionCallsCodegenMixin:
         value, value_is_owned = self._emit_junction_project_value(builder, source, semantic_type, path)
         if not value_is_owned:
             if self._type_ops_contains_complex(result_type):
-                value = self._copy_typeops_value(value, result_type, builder)
+                value = self._snapshot_typeops_value(value, result_type, builder)  # type: ignore[attr-defined]
             else:
                 value_slot = builder.alloca(self._llvm_type(result_type), name="junction_projection_value")
                 builder.store(value, value_slot)
@@ -1147,7 +1150,7 @@ class JunctionCallsCodegenMixin:
                 builder.store(value, value_slot)
                 callbacks = self._emit_type_ops_callbacks(result_type)
                 if self._type_ops_contains_complex(result_type):
-                    value = self._copy_typeops_value(value, result_type, builder)
+                    value = self._snapshot_typeops_value(value, result_type, builder)  # type: ignore[attr-defined]
                 else:
                     builder.call(callbacks[1], (builder.bitcast(value_slot, ir.IntType(8).as_pointer()),))
             builder.store(value, builder.bitcast(callback.args[1], self._llvm_type(result_type).as_pointer()))
@@ -1169,7 +1172,7 @@ class JunctionCallsCodegenMixin:
         builder.store(value, value_slot)
         callbacks = self._emit_type_ops_callbacks(result_type)
         if self._type_ops_contains_complex(result_type):
-            value = self._copy_typeops_value(value, result_type, builder)
+            value = self._snapshot_typeops_value(value, result_type, builder)  # type: ignore[attr-defined]
         else:
             builder.call(callbacks[1], (builder.bitcast(value_slot, pointer),))
         builder.store(value, builder.bitcast(callback.args[1], self._llvm_type(result_type).as_pointer()))
