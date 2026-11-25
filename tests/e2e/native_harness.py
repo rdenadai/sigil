@@ -51,7 +51,7 @@ def run_program(
         cwd=ROOT,
         capture_output=True,
         text=True,
-        input=input_data,
+        input=input_data if input_data is not None else "",
         check=False,
         timeout=60,
     )
@@ -61,7 +61,7 @@ def run_program(
             cwd=ROOT,
             capture_output=True,
             text=True,
-            input=input_data,
+            input=input_data if input_data is not None else "",
             check=False,
             timeout=30,
         )
@@ -144,7 +144,7 @@ def run_with_asan(tmp_path: Path, source: str, expected: str, *, input_data: str
         [str(output)],
         cwd=ROOT,
         env={**os.environ, "ASAN_OPTIONS": "detect_leaks=1:halt_on_error=1"},
-        input=input_data,
+        input=input_data if input_data is not None else "",
         capture_output=True,
         text=True,
         check=False,

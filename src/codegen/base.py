@@ -909,7 +909,7 @@ class CodegenBase:
             if semantic_type.variadic:
                 return ir.IntType(8).as_pointer()
             return ir.LiteralStructType(
-                [self._llvm_type(element) for element in semantic_type.elements] or [ir.IntType(8)]
+                [self._result_payload_llvm_type(element) for element in semantic_type.elements] or [ir.IntType(8)]
             )
         if isinstance(semantic_type, CollectionType) and semantic_type.name.startswith("list["):
             return ir.IntType(8).as_pointer()
@@ -918,7 +918,7 @@ class CodegenBase:
         if isinstance(semantic_type, MapType):
             return ir.IntType(8).as_pointer()
         if isinstance(semantic_type, OptionType):
-            return ir.LiteralStructType([ir.IntType(1), self._llvm_type(semantic_type.inner)])
+            return ir.LiteralStructType([ir.IntType(1), self._result_payload_llvm_type(semantic_type.inner)])
         if isinstance(semantic_type, ResultType):
             success = self._result_payload_llvm_type(semantic_type.success)
             error = self._result_payload_llvm_type(semantic_type.error)
@@ -936,7 +936,10 @@ class CodegenBase:
             self._effect_outcome_type(signature.returns)
             if signature.effects - {"Blocking"}
             else self._llvm_type(signature.returns),
-            [ir.IntType(8).as_pointer(), *[self._llvm_type(parameter) for parameter in signature.parameters]],
+            [
+                ir.IntType(8).as_pointer(),
+                *[self._result_payload_llvm_type(parameter) for parameter in signature.parameters],
+            ],
         )
 
     def _callable_value_type(self, signature: FunctionType) -> ir.LiteralStructType:

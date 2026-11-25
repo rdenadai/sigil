@@ -51,7 +51,7 @@ docs/examples/
 | `02-intermediate/15-constructors-and-c3.sl` | Constructors and C3 super delegation | passing |
 | `02-intermediate/16-implicit-self-and-positional-super.sl` | Implicit `self`; positional `super` for single inheritance; `Self` keyword | passing |
 | `02-intermediate/17-managed-fields-and-main-status.sl` | Managed field destruction; `Option[T]` field default; `main() -> int32` | passing |
-| `02-intermediate/18-destructuring.sl` | Local and exported tuple and record bindings with rest | passing |
+| `02-intermediate/18-destructuring.sl` | Tuple, record, and class bindings; assignment and rest | passing |
 | `03-advanced/15-records.sl` | Records | passing |
 | `03-advanced/15b-generic-records-as-protocol-values.sl` | Generic records used as field-only protocol values | passing |
 | `03-advanced/15c-hashable-record-keys.sl` | Records as hashable map keys and deduplicated set values | passing |

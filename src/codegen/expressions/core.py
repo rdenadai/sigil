@@ -31,7 +31,7 @@ from src.analyzer.types import (
 )
 from src.lexer.token import TokenKeyword, TokenOperator
 from src.parser.schema import ASTNode, ASTType
-from src.lexer.scanners import decode_char_literal
+from src.lexer.scanners import decode_char_literal, decode_integer_literal
 
 
 class CoreCodegenMixin:
@@ -362,6 +362,21 @@ class CoreCodegenMixin:
             return slot
         if node.type == ASTType.STRING_LITERAL:
             return self._emit_string_value(str(node.value))
+        if node.type == ASTType.SPREAD_EXPRESSION and "builtin_spread_type" in node.metadata:
+            source = node.children[0]
+            source_type = self._substitute_type(node.metadata["builtin_spread_type"], self._type_substitutions)  # type: ignore[attr-defined,has-type]
+            value = self._emit_expression(source)
+            element_type = source_type.elements[0]
+            element = self._acquire_value(self._builder.extract_value(value, 0), element_type)  # type: ignore[attr-defined]
+            if source.metadata.get("owned_typeops_result"):
+                self._release_expression_temporary(value, source_type)  # type: ignore[attr-defined]
+            elif source.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS, ASTType.ASSIGNMENT_EXPRESSION}:
+                self._release_managed(value, source_type)  # type: ignore[attr-defined]
+                getattr(self, "_pending_tuple_owners", {}).pop(id(source), None)
+            self._track_expression_temporary(element, element_type)  # type: ignore[attr-defined]
+            if node.metadata.get("result_spread_payload"):
+                node.metadata["owned_typeops_result"] = True
+            return element
         if node.type == ASTType.RANGE_EXPRESSION:
             if not isinstance(semantic_type, RangeType) or semantic_type.element not in {BYTE, INT8, INT32, INT64}:
                 raise self._error("First-class ranges require integer bounds")
@@ -467,6 +482,8 @@ class CoreCodegenMixin:
                 return self._emit_map(node, map_type.key, map_type.value)
             raise self._error("Map literal has no map semantic type")
         if node.type == ASTType.NONE_LITERAL:
+            if semantic_type == NONE:
+                return ir.Constant(ir.IntType(8), 0)
             payload_type = llvm_type.elements[1]
             payload = (
                 ir.Constant(payload_type, None)
@@ -564,16 +581,82 @@ class CoreCodegenMixin:
                 if next_index >= len(current_symbol.mro):
                     return receiver
                 names = node.metadata.get("bound_argument_names", ())
+                if any(child.type == ASTType.SPREAD_EXPRESSION for child in node.children):
+                    arguments, temporaries = self._emit_call_arguments(  # type: ignore[attr-defined]
+                        node.children,
+                        node.metadata.get("bound_arguments"),
+                        names,
+                        node.metadata.get("bound_argument_defaults"),
+                        argument_types=node.metadata.get("bound_argument_types"),
+                        source_indices=node.metadata.get("bound_argument_source_indices"),
+                    )
+                    previous_defaults = self._default_values  # type: ignore[has-type]
+                    self._default_values = dict(previous_defaults)
+                    placeholders = []
+                    for index, (argument, kind) in enumerate(
+                        zip(arguments, node.metadata.get("bound_argument_types", ()), strict=True)
+                    ):
+                        placeholder = ASTNode(type=ASTType.IDENTIFIER, value=f"$super_spread_{index}")
+                        self._analysis["node_types"][id(placeholder)] = kind  # type: ignore[attr-defined]
+                        self._default_values[str(placeholder.value)] = argument
+                        placeholders.append(placeholder)
+                    values = {**self._constructor_values, **dict(zip(names, placeholders, strict=True))}
+                    try:
+                        self._emit_constructor_chain(self._current_class, next_index, values)
+                    finally:
+                        self._default_values = previous_defaults
+                        for placeholder in placeholders:
+                            self._analysis["node_types"].pop(id(placeholder), None)  # type: ignore[attr-defined]
+                    self._release_call_temporaries(temporaries)  # type: ignore[attr-defined]
+                    return receiver
                 values = dict(zip(names, node.metadata.get("bound_arguments", ()), strict=False))
                 values = {**self._constructor_values, **values}
                 self._emit_constructor_chain(self._current_class, next_index, values)
                 return receiver
+            spread_arguments = node.metadata.get("builtin_spread_arguments")
+            if (
+                spread_arguments is not None
+                and node.value in {"len", "abs", "iter", "next", "to_list", "Ok", "Err"}
+                and self._is_builtin_call(node.value, node)
+            ):
+                argument_type = self._node_semantic_type(spread_arguments[0])
+                values, temporaries = self._emit_call_arguments(  # type: ignore[attr-defined]
+                    node.children, spread_arguments, argument_types=(argument_type,), source_indices=[0]
+                )
+                argument = ASTNode(type=ASTType.IDENTIFIER, value="$unary_spread_value", token=node.token)
+                transfer_payload = (
+                    node.value in {"Ok", "Err"}
+                    and self._type_ops_contains_complex(argument_type)  # type: ignore[attr-defined]
+                    and any(value is values[0] for value, _ in temporaries)
+                )
+                if transfer_payload:
+                    argument.metadata["owned_typeops_result"] = True
+                call = ASTNode(type=node.type, value=node.value, children=[argument], token=node.token)
+                call.metadata["is_builtin_call"] = True
+                self._analysis["node_types"][id(argument)] = argument_type  # type: ignore[attr-defined]
+                self._analysis["node_types"][id(call)] = semantic_type  # type: ignore[attr-defined]
+                previous_defaults = self._default_values  # type: ignore[has-type]
+                self._default_values = {**previous_defaults, str(argument.value): values[0]}
+                try:
+                    result = self._emit_expression(call, expected_type)
+                finally:
+                    self._default_values = previous_defaults
+                    self._analysis["node_types"].pop(id(argument), None)  # type: ignore[attr-defined]
+                    self._analysis["node_types"].pop(id(call), None)  # type: ignore[attr-defined]
+                if call.metadata.get("owned_typeops_result"):
+                    node.metadata["owned_typeops_result"] = True
+                if transfer_payload:
+                    temporaries = [(value, kind) for value, kind in temporaries if value is not values[0]]
+                self._release_call_temporaries(temporaries)  # type: ignore[attr-defined]
+                return result
             if node.value in {"Ok", "Err"} and self._is_builtin_call(node.value, node):
                 if not isinstance(semantic_type, ResultType):
                     raise self._error(f"{node.value} requires a concrete Result type")
                 is_ok = node.value == "Ok"
                 payload_type = semantic_type.success if is_ok else semantic_type.error
                 if payload_type == NONE:
+                    if node.children[0].metadata.get("result_spread_payload"):
+                        self._emit_expression(node.children[0], payload_type)
                     payload = ir.Constant(ir.IntType(8), 0)
                 else:
                     payload = self._emit_expression(node.children[0], payload_type)
@@ -603,6 +686,9 @@ class CoreCodegenMixin:
             if node.value == "print" and self._is_builtin_call(node.value, node):
                 return self._emit_builtin_print(node)
             if node.value == "input" and self._is_builtin_call(node.value, node):
+                if "builtin_spread_arguments" in node.metadata:
+                    for argument in node.children:
+                        self._emit_expression(argument.children[0])
                 return self._emit_builtin_input()
             if node.value == "range" and self._is_builtin_call(node.value, node):
                 return self._emit_builtin_range(node)
@@ -657,7 +743,13 @@ class CoreCodegenMixin:
                         result = self._builder.bitcast(result, llvm_type, name="base_constructor_result")
                     return result
                 if node.children:
-                    raise self._error(f"Class '{node.value}' has no constructor accepting arguments")
+                    _, temporaries = self._emit_call_arguments(
+                        node.children,
+                        node.metadata.get("bound_arguments"),
+                        argument_types=node.metadata.get("bound_argument_types"),
+                        source_indices=node.metadata.get("bound_argument_source_indices"),
+                    )
+                    self._release_call_temporaries(temporaries)
                 substitutions = {}
                 if isinstance(semantic_type, GenericType):
                     symbol = self._analysis["symbols"].get(semantic_type.base.name)
@@ -760,6 +852,10 @@ class CoreCodegenMixin:
             return self._emit_unary_expression(node, semantic_type)
         if node.type == ASTType.TERNARY_EXPRESSION:
             return self._emit_ternary_expression(node, semantic_type)
+        if node.type == ASTType.COALESCE_EXPRESSION:
+            return self._emit_coalesce(node, semantic_type)  # type: ignore[attr-defined]
+        if node.type == ASTType.SAFE_MEMBER_EXPRESSION:
+            return self._emit_safe_member(node, semantic_type)  # type: ignore[attr-defined]
         if node.type == ASTType.TRY_EXPRESSION:
             return self._emit_try_expression(node, semantic_type)
         if node.type == ASTType.CLASS_MEMBER_ACCESS:
@@ -770,9 +866,13 @@ class CoreCodegenMixin:
             return self._emit_chained_comparison_expression(node)
         if node.type == ASTType.LOGICAL_EXPRESSION:
             left = self._emit_expression(node.children[0])
+            if node.children[0].type == ASTType.STRING_LITERAL:
+                self._track_expression_temporary(left, STRING)  # type: ignore[attr-defined]
             for _, owner, owner_type in getattr(self, "_pending_tuple_owners", {}).pop(id(node.children[0]), []):
                 self._track_expression_temporary(owner, owner_type)  # type: ignore[attr-defined]
             right = self._emit_expression(node.children[1])
+            if node.children[1].type == ASTType.STRING_LITERAL:
+                self._track_expression_temporary(right, STRING)  # type: ignore[attr-defined]
             for _, owner, owner_type in getattr(self, "_pending_tuple_owners", {}).pop(id(node.children[1]), []):
                 self._track_expression_temporary(owner, owner_type)  # type: ignore[attr-defined]
             operator = node.value.value if hasattr(node.value, "value") else str(node.value)
@@ -1243,7 +1343,7 @@ class CoreCodegenMixin:
             if not isinstance(decoded, bytes) or len(decoded) != 1:
                 raise ValueError("byte literal must decode to exactly one byte")
             return decoded[0]
-        return int(str(node.value).replace("_", ""), 0)
+        return decode_integer_literal(str(node.value))
 
     def _promote_integer_operand(self, value: ir.Value, node: ASTNode, target: ir.IntType) -> ir.Value:
         if not isinstance(value.type, ir.IntType) or value.type.width >= target.width:

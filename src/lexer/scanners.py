@@ -80,6 +80,15 @@ def decode_string_value(raw: str) -> str:
     return decoded_value
 
 
+def decode_integer_literal(lexeme: str) -> int:
+    text = lexeme.replace("_", "")
+    unsigned = text.lstrip("+-")
+    if unsigned.lower().startswith(("0x", "0o", "0b")):
+        return int(text, 0)
+    digits = unsigned.lstrip("0") or "0"
+    return int(("-" if text.startswith("-") else "") + digits, 10)
+
+
 def match_integer_literal(lexeme: str) -> TokenLiteral | None:
     """Return INTEGER if ``lexeme`` is a valid integer, else None.
 

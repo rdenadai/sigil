@@ -103,11 +103,7 @@ class ControlFlowCodegenMixin:
 
     def _emit_for_iterator(self, iterators, iterable_node, node, iterable_index, function_name, is_main) -> bool:
         iterator_type = self._analysis["node_types"][id(iterable_node)]
-        iterator = (
-            self._emit_builtin_iter(iterable_node)
-            if iterable_node.type == ASTType.CALL_EXPRESSION and iterable_node.value == "iter"
-            else self._emit_expression(iterable_node, iterator_type)
-        )
+        iterator = self._emit_expression(iterable_node, iterator_type)
         self._forget_expression_temporary(iterator)  # type: ignore[attr-defined]
         if iterable_node.type in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
             self._retain_managed(iterator, iterator_type)

@@ -55,7 +55,7 @@ declaration = variable_declaration
 variable_declaration = [ ownership_qualifier ], [ "live" ],
                        ( "let" | "const" ), identifier,
                        [ colon, type ], equal, expression
-                     | "let", ( binding_group | binding_tuple | binding_record ), equal, expression;
+                     | ( "let" | "const" ), ( binding_group | binding_tuple | binding_record ), equal, expression;
 declaration_pattern = identifier | placeholder | binding_group | binding_tuple | binding_record;
 binding_group = lparen, declaration_pattern, rparen;
 binding_tuple = lparen, [ declaration_pattern, comma,
@@ -64,11 +64,14 @@ binding_tuple = lparen, [ declaration_pattern, comma,
                          | binding_rest, [ comma ] ]
                        | binding_rest, comma ], rparen;
 binding_rest = ellipsis, ( identifier | placeholder );
-binding_record = identifier, lbrace, [ binding_field, { comma, binding_field }, [ comma ] ], rbrace;
+binding_record = identifier, lbrace, [ binding_field, { comma, binding_field },
+                  [ comma, record_rest ], [ comma ] | record_rest, [ comma ] ], rbrace;
 binding_field = identifier, [ colon, declaration_pattern ];
+record_rest = ellipsis, ( placeholder | identifier, colon, type );
 literal_declaration = "literal", identifier, colon, type, equal, expression;
 ownership_qualifier = "linear" | "affine";
-assignment_statement = assignment_target, assignment_operator, expression;
+assignment_statement = assignment_target, assignment_operator, expression
+                     | ( binding_group | binding_tuple | binding_record ), walrus, expression;
 assignment_target = identifier | member_access;
 assignment_operator = equal | walrus | compound_operator;
 compound_operator = "+=" | "-=" | "*=" | "/=" | "//=" | "%=" | "**="
@@ -187,6 +190,7 @@ pattern_atom = wildcard_pattern
              | binding_pattern
              | range_pattern
              | tuple_pattern
+             | list_pattern
              | struct_pattern
              | result_pattern
              | literal_pattern
@@ -196,8 +200,12 @@ result_pattern = ( "Ok" | "Err" ), lparen, pattern, rparen;
 wildcard_pattern = placeholder;
 binding_pattern = pattern, "as", identifier;
 range_pattern = pattern_atom, ( range_operator ), pattern_atom;
-tuple_pattern = lparen, pattern, { comma, pattern }, [ comma ], rparen;
-struct_pattern = identifier, lbrace, [ field_pattern, { comma, field_pattern } ], rbrace;
+tuple_pattern = lparen, [ pattern, { comma, pattern }, [ comma, binding_rest ], [ comma ]
+                       | binding_rest, comma ], rparen;
+list_pattern = lbracket, [ pattern, { comma, pattern }, [ comma, binding_rest ], [ comma ]
+                         | binding_rest, [ comma ] ], rbracket;
+struct_pattern = identifier, lbrace, [ field_pattern, { comma, field_pattern },
+                 [ comma, record_rest ], [ comma ] | record_rest, [ comma ] ], rbrace;
 field_pattern = identifier, [ colon, pattern ];
 literal_pattern = literal;
 identifier_pattern = identifier;
@@ -227,7 +235,8 @@ pipe_rhs = identifier | call_expression | placeholder_expression;
 ternary_expression = logical_or_expression,
                      [ question, expression, colon, expression ];
 logical_or_expression = logical_and_expression, { ( "or" | "∨" ), logical_and_expression };
-logical_and_expression = comparison_expression, { ( "and" | "∧" ), comparison_expression };
+logical_and_expression = coalesce_expression, { ( "and" | "∧" ), coalesce_expression };
+coalesce_expression = comparison_expression, [ "??", coalesce_expression ];
 comparison_expression = bitwise_or_expression,
                         [ ordered_comparison_operator, bitwise_or_expression,
                           { ordered_comparison_operator, bitwise_or_expression }
@@ -244,13 +253,15 @@ additive_expression = term, { ( plus | minus ), term };
 term = power_expression, { ( multiply | divide | floor_div | mod ), power_expression };
 power_expression = unary_expression, { power, unary_expression };
 unary_expression = [ ( "not" | "¬" | minus | tilde ) ], postfix_expression;
-postfix_expression = factor, { index_access, [ indexed_junction_call ] | junction_member_access },
+postfix_expression = factor, { index_access, [ indexed_junction_call ] | junction_member_access | safe_member_access },
                      [ increment | decrement ];
 index_access = lbracket, expression, rbracket;
 indexed_junction_call = lparen, [ call_argument, { comma, call_argument } ], rparen;
 junction_member_access = dot, identifier,
                          [ lbracket, type_argument, { comma, type_argument }, rbracket ],
-                         [ lparen, [ call_argument, { comma, call_argument } ], rparen ];
+                          [ lparen, [ call_argument, { comma, call_argument } ], rparen ];
+safe_member_access = "?.", identifier, [ lbracket, type_argument, { comma, type_argument }, rbracket ],
+                     [ lparen, [ call_argument, { comma, call_argument } ], rparen ];
 
 factor = junction_literal
         | literal
@@ -300,9 +311,10 @@ call_expression = ( explicit_generic_application | identifier | "super" | member
   explicit_generic_function_value = explicit_generic_application;
   record_literal = identifier, [ lbracket, type_argument,
                                 { comma, type_argument }, rbracket ],
-                   lbrace, [ field_initializer, { comma, field_initializer } ], rbrace;
+                   lbrace, [ record_contribution, { comma, record_contribution } ], rbrace;
+  record_contribution = field_initializer | ellipsis, expression;
   field_initializer = identifier, colon, expression;
-call_argument = expression | identifier, equal, expression;
+call_argument = expression | ellipsis, expression | identifier, equal, expression;
  member_access = ( identifier | "self" | "super" ),
                  { dot, identifier, [ lbracket, type, { comma, type }, rbracket ] };
 self_expression = "self";
@@ -321,7 +333,8 @@ placeholder_expression = placeholder, { expression_operator, expression };
 
 collection_literal = array_literal | list_literal | set_or_map_literal;
 array_literal = bang, lbracket, [ expression, { comma, expression } ], rbracket;
-list_literal = lbracket, [ expression, { comma, expression } ], rbracket;
+list_literal = lbracket, [ list_element, { comma, list_element }, [ comma ] ], rbracket;
+list_element = [ ellipsis ], expression;
 tuple_literal = lparen, [ expression, comma, [ expression, { comma, expression }, [ comma ] ] ], rparen;
 set_or_map_literal = lbrace, [ map_entry_or_expression,
                                { comma, map_entry_or_expression } ], rbrace;

@@ -457,7 +457,7 @@ class ProtocolCodegenMixin:
         parameter_types = tuple(
             self._protocol_llvm_type(protocol.type)
             if isinstance(parameter, TypeParameterType)
-            else self._llvm_type(parameter)
+            else self._result_payload_llvm_type(parameter)
             for parameter in signature.parameters[1:]
         )
         return_type = self._protocol_return_llvm_type(signature.returns, protocol.type)

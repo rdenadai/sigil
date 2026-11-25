@@ -19,7 +19,7 @@ from src.analyzer.types import (
 )
 from src.analyzer.schema import TypeMismatchError
 from src.lexer.token import TokenOperator
-from src.parser.schema import ASTNode
+from src.parser.schema import ASTNode, ASTType
 
 
 INTEGER_TYPES = {BYTE, INT8, INT32, INT64}
@@ -28,16 +28,39 @@ INTEGER_TYPES = {BYTE, INT8, INT32, INT64}
 class CollectionAnalyzerMixin(AnalyzerBase):
     """Collection and range visitors mixed into the analyzer facade."""
 
+    def _visit_SpreadExpression(self, node: ASTNode) -> ASTNode:
+        source = self._node_type(self._safe_visit(node.children[0]))
+        if not isinstance(source, TupleType) or source.variadic:
+            self._raise_error("Call spread requires a fixed tuple", node, TypeMismatchError)
+            return node
+        self._record_type(node, source)
+        return node
+
     def _element_types(self, nodes: list[ASTNode]) -> tuple[SemanticType, ...]:
         return tuple(self._node_type(self._safe_visit(node)) for node in nodes)
 
     def _visit_ListLiteral(self, node: ASTNode) -> ASTNode:
-        elements = self._element_types(node.children)
+        elements = []
+        for child in node.children:
+            if child.type == ASTType.SPREAD_EXPRESSION:
+                source = self._node_type(self._safe_visit(child.children[0]))
+                if not isinstance(source, CollectionType) or not source.name.startswith("list["):
+                    self._raise_error("List spread requires a list source", child, TypeMismatchError)
+                    source = CollectionType("list", UnknownType())
+                self._record_type(child, source)
+                elements.append(source.element)
+            else:
+                elements.append(self._node_type(self._safe_visit(child)))
         if not elements and isinstance(self._expected_expression_type, CollectionType):
             if self._expected_expression_type.name == "list":
                 self._record_type(node, self._expected_expression_type)
                 return node
-        element_type = self._common_elements(elements)
+        element_type = self._common_elements(tuple(elements))
+        for child in node.children:
+            if child.type == ASTType.SPREAD_EXPRESSION:
+                spread_type = self._node_type(child)
+                if isinstance(spread_type, CollectionType) and spread_type.element != element_type:
+                    self._raise_error("List spread element type must match the result", child, TypeMismatchError)
         self._reject_complex_collection_element(element_type, node)
         self._record_type(node, CollectionType("list", element_type))
         return node

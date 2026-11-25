@@ -3,14 +3,18 @@
 from __future__ import annotations
 
 from src.analyzer.base import AnalyzerBase
-from src.analyzer.symbols import ClassSymbol, VariableSymbol
+from src.analyzer.symbols import ClassSymbol, RecordSymbol, VariableSymbol
 from src.analyzer.types import (
     BOOL,
     ClassType,
+    CollectionType,
+    GenericType,
     INT8,
     INT32,
     INT64,
+    OptionType,
     ResultType,
+    RecordType,
     SemanticType,
     TupleType,
     UnknownType,
@@ -57,6 +61,12 @@ class PatternAnalyzerMixin(AnalyzerBase):
             result_types.append(self._node_type(result))
             self._leave_scope(previous_scope)
             previous_irrefutable = len(arm.children) == 2 and self._is_irrefutable_pattern(pattern)
+        if (
+            node.children
+            and node.children[-1].children[0].type != ASTType.WILDCARD_PATTERN
+            and not previous_irrefutable
+        ):
+            self._raise_error("Final tuple rest pattern must be irrefutable", node.children[-1].children[0])
         if expression and result_types:
             result_type = result_types[0]
             for candidate in result_types[1:]:
@@ -92,15 +102,52 @@ class PatternAnalyzerMixin(AnalyzerBase):
             if any(candidate != first for candidate in alternatives[1:]):
                 self._raise_error("OR pattern alternatives must define the same bindings", pattern)
             return first
+        if pattern.type == ASTType.LIST_PATTERN:
+            if not isinstance(subject_type, CollectionType) or not subject_type.name.startswith("list["):
+                self._raise_error("List pattern requires a list subject", pattern, TypeMismatchError, code="E0300")
+                return {}
+            self._record_type(pattern, subject_type)
+            list_bindings: dict[str, SemanticType] = {}
+            for child in pattern.children:
+                if child.type == ASTType.REST_PATTERN:
+                    self._record_type(child, subject_type)
+                    if child.value != "_":
+                        self._add_pattern_binding(list_bindings, str(child.value), subject_type, child)
+                else:
+                    self._merge_pattern_bindings(
+                        list_bindings, self._analyze_pattern(child, subject_type.element), child
+                    )
+            return list_bindings
         if pattern.type == ASTType.TUPLE_PATTERN:
-            if not isinstance(subject_type, TupleType) or len(subject_type.elements) != len(pattern.children):
+            rest = bool(pattern.children and pattern.children[-1].type == ASTType.REST_PATTERN)
+            prefix = len(pattern.children) - int(rest)
+            if isinstance(subject_type, TupleType) and subject_type.variadic:
+                if not rest or prefix != 1:
+                    self._raise_error("Variadic tuple match requires one head and a rest", pattern, TypeMismatchError)
+                    return {}
+                bindings = self._analyze_pattern(pattern.children[0], subject_type.elements[0])
+                tail = pattern.children[-1]
+                optional_tail_type = OptionType(subject_type)
+                self._record_type(tail, optional_tail_type)
+                if tail.value != "_":
+                    self._add_pattern_binding(bindings, str(tail.value), optional_tail_type, tail)
+                return bindings
+            if not isinstance(subject_type, TupleType) or (
+                len(subject_type.elements) < prefix if rest else len(subject_type.elements) != prefix
+            ):
                 self._raise_error(
                     "Tuple pattern does not match subject tuple", pattern, TypeMismatchError, code="E0300"
                 )
                 return {}
             tuple_bindings: dict[str, SemanticType] = {}
-            for child, child_type in zip(pattern.children, subject_type.elements, strict=True):
+            for child, child_type in zip(pattern.children[:prefix], subject_type.elements[:prefix], strict=True):
                 self._merge_pattern_bindings(tuple_bindings, self._analyze_pattern(child, child_type), child)
+            if rest:
+                child = pattern.children[-1]
+                tail_type = TupleType(subject_type.elements[prefix:])
+                self._record_type(child, tail_type)
+                if child.value != "_":
+                    self._add_pattern_binding(tuple_bindings, str(child.value), tail_type, child)
             return tuple_bindings
         if pattern.type == ASTType.RANGE_PATTERN:
             if subject_type not in {INT8, INT32, INT64}:
@@ -124,6 +171,36 @@ class PatternAnalyzerMixin(AnalyzerBase):
                 self._raise_error("Match range start must not exceed its end", pattern, TypeMismatchError)
             return {}
         if pattern.type == ASTType.STRUCT_PATTERN:
+            base = subject_type.base if isinstance(subject_type, GenericType) else subject_type
+            record = self.current_scope.lookup(str(pattern.value))
+            if isinstance(record, RecordSymbol) and isinstance(base, RecordType) and record.type == base:
+                pattern.metadata["irrefutable_record"] = True
+                substitutions = (
+                    dict(zip(record.type_parameters, subject_type.arguments, strict=True))
+                    if isinstance(subject_type, GenericType)
+                    else {}
+                )
+                record_bindings: dict[str, SemanticType] = {}
+                seen = set()
+                for field in pattern.children:
+                    if field.type == ASTType.REST_PATTERN:
+                        continue
+                    name = str(field.value)
+                    if name in seen:
+                        self._raise_error(f"Record field '{name}' appears more than once", field)
+                    seen.add(name)
+                    attribute = record.fields.get(name)
+                    if attribute is None:
+                        self._raise_error(f"Unknown record field '{name}'", field)
+                    field_type = self._substitute_type(attribute.type, substitutions)  # type: ignore[attr-defined]
+                    self._merge_pattern_bindings(
+                        record_bindings, self._analyze_pattern(field.children[0], field_type), field
+                    )
+                rest_type = self._record_rest_type(pattern, subject_type, record)  # type: ignore[attr-defined]
+                if rest_type is not None:
+                    rest = pattern.children[-1]
+                    self._add_pattern_binding(record_bindings, str(rest.value), rest_type, rest)
+                return record_bindings
             if not isinstance(subject_type, ClassType):
                 self._raise_error("Struct pattern requires a class subject", pattern, TypeMismatchError, code="E0300")
             class_symbol = self.current_scope.lookup(subject_type.name)
@@ -185,15 +262,23 @@ class PatternAnalyzerMixin(AnalyzerBase):
         except ValueError:
             return None
 
-    def _is_irrefutable_pattern(self, pattern: ASTNode) -> bool:
-        if pattern.type in {ASTType.WILDCARD_PATTERN, ASTType.IDENTIFIER_PATTERN}:
+    def _is_irrefutable_pattern(self, pattern: ASTNode, *, nested_record: bool = False) -> bool:
+        if pattern.type in {ASTType.WILDCARD_PATTERN, ASTType.IDENTIFIER_PATTERN, ASTType.REST_PATTERN}:
             return True
         if pattern.type == ASTType.BINDING_PATTERN:
-            return self._is_irrefutable_pattern(pattern.children[0])
+            return self._is_irrefutable_pattern(pattern.children[0], nested_record=nested_record)
         if pattern.type == ASTType.TUPLE_PATTERN:
-            return all(self._is_irrefutable_pattern(child) for child in pattern.children)
+            return all(self._is_irrefutable_pattern(child, nested_record=True) for child in pattern.children)
+        if nested_record and pattern.type == ASTType.STRUCT_PATTERN and pattern.metadata.get("irrefutable_record"):
+            return all(
+                field.type == ASTType.REST_PATTERN
+                or self._is_irrefutable_pattern(field.children[0], nested_record=True)
+                for field in pattern.children
+            )
+        if pattern.type == ASTType.LIST_PATTERN:
+            return len(pattern.children) == 1 and pattern.children[0].type == ASTType.REST_PATTERN
         if pattern.type == ASTType.OR_PATTERN:
-            return all(self._is_irrefutable_pattern(child) for child in pattern.children)
+            return all(self._is_irrefutable_pattern(child, nested_record=nested_record) for child in pattern.children)
         return False
 
     def _find_attribute(self, class_symbol: ClassSymbol, name: str):

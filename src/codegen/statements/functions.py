@@ -145,7 +145,7 @@ class FunctionsCodegenMixin:
                 self._emit_local_decorator_declaration(statement)
             elif statement.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}:
                 self._emit_declaration(statement)
-            elif statement.type == ASTType.DESTRUCTURING_DECLARATION:
+            elif statement.type in {ASTType.DESTRUCTURING_DECLARATION, ASTType.DESTRUCTURING_ASSIGNMENT}:
                 self._emit_destructuring(statement)  # type: ignore[attr-defined]
             elif statement.type == ASTType.ASSIGNMENT_EXPRESSION:
                 value = self._emit_assignment(statement, discard=True)
@@ -289,6 +289,8 @@ class FunctionsCodegenMixin:
                 ASTType.TERNARY_EXPRESSION,
                 ASTType.TRY_EXPRESSION,
                 ASTType.HANDLE_EXPRESSION,
+                ASTType.COALESCE_EXPRESSION,
+                ASTType.SAFE_MEMBER_EXPRESSION,
             }:
                 value = self._emit_expression(
                     statement,

@@ -195,7 +195,10 @@ class ClassCodegenMixin:
                 self._effect_outcome_type(method_type.returns)
                 if method_type.effects - {"Blocking"}
                 else self._llvm_type(method_type.returns),
-                [class_type.as_pointer(), *[self._llvm_type(parameter) for parameter in method_type.parameters[1:]]],
+                [
+                    class_type.as_pointer(),
+                    *[self._result_payload_llvm_type(parameter) for parameter in method_type.parameters[1:]],
+                ],
             )
             ir.Function(self.module, function_type, name=f"{class_name}.{method_name}")
         if not getattr(symbol, "is_abstract", False):
@@ -258,7 +261,9 @@ class ClassCodegenMixin:
             )
             ir.Function(
                 self.module,
-                ir.FunctionType(factory_return, [self._llvm_type(parameter) for parameter in parameters]),
+                ir.FunctionType(
+                    factory_return, [self._result_payload_llvm_type(parameter) for parameter in parameters]
+                ),
                 name=f"{class_name}.new",
             )
         else:
@@ -288,7 +293,7 @@ class ClassCodegenMixin:
             )
             if not method.is_static and method.type.parameter_names[:1] == ("self",):
                 parameters = parameters[1:]
-            argument_types = [self._llvm_type(parameter) for parameter in parameters]
+            argument_types = [self._result_payload_llvm_type(parameter) for parameter in parameters]
             owner_class_name = class_name if owner_symbol is symbol else owner_symbol.codegen_name or owner_symbol.name
             owner_type_arguments = tuple(
                 method_substitutions[name] for name in owner_symbol.type_parameters if name in method_substitutions
@@ -351,7 +356,7 @@ class ClassCodegenMixin:
             if isinstance(self.module.globals.get(method_name), ir.Function):
                 continue
             parameters = signature.parameters if method.is_static else signature.parameters[1:]
-            argument_types = [self._llvm_type(parameter) for parameter in parameters]
+            argument_types = [self._result_payload_llvm_type(parameter) for parameter in parameters]
             if not method.is_static:
                 argument_types.insert(0, self._class_types[owner_class_name].as_pointer())
             ir.Function(
@@ -696,7 +701,7 @@ class ClassCodegenMixin:
                         )
                         if not method.is_static and parameters:
                             parameters = parameters[1:]
-                        argument_types = [self._llvm_type(parameter) for parameter in parameters]
+                        argument_types = [self._result_payload_llvm_type(parameter) for parameter in parameters]
                         if not method.is_static:
                             argument_types.insert(0, self._class_types[owner_layout_name].as_pointer())
                         function = ir.Function(
@@ -1079,7 +1084,7 @@ class ClassCodegenMixin:
             if not is_static and declaration.params and declaration.params[0].name == "self"
             else tuple(self._substitute_type(parameter, substitutions or {}) for parameter in symbol.type.parameters)
         )
-        argument_types = [self._llvm_type(parameter) for parameter in method_types]
+        argument_types = [self._result_payload_llvm_type(parameter) for parameter in method_types]
         if not is_static:
             argument_types.insert(0, class_type.as_pointer())
         semantic_return = self._substitute_type(symbol.type.returns, substitutions or {})
@@ -1286,7 +1291,7 @@ class ClassCodegenMixin:
         return_type = initializer.function_type.return_type
         factory = ir.Function(
             self.module,
-            ir.FunctionType(return_type, [self._llvm_type(parameter) for parameter in parameter_types]),
+            ir.FunctionType(return_type, [self._result_payload_llvm_type(parameter) for parameter in parameter_types]),
             name=f"{class_name}.new",
         )
         self._builder = ir.IRBuilder(factory.append_basic_block("entry"))

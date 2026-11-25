@@ -873,6 +873,10 @@ class ExpressionAnalyzerMixin(
         arguments = []
         position = 0
         for child in node.children:
+            if child.type == ASTType.SPREAD_EXPRESSION:
+                arguments.extend(self._call_spread_items(child))  # type: ignore[attr-defined]
+                position += len(self._call_spread_items(child))  # type: ignore[attr-defined]
+                continue
             value = child.children[0] if child.type == ASTType.NAMED_ARGUMENT else child
             index = parameter_indices.get(str(child.value)) if child.type == ASTType.NAMED_ARGUMENT else position
             if child.type != ASTType.NAMED_ARGUMENT:

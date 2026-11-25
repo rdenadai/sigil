@@ -218,6 +218,7 @@ typedef struct sigil_array sigil_array;
 
 sigil_list *sigil_list_new(const sigil_type_ops *ops, const void *values, uint64_t length);
 sigil_list *sigil_list_copy_frozen(const sigil_list *source);
+sigil_list *sigil_list_tail(const sigil_list *source, uint64_t start);
 sigil_list *sigil_list_retype(const sigil_list *source, const sigil_type_ops *target_ops,
                               void (*convert)(const void *source, void *target));
 uint8_t sigil_list_equals(const sigil_list *left, const sigil_list *right);
@@ -230,9 +231,11 @@ uint64_t sigil_list_version(const sigil_list *list);
 uint8_t sigil_list_get(const sigil_list *list, uint64_t index, void *destination);
 uint8_t sigil_list_pop(sigil_list *list, uint64_t index, void *destination);
 uint8_t sigil_list_append(sigil_list *list, const void *value);
+uint8_t sigil_list_extend(sigil_list *list, const sigil_list *source);
 uint8_t sigil_list_freeze(sigil_list *list);
 
 sigil_tuple *sigil_tuple_new(const sigil_type_ops *ops, const void *values, uint64_t length);
+sigil_tuple *sigil_tuple_tail(const sigil_tuple *tuple);
 sigil_tuple *sigil_tuple_copy_frozen(const sigil_tuple *tuple);
 uint8_t sigil_tuple_equals(const sigil_tuple *left, const sigil_tuple *right);
 uint8_t sigil_tuple_content_equals(const sigil_tuple *left, const sigil_tuple *right);

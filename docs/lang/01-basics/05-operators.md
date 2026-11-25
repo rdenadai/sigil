@@ -29,4 +29,12 @@ can bind while evaluating an expression. See
 surface. The `**=` compound operator remains a documented semantic gap; use
 `x = x ** y` until that form is implemented.
 
+## Optional access and fallback
+
+**Status: partial.** See [SEP-033](../../proposals/033-surface-ergonomics.md).
+`value?.member` accesses a member only when `value` is present. Method
+arguments and defaults are not evaluated for `None`; optional results are
+flattened. `value ?? fallback` unwraps one optional layer and evaluates the
+fallback only for `None`.
+
 [Previous: Strings](04-strings.md) | [Basics](README.md) | Next: [Control flow](06-control-flow.md)

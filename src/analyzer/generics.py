@@ -295,6 +295,12 @@ class GenericAnalyzerMixin:
         indices = {name: index for index, name in enumerate(names)}
         position = 0
         for argument in node.children:
+            if argument.type == ASTType.SPREAD_EXPRESSION:
+                for item in self._call_spread_items(argument):  # type: ignore[attr-defined]
+                    if position < len(values):
+                        values[position] = item
+                    position += 1
+                continue
             if argument.type == ASTType.NAMED_ARGUMENT:
                 index = indices.get(str(argument.value))
                 if index is not None:
@@ -314,6 +320,15 @@ class GenericAnalyzerMixin:
         position = 0
         result: list[ASTNode] = []
         for argument in node.children:
+            if argument.type == ASTType.SPREAD_EXPRESSION:
+                previous = self._expected_expression_type
+                self._expected_expression_type = None
+                try:
+                    result.append(self._safe_visit(argument))
+                finally:
+                    self._expected_expression_type = previous
+                position += len(self._call_spread_items(argument))  # type: ignore[attr-defined]
+                continue
             index = indices.get(str(argument.value)) if argument.type == ASTType.NAMED_ARGUMENT else position
             value = argument.children[0] if argument.type == ASTType.NAMED_ARGUMENT else argument
             if argument.type != ASTType.NAMED_ARGUMENT:

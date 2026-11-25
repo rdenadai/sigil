@@ -1,5 +1,11 @@
 # Collections
 
+List literals support spread from lists: `[first, ...more, last]` creates a new
+list, evaluating and copying each contribution from left to right. Spread
+sources must have the result's element type. See
+[SEP-033](../../proposals/033-surface-ergonomics.md) and
+[`18-destructuring.sl`](../../examples/02-intermediate/18-destructuring.sl).
+
 **Status: implemented.** See [SEP-009](../../proposals/009-collections.md).
 
 Sigil provides lists, fixed-size arrays, tuples, sets, and maps. Collection
@@ -34,7 +40,7 @@ their fields are hashable.
 | `list[T]` | `append(value)`, `len()`, `get(index)`, direct iteration | Operation matrix is still expanding. |
 | `set[T]` | `len()`, `contains(value)`, direct iteration | Do not rely on list-style members such as `append` or `get`. |
 | `map[K, V]` | `get(key, fallback)`, `set(key, value)`, `len(value)`, `iter(value)` | Iteration yields insertion-ordered `Entry[K, V]` values. |
-| `tuple[...]` | Fixed tuples include `()`, `(value,)`, and [destructuring with `...rest`](../../proposals/033-surface-ergonomics.md); `iter(value)` supports homogeneous variadic tuples | Direct iteration of fixed tuples is incomplete. |
+| `tuple[...]` | Fixed tuples include `()`, `(value,)`, and [destructuring with `...rest`](../../proposals/033-surface-ergonomics.md); nonempty variadic tuples support `(head, ...tail)` and `iter(value)` | A variadic tail has type `Option[tuple[T, ...]]`; direct iteration of fixed tuples is incomplete. |
 
 `print` supports homogeneous primitive collections for numeric, boolean, byte,
 character, and string values. Supported map forms include homogeneous numeric

@@ -118,22 +118,34 @@ class PipelineTerminalsCodegenMixin:
         result.add_incoming(success, success_end)
         result.add_incoming(failure, failure_end)
         if owns_source:
-            self._release_managed(source, iterator_type)
+            self._release_expression_temporary(source, iterator_type)  # type: ignore[attr-defined]
         return result
 
     def _emit_builtin_reduce(self, node: ASTNode) -> ir.Value:
-        callback_type = self._analysis["node_types"][id(node.children[2])]
+        spread_arguments = node.metadata.get("builtin_spread_arguments")
+        temporaries = []
+        if spread_arguments is not None:
+            source, iterator_type, owns_source, trailing, temporaries = self._emit_spread_adapter_arguments(node)  # type: ignore[attr-defined]
+            seed, callback = trailing
+            accumulator_type = self._node_semantic_type(spread_arguments[1])  # type: ignore[attr-defined]
+            callback_type = self._node_semantic_type(spread_arguments[2])  # type: ignore[attr-defined]
+            seed = self._acquire_value(seed, accumulator_type)  # type: ignore[attr-defined]
+        else:
+            source, iterator_type, owns_source = self._emit_adapter_source(node.children[0])
+            accumulator_type = self._analysis["node_types"][id(node.children[1])]
+            callback_type = self._analysis["node_types"][id(node.children[2])]
         if isinstance(callback_type, FunctionType) and callback_type.effects - {"Blocking"}:
             raise self._error("Continuation lowering does not support effectful reduce callbacks")
-        source, iterator_type, owns_source = self._emit_adapter_source(node.children[0])
-        accumulator_type = self._analysis["node_types"][id(node.children[1])]
         result_type = self._node_semantic_type(node)
         result_llvm = self._llvm_type(result_type)
         accumulator_llvm = self._llvm_type(accumulator_type)
         element_llvm = self._llvm_type(iterator_type.element)
         accumulator = self._builder.alloca(accumulator_llvm, name="reduce_accumulator")
-        seed = self._emit_expression(node.children[1], accumulator_type)
-        if node.children[1].metadata.get("owned_typeops_result"):
+        if spread_arguments is None:
+            seed = self._emit_expression(node.children[1], accumulator_type)
+        if spread_arguments is not None:
+            pass
+        elif node.children[1].metadata.get("owned_typeops_result"):
             self._forget_expression_temporary(seed)  # type: ignore[attr-defined]
         elif self._type_ops_contains_complex(accumulator_type):  # type: ignore[attr-defined]
             source_seed = seed
@@ -150,7 +162,8 @@ class PipelineTerminalsCodegenMixin:
         if tracked_seed:
             self._track_expression_temporary(seed, accumulator_type)  # type: ignore[attr-defined]
         self._builder.store(seed, accumulator)
-        callback = self._emit_expression(node.children[2], callback_type)
+        if spread_arguments is None:
+            callback = self._emit_expression(node.children[2], callback_type)
         if tracked_seed:
             self._forget_expression_temporary(seed)  # type: ignore[attr-defined]
         callback_function = self._builder.extract_value(callback, 0, name="reduce_callback_function")
@@ -216,24 +229,36 @@ class PipelineTerminalsCodegenMixin:
         result = self._builder.phi(result_llvm, name="reduce_result")
         result.add_incoming(success, success_end)
         result.add_incoming(failure, failure_end)
-        if node.children[2].metadata.get("owned_typeops_result") or node.children[2].type not in {
-            ASTType.IDENTIFIER,
-            ASTType.CLASS_MEMBER_ACCESS,
-        }:
+        if spread_arguments is None and (
+            node.children[2].metadata.get("owned_typeops_result")
+            or node.children[2].type
+            not in {
+                ASTType.IDENTIFIER,
+                ASTType.CLASS_MEMBER_ACCESS,
+            }
+        ):
             self._release_expression_temporary(callback, callback_type)  # type: ignore[attr-defined]
         if owns_source:
-            self._release_managed(source, iterator_type)
+            self._release_expression_temporary(source, iterator_type)  # type: ignore[attr-defined]
+        self._release_call_temporaries(temporaries)  # type: ignore[attr-defined]
         return self._mark_owned_typeops_result(node, result)  # type: ignore[attr-defined]
 
     def _emit_builtin_each(self, node: ASTNode) -> ir.Value:
-        callback_type = self._analysis["node_types"][id(node.children[1])]
+        spread_arguments = node.metadata.get("builtin_spread_arguments")
+        temporaries = []
+        if spread_arguments is not None:
+            source, iterator_type, owns_source, trailing, temporaries = self._emit_spread_adapter_arguments(node)  # type: ignore[attr-defined]
+            callback = trailing[0]
+            callback_type = self._node_semantic_type(spread_arguments[1])  # type: ignore[attr-defined]
+        else:
+            source, iterator_type, owns_source = self._emit_adapter_source(node.children[0])
+            callback_type = self._analysis["node_types"][id(node.children[1])]
+            callback = self._emit_expression(node.children[1], callback_type)
         if isinstance(callback_type, FunctionType) and callback_type.effects - {"Blocking"}:
             raise self._error("Continuation lowering does not support effectful each callbacks")
-        source, iterator_type, owns_source = self._emit_adapter_source(node.children[0])
         result_type = self._node_semantic_type(node)
         result_llvm = self._llvm_type(result_type)
         element_llvm = self._llvm_type(iterator_type.element)
-        callback = self._emit_expression(node.children[1], callback_type)
         callback_function = self._builder.extract_value(callback, 0, name="each_callback_function")
         callback_environment = self._builder.extract_value(callback, 1, name="each_callback_environment")
         output = self._builder.alloca(element_llvm, name="each_output")
@@ -282,11 +307,16 @@ class PipelineTerminalsCodegenMixin:
         result = self._builder.phi(result_llvm, name="each_result")
         result.add_incoming(success, success_end)
         result.add_incoming(failure, failure_end)
-        if node.children[1].metadata.get("owned_typeops_result") or node.children[1].type not in {
-            ASTType.IDENTIFIER,
-            ASTType.CLASS_MEMBER_ACCESS,
-        }:
+        if spread_arguments is None and (
+            node.children[1].metadata.get("owned_typeops_result")
+            or node.children[1].type
+            not in {
+                ASTType.IDENTIFIER,
+                ASTType.CLASS_MEMBER_ACCESS,
+            }
+        ):
             self._release_expression_temporary(callback, callback_type)  # type: ignore[attr-defined]
         if owns_source:
-            self._release_managed(source, iterator_type)
+            self._release_expression_temporary(source, iterator_type)  # type: ignore[attr-defined]
+        self._release_call_temporaries(temporaries)  # type: ignore[attr-defined]
         return result

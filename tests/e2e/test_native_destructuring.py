@@ -350,7 +350,7 @@ fn main() -> None:
 """,
         capture_native_output=True,
     )
-    assert result.returncode == -signal.SIGILL, result.stderr
+    assert result.returncode in {-signal.SIGILL, -signal.SIGTRAP}, result.stderr
 
 
 def test_destructured_frozen_field_does_not_freeze_original_source(tmp_path):

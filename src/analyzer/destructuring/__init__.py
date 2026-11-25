@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
-from src.analyzer.symbols import FunctionSymbol, RecordSymbol, VariableSymbol, qualified_codegen_name
-from src.analyzer.types import NONE, GenericType, RecordType, SemanticType, TupleType
+from src.analyzer.symbols import ClassSymbol, FunctionSymbol, RecordSymbol, VariableSymbol, qualified_codegen_name
+from src.analyzer.types import NONE, ClassType, GenericType, OptionType, RecordType, SemanticType, TupleType
+from src.analyzer.schema import TypeMismatchError
 from src.parser.schema import ASTNode, ASTType
 
 if TYPE_CHECKING:
@@ -13,6 +14,109 @@ if TYPE_CHECKING:
 
 
 class DestructuringAnalyzerMixin:
+    def _visit_SafeMemberExpression(self: Any, node: ASTNode) -> ASTNode:
+        receiver, member = node.children
+        receiver_type = self._node_type(self._safe_visit(receiver))
+        if not isinstance(receiver_type, OptionType):
+            self._raise_error("Receiver of ?. must be Option", node, TypeMismatchError)
+            return node
+        access = ASTNode(
+            type=ASTType.CLASS_MEMBER_ACCESS,
+            value="$safe_receiver",
+            children=[member],
+            token=member.token,
+            metadata={"receiver_type": receiver_type.inner},
+        )
+        variables = self._written_constant_symbols([member])
+        before = [symbol.compile_time_integer for symbol in variables]
+        self._visit_ClassMemberAccess(access)
+        for symbol, original in zip(variables, before, strict=True):
+            if symbol.compile_time_integer != original:
+                symbol.compile_time_integer = None
+        member_type = self._node_type(access)
+        node.metadata["safe_member_access"] = access
+        self._record_type(node, member_type if isinstance(member_type, OptionType) else OptionType(member_type))
+        return node
+
+    def _visit_CoalesceExpression(self: Any, node: ASTNode) -> ASTNode:
+        left = self._safe_visit(node.children[0])
+        left_type = self._node_type(left)
+        if not isinstance(left_type, OptionType):
+            self._raise_error("Left operand of ?? must be Option", node, TypeMismatchError)
+            return node
+        previous = getattr(self, "_expected_expression_type", None)
+        variables = self._written_constant_symbols([node.children[1]])
+        before = [symbol.compile_time_integer for symbol in variables]
+        setattr(self, "_expected_expression_type", left_type.inner)
+        try:
+            right = self._safe_visit(node.children[1])
+        finally:
+            setattr(self, "_expected_expression_type", previous)
+        for symbol, original in zip(variables, before, strict=True):
+            if symbol.compile_time_integer != original:
+                symbol.compile_time_integer = None
+        if not self._is_assignable(left_type.inner, self._node_type(right), right):
+            self._raise_error("Fallback type of ?? must match Option payload", right, TypeMismatchError)
+        self._record_type(node, left_type.inner)
+        return node
+
+    def _call_spread_items(self: SemanticAnalyzer, node: ASTNode) -> list[ASTNode]:  # type: ignore[misc]
+        if "spread_items" not in node.metadata:
+            source_type = self._node_type(node)
+            if not isinstance(source_type, TupleType) or source_type.variadic:
+                self._safe_visit(node)
+                source_type = self._node_type(node)
+                if not isinstance(source_type, TupleType) or source_type.variadic:
+                    return []
+            items = []
+            for index, kind in enumerate(source_type.elements):
+                item = ASTNode(
+                    type=ASTType.SPREAD_EXPRESSION,
+                    token=node.token,
+                    metadata={"spread_index": index, "spread_source": node.children[0]},
+                )
+                source = node.children[0]
+                if source.type == ASTType.TUPLE_LITERAL and "destructuring_integer" in source.children[index].metadata:
+                    item.metadata["destructuring_integer"] = source.children[index].metadata["destructuring_integer"]
+                self._record_type(item, kind)
+                items.append(item)
+            node.metadata["spread_items"] = items
+        return node.metadata["spread_items"]
+
+    def _record_rest_type(self: SemanticAnalyzer, pattern: ASTNode, subject_type: SemanticType, record: RecordSymbol):  # type: ignore[misc]
+        rest = next((field for field in pattern.children if field.type == ASTType.REST_PATTERN), None)
+        if rest is None or rest.value == "_":
+            return None
+        target_type = self._type_from_ast(rest.metadata["record_rest_type"])
+        target_base = target_type.base if isinstance(target_type, GenericType) else target_type
+        if not isinstance(target_base, RecordType):
+            self._raise_error("Record rest requires a nominal record destination", rest)
+        target = self.current_scope.lookup(target_base.name) or self._lookup_symbol_by_codegen_name(target_base.name)
+        if not isinstance(target, RecordSymbol):
+            self._raise_error("Record rest requires a nominal record destination", rest)
+        source_bindings = (
+            dict(zip(record.type_parameters, subject_type.arguments, strict=True))
+            if isinstance(subject_type, GenericType)
+            else {}
+        )
+        target_bindings = (
+            dict(zip(target.type_parameters, target_type.arguments, strict=True))
+            if isinstance(target_type, GenericType)
+            else {}
+        )
+        selected = {str(field.value) for field in pattern.children if field.type == ASTType.MAP_ENTRY}
+        expected = {
+            name: self._substitute_type(field.type, source_bindings)
+            for name, field in record.fields.items()
+            if name not in selected
+        }
+        actual = {name: self._substitute_type(field.type, target_bindings) for name, field in target.fields.items()}
+        if expected != actual:
+            self._raise_error("Record rest destination must have exactly the remaining fields and types", rest)
+        rest.metadata["record_rest_fields"] = tuple(expected)
+        self._record_type(rest, target_type)
+        return target_type
+
     @staticmethod
     def _known_ordered_comparison(left, right, operator):
         if left is None or right is None:
@@ -46,13 +150,50 @@ class DestructuringAnalyzerMixin:
                 binding_type,
                 value=value.value if pattern.type == ASTType.IDENTIFIER_PATTERN else None,
                 compile_time_integer=constants.get(name),
-                is_mutable=True,
+                is_mutable=not node.metadata.get("is_const", False),
                 is_initialized=True,
             )
             if not self._function_return_types:
                 symbol.codegen_name = qualified_codegen_name(getattr(self, "_module_namespace", None), name)
             self.current_scope.define(name, symbol)
         node.metadata["destructuring_names"] = tuple(bindings)
+
+    def _visit_DestructuringAssignment(self: SemanticAnalyzer, node: ASTNode) -> None:  # type: ignore[misc]
+        value, pattern = node.children
+        errors_before = len(self.diagnostics)
+        value = self._safe_visit(value)
+        node.children[0] = value
+        if len(self.diagnostics) != errors_before:
+            return
+        self._validate_destructuring_literals(value, node)
+        bindings: dict[str, tuple[SemanticType, ASTNode]] = {}
+        self._destructuring_bindings(pattern, self._node_type(value), bindings)
+        pending = [pattern]
+        while pending:
+            current = pending.pop()
+            if current.metadata.get("class_pattern"):
+                self._raise_error("Class patterns are not supported in destructuring assignment", current)
+            pending.extend(current.children)
+        seen: set[int] = set()
+        targets = []
+        for name, (value_type, leaf) in bindings.items():
+            symbol = self.current_scope.lookup(name)
+            if not isinstance(symbol, VariableSymbol):
+                self._raise_error(f"Cannot assign to unresolved variable '{name}'", leaf)
+            if id(symbol) in seen:
+                self._raise_error(f"Assignment target '{name}' refers to the same binding twice", leaf)
+            seen.add(id(symbol))
+            if not symbol.is_mutable:
+                self._raise_error(f"Cannot assign to constant variable '{name}'", leaf)
+            if not symbol.is_initialized:
+                self._raise_error(f"Cannot reassign uninitialized variable '{name}'", leaf)
+            if not self._is_assignable(symbol.type, value_type, leaf):
+                self._raise_error(f"Cannot assign {value_type} to {symbol.type}", leaf)
+            leaf.metadata["resolved_symbol"] = symbol
+            targets.append((name, symbol))
+        constants = self._destructuring_constant_values(pattern, value)
+        for name, symbol in targets:
+            symbol.compile_time_integer = constants.get(name)
 
     def _destructuring_constant_values(self: SemanticAnalyzer, pattern: ASTNode, value: ASTNode) -> dict[str, int]:  # type: ignore[misc]
         if pattern.type == ASTType.IDENTIFIER_PATTERN:
@@ -70,6 +211,23 @@ class DestructuringAnalyzerMixin:
 
     def _predeclare_destructuring_constants(self: SemanticAnalyzer, pattern: ASTNode, value: ASTNode) -> dict[str, int]:  # type: ignore[misc]
         if value.type == ASTType.LAMBDA_EXPRESSION:
+            return {}
+        if value.type in {ASTType.COALESCE_EXPRESSION, ASTType.SAFE_MEMBER_EXPRESSION}:
+            self._predeclare_destructuring_constants(ASTNode(type=ASTType.WILDCARD_PATTERN), value.children[0])
+            conditional_before = self._top_level_compile_time_values.copy()
+            before_unknown = self._predeclare_unknown_names.copy()
+            self._predeclare_destructuring_constants(ASTNode(type=ASTType.WILDCARD_PATTERN), value.children[1])
+            after = self._top_level_compile_time_values
+            changed = {
+                name
+                for name in conditional_before.keys() | after.keys()
+                if conditional_before.get(name) != after.get(name)
+            }
+            self._top_level_compile_time_values.clear()
+            self._top_level_compile_time_values.update(
+                {name: number for name, number in conditional_before.items() if name not in changed}
+            )
+            self._predeclare_unknown_names.update(before_unknown | changed)
             return {}
         if value.type == ASTType.CHAINED_COMPARISON_EXPRESSION:
             previous = None
@@ -175,6 +333,10 @@ class DestructuringAnalyzerMixin:
         if pattern.type == ASTType.TUPLE_PATTERN:
             rest = bool(pattern.children and pattern.children[-1].type == ASTType.REST_PATTERN)
             prefix = len(pattern.children) - int(rest)
+            if isinstance(subject_type, TupleType) and subject_type.variadic and rest and prefix == 1:
+                self._destructuring_bindings(pattern.children[0], subject_type.elements[0], bindings)
+                self._destructuring_bindings(pattern.children[-1], OptionType(subject_type), bindings)
+                return
             if (
                 not isinstance(subject_type, TupleType)
                 or subject_type.variadic
@@ -188,8 +350,46 @@ class DestructuringAnalyzerMixin:
                 self._destructuring_bindings(pattern.children[-1], TupleType(subject_type.elements[prefix:]), bindings)
             return
         if pattern.type == ASTType.STRUCT_PATTERN:
+            pattern.metadata.pop("class_pattern", None)
             record = self.current_scope.lookup(str(pattern.value))
             base = subject_type.base if isinstance(subject_type, GenericType) else subject_type
+            if isinstance(record, ClassSymbol) and isinstance(base, ClassType):
+                pattern.metadata["class_pattern"] = True
+                actual = self.current_scope.lookup(base.name) or self._lookup_symbol_by_codegen_name(base.name)
+                pending = [actual] if isinstance(actual, ClassSymbol) else []
+                seen_classes: set[int] = set()
+                compatible = False
+                while pending:
+                    current = pending.pop()
+                    if id(current) in seen_classes:
+                        continue
+                    seen_classes.add(id(current))
+                    if current is record or (
+                        record.codegen_name is not None and current.codegen_name == record.codegen_name
+                    ):
+                        compatible = True
+                        break
+                    pending.extend(current.base_symbols.values())
+                if not compatible or not isinstance(actual, ClassSymbol):
+                    self._raise_error("Class pattern does not match subject", pattern)
+                    return
+                seen = set()
+                for field in pattern.children:
+                    if field.type == ASTType.REST_PATTERN:
+                        self._raise_error("Record rest requires a record subject", field)
+                    name = str(field.value)
+                    if name in seen:
+                        self._raise_error(f"Class field '{name}' appears more than once", field)
+                    seen.add(name)
+                    attribute = self._find_attribute(record, name)
+                    if attribute is None:
+                        self._raise_error(f"Unknown class field '{name}'", field)
+                        continue
+                    self._validate_class_member_visibility(record, name, attribute, field, "attribute")
+                    self._destructuring_bindings(
+                        field.children[0], self._member_type(actual, subject_type, name), bindings
+                    )
+                return
             if not isinstance(record, RecordSymbol) or not isinstance(base, RecordType) or record.type != base:
                 self._raise_error("Record pattern does not match subject", pattern)
                 return
@@ -200,6 +400,8 @@ class DestructuringAnalyzerMixin:
             )
             seen = set()
             for field in pattern.children:
+                if field.type == ASTType.REST_PATTERN:
+                    continue
                 name = str(field.value)
                 if name in seen:
                     self._raise_error(f"Record field '{name}' appears more than once", field)
@@ -211,3 +413,6 @@ class DestructuringAnalyzerMixin:
                 self._destructuring_bindings(
                     field.children[0], self._substitute_type(attribute.type, substitutions), bindings
                 )
+            rest_type = self._record_rest_type(pattern, subject_type, record)
+            if rest_type is not None:
+                self._destructuring_bindings(pattern.children[-1], rest_type, bindings)

@@ -43,6 +43,8 @@ OP_MAP: dict[str, TokenOperator | TokenDelimiter | TokenLiteral] = {
     "<<": TokenOperator.SHIFT_LEFT,
     ">>": TokenOperator.SHIFT_RIGHT,
     ":=": TokenOperator.WALRUS,
+    "??": TokenOperator.COALESCE,
+    "?.": TokenOperator.SAFE_DOT,
     "+": TokenOperator.PLUS,
     "-": TokenOperator.MINUS,
     "*": TokenOperator.MULTIPLY,

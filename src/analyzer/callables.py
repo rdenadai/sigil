@@ -79,8 +79,6 @@ class CallableAnalyzerMixin:
                 signature = self._specialize_class_call(node, constructor.type, symbol)
                 self._bind_call_arguments(node, signature, bound=True)
                 self._check_effects(signature.effects, node)
-            elif node.children:
-                self._raise_error(f"Constructor '{node.value}' expects 0 arguments, got {len(node.children)}", node)
             elif any(
                 field.value is None and not isinstance(field.type, OptionType) for field in symbol.attributes.values()
             ):
@@ -88,6 +86,8 @@ class CallableAnalyzerMixin:
             elif symbol.type_parameters:
                 signature = self._specialize_class_call(node, FunctionType("new"), symbol)
                 self._bind_call_arguments(node, signature, bound=True)
+            else:
+                self._bind_call_arguments(node, FunctionType("new"), bound=True)
             self._check_effects(self._class_initializer_effects(symbol), node)
             if constructor is None:
                 self._check_effects(self._implicit_super_effects(symbol), node)
@@ -108,7 +108,26 @@ class CallableAnalyzerMixin:
         if not isinstance(signature, FunctionType):
             self._raise_error(f"'{node.value}' is not callable", node)
         expected_result = self._nested_result_context(self._expected_expression_type)
+        builtin_integer_snapshots = {}
         if isinstance(symbol, FunctionSymbol) and symbol.is_builtin:
+            spreads = [argument for argument in node.children if argument.type == ASTType.SPREAD_EXPRESSION]
+            multi_spread = bool(
+                spreads
+                and (
+                    node.value
+                    in {"input", "min", "max", "range", "take", "skip", "transform", "filter", "each", "reduce"}
+                    or node.value in {"print", "len", "abs", "iter", "next", "to_list", "Ok", "Err"}
+                    and len(node.children) > 1
+                )
+            )
+            if spreads and (
+                not multi_spread
+                and (
+                    node.value not in {"print", "len", "abs", "iter", "next", "to_list", "Ok", "Err"}
+                    or len(node.children) != 1
+                )
+            ):
+                self._raise_error("Call spread on builtins is not yet supported", node)
             argument_nodes = [
                 argument.children[0] if argument.type == ASTType.NAMED_ARGUMENT else argument
                 for argument in node.children
@@ -122,7 +141,34 @@ class CallableAnalyzerMixin:
                 finally:
                     self._expected_expression_type = previous_expected
             else:
-                arguments = [self._safe_visit(argument) for argument in argument_nodes]
+                arguments = []
+                for argument in argument_nodes:
+                    visited = self._safe_visit(argument)
+                    arguments.append(visited)
+                    if multi_spread and node.value in {"range", "take", "skip"}:
+                        builtin_integer_snapshots[id(visited)] = self._constant_integer(visited)
+            if multi_spread:
+                arguments = [
+                    item
+                    for argument in arguments
+                    for item in (
+                        self._call_spread_items(argument)  # type: ignore[attr-defined]
+                        if argument.type == ASTType.SPREAD_EXPRESSION
+                        else [argument]
+                    )
+                ]
+                node.metadata["builtin_spread_arguments"] = arguments
+                if node.value == "input" and arguments:
+                    self._raise_error("input expects 0 arguments", node, code="E0306")
+            elif spreads:
+                spread = spreads[0]
+                spread_type = self._node_type(spread)  # type: ignore[attr-defined]
+                if not isinstance(spread_type, TupleType) or len(spread_type.elements) != 1:
+                    self._raise_error(f"{node.value} spread requires a one-element tuple", spread, TypeMismatchError)  # type: ignore[attr-defined]
+                spread.metadata["builtin_spread_type"] = spread_type
+                if node.value in {"Ok", "Err"}:
+                    spread.metadata["result_spread_payload"] = True
+                self._record_type(spread, spread_type.elements[0])
         else:
             arguments = self._visit_call_arguments(node, signature)
         if is_builtin_call and node.value in {"Ok", "Err"} and len(arguments) != 1:
@@ -174,8 +220,10 @@ class CallableAnalyzerMixin:
                     code="E0306",
                     help="Provide one, two, or three arguments",
                 )
-            if node.value == "range" and len(arguments) == 3 and self._constant_integer(arguments[2]) == 0:
-                self._raise_error("range step cannot be zero", arguments[2], TypeMismatchError)
+            if node.value == "range" and len(arguments) == 3:
+                step = arguments[2]
+                if builtin_integer_snapshots.get(id(step), self._constant_integer(step)) == 0:
+                    self._raise_error("range step cannot be zero", step, TypeMismatchError)
             if node.value == "iter":
                 source_type = self._node_type(arguments[0])
                 valid_tuple = isinstance(source_type, TupleType) and source_type.variadic and source_type.elements
@@ -214,7 +262,7 @@ class CallableAnalyzerMixin:
                     self._raise_error(
                         f"{node.value} expects an integer count", arguments[1], TypeMismatchError, code="E0307"
                     )
-                literal = self._constant_integer(arguments[1])
+                literal = builtin_integer_snapshots.get(id(arguments[1]), self._constant_integer(arguments[1]))
                 if literal is not None and literal < 0:
                     self._raise_error(f"{node.value} count cannot be negative", arguments[1], TypeMismatchError)
             if is_callback_builtin:

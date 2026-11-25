@@ -139,7 +139,9 @@ class MemberExpressionAnalyzerMixin:
                 )
                 result_type = NONE
             else:
-                if arguments:
+                if any(argument.type == ASTType.SPREAD_EXPRESSION for argument in member.children):
+                    self._check_call(member, FunctionType("array.len", ()), bound=False)
+                elif arguments:
                     self._raise_error("array.len expects no arguments", member)
                 result_type = INT64
             self._record_type(member, result_type)
@@ -169,7 +171,9 @@ class MemberExpressionAnalyzerMixin:
                 self._check_call(member, FunctionType("list.get", (INT64,), parameter_names=("index",)), bound=False)
                 result_type = receiver_type.element
             else:
-                if arguments:
+                if any(argument.type == ASTType.SPREAD_EXPRESSION for argument in member.children):
+                    self._check_call(member, FunctionType("collection.len", ()), bound=False)
+                elif arguments:
                     self._raise_error("collection.len expects no arguments", member)
                 result_type = INT64
             self._record_type(member, result_type)

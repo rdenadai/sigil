@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from src.analyzer.classes import ClassStatementAnalyzerMixin
+from src.lexer.scanners import decode_integer_literal
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.symbols import (
     ClassSymbol,
@@ -248,14 +249,11 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
         return str(value)
 
     def _constant_integer(self, node: ASTNode) -> int | None:
+        if node.type == ASTType.SPREAD_EXPRESSION and "destructuring_integer" in node.metadata:
+            return node.metadata["destructuring_integer"]
         if node.type == ASTType.INTEGER_LITERAL:
-            text = str(node.value).replace("_", "")
-            unsigned = text.lstrip("+-")
-            if unsigned.lower().startswith(("0x", "0o", "0b")):
-                return int(text, 0)
-            digits = unsigned.lstrip("0") or "0"
             try:
-                return int(("-" if text.startswith("-") else "") + digits, 10)
+                return decode_integer_literal(str(node.value))
             except ValueError:
                 self._raise_error("Integer literal is out of range", node)
                 return None

@@ -891,6 +891,21 @@ class SemanticAnalyzer(
                     self._predeclare_destructuring_constants(node.children[1], node.children[0])
                 )
                 continue
+            if node.type == ASTType.DESTRUCTURING_ASSIGNMENT:
+                constants = self._predeclare_destructuring_constants(node.children[1], node.children[0])
+                pending = [node.children[1]]
+                while pending:
+                    pattern = pending.pop()
+                    if pattern.type in {ASTType.IDENTIFIER_PATTERN, ASTType.REST_PATTERN} and pattern.value != "_":
+                        name = str(pattern.value)
+                        self._top_level_compile_time_values.pop(name, None)
+                        if name in constants:
+                            self._top_level_compile_time_values[name] = constants[name]
+                            self._predeclare_unknown_names.discard(name)
+                        else:
+                            self._predeclare_unknown_names.add(name)
+                    pending.extend(pattern.children)
+                continue
             if node.type not in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION} or not node.children:
                 continue
             self._predeclare_destructuring_constants(ASTNode(type=ASTType.WILDCARD_PATTERN), node.children[0])

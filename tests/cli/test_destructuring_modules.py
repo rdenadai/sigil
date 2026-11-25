@@ -51,6 +51,127 @@ def test_exported_tuple_constant_is_usable_in_imported_signature(tmp_path, monke
     assert not build.exists()
 
 
+@pytest.mark.parametrize("import_line,target", [("from state import first", "first"), ("import state", "state.first")])
+def test_imported_destructured_const_cannot_be_reassigned(tmp_path, monkeypatch, capsys, import_line, target):
+    (tmp_path / "state.sl").write_text("export const (first, second) = (1, 2)\n")
+    source = tmp_path / "main.sl"
+    source.write_text(f"{import_line}\nfn main() -> None:\n    {target} := 3\n")
+    monkeypatch.setattr(sys, "argv", ["sigilc", str(source), "--check", "--format=json"])
+    main_module.main()
+    payload = json.loads(capsys.readouterr().out)
+    assert any("constant" in item["message"].lower() or "immutable" in item["message"].lower() for item in payload["diagnostics"])
+
+
+def test_reexported_destructured_const_cannot_be_reassigned(tmp_path, monkeypatch, capsys):
+    (tmp_path / "state.sl").write_text("export const (first, _) = (1, 2)\n")
+    (tmp_path / "facade.sl").write_text("from state import first\nexport first\n")
+    source = tmp_path / "main.sl"
+    source.write_text("from facade import first\nfn main() -> None:\n    first := 3\n")
+    monkeypatch.setattr(sys, "argv", ["sigilc", str(source), "--check", "--format=json"])
+    main_module.main()
+    payload = json.loads(capsys.readouterr().out)
+    assert any("constant" in item["message"].lower() or "immutable" in item["message"].lower() for item in payload["diagnostics"])
+
+
+def test_destructuring_assignment_rejects_aliases_of_same_binding(tmp_path, monkeypatch, capsys):
+    (tmp_path / "state.sl").write_text("export let value = 1\n")
+    source = tmp_path / "main.sl"
+    source.write_text("from state import value as a, value as b\nfn main() -> None:\n    (a, b) := (2, 3)\n")
+    monkeypatch.setattr(sys, "argv", ["sigilc", str(source), "--check", "--format=json"])
+    main_module.main()
+    payload = json.loads(capsys.readouterr().out)
+    assert any("same binding twice" in item["message"] for item in payload["diagnostics"])
+
+
+@pytest.mark.parametrize("import_line,target", [("from state import Tail", "Tail"), ("from state import Tail as Rest", "Rest")])
+def test_record_rest_accepts_imported_destination_type(tmp_path, monkeypatch, capsys, import_line, target):
+    (tmp_path / "state.sl").write_text("export record Tail:\n    count: int32\n")
+    source = tmp_path / "main.sl"
+    source.write_text(f"""{import_line}
+record Source:
+    label: string
+    count: int32
+fn main() -> None:
+    let Source {{ label, ...rest: {target} }} = Source {{ label: 'hi', count: 42 }}
+    print(rest.count)
+""")
+    monkeypatch.setattr(sys, "argv", ["sigilc", str(source), "--check", "--format=json"])
+    main_module.main()
+    assert json.loads(capsys.readouterr().out)["diagnostics"] == []
+
+
+def test_record_spread_rejects_unrelated_same_named_imports(tmp_path, monkeypatch, capsys):
+    for name in ("first", "second"):
+        (tmp_path / f"{name}.sl").write_text("export record Box:\n    value: int32\n")
+    source = tmp_path / "main.sl"
+    source.write_text("""from first import Box as First
+from second import Box as Second
+fn main() -> None:
+    let value = Second { value: 1 }
+    let result = First { ...value }
+""")
+    monkeypatch.setattr(sys, "argv", ["sigilc", str(source), "--check", "--format=json"])
+    main_module.main()
+    payload = json.loads(capsys.readouterr().out)
+    assert any("same nominal record type" in item["message"] for item in payload["diagnostics"])
+
+
+def test_class_pattern_respects_imported_field_visibility(tmp_path, monkeypatch, capsys):
+    (tmp_path / "state.sl").write_text("export class Account:\n    balance: int32 = 7\n")
+    source = tmp_path / "main.sl"
+    source.write_text("from state import Account\nfn main() -> None:\n    let Account { balance } = Account()\n")
+    monkeypatch.setattr(sys, "argv", ["sigilc", str(source), "--check", "--format=json"])
+    main_module.main()
+    payload = json.loads(capsys.readouterr().out)
+    assert any("private attribute 'balance'" in item["message"] for item in payload["diagnostics"])
+
+
+def test_safe_access_respects_imported_field_visibility(tmp_path, monkeypatch, capsys):
+    (tmp_path / "state.sl").write_text("export class Account:\n    balance: int32 = 7\n")
+    source = tmp_path / "main.sl"
+    source.write_text("""from state import Account
+fn main() -> None:
+    let account: Option[Account] = Account()
+    let result = account?.balance
+""")
+    monkeypatch.setattr(sys, "argv", ["sigilc", str(source), "--check", "--format=json"])
+    main_module.main()
+    payload = json.loads(capsys.readouterr().out)
+    assert any("private attribute 'balance'" in item["message"] for item in payload["diagnostics"])
+
+
+def test_safe_access_respects_imported_method_visibility(tmp_path, monkeypatch, capsys):
+    (tmp_path / "state.sl").write_text("""export class Account:
+    fn secret(self) -> int32:
+        return 7
+""")
+    source = tmp_path / "main.sl"
+    source.write_text("""from state import Account
+fn main() -> None:
+    let account: Option[Account] = Account()
+    let result = account?.secret()
+""")
+    monkeypatch.setattr(sys, "argv", ["sigilc", str(source), "--check", "--format=json"])
+    main_module.main()
+    payload = json.loads(capsys.readouterr().out)
+    assert any("private method 'secret'" in item["message"] for item in payload["diagnostics"])
+
+
+def test_class_pattern_rejects_unrelated_same_named_import(tmp_path, monkeypatch, capsys):
+    for name in ("first", "second"):
+        (tmp_path / f"{name}.sl").write_text("export class Box:\n    pub value: int32 = 7\n")
+    source = tmp_path / "main.sl"
+    source.write_text("""from first import Box as First
+from second import Box as Second
+fn main() -> None:
+    let First { value } = Second()
+""")
+    monkeypatch.setattr(sys, "argv", ["sigilc", str(source), "--check", "--format=json"])
+    main_module.main()
+    payload = json.loads(capsys.readouterr().out)
+    assert any("Class pattern does not match subject" in item["message"] for item in payload["diagnostics"])
+
+
 @pytest.mark.parametrize("length", [3, 4])
 def test_assigned_imported_constant_updates_destructured_signature(tmp_path, monkeypatch, capsys, length):
     (tmp_path / "state.sl").write_text("export let (size,) = (3,)\n")

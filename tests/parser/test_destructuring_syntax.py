@@ -13,6 +13,28 @@ fn main() -> None:
 """)
 
 
+def test_call_tuple_spread_parses_in_source_order(parse):
+    ast = parse("fn main() -> None:\n    combine(1, ...values, last=4)\n")
+    call = find_first(ast, ASTType.CALL_EXPRESSION)
+    assert call is not None
+    assert [argument.type for argument in call.children] == [
+        ASTType.INTEGER_LITERAL,
+        ASTType.SPREAD_EXPRESSION,
+        ASTType.NAMED_ARGUMENT,
+    ]
+    assert call.children[1].children[0].value == "values"
+
+
+def test_coalesce_precedence_and_right_associativity(parse):
+    ast = parse("fn main() -> None:\n    let result = first ?? second ?? 2 == 2 and true\n")
+    logical = find_first(ast, ASTType.LOGICAL_EXPRESSION)
+    assert logical is not None
+    coalesce = logical.children[0]
+    assert coalesce.type == ASTType.COALESCE_EXPRESSION
+    assert coalesce.children[1].type == ASTType.COALESCE_EXPRESSION
+    assert coalesce.children[1].children[1].type == ASTType.LOGICAL_EXPRESSION
+
+
 def test_record_destructuring_parses(parse):
     parse("""
 record Point:
@@ -24,9 +46,12 @@ fn main() -> None:
 """)
 
 
-def test_const_destructuring_is_rejected(parse):
-    with pytest.raises(ExceptionGroup):
-        parse("fn main() -> None:\n    const (a, b) = (1, 2)\n")
+@pytest.mark.parametrize("keyword,is_const", [("let", False), ("const", True)])
+def test_destructuring_preserves_declaration_mutability(parse, keyword, is_const):
+    ast = parse(f"fn main() -> None:\n    {keyword} (a, b) = (1, 2)\n")
+    declaration = find_first(ast, ASTType.DESTRUCTURING_DECLARATION)
+    assert declaration is not None
+    assert declaration.metadata.get("is_const", False) is is_const
 
 
 @pytest.mark.parametrize("pattern", ["(first, ...rest, last)", "(...a, ...b)", "(...(x, y),)", "(...rest)", "(,)"])
@@ -44,3 +69,31 @@ def test_grouping_and_tuple_pattern_shapes(parse, pattern, expected):
     declaration = find_first(ast, ASTType.DESTRUCTURING_DECLARATION)
     assert declaration is not None
     assert declaration.children[1].type == expected
+
+
+def test_destructuring_assignment_is_a_statement(parse):
+    ast = parse("fn main() -> None:\n    let a = 1\n    let b = 2\n    (a, b) := (b, a)\n")
+    assignment = find_first(ast, ASTType.DESTRUCTURING_ASSIGNMENT)
+    assert assignment is not None
+    assert assignment.children[1].type == ASTType.TUPLE_PATTERN
+
+
+@pytest.mark.parametrize("pattern", ["[first, ...tail, last]", "[...a, ...b]", "[...(a, b)]"])
+def test_list_match_rejects_invalid_rest(parse, pattern):
+    with pytest.raises(ExceptionGroup):
+        parse(f"fn main() -> None:\n    let values = [1, 2]\n    match values:\n        {pattern} => print(1)\n        _ => print(0)\n")
+
+
+@pytest.mark.parametrize("pattern", ["Point { x, ...rest }", "Point { ...rest: Tail, x }", "Point { ..._, ..._ }"])
+def test_record_rest_rejects_missing_type_or_nonfinal_rest(parse, pattern):
+    with pytest.raises(ExceptionGroup):
+        parse(f"fn main() -> None:\n    let {pattern} = source\n")
+
+
+@pytest.mark.parametrize("source", [
+    "fn main() -> None:\n    let a = 1\n    let b = 2\n    let value = ((a, b) := (b, a))\n",
+    "fn main() -> None:\n    let a = 1\n    let b = 2\n    (a, b) += (1, 2)\n",
+])
+def test_destructuring_assignment_rejects_expression_and_compound_forms(parse, source):
+    with pytest.raises(ExceptionGroup):
+        parse(source)

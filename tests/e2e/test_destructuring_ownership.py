@@ -749,3 +749,38 @@ fn main() -> None:
 """,
         "hello 42\n",
     )
+
+
+@pytest.mark.skipif(
+    sys.platform != "linux" or shutil.which("opt") is None, reason="Linux and LLVM opt required for ASan"
+)
+def test_const_destructuring_preserves_managed_values(tmp_path):
+    run_asan(
+        tmp_path,
+        """record Box:
+    text: string
+fn make() -> tuple[Box, int32]:
+    return (Box { text: `hello {42}` }, 7)
+fn main() -> None:
+    const (Box { text }, value) = make()
+    print(text)
+    print(value)
+""",
+        "hello 42\n7\n",
+    )
+
+
+@pytest.mark.skipif(
+    sys.platform != "linux" or shutil.which("opt") is None, reason="Linux and LLVM opt required for ASan"
+)
+def test_exported_destructured_const_imports_with_asan(tmp_path):
+    (tmp_path / "state.sl").write_text("export const (text, number) = (`hello {42}`, 7)\n")
+    run_asan(
+        tmp_path,
+        """from state import text, number
+fn main() -> None:
+    print(text)
+    print(number)
+""",
+        "hello 42\n7\n",
+    )

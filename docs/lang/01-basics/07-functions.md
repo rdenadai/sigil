@@ -24,4 +24,18 @@ Named functions use an indented block. Lambdas are expression-bodied and use
 `lambda ... => expression`; they can capture values from their surrounding
 scope. `Callable[A, B]` describes a callable accepting `A` and returning `B`.
 
+## Fixed tuple spread
+
+**Status: partial.** See [SEP-033](../../proposals/033-surface-ergonomics.md).
+Use `...` to pass the elements of a fixed tuple as positional arguments:
+
+```sigil
+let arguments = (40, 2)
+let result = add(...arguments)
+```
+
+Arguments and spread operands evaluate once, from left to right. Fixed tuple
+spread also supports constructors, methods, and supported built-ins. Dynamic
+tuple spread is not supported.
+
 [Previous: Control flow](06-control-flow.md) | [Basics](README.md) | Next: [Built-ins](08-builtins.md)

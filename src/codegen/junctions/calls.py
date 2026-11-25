@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from llvmlite import ir
 
-from src.analyzer.symbols import ClassSymbol, ProtocolSymbol
+from src.analyzer.symbols import ClassSymbol, ProtocolSymbol, VariableSymbol
 from src.analyzer.types import (
     ArrayType,
     BOOL,
@@ -149,6 +149,8 @@ class JunctionCallsCodegenMixin:
             self._retain_managed(value, semantic_type)
         if managed or self._managed_runtime(semantic_type, "release") is not None:
             temporaries.append((value, semantic_type))
+            if not any(tracked is value for tracked, _ in getattr(self, "_expression_temporaries", ())):
+                self._track_expression_temporary(value, semantic_type)  # type: ignore[attr-defined]
 
     def _release_junction_call_temporaries(self, temporaries) -> None:
         for value, semantic_type in temporaries:
@@ -169,6 +171,7 @@ class JunctionCallsCodegenMixin:
         receiver = self._builder.load(receiver_slot, name="scalar_method_receiver")
         junction_type = JunctionType(result_type.mode, (receiver_type,))
         junction = self._emit_junction_values(result_type.mode, [(receiver, receiver_type, False)])
+        self._track_expression_temporary(junction, junction_type)  # type: ignore[attr-defined]
         slot = self._entry_alloca(self._llvm_type(junction_type), "scalar_method_receiver_junction")
         self._builder.store(junction, slot)
         index = getattr(self, "_junction_scalar_receiver_index", 0)
@@ -194,7 +197,7 @@ class JunctionCallsCodegenMixin:
                 node.metadata.pop("junction_member_plan", None)
             else:
                 node.metadata["junction_member_plan"] = previous_plan
-        self._release_managed(junction, junction_type)
+        self._release_expression_temporary(junction, junction_type)  # type: ignore[attr-defined]
         return result
 
     def _emit_junction_member_call(self, node: ASTNode) -> ir.Value:
@@ -235,6 +238,7 @@ class JunctionCallsCodegenMixin:
             raise self._error(f"Cannot lower unresolved class receiver '{receiver_name}'")
         receiver = self._builder.load(receiver_slot, name="junction_method_receiver")
         self._retain_managed(receiver, receiver_type)
+        self._track_expression_temporary(receiver, receiver_type)  # type: ignore[attr-defined]
         member_plans = plan[2]
         temporaries = []
         if is_method:
@@ -259,31 +263,62 @@ class JunctionCallsCodegenMixin:
                 first_call.metadata.get("bound_argument_source_indices", range(len(member_call.children))),
             )
             prepared = [None] * len(bound_arguments)
-            for source_index, source_argument in enumerate(member_call.children):
-                argument = (
-                    source_argument.children[0] if source_argument.type == ASTType.NAMED_ARGUMENT else source_argument
-                )
-                parameter_index = source_indices[source_index]
-                argument_type = self._substitute_type(self._node_semantic_type(argument), self._type_substitutions)
-                parameter_type = parameter_types[parameter_index]
-                if parameter_index in distributed_indices:
-                    if not isinstance(argument_type, JunctionType):
-                        raise self._error("Distributed method argument is missing its junction type")
-                    value = self._emit_expression(argument, argument_type)
-                    self._track_junction_call_temporary(argument, value, argument_type, temporaries)
-                    if argument_type.mode != result_type.mode and all(branch[0] == "member" for branch in member_plans):
-                        wrapped_type = JunctionType(result_type.mode, (argument_type,))
-                        value = self._emit_junction_values(result_type.mode, [(value, argument_type, False)])
-                        temporaries.append((value, wrapped_type))
-                        argument_type = wrapped_type
-                    prepared[parameter_index] = (value, argument_type, None, True)
+            source_index = 0
+            for source_argument in member_call.children:
+                spread = source_argument.type == ASTType.SPREAD_EXPRESSION
+                if spread:
+                    items = source_argument.metadata["spread_items"]
+                    values, owned = self._emit_call_arguments(  # type: ignore[attr-defined]
+                        [source_argument],
+                        items,
+                        argument_types=tuple(
+                            self._node_semantic_type(item)  # type: ignore[attr-defined]
+                            if source_indices[source_index + offset] in distributed_indices
+                            else parameter_types[source_indices[source_index + offset]]
+                            for offset, item in enumerate(items)
+                        ),
+                        source_indices=list(range(len(items))),
+                    )
+                    temporaries.extend(owned)
                 else:
-                    value = self._emit_expression(argument, parameter_type)
-                    value = self._coerce_junction_argument(self._builder, value, argument_type, parameter_type)
-                    slot = self._entry_alloca(self._llvm_type(parameter_type), "junction_method_argument_value")
-                    self._builder.store(value, slot)
-                    prepared[parameter_index] = (None, parameter_type, slot, False)
-                    self._track_junction_call_temporary(argument, value, parameter_type, temporaries)
+                    items = [
+                        source_argument.children[0]
+                        if source_argument.type == ASTType.NAMED_ARGUMENT
+                        else source_argument
+                    ]
+                    values = [None]
+                for argument, value in zip(items, values, strict=True):
+                    parameter_index = source_indices[source_index]
+                    source_index += 1
+                    argument_type = self._substitute_type(self._node_semantic_type(argument), self._type_substitutions)
+                    parameter_type = parameter_types[parameter_index]
+                    if parameter_index in distributed_indices:
+                        if not isinstance(argument_type, JunctionType):
+                            raise self._error("Distributed method argument is missing its junction type")
+                        if not spread:
+                            value = self._emit_expression(argument, argument_type)
+                            self._track_junction_call_temporary(argument, value, argument_type, temporaries)
+                        if argument_type.mode != result_type.mode and all(
+                            branch[0] == "member" for branch in member_plans
+                        ):
+                            wrapped_type = JunctionType(result_type.mode, (argument_type,))
+                            value = self._emit_junction_values(result_type.mode, [(value, argument_type, False)])
+                            temporaries.append((value, wrapped_type))
+                            argument_type = wrapped_type
+                        prepared[parameter_index] = (value, argument_type, None, True)
+                    else:
+                        if not spread:
+                            value = self._emit_expression(argument, parameter_type)
+                        else:
+                            argument_type = parameter_type
+                        value = self._coerce_junction_argument(self._builder, value, argument_type, parameter_type)
+                        slot = self._entry_alloca(
+                            self._result_payload_llvm_type(parameter_type), "junction_method_argument_value"
+                        )
+                        self._builder.store(value, slot)
+                        prepared[parameter_index] = (None, parameter_type, slot, False)
+                        if not spread:
+                            self._track_junction_call_temporary(argument, value, parameter_type, temporaries)
             for parameter_index, argument in enumerate(bound_arguments):
                 if prepared[parameter_index] is not None:
                     continue
@@ -291,7 +326,9 @@ class JunctionCallsCodegenMixin:
                 argument_type = self._substitute_type(self._node_semantic_type(argument), self._type_substitutions)
                 value = self._emit_expression(argument, parameter_type)
                 value = self._coerce_junction_argument(self._builder, value, argument_type, parameter_type)
-                slot = self._entry_alloca(self._llvm_type(parameter_type), "junction_method_argument_value")
+                slot = self._entry_alloca(
+                    self._result_payload_llvm_type(parameter_type), "junction_method_argument_value"
+                )
                 self._builder.store(value, slot)
                 prepared[parameter_index] = (None, parameter_type, slot, False)
                 self._track_junction_call_temporary(argument, value, parameter_type, temporaries)
@@ -559,7 +596,7 @@ class JunctionCallsCodegenMixin:
             name="junction_method_result",
         )
         self._release_junction_call_temporaries(temporaries)
-        self._release_managed(receiver, receiver_type)
+        self._release_expression_temporary(receiver, receiver_type)  # type: ignore[attr-defined]
         return result
 
     def _emit_junction_collection_method_callback(
@@ -827,7 +864,7 @@ class JunctionCallsCodegenMixin:
         for input_index, expected_index in enumerate(argument_order):
             semantic_type = argument_types[input_index]
             address = builder.load(builder.gep(callback.args[0], [ir.Constant(ir.IntType(32), input_index)]))
-            typed_address = builder.bitcast(address, self._llvm_type(semantic_type).as_pointer())
+            typed_address = builder.bitcast(address, self._result_payload_llvm_type(semantic_type).as_pointer())
             value = builder.load(typed_address)
             arguments[expected_index] = self._coerce_junction_argument(
                 builder, value, semantic_type, expected_types[expected_index]
@@ -1217,7 +1254,7 @@ class JunctionCallsCodegenMixin:
             else:
                 value = self._emit_expression(argument, parameter_type)
                 value = self._coerce_junction_argument(self._builder, value, argument_type, parameter_type)
-                slot = self._entry_alloca(self._llvm_type(parameter_type), "junction_callable_argument")
+                slot = self._entry_alloca(self._result_payload_llvm_type(parameter_type), "junction_callable_argument")
                 self._builder.store(value, slot)
                 prepared[index + 1] = (None, parameter_type, slot, False)
                 self._track_junction_call_temporary(argument, value, parameter_type, temporaries)
@@ -1435,7 +1472,9 @@ class JunctionCallsCodegenMixin:
         symbol = node.metadata.get("resolved_symbol") or self._analysis["symbols"].get(str(node.value))
         result_type = self._node_semantic_type(node)
         is_constructor = isinstance(symbol, ClassSymbol)
-        is_closure = bool(node.metadata.get("local_function"))
+        is_closure = bool(node.metadata.get("local_function")) or isinstance(symbol, VariableSymbol)
+        if is_closure:
+            node.metadata["local_function"] = True
         signature = node.metadata.get("specialized_signature", getattr(symbol, "type", None))
         if is_constructor:
             if not isinstance(result_type, JunctionType):
@@ -1474,25 +1513,49 @@ class JunctionCallsCodegenMixin:
         prepared = [None] * len(bound_arguments)
         temporaries = []
         source_indices = node.metadata.get("bound_argument_source_indices", range(len(node.children)))
-        for source_index, argument in enumerate(node.children):
-            if argument.type == ASTType.NAMED_ARGUMENT:
-                argument = argument.children[0]
-            index = source_indices[source_index]
-            argument_type = self._node_semantic_type(argument)
-            parameter_type = parameter_types[index]
-            if index in distributed_indices:
-                if not isinstance(argument_type, JunctionType):
-                    raise self._error("Distributed call argument is missing its junction type")
-                value = self._emit_expression(argument, argument_type)
-                prepared[index] = (value, argument_type, None, True)
-                self._track_junction_call_temporary(argument, value, argument_type, temporaries)
+        source_index = 0
+        for source in node.children:
+            spread = source.type == ASTType.SPREAD_EXPRESSION
+            if spread:
+                items = source.metadata["spread_items"]
+                values, owned = self._emit_call_arguments(  # type: ignore[attr-defined]
+                    [source],
+                    items,
+                    argument_types=tuple(
+                        self._node_semantic_type(item)  # type: ignore[attr-defined]
+                        if source_indices[source_index + offset] in distributed_indices
+                        else parameter_types[source_indices[source_index + offset]]
+                        for offset, item in enumerate(items)
+                    ),
+                    source_indices=list(range(len(items))),
+                )
+                temporaries.extend(owned)
             else:
-                value = self._emit_expression(argument, parameter_type)
-                value = self._coerce_junction_argument(self._builder, value, argument_type, parameter_type)
-                slot = self._entry_alloca(self._llvm_type(parameter_type), "junction_call_argument")
-                self._builder.store(value, slot)
-                prepared[index] = (None, parameter_type, slot, False)
-                self._track_junction_call_temporary(argument, value, parameter_type, temporaries)
+                items = [source.children[0] if source.type == ASTType.NAMED_ARGUMENT else source]
+                values = [None]
+            for argument, value in zip(items, values, strict=True):
+                index = source_indices[source_index]
+                source_index += 1
+                argument_type = self._node_semantic_type(argument)
+                parameter_type = parameter_types[index]
+                if index in distributed_indices:
+                    if not isinstance(argument_type, JunctionType):
+                        raise self._error("Distributed call argument is missing its junction type")
+                    if not spread:
+                        value = self._emit_expression(argument, argument_type)
+                        self._track_junction_call_temporary(argument, value, argument_type, temporaries)
+                    prepared[index] = (value, argument_type, None, True)
+                else:
+                    if not spread:
+                        value = self._emit_expression(argument, parameter_type)
+                    else:
+                        argument_type = parameter_type
+                    value = self._coerce_junction_argument(self._builder, value, argument_type, parameter_type)
+                    slot = self._entry_alloca(self._result_payload_llvm_type(parameter_type), "junction_call_argument")
+                    self._builder.store(value, slot)
+                    prepared[index] = (None, parameter_type, slot, False)
+                    if not spread:
+                        self._track_junction_call_temporary(argument, value, parameter_type, temporaries)
         runtime_order = list(source_indices)
         runtime_order.extend(index for index in range(len(bound_arguments)) if index not in runtime_order)
 
@@ -1510,7 +1573,7 @@ class JunctionCallsCodegenMixin:
             else:
                 value = self._emit_expression(argument, parameter_type)
                 value = self._coerce_junction_argument(self._builder, value, argument_type, parameter_type)
-                slot = self._entry_alloca(self._llvm_type(parameter_type), "junction_call_argument")
+                slot = self._entry_alloca(self._result_payload_llvm_type(parameter_type), "junction_call_argument")
                 self._builder.store(value, slot)
                 prepared[index] = (None, parameter_type, slot, False)
                 self._track_junction_call_temporary(argument, value, parameter_type, temporaries)
@@ -1524,7 +1587,7 @@ class JunctionCallsCodegenMixin:
                 self._substitute_type(argument, self._type_substitutions) for argument in type_arguments
             )
             generic_slot = self._generic_local_slots.get((declaration_id, specialized_arguments))
-            closure_slot = generic_slot or self._locals.get(str(node.value))
+            closure_slot = generic_slot or self._junction_receiver_slot(str(node.value))
             if closure_slot is None:
                 raise self._error(f"Cannot lower unresolved local function '{node.value}'")
             closure = self._builder.load(closure_slot, name="junction_closure")
@@ -1797,7 +1860,7 @@ class JunctionCallsCodegenMixin:
             semantic_type = argument_types[parameter_index]
             address = builder.gep(callback.args[0], [ir.Constant(ir.IntType(32), runtime_index)])
             address = builder.load(address)
-            typed_address = builder.bitcast(address, self._llvm_type(semantic_type).as_pointer())
+            typed_address = builder.bitcast(address, self._result_payload_llvm_type(semantic_type).as_pointer())
             value = builder.load(typed_address)
             arguments[parameter_index] = self._coerce_junction_argument(
                 builder, value, semantic_type, expected_argument_types[parameter_index]

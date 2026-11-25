@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any, cast
+
 from llvmlite import ir
 
 from src.analyzer.symbols import RecordSymbol
@@ -256,6 +258,8 @@ class RecordCodegenMixin:
         return layout
 
     def _emit_record_literal(self, node: ASTNode, semantic_type: object) -> ir.Value:
+        if any(field.type == ASTType.SPREAD_EXPRESSION for field in node.children):
+            return self._emit_record_spread(node, semantic_type)
         layout_name = self._record_layout_name(semantic_type)
         fields = self._record_fields[layout_name]
         field_types = self._record_field_types[layout_name]
@@ -339,6 +343,49 @@ class RecordCodegenMixin:
             self._type_substitutions = previous
         return value
 
+    def _emit_record_spread(self: Any, node: ASTNode, semantic_type: object) -> ir.Value:
+        layout = self._record_layout_name(semantic_type)
+        fields = self._record_fields[layout]
+        kinds = cast(dict[str, SemanticType], self._record_field_types[layout])
+        owned: dict[str, ir.Value] = {}
+        temporary_start = len(getattr(self, "_expression_temporaries", ()))
+        for contribution in node.children:
+            spread = contribution.type == ASTType.SPREAD_EXPRESSION
+            source = contribution.children[0]
+            name = str(contribution.value)
+            kind = cast(SemanticType, semantic_type) if spread else kinds[name]
+            raw = self._emit_expression(source, kind)
+            contributions = fields if spread else {name: fields[name]}
+            for field_name, index in contributions.items():
+                field_type = kinds[field_name]
+                field_value = self._builder.extract_value(raw, index) if spread else raw
+                if not spread and self._record_field_requires_copy(field_type):
+                    field_value = self._copy_frozen_record_field(field_value, field_type, retain_borrowed=True)
+                    if self._type_ops_contains_complex(field_type):  # type: ignore[attr-defined]
+                        snapshot = field_value
+                        field_value = self._acquire_value(snapshot, field_type)  # type: ignore[attr-defined]
+                        self._release_managed(snapshot, field_type)  # type: ignore[attr-defined]
+                else:
+                    field_value = self._acquire_value(field_value, field_type)  # type: ignore[attr-defined]
+                if field_name in owned:
+                    self._release_expression_temporary(owned[field_name], field_type)  # type: ignore[attr-defined]
+                owned[field_name] = field_value
+                self._track_expression_temporary(field_value, field_type)  # type: ignore[attr-defined]
+            if source.metadata.get("owned_typeops_result"):
+                self._release_expression_temporary(raw, kind)  # type: ignore[attr-defined]
+            elif source.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS, ASTType.ASSIGNMENT_EXPRESSION}:
+                if self._is_raw_typeops_literal(source):  # type: ignore[attr-defined]
+                    self._release_raw_typeops_argument(source, raw, kind)  # type: ignore[attr-defined]
+                else:
+                    self._release_managed(raw, kind)  # type: ignore[attr-defined]
+        result = ir.Constant(self._record_types[layout], None)
+        for name, index in fields.items():
+            result = self._builder.insert_value(result, owned[name], index)
+        self._handoff_aggregate_owners(  # type: ignore[attr-defined]
+            node, [(node, owned[name], kinds[name]) for name in fields], start=temporary_start
+        )
+        return result
+
     def _copy_frozen_record_field(
         self, value: ir.Value, semantic_type: SemanticType, *, retain_borrowed: bool = False
     ) -> ir.Value:
@@ -359,6 +406,13 @@ class RecordCodegenMixin:
             )
             return self._builder.call(runtime, (value,), name="array_field_copy")
         elif isinstance(semantic_type, TupleType):
+            if semantic_type.variadic:
+                runtime = self.module.globals.get("sigil_tuple_copy_frozen") or ir.Function(  # type: ignore[attr-defined]
+                    self.module,  # type: ignore[attr-defined]
+                    ir.FunctionType(ir.IntType(8).as_pointer(), (ir.IntType(8).as_pointer(),)),
+                    name="sigil_tuple_copy_frozen",
+                )
+                return self._builder.call(runtime, (value,), name="tuple_field_copy")  # type: ignore[attr-defined]
             result = ir.Constant(self._llvm_type(semantic_type), None)
             for index, child_type in enumerate(semantic_type.elements):
                 child = self._builder.extract_value(value, index)
@@ -478,7 +532,9 @@ class RecordCodegenMixin:
                 semantic_type.error
             )
         if isinstance(semantic_type, TupleType):
-            return any(self._record_field_requires_copy(element) for element in semantic_type.elements)
+            return semantic_type.variadic or any(
+                self._record_field_requires_copy(element) for element in semantic_type.elements
+            )
         if isinstance(semantic_type, RecordType) or (
             isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, RecordType)
         ):

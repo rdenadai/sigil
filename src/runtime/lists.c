@@ -134,6 +134,39 @@ sigil_list *sigil_list_copy_frozen(const sigil_list *source) {
     return NULL;
 }
 
+sigil_list *sigil_list_tail(const sigil_list *source, uint64_t start) {
+    if (source == NULL || start > source->length) abort();
+    sigil_list *tail = sigil_list_new(&source->ops, NULL, 0);
+    if (tail == NULL) abort();
+    uint64_t length = source->length - start;
+    if (length == 0) return tail;
+    tail->data = sigil_payload_alloc(&tail->ops, length);
+    if (tail->data == NULL) {
+        sigil_list_release(tail);
+        abort();
+    }
+    tail->capacity = length;
+    for (uint64_t i = 0; i < length; ++i) {
+        void *destination = sigil_list_at(tail, i);
+        memcpy(destination, sigil_list_at(source, start + i), (size_t)tail->ops.size);
+        if (tail->ops.retain != NULL) tail->ops.retain(destination);
+        tail->length = i + 1;
+    }
+    return tail;
+}
+
+sigil_tuple *sigil_tuple_tail(const sigil_tuple *tuple) {
+    const sigil_list *source = (const sigil_list *)tuple;
+    if (source == NULL || source->length <= 1) return NULL;
+    sigil_list *tail = sigil_list_new(&source->ops, sigil_list_at(source, 1), source->length - 1);
+    if (tail == NULL) abort();
+    if (!sigil_list_freeze(tail)) {
+        sigil_list_release(tail);
+        abort();
+    }
+    return (sigil_tuple *)tail;
+}
+
 sigil_list *sigil_list_retype(const sigil_list *source, const sigil_type_ops *target_ops,
                               void (*convert)(const void *source, void *target)) {
     if (source == NULL || target_ops == NULL || convert == NULL) abort();
@@ -283,6 +316,15 @@ uint8_t sigil_list_append(sigil_list *list, const void *value) {
     free(temporary);
     ++list->length;
     ++list->mutation_version;
+    return 1;
+}
+
+uint8_t sigil_list_extend(sigil_list *list, const sigil_list *source) {
+    if (list == NULL || source == NULL || list == source) return 0;
+    if (list->ops.size != source->ops.size || list->ops.alignment != source->ops.alignment) return 0;
+    for (uint64_t i = 0; i < source->length; ++i) {
+        if (!sigil_list_append(list, sigil_list_at(source, i))) return 0;
+    }
     return 1;
 }
 

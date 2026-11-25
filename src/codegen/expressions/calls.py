@@ -301,6 +301,47 @@ class CallsCodegenMixin:
                 receiver = self._builder.load(global_value, name=receiver_name)
             else:
                 raise self._error(f"Cannot lower unresolved class receiver '{node.value}'")
+        if (
+            isinstance(receiver_type, (ArrayType, CollectionType, MapType))
+            and member.type == ASTType.CALL_EXPRESSION
+            and any(child.type == ASTType.SPREAD_EXPRESSION for child in member.children)
+        ):
+            self._retain_managed(receiver, receiver_type)
+            self._track_expression_temporary(receiver, receiver_type)  # type: ignore[attr-defined]
+            arguments, temporaries = self._emit_call_arguments(
+                member.children,
+                member.metadata.get("bound_arguments"),
+                member.metadata.get("bound_argument_names"),
+                member.metadata.get("bound_argument_defaults"),
+                argument_types=member.metadata.get("bound_argument_types"),
+                source_indices=member.metadata.get("bound_argument_source_indices"),
+            )
+            types = member.metadata["bound_argument_types"]
+            synthetic = []
+            previous_defaults = self._default_values
+            self._default_values = dict(previous_defaults)
+            for index, (value, kind) in enumerate(zip(arguments, types, strict=True)):
+                argument = ASTNode(type=ASTType.IDENTIFIER, value=f"$collection_spread_{index}")
+                self._analysis["node_types"][id(argument)] = kind
+                self._default_values[str(argument.value)] = value
+                synthetic.append(argument)
+            call = ASTNode(type=member.type, value=member.value, children=synthetic, token=member.token)
+            call.metadata = {**member.metadata, "bound_arguments": synthetic}
+            access = ASTNode(type=node.type, value=node.value, children=[call], token=node.token)
+            access.metadata = dict(node.metadata)
+            try:
+                result = self._emit_member_access(
+                    access, receiver, receiver_type, receiver_slot_override, borrowed_result=borrowed_result
+                )
+            finally:
+                self._default_values = previous_defaults
+                for argument in synthetic:
+                    self._analysis["node_types"].pop(id(argument), None)
+            if access.metadata.get("owned_typeops_result"):
+                node.metadata["owned_typeops_result"] = True
+            self._release_call_temporaries(temporaries)
+            self._release_expression_temporary(receiver, receiver_type)  # type: ignore[attr-defined]
+            return result
         if self._protocol_value_type(receiver_type):
             protocol_name = self._protocol_global_name(receiver_type)
             protocol = self._analysis["symbols"].get(protocol_name) or self._symbol_by_codegen_name(protocol_name)
@@ -348,6 +389,10 @@ class CallsCodegenMixin:
                 receiver_type if isinstance(parameter, TypeParameterType) else parameter
                 for parameter in signature.parameters[1:]
             )
+            retain_receiver = any(child.type == ASTType.SPREAD_EXPRESSION for child in member.children)
+            if retain_receiver:
+                self._retain_managed(receiver, receiver_type)
+                self._track_expression_temporary(receiver, receiver_type)  # type: ignore[attr-defined]
             arguments, temporaries = self._emit_call_arguments(
                 member.children,
                 member.metadata.get("bound_arguments"),
@@ -373,11 +418,16 @@ class CallsCodegenMixin:
                 else self._protocol_return_llvm_type(signature.returns, protocol.type)
                 if isinstance(signature.returns, (TypeParameterType, OptionType))
                 else self._llvm_type(return_type),
-                [ir.IntType(8).as_pointer(), *[self._llvm_type(parameter) for parameter in argument_types]],
+                [
+                    ir.IntType(8).as_pointer(),
+                    *[self._result_payload_llvm_type(parameter) for parameter in argument_types],
+                ],
             )
             callee = self._builder.bitcast(pointer, function_type.as_pointer(), name="protocol_method")
             result = self._builder.call(callee, [data, *arguments], name="protocol_call")
             self._release_call_temporaries(temporaries)
+            if retain_receiver:
+                self._release_expression_temporary(receiver, receiver_type)  # type: ignore[attr-defined]
             return result
         if isinstance(receiver_type, EntryType) and member.type != ASTType.CALL_EXPRESSION:
             field_name = str(member.value)
@@ -761,7 +811,7 @@ class CallsCodegenMixin:
                     self.module,
                     ir.FunctionType(
                         self._llvm_type(return_type),
-                        [receiver.type, *[self._llvm_type(parameter) for parameter in parameter_types]],
+                        [receiver.type, *[self._result_payload_llvm_type(parameter) for parameter in parameter_types]],
                     ),
                     name=f"{layout_name}.{member.value}.{method_suffix}",
                 )
@@ -769,6 +819,10 @@ class CallsCodegenMixin:
             raise self._error(f"Cannot lower unresolved method '{member.value}'")
         if receiver.type != function.function_type.args[0]:
             receiver = self._builder.bitcast(receiver, function.function_type.args[0], name="base_receiver")
+        retain_receiver = any(child.type == ASTType.SPREAD_EXPRESSION for child in member.children)
+        if retain_receiver:
+            self._retain_managed(receiver, receiver_type)
+            self._track_expression_temporary(receiver, receiver_type)  # type: ignore[attr-defined]
         arguments, temporaries = self._emit_call_arguments(
             member.children,
             member.metadata.get("bound_arguments"),
@@ -795,6 +849,8 @@ class CallsCodegenMixin:
         if method_suffix and node.value != "super" and slot_key not in self._vtable_slots.get(layout_name, {}):
             result = self._builder.call(function, arguments, name="generic_method_call")
             self._release_call_temporaries(temporaries)
+            if retain_receiver:
+                self._release_expression_temporary(receiver, receiver_type)  # type: ignore[attr-defined]
             return self._mark_owned_typeops_result(node, result)
         if node.value != "super":
             pointer = ir.IntType(8).as_pointer()
@@ -824,6 +880,8 @@ class CallsCodegenMixin:
         else:
             result = self._builder.call(function, arguments, name="method_call")
         self._release_call_temporaries(temporaries)
+        if retain_receiver:
+            self._release_expression_temporary(receiver, receiver_type)  # type: ignore[attr-defined]
         return self._mark_owned_typeops_result(node, result)
 
     def _trap_on_runtime_failure(self, result, name: str) -> None:
@@ -962,17 +1020,89 @@ class CallsCodegenMixin:
         source_nodes = nodes
         if bound_arguments is not None and source_indices is None:
             source_nodes = bound_arguments
+        has_spread = any(node.type == ASTType.SPREAD_EXPRESSION for node in source_nodes)
         previous_defaults = self._default_values
         previous_default_types = self._default_types
         self._default_values = dict(previous_defaults)
         self._default_types = dict(previous_default_types)
         evaluated: list[ir.Value | None] = [None] * len(bound_arguments or source_nodes)
-        for source_index, node in enumerate(source_nodes):
+        source_offset = 0
+        for node in source_nodes:
+            if node.type == ASTType.SPREAD_EXPRESSION:
+                tuple_node = node.children[0]
+                tuple_type = self._substitute_type(self._node_semantic_type(node), self._type_substitutions)
+                tuple_value = self._emit_expression(tuple_node)
+                for offset, element_type in enumerate(tuple_type.elements):
+                    parameter_index = source_indices[source_offset] if source_indices is not None else source_offset
+                    source_offset += 1
+                    element = self._builder.extract_value(tuple_value, offset)
+                    element = self._acquire_value(element, element_type)  # type: ignore[attr-defined]
+                    evaluated[parameter_index] = element
+                    temporary = (element, element_type)
+                    temporaries.append(temporary)
+                    self._track_expression_temporary(*temporary)  # type: ignore[attr-defined]
+                    expected_type = (
+                        self._substitute_type(argument_types[parameter_index], self._type_substitutions)  # type: ignore[attr-defined]
+                        if argument_types is not None
+                        else None
+                    )
+                    if expected_type == BOOL and isinstance(element_type, JunctionType):
+                        reference = ASTNode(type=ASTType.IDENTIFIER, value="$spread_bool", token=node.token)
+                        self._analysis["node_types"][id(reference)] = element_type  # type: ignore[attr-defined]
+                        self._default_values[str(reference.value)] = element
+                        try:
+                            element = self._emit_expression(reference, BOOL)  # type: ignore[attr-defined]
+                        finally:
+                            self._default_values.pop(str(reference.value), None)
+                            self._analysis["node_types"].pop(id(reference), None)  # type: ignore[attr-defined]
+                        evaluated[parameter_index] = element
+                    elif (
+                        isinstance(expected_type, TupleType)
+                        and expected_type.variadic
+                        and isinstance(element_type, TupleType)
+                        and not element_type.variadic
+                    ):
+                        element = self._fixed_to_variadic_tuple(element, element_type, expected_type)
+                        temporary = (element, expected_type)
+                        temporaries.append(temporary)
+                        self._track_expression_temporary(*temporary)  # type: ignore[attr-defined]
+                        evaluated[parameter_index] = element
+                    elif (
+                        isinstance(expected_type, JunctionType)
+                        and isinstance(element_type, JunctionType)
+                        and expected_type != element_type
+                    ):
+                        converted = self._emit_junction_retype(element, element_type, expected_type)
+                        if converted is None:
+                            raise self._error("Cannot convert spread junction to parameter type")
+                        element = converted
+                        temporary = (element, expected_type)
+                        temporaries.append(temporary)
+                        self._track_expression_temporary(*temporary)  # type: ignore[attr-defined]
+                        evaluated[parameter_index] = element
+                    elif expected_type is not None and not isinstance(expected_type, TypeParameterType):
+                        element = self._coerce_junction_argument(  # type: ignore[attr-defined]
+                            self._builder, element, element_type, expected_type
+                        )
+                        evaluated[parameter_index] = element
+                    if bound_names is not None:
+                        self._default_values[bound_names[parameter_index]] = element
+                if tuple_node.metadata.get("owned_typeops_result"):
+                    self._release_expression_temporary(tuple_value, tuple_type)  # type: ignore[attr-defined]
+                elif tuple_node.type not in {
+                    ASTType.IDENTIFIER,
+                    ASTType.CLASS_MEMBER_ACCESS,
+                    ASTType.ASSIGNMENT_EXPRESSION,
+                }:
+                    self._release_managed(tuple_value, tuple_type)  # type: ignore[attr-defined]
+                    getattr(self, "_pending_tuple_owners", {}).pop(id(tuple_node), None)
+                continue
             if node.type == ASTType.NAMED_ARGUMENT:
-                parameter_index = source_indices[source_index] if source_indices is not None else source_index
+                parameter_index = source_indices[source_offset] if source_indices is not None else source_offset
                 node = node.children[0]
             else:
-                parameter_index = source_indices[source_index] if source_indices is not None else source_index
+                parameter_index = source_indices[source_offset] if source_indices is not None else source_offset
+            source_offset += 1
             expected_type = argument_types[parameter_index] if argument_types is not None else None
             argument = self._emit_expression(node, expected_type)
             argument = self._acquire_member_argument(node, argument, expected_type)
@@ -1020,6 +1150,15 @@ class CallsCodegenMixin:
                     temporaries.append(temporary)
                     if not any(value is argument for value, _ in getattr(self, "_expression_temporaries", ())):
                         self._track_expression_temporary(*temporary)
+            if has_spread and not any(value is argument for value, _ in temporaries):
+                semantic_type = expected_type or self._node_semantic_type(node)  # type: ignore[attr-defined]
+                argument = self._acquire_value(argument, semantic_type)  # type: ignore[attr-defined]
+                evaluated[parameter_index] = argument
+                temporary = (argument, semantic_type)
+                temporaries.append(temporary)
+                self._track_expression_temporary(*temporary)  # type: ignore[attr-defined]
+            if bound_names is not None and parameter_index < len(bound_names):
+                self._default_values[bound_names[parameter_index]] = argument
         self._default_values = {}
         self._default_types = {}
         if default_receiver is not None:

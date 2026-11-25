@@ -316,8 +316,17 @@ class JunctionCodegenMixin:
         self._builder.store(source, slot)
         self._locals[name] = slot
         self._local_semantic_types[name] = source_type
+        if node.metadata.get("junction_scalar_receiver_distributed") and not self._junction_expression_is_borrowed(
+            source_node
+        ):
+            if not any(value is source for value, _ in getattr(self, "_expression_temporaries", ())):
+                self._track_expression_temporary(source, source_type)
         try:
-            result = super()._emit_expression(node, expected_type)
+            result = (
+                self._emit_scalar_receiver_distributed_method(node)
+                if node.metadata.get("junction_scalar_receiver_distributed")
+                else super()._emit_expression(node, expected_type)
+            )
         finally:
             if previous_slot is None:
                 self._locals.pop(name, None)
@@ -1728,7 +1737,7 @@ class JunctionCodegenMixin:
         elif self._protocol_value_type(protocol_type):
             class_type = source_type
             payload = source
-            option_layers: list[tuple[OptionType, ir.Value]] = []
+            option_layers = []
             option_type = target_type
             while isinstance(option_type, OptionType) and isinstance(class_type, OptionType):
                 option_layers.append((option_type, builder.extract_value(payload, 0)))
@@ -1848,6 +1857,41 @@ class JunctionCodegenMixin:
         return junction
 
     def _emit_builtin_print(self, node: ASTNode) -> ir.Value:
+        spread_arguments = node.metadata.get("builtin_spread_arguments")
+        if spread_arguments is not None:
+            argument_type = self._node_semantic_type(spread_arguments[0])  # type: ignore[attr-defined]
+            temporaries = []
+            values = []
+            position = 0
+            for source in node.children:
+                length = len(source.metadata["spread_items"]) if source.type == ASTType.SPREAD_EXPRESSION else 1
+                group = spread_arguments[position : position + length]
+                emitted, owned = self._emit_call_arguments(  # type: ignore[attr-defined]
+                    [source],
+                    group,
+                    argument_types=tuple(self._node_semantic_type(item) for item in group),  # type: ignore[attr-defined]
+                    source_indices=list(range(length)),
+                )
+                temporaries.extend(owned)
+                for value in emitted:
+                    if not any(tracked is value for tracked, _ in owned):
+                        value = self._acquire_value(value, argument_type)  # type: ignore[attr-defined]
+                        temporary = (value, argument_type)
+                        temporaries.append(temporary)
+                        self._track_expression_temporary(*temporary)  # type: ignore[attr-defined]
+                    values.append(value)
+                position += length
+            argument = ASTNode(type=ASTType.IDENTIFIER, value="$spread_print_value", token=node.token)
+            self._analysis["node_types"][id(argument)] = argument_type  # type: ignore[attr-defined]
+            previous_defaults = self._default_values  # type: ignore[has-type]
+            self._default_values = {**previous_defaults, str(argument.value): values[0]}
+            try:
+                result = self._emit_builtin_print(ASTNode(type=node.type, value=node.value, children=[argument]))
+            finally:
+                self._default_values = previous_defaults
+                self._analysis["node_types"].pop(id(argument), None)  # type: ignore[attr-defined]
+            self._release_call_temporaries(temporaries)  # type: ignore[attr-defined]
+            return result
         if len(node.children) != 1:
             raise self._error("print requires exactly one argument")
         semantic_type = self._node_semantic_type(node.children[0])
@@ -1872,7 +1916,9 @@ class JunctionCodegenMixin:
             or self._junction_member_expression_owned(node.children[0])
             or node.children[0].metadata.get("junction_member_write_result_owned")
         ):
-            if node.children[0].metadata.get("owned_typeops_result"):
+            if node.children[0].metadata.get("owned_typeops_result") or any(
+                tracked is value for tracked, _ in getattr(self, "_expression_temporaries", ())
+            ):
                 self._release_expression_temporary(value, semantic_type)  # type: ignore[attr-defined]
             else:
                 self._release_managed(value, semantic_type)
