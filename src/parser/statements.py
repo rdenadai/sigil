@@ -477,13 +477,16 @@ class StatementParserMixin(DeclarationStatementParserMixin):
                 )
             final_arm = arms[-1]
             final_pattern = final_arm.children[0]
-            tuple_rest = final_pattern.type == ASTType.TUPLE_PATTERN and any(
-                child.type == ASTType.REST_PATTERN for child in final_pattern.children
+            rest_pattern = final_pattern
+            while rest_pattern.type == ASTType.BINDING_PATTERN:
+                rest_pattern = rest_pattern.children[0]
+            tuple_rest = rest_pattern.type == ASTType.TUPLE_PATTERN and any(
+                child.type == ASTType.REST_PATTERN for child in rest_pattern.children
             )
             list_rest = (
-                final_pattern.type == ASTType.LIST_PATTERN
-                and len(final_pattern.children) == 1
-                and final_pattern.children[0].type == ASTType.REST_PATTERN
+                rest_pattern.type == ASTType.LIST_PATTERN
+                and len(rest_pattern.children) == 1
+                and rest_pattern.children[0].type == ASTType.REST_PATTERN
             )
             if final_pattern.type != ASTType.WILDCARD_PATTERN and not tuple_rest and not list_rest:
                 raise ParserError(

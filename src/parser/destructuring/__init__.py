@@ -39,8 +39,15 @@ class DestructuringParserMixin:
         return left
 
     def _list_literal_element(self: Parser) -> ASTNode:  # type: ignore[misc]
-        token = self._accept({TokenLiteral.ELLIPSIS})
-        if token:
+        current = self._current_token()
+        following = self._next_token()
+        if (
+            current is not None
+            and current.type == TokenLiteral.ELLIPSIS
+            and following is not None
+            and following.type not in {TokenDelimiter.COMMA, TokenDelimiter.RBRACKET}
+        ):
+            token = self._accept({TokenLiteral.ELLIPSIS})
             return ASTNode(type=ASTType.SPREAD_EXPRESSION, children=[self._expression()], token=token)
         return self._expression()
 

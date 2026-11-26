@@ -13,6 +13,14 @@ fn main() -> None:
 """)
 
 
+@pytest.mark.parametrize(("subject", "pattern"), [("(1, 2)", "(head, ...tail)"), ("[1, 2]", "[...tail]")])
+def test_aliased_final_rest_pattern_parses(parse, subject, pattern):
+    parse(f"""fn main() -> None:
+    match {subject}:
+        {pattern} as whole => print(whole)
+""")
+
+
 def test_call_tuple_spread_parses_in_source_order(parse):
     ast = parse("fn main() -> None:\n    combine(1, ...values, last=4)\n")
     call = find_first(ast, ASTType.CALL_EXPRESSION)
@@ -23,6 +31,12 @@ def test_call_tuple_spread_parses_in_source_order(parse):
         ASTType.NAMED_ARGUMENT,
     ]
     assert call.children[1].children[0].value == "values"
+
+
+@pytest.mark.parametrize("source", ["fn main() -> None:\n    print(...)\n", "fn main() -> None:\n    let x = [...]\n"])
+def test_bare_ellipsis_remains_an_expression(parse, source):
+    ast = parse(source)
+    assert find_first(ast, ASTType.ELLIPSIS_LITERAL) is not None
 
 
 def test_coalesce_precedence_and_right_associativity(parse):
@@ -81,7 +95,9 @@ def test_destructuring_assignment_is_a_statement(parse):
 @pytest.mark.parametrize("pattern", ["[first, ...tail, last]", "[...a, ...b]", "[...(a, b)]"])
 def test_list_match_rejects_invalid_rest(parse, pattern):
     with pytest.raises(ExceptionGroup):
-        parse(f"fn main() -> None:\n    let values = [1, 2]\n    match values:\n        {pattern} => print(1)\n        _ => print(0)\n")
+        parse(
+            f"fn main() -> None:\n    let values = [1, 2]\n    match values:\n        {pattern} => print(1)\n        _ => print(0)\n"
+        )
 
 
 @pytest.mark.parametrize("pattern", ["Point { x, ...rest }", "Point { ...rest: Tail, x }", "Point { ..._, ..._ }"])
@@ -90,10 +106,13 @@ def test_record_rest_rejects_missing_type_or_nonfinal_rest(parse, pattern):
         parse(f"fn main() -> None:\n    let {pattern} = source\n")
 
 
-@pytest.mark.parametrize("source", [
-    "fn main() -> None:\n    let a = 1\n    let b = 2\n    let value = ((a, b) := (b, a))\n",
-    "fn main() -> None:\n    let a = 1\n    let b = 2\n    (a, b) += (1, 2)\n",
-])
+@pytest.mark.parametrize(
+    "source",
+    [
+        "fn main() -> None:\n    let a = 1\n    let b = 2\n    let value = ((a, b) := (b, a))\n",
+        "fn main() -> None:\n    let a = 1\n    let b = 2\n    (a, b) += (1, 2)\n",
+    ],
+)
 def test_destructuring_assignment_rejects_expression_and_compound_forms(parse, source):
     with pytest.raises(ExceptionGroup):
         parse(source)

@@ -55,7 +55,12 @@ class CallableParserMixin:
         """Parse a positional or named call argument."""
         token = self._current_token()
         next_token = self._next_token()
-        if token is not None and token.type == TokenLiteral.ELLIPSIS:
+        if (
+            token is not None
+            and token.type == TokenLiteral.ELLIPSIS
+            and next_token is not None
+            and next_token.type not in {TokenDelimiter.COMMA, TokenDelimiter.RPAREN}
+        ):
             self._advance()  # type: ignore[attr-defined]
             return ASTNode(type=ASTType.SPREAD_EXPRESSION, children=[self._expression()], token=token)  # type: ignore[attr-defined]
         if (
