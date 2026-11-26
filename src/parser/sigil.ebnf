@@ -200,7 +200,9 @@ result_pattern = ( "Ok" | "Err" ), lparen, pattern, rparen;
 wildcard_pattern = placeholder;
 binding_pattern = pattern, "as", identifier;
 range_pattern = pattern_atom, ( range_operator ), pattern_atom;
-tuple_pattern = lparen, [ pattern, { comma, pattern }, [ comma, binding_rest ], [ comma ]
+tuple_pattern = lparen, [ pattern, comma,
+                         [ pattern, { comma, pattern }, [ comma, binding_rest ], [ comma ]
+                         | binding_rest, [ comma ] ]
                        | binding_rest, comma ], rparen;
 list_pattern = lbracket, [ pattern, { comma, pattern }, [ comma, binding_rest ], [ comma ]
                          | binding_rest, [ comma ] ], rbracket;

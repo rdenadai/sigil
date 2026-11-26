@@ -147,6 +147,18 @@ class CallableAnalyzerMixin:
                     arguments.append(visited)
                     if multi_spread and node.value in {"range", "take", "skip"}:
                         builtin_integer_snapshots[id(visited)] = self._constant_integer(visited)
+            if node.value in {"print", "abs", "min", "max"}:
+                for spread in spreads:
+                    self._validate_destructuring_literals(spread.children[0], spread)  # type: ignore[attr-defined]
+            if node.value in {"Ok", "Err"} and expected_result is not None:
+                payload = expected_result.success if node.value == "Ok" else expected_result.error
+                position = 0
+                for argument in arguments:
+                    if argument.type == ASTType.SPREAD_EXPRESSION:
+                        self._contextualize_spread_literals(argument, (payload,), position)  # type: ignore[attr-defined]
+                        position += len(self._call_spread_items(argument))  # type: ignore[attr-defined]
+                    else:
+                        position += 1
             if multi_spread:
                 arguments = [
                     item

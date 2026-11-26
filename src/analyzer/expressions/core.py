@@ -42,6 +42,7 @@ from src.analyzer.types import (
     RecordType,
     ResultType,
     SemanticType,
+    TupleType,
     TypeParameterType,
     UnknownType,
     can_assign,
@@ -874,6 +875,9 @@ class ExpressionAnalyzerMixin(
         position = 0
         for child in node.children:
             if child.type == ASTType.SPREAD_EXPRESSION:
+                if not isinstance(self._node_type(child), TupleType):
+                    self._safe_visit(child)
+                self._contextualize_spread_literals(child, parameters, position)  # type: ignore[attr-defined]
                 arguments.extend(self._call_spread_items(child))  # type: ignore[attr-defined]
                 position += len(self._call_spread_items(child))  # type: ignore[attr-defined]
                 continue
@@ -893,6 +897,10 @@ class ExpressionAnalyzerMixin(
                 )
             finally:
                 self._expected_expression_type = previous
+            if index is not None and index < len(parameters):
+                wrapper = ASTNode(type=ASTType.TUPLE_LITERAL, children=[value], token=value.token)
+                spread = ASTNode(type=ASTType.SPREAD_EXPRESSION, children=[wrapper], token=value.token)
+                self._contextualize_spread_literals(spread, (parameters[index],), 0)  # type: ignore[attr-defined]
         bound_arguments: list[ASTNode | None] = [None] * len(parameters)
         supplied = [False] * len(parameters)
         source_indices: list[int] = []

@@ -6,7 +6,22 @@ from typing import TYPE_CHECKING, cast
 
 from llvmlite import ir
 
-from src.analyzer.types import BOOL, COMPLEX, NONE, ClassType, GenericType, OptionType, SemanticType, TupleType
+from src.analyzer.types import (
+    BOOL,
+    COMPLEX,
+    NONE,
+    ArrayType,
+    ClassType,
+    CollectionType,
+    GenericType,
+    JunctionType,
+    MapType,
+    OptionType,
+    RecordType,
+    ResultType,
+    SemanticType,
+    TupleType,
+)
 from src.parser.schema import ASTNode, ASTType
 
 if TYPE_CHECKING:
@@ -104,22 +119,55 @@ class DestructuringCodegenMixin:
         self._builder.branch(merge)
         self._builder.position_at_end(none_block)
         temporary_start = len(getattr(self, "_expression_temporaries", ()))
-        fallback = self._emit_expression(right_node, semantic_type)
-        fallback = self._coerce_option_payload(
-            fallback, semantic_type, node=right_node, source_type=self._node_semantic_type(right_node)
+        source_type = self._substitute_type(self._node_semantic_type(right_node), self._type_substitutions)
+        emission_type = (
+            source_type
+            if isinstance(source_type, OptionType)
+            and isinstance(semantic_type, OptionType)
+            and source_type != semantic_type
+            or source_type == NONE
+            and isinstance(semantic_type, OptionType)
+            or isinstance(source_type, (CollectionType, MapType, ArrayType, TupleType, ResultType))
+            and isinstance(semantic_type, OptionType)
+            or isinstance(source_type, CollectionType)
+            and isinstance(semantic_type, CollectionType)
+            and source_type != semantic_type
+            or isinstance(source_type, MapType)
+            and isinstance(semantic_type, MapType)
+            and source_type != semantic_type
+            or isinstance(source_type, ArrayType)
+            and isinstance(semantic_type, ArrayType)
+            and source_type != semantic_type
+            or isinstance(source_type, ResultType)
+            and isinstance(semantic_type, ResultType)
+            and source_type != semantic_type
+            else semantic_type
         )
-        acquired_fallback = self._acquire_value(fallback, semantic_type)
+        fallback = self._emit_expression(right_node, emission_type)
+        if source_type == NONE and isinstance(semantic_type, OptionType):
+            acquired_fallback = ir.Constant(self._llvm_type(semantic_type), None)
+            release_type = source_type
+        elif source_type == NONE and isinstance(fallback.type, ir.VoidType):
+            acquired_fallback = ir.Constant(ir.IntType(8), 0)
+            release_type = source_type
+        elif fallback.type == self._llvm_type(source_type) and source_type != semantic_type:
+            acquired_fallback = self._prepare_destructuring_assignment_value(fallback, source_type, semantic_type)
+            release_type = source_type
+        else:
+            fallback = self._coerce_option_payload(fallback, semantic_type, node=right_node, source_type=source_type)
+            acquired_fallback = self._acquire_value(fallback, semantic_type)
+            release_type = semantic_type
         if right_node.metadata.get("owned_typeops_result"):
-            self._release_expression_temporary(fallback, semantic_type)
+            self._release_expression_temporary(fallback, release_type)
         elif self._member_access_returns_call(right_node) or right_node.type not in {
             ASTType.IDENTIFIER,
             ASTType.CLASS_MEMBER_ACCESS,
             ASTType.ASSIGNMENT_EXPRESSION,
         }:
             if self._is_raw_typeops_literal(right_node):
-                self._release_raw_typeops_argument(right_node, fallback, semantic_type)
+                self._release_raw_typeops_argument(right_node, fallback, release_type)
             else:
-                self._release_managed(fallback, semantic_type)
+                self._release_managed(fallback, release_type)
         for temporary, kind in reversed(getattr(self, "_expression_temporaries", [])[temporary_start:]):
             self._release_expression_temporary(temporary, kind)
         none_end = self._builder.block
@@ -229,6 +277,150 @@ class DestructuringCodegenMixin:
                     self._release_managed(old, target_type)
                 self._builder.store(self._builder.load(slots[name]), target)
 
+    def _prepare_destructuring_assignment_value(  # type: ignore[misc]
+        self: CodeGenerator, value: ir.Value, source_type: SemanticType, target_type: SemanticType
+    ) -> ir.Value:
+        if self._protocol_value_type(target_type) and (
+            isinstance(source_type, RecordType)
+            or isinstance(source_type, GenericType)
+            and isinstance(source_type.base, RecordType)
+        ):
+            source_slot = self._entry_alloca(value.type, "assignment_record_source")
+            target_slot = self._entry_alloca(self._llvm_type(target_type), "assignment_protocol_target")
+            self._builder.store(value, source_slot)
+            convert = self._emit_junction_member_retype_callback(source_type, target_type, preserve_frozen=True)
+            self._builder.call(convert, (self._void_pointer(source_slot), self._void_pointer(target_slot)))
+            return self._builder.load(target_slot)
+        if (
+            isinstance(source_type, JunctionType)
+            and isinstance(target_type, JunctionType)
+            and source_type != target_type
+        ):
+            return self._emit_junction_retype(value, source_type, target_type)
+        if isinstance(source_type, ResultType) and isinstance(target_type, ResultType) and source_type != target_type:
+            tag = self._builder.extract_value(value, 0)
+            function = self._builder.function
+            success = function.append_basic_block("assignment_result_success")
+            error = function.append_basic_block("assignment_result_error")
+            merge = function.append_basic_block("assignment_result_merge")
+            self._builder.cbranch(self._builder.icmp_unsigned("==", tag, ir.Constant(tag.type, 1)), success, error)
+            incoming = []
+            for block, index, source_kind, target_kind in (
+                (success, 1, source_type.success, target_type.success),
+                (error, 2, source_type.error, target_type.error),
+            ):
+                self._builder.position_at_end(block)
+                payload = self._builder.extract_value(value, index)
+                payload = self._prepare_destructuring_assignment_value(payload, source_kind, target_kind)
+                converted = ir.Constant(self._llvm_type(target_type), None)
+                converted = self._builder.insert_value(converted, tag, 0)
+                converted = self._builder.insert_value(converted, payload, index)
+                incoming.append((converted, self._builder.block))
+                self._builder.branch(merge)
+            self._builder.position_at_end(merge)
+            result = self._builder.phi(self._llvm_type(target_type))
+            for converted, block in incoming:
+                result.add_incoming(converted, block)
+            return result
+        if isinstance(source_type, OptionType) and isinstance(target_type, OptionType) and source_type != target_type:
+            present = self._builder.extract_value(value, 0)
+            function = self._builder.function
+            some = function.append_basic_block("assignment_option_some")
+            none = function.append_basic_block("assignment_option_none")
+            merge = function.append_basic_block("assignment_option_merge")
+            self._builder.cbranch(present, some, none)
+            self._builder.position_at_end(some)
+            payload = self._builder.extract_value(value, 1)
+            payload = self._prepare_destructuring_assignment_value(payload, source_type.inner, target_type.inner)
+            converted = ir.Constant(self._llvm_type(target_type), None)
+            converted = self._builder.insert_value(converted, present, 0)
+            converted = self._builder.insert_value(converted, payload, 1)
+            some_end = self._builder.block
+            self._builder.branch(merge)
+            self._builder.position_at_end(none)
+            none_end = self._builder.block
+            self._builder.branch(merge)
+            self._builder.position_at_end(merge)
+            result = self._builder.phi(self._llvm_type(target_type))
+            result.add_incoming(converted, some_end)
+            result.add_incoming(ir.Constant(self._llvm_type(target_type), None), none_end)
+            return result
+        if isinstance(target_type, OptionType) and not isinstance(source_type, OptionType) and source_type != NONE:
+            payload = self._prepare_destructuring_assignment_value(value, source_type, target_type.inner)
+            result = ir.Constant(self._llvm_type(target_type), None)
+            result = self._builder.insert_value(result, ir.Constant(ir.IntType(1), 1), 0)
+            return self._builder.insert_value(result, payload, 1)
+        if isinstance(source_type, TupleType) and isinstance(target_type, TupleType):
+            if target_type.variadic and not source_type.variadic:
+                return self._fixed_to_variadic_tuple(value, source_type, target_type)
+            if not source_type.variadic and not target_type.variadic and source_type != target_type:
+                result = ir.Constant(self._llvm_type(target_type), None)
+                for index, (source_element, target_element) in enumerate(
+                    zip(source_type.elements, target_type.elements, strict=True)
+                ):
+                    item = self._builder.extract_value(value, index)
+                    item = self._prepare_destructuring_assignment_value(item, source_element, target_element)
+                    result = self._builder.insert_value(result, item, index)
+                return result
+        source_item_type: SemanticType | None = None
+        target_item_type: SemanticType | None = None
+        if (
+            isinstance(target_type, CollectionType)
+            and isinstance(source_type, CollectionType)
+            and target_type.name.startswith("list[")
+            and source_type.name.startswith("list[")
+            and target_type.element != source_type.element
+        ):
+            source_item_type, target_item_type = source_type.element, target_type.element
+        elif (
+            isinstance(target_type, TupleType)
+            and target_type.variadic
+            and isinstance(source_type, TupleType)
+            and source_type.variadic
+            and source_type.elements[0] != target_type.elements[0]
+        ):
+            source_item_type, target_item_type = source_type.elements[0], target_type.elements[0]
+        if source_item_type is not None and target_item_type is not None:
+            pointer = ir.IntType(8).as_pointer()
+            runtime = self.module.globals.get("sigil_list_retype_preserving") or ir.Function(
+                self.module,
+                ir.FunctionType(pointer, (pointer, pointer, pointer)),
+                name="sigil_list_retype_preserving",
+            )
+            convert = self._emit_junction_member_retype_callback(
+                source_item_type, target_item_type, preserve_frozen=True
+            )
+            return self._builder.call(
+                runtime,
+                (value, self._type_ops_descriptor(target_item_type).bitcast(pointer), convert.bitcast(pointer)),
+            )
+        if source_type != target_type and (
+            isinstance(source_type, MapType)
+            and isinstance(target_type, MapType)
+            or isinstance(source_type, ArrayType)
+            and isinstance(target_type, ArrayType)
+            or isinstance(source_type, CollectionType)
+            and isinstance(target_type, CollectionType)
+            and source_type.name.startswith("set[")
+            and target_type.name.startswith("set[")
+        ):
+            source_slot = self._entry_alloca(value.type, "assignment_retype_source")
+            target_slot = self._entry_alloca(self._llvm_type(target_type), "assignment_retype_target")
+            self._builder.store(value, source_slot)
+            convert = self._emit_junction_member_retype_callback(source_type, target_type, preserve_frozen=True)
+            self._builder.call(convert, (self._void_pointer(source_slot), self._void_pointer(target_slot)))
+            return self._builder.load(target_slot)
+        target_llvm = self._llvm_type(target_type)
+        if (
+            isinstance(value.type, ir.IntType)
+            and isinstance(target_llvm, ir.IntType)
+            and value.type.width > target_llvm.width
+        ):
+            value = self._builder.trunc(value, target_llvm)
+        else:
+            value = self._coerce_junction_argument(self._builder, value, source_type, target_type)
+        return self._acquire_value(value, target_type)
+
     def _bind_destructuring(  # type: ignore[misc]
         self: CodeGenerator,
         pattern: ASTNode,
@@ -246,16 +438,7 @@ class DestructuringCodegenMixin:
             name = str(pattern.value)
             if assignment:
                 target_type = self._substitute_type(pattern.metadata["resolved_symbol"].type, self._type_substitutions)
-                if (
-                    isinstance(target_type, TupleType)
-                    and target_type.variadic
-                    and isinstance(semantic_type, TupleType)
-                    and not semantic_type.variadic
-                ):
-                    value = self._fixed_to_variadic_tuple(value, semantic_type, target_type)
-                else:
-                    value = self._coerce_junction_argument(self._builder, value, semantic_type, target_type)
-                    value = self._acquire_value(value, target_type)
+                value = self._prepare_destructuring_assignment_value(value, semantic_type, target_type)
                 self._builder.store(value, slots[name])
                 return value
             if not transfer:

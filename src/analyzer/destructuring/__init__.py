@@ -5,8 +5,21 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, RecordSymbol, VariableSymbol, qualified_codegen_name
-from src.analyzer.types import NONE, ClassType, GenericType, OptionType, RecordType, SemanticType, TupleType
+from src.analyzer.types import (
+    INT8,
+    INT32,
+    INT64,
+    NONE,
+    ClassType,
+    CollectionType,
+    GenericType,
+    OptionType,
+    RecordType,
+    SemanticType,
+    TupleType,
+)
 from src.analyzer.schema import TypeMismatchError
+from src.lexer.token import TokenKeyword, TokenOperator
 from src.parser.schema import ASTNode, ASTType
 
 if TYPE_CHECKING:
@@ -165,6 +178,7 @@ class DestructuringAnalyzerMixin:
         node.children[0] = value
         if len(self.diagnostics) != errors_before:
             return
+        self._contextualize_assignment_literals(pattern, value)
         self._validate_destructuring_literals(value, node)
         bindings: dict[str, tuple[SemanticType, ASTNode]] = {}
         self._destructuring_bindings(pattern, self._node_type(value), bindings)
@@ -176,6 +190,8 @@ class DestructuringAnalyzerMixin:
             pending.extend(current.children)
         seen: set[int] = set()
         targets = []
+        constants = self._destructuring_constant_values(pattern, value)
+        literal_constants = self._destructuring_literal_values(pattern, value)
         for name, (value_type, leaf) in bindings.items():
             symbol = self.current_scope.lookup(name)
             if not isinstance(symbol, VariableSymbol):
@@ -187,13 +203,63 @@ class DestructuringAnalyzerMixin:
                 self._raise_error(f"Cannot assign to constant variable '{name}'", leaf)
             if not symbol.is_initialized:
                 self._raise_error(f"Cannot reassign uninitialized variable '{name}'", leaf)
-            if not self._is_assignable(symbol.type, value_type, leaf):
+            constant = literal_constants.get(name)
+            narrowing = (
+                symbol.type in {INT8, INT32, INT64} and value_type in {INT8, INT32, INT64} and constant is not None
+            )
+            if narrowing:
+                self._validate_literal_range(symbol.type, leaf, node, integer_snapshot=(constant,))
+            if not self._is_assignable(symbol.type, value_type, leaf) and not narrowing:
                 self._raise_error(f"Cannot assign {value_type} to {symbol.type}", leaf)
             leaf.metadata["resolved_symbol"] = symbol
             targets.append((name, symbol))
-        constants = self._destructuring_constant_values(pattern, value)
         for name, symbol in targets:
             symbol.compile_time_integer = constants.get(name)
+
+    def _contextualize_assignment_literals(self: SemanticAnalyzer, pattern: ASTNode, value: ASTNode) -> None:  # type: ignore[misc]
+        if pattern.type == ASTType.TUPLE_PATTERN and value.type == ASTType.TUPLE_LITERAL:
+            for child, item in zip(pattern.children, value.children):
+                self._contextualize_assignment_literals(child, item)
+            self._record_type(value, TupleType(tuple(self._node_type(child) for child in value.children)))
+        elif pattern.type == ASTType.IDENTIFIER_PATTERN and value.type == ASTType.LIST_LITERAL and not value.children:
+            symbol = self.current_scope.lookup(str(pattern.value))
+            if isinstance(symbol, VariableSymbol) and isinstance(symbol.type, CollectionType):
+                if symbol.type.name.startswith("list["):
+                    self._record_type(value, symbol.type)
+        elif pattern.type == ASTType.IDENTIFIER_PATTERN and (
+            value.type == ASTType.INTEGER_LITERAL
+            or value.type == ASTType.UNARY_EXPRESSION
+            and len(value.children) == 1
+            and value.children[0].type == ASTType.INTEGER_LITERAL
+        ):
+            symbol = self.current_scope.lookup(str(pattern.value))
+            if isinstance(symbol, VariableSymbol) and symbol.type == INT64:
+                self._record_type(value, INT64)
+                if value.type == ASTType.UNARY_EXPRESSION:
+                    self._record_type(value.children[0], INT64)
+
+    def _destructuring_literal_values(self: SemanticAnalyzer, pattern: ASTNode, value: ASTNode) -> dict[str, int]:  # type: ignore[misc]
+        if pattern.type == ASTType.IDENTIFIER_PATTERN:
+
+            def immutable_expression(expression: ASTNode) -> bool:
+                if expression.type == ASTType.INTEGER_LITERAL:
+                    return True
+                if expression.type == ASTType.IDENTIFIER:
+                    symbol = self.current_scope.lookup(str(expression.value))
+                    return isinstance(symbol, VariableSymbol) and not symbol.is_mutable
+                return expression.type in {ASTType.UNARY_EXPRESSION, ASTType.BINARY_EXPRESSION} and all(
+                    immutable_expression(child) for child in expression.children
+                )
+
+            number = self._constant_integer(value) if immutable_expression(value) else None
+            return {str(pattern.value): number} if number is not None else {}
+        if pattern.type == ASTType.TUPLE_PATTERN and value.type == ASTType.TUPLE_LITERAL:
+            return {
+                name: number
+                for child, item in zip(pattern.children, value.children)
+                for name, number in self._destructuring_literal_values(child, item).items()
+            }
+        return {}
 
     def _destructuring_constant_values(self: SemanticAnalyzer, pattern: ASTNode, value: ASTNode) -> dict[str, int]:  # type: ignore[misc]
         if pattern.type == ASTType.IDENTIFIER_PATTERN:
@@ -212,6 +278,24 @@ class DestructuringAnalyzerMixin:
     def _predeclare_destructuring_constants(self: SemanticAnalyzer, pattern: ASTNode, value: ASTNode) -> dict[str, int]:  # type: ignore[misc]
         if value.type == ASTType.LAMBDA_EXPRESSION:
             return {}
+        if (
+            value.type == ASTType.LOGICAL_EXPRESSION
+            and value.value in {TokenKeyword.AND, TokenKeyword.OR}
+            and value.children[0].type == ASTType.BOOLEAN_LITERAL
+        ):
+            pending = [value.children[1]]
+            has_junction = False
+            while pending:
+                child = pending.pop()
+                if child.type == ASTType.JUNCTION_LITERAL:
+                    has_junction = True
+                    break
+                pending.extend(child.children)
+            left = str(value.children[0].value).lower()
+            if not has_junction and (
+                value.value == TokenKeyword.AND and left == "false" or value.value == TokenKeyword.OR and left == "true"
+            ):
+                return {}
         if value.type in {ASTType.COALESCE_EXPRESSION, ASTType.SAFE_MEMBER_EXPRESSION}:
             self._predeclare_destructuring_constants(ASTNode(type=ASTType.WILDCARD_PATTERN), value.children[0])
             conditional_before = self._top_level_compile_time_values.copy()
@@ -282,18 +366,55 @@ class DestructuringAnalyzerMixin:
                 child = patterns[index] if index < len(patterns) else ASTNode(type=ASTType.WILDCARD_PATTERN)
                 constants.update(self._predeclare_destructuring_constants(child, item))
             return constants
+        if (
+            value.type == ASTType.UNARY_EXPRESSION
+            and value.value in {TokenOperator.INCREMENT, TokenOperator.DECREMENT}
+            and value.children[0].type == ASTType.IDENTIFIER
+        ):
+            target = value.children[0]
+            previous_integer = self._constant_integer(target)
+            value.metadata["predeclare_postfix"] = previous_integer
+            name = str(target.value)
+            symbol = self.current_scope.lookup(name)
+            aliases = (
+                [alias for alias, candidate in self.current_scope.symbols.items() if candidate is symbol]
+                if symbol is not None
+                else [name]
+            )
+            for alias in aliases:
+                if previous_integer is None:
+                    self._top_level_compile_time_values.pop(alias, None)
+                    self._predeclare_unknown_names.add(alias)
+                else:
+                    self._top_level_compile_time_values[alias] = previous_integer + (
+                        1 if value.value == TokenOperator.INCREMENT else -1
+                    )
+                    self._predeclare_unknown_names.discard(alias)
+            return (
+                {str(pattern.value): previous_integer}
+                if pattern.type == ASTType.IDENTIFIER_PATTERN and previous_integer is not None
+                else {}
+            )
         for child in value.children:
             self._predeclare_destructuring_constants(ASTNode(type=ASTType.WILDCARD_PATTERN), child)
         if value.type == ASTType.ASSIGNMENT_EXPRESSION and len(value.children) == 2:
             target, right = value.children
             if target.type == ASTType.IDENTIFIER:
                 number = self._constant_integer(right) if value.token and value.token.value in {"=", ":="} else None
-                self._top_level_compile_time_values.pop(str(target.value), None)
-                if number is not None:
-                    self._top_level_compile_time_values[str(target.value)] = number
-                    self._predeclare_unknown_names.discard(str(target.value))
-                else:
-                    self._predeclare_unknown_names.add(str(target.value))
+                name = str(target.value)
+                symbol = self.current_scope.lookup(name)
+                aliases = (
+                    [alias for alias, candidate in self.current_scope.symbols.items() if candidate is symbol]
+                    if symbol is not None
+                    else [name]
+                )
+                for alias in aliases:
+                    self._top_level_compile_time_values.pop(alias, None)
+                    if number is not None:
+                        self._top_level_compile_time_values[alias] = number
+                        self._predeclare_unknown_names.discard(alias)
+                    else:
+                        self._predeclare_unknown_names.add(alias)
         if pattern.type == ASTType.IDENTIFIER_PATTERN and value.type == ASTType.IDENTIFIER:
             name = str(value.value)
             if name in self._top_level_compile_time_values:

@@ -3,8 +3,8 @@
 **Status: implemented.** See [SEP-002](../../proposals/002-variables.md).
 
 Use `let` for a binding and `const` for a constant. A type annotation is
-optional when the initializer gives the analyzer enough information. `:=` is a
-short declaration form. Existing mutable bindings can be assigned with `=`.
+optional when the initializer gives the analyzer enough information. Use `=`
+for the first write and `:=` to reassign an initialized mutable binding.
 
 ```sigil
 fn main() -> None:
@@ -19,9 +19,9 @@ containing function or block. See
 [`02-variables.sl`](../../examples/01-basics/02-variables.sl).
 
 `let` bindings are assignable in current programs; `const` expresses a value
-that must not be reassigned. `:=` is useful for a short local declaration, but
-it does not bypass type checking. Reassigning a value with an incompatible type
-is rejected during semantic analysis.
+that must not be reassigned. Scalar `:=` is an expression; destructuring `:=`
+is a statement. Reassigning a value with an incompatible type is rejected
+during semantic analysis.
 
 Tuple, record, and class values can be destructured with `let` or `const`. A final `...rest`
 captures the remaining elements of a fixed tuple as another fixed tuple:

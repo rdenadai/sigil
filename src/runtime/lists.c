@@ -2,6 +2,7 @@
 
 #include <stdio.h>
 #include <inttypes.h>
+#include <stdbool.h>
 
 struct sigil_list {
     uint64_t refcount;
@@ -167,8 +168,8 @@ sigil_tuple *sigil_tuple_tail(const sigil_tuple *tuple) {
     return (sigil_tuple *)tail;
 }
 
-sigil_list *sigil_list_retype(const sigil_list *source, const sigil_type_ops *target_ops,
-                              void (*convert)(const void *source, void *target)) {
+static sigil_list *sigil_list_retype_impl(const sigil_list *source, const sigil_type_ops *target_ops,
+                                          void (*convert)(const void *source, void *target), bool preserve_frozen) {
     if (source == NULL || target_ops == NULL || convert == NULL) abort();
     sigil_list *result = sigil_list_new(target_ops, NULL, 0);
     if (result == NULL) sigil_abort_oom();
@@ -184,11 +185,21 @@ sigil_list *sigil_list_retype(const sigil_list *source, const sigil_type_ops *ta
             result->length = index + 1;
         }
     }
-    if (!sigil_list_freeze(result)) {
+    if ((!preserve_frozen || source->frozen) && !sigil_list_freeze(result)) {
         sigil_list_release(result);
         abort();
     }
     return result;
+}
+
+sigil_list *sigil_list_retype(const sigil_list *source, const sigil_type_ops *target_ops,
+                              void (*convert)(const void *source, void *target)) {
+    return sigil_list_retype_impl(source, target_ops, convert, false);
+}
+
+sigil_list *sigil_list_retype_preserving(const sigil_list *source, const sigil_type_ops *target_ops,
+                                         void (*convert)(const void *source, void *target)) {
+    return sigil_list_retype_impl(source, target_ops, convert, true);
 }
 
 void sigil_list_retain(sigil_list *list) {
@@ -419,8 +430,8 @@ sigil_set *sigil_set_copy_frozen(const sigil_set *source) {
     return NULL;
 }
 
-sigil_set *sigil_set_retype(const sigil_set *source, const sigil_type_ops *target_ops,
-                            void (*convert)(const void *source, void *target)) {
+static sigil_set *sigil_set_retype_impl(const sigil_set *source, const sigil_type_ops *target_ops,
+                                        void (*convert)(const void *source, void *target), bool preserve_frozen) {
     if (source == NULL || target_ops == NULL || convert == NULL) abort();
     sigil_set *result = sigil_set_new(target_ops, NULL, 0);
     if (result == NULL) sigil_abort_oom();
@@ -440,11 +451,21 @@ sigil_set *sigil_set_retype(const sigil_set *source, const sigil_type_ops *targe
         if (target_ops->release != NULL) target_ops->release(value);
     }
     free(value);
-    if (!sigil_set_freeze(result)) {
+    if ((!preserve_frozen || source->list->frozen) && !sigil_set_freeze(result)) {
         sigil_set_release(result);
         abort();
     }
     return result;
+}
+
+sigil_set *sigil_set_retype(const sigil_set *source, const sigil_type_ops *target_ops,
+                            void (*convert)(const void *, void *)) {
+    return sigil_set_retype_impl(source, target_ops, convert, false);
+}
+
+sigil_set *sigil_set_retype_preserving(const sigil_set *source, const sigil_type_ops *target_ops,
+                                       void (*convert)(const void *, void *)) {
+    return sigil_set_retype_impl(source, target_ops, convert, true);
 }
 
 void sigil_set_retain(sigil_set *set) { if (set != NULL) ++set->refcount; }

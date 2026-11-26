@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from llvmlite import ir
 
-from src.analyzer.types import BOOL, CollectionType
+from src.analyzer.types import BOOL, CollectionType, MapType, OptionType
 from src.parser.schema import ASTNode, ASTType
 from src.lexer.scanners import decode_string_value
 
@@ -127,7 +127,11 @@ class CollectionCodegenMixin:
             )
             if isinstance(source_type, CollectionType) and source_type.element != element:
                 self._emit_converted_list_spread(result, value, source_type.element, element)
-                if source.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS, ASTType.ASSIGNMENT_EXPRESSION}:
+                if source.type not in {
+                    ASTType.IDENTIFIER,
+                    ASTType.CLASS_MEMBER_ACCESS,
+                    ASTType.ASSIGNMENT_EXPRESSION,
+                } or self._member_access_returns_call(source):  # type: ignore[attr-defined]
                     self._release_expression_temporary(value, source_type)  # type: ignore[attr-defined]
                 continue
             runtime_name = "sigil_list_extend" if spread else "sigil_list_append"
@@ -137,12 +141,21 @@ class CollectionCodegenMixin:
             else:
                 storage_type = self._collection_element_llvm_type(element)
                 storage = self._entry_alloca(storage_type, "spread_list_element")
-                stored = self._builder.zext(value, storage_type) if element == BOOL else value
+                value_type = self._substitute_type(  # type: ignore[attr-defined]
+                    self._analysis["node_types"].get(id(source)),  # type: ignore[attr-defined]
+                    self._type_substitutions,  # type: ignore[attr-defined]
+                )
+                converted = self._coerce_junction_argument(self._builder, value, value_type, element)  # type: ignore[attr-defined]
+                stored = self._builder.zext(converted, storage_type) if element == BOOL else converted  # type: ignore[attr-defined]
                 self._builder.store(stored, storage)
                 argument = self._void_pointer(storage)
             status = self._builder.call(runtime, (result, argument))
             self._trap_on_runtime_failure(status, "spread_list")  # type: ignore[attr-defined]
-            if source.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS, ASTType.ASSIGNMENT_EXPRESSION}:
+            if source.type not in {
+                ASTType.IDENTIFIER,
+                ASTType.CLASS_MEMBER_ACCESS,
+                ASTType.ASSIGNMENT_EXPRESSION,
+            } or self._member_access_returns_call(source):  # type: ignore[attr-defined]
                 kind = self._analysis["node_types"].get(id(source)) if spread else element
                 if source.metadata.get("owned_typeops_result"):
                     self._release_expression_temporary(value, kind)  # type: ignore[attr-defined]
@@ -181,12 +194,27 @@ class CollectionCodegenMixin:
         value = self._builder.load(source_slot)
         if source_type == BOOL:
             value = self._builder.trunc(value, ir.IntType(1))
-        converted = self._coerce_junction_argument(self._builder, value, source_type, target_type)
-        if target_type == BOOL:
-            converted = self._builder.zext(converted, ir.IntType(8))
-        self._builder.store(converted, target_slot)
+        nested_collection = (
+            isinstance(source_type, CollectionType)
+            and isinstance(target_type, CollectionType)
+            or isinstance(source_type, MapType)
+            and isinstance(target_type, MapType)
+            or isinstance(source_type, OptionType)
+            and isinstance(target_type, OptionType)
+        )
+        if nested_collection:
+            convert = self._emit_junction_member_retype_callback(source_type, target_type)
+            self._builder.call(convert, (self._void_pointer(source_slot), self._void_pointer(target_slot)))
+            converted = self._builder.load(target_slot)
+        else:
+            converted = self._coerce_junction_argument(self._builder, value, source_type, target_type)
+            if target_type == BOOL:
+                converted = self._builder.zext(converted, ir.IntType(8))
+            self._builder.store(converted, target_slot)
         status = self._builder.call(append, (target, self._void_pointer(target_slot)))
         self._trap_on_runtime_failure(status, "spread_convert_append")  # type: ignore[attr-defined]
+        if nested_collection:
+            self._release_expression_temporary(converted, target_type)  # type: ignore[attr-defined]
         self._release_managed(value, source_type)
         self._builder.store(self._builder.add(position, ir.Constant(count_type, 1)), index)
         self._builder.branch(condition)
@@ -273,6 +301,7 @@ class CollectionCodegenMixin:
 
     def _fixed_to_variadic_tuple(self, value, source_type, target_type):
         children = []
+        converted_values = []
         previous_defaults = self._default_values
         self._default_values = dict(previous_defaults)
         for index, kind in enumerate(source_type.elements):
@@ -280,13 +309,15 @@ class CollectionCodegenMixin:
             element_type = target_type.elements[0]
             self._analysis["node_types"][id(child)] = element_type
             element = self._builder.extract_value(value, index)
-            self._default_values[str(child.value)] = self._coerce_junction_argument(
-                self._builder, element, kind, element_type
-            )
+            converted = self._prepare_destructuring_assignment_value(element, kind, element_type)
+            self._default_values[str(child.value)] = converted
+            converted_values.append(converted)
             children.append(child)
         try:
             return self._emit_tuple(ASTNode(type=ASTType.TUPLE_LITERAL, children=children), target_type.elements[0])
         finally:
+            for converted in converted_values:
+                self._release_expression_temporary(converted, target_type.elements[0])
             self._default_values = previous_defaults
             for child in children:
                 self._analysis["node_types"].pop(id(child), None)

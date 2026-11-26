@@ -89,8 +89,11 @@ class MatchCodegenMixin:
             )
 
     def _emit_match_expression(self, node: ASTNode, expected_type=None) -> ir.Value:
-        subject_type = self._analysis["node_types"][id(node.value)]
-        result_semantic_type = expected_type or self._analysis["node_types"][id(node)]  # type: ignore[attr-defined]
+        subject_type = self._substitute_type(self._analysis["node_types"][id(node.value)], self._type_substitutions)  # type: ignore[attr-defined]
+        result_semantic_type = self._substitute_type(  # type: ignore[attr-defined]
+            expected_type or self._analysis["node_types"][id(node)],
+            self._type_substitutions,  # type: ignore[attr-defined]
+        )
         subject, subject_owners, subject_owned, tracked_subject = self._prepare_match_subject(node.value, subject_type)
         subject_slot = self._builder.alloca(subject.type, name="match_subject")
         self._builder.store(subject, subject_slot)
@@ -160,7 +163,7 @@ class MatchCodegenMixin:
 
         self._builder.unreachable()
         self._builder.position_at_end(merge_block)
-        result_type = self._llvm_type(expected_type or self._analysis["node_types"][id(node)])
+        result_type = self._llvm_type(result_semantic_type)  # type: ignore[attr-defined]
         phi = self._builder.phi(result_type, name="match_result")
         for value, block in incoming:
             phi.add_incoming(value, block)
@@ -180,7 +183,7 @@ class MatchCodegenMixin:
         return phi
 
     def _emit_match_statement(self, node: ASTNode, function_name: str, is_main: bool = False) -> bool:
-        subject_type = self._analysis["node_types"][id(node.value)]
+        subject_type = self._substitute_type(self._analysis["node_types"][id(node.value)], self._type_substitutions)  # type: ignore[attr-defined]
         subject, subject_owners, subject_owned, tracked_subject = self._prepare_match_subject(node.value, subject_type)
         subject_slot = self._builder.alloca(subject.type, name="match_subject")
         self._builder.store(subject, subject_slot)
@@ -436,6 +439,12 @@ class MatchCodegenMixin:
             or any(MatchCodegenMixin._contains_list_pattern(child) for child in pattern.children)
         )
 
+    @staticmethod
+    def _contains_branching_pattern(pattern):
+        return pattern.type in {ASTType.OR_PATTERN, ASTType.RESULT_PATTERN} or any(
+            MatchCodegenMixin._contains_branching_pattern(child) for child in pattern.children
+        )
+
     def _emit_match_pattern(self, pattern: ASTNode, value: ir.Value, semantic_type) -> ir.Value:
         if pattern.type == ASTType.RESULT_PATTERN:
             if not isinstance(semantic_type, ResultType):
@@ -573,7 +582,7 @@ class MatchCodegenMixin:
             return
         if pattern.type == ASTType.OR_PATTERN:
             if self._contains_list_pattern(pattern) or any(
-                alternative.type == ASTType.RESULT_PATTERN for alternative in pattern.children
+                self._contains_branching_pattern(alternative) for alternative in pattern.children
             ):
                 for name in self._pattern_binding_names(pattern):
                     binding_type = self._match_binding_type(pattern, name, semantic_type)

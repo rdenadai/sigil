@@ -1479,6 +1479,8 @@ class TypeOpsCodegenMixin:
                 offset = self._round_up(offset, self._type_ops_alignment(variant)) + self._type_ops_size(variant)
             return self._round_up(offset, self._type_ops_alignment(semantic_type))
         if isinstance(semantic_type, TupleType):
+            if semantic_type.variadic:
+                return 8
             offset = 0
             for element in semantic_type.elements:
                 alignment = self._type_ops_alignment(element)
@@ -1511,6 +1513,8 @@ class TypeOpsCodegenMixin:
         if isinstance(semantic_type, ResultType):
             return max(self._type_ops_alignment(semantic_type.success), self._type_ops_alignment(semantic_type.error))
         if isinstance(semantic_type, TupleType):
+            if semantic_type.variadic:
+                return 8
             return max((self._type_ops_alignment(element) for element in semantic_type.elements), default=1)
         if isinstance(semantic_type, RecordType) or (
             isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, RecordType)

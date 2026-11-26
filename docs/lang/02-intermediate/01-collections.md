@@ -2,7 +2,9 @@
 
 List literals support spread from lists: `[first, ...more, last]` creates a new
 list, evaluating and copying each contribution from left to right. Spread
-sources must have the result's element type. See
+sources must have the inferred literal's element type. An annotated destination
+can convert compatible elements, such as spreading `list[int32]` into
+`list[int64]`. See
 [SEP-033](../../proposals/033-surface-ergonomics.md) and
 [`18-destructuring.sl`](../../examples/02-intermediate/18-destructuring.sl).
 
@@ -11,6 +13,9 @@ sources must have the result's element type. See
 Sigil provides lists, fixed-size arrays, tuples, sets, and maps. Collection
 element types are explicit or inferred from their values. Collections can be
 nested and can be iterated with `for`.
+
+Native lowering of variadic tuples with `complex` elements is not yet
+supported. Fixed tuples containing `complex` are supported.
 
 | Collection | Shape | Typical literal |
 |---|---|---|

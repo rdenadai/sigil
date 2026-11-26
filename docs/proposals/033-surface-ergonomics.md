@@ -104,16 +104,17 @@ List spread requires a list-compatible source and preserves element order.
 Record spread is initially limited to named record literals; anonymous record
 construction requires a separate structural-record decision. Later fields
 override earlier fields. Call spread must have statically compatible tuple
-arity in the first implementation. A spread of a linear value consumes that
-value according to SEP 025; non-linear spread follows the ordinary copy rules.
+arity in the first implementation. Implemented spread follows the ordinary copy
+rules. Consumption of linear values remains pending [SEP-025](025-linear-types.md).
 
 For `Option[T]`, `value?.member` has type `Option[U]` when `member` has type
 `U`, unless `U` is already an option, in which case the result is `U`.
-`left ?? right` requires `left: Option[T]` and `right: T`, returning `T`.
+`left ?? right` requires `left: Option[T]` and a right operand assignable to
+`T`, returning `T`.
 Both operators short-circuit and preserve left-to-right evaluation order. The
 operators are new tokens: `?.` binds like member access, while `??` binds more
 loosely than comparisons and more tightly than `and`/`or` according to the
-operator table in SEP 004.
+precedence rules in SEP 004.
 
 ## Examples
 
@@ -166,7 +167,8 @@ Tuple, record, and class destructuring `let` and `const` are implemented.
 Tuple and record assignment is implemented; class assignment patterns remain
 unavailable. Tuple rest must be last. A nonempty variadic tuple supports a
 single head and required final rest (`...tail` or `..._`); other variadic declaration patterns remain
-unavailable. List and tuple patterns with an optional final rest and named
+unavailable. Native lowering of `tuple[complex, ...]` is not yet supported;
+fixed tuples containing `complex` are supported. List and tuple patterns with an optional final rest and named
 record rest are implemented in `match`; record rest also works in declarations and
 assignment. List and record spread are implemented. Call spread supports fixed
 tuples in function calls, constructors, and methods, including generic

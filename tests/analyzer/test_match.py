@@ -13,6 +13,343 @@ def analyze(source: str):
     return SemanticAnalyzer(ast).analyze()
 
 
+def test_list_or_rest_with_wildcard_fallback_is_accepted() -> None:
+    analyze("""fn main() -> int32:
+    return match [2]:
+        [1] or [..._] => 9
+        _ => 0
+""")
+
+
+def test_fixed_tuple_with_class_pattern_allows_required_wildcard() -> None:
+    analyze("""class Point:
+    pub x: int32 = 1
+fn main() -> None:
+    match (Point(), 1):
+        (Point { x }, y) => print(x)
+        _ => print(0)
+""")
+
+
+def test_fixed_tuple_with_irrefutable_record_rejects_unreachable_wildcard() -> None:
+    with pytest.raises(ExceptionGroup) as error:
+        analyze("""record Point:
+    x: int32
+fn main() -> int32:
+    return match (Point { x: 1 }, 2):
+        (Point { x }, y) => x
+        _ => 0
+""")
+    assert any("unreachable" in str(item) for item in error.value.exceptions)
+
+
+def test_aliased_record_in_tuple_rejects_unreachable_wildcard() -> None:
+    with pytest.raises(ExceptionGroup) as error:
+        analyze("""record Point:
+    x: int32
+fn main() -> int32:
+    return match (Point { x: 1 }, 2):
+        (Point { x } as point, y) => x
+        _ => 0
+""")
+    assert any("unreachable" in str(item) for item in error.value.exceptions)
+
+
+@pytest.mark.parametrize(("kind", "value"), [("int32", "2147483648"), ("int64", "9223372036854775808")])
+def test_call_spread_rejects_integer_outside_parameter_range(kind: str, value: str) -> None:
+    with pytest.raises(ExceptionGroup) as error:
+        analyze(f"""fn echo(value: {kind}) -> {kind}:
+    return value
+fn main() -> None:
+    print(echo(...({value},)))
+""")
+    assert any("out of range" in str(item) for item in error.value.exceptions)
+
+
+@pytest.mark.parametrize("call", ["print(...(2147483648,))", "echo(...(2147483648,))"])
+def test_untyped_call_spread_rejects_out_of_range_integer(call: str) -> None:
+    with pytest.raises(ExceptionGroup) as error:
+        analyze(f"""fn echo[T](value: T) -> T:
+    return value
+fn main() -> None:
+    {call}
+""")
+    assert any("out of range" in str(item) for item in error.value.exceptions)
+
+
+@pytest.mark.parametrize(
+    "call", ["abs(...(2147483649,))", "min(...(2147483648, 2147483649))", "max(...(2147483648, 2147483649))"]
+)
+def test_builtin_spread_rejects_out_of_range_inferred_integer(call: str) -> None:
+    with pytest.raises(ExceptionGroup) as error:
+        analyze(f"""fn main() -> None:
+    print({call})
+""")
+    assert any("out of range" in str(item) for item in error.value.exceptions)
+
+
+def test_print_spread_rejects_unprintable_junction() -> None:
+    with pytest.raises(ExceptionGroup) as error:
+        analyze("""class Box:
+    pub value: int32 = 1
+fn main() -> None:
+    let values = any(Box())
+    let args = (values,)
+    print(...args)
+""")
+    assert any("print does not support junction member type" in str(item) for item in error.value.exceptions)
+
+
+def test_method_distributes_junction_spread_from_class_field() -> None:
+    analyze("""class Counter:
+    pub fn add(self, value: int32) -> int32:
+        return value + 1
+class Holder:
+    pub counter: Counter
+    pub values: tuple[any[int32, int32]]
+fn apply(holder: Holder) -> int32:
+    let result = holder.counter.add(...holder.values)
+    return 1
+""")
+
+
+def test_destructuring_does_not_narrow_mutable_loop_snapshot() -> None:
+    with pytest.raises(ExceptionGroup) as error:
+        analyze("""fn main() -> None:
+    let count = 0
+    let source: int32 = 1
+    let target: int8 = 0
+    loop count < 2:
+        (target,) := (source,)
+        source := 300
+        count := count + 1
+""")
+    assert any("Cannot assign int32 to int8" in str(item) for item in error.value.exceptions)
+
+
+def test_skipped_postfix_does_not_enable_unsafe_narrowing() -> None:
+    with pytest.raises(ExceptionGroup) as error:
+        analyze("""fn main() -> None:
+    let n = 128
+    let present: Option[int32] = 1
+    let ignored = present ?? n--
+    let narrowed: int8 = n
+""")
+    assert any("int8" in str(item) for item in error.value.exceptions)
+
+
+def test_skipped_postfix_statement_preserves_array_length() -> None:
+    analyze("""fn main() -> None:
+    let size = 3
+    if false:
+        size--
+    let values: array[int32, size] = ![1, 2, 3]
+""")
+
+
+@pytest.mark.parametrize("branch", ["else", "else if true"])
+def test_skipped_else_branch_preserves_array_length(branch: str) -> None:
+    analyze(f"""fn main() -> None:
+    let size = 3
+    if true:
+        print(0)
+    {branch}:
+        size--
+    let values: array[int32, size] = ![1, 2, 3]
+""")
+
+
+def test_unreachable_else_if_condition_does_not_change_fact() -> None:
+    analyze("""fn main() -> None:
+    let size = 3
+    if true:
+        print(0)
+    else if size++ == 3:
+        print(1)
+    let values: array[int32, size] = ![1, 2, 3]
+""")
+
+
+def test_identical_conditional_writes_preserve_fact() -> None:
+    analyze("""fn read(flag: bool) -> None:
+    let size = 3
+    if flag:
+        size++
+    else:
+        size++
+    let values: array[int32, size] = ![1, 2, 3, 4]
+fn main() -> None:
+    read(true)
+""")
+
+
+def test_condition_postfix_updates_fact_on_both_paths() -> None:
+    analyze("""fn main() -> None:
+    let size = 3
+    if size++ == 0:
+        print(0)
+    else:
+        print(1)
+    let values: array[int32, size] = ![1, 2, 3, 4]
+""")
+
+
+def test_skipped_nested_condition_preserves_fact() -> None:
+    analyze("""fn main() -> None:
+    let size = 3
+    if false:
+        if size++ == 3:
+            print(1)
+    let values: array[int32, size] = ![1, 2, 3]
+""")
+
+
+@pytest.mark.parametrize(
+    "statement",
+    ["loop size++ < 4:\n            print(1)", "match size++:\n            _ => print(1)"],
+)
+def test_skipped_nested_subject_preserves_fact(statement: str) -> None:
+    analyze(f"""fn main() -> None:
+    let size = 3
+    if false:
+        {statement}
+    let values: array[int32, size] = ![1, 2, 3]
+""")
+
+
+def test_skipped_match_expression_preserves_fact() -> None:
+    analyze("""fn main() -> None:
+    let size = 3
+    if false:
+        let unused = match size++:
+            _ => 0
+    let values: array[int32, size] = ![1, 2, 3]
+""")
+
+
+@pytest.mark.parametrize("operator", ["==", "<"])
+def test_comparison_right_postfix_updates_fact(operator: str) -> None:
+    analyze(f"""fn main() -> None:
+    let size = 3
+    if 0 {operator} size++:
+        print(1)
+    let values: array[int32, size] = ![1, 2, 3, 4]
+""")
+
+
+def test_junction_logical_operand_updates_fact() -> None:
+    analyze("""fn main() -> None:
+    let size = 3
+    if false and any(size++ == 3, true):
+        print(1)
+    let values: array[int32, size] = ![1, 2, 3, 4]
+""")
+
+
+def test_invalid_nested_spread_reports_semantic_error() -> None:
+    with pytest.raises(ExceptionGroup) as error:
+        analyze("""fn f(xs: list[int64]) -> int64:
+    return xs.get(0)
+fn main() -> None:
+    print(f(...([...1],)))
+""")
+    assert any("List spread requires a list source" in str(item) for item in error.value.exceptions)
+
+
+def test_nested_condition_in_unknown_branch_does_not_create_fact() -> None:
+    with pytest.raises(ExceptionGroup):
+        analyze("""fn read(flag: bool) -> None:
+    let size = 3
+    if flag:
+        if size++ == 3:
+            print(1)
+    let values: array[int32, size] = ![1, 2, 3, 4]
+""")
+
+
+@pytest.mark.parametrize(("left", "op"), [("false", "and"), ("true", "or")])
+def test_short_circuit_condition_preserves_fact(left: str, op: str) -> None:
+    analyze(f"""fn main() -> None:
+    let size = 3
+    if {left} {op} size++ == 3:
+        print(1)
+    let values: array[int32, size] = ![1, 2, 3]
+""")
+
+
+def test_skipped_constructor_branch_preserves_fact() -> None:
+    analyze("""class Counter:
+    value: int32
+    fn new(value: int32):
+        let size = 3
+        if true:
+            print(1)
+        else:
+            size--
+        let values: array[int32, size] = ![1, 2, 3]
+        self.value = value
+""")
+
+
+def test_returned_branch_does_not_change_continuing_fact() -> None:
+    analyze("""fn read(flag: bool) -> None:
+    let size = 3
+    if flag:
+        size--
+        return None
+    let values: array[int32, size] = ![1, 2, 3]
+""")
+
+
+@pytest.mark.parametrize(
+    "function",
+    [
+        "fn unused(value: int32 = size++) -> None:\n    return None",
+        "fn unused() -> None:\n    (size,) := (4,)",
+    ],
+)
+def test_uncalled_function_does_not_update_outer_facts(function: str) -> None:
+    analyze(f"""let size = 3
+{function}
+fn main() -> None:
+    let values: array[int32, size] = ![1, 2, 3]
+""")
+
+
+def test_final_tuple_rest_accepts_irrefutable_class_pattern() -> None:
+    analyze("""class Box:
+    pub value: int32 = 1
+fn main() -> int32:
+    let pair = (Box(), 2)
+    return match pair:
+        (Box { value }, ...rest) => value
+""")
+
+
+def test_destructuring_assignment_accepts_int64_literal_and_immutable_constant() -> None:
+    analyze("""fn main() -> None:
+    const source = 2
+    let wide: int64 = 0
+    let narrow: int8 = 0
+    (wide, narrow) := (2147483648, source)
+""")
+
+
+def test_destructuring_assignment_narrows_immutable_constant_expression() -> None:
+    analyze("""fn main() -> None:
+    const source = 2
+    let narrow: int8 = 0
+    (narrow,) := (source + 1,)
+""")
+
+
+def test_destructuring_assignment_accepts_negative_int64_literal() -> None:
+    analyze("""fn main() -> None:
+    let wide: int64 = 0
+    (wide,) := (-2147483649,)
+""")
+
+
 def test_match_expression_unifies_arm_result_types() -> None:
     result = analyze(
         """
@@ -158,3 +495,26 @@ def test_match_rejects_descending_range_pattern() -> None:
 
     assert any("must not exceed" in str(item) for item in error.value.exceptions)
     assert diagnostics.build_diagnostic(error.value.exceptions[0], "match.sl")["code"] == "type-mismatch"
+def test_final_tuple_rest_accepts_irrefutable_or_alternative(parse):
+    ast = parse("""fn main() -> int32:
+    let pair = (1, 2)
+    return match pair:
+        (1 or _, ...tail) => 1
+""")
+    SemanticAnalyzer(ast).analyze()
+
+
+def test_class_match_rejects_named_record_rest_with_diagnostic(parse):
+    ast = parse("""class Box:
+    pub value: int32 = 1
+record Rest:
+    value: int32
+fn main() -> int32:
+    let box = Box()
+    return match box:
+        Box { ...value: Rest } => 1
+        _ => 0
+""")
+    with pytest.raises(ExceptionGroup) as error:
+        SemanticAnalyzer(ast).analyze()
+    assert any("Record rest requires a record subject" in str(item) for item in error.value.exceptions)

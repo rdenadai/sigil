@@ -47,6 +47,16 @@ class LambdasCodegenMixin:
             if access.type == ASTType.CLASS_MEMBER_ACCESS
             and (access.value in self._local_semantic_types or access.value in self._active_captures)
         )
+        captures.update(
+            leaf.value
+            for assignment in body_nodes
+            if assignment.type == ASTType.DESTRUCTURING_ASSIGNMENT
+            for leaf in self._nodes(assignment.children[1])  # type: ignore[attr-defined]
+            if leaf.type in {ASTType.IDENTIFIER_PATTERN, ASTType.REST_PATTERN}
+            and "resolved_symbol" in leaf.metadata
+            and leaf.value not in parameter_names
+            and (leaf.value in self._local_semantic_types or leaf.value in self._active_captures)  # type: ignore[has-type]
+        )
         name = function_name or f"local.{self._lambda_counter}"
         self._lambda_counter += 1
         capture_names = sorted(captures)

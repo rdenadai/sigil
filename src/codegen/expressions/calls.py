@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-
 from llvmlite import ir
 
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, VariableSymbol
@@ -275,10 +274,20 @@ class CallsCodegenMixin:
         active_capture = self._active_captures.get(receiver_name)
         if receiver_override is not None:
             receiver = receiver_override
+        elif (resolved_receiver := node.metadata.get("resolved_receiver_symbol")) is not None:
+            receiver_type = resolved_receiver.type
+            global_value = self.module.globals.get(resolved_receiver.codegen_name)  # type: ignore[attr-defined]
+            if not isinstance(global_value, ir.GlobalVariable):
+                global_value = ir.GlobalVariable(
+                    self.module,  # type: ignore[attr-defined]
+                    self._llvm_type(receiver_type),  # type: ignore[attr-defined]
+                    name=resolved_receiver.codegen_name,
+                )
+            receiver = self._builder.load(global_value, name=receiver_name)
         else:
             if slot is None and active_capture is not None:
                 receiver_type = active_capture[1]
-            if slot is None and receiver_name in self._default_values:
+            if receiver_name in self._default_values:  # type: ignore[has-type]
                 receiver = self._default_values[receiver_name]
                 receiver_type = self._default_types.get(receiver_name)
             elif slot is not None:
@@ -612,7 +621,22 @@ class CallsCodegenMixin:
                     self.module, runtime_type, name=runtime_name
                 )
                 key = self._emit_expression(call_arguments[0], key_type)
-                fallback = self._emit_expression(call_arguments[1], value_type)
+                fallback_type = self._substitute_type(  # type: ignore[attr-defined]
+                    self._node_semantic_type(call_arguments[1]),
+                    self._type_substitutions,  # type: ignore[attr-defined]
+                )
+                convert_result = (
+                    isinstance(fallback_type, ResultType)
+                    and isinstance(value_type, ResultType)
+                    and fallback_type != value_type
+                )
+                if convert_result:
+                    source = self._emit_expression(call_arguments[1])  # type: ignore[attr-defined]
+                    fallback = self._prepare_destructuring_assignment_value(source, fallback_type, value_type)  # type: ignore[attr-defined]
+                    if call_arguments[1].metadata.get("owned_typeops_result"):
+                        self._release_expression_temporary(source, fallback_type)  # type: ignore[attr-defined]
+                else:
+                    fallback = self._emit_expression(call_arguments[1], value_type)  # type: ignore[attr-defined]
                 if key_type == BOOL:
                     key = self._builder.zext(key, key_llvm_type, name="bool_key")
                 if value_type == BOOL:
@@ -620,7 +644,7 @@ class CallsCodegenMixin:
                 key_slot = self._builder.alloca(key_llvm_type, name="map_get_key")
                 value_slot = self._builder.alloca(value_llvm_type, name="map_get_value")
                 self._builder.store(key, key_slot)
-                if call_arguments[1].type in {
+                if not convert_result and call_arguments[1].type in {
                     ASTType.IDENTIFIER,
                     ASTType.CLASS_MEMBER_ACCESS,
                     ASTType.ASSIGNMENT_EXPRESSION,
@@ -1025,13 +1049,35 @@ class CallsCodegenMixin:
         previous_default_types = self._default_types
         self._default_values = dict(previous_defaults)
         self._default_types = dict(previous_default_types)
+        if default_receiver is not None:
+            self._default_values["self"] = default_receiver
+            self._default_types["self"] = default_receiver_type
         evaluated: list[ir.Value | None] = [None] * len(bound_arguments or source_nodes)
         source_offset = 0
+
+        def emit_caller_expression(expression, expected=None):
+            defaults, default_types = self._default_values, self._default_types
+            self._default_values, self._default_types = previous_defaults, previous_default_types
+            try:
+                return self._emit_expression(expression, expected)
+            finally:
+                self._default_values, self._default_types = defaults, default_types
+
+        def emit_default_expression(expression, index, expected=None):
+            defaults, default_types = self._default_values, self._default_types
+            unavailable = set(bound_names[index:]) if bound_names is not None else set()
+            self._default_values = {name: value for name, value in defaults.items() if name not in unavailable}
+            self._default_types = {name: kind for name, kind in default_types.items() if name not in unavailable}
+            try:
+                return self._emit_expression(expression, expected)
+            finally:
+                self._default_values, self._default_types = defaults, default_types
+
         for node in source_nodes:
             if node.type == ASTType.SPREAD_EXPRESSION:
                 tuple_node = node.children[0]
                 tuple_type = self._substitute_type(self._node_semantic_type(node), self._type_substitutions)
-                tuple_value = self._emit_expression(tuple_node)
+                tuple_value = emit_caller_expression(tuple_node)
                 for offset, element_type in enumerate(tuple_type.elements):
                     parameter_index = source_indices[source_offset] if source_indices is not None else source_offset
                     source_offset += 1
@@ -1080,6 +1126,20 @@ class CallsCodegenMixin:
                         temporaries.append(temporary)
                         self._track_expression_temporary(*temporary)  # type: ignore[attr-defined]
                         evaluated[parameter_index] = element
+                    elif (
+                        isinstance(expected_type, OptionType)
+                        or isinstance(expected_type, CollectionType)
+                        and isinstance(element_type, CollectionType)
+                        or isinstance(expected_type, MapType)
+                        and isinstance(element_type, MapType)
+                        or isinstance(expected_type, ArrayType)
+                        and isinstance(element_type, ArrayType)
+                    ) and element_type != expected_type:
+                        element = self._prepare_destructuring_assignment_value(element, element_type, expected_type)  # type: ignore[attr-defined]
+                        temporary = (element, expected_type)
+                        temporaries.append(temporary)
+                        self._track_expression_temporary(*temporary)  # type: ignore[attr-defined]
+                        evaluated[parameter_index] = element
                     elif expected_type is not None and not isinstance(expected_type, TypeParameterType):
                         element = self._coerce_junction_argument(  # type: ignore[attr-defined]
                             self._builder, element, element_type, expected_type
@@ -1087,8 +1147,11 @@ class CallsCodegenMixin:
                         evaluated[parameter_index] = element
                     if bound_names is not None:
                         self._default_values[bound_names[parameter_index]] = element
+                        self._default_types[bound_names[parameter_index]] = expected_type or element_type
                 if tuple_node.metadata.get("owned_typeops_result"):
                     self._release_expression_temporary(tuple_value, tuple_type)  # type: ignore[attr-defined]
+                elif self._is_raw_typeops_literal(tuple_node):
+                    self._release_raw_typeops_argument(tuple_node, tuple_value, tuple_type)
                 elif tuple_node.type not in {
                     ASTType.IDENTIFIER,
                     ASTType.CLASS_MEMBER_ACCESS,
@@ -1104,10 +1167,53 @@ class CallsCodegenMixin:
                 parameter_index = source_indices[source_offset] if source_indices is not None else source_offset
             source_offset += 1
             expected_type = argument_types[parameter_index] if argument_types is not None else None
-            argument = self._emit_expression(node, expected_type)
-            argument = self._acquire_member_argument(node, argument, expected_type)
+            source_type = self._substitute_type(self._node_semantic_type(node), self._type_substitutions)  # type: ignore[attr-defined]
+            source_payload = source_type.inner if isinstance(source_type, OptionType) else source_type
+            deferred_option_tuple = (
+                isinstance(source_payload, TupleType)
+                and not source_payload.variadic
+                and isinstance(expected_type, OptionType)
+                and isinstance(expected_type.inner, TupleType)
+                and expected_type.inner.variadic
+            )
+            emission_type = source_type if deferred_option_tuple else expected_type
+            is_default = (
+                source_nodes is bound_arguments and bound_defaults is not None and bound_defaults[parameter_index]
+            )
+            argument = (
+                emit_default_expression(node, parameter_index, emission_type)
+                if is_default
+                else emit_caller_expression(node, emission_type)
+            )
+            argument = self._acquire_member_argument(node, argument, emission_type)
             argument, retyped = self._retype_junction_value(node, argument, expected_type)
-            argument = self._own_typeops_argument(node, argument, expected_type or self._node_semantic_type(node))
+            argument = self._own_typeops_argument(node, argument, emission_type or source_type)
+            if deferred_option_tuple:
+                original_argument = argument
+                argument = self._prepare_destructuring_assignment_value(original_argument, source_type, expected_type)  # type: ignore[attr-defined]
+                if not self._junction_expression_is_borrowed(node) or self._member_access_returns_call(node):  # type: ignore[attr-defined]
+                    if self._is_raw_typeops_literal(node):
+                        self._release_raw_typeops_argument(node, original_argument, source_type)
+                    else:
+                        self._release_expression_temporary(original_argument, source_type)  # type: ignore[attr-defined]
+                temporaries.append((argument, expected_type))
+                self._track_expression_temporary(argument, expected_type)  # type: ignore[attr-defined]
+            elif (
+                isinstance(source_type, TupleType)
+                and not source_type.variadic
+                and isinstance(expected_type, TupleType)
+                and expected_type.variadic
+                and argument.type != self._llvm_type(expected_type)  # type: ignore[attr-defined]
+            ):
+                original_argument = argument
+                argument = self._fixed_to_variadic_tuple(original_argument, source_type, expected_type)  # type: ignore[attr-defined]
+                if not self._junction_expression_is_borrowed(node) or self._member_access_returns_call(node):  # type: ignore[attr-defined]
+                    if self._is_raw_typeops_literal(node):
+                        self._release_raw_typeops_argument(node, original_argument, source_type)
+                    else:
+                        self._release_expression_temporary(original_argument, source_type)  # type: ignore[attr-defined]
+                temporaries.append((argument, expected_type))
+                self._track_expression_temporary(argument, expected_type)  # type: ignore[attr-defined]
             if expected_type is not None and not isinstance(expected_type, TypeParameterType):
                 expected_llvm_type = self._llvm_type(expected_type)
                 if isinstance(argument.type, ir.PointerType) and isinstance(expected_llvm_type, ir.PointerType):
@@ -1124,7 +1230,7 @@ class CallsCodegenMixin:
             if (
                 retyped
                 or node.metadata.get("owned_typeops_result")
-                or node.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}
+                or not self._junction_expression_is_borrowed(node)  # type: ignore[attr-defined]
                 or self._junction_member_expression_owned(node)
             ):
                 semantic_type = (
@@ -1147,7 +1253,8 @@ class CallsCodegenMixin:
                     and self._type_ops_contains_complex(semantic_type)
                 ):
                     temporary = (argument, semantic_type)
-                    temporaries.append(temporary)
+                    if not any(value is argument for value, _ in temporaries):
+                        temporaries.append(temporary)
                     if not any(value is argument for value, _ in getattr(self, "_expression_temporaries", ())):
                         self._track_expression_temporary(*temporary)
             if has_spread and not any(value is argument for value, _ in temporaries):
@@ -1159,11 +1266,7 @@ class CallsCodegenMixin:
                 self._track_expression_temporary(*temporary)  # type: ignore[attr-defined]
             if bound_names is not None and parameter_index < len(bound_names):
                 self._default_values[bound_names[parameter_index]] = argument
-        self._default_values = {}
-        self._default_types = {}
-        if default_receiver is not None:
-            self._default_values["self"] = default_receiver
-            self._default_types["self"] = default_receiver_type
+                self._default_types[bound_names[parameter_index]] = expected_type or self._node_semantic_type(node)  # type: ignore[attr-defined]
         if bound_arguments is not None:
             for index, node in enumerate(bound_arguments):
                 if evaluated[index] is None:
@@ -1174,17 +1277,37 @@ class CallsCodegenMixin:
                             for name, kind in default_type_substitutions.items()
                         }
                         node = self._cps_specialize_method_default(node, substitutions)  # type: ignore[attr-defined]
-                    argument = self._emit_expression(node, expected_type)
-                    argument = self._acquire_member_argument(node, argument, expected_type)
-                    argument, retyped = self._retype_junction_value(node, argument, expected_type)
-                    argument = self._own_typeops_argument(
-                        node, argument, expected_type or self._node_semantic_type(node)
+                    source_type = self._substitute_type(self._node_semantic_type(node), self._type_substitutions)  # type: ignore[attr-defined]
+                    source_payload = source_type.inner if isinstance(source_type, OptionType) else source_type
+                    deferred_option_tuple = (
+                        isinstance(source_payload, TupleType)
+                        and not source_payload.variadic
+                        and isinstance(expected_type, OptionType)
+                        and isinstance(expected_type.inner, TupleType)
+                        and expected_type.inner.variadic
                     )
+                    emission_type = source_type if deferred_option_tuple else expected_type
+                    argument = emit_default_expression(node, index, emission_type)
+                    argument = self._acquire_member_argument(node, argument, emission_type)
+                    argument, retyped = self._retype_junction_value(node, argument, expected_type)
+                    argument = self._own_typeops_argument(node, argument, emission_type or source_type)
+                    if deferred_option_tuple:
+                        original_argument = argument
+                        argument = self._prepare_destructuring_assignment_value(  # type: ignore[attr-defined]
+                            original_argument, source_type, expected_type
+                        )
+                        if not self._junction_expression_is_borrowed(node) or self._member_access_returns_call(node):  # type: ignore[attr-defined]
+                            if self._is_raw_typeops_literal(node):
+                                self._release_raw_typeops_argument(node, original_argument, source_type)
+                            else:
+                                self._release_expression_temporary(original_argument, source_type)  # type: ignore[attr-defined]
+                        temporaries.append((argument, expected_type))
+                        self._track_expression_temporary(argument, expected_type)  # type: ignore[attr-defined]
                     evaluated[index] = argument
                     if (
                         retyped
                         or node.metadata.get("owned_typeops_result")
-                        or node.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}
+                        or not self._junction_expression_is_borrowed(node)  # type: ignore[attr-defined]
                         or self._junction_member_expression_owned(node)
                     ):
                         semantic_type = (
@@ -1207,13 +1330,15 @@ class CallsCodegenMixin:
                             and self._type_ops_contains_complex(semantic_type)
                         ):
                             temporary = (argument, semantic_type)
-                            temporaries.append(temporary)
+                            if not any(value is argument for value, _ in temporaries):
+                                temporaries.append(temporary)
                             if not any(value is argument for value, _ in getattr(self, "_expression_temporaries", ())):
                                 self._track_expression_temporary(*temporary)
                 if bound_names is not None and index < len(bound_names):
                     self._default_values[bound_names[index]] = evaluated[index]
-                    if argument_types is not None and index < len(argument_types):
-                        self._default_types[bound_names[index]] = argument_types[index]
+                    self._default_types[bound_names[index]] = (
+                        argument_types[index] if argument_types is not None else self._node_semantic_type(node)
+                    )
                 arguments.append(evaluated[index])
         else:
             arguments = [value for value in evaluated if value is not None]

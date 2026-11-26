@@ -8,6 +8,15 @@ import pytest
 import src.main as main_module
 
 
+def assert_array_argument_diagnostics(diagnostics, actual, expected):
+    if actual == expected:
+        assert diagnostics == []
+    else:
+        assert len(diagnostics) == 1
+        assert diagnostics[0]["code"] == "E0307"
+        assert f"expects array[int32, {expected}], got array[int32, {actual}]" in diagnostics[0]["message"]
+
+
 @pytest.mark.parametrize("import_line", ["from state import private", "import state"])
 def test_private_destructured_binding_is_not_importable(tmp_path, monkeypatch, capsys, import_line):
     (tmp_path / "state.sl").write_text("let (private, public) = (1, 2)\nexport public\n")
@@ -39,6 +48,50 @@ def test_none_call_binding_reports_json_diagnostic_without_build(tmp_path, monke
     assert not build.exists()
 
 
+@pytest.mark.parametrize("alias", ["Box", "Crate"])
+def test_imported_class_tuple_rest_match(tmp_path, monkeypatch, capsys, alias):
+    (tmp_path / "state.sl").write_text("export class Box:\n    pub value: int32 = 4\n")
+    source = tmp_path / "main.sl"
+    source.write_text(f"""from state import Box as {alias}
+fn main() -> int32:
+    return match ({alias}(), 1):
+        ({alias} {{ value }}, ...rest) => value
+""")
+    monkeypatch.setattr(sys, "argv", ["sigilc", str(source), "--check", "--format=json"])
+    main_module.main()
+    assert not json.loads(capsys.readouterr().out)["diagnostics"]
+
+
+def test_imported_class_match_rejects_private_field(tmp_path, monkeypatch, capsys):
+    (tmp_path / "state.sl").write_text("export class Account:\n    balance: int32 = 4\n")
+    source = tmp_path / "main.sl"
+    source.write_text("""from state import Account
+fn main() -> int32:
+    return match (Account(), 0):
+        (Account { balance }, ..._) => balance
+""")
+    monkeypatch.setattr(sys, "argv", ["sigilc", str(source), "--check", "--format=json"])
+    main_module.main()
+    assert any("private attribute" in item["message"] for item in json.loads(capsys.readouterr().out)["diagnostics"])
+
+
+@pytest.mark.parametrize("expression", ["counter?.bump()", "value ?? 42"])
+def test_module_optional_expression_is_supported(tmp_path, monkeypatch, capsys, expression):
+    source = tmp_path / "main.sl"
+    source.write_text(f"""class Counter:
+    pub fn bump(self) -> None:
+        return None
+let counter: Option[Counter] = None
+let value: Option[int32] = None
+{expression}
+fn main() -> None:
+    return None
+""")
+    monkeypatch.setattr(sys, "argv", ["sigilc", str(source), "--check", "--format=json"])
+    main_module.main()
+    assert not json.loads(capsys.readouterr().out)["diagnostics"]
+
+
 def test_exported_tuple_constant_is_usable_in_imported_signature(tmp_path, monkeypatch, capsys):
     (tmp_path / "state.sl").write_text("export let (size,) = (3,)\n")
     source = tmp_path / "main.sl"
@@ -59,7 +112,10 @@ def test_imported_destructured_const_cannot_be_reassigned(tmp_path, monkeypatch,
     monkeypatch.setattr(sys, "argv", ["sigilc", str(source), "--check", "--format=json"])
     main_module.main()
     payload = json.loads(capsys.readouterr().out)
-    assert any("constant" in item["message"].lower() or "immutable" in item["message"].lower() for item in payload["diagnostics"])
+    assert any(
+        "constant" in item["message"].lower() or "immutable" in item["message"].lower()
+        for item in payload["diagnostics"]
+    )
 
 
 def test_reexported_destructured_const_cannot_be_reassigned(tmp_path, monkeypatch, capsys):
@@ -70,7 +126,10 @@ def test_reexported_destructured_const_cannot_be_reassigned(tmp_path, monkeypatc
     monkeypatch.setattr(sys, "argv", ["sigilc", str(source), "--check", "--format=json"])
     main_module.main()
     payload = json.loads(capsys.readouterr().out)
-    assert any("constant" in item["message"].lower() or "immutable" in item["message"].lower() for item in payload["diagnostics"])
+    assert any(
+        "constant" in item["message"].lower() or "immutable" in item["message"].lower()
+        for item in payload["diagnostics"]
+    )
 
 
 def test_destructuring_assignment_rejects_aliases_of_same_binding(tmp_path, monkeypatch, capsys):
@@ -83,7 +142,9 @@ def test_destructuring_assignment_rejects_aliases_of_same_binding(tmp_path, monk
     assert any("same binding twice" in item["message"] for item in payload["diagnostics"])
 
 
-@pytest.mark.parametrize("import_line,target", [("from state import Tail", "Tail"), ("from state import Tail as Rest", "Rest")])
+@pytest.mark.parametrize(
+    "import_line,target", [("from state import Tail", "Tail"), ("from state import Tail as Rest", "Rest")]
+)
 def test_record_rest_accepts_imported_destination_type(tmp_path, monkeypatch, capsys, import_line, target):
     (tmp_path / "state.sl").write_text("export record Tail:\n    count: int32\n")
     source = tmp_path / "main.sl"
@@ -181,12 +242,223 @@ let (_, n) = (size := 4, size)
 fn check(values: array[int32, n]) -> int32:
     return 0
 fn main() -> int32:
-    return check(![{', '.join('1' for _ in range(length))}])
+    return check(![{", ".join("1" for _ in range(length))}])
 """)
     monkeypatch.setattr(sys, "argv", ["sigilc", str(source), "--check", "--format=json"])
     main_module.main()
     payload = json.loads(capsys.readouterr().out)
-    assert bool(payload["diagnostics"]) == (length == 3)
+    assert_array_argument_diagnostics(payload["diagnostics"], length, 4)
+
+
+@pytest.mark.parametrize("length", [3, 4])
+def test_destructured_import_aliases_share_signature_value(tmp_path, monkeypatch, capsys, length):
+    (tmp_path / "state.sl").write_text("export let value = 3\n")
+    source = tmp_path / "main.sl"
+    source.write_text(f"""from state import value as a, value as b
+(a,) := (4,)
+let (n,) = (b,)
+fn check(values: array[int32, n]) -> int32:
+    return 0
+fn main() -> int32:
+    return check(![{", ".join("1" for _ in range(length))}])
+""")
+    monkeypatch.setattr(sys, "argv", ["sigilc", str(source), "--check", "--format=json"])
+    main_module.main()
+    assert_array_argument_diagnostics(json.loads(capsys.readouterr().out)["diagnostics"], length, 4)
+
+
+@pytest.mark.parametrize("length", [3, 4])
+def test_scalar_import_alias_write_updates_destructured_signature(tmp_path, monkeypatch, capsys, length):
+    (tmp_path / "state.sl").write_text("export let value = 3\n")
+    source = tmp_path / "main.sl"
+    source.write_text(f"""from state import value as a, value as b
+let (_, n) = (a := 4, b)
+fn check(values: array[int32, n]) -> int32:
+    return 0
+fn main() -> int32:
+    return check(![{", ".join("1" for _ in range(length))}])
+""")
+    monkeypatch.setattr(sys, "argv", ["sigilc", str(source), "--check", "--format=json"])
+    main_module.main()
+    assert_array_argument_diagnostics(json.loads(capsys.readouterr().out)["diagnostics"], length, 4)
+
+
+@pytest.mark.parametrize("length", [3, 4])
+def test_direct_import_alias_signature_uses_snapshot(tmp_path, monkeypatch, capsys, length):
+    (tmp_path / "state.sl").write_text("export let value = 3\n")
+    source = tmp_path / "main.sl"
+    source.write_text(f"""from state import value as a, value as b
+(a,) := (4,)
+fn check(values: array[int32, b]) -> int32:
+    return 0
+fn main() -> int32:
+    return check(![{", ".join("1" for _ in range(length))}])
+""")
+    monkeypatch.setattr(sys, "argv", ["sigilc", str(source), "--check", "--format=json"])
+    main_module.main()
+    assert_array_argument_diagnostics(json.loads(capsys.readouterr().out)["diagnostics"], length, 4)
+
+
+@pytest.mark.parametrize("length", [3, 4])
+def test_module_optional_postfix_updates_signature(tmp_path, monkeypatch, capsys, length):
+    source = tmp_path / "main.sl"
+    source.write_text(f"""let size = 3
+let opt: Option[int32] = None
+(opt := size++) ?? 0
+let (n,) = (size,)
+fn check(values: array[int32, n]) -> int32:
+    return 0
+fn main() -> int32:
+    return check(![{", ".join("1" for _ in range(length))}])
+""")
+    monkeypatch.setattr(sys, "argv", ["sigilc", str(source), "--check", "--format=json"])
+    main_module.main()
+    assert_array_argument_diagnostics(json.loads(capsys.readouterr().out)["diagnostics"], length, 4)
+
+
+def test_optional_fallback_preserving_imported_constant(tmp_path, monkeypatch, capsys):
+    (tmp_path / "state.sl").write_text("export let value = 3\n")
+    source = tmp_path / "main.sl"
+    source.write_text("""from state import value as a, value as b
+let opt: Option[int32] = None
+opt ?? (a := 3)
+let (n,) = (b,)
+fn check(values: array[int32, n]) -> int32:
+    return 0
+fn main() -> int32:
+    return check(![1, 1, 1])
+""")
+    monkeypatch.setattr(sys, "argv", ["sigilc", str(source), "--check", "--format=json"])
+    main_module.main()
+    assert not json.loads(capsys.readouterr().out)["diagnostics"]
+
+
+@pytest.mark.parametrize("length", [3, 4])
+def test_uncalled_postfix_function_does_not_change_export(tmp_path, monkeypatch, capsys, length):
+    (tmp_path / "state.sl").write_text("export let (size,) = (3,)\nfn bump() -> int32:\n    return size++\n")
+    source = tmp_path / "main.sl"
+    source.write_text(f"""from state import size
+fn check(values: array[int32, size]) -> int32:
+    return 0
+fn main() -> int32:
+    return check(![{", ".join("1" for _ in range(length))}])
+""")
+    monkeypatch.setattr(sys, "argv", ["sigilc", str(source), "--check", "--format=json"])
+    main_module.main()
+    assert_array_argument_diagnostics(json.loads(capsys.readouterr().out)["diagnostics"], length, 3)
+
+
+@pytest.mark.parametrize("length", [3, 4])
+def test_module_postfix_updates_import_alias_signature(tmp_path, monkeypatch, capsys, length):
+    (tmp_path / "state.sl").write_text("export let value = 3\n")
+    source = tmp_path / "main.sl"
+    source.write_text(f"""from state import value as a, value as b
+a++
+fn check(values: array[int32, b]) -> int32:
+    return 0
+fn main() -> int32:
+    return check(![{", ".join("1" for _ in range(length))}])
+""")
+    monkeypatch.setattr(sys, "argv", ["sigilc", str(source), "--check", "--format=json"])
+    main_module.main()
+    assert_array_argument_diagnostics(json.loads(capsys.readouterr().out)["diagnostics"], length, 4)
+
+
+@pytest.mark.parametrize("length", [3, 4])
+def test_standalone_assignment_postfix_updates_signature(tmp_path, monkeypatch, capsys, length):
+    source = tmp_path / "main.sl"
+    source.write_text(f"""let size = 3
+let sink = 0
+sink := size++
+fn read(values: array[int32, size]) -> int32:
+    return 0
+fn main() -> int32:
+    return read(![{", ".join("1" for _ in range(length))}])
+""")
+    monkeypatch.setattr(sys, "argv", ["sigilc", str(source), "--check", "--format=json"])
+    main_module.main()
+    assert_array_argument_diagnostics(json.loads(capsys.readouterr().out)["diagnostics"], length, 4)
+
+
+def test_destructured_postfix_result_retains_previous_value(tmp_path, monkeypatch, capsys):
+    source = tmp_path / "main.sl"
+    source.write_text("""let size = 3
+let (old,) = (size++,)
+fn read(values: array[int32, old]) -> int32:
+    return 0
+fn main() -> int32:
+    return read(![1, 2, 3])
+""")
+    monkeypatch.setattr(sys, "argv", ["sigilc", str(source), "--check", "--format=json"])
+    main_module.main()
+    assert not json.loads(capsys.readouterr().out)["diagnostics"]
+
+
+def test_assignment_postfix_result_is_known_in_signature(tmp_path, monkeypatch, capsys):
+    source = tmp_path / "main.sl"
+    source.write_text("""let size = 3
+let sink = 0
+sink := size++
+fn read(values: array[int32, sink]) -> int32:
+    return 0
+fn main() -> int32:
+    return read(![1, 2, 3])
+""")
+    monkeypatch.setattr(sys, "argv", ["sigilc", str(source), "--check", "--format=json"])
+    main_module.main()
+    assert not json.loads(capsys.readouterr().out)["diagnostics"]
+
+
+def test_short_circuit_postfix_preserves_module_signature(tmp_path, monkeypatch, capsys):
+    source = tmp_path / "main.sl"
+    source.write_text("""let size = 3
+let unused = false and size++ == 3
+fn read(values: array[int32, size]) -> int32:
+    return 0
+fn main() -> int32:
+    return read(![1, 2, 3])
+""")
+    monkeypatch.setattr(sys, "argv", ["sigilc", str(source), "--check", "--format=json"])
+    main_module.main()
+    assert not json.loads(capsys.readouterr().out)["diagnostics"]
+
+
+def test_later_write_does_not_resolve_earlier_unknown_signature(tmp_path, monkeypatch, capsys):
+    source = tmp_path / "main.sl"
+    source.write_text("""let size = 3
+fn get_flag() -> bool:
+    return true
+let flag = get_flag()
+let ignored = flag ? size++ : 0
+fn accept(values: array[int32, size]) -> int32:
+    return 0
+(size,) := (5,)
+fn main() -> int32:
+    return accept(![1, 1, 1, 1, 1])
+""")
+    monkeypatch.setattr(sys, "argv", ["sigilc", str(source), "--check", "--format=json"])
+    main_module.main()
+    assert any(
+        "Array length must be a non-negative compile-time integer" in item["message"]
+        for item in json.loads(capsys.readouterr().out)["diagnostics"]
+    )
+
+
+@pytest.mark.parametrize("length", [3, 4])
+def test_module_coalesce_effect_updates_destructured_signature(tmp_path, monkeypatch, capsys, length):
+    source = tmp_path / "main.sl"
+    source.write_text(f"""let size = 3
+let opt: Option[int32] = None
+(opt := (size := 4)) ?? 0
+let (n,) = (size,)
+fn check(values: array[int32, n]) -> int32:
+    return 0
+fn main() -> int32:
+    return check(![{", ".join("1" for _ in range(length))}])
+""")
+    monkeypatch.setattr(sys, "argv", ["sigilc", str(source), "--check", "--format=json"])
+    main_module.main()
+    assert_array_argument_diagnostics(json.loads(capsys.readouterr().out)["diagnostics"], length, 4)
 
 
 @pytest.mark.parametrize("length", [4, 5])
@@ -198,12 +470,12 @@ let (_, n) = (size := 4, size + 1)
 fn f(a: array[int32, n]) -> int32:
     return int32(a.len())
 fn main() -> int32:
-    return f(![{', '.join('1' for _ in range(length))}])
+    return f(![{", ".join("1" for _ in range(length))}])
 """)
     monkeypatch.setattr(sys, "argv", ["sigilc", str(source), "--check", "--format=json"])
     main_module.main()
     payload = json.loads(capsys.readouterr().out)
-    assert bool(payload["diagnostics"]) == (length == 4)
+    assert_array_argument_diagnostics(payload["diagnostics"], length, 5)
 
 
 def test_unknown_ternary_assignment_invalidates_imported_constant(tmp_path, monkeypatch, capsys):
@@ -219,7 +491,9 @@ fn main() -> int32:
     monkeypatch.setattr(sys, "argv", ["sigilc", str(source), "--check", "--format=json"])
     main_module.main()
     payload = json.loads(capsys.readouterr().out)
-    assert any("Array length must be a non-negative compile-time integer" in d["message"] for d in payload["diagnostics"])
+    assert any(
+        "Array length must be a non-negative compile-time integer" in d["message"] for d in payload["diagnostics"]
+    )
 
 
 @pytest.mark.parametrize(("digits", "valid"), [("0" * 4400 + "1", True), ("9" * 4401, False)])

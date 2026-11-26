@@ -22,6 +22,7 @@ from src.analyzer.symbols import (
     NumericLiteralSymbol,
     ProtocolSymbol,
     RecordSymbol,
+    VariableSymbol,
     qualified_codegen_name,
 )
 from src.analyzer.types import (
@@ -82,6 +83,7 @@ class SemanticAnalyzer(
         self.exported_numeric_literals: dict[str, NumericLiteralSymbol] = {}
         self._predeclared_numeric_literal_nodes: set[int] = set()
         self._literal_expansion_stack: list[int] = []
+        self._predeclare_unknown_names: set[str] = set()
         for index, node in enumerate(ast.get("body", [])):
             if node.type == ASTType.EXPORT_DECLARATION and node.value == "declaration":
                 declaration = node.children[0]
@@ -174,10 +176,14 @@ class SemanticAnalyzer(
                 continue
             saved_constants = self._top_level_compile_time_values
             names, snapshot = self._signature_compile_time_values[id(node)]
+            unknown = self._signature_unknown_names[id(node)]
+            saved_unknown = self._predeclare_unknown_names
+            self._predeclare_unknown_names = unknown
+            self._predeclare_constant_environment = True
             self._top_level_compile_time_values = {
                 name: snapshot[name] if name in snapshot else saved_constants[name]
                 for name in names
-                if name in snapshot or name in saved_constants
+                if name not in unknown and (name in snapshot or name in saved_constants)
             }
             name = node.value.name
             self._validate_effect_names(node)
@@ -200,6 +206,8 @@ class SemanticAnalyzer(
             )
             self._pop_type_parameters()
             self._top_level_compile_time_values = saved_constants
+            self._predeclare_unknown_names = saved_unknown
+            self._predeclare_constant_environment = False
             if node.type == ASTType.MAIN_DECLARATION:
                 returns = INT32
             function_symbol = FunctionSymbol(
@@ -863,8 +871,12 @@ class SemanticAnalyzer(
     def _predeclare_compile_time_values(self) -> None:
         """Snapshot top-level integer bindings before function signatures resolve."""
         self._signature_compile_time_values = {}
+        self._signature_unknown_names = {}
         self._predeclare_constant_environment = True
-        self._predeclare_unknown_names: set[str] = set()
+        self._predeclare_unknown_names = set()
+        for name, symbol in self.current_scope.symbols.items():
+            if isinstance(symbol, VariableSymbol) and symbol.compile_time_integer is not None:
+                self._top_level_compile_time_values.setdefault(name, symbol.compile_time_integer)
         for node in self._ast.get("body", []):
             declaration = self._decorated_declaration(node)
             if declaration.type in {ASTType.FUNCTION_DECLARATION, ASTType.MAIN_DECLARATION}:
@@ -886,6 +898,7 @@ class SemanticAnalyzer(
                         if name in self._top_level_compile_time_values
                     },
                 )
+                self._signature_unknown_names[id(declaration)] = names & self._predeclare_unknown_names
             if node.type == ASTType.DESTRUCTURING_DECLARATION:
                 self._top_level_compile_time_values.update(
                     self._predeclare_destructuring_constants(node.children[1], node.children[0])
@@ -898,13 +911,32 @@ class SemanticAnalyzer(
                     pattern = pending.pop()
                     if pattern.type in {ASTType.IDENTIFIER_PATTERN, ASTType.REST_PATTERN} and pattern.value != "_":
                         name = str(pattern.value)
-                        self._top_level_compile_time_values.pop(name, None)
-                        if name in constants:
-                            self._top_level_compile_time_values[name] = constants[name]
-                            self._predeclare_unknown_names.discard(name)
-                        else:
-                            self._predeclare_unknown_names.add(name)
+                        resolved_symbol = self.current_scope.lookup(name)
+                        aliases = (
+                            [
+                                alias
+                                for alias, candidate in self.current_scope.symbols.items()
+                                if candidate is resolved_symbol
+                            ]
+                            if resolved_symbol is not None
+                            else [name]
+                        )
+                        for alias in aliases:
+                            self._top_level_compile_time_values.pop(alias, None)
+                            if name in constants:
+                                self._top_level_compile_time_values[alias] = constants[name]
+                                self._predeclare_unknown_names.discard(alias)
+                            else:
+                                self._predeclare_unknown_names.add(alias)
                     pending.extend(pattern.children)
+                continue
+            if node.type in {
+                ASTType.COALESCE_EXPRESSION,
+                ASTType.SAFE_MEMBER_EXPRESSION,
+                ASTType.UNARY_EXPRESSION,
+                ASTType.ASSIGNMENT_EXPRESSION,
+            }:
+                self._predeclare_destructuring_constants(ASTNode(type=ASTType.WILDCARD_PATTERN), node)
                 continue
             if node.type not in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION} or not node.children:
                 continue

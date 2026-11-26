@@ -16,8 +16,25 @@ pytestmark = [
 ]
 
 
+def test_record_spread_override_converts_list_spread_once(tmp_path):
+    run_asan(
+        tmp_path,
+        """record Config:
+    values: list[float32]
+fn main() -> None:
+    let base = Config { values: [0.0] }
+    let ints: list[int32] = [1]
+    let result = Config { ...base, values: [...ints] }
+    print(result.values.get(0) == 1.0)
+""",
+        "true\n",
+    )
+
+
 def test_record_spread_freezes_fields_before_later_side_effect(tmp_path):
-    run_asan(tmp_path, """record Box:
+    run_asan(
+        tmp_path,
+        """record Box:
     first: string
     second: string
 let base = Box { first: `old {1}`, second: `old {2}` }
@@ -29,11 +46,15 @@ fn main() -> None:
     print(result.first)
     print(result.second)
     print(base.first)
-""", "old 1\nreplacement 5\nnew 3\n")
+""",
+        "old 1\nreplacement 5\nnew 3\n",
+    )
 
 
 def test_record_spread_releases_frozen_fields_when_override_fails(tmp_path):
-    run_asan(tmp_path, """record Box:
+    run_asan(
+        tmp_path,
+        """record Box:
     first: string
     second: string
 let base = Box { first: `old {1}`, second: `old {2}` }
@@ -48,4 +69,54 @@ fn main() -> None:
     let expected: Result[None, string] = Err(`failed {5}`)
     print(result == expected)
     print(base.first)
-""", "true\nnew 3\n")
+""",
+        "true\nnew 3\n",
+    )
+
+
+def test_record_spread_releases_method_result(tmp_path):
+    run_asan(
+        tmp_path,
+        """record Box:
+    value: string
+class Source:
+    pub fn value(self) -> Box:
+        return Box { value: `hello {42}` }
+fn main() -> None:
+    let source = Source()
+    let result = Box { ...source.value() }
+    print(result.value)
+""",
+        "hello 42\n",
+    )
+
+
+def test_record_spread_coerces_explicit_numeric_identifier(tmp_path):
+    run_asan(
+        tmp_path,
+        """record Box:
+    value: float64
+fn main() -> None:
+    let base = Box { value: 1.0 }
+    let count = 2
+    let result = Box { ...base, value: count }
+    let expected: float64 = 2.0
+    print(result.value == expected)
+""",
+        "true\n",
+    )
+
+
+def test_record_spread_converts_explicit_list_field_layout(tmp_path):
+    run_asan(
+        tmp_path,
+        """record Box:
+    value: list[float32]
+fn main() -> None:
+    let base = Box { value: [0.0] }
+    let source: list[int32] = [1]
+    let result = Box { ...base, value: source }
+    print(result.value.get(0) == 1.0)
+""",
+        "true\n",
+    )

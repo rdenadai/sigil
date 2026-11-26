@@ -36,7 +36,28 @@ class UnaryTernaryAnalyzerMixin:
             current = pending.pop()
             if current.type == ASTType.LAMBDA_EXPRESSION:
                 continue
-            if current.type == ASTType.ASSIGNMENT_EXPRESSION and current.children:
+            if current.type in {
+                ASTType.IF_STATEMENT,
+                ASTType.ELSE_IF_STATEMENT,
+                ASTType.LOOP_STATEMENT,
+                ASTType.MATCH_STATEMENT,
+                ASTType.MATCH_EXPRESSION,
+            } and isinstance(current.value, ASTNode):
+                pending.append(current.value)
+            if current.type == ASTType.DESTRUCTURING_ASSIGNMENT:
+                patterns = [current.children[1]]
+                while patterns:
+                    pattern = patterns.pop()
+                    if pattern.type in {ASTType.IDENTIFIER_PATTERN, ASTType.REST_PATTERN}:
+                        symbol = self.current_scope.lookup(str(pattern.value))  # type: ignore[attr-defined]
+                        if isinstance(symbol, VariableSymbol):
+                            found[id(symbol)] = symbol
+                    patterns.extend(pattern.children)
+            if current.children and (
+                current.type == ASTType.ASSIGNMENT_EXPRESSION
+                or current.type == ASTType.UNARY_EXPRESSION
+                and current.value in {TokenOperator.INCREMENT, TokenOperator.DECREMENT}
+            ):
                 target = current.children[0]
                 if target.type == ASTType.IDENTIFIER:
                     symbol = self.current_scope.lookup(str(target.value))  # type: ignore[attr-defined]
@@ -103,6 +124,10 @@ class UnaryTernaryAnalyzerMixin:
                         self._raise_error("Postfix increment requires mutable target", node, TypeMismatchError)
             if operand_type not in NUMERIC_TYPES:
                 self._raise_error("Postfix increment requires numeric target", node, TypeMismatchError, code="E0300")
+            if target.type == ASTType.IDENTIFIER and isinstance(symbol, VariableSymbol):
+                node.metadata["postfix_integer"] = symbol.compile_time_integer
+                if symbol.compile_time_integer is not None:
+                    symbol.compile_time_integer += 1 if node.value == TokenOperator.INCREMENT else -1
             result_type = operand_type
         elif node.value == TokenKeyword.NOT:
             if operand_type != BOOL:

@@ -249,6 +249,10 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
         return str(value)
 
     def _constant_integer(self, node: ASTNode) -> int | None:
+        if getattr(self, "_predeclare_constant_environment", False) and "predeclare_postfix" in node.metadata:
+            return node.metadata["predeclare_postfix"]
+        if node.type == ASTType.UNARY_EXPRESSION and "postfix_integer" in node.metadata:
+            return node.metadata["postfix_integer"]
         if node.type == ASTType.SPREAD_EXPRESSION and "destructuring_integer" in node.metadata:
             return node.metadata["destructuring_integer"]
         if node.type == ASTType.INTEGER_LITERAL:
@@ -411,6 +415,23 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             self._function_body_stack.pop()
 
     def _visit_function_body_inner(self, node: ASTNode) -> None:
+        visible: dict[int, VariableSymbol] = {}
+        scope = self.current_scope
+        while scope is not None:
+            for symbol in scope.symbols.values():
+                if isinstance(symbol, VariableSymbol):
+                    visible[id(symbol)] = symbol
+            if scope.enclosing_scope is None:
+                break
+            scope = scope.enclosing_scope
+        values = [(symbol, symbol.compile_time_integer) for symbol in visible.values()]
+        try:
+            self._analyze_function_body(node)
+        finally:
+            for symbol, value in values:
+                symbol.compile_time_integer = value
+
+    def _analyze_function_body(self, node: ASTNode) -> None:
         """Analyze a function body within its local scope."""
         previous_scope = self.current_scope
         previous_effects = self._current_effects
@@ -793,21 +814,54 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
 
     def _visit_ConditionalStatement(self, node: ASTNode) -> None:
         """Analyze conditional branches and constructor field initialization."""
-        if self._constructor_initialized_fields is not None:
-            initial = set(self._constructor_initialized_fields)
+        in_constructor = self._constructor_initialized_fields is not None
+        if in_constructor:
+            initial = set(self._constructor_initialized_fields or set())
             assigned_initial = set(self._constructor_assigned_fields or set())
             explicit_initial = set(self._constructor_explicit_fields or set())
             branch_states = []
             assigned_states = []
             explicit_states = []
-            for branch in node.children:
+        conditions = [branch.value for branch in node.children if branch.type != ASTType.ELSE_STATEMENT]
+        symbols = self._written_constant_symbols([*node.children, *conditions])  # type: ignore[attr-defined]
+        remaining_values = [symbol.compile_time_integer for symbol in symbols]
+        outcomes = []
+        remaining = True
+        for branch in node.children:
+            if in_constructor:
                 self._constructor_initialized_fields = set(initial)
                 self._constructor_assigned_fields = set(assigned_initial)
                 self._constructor_explicit_fields = set(explicit_initial)
-                self._safe_visit(branch)
-                branch_states.append(set(self._constructor_initialized_fields))
-                assigned_states.append(set(self._constructor_assigned_fields))
-                explicit_states.append(set(self._constructor_explicit_fields))
+            for symbol, value in zip(symbols, remaining_values, strict=True):
+                symbol.compile_time_integer = value
+            condition = branch.value if branch.type != ASTType.ELSE_STATEMENT else None
+            if condition is not None:
+                checked = self._safe_visit(condition)
+                condition_type = self._node_type(checked)
+                if not isinstance(condition_type, UnknownType) and not (
+                    condition_type == BOOL or self._junction_contains_only_bools(condition_type)  # type: ignore[attr-defined]
+                ):
+                    self._raise_error("If condition requires bool", branch, TypeMismatchError, code="E0300")
+            after_condition = [symbol.compile_time_integer for symbol in symbols]
+            self._visit_scoped_children(branch.children)
+            if in_constructor:
+                branch_states.append(set(self._constructor_initialized_fields or set()))
+                assigned_states.append(set(self._constructor_assigned_fields or set()))
+                explicit_states.append(set(self._constructor_explicit_fields or set()))
+            literal = (
+                str(condition.value).lower()
+                if condition is not None and condition.type == ASTType.BOOLEAN_LITERAL
+                else None
+            )
+            if remaining and literal != "false" and not self._block_guarantees_return(branch.children):
+                outcomes.append([symbol.compile_time_integer for symbol in symbols])
+            if remaining:
+                remaining_values = after_condition
+            if branch.type == ASTType.ELSE_STATEMENT or literal == "true":
+                remaining = False
+        if remaining:
+            outcomes.append(remaining_values)
+        if in_constructor:
             if not any(branch.type == ASTType.ELSE_STATEMENT for branch in node.children):
                 branch_states.append(initial)
                 assigned_states.append(assigned_initial)
@@ -819,9 +873,9 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             self._constructor_explicit_fields = (
                 set.intersection(*explicit_states) if explicit_states else explicit_initial
             )
-            return
-        for child in node.children:
-            self._safe_visit(child)
+        for index, symbol in enumerate(symbols):
+            values = [outcome[index] for outcome in outcomes]
+            symbol.compile_time_integer = values[0] if values and all(value == values[0] for value in values) else None
 
     def _visit_IfStatement(self, node: ASTNode) -> None:
         condition = self._safe_visit(node.value)

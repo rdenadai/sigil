@@ -171,6 +171,41 @@ fn main() -> None:
     )
 
 
+def test_record_rest_nested_in_or_alternative(tmp_path):
+    run_asan(
+        tmp_path,
+        """record Data:
+    tag: int32
+    value: int32
+record Tail:
+    value: int32
+record Wrap:
+    item: Data
+fn main() -> None:
+    let value = Wrap { item: Data { tag: 2, value: 9 } }
+    match value:
+        Wrap { item: Data { tag: 1, ...rest: Tail } or Data { tag: 2, ...rest: Tail } } or Wrap { item: Data { tag: 3, ...rest: Tail } } => print(rest.value)
+        _ => print(0)
+""",
+        "9\n",
+    )
+
+
+def test_record_or_binds_nested_result_payload(tmp_path):
+    run_asan(
+        tmp_path,
+        """record Box:
+    result: Result[int32, int32]
+fn main() -> None:
+    let box = Box { result: Err(7) }
+    match box:
+        Box { result: Ok(value) } or Box { result: Err(value) } => print(value)
+        _ => print(0)
+""",
+        "7\n",
+    )
+
+
 def test_record_rest_projects_by_name_when_destination_fields_are_reordered(tmp_path):
     run_asan(
         tmp_path,

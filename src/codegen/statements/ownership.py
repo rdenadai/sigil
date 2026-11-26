@@ -490,6 +490,8 @@ class OwnershipCodegenMixin:
                 elif statement.type in {
                     ASTType.CALL_EXPRESSION,
                     ASTType.CLASS_MEMBER_ACCESS,
+                    ASTType.COALESCE_EXPRESSION,
+                    ASTType.SAFE_MEMBER_EXPRESSION,
                     ASTType.UNARY_EXPRESSION,
                     ASTType.TERNARY_EXPRESSION,
                 }:

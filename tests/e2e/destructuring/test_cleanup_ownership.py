@@ -5,8 +5,7 @@ import sys
 
 import pytest
 
-from tests.e2e.native_harness import E2E_SKIP
-from tests.e2e.native_harness import run_asan
+from tests.e2e.native_harness import E2E_SKIP, run_asan
 
 pytestmark = [
     pytest.mark.e2e,
@@ -15,6 +14,36 @@ pytestmark = [
         sys.platform != "linux" or shutil.which("opt") is None, reason="Linux and LLVM opt required for ASan"
     ),
 ]
+
+
+def test_tuple_releases_method_returned_list_after_copy(tmp_path):
+    run_asan(
+        tmp_path,
+        """class Source:
+    pub fn values(self) -> list[int32]:
+        return [1, 2]
+fn main() -> None:
+    let source = Source()
+    let (items,) = (source.values(),)
+    print(items)
+""",
+        "[1, 2]\n",
+    )
+
+
+def test_tuple_releases_method_returned_string(tmp_path):
+    run_asan(
+        tmp_path,
+        """class Source:
+    pub fn message(self) -> string:
+        return `message {1}`
+fn main() -> None:
+    let source = Source()
+    let (text,) = (source.message(),)
+    print(text)
+""",
+        "message 1\n",
+    )
 
 
 def test_catch_conditional_tracking_with_finally(tmp_path):

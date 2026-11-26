@@ -36,7 +36,22 @@ from src.parser.schema import ASTNode, ASTType
 
 
 class JunctionCallsCodegenMixin:
-    def _junction_receiver_slot(self, name: str) -> ir.Value | None:
+    def _junction_receiver_slot(self, name: str, node: ASTNode | None = None) -> ir.Value | None:
+        resolved = node.metadata.get("resolved_receiver_symbol") if node is not None else None
+        if resolved is not None:
+            global_value = self.module.globals.get(resolved.codegen_name)  # type: ignore[attr-defined]
+            if not isinstance(global_value, ir.GlobalVariable):
+                global_value = ir.GlobalVariable(
+                    self.module,  # type: ignore[attr-defined]
+                    self._llvm_type(resolved.type),  # type: ignore[attr-defined]
+                    name=resolved.codegen_name,
+                )
+            return global_value
+        if name in self._default_values:  # type: ignore[attr-defined]
+            value = self._default_values[name]  # type: ignore[attr-defined]
+            slot = self._entry_alloca(value.type, "junction_default_receiver")
+            self._builder.store(value, slot)  # type: ignore[has-type]
+            return slot
         slot = self._locals.get(name)
         if slot is not None:
             return slot
@@ -163,7 +178,7 @@ class JunctionCallsCodegenMixin:
         receiver_type = node.metadata["junction_scalar_receiver_type"]
         result_type = self._substitute_type(self._node_semantic_type(node), self._type_substitutions)
         receiver_name = str(node.value)
-        receiver_slot = self._junction_receiver_slot(receiver_name)
+        receiver_slot = self._junction_receiver_slot(receiver_name, node)
         if not isinstance(result_type, JunctionType):
             raise self._error("Distributed scalar method call has no resolved receiver or result type")
         if receiver_slot is None:
@@ -233,7 +248,7 @@ class JunctionCallsCodegenMixin:
         ):
             raise self._error("Junction method dispatch requires flat class members")
 
-        receiver_slot = self._junction_receiver_slot(receiver_name)
+        receiver_slot = self._junction_receiver_slot(receiver_name, node)
         if receiver_slot is None:
             raise self._error(f"Cannot lower unresolved class receiver '{receiver_name}'")
         receiver = self._builder.load(receiver_slot, name="junction_method_receiver")
@@ -464,7 +479,8 @@ class JunctionCallsCodegenMixin:
             if is_method:
                 analyzed_call = analyzed_access.children[0]
                 if isinstance(output_type, JunctionType) and any(
-                    isinstance(parameter, JunctionType) for parameter in parameter_member_types
+                    index in distributed_indices and isinstance(parameter, JunctionType)
+                    for index, parameter in enumerate(parameter_member_types)
                 ):
                     callback = self._emit_nested_junction_method_callback(
                         member_type,
@@ -761,7 +777,8 @@ class JunctionCallsCodegenMixin:
             synthetic_call.metadata["junction_distributed_arguments"] = tuple(
                 parameter_index
                 for parameter_index, argument_type in enumerate(parameter_types)
-                if isinstance(argument_type, JunctionType)
+                if parameter_index in original_call.metadata.get("junction_distributed_arguments", ())
+                and isinstance(argument_type, JunctionType)
             )
             for parameter_index, argument in enumerate(argument_nodes):
                 semantic_type = parameter_types[parameter_index]
@@ -1234,30 +1251,49 @@ class JunctionCallsCodegenMixin:
         prepared = [(receiver, receiver_type, None, True), *([None] * len(arguments))]
         temporaries = []
         source_indices = tuple(node.metadata.get("bound_argument_source_indices", range(len(node.children))))
-        evaluation_order = [
-            (
-                source_indices[source_index],
-                argument.children[0] if argument.type == ASTType.NAMED_ARGUMENT else argument,
-            )
-            for source_index, argument in enumerate(node.children)
-        ]
-        evaluation_order.extend(
-            (index, argument) for index, argument in enumerate(arguments) if index not in source_indices
-        )
-        for index, argument in evaluation_order:
+        source_index = 0
+
+        def prepare(index, argument, value=None):
             parameter_type = signature.parameters[index]
             argument_type = self._node_semantic_type(argument)
             if index in distributed_indices:
-                value = self._emit_expression(argument, argument_type)
+                if value is None:
+                    value = self._emit_expression(argument, argument_type)
+                    self._track_junction_call_temporary(argument, value, argument_type, temporaries)
                 prepared[index + 1] = (value, argument_type, None, True)
-                self._track_junction_call_temporary(argument, value, argument_type, temporaries)
             else:
-                value = self._emit_expression(argument, parameter_type)
-                value = self._coerce_junction_argument(self._builder, value, argument_type, parameter_type)
+                if value is None:
+                    value = self._emit_expression(argument, parameter_type)
+                    value = self._coerce_junction_argument(self._builder, value, argument_type, parameter_type)
+                    self._track_junction_call_temporary(argument, value, parameter_type, temporaries)
                 slot = self._entry_alloca(self._result_payload_llvm_type(parameter_type), "junction_callable_argument")
                 self._builder.store(value, slot)
                 prepared[index + 1] = (None, parameter_type, slot, False)
-                self._track_junction_call_temporary(argument, value, parameter_type, temporaries)
+
+        for source in node.children:
+            if source.type == ASTType.SPREAD_EXPRESSION:
+                items = source.metadata["spread_items"]
+                values, owned = self._emit_call_arguments(  # type: ignore[attr-defined]
+                    [source],
+                    items,
+                    argument_types=tuple(
+                        self._node_semantic_type(item)
+                        if source_indices[source_index + offset] in distributed_indices
+                        else signature.parameters[source_indices[source_index + offset]]
+                        for offset, item in enumerate(items)
+                    ),
+                    source_indices=list(range(len(items))),
+                )
+                temporaries.extend(owned)
+            else:
+                items = [source.children[0] if source.type == ASTType.NAMED_ARGUMENT else source]
+                values = [None]
+            for argument, value in zip(items, values, strict=True):
+                prepare(source_indices[source_index], argument, value)
+                source_index += 1
+        for index, argument in enumerate(arguments):
+            if index not in source_indices:
+                prepare(index, argument)
 
         argument_type = self.module.context.get_identified_type("sigil.junction_call_argument")
         if argument_type.is_opaque:
@@ -1299,8 +1335,9 @@ class JunctionCallsCodegenMixin:
             for cursor, parameter_index in enumerate(distributed_order, start=1):
                 member_types[parameter_index + 1] = members[cursor]
             output_type = result_type.members[case_index]
-            if isinstance(output_type, JunctionType) and any(
-                isinstance(member, JunctionType) for member in member_types
+            if isinstance(output_type, JunctionType) and (
+                isinstance(member_types[0], JunctionType)
+                or any(isinstance(member_types[index + 1], JunctionType) for index in distributed_order)
             ):
                 callback = self._emit_nested_junction_callable_callback(node, member_types, output_type, runtime_order)
             else:
@@ -1379,7 +1416,10 @@ class JunctionCallsCodegenMixin:
             "bound_argument_source_indices": tuple(source_order),
             "junction_callable_receiver_type": receiver_type,
             "junction_callable_distributed_arguments": tuple(
-                i for i, member_type in enumerate(member_types[1:]) if isinstance(member_type, JunctionType)
+                i
+                for i, member_type in enumerate(member_types[1:])
+                if i in node.metadata["junction_callable_distributed_arguments"]
+                and isinstance(member_type, JunctionType)
             ),
         }
         previous_builder = self._builder
@@ -1893,6 +1933,20 @@ class JunctionCallsCodegenMixin:
     def _coerce_junction_argument(self, builder, value, source_type: SemanticType, target_type: SemanticType):
         if source_type == target_type:
             return value
+        if (
+            target_type == BOOL
+            and isinstance(source_type, JunctionType)
+            and self._junction_contains_only_bools(source_type)
+        ):
+            if value.type == ir.IntType(1):
+                return value
+            pointer = ir.IntType(8).as_pointer()
+            runtime = self.module.globals.get("sigil_junction_collapse_bool") or ir.Function(  # type: ignore[attr-defined]
+                self.module,  # type: ignore[attr-defined]
+                ir.FunctionType(ir.IntType(8), (pointer,)),
+                name="sigil_junction_collapse_bool",
+            )
+            return builder.trunc(builder.call(runtime, (value,)), ir.IntType(1), name="junction_condition")
         target_llvm_type = self._llvm_type(target_type)
         if self._protocol_value_type(target_type) and (
             isinstance(source_type, ClassType)

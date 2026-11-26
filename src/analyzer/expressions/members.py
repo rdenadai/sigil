@@ -60,6 +60,8 @@ class MemberExpressionAnalyzerMixin:
             receiver = self._class_stack[-1]
         if receiver is None and "receiver_type" not in node.metadata:
             self._raise_error(f"Undefined variable '{node.value}'", node)
+        if isinstance(receiver, VariableSymbol) and receiver.codegen_name:
+            node.metadata["resolved_receiver_symbol"] = receiver
         if isinstance(receiver, ModuleSymbol):
             return self._visit_module_member_access(node, receiver)
         if node.children and node.children[0].type != ASTType.CALL_EXPRESSION:

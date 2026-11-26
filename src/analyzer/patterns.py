@@ -174,6 +174,7 @@ class PatternAnalyzerMixin(AnalyzerBase):
             base = subject_type.base if isinstance(subject_type, GenericType) else subject_type
             record = self.current_scope.lookup(str(pattern.value))
             if isinstance(record, RecordSymbol) and isinstance(base, RecordType) and record.type == base:
+                pattern.metadata["irrefutable_nominal"] = True
                 pattern.metadata["irrefutable_record"] = True
                 substitutions = (
                     dict(zip(record.type_parameters, subject_type.arguments, strict=True))
@@ -203,17 +204,22 @@ class PatternAnalyzerMixin(AnalyzerBase):
                 return record_bindings
             if not isinstance(subject_type, ClassType):
                 self._raise_error("Struct pattern requires a class subject", pattern, TypeMismatchError, code="E0300")
-            class_symbol = self.current_scope.lookup(subject_type.name)
+            class_symbol = self.current_scope.lookup(subject_type.name) or self._lookup_symbol_by_codegen_name(
+                subject_type.name
+            )
             if not isinstance(class_symbol, ClassSymbol):
                 self._raise_error(f"Unknown class '{subject_type.name}'", pattern)
                 return {}
-            if pattern.value != subject_type.name:
+            if self.current_scope.lookup(str(pattern.value)) is not class_symbol:
                 self._raise_error(
                     "Struct pattern type does not match subject", pattern, TypeMismatchError, code="E0300"
                 )
+            pattern.metadata["irrefutable_nominal"] = True
             struct_bindings: dict[str, SemanticType] = {}
             fields: set[str] = set()
             for field in pattern.children:
+                if field.type == ASTType.REST_PATTERN:
+                    self._raise_error("Record rest requires a record subject", field)
                 field_name = str(field.value)
                 if field_name in fields:
                     self._raise_error(f"Struct field '{field_name}' appears more than once", field)
@@ -222,6 +228,7 @@ class PatternAnalyzerMixin(AnalyzerBase):
                 if attribute is None:
                     self._raise_error(f"Unknown member '{field.value}' on '{class_symbol.name}'", field)
                     return {}
+                self._validate_class_member_visibility(class_symbol, field_name, attribute, field, "attribute")  # type: ignore[attr-defined]
                 self._merge_pattern_bindings(
                     struct_bindings,
                     self._analyze_pattern(field.children[0], attribute.type),
@@ -268,8 +275,18 @@ class PatternAnalyzerMixin(AnalyzerBase):
         if pattern.type == ASTType.BINDING_PATTERN:
             return self._is_irrefutable_pattern(pattern.children[0], nested_record=nested_record)
         if pattern.type == ASTType.TUPLE_PATTERN:
-            return all(self._is_irrefutable_pattern(child, nested_record=True) for child in pattern.children)
-        if nested_record and pattern.type == ASTType.STRUCT_PATTERN and pattern.metadata.get("irrefutable_record"):
+            allow_nominal = nested_record or any(child.type == ASTType.REST_PATTERN for child in pattern.children)
+
+            def record_pattern(child):
+                while child.type == ASTType.BINDING_PATTERN:
+                    child = child.children[0]
+                return bool(child.metadata.get("irrefutable_record"))
+
+            return all(
+                self._is_irrefutable_pattern(child, nested_record=allow_nominal or record_pattern(child))
+                for child in pattern.children
+            )
+        if nested_record and pattern.type == ASTType.STRUCT_PATTERN and pattern.metadata.get("irrefutable_nominal"):
             return all(
                 field.type == ASTType.REST_PATTERN
                 or self._is_irrefutable_pattern(field.children[0], nested_record=True)
@@ -278,7 +295,8 @@ class PatternAnalyzerMixin(AnalyzerBase):
         if pattern.type == ASTType.LIST_PATTERN:
             return len(pattern.children) == 1 and pattern.children[0].type == ASTType.REST_PATTERN
         if pattern.type == ASTType.OR_PATTERN:
-            return all(self._is_irrefutable_pattern(child, nested_record=nested_record) for child in pattern.children)
+            checks = (self._is_irrefutable_pattern(child, nested_record=nested_record) for child in pattern.children)
+            return any(checks) if nested_record else all(checks)
         return False
 
     def _find_attribute(self, class_symbol: ClassSymbol, name: str):

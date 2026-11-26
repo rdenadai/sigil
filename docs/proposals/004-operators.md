@@ -36,6 +36,8 @@ template with interpolation to build a string from values.
 assignment       = '=' | ':=' | compound_assignment
 comparison       = '==' | '!=' | '<' | '<=' | '>' | '>='
                  | 'in' | 'not in' | 'is' | 'is not'
+coalesce         = '??'
+safe_access      = '?.'
 compound         = '+=' | '-=' | '*=' | '/=' | '//=' | '%=' | '**='
                  | '&=' | '|=' | '^=' | '<<=' | '>>='
 unary            = 'not' | '-' | '~'
@@ -58,17 +60,21 @@ forms:
 
 The parser uses precedence layers. Calls and member access bind tightly;
 multiplication and division bind more tightly than addition and subtraction;
-comparisons bind more tightly than `and`, then `or`; range binds below those
+comparisons bind more tightly than `??`, then `and`, then `or`; range binds below those
 logical layers. Pipe chains are parsed after assignment expressions.
+`??` is right-associative; `?.` binds like member access.
 
 ## Semantics
 
 `=` initializes a declaration or performs the first write to a target. `:=`
-reassigns an initialized target and evaluates to the assigned value. Compound
+reassigns an initialized target and evaluates to the assigned value. Tuple and
+record destructuring with `:=` is a statement rather than an expression; see
+[SEP-033](033-surface-ergonomics.md). Compound
 operators also require an initialized target. For `Option[T]`, compounds apply
 to the payload and trap when the value is `None`. Valid assignment targets are
 identifiers and member accesses. `++` and `--` are postfix unary nodes; the
-current parser does not accept prefix forms.
+current parser does not accept prefix forms. Destructuring assignment also
+accepts tuple and record patterns as targets.
 
 Prefix `not` accepts `bool`. Prefix `-` accepts signed numeric values; `byte`
 is intentionally rejected because it is unsigned. Integer negation traps on

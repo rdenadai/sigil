@@ -289,8 +289,7 @@ class RecordCodegenMixin:
                 field_value = self._copy_frozen_record_field(
                     field_value,
                     field_types[field_name],
-                    retain_borrowed=self._record_field_requires_copy(field_types[field_name])
-                    and self._type_ops_contains_complex(field_types[field_name]),  # type: ignore[attr-defined]
+                    retain_borrowed=self._record_field_requires_copy(field_types[field_name]),
                 )
                 copied_collection = self._record_field_requires_copy(field_types[field_name])
                 nested_owners = getattr(self, "_pending_tuple_owners", {}).pop(id(field_node), [])
@@ -354,11 +353,36 @@ class RecordCodegenMixin:
             source = contribution.children[0]
             name = str(contribution.value)
             kind = cast(SemanticType, semantic_type) if spread else kinds[name]
+            source_type = self._substitute_type(self._node_semantic_type(source), self._type_substitutions)
+            if (
+                not spread
+                and isinstance(source_type, CollectionType)
+                and isinstance(kind, CollectionType)
+                and source_type.name.startswith("list[")
+                and kind.name.startswith("list[")
+                and source_type != kind
+            ):
+                kind = source_type
             raw = self._emit_expression(source, kind)
             contributions = fields if spread else {name: fields[name]}
             for field_name, index in contributions.items():
                 field_type = kinds[field_name]
                 field_value = self._builder.extract_value(raw, index) if spread else raw
+                converted_owner = None
+                if not spread:
+                    if (
+                        isinstance(source_type, CollectionType)
+                        and isinstance(field_type, CollectionType)
+                        and source_type.name.startswith("list[")
+                        and field_type.name.startswith("list[")
+                        and source_type.element != field_type.element
+                    ):
+                        field_value = self._prepare_destructuring_assignment_value(field_value, source_type, field_type)
+                        converted_owner = field_value
+                    else:
+                        field_value = self._coerce_junction_argument(
+                            self._builder, field_value, source_type, field_type
+                        )
                 if not spread and self._record_field_requires_copy(field_type):
                     field_value = self._copy_frozen_record_field(field_value, field_type, retain_borrowed=True)
                     if self._type_ops_contains_complex(field_type):  # type: ignore[attr-defined]
@@ -367,13 +391,19 @@ class RecordCodegenMixin:
                         self._release_managed(snapshot, field_type)  # type: ignore[attr-defined]
                 else:
                     field_value = self._acquire_value(field_value, field_type)  # type: ignore[attr-defined]
+                if converted_owner is not None:
+                    self._release_expression_temporary(converted_owner, field_type)  # type: ignore[attr-defined]
                 if field_name in owned:
                     self._release_expression_temporary(owned[field_name], field_type)  # type: ignore[attr-defined]
                 owned[field_name] = field_value
                 self._track_expression_temporary(field_value, field_type)  # type: ignore[attr-defined]
             if source.metadata.get("owned_typeops_result"):
                 self._release_expression_temporary(raw, kind)  # type: ignore[attr-defined]
-            elif source.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS, ASTType.ASSIGNMENT_EXPRESSION}:
+            elif source.type not in {
+                ASTType.IDENTIFIER,
+                ASTType.CLASS_MEMBER_ACCESS,
+                ASTType.ASSIGNMENT_EXPRESSION,
+            } or self._member_access_returns_call(source):
                 if self._is_raw_typeops_literal(source):  # type: ignore[attr-defined]
                     self._release_raw_typeops_argument(source, raw, kind)  # type: ignore[attr-defined]
                 else:

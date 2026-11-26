@@ -10,6 +10,7 @@ from src.analyzer.symbols import FunctionSymbol
 from src.codegen.expressions.effects.frames import EffectAbort
 from src.analyzer.types import (
     ArrayType,
+    BOOL,
     BYTE,
     COMPLEX,
     INT8,
@@ -317,6 +318,8 @@ class CoreCodegenMixin:
                 return result
             payload = self._emit_expression(node, semantic_type.inner)
             tracked_payload = payload
+            if source_type == NONE and isinstance(payload.type, ir.VoidType):
+                payload = ir.Constant(ir.IntType(8), 0)
             payload = self._coerce_option_payload(payload, semantic_type.inner, node=node, source_type=source_type)
             value = self._builder.insert_value(
                 ir.Constant(llvm_type, None), ir.Constant(ir.IntType(1), 1), 0, name="option_present"
@@ -370,7 +373,13 @@ class CoreCodegenMixin:
             element = self._acquire_value(self._builder.extract_value(value, 0), element_type)  # type: ignore[attr-defined]
             if source.metadata.get("owned_typeops_result"):
                 self._release_expression_temporary(value, source_type)  # type: ignore[attr-defined]
-            elif source.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS, ASTType.ASSIGNMENT_EXPRESSION}:
+            elif self._is_raw_typeops_literal(source):  # type: ignore[attr-defined]
+                self._release_raw_typeops_argument(source, value, source_type)  # type: ignore[attr-defined]
+            elif self._member_access_returns_call(source) or source.type not in {  # type: ignore[attr-defined]
+                ASTType.IDENTIFIER,
+                ASTType.CLASS_MEMBER_ACCESS,
+                ASTType.ASSIGNMENT_EXPRESSION,
+            }:
                 self._release_managed(value, source_type)  # type: ignore[attr-defined]
                 getattr(self, "_pending_tuple_owners", {}).pop(id(source), None)
             self._track_expression_temporary(element, element_type)  # type: ignore[attr-defined]
@@ -408,6 +417,8 @@ class CoreCodegenMixin:
             for index, (child, child_type) in enumerate(zip(node.children, semantic_type.elements, strict=True)):
                 child.metadata.pop("tuple_transferred", None)
                 element = self._emit_expression(child, child_type)
+                if child_type == NONE and isinstance(element.type, ir.VoidType):
+                    element = ir.Constant(ir.IntType(8), 0)
                 copied = self._record_field_requires_copy(child_type) or isinstance(child_type, ClassType)
                 nested_owners = pending_tuples.pop(id(child), [])
                 if not copied:
@@ -420,7 +431,10 @@ class CoreCodegenMixin:
                     not copied
                     and not nested_owners
                     and child.type != ASTType.TUPLE_LITERAL
-                    and not self._junction_expression_is_borrowed(child)  # type: ignore[attr-defined]
+                    and (
+                        not self._junction_expression_is_borrowed(child)  # type: ignore[attr-defined]
+                        or self._member_access_returns_call(child)  # type: ignore[attr-defined]
+                    )
                     and not self._type_ops_contains_complex(child_type)  # type: ignore[attr-defined]
                     and (
                         self._managed_runtime(child_type, "release") is not None  # type: ignore[attr-defined]
@@ -434,7 +448,7 @@ class CoreCodegenMixin:
                     element = self._copy_frozen_record_field(
                         element,
                         child_type,
-                        retain_borrowed=self._type_ops_contains_complex(child_type),  # type: ignore[attr-defined]
+                        retain_borrowed=True,
                     )
                     if self._type_ops_contains_complex(child_type):  # type: ignore[attr-defined]
                         snapshot = element
@@ -444,7 +458,7 @@ class CoreCodegenMixin:
                         self._release_expression_temporary(source, child_type)  # type: ignore[attr-defined]
                     elif self._is_raw_typeops_literal(child):  # type: ignore[attr-defined]
                         self._release_raw_typeops_argument(child, source, child_type)  # type: ignore[attr-defined]
-                    elif child.type not in {
+                    elif self._member_access_returns_call(child) or child.type not in {  # type: ignore[attr-defined]
                         ASTType.IDENTIFIER,
                         ASTType.CLASS_MEMBER_ACCESS,
                         ASTType.ASSIGNMENT_EXPRESSION,
@@ -452,7 +466,9 @@ class CoreCodegenMixin:
                         self._release_managed(source, child_type)
                     self._track_expression_temporary(element, child_type)  # type: ignore[attr-defined]
                     owned_elements.append((child, element, child_type))
-                if child.type in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS, ASTType.ASSIGNMENT_EXPRESSION}:
+                if child.type in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS, ASTType.ASSIGNMENT_EXPRESSION} and (
+                    not self._member_access_returns_call(child)  # type: ignore[attr-defined]
+                ):
                     if not copied and not child.metadata.get("owned_typeops_result"):
                         self._retain_managed(element, child_type)
                         if not self._type_ops_contains_complex(child_type) and (  # type: ignore[attr-defined]
@@ -794,6 +810,16 @@ class CoreCodegenMixin:
                 argument_types=node.metadata.get("bound_argument_types"),
                 source_indices=node.metadata.get("bound_argument_source_indices"),
             )
+            if str(node.value) in self._default_values and isinstance(
+                self._default_types.get(str(node.value)),  # type: ignore[attr-defined]
+                FunctionType,
+            ):
+                closure = self._default_values[str(node.value)]
+                function_pointer = self._builder.extract_value(closure, 0, name="closure_function")  # type: ignore[attr-defined]
+                environment = self._builder.extract_value(closure, 1, name="closure_environment")  # type: ignore[attr-defined]
+                result = self._builder.call(function_pointer, [environment, *arguments], name="closure_call")  # type: ignore[attr-defined]
+                self._release_call_temporaries(temporaries)  # type: ignore[attr-defined]
+                return self._mark_owned_typeops_result(node, result)  # type: ignore[attr-defined]
             if node.metadata.get("local_function") and node.metadata.get("function_declaration_id") is not None:
                 type_arguments = tuple(
                     self._substitute_type(argument, self._type_substitutions)
@@ -865,17 +891,37 @@ class CoreCodegenMixin:
         if node.type == ASTType.CHAINED_COMPARISON_EXPRESSION:
             return self._emit_chained_comparison_expression(node)
         if node.type == ASTType.LOGICAL_EXPRESSION:
+            operator = (node.value.value if hasattr(node.value, "value") else str(node.value)).lower()
             left = self._emit_expression(node.children[0])
             if node.children[0].type == ASTType.STRING_LITERAL:
                 self._track_expression_temporary(left, STRING)  # type: ignore[attr-defined]
             for _, owner, owner_type in getattr(self, "_pending_tuple_owners", {}).pop(id(node.children[0]), []):
                 self._track_expression_temporary(owner, owner_type)  # type: ignore[attr-defined]
+            if operator in {"and", "or"} and all(self._node_semantic_type(child) == BOOL for child in node.children):
+                function = self._builder.function  # type: ignore[attr-defined]
+                left_block = self._builder.block  # type: ignore[attr-defined]
+                right_block = function.append_basic_block("logical_right")
+                merge_block = function.append_basic_block("logical_merge")
+                if operator == "and":
+                    self._builder.cbranch(left, right_block, merge_block)  # type: ignore[attr-defined]
+                else:
+                    self._builder.cbranch(left, merge_block, right_block)  # type: ignore[attr-defined]
+                self._builder.position_at_end(right_block)  # type: ignore[attr-defined]
+                temporary_start = len(self._expression_temporaries)  # type: ignore[has-type]
+                right = self._emit_expression(node.children[1])
+                self._release_expression_temporaries(self._expression_temporaries[temporary_start:])  # type: ignore[attr-defined,has-type]
+                right_end = self._builder.block  # type: ignore[attr-defined]
+                self._builder.branch(merge_block)  # type: ignore[attr-defined]
+                self._builder.position_at_end(merge_block)  # type: ignore[attr-defined]
+                result = self._builder.phi(ir.IntType(1), name="logical_result")  # type: ignore[attr-defined]
+                result.add_incoming(ir.Constant(ir.IntType(1), operator == "or"), left_block)
+                result.add_incoming(right, right_end)
+                return result
             right = self._emit_expression(node.children[1])
             if node.children[1].type == ASTType.STRING_LITERAL:
                 self._track_expression_temporary(right, STRING)  # type: ignore[attr-defined]
             for _, owner, owner_type in getattr(self, "_pending_tuple_owners", {}).pop(id(node.children[1]), []):
                 self._track_expression_temporary(owner, owner_type)  # type: ignore[attr-defined]
-            operator = node.value.value if hasattr(node.value, "value") else str(node.value)
             if operator == "and":
                 return self._builder.and_(left, right, name="logical_and")
             if operator == "or":
@@ -1146,6 +1192,13 @@ class CoreCodegenMixin:
         operand_type = self._analysis["node_types"].get(id(operand_node))
         if node.metadata.get("negate_custom_payload"):
             return self._emit_expression(operand_node)
+        if (
+            node.value == TokenOperator.MINUS
+            and operand_node.type == ASTType.INTEGER_LITERAL
+            and operand_type in {INT32, INT64}
+            and self._integer_literal_value(operand_node) == 1 << (self._llvm_type(operand_type).width - 1)  # type: ignore[attr-defined]
+        ):
+            return ir.Constant(self._llvm_type(operand_type), -self._integer_literal_value(operand_node))  # type: ignore[attr-defined]
         if node.value in {TokenOperator.INCREMENT, TokenOperator.DECREMENT}:
             old_value = self._read_assignable(operand_node)
             if operand_type == COMPLEX:
