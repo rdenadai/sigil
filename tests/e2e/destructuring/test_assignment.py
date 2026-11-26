@@ -373,40 +373,36 @@ def test_assignment_widens_fixed_tuple_elements_for_variadic_target(tmp_path):
 
 
 def test_variadic_complex_typeops_prerequisite(tmp_path):
-    result = run_program(tmp_path, """fn main() -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> None:
     let value: tuple[complex, ...] = (1i,)
-""")
-    if result.returncode != 0 and "TypeOps does not support 'complex' yet" in result.stderr:
-        pytest.xfail("docs/examples/02-intermediate/18-destructuring.sl: variadic complex TypeOps unavailable")
+""",
+    )
     assert result.returncode == 0, result.stderr
 
 
 def test_assignment_converts_fixed_integers_to_variadic_complex(tmp_path):
     prerequisite = tmp_path / "prerequisite"
     prerequisite.mkdir()
-    result = run_program(prerequisite, """fn main() -> None:
+    result = run_program(
+        prerequisite,
+        """fn main() -> None:
     let value: tuple[complex, ...] = (1i,)
-""")
-    if result.returncode != 0 and "TypeOps does not support 'complex' yet" in result.stderr:
-        pytest.skip("variadic complex TypeOps prerequisite unavailable")
+""",
+    )
     assert result.returncode == 0, result.stderr
-    try:
-        run_asan(
-            tmp_path,
-            """fn main() -> None:
+    run_asan(
+        tmp_path,
+        """fn main() -> None:
     let value: tuple[complex, ...] = (1i,)
     let source: tuple[int32, int32] = (3, 4)
     (value,) := (source,)
     let (first, ...tail) = value
     print(first)
 """,
-            "3+0i\n",
-        )
-    except AssertionError as error:
-        if "TypeOps does not support 'complex' yet" not in str(error):
-            raise
-        pytest.xfail("docs/examples/02-intermediate/18-destructuring.sl: variadic complex TypeOps unavailable")
-    pytest.fail("Variadic complex TypeOps now works; remove the expected failure")
+        "3+0i\n",
+    )
 
 
 def test_error_in_rhs_does_not_write_any_target(tmp_path):

@@ -310,6 +310,15 @@ class CoreCodegenMixin:
             source_type = actual_type
             if isinstance(source_type, OptionType):
                 source = self._emit_expression(node)
+                if node.type == ASTType.SAFE_MEMBER_EXPRESSION:
+                    result = self._prepare_destructuring_assignment_value(source, source_type, semantic_type)  # type: ignore[attr-defined]
+                    if node.metadata.get("owned_typeops_result"):
+                        self._release_expression_temporary(source, source_type)  # type: ignore[attr-defined]
+                    else:
+                        self._release_managed(source, source_type)  # type: ignore[attr-defined]
+                    node.metadata["owned_typeops_result"] = True
+                    self._track_expression_temporary(result, semantic_type)  # type: ignore[attr-defined]
+                    return result
                 result = self._coerce_option_value(source, source_type, semantic_type)
                 if node.metadata.get("owned_typeops_result"):
                     result = self._acquire_value(result, semantic_type)  # type: ignore[attr-defined]
@@ -470,7 +479,12 @@ class CoreCodegenMixin:
                     not self._member_access_returns_call(child)  # type: ignore[attr-defined]
                 ):
                     if not copied and not child.metadata.get("owned_typeops_result"):
-                        self._retain_managed(element, child_type)
+                        if self._type_ops_contains_complex(child_type):  # type: ignore[attr-defined]
+                            element = self._acquire_value(element, child_type)  # type: ignore[attr-defined]
+                            self._track_expression_temporary(element, child_type)  # type: ignore[attr-defined]
+                            owned_elements.append((child, element, child_type))
+                        else:
+                            self._retain_managed(element, child_type)
                         if not self._type_ops_contains_complex(child_type) and (  # type: ignore[attr-defined]
                             self._managed_runtime(child_type, "release") is not None  # type: ignore[attr-defined]
                             or self._managed_value_needs_traversal(child_type)  # type: ignore[attr-defined]

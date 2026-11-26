@@ -16,6 +16,31 @@ pytestmark = [
 ]
 
 
+def test_annotated_list_spread_accepts_empty_operand(tmp_path):
+    run_asan(
+        tmp_path,
+        """fn main() -> None:
+    let values: list[int32] = [...[], 1]
+    print(values)
+""",
+        "[1]\n",
+    )
+
+
+def test_list_spread_accepts_mixed_width_sources(tmp_path):
+    run_asan(
+        tmp_path,
+        """fn main() -> None:
+    let narrow: list[int32] = [1]
+    let wide: list[int64] = [2147483648]
+    let values: list[int64] = [...narrow, ...wide]
+    print(values.get(0))
+    print(values.get(1))
+""",
+        "1\n2147483648\n",
+    )
+
+
 def test_list_spread_releases_partial_result_when_element_fails(tmp_path):
     run_asan(
         tmp_path,

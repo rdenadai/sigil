@@ -158,6 +158,9 @@ class CallableAnalyzerMixin:
                         self._contextualize_spread_literals(argument, (payload,), position)  # type: ignore[attr-defined]
                         position += len(self._call_spread_items(argument))  # type: ignore[attr-defined]
                     else:
+                        wrapper = ASTNode(type=ASTType.TUPLE_LITERAL, children=[argument], token=argument.token)
+                        spread = ASTNode(type=ASTType.SPREAD_EXPRESSION, children=[wrapper], token=argument.token)
+                        self._contextualize_spread_literals(spread, (payload,), position)  # type: ignore[attr-defined]
                         position += 1
             if multi_spread:
                 arguments = [

@@ -237,6 +237,56 @@ def test_comparison_right_postfix_updates_fact(operator: str) -> None:
 """)
 
 
+def test_mixed_call_arguments_do_not_replay_postfix_facts() -> None:
+    analyze("""fn consume(a: int32, b: int32) -> None:
+    print(a + b)
+fn main() -> None:
+    let n = 126
+    consume(n++, ...((n := 127),))
+    let narrowed: int8 = n
+""")
+
+
+def test_nested_call_argument_does_not_replay_postfix_facts() -> None:
+    analyze("""fn identity(value: int32) -> int32:
+    return value
+fn consume(a: int32, b: int32) -> None:
+    print(a + b)
+fn main() -> None:
+    let n = 126
+    consume(identity(n++), ...((n := 127),))
+    let narrowed: int8 = n
+""")
+
+
+def test_catch_does_not_observe_uncommitted_destructuring_facts() -> None:
+    analyze("""fn fail() -> Result[int32, string]:
+    return Err('failed')
+fn inspect() -> Result[None, string]:
+    let size = 1
+    let sink = 0
+    try:
+        (size, sink) := (2, try fail())
+    catch Err(error):
+        let values: array[int32, size] = ![0]
+    return Ok(None)
+""")
+
+
+def test_catch_observes_rhs_side_effect_before_failure() -> None:
+    analyze("""fn fail() -> Result[int32, string]:
+    return Err('failed')
+fn inspect() -> Result[None, string]:
+    let size = 1
+    let sink = 0
+    try:
+        (size, sink) := (size++, try fail())
+    catch Err(error):
+        let values: array[int32, size] = ![0, 0]
+    return Ok(None)
+""")
+
+
 def test_junction_logical_operand_updates_fact() -> None:
     analyze("""fn main() -> None:
     let size = 3
@@ -495,6 +545,8 @@ def test_match_rejects_descending_range_pattern() -> None:
 
     assert any("must not exceed" in str(item) for item in error.value.exceptions)
     assert diagnostics.build_diagnostic(error.value.exceptions[0], "match.sl")["code"] == "type-mismatch"
+
+
 def test_final_tuple_rest_accepts_irrefutable_or_alternative(parse):
     ast = parse("""fn main() -> int32:
     let pair = (1, 2)

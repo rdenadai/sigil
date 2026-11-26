@@ -1134,6 +1134,12 @@ class CallsCodegenMixin:
                         and isinstance(element_type, MapType)
                         or isinstance(expected_type, ArrayType)
                         and isinstance(element_type, ArrayType)
+                        or self._protocol_value_type(expected_type)  # type: ignore[attr-defined]
+                        and (
+                            isinstance(element_type, RecordType)
+                            or isinstance(element_type, GenericType)
+                            and isinstance(element_type.base, RecordType)
+                        )
                     ) and element_type != expected_type:
                         element = self._prepare_destructuring_assignment_value(element, element_type, expected_type)  # type: ignore[attr-defined]
                         temporary = (element, expected_type)
@@ -1286,7 +1292,13 @@ class CallsCodegenMixin:
                         and isinstance(expected_type.inner, TupleType)
                         and expected_type.inner.variadic
                     )
-                    emission_type = source_type if deferred_option_tuple else expected_type
+                    deferred_tuple = (
+                        isinstance(source_type, TupleType)
+                        and not source_type.variadic
+                        and isinstance(expected_type, TupleType)
+                        and expected_type.variadic
+                    )
+                    emission_type = source_type if deferred_option_tuple or deferred_tuple else expected_type
                     argument = emit_default_expression(node, index, emission_type)
                     argument = self._acquire_member_argument(node, argument, emission_type)
                     argument, retyped = self._retype_junction_value(node, argument, expected_type)
@@ -1296,6 +1308,16 @@ class CallsCodegenMixin:
                         argument = self._prepare_destructuring_assignment_value(  # type: ignore[attr-defined]
                             original_argument, source_type, expected_type
                         )
+                        if not self._junction_expression_is_borrowed(node) or self._member_access_returns_call(node):  # type: ignore[attr-defined]
+                            if self._is_raw_typeops_literal(node):
+                                self._release_raw_typeops_argument(node, original_argument, source_type)
+                            else:
+                                self._release_expression_temporary(original_argument, source_type)  # type: ignore[attr-defined]
+                        temporaries.append((argument, expected_type))
+                        self._track_expression_temporary(argument, expected_type)  # type: ignore[attr-defined]
+                    elif deferred_tuple:
+                        original_argument = argument
+                        argument = self._fixed_to_variadic_tuple(original_argument, source_type, expected_type)  # type: ignore[attr-defined]
                         if not self._junction_expression_is_borrowed(node) or self._member_access_returns_call(node):  # type: ignore[attr-defined]
                             if self._is_raw_typeops_literal(node):
                                 self._release_raw_typeops_argument(node, original_argument, source_type)

@@ -52,6 +52,7 @@ class JunctionAnalyzerMixin:
     def _visit_BinaryExpression(self, node: ASTNode) -> ASTNode:
         left = self._safe_visit(node.children[0])
         left_type = self._node_type(left)
+        left_integer = self._constant_integer(left)  # type: ignore[attr-defined]
         previous_expected = self._expected_expression_type
         if isinstance(left_type, ResultType):
             self._expected_expression_type = left_type
@@ -63,6 +64,7 @@ class JunctionAnalyzerMixin:
         finally:
             self._expected_expression_type = previous_expected
         right_type = self._node_type(right)
+        right_integer = self._constant_integer(right)  # type: ignore[attr-defined]
         if logical and left_type == BOOL and right_type == BOOL:
             literal = str(left.value).lower() if left.type == ASTType.BOOLEAN_LITERAL else None
             operator = node.value.value if isinstance(node.value, (TokenOperator, TokenKeyword)) else str(node.value)
@@ -99,7 +101,9 @@ class JunctionAnalyzerMixin:
             ],
             token=node.token,
             children=node.children,
+            metadata={"operand_integers": (left_integer, right_integer)},
         )
+        node.metadata["operand_integers"] = (left_integer, right_integer)
         self._record_type(node, result_type)
         self._record_type(result, result_type)
         return result

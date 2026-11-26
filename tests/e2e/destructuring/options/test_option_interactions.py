@@ -178,6 +178,90 @@ def test_assignment_converts_option_list_inside_map(tmp_path):
     )
 
 
+@pytest.mark.parametrize(
+    ("kind", "literal", "access"),
+    [
+        ("list[int64]", "[2147483648]", "values.get(0)"),
+        ("array[int64, 1]", "![2147483648]", "values.get(0)"),
+        ("map[int64, int64]", "{2147483648: 2147483648}", "values.get(2147483648, 0)"),
+    ],
+)
+def test_coalesce_contextualizes_wide_collection_literals(tmp_path, kind, literal, access):
+    run_asan(
+        tmp_path,
+        f"""fn main() -> None:
+    let absent: Option[{kind}] = None
+    let values = absent ?? {literal}
+    print({access})
+""",
+        "2147483648\n",
+    )
+
+
+def test_coalesce_contextualizes_empty_list(tmp_path):
+    run_asan(
+        tmp_path,
+        """fn main() -> None:
+    let absent: Option[list[int64]] = None
+    let values = absent ?? []
+    print(values.len())
+""",
+        "0\n",
+    )
+
+
+def test_coalesce_contextualizes_list_wrapped_in_option(tmp_path):
+    run_asan(
+        tmp_path,
+        """fn main() -> None:
+    let absent: Option[Option[list[int64]]] = None
+    let selected = absent ?? [2147483648]
+    let values = selected ?? [0]
+    print(values.get(0))
+""",
+        "2147483648\n",
+    )
+
+
+def test_safe_list_field_retypes_elements_for_expected_option(tmp_path):
+    run_asan(
+        tmp_path,
+        """record Item:
+    weights: list[int32]
+fn main() -> None:
+    let present: Option[Item] = Item { weights: [1] }
+    let result: Option[list[float32]] = present?.weights
+    let values = result ?? [0.0]
+    print(values.get(0) == 1.0)
+""",
+        "true\n",
+    )
+
+
+@pytest.mark.parametrize(
+    ("holder", "expected"), [("Holder { content: Ok(Dimensions { length: 7 }) }", "7\n"), ("None", "0\n")]
+)
+def test_safe_result_field_retypes_record_to_protocol(tmp_path, holder, expected):
+    run_asan(
+        tmp_path,
+        f"""protocol Sized:
+    length: int32
+record Dimensions:
+    length: int32
+record Holder:
+    content: Result[Dimensions, int32]
+fn main() -> None:
+    let holder: Option[Holder] = {holder}
+    let result: Option[Result[Sized, int32]] = holder?.content
+    match result ?? Err(0):
+        Ok(value) => print(value.length)
+        Err(error) => print(error)
+        _ => print(0)
+""",
+        expected,
+    )
+
+
 def test_coalesce_retyped_array_preserves_mutability(tmp_path):
     run_asan(
         tmp_path,

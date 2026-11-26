@@ -17,6 +17,20 @@ def test_destructuring_assignment_validates_existing_mutable_names(parse):
     SemanticAnalyzer(ast).analyze()
 
 
+@pytest.mark.parametrize(("value", "valid"), [("2147483647", True), ("2147483648", False)])
+def test_coalesce_checks_integer_literal_range(parse, value, valid):
+    ast = parse(f"""fn main() -> None:
+    let absent: Option[int32] = None
+    print(absent ?? {value})
+""")
+    if valid:
+        SemanticAnalyzer(ast).analyze()
+    else:
+        with pytest.raises(ExceptionGroup) as error:
+            SemanticAnalyzer(ast).analyze()
+        assert any("out of range" in str(item) for item in error.value.exceptions)
+
+
 def test_coalesce_fallback_assignment_is_not_definite(parse):
     ast = parse("""fn main() -> None:
     let step = 1

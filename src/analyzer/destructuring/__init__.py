@@ -63,6 +63,10 @@ class DestructuringAnalyzerMixin:
         setattr(self, "_expected_expression_type", left_type.inner)
         try:
             right = self._safe_visit(node.children[1])
+            wrapper = ASTNode(type=ASTType.TUPLE_LITERAL, children=[right], token=right.token)
+            spread = ASTNode(type=ASTType.SPREAD_EXPRESSION, children=[wrapper], token=right.token)
+            self._contextualize_spread_literals(spread, (left_type.inner,), 0)
+            self._validate_literal_range(left_type.inner, right, node)
         finally:
             setattr(self, "_expected_expression_type", previous)
         for symbol, original in zip(variables, before, strict=True):
@@ -151,6 +155,15 @@ class DestructuringAnalyzerMixin:
         self._validate_destructuring_literals(value, node)
         bindings: dict[str, tuple[SemanticType, ASTNode]] = {}
         self._destructuring_bindings(pattern, self._node_type(value), bindings)
+        if (
+            self._constructor_initialized_fields is not None
+            and value.type == ASTType.IDENTIFIER
+            and value.value == "self"
+            and pattern.metadata.get("class_pattern")
+        ):
+            for field in pattern.children:
+                if str(field.value) not in self._constructor_initialized_fields:
+                    self._raise_error(f"Field '{field.value}' read before constructor initialization", field)
         constants = self._destructuring_constant_values(pattern, value)
         for name, (binding_type, leaf) in bindings.items():
             if self.current_scope.contains_local(name):
@@ -290,6 +303,19 @@ class DestructuringAnalyzerMixin:
                 if child.type == ASTType.JUNCTION_LITERAL:
                     has_junction = True
                     break
+                if child.type == ASTType.CALL_EXPRESSION:
+                    for entry in self._ast.get("body", []):
+                        declaration = self._decorated_declaration(entry)
+                        if (
+                            declaration.type == ASTType.FUNCTION_DECLARATION
+                            and declaration.value.name == child.value
+                            and declaration.value.return_type_node is not None
+                            and declaration.value.return_type_node.type == ASTType.JUNCTION_TYPE
+                        ):
+                            has_junction = True
+                            break
+                    if has_junction:
+                        break
                 pending.extend(child.children)
             left = str(value.children[0].value).lower()
             if not has_junction and (
@@ -395,8 +421,13 @@ class DestructuringAnalyzerMixin:
                 if pattern.type == ASTType.IDENTIFIER_PATTERN and previous_integer is not None
                 else {}
             )
+        operand_integers = []
         for child in value.children:
             self._predeclare_destructuring_constants(ASTNode(type=ASTType.WILDCARD_PATTERN), child)
+            if value.type == ASTType.BINARY_EXPRESSION:
+                operand_integers.append(self._constant_integer(child))
+        if len(operand_integers) == 2:
+            value.metadata["predeclare_operand_integers"] = tuple(operand_integers)
         if value.type == ASTType.ASSIGNMENT_EXPRESSION and len(value.children) == 2:
             target, right = value.children
             if target.type == ASTType.IDENTIFIER:

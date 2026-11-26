@@ -283,8 +283,16 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             return None
         if node.type != ASTType.BINARY_EXPRESSION or len(node.children) != 2:
             return None
-        left = self._constant_integer(node.children[0])
-        right = self._constant_integer(node.children[1])
+        operands = (
+            node.metadata.get("predeclare_operand_integers")
+            if getattr(self, "_predeclare_constant_environment", False)
+            else node.metadata.get("operand_integers")
+        )
+        if operands is None:
+            left = self._constant_integer(node.children[0])
+            right = self._constant_integer(node.children[1])
+        else:
+            left, right = operands
         if left is None or right is None:
             return None
         if isinstance(node.value, list) and len(node.value) == 3:
@@ -670,7 +678,6 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
 
     def _visit_TryStatement(self, node: ASTNode) -> None:
         """Analyze protected, catch, and finally blocks in separate scopes."""
-
         def catches_all(pattern: ASTNode | None) -> bool:
             if pattern is None or pattern.type in {
                 ASTType.IDENTIFIER,
@@ -691,12 +698,20 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
         )
         if catches_cleanup_error:
             self._finally_catch_depth += 1
+        symbols = self._written_constant_symbols(node.value)  # type: ignore[attr-defined]
+        failures: list[list[int | None]] = []
+        frames = getattr(self, "_try_failure_frames", [])
+        self._try_failure_frames = frames
+        frames.append((symbols, failures))
         try:
             for statement in node.value:
                 self._safe_visit(statement)
         finally:
             if catches_cleanup_error:
                 self._finally_catch_depth -= 1
+            frames.pop()
+        success = [symbol.compile_time_integer for symbol in symbols]
+        caught_states = []
 
         if self._function_return_types and isinstance(self._function_return_types[-1], ResultType):
             error_type = self._function_return_types[-1].error
@@ -705,6 +720,10 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             error_type = error_types[0] if error_types else UnknownType("unknown Result error")
         for clause in node.children:
             if clause.type == ASTType.CATCH_CLAUSE:
+                if failures:
+                    for index, symbol in enumerate(symbols):
+                        values = [failure[index] for failure in failures]
+                        symbol.compile_time_integer = values[0] if all(value == values[0] for value in values) else None
                 previous_scope = self.current_scope
                 self._enter_scope()
                 if clause.value is not None:
@@ -720,7 +739,12 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                 for statement in clause.children:
                     self._safe_visit(statement)
                 self._leave_scope(previous_scope)
+                caught_states.append([symbol.compile_time_integer for symbol in symbols])
             else:
+                if caught_states:
+                    for index, symbol in enumerate(symbols):
+                        values = [success[index], *(state[index] for state in caught_states)]
+                        symbol.compile_time_integer = values[0] if all(value == values[0] for value in values) else None
                 previous_finally = self._in_finally
                 previous_catch_depth = self._finally_catch_depth
                 self._in_finally = True
@@ -732,6 +756,11 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                 finally:
                     self._in_finally = previous_finally
                     self._finally_catch_depth = previous_catch_depth
+                caught_states = []
+        if caught_states:
+            for index, symbol in enumerate(symbols):
+                values = [success[index], *(state[index] for state in caught_states)]
+                symbol.compile_time_integer = values[0] if all(value == values[0] for value in values) else None
         self._record_type(node, NONE)
 
     def _analyze_catch_pattern(self, pattern: ASTNode, error_type: SemanticType) -> dict[str, SemanticType]:

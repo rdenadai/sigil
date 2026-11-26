@@ -7,6 +7,61 @@ from tests.e2e.native_harness import E2E_SKIP, run_asan
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
 
+def test_empty_junction_inside_spread_uses_parameter_type(tmp_path):
+    run_asan(
+        tmp_path,
+        """fn consume(value: any[int32]) -> int32:
+    return 7
+fn main() -> None:
+    print(consume(...(any(),)))
+""",
+        "7\n",
+    )
+
+
+def test_result_spread_preserves_wide_positional_literal(tmp_path):
+    run_asan(
+        tmp_path,
+        """fn main() -> None:
+    let result: Result[int64, int32] = Ok(...(), 2147483648)
+    match result:
+        Ok(value) => print(value)
+        Err(error) => print(error)
+        _ => print(0)
+""",
+        "2147483648\n",
+    )
+
+
+def test_spread_record_into_protocol_parameter(tmp_path):
+    run_asan(
+        tmp_path,
+        """protocol Sized:
+    length: int32
+record Dimensions:
+    length: int32
+fn read(value: Sized) -> int32:
+    return value.length
+fn main() -> None:
+    print(read(...(Dimensions { length: 7 },)))
+""",
+        "7\n",
+    )
+
+
+def test_variadic_default_from_fixed_tuple_spread_argument(tmp_path):
+    run_asan(
+        tmp_path,
+        """fn first(x: tuple[int32], y: tuple[int32, ...] = x) -> int32:
+    let (head, ..._) = y
+    return head
+fn main() -> None:
+    print(first(...((7,),)))
+""",
+        "7\n",
+    )
+
+
 @pytest.mark.parametrize("arguments", ["1, first", "...(1,), first", "1, ...(first,)"])
 def test_explicit_argument_uses_caller_scope(tmp_path, arguments):
     run_asan(

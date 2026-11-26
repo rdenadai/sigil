@@ -423,6 +423,53 @@ fn main() -> int32:
     assert not json.loads(capsys.readouterr().out)["diagnostics"]
 
 
+def test_module_expression_short_circuit_updates_signature(tmp_path, monkeypatch, capsys):
+    source = tmp_path / "main.sl"
+    source.write_text("""let size = 3
+true and size++ == 3
+fn read(values: array[int32, size]) -> int32:
+    return 0
+fn main() -> int32:
+    return read(![1, 2, 3, 4])
+""")
+    monkeypatch.setattr(sys, "argv", ["sigilc", str(source), "--check", "--format=json"])
+    main_module.main()
+    diagnostics = json.loads(capsys.readouterr().out)["diagnostics"]
+    assert [item["message"] for item in diagnostics] == [
+        "Top-level LogicalExpression is not supported during module initialization"
+    ]
+
+
+def test_junction_call_rhs_updates_module_signature(tmp_path, monkeypatch, capsys):
+    source = tmp_path / "main.sl"
+    source.write_text("""fn choose(value: int32) -> any[bool, bool]:
+    return any(true, false)
+let size = 3
+let unused = false and choose(size++)
+fn read(values: array[int32, size]) -> int32:
+    return 0
+fn main() -> int32:
+    return read(![1, 2, 3, 4])
+""")
+    monkeypatch.setattr(sys, "argv", ["sigilc", str(source), "--check", "--format=json"])
+    main_module.main()
+    assert not json.loads(capsys.readouterr().out)["diagnostics"]
+
+
+def test_signature_uses_arithmetic_operands_before_mutation(tmp_path, monkeypatch, capsys):
+    source = tmp_path / "main.sl"
+    source.write_text("""let source = 1
+const (size,) = (source + source++,)
+fn read(values: array[int32, size]) -> int32:
+    return 0
+fn main() -> int32:
+    return read(![1, 2])
+""")
+    monkeypatch.setattr(sys, "argv", ["sigilc", str(source), "--check", "--format=json"])
+    main_module.main()
+    assert not json.loads(capsys.readouterr().out)["diagnostics"]
+
+
 def test_later_write_does_not_resolve_earlier_unknown_signature(tmp_path, monkeypatch, capsys):
     source = tmp_path / "main.sl"
     source.write_text("""let size = 3

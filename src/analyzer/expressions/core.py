@@ -619,6 +619,10 @@ class ExpressionAnalyzerMixin(
             self._expected_expression_type = previous_expected
         value_type = self._node_type(value)
         if isinstance(value_type, ResultType):
+            failure_frames = getattr(self, "_try_failure_frames", ())
+            if failure_frames:
+                symbols, failures = failure_frames[-1]
+                failures.append([symbol.compile_time_integer for symbol in symbols])
             if not self._function_return_types or not isinstance(self._function_return_types[-1], ResultType):
                 self._raise_error(
                     "try expression requires enclosing function to return Result",
@@ -892,7 +896,12 @@ class ExpressionAnalyzerMixin(
             try:
                 arguments.append(
                     child
-                    if value.type == ASTType.CALL_EXPRESSION and "resolved_type_arguments" in value.metadata
+                    if (
+                        value.type not in {ASTType.CALL_EXPRESSION, ASTType.JUNCTION_LITERAL}
+                        and id(value) in self.node_types
+                        or value.type == ASTType.CALL_EXPRESSION
+                        and "resolved_type_arguments" in value.metadata
+                    )
                     else self._safe_visit(child)
                 )
             finally:

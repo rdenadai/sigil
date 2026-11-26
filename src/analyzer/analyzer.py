@@ -933,6 +933,7 @@ class SemanticAnalyzer(
             if node.type in {
                 ASTType.COALESCE_EXPRESSION,
                 ASTType.SAFE_MEMBER_EXPRESSION,
+                ASTType.LOGICAL_EXPRESSION,
                 ASTType.UNARY_EXPRESSION,
                 ASTType.ASSIGNMENT_EXPRESSION,
             }:

@@ -325,7 +325,12 @@ class GenericAnalyzerMixin:
         for argument in node.children:
             if argument.type == ASTType.SPREAD_EXPRESSION:
                 previous = self._expected_expression_type
-                self._expected_expression_type = None
+                source = argument.children[0]
+                self._expected_expression_type: SemanticType | None = (
+                    TupleType(tuple(parameters[position : position + len(source.children)]))
+                    if source.type == ASTType.TUPLE_LITERAL
+                    else None
+                )
                 try:
                     result.append(self._safe_visit(argument))
                 finally:

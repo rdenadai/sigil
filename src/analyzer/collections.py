@@ -14,7 +14,9 @@ from src.analyzer.types import (
     RangeType,
     SemanticType,
     TupleType,
+    UnionType,
     UnknownType,
+    can_assign,
     common_type,
 )
 from src.analyzer.schema import TypeMismatchError
@@ -52,14 +54,18 @@ class CollectionAnalyzerMixin(AnalyzerBase):
             else:
                 elements.append(self._node_type(self._safe_visit(child)))
         if not elements and isinstance(self._expected_expression_type, CollectionType):
-            if self._expected_expression_type.name == "list":
+            if self._expected_expression_type.name.startswith("list["):
                 self._record_type(node, self._expected_expression_type)
                 return node
         element_type = self._common_elements(tuple(elements))
         for child in node.children:
             if child.type == ASTType.SPREAD_EXPRESSION:
                 spread_type = self._node_type(child)
-                if isinstance(spread_type, CollectionType) and spread_type.element != element_type:
+                if (
+                    isinstance(spread_type, CollectionType)
+                    and spread_type.element != element_type
+                    and (isinstance(element_type, UnionType) or not can_assign(element_type, spread_type.element))
+                ):
                     self._raise_error("List spread element type must match the result", child, TypeMismatchError)
         self._reject_complex_collection_element(element_type, node)
         self._record_type(node, CollectionType("list", element_type))
@@ -91,8 +97,20 @@ class CollectionAnalyzerMixin(AnalyzerBase):
 
     def _visit_TupleLiteral(self, node: ASTNode) -> ASTNode:
         elements = []
-        for child in node.children:
-            visited = self._safe_visit(child)
+        expected = self._expected_expression_type
+        for index, child in enumerate(node.children):
+            if isinstance(expected, TupleType):
+                self._expected_expression_type = (
+                    expected.elements[0]
+                    if expected.variadic and expected.elements
+                    else expected.elements[index]
+                    if index < len(expected.elements)
+                    else None
+                )
+            try:
+                visited = self._safe_visit(child)
+            finally:
+                self._expected_expression_type = expected
             elements.append(self._node_type(visited))
             child.metadata["destructuring_integer"] = self._constant_integer(visited)  # type: ignore[attr-defined]
         self._record_type(node, TupleType(tuple(elements)))

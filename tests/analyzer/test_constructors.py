@@ -708,3 +708,21 @@ def test_constructor_does_not_require_parameter_for_initialized_field() -> None:
     )
 
     assert result["symbols"]["Counter"].methods["new"]
+
+
+@pytest.mark.parametrize("initialized", [False, True])
+def test_constructor_class_pattern_requires_initialized_field(initialized: bool) -> None:
+    assignment = "self.value = value" if initialized else ""
+    pattern = "let Box { value: before } = self"
+    source = f"""class Box:
+    pub value: int32
+    fn new(value: int32):
+        {assignment if initialized else pattern}
+        {pattern if initialized else "self.value = value"}
+"""
+    if initialized:
+        analyze(source)
+    else:
+        with pytest.raises(ExceptionGroup) as error:
+            analyze(source)
+        assert any("read before constructor initialization" in str(item) for item in error.value.exceptions)
