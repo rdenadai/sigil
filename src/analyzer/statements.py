@@ -698,7 +698,9 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
         )
         if catches_cleanup_error:
             self._finally_catch_depth += 1
-        symbols = self._written_constant_symbols(node.value)  # type: ignore[attr-defined]
+        symbols = self._written_constant_symbols(  # type: ignore[attr-defined]
+            [*node.value, *(statement for clause in node.children for statement in clause.children)]
+        )
         failures: list[list[int | None]] = []
         frames = getattr(self, "_try_failure_frames", [])
         self._try_failure_frames = frames
@@ -741,9 +743,9 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                 self._leave_scope(previous_scope)
                 caught_states.append([symbol.compile_time_integer for symbol in symbols])
             else:
-                if caught_states:
+                if caught_states or failures:
                     for index, symbol in enumerate(symbols):
-                        values = [success[index], *(state[index] for state in caught_states)]
+                        values = [success[index], *(state[index] for state in caught_states + failures)]
                         symbol.compile_time_integer = values[0] if all(value == values[0] for value in values) else None
                 previous_finally = self._in_finally
                 previous_catch_depth = self._finally_catch_depth

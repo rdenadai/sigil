@@ -456,6 +456,169 @@ fn main() -> int32:
     assert not json.loads(capsys.readouterr().out)["diagnostics"]
 
 
+def test_scalar_call_with_junction_argument_short_circuits_module_signature(tmp_path, monkeypatch, capsys):
+    source = tmp_path / "main.sl"
+    source.write_text("""fn scalar(value: any[bool, bool], n: int32) -> bool:
+    return true
+let size = 3
+let unused = false and scalar(any(true, false), size++)
+fn read(values: array[int32, size]) -> int32:
+    return 0
+fn main() -> int32:
+    return read(![1, 2, 3])
+""")
+    monkeypatch.setattr(sys, "argv", ["sigilc", str(source), "--check", "--format=json"])
+    main_module.main()
+    assert not json.loads(capsys.readouterr().out)["diagnostics"]
+
+
+def test_junction_binding_rhs_updates_module_signature(tmp_path, monkeypatch, capsys):
+    source = tmp_path / "main.sl"
+    source.write_text("""let choices = any(true, false)
+let size = 3
+let unused = false and (choices and size++ == 3)
+fn read(values: array[int32, size]) -> int32:
+    return 0
+fn main() -> int32:
+    return read(![1, 2, 3, 4])
+""")
+    monkeypatch.setattr(sys, "argv", ["sigilc", str(source), "--check", "--format=json"])
+    main_module.main()
+    assert not json.loads(capsys.readouterr().out)["diagnostics"]
+
+
+@pytest.mark.parametrize(
+    "setup",
+    [
+        """fn scalar(n: int32) -> bool:
+    return n == 3
+let size = 3
+let unused = false and scalar(any(size++, 0))
+""",
+        """fn scalar(n: int32) -> bool:
+    return n == 3
+let size = 3
+let unused = false and scalar(n=any(size++, 0))
+""",
+        """fn scalar(n: int32) -> bool:
+    return n == 3
+let size = 3
+let unused = false and scalar(...(any(size++, 0),))
+""",
+        """fn scalar(n: int32, m: int32) -> bool:
+    return n == m
+let size = 3
+let args = (any(1, 0),)
+let unused = false and scalar(...args, size++)
+""",
+        """fn args() -> tuple[any[int32, int32]]:
+    return (any(1, 0),)
+fn scalar(n: int32, m: int32) -> bool:
+    return n == m
+let size = 3
+let unused = false and scalar(...args(), size++)
+""",
+        """let choices = any(true, false)
+let alias = choices
+let size = 3
+let unused = false and (alias and size++ == 3)
+""",
+    ],
+)
+def test_junction_result_updates_module_signature(tmp_path, monkeypatch, capsys, setup):
+    source = tmp_path / "main.sl"
+    source.write_text(
+        setup
+        + """fn read(values: array[int32, size]) -> int32:
+    return 0
+fn main() -> int32:
+    return read(![1, 2, 3, 4])
+"""
+    )
+    monkeypatch.setattr(sys, "argv", ["sigilc", str(source), "--check", "--format=json"])
+    main_module.main()
+    assert not json.loads(capsys.readouterr().out)["diagnostics"]
+
+
+def test_unknown_call_result_does_not_publish_short_circuit_facts(tmp_path, monkeypatch, capsys):
+    (tmp_path / "helpers.sl").write_text("""fn choose(n: int32) -> any[bool, bool]:
+    return any(true, false)
+export choose
+""")
+    source = tmp_path / "main.sl"
+    source.write_text("""from helpers import choose
+let size = 3
+let unused = false and choose(size++)
+fn read(values: array[int32, size]) -> int32:
+    return 0
+fn main() -> int32:
+    return read(![1, 2, 3, 4])
+""")
+    monkeypatch.setattr(sys, "argv", ["sigilc", str(source), "--check", "--format=json"])
+    main_module.main()
+    diagnostics = json.loads(capsys.readouterr().out)["diagnostics"]
+    assert not diagnostics
+
+
+def test_imported_scalar_call_preserves_short_circuit_fact(tmp_path, monkeypatch, capsys):
+    (tmp_path / "helpers.sl").write_text("""fn choose(n: int32) -> bool:
+    return true
+export choose
+""")
+    source = tmp_path / "main.sl"
+    source.write_text("""from helpers import choose
+let size = 3
+let unused = false and choose(size++)
+fn read(values: array[int32, size]) -> int32:
+    return 0
+fn main() -> int32:
+    return read(![1, 2, 3])
+""")
+    monkeypatch.setattr(sys, "argv", ["sigilc", str(source), "--check", "--format=json"])
+    main_module.main()
+    diagnostics = json.loads(capsys.readouterr().out)["diagnostics"]
+    assert not diagnostics
+
+
+def test_imported_scalar_call_distributes_junction_before_short_circuit(tmp_path, monkeypatch, capsys):
+    (tmp_path / "helpers.sl").write_text("""fn choose(n: int32) -> bool:
+    return true
+export choose
+""")
+    source = tmp_path / "main.sl"
+    source.write_text("""from helpers import choose
+let size = 3
+let unused = false and choose(any(size++, 0))
+fn read(values: array[int32, size]) -> int32:
+    return 0
+fn main() -> int32:
+    return read(![1, 2, 3, 4])
+""")
+    monkeypatch.setattr(sys, "argv", ["sigilc", str(source), "--check", "--format=json"])
+    main_module.main()
+    assert not json.loads(capsys.readouterr().out)["diagnostics"]
+
+
+def test_method_junction_result_does_not_publish_short_circuit_fact(tmp_path, monkeypatch, capsys):
+    source = tmp_path / "main.sl"
+    source.write_text("""class Box:
+    pub fn choose(self, value: int32) -> any[bool, bool]:
+        return any(true, false)
+let box = Box()
+let size = 3
+let unused = false and box.choose(size++)
+fn read(values: array[int32, size]) -> int32:
+    return 0
+fn main() -> int32:
+    return read(![1, 2, 3, 4])
+""")
+    monkeypatch.setattr(sys, "argv", ["sigilc", str(source), "--check", "--format=json"])
+    main_module.main()
+    diagnostics = json.loads(capsys.readouterr().out)["diagnostics"]
+    assert any("compile-time integer" in item["message"] for item in diagnostics)
+    assert not any("expects array[int32, 3]" in item["message"] for item in diagnostics)
+
+
 def test_signature_uses_arithmetic_operands_before_mutation(tmp_path, monkeypatch, capsys):
     source = tmp_path / "main.sl"
     source.write_text("""let source = 1

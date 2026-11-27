@@ -622,6 +622,19 @@ def test_empty_junction_gets_parameter_context_inside_call_spread() -> None:
     """)
 
 
+@pytest.mark.parametrize("receiver", ["box", "optional"])
+def test_empty_junction_spread_gets_method_parameter_context(receiver: str) -> None:
+    access = "?." if receiver == "optional" else "."
+    analyze(f"""class Box:
+    pub fn consume(self, value: any[int32]) -> int32:
+        return 7
+fn main() -> None:
+    let box = Box()
+    let optional: Option[Box] = box
+    let result = {receiver}{access}consume(...(any(),))
+""")
+
+
 def test_analyzer_infers_generic_class_before_visiting_empty_junction_argument() -> None:
     result = analyze(
         """

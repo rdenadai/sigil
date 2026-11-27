@@ -880,7 +880,18 @@ class ExpressionAnalyzerMixin(
         for child in node.children:
             if child.type == ASTType.SPREAD_EXPRESSION:
                 if not isinstance(self._node_type(child), TupleType):
-                    self._safe_visit(child)
+                    source = child.children[0]
+                    previous = self._expected_expression_type
+                    spread_expected: SemanticType | None = (
+                        TupleType(tuple(parameters[position : position + len(source.children)]))
+                        if source.type == ASTType.TUPLE_LITERAL
+                        else None
+                    )
+                    self._expected_expression_type = spread_expected  # type: ignore[assignment]
+                    try:
+                        self._safe_visit(child)
+                    finally:
+                        self._expected_expression_type = previous
                 self._contextualize_spread_literals(child, parameters, position)  # type: ignore[attr-defined]
                 arguments.extend(self._call_spread_items(child))  # type: ignore[attr-defined]
                 position += len(self._call_spread_items(child))  # type: ignore[attr-defined]

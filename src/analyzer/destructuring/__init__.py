@@ -12,11 +12,14 @@ from src.analyzer.types import (
     NONE,
     ClassType,
     CollectionType,
+    FunctionType,
     GenericType,
+    JunctionType,
     OptionType,
     RecordType,
     SemanticType,
     TupleType,
+    UnknownType,
 )
 from src.analyzer.schema import TypeMismatchError
 from src.lexer.token import TokenKeyword, TokenOperator
@@ -288,6 +291,158 @@ class DestructuringAnalyzerMixin:
                 constants.update(self._destructuring_constant_values(child, item))
         return constants
 
+    def _predeclare_junction_result(self: SemanticAnalyzer, node: ASTNode, seen: set[str]) -> bool | None:  # type: ignore[misc]
+        if node.type == ASTType.JUNCTION_LITERAL:
+            return True
+        if node.type == ASTType.IDENTIFIER:
+            name = str(node.value)
+            symbol = self.current_scope.lookup(name)
+            if isinstance(symbol, VariableSymbol) and isinstance(symbol.type, JunctionType):
+                return True
+            if isinstance(symbol, VariableSymbol) and not isinstance(symbol.type, UnknownType):
+                return False
+            if name in seen:
+                return None
+            for declaration in self._ast.get("body", []):
+                if (
+                    declaration.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}
+                    and declaration.value.name == name
+                ):
+                    annotation = declaration.value.declared_type
+                    if annotation is not None:
+                        return annotation.type == ASTType.JUNCTION_TYPE
+                    if declaration.children:
+                        return self._predeclare_junction_result(declaration.children[0], seen | {name})
+            return None
+        if node.type == ASTType.CALL_EXPRESSION:
+            symbol = self.current_scope.lookup(str(node.value))
+            if (
+                isinstance(symbol, FunctionSymbol)
+                and isinstance(symbol.type, FunctionType)
+                and isinstance(symbol.type.returns, JunctionType)
+            ):
+                return True
+            for entry in self._ast.get("body", []):
+                declaration = self._decorated_declaration(entry)
+                if declaration.type != ASTType.FUNCTION_DECLARATION or declaration.value.name != node.value:
+                    continue
+                result = declaration.value.return_type_node
+                if result is not None and result.type == ASTType.JUNCTION_TYPE:
+                    return True
+                parameters = declaration.value.params
+                position = 0
+                arguments = []
+                uncertain = False
+                for child in node.children:
+                    source = child.children[0] if child.type == ASTType.SPREAD_EXPRESSION else None
+                    visited_names: set[str] = set()
+                    while (
+                        source is not None
+                        and source.type == ASTType.IDENTIFIER
+                        and str(source.value) not in visited_names
+                    ):
+                        visited_names.add(str(source.value))
+                        declaration_node = next(
+                            (
+                                item
+                                for item in self._ast.get("body", [])
+                                if item.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}
+                                and item.value.name == source.value
+                                and item.children
+                            ),
+                            None,
+                        )
+                        source = declaration_node.children[0] if declaration_node is not None else None
+                    if child.type == ASTType.NAMED_ARGUMENT:
+                        parameter = next((item for item in parameters if item.name == child.value), None)
+                        arguments.append((child.children[0], parameter))
+                    elif source is not None and source.type == ASTType.TUPLE_LITERAL:
+                        for item in source.children:
+                            parameter = parameters[position] if position < len(parameters) else None
+                            arguments.append((item, parameter))
+                            position += 1
+                    elif source is not None and source.type == ASTType.CALL_EXPRESSION:
+                        called = next(
+                            (
+                                self._decorated_declaration(entry)
+                                for entry in self._ast.get("body", [])
+                                if self._decorated_declaration(entry).type == ASTType.FUNCTION_DECLARATION
+                                and self._decorated_declaration(entry).value.name == source.value
+                            ),
+                            None,
+                        )
+                        result_type = called.value.return_type_node if called is not None else None
+                        if result_type is not None and result_type.type == ASTType.GENERIC_TYPE:
+                            for item in result_type.children:
+                                parameter = parameters[position] if position < len(parameters) else None
+                                if (
+                                    item.type == ASTType.JUNCTION_TYPE
+                                    and parameter is not None
+                                    and (
+                                        parameter.declared_type is None
+                                        or parameter.declared_type.type != ASTType.JUNCTION_TYPE
+                                    )
+                                ):
+                                    return True
+                                position += 1
+                        else:
+                            uncertain = True
+                    elif child.type == ASTType.SPREAD_EXPRESSION:
+                        uncertain = True
+                    else:
+                        parameter = parameters[position] if position < len(parameters) else None
+                        arguments.append((child, parameter))
+                        position += 1
+                for argument, parameter in arguments:
+                    if parameter is None:
+                        continue
+                    annotation = parameter.declared_type
+                    if annotation is not None and annotation.type == ASTType.JUNCTION_TYPE:
+                        continue
+                    junction = self._predeclare_junction_result(argument, seen)
+                    if junction is True:
+                        return True
+                    if junction is None:
+                        uncertain = True
+                return None if uncertain else False
+            if isinstance(symbol, FunctionSymbol) and isinstance(symbol.type, FunctionType):
+                signature = symbol.type
+                position = 0
+                uncertain = isinstance(signature.returns, UnknownType)
+                for child in node.children:
+                    if child.type == ASTType.SPREAD_EXPRESSION:
+                        uncertain = True
+                        continue
+                    if child.type == ASTType.NAMED_ARGUMENT:
+                        try:
+                            index = signature.parameter_names.index(str(child.value))
+                        except ValueError:
+                            uncertain = True
+                            continue
+                        argument = child.children[0]
+                    else:
+                        index = position
+                        position += 1
+                        argument = child
+                    if index >= len(signature.parameters):
+                        uncertain = True
+                        continue
+                    if isinstance(signature.parameters[index], JunctionType):
+                        continue
+                    junction = self._predeclare_junction_result(argument, seen)
+                    if junction is True:
+                        return True
+                    if junction is None:
+                        uncertain = True
+                return None if uncertain else False
+            return None
+        if node.type in {ASTType.LOGICAL_EXPRESSION, ASTType.BINARY_EXPRESSION, ASTType.UNARY_EXPRESSION}:
+            results = [self._predeclare_junction_result(child, seen) for child in node.children]
+            return True if True in results else None if None in results else False
+        if node.type == ASTType.CLASS_MEMBER_ACCESS:
+            return None
+        return False
+
     def _predeclare_destructuring_constants(self: SemanticAnalyzer, pattern: ASTNode, value: ASTNode) -> dict[str, int]:  # type: ignore[misc]
         if value.type == ASTType.LAMBDA_EXPRESSION:
             return {}
@@ -296,31 +451,27 @@ class DestructuringAnalyzerMixin:
             and value.value in {TokenKeyword.AND, TokenKeyword.OR}
             and value.children[0].type == ASTType.BOOLEAN_LITERAL
         ):
-            pending = [value.children[1]]
-            has_junction = False
-            while pending:
-                child = pending.pop()
-                if child.type == ASTType.JUNCTION_LITERAL:
-                    has_junction = True
-                    break
-                if child.type == ASTType.CALL_EXPRESSION:
-                    for entry in self._ast.get("body", []):
-                        declaration = self._decorated_declaration(entry)
-                        if (
-                            declaration.type == ASTType.FUNCTION_DECLARATION
-                            and declaration.value.name == child.value
-                            and declaration.value.return_type_node is not None
-                            and declaration.value.return_type_node.type == ASTType.JUNCTION_TYPE
-                        ):
-                            has_junction = True
-                            break
-                    if has_junction:
-                        break
-                pending.extend(child.children)
+            has_junction = self._predeclare_junction_result(value.children[1], set())
             left = str(value.children[0].value).lower()
-            if not has_junction and (
+            short_circuits = (
                 value.value == TokenKeyword.AND and left == "false" or value.value == TokenKeyword.OR and left == "true"
-            ):
+            )
+            if has_junction is False and short_circuits:
+                return {}
+            if has_junction is None and short_circuits:
+                short_circuit_before = self._top_level_compile_time_values.copy()
+                self._predeclare_destructuring_constants(ASTNode(type=ASTType.WILDCARD_PATTERN), value.children[1])
+                after = self._top_level_compile_time_values
+                changed = {
+                    name
+                    for name in short_circuit_before.keys() | after.keys()
+                    if short_circuit_before.get(name) != after.get(name)
+                }
+                self._top_level_compile_time_values.clear()
+                self._top_level_compile_time_values.update(
+                    {name: number for name, number in short_circuit_before.items() if name not in changed}
+                )
+                self._predeclare_unknown_names.update(changed)
                 return {}
         if value.type in {ASTType.COALESCE_EXPRESSION, ASTType.SAFE_MEMBER_EXPRESSION}:
             self._predeclare_destructuring_constants(ASTNode(type=ASTType.WILDCARD_PATTERN), value.children[0])

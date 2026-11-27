@@ -210,6 +210,19 @@ def test_coalesce_contextualizes_empty_list(tmp_path):
     )
 
 
+def test_coalesce_contextualizes_empty_list_for_nested_option(tmp_path):
+    run_asan(
+        tmp_path,
+        """fn main() -> None:
+    let absent: Option[Option[list[int64]]] = None
+    let selected = absent ?? []
+    let values = selected ?? [0]
+    print(values.len())
+""",
+        "0\n",
+    )
+
+
 def test_coalesce_contextualizes_list_wrapped_in_option(tmp_path):
     run_asan(
         tmp_path,

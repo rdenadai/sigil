@@ -13,6 +13,38 @@ def analyze(source: str):
     return SemanticAnalyzer(ast).analyze()
 
 
+def test_finally_merges_unhandled_error_with_success_facts() -> None:
+    with pytest.raises(ExceptionGroup) as error:
+        analyze("""fn fail() -> Result[int32, int32]:
+    return Err(1)
+fn inspect() -> Result[None, int32]:
+    let size = 1
+    let sink = 0
+    try:
+        (size, sink) := (2, try fail())
+    finally:
+        let values: array[int32, size] = ![0, 0]
+    return Ok(None)
+""")
+    assert any("compile-time integer" in str(item) for item in error.value.exceptions)
+
+
+def test_catch_only_write_does_not_set_fact_on_success_path() -> None:
+    with pytest.raises(ExceptionGroup) as error:
+        analyze("""fn value() -> Result[int32, string]:
+    return Ok(1)
+fn inspect() -> Result[None, string]:
+    let size = 1
+    try:
+        let unused = try value()
+    catch Err(error):
+        size := 2
+    let values: array[int32, size] = ![0, 0]
+    return Ok(None)
+""")
+    assert any("compile-time integer" in str(item) for item in error.value.exceptions)
+
+
 def test_list_or_rest_with_wildcard_fallback_is_accepted() -> None:
     analyze("""fn main() -> int32:
     return match [2]:

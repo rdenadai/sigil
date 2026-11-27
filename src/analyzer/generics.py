@@ -361,6 +361,18 @@ class GenericAnalyzerMixin:
             expected = parameters[index]
             while isinstance(expected, OptionType):
                 expected = expected.inner
+            if not item.children and (
+                item.type == ASTType.LIST_LITERAL
+                and isinstance(expected, CollectionType)
+                and expected.name.startswith("list[")
+                or item.type == ASTType.ARRAY_LITERAL
+                and isinstance(expected, ArrayType)
+                and expected.length == 0
+                or item.type == ASTType.MAP_LITERAL
+                and isinstance(expected, MapType)
+            ):
+                self._record_type(item, expected)
+                continue
             if item.type == ASTType.TUPLE_LITERAL and isinstance(expected, TupleType):
                 nested = ASTNode(type=ASTType.SPREAD_EXPRESSION, children=[item], token=item.token)
                 element_types = expected.elements * len(item.children) if expected.variadic else expected.elements

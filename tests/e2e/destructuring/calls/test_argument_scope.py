@@ -7,6 +7,23 @@ from tests.e2e.native_harness import E2E_SKIP, run_asan
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
 
+@pytest.mark.parametrize("access", ["box.consume", "optional?.consume"])
+def test_method_spread_contextualizes_empty_junction(tmp_path, access):
+    run_asan(
+        tmp_path,
+        f"""class Box:
+    pub fn consume(self, value: any[int32]) -> int32:
+        return 7
+fn main() -> None:
+    let box = Box()
+    let optional: Option[Box] = box
+    let result = {access}(...(any(),))
+    print({('result ?? 0' if '?.' in access else 'result')})
+""",
+        "7\n",
+    )
+
+
 def test_empty_junction_inside_spread_uses_parameter_type(tmp_path):
     run_asan(
         tmp_path,
