@@ -617,6 +617,32 @@ fn main() -> int32:
     assert not json.loads(capsys.readouterr().out)["diagnostics"]
 
 
+@pytest.mark.parametrize(
+    ("return_type", "return_value", "elements"),
+    [("any[bool, bool]", "any(true, false)", "1, 2, 3, 4"), ("bool", "true", "1, 2, 3")],
+)
+def test_aliased_method_result_updates_short_circuit_fact(
+    tmp_path, monkeypatch, capsys, return_type, return_value, elements
+):
+    source = tmp_path / "main.sl"
+    source.write_text(f"""class Box:
+    pub fn choose(self, value: int32) -> {return_type}:
+        return {return_value}
+let box = Box()
+let first = box
+let alias = first
+let size = 3
+let unused = false and alias.choose(size++)
+fn read(values: array[int32, size]) -> int32:
+    return 0
+fn main() -> int32:
+    return read(![{elements}])
+""")
+    monkeypatch.setattr(sys, "argv", ["sigilc", str(source), "--check", "--format=json"])
+    main_module.main()
+    assert not json.loads(capsys.readouterr().out)["diagnostics"]
+
+
 def test_method_scalar_result_preserves_short_circuit_fact(tmp_path, monkeypatch, capsys):
     source = tmp_path / "main.sl"
     source.write_text("""class Box:

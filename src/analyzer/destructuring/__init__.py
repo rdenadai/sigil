@@ -440,17 +440,27 @@ class DestructuringAnalyzerMixin:
             results = [self._predeclare_junction_result(child, seen) for child in node.children]
             return True if True in results else None if None in results else False
         if node.type == ASTType.CLASS_MEMBER_ACCESS:
-            receiver = next(
-                (
-                    declaration
-                    for declaration in self._ast.get("body", [])
-                    if declaration.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}
-                    and declaration.value.name == node.value
-                ),
-                None,
-            )
-            if receiver is not None and receiver.children and node.children:
+            receiver_name = str(node.value)
+            visited_receivers: set[str] = set()
+            initializer = None
+            while receiver_name not in visited_receivers:
+                visited_receivers.add(receiver_name)
+                receiver = next(
+                    (
+                        declaration
+                        for declaration in self._ast.get("body", [])
+                        if declaration.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}
+                        and declaration.value.name == receiver_name
+                    ),
+                    None,
+                )
+                if receiver is None or not receiver.children:
+                    break
                 initializer = receiver.children[0]
+                if initializer.type != ASTType.IDENTIFIER:
+                    break
+                receiver_name = str(initializer.value)
+            if initializer is not None and node.children:
                 member = node.children[0]
                 if initializer.type == ASTType.CALL_EXPRESSION and member.type == ASTType.CALL_EXPRESSION:
                     owner = self.current_scope.lookup(str(initializer.value))
