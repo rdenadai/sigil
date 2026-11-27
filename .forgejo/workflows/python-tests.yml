@@ -86,6 +86,8 @@ jobs:
           llc_major=$(llvm_major llc)
           [[ "$opt_major" =~ ^[0-9]+$ && "$llc_major" =~ ^[0-9]+$ ]]
           (( opt_major >= 14 && opt_major == llc_major ))
+          printf 'native ASan toolchain: opt=%s llc=%s major=%s asan=%s\n' \
+            "$(command -v opt)" "$(command -v llc)" "$opt_major" "$(cc -print-file-name=libasan.so)"
 
       - name: Run tests with pytest
         run: |
