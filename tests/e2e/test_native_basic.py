@@ -30,6 +30,30 @@ fn main() -> int32:
     assert result.returncode == 42, result.stderr
 
 
+@pytest.mark.parametrize("annotation", ["int32", "(int32)"])
+def test_main_grouped_status_preserves_exit_code(tmp_path: Path, annotation: str) -> None:
+    result = run_program(tmp_path, f"fn main() -> {annotation}:\n    return 42\n")
+    assert result.returncode == 42, result.stderr
+
+
+@pytest.mark.parametrize("annotation", ["Result[None, PipelineError]", "(Result[None, PipelineError])"])
+@pytest.mark.parametrize("error", [False, True])
+def test_main_grouped_result_preserves_exit_code(tmp_path: Path, annotation: str, error: bool) -> None:
+    body = (
+        """    let values: list[int32] = [1, 2]
+    for value in iter(values):
+        values.append(3)
+    return Ok(None)
+"""
+        if error
+        else "    return Ok(None)\n"
+    )
+    result = run_program(tmp_path, f"fn main() -> {annotation}:\n{body}")
+    assert (result.returncode != 0) == error, result.stderr
+    if error:
+        assert "source_mutated" in result.stderr
+
+
 def test_native_compiler_executes_float_comparison(tmp_path: Path) -> None:
     result = run_program(
         tmp_path,

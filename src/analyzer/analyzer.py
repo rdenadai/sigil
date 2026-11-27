@@ -10,6 +10,7 @@ from src.analyzer.decorators import DecoratorAnalyzerMixin
 from src.analyzer.patterns import PatternAnalyzerMixin
 from src.analyzer.records import RecordAnalyzerMixin
 from src.analyzer.expressions import ExpressionAnalyzerMixin
+from src.analyzer.effects import EffectsAnalyzerMixin
 from src.analyzer.generics import GenericAnalyzerMixin
 from src.analyzer.junctions import JunctionAnalyzerMixin
 from src.analyzer.schema import SemanticError
@@ -51,6 +52,7 @@ from src.parser.schema import ASTNode, ASTType
 
 class SemanticAnalyzer(
     JunctionAnalyzerMixin,
+    EffectsAnalyzerMixin,
     DecoratorAnalyzerMixin,
     CollectionAnalyzerMixin,
     RecordAnalyzerMixin,
@@ -103,7 +105,7 @@ class SemanticAnalyzer(
         )
         self.current_scope.define(
             "input",
-            FunctionSymbol("input", FunctionType("input", parameters=(), returns=STRING), is_builtin=True),
+            self._blocking_input_symbol(),
         )
         self.current_scope.define(
             "range",
@@ -169,6 +171,7 @@ class SemanticAnalyzer(
             if node.type not in {ASTType.FUNCTION_DECLARATION, ASTType.MAIN_DECLARATION}:
                 continue
             name = node.value.name
+            self._validate_effect_names(node)
             if self.current_scope.contains_local(name):
                 existing = self.current_scope.lookup(name)
                 if not (isinstance(existing, FunctionSymbol) and existing.is_builtin):
@@ -197,6 +200,7 @@ class SemanticAnalyzer(
                     returns,
                     tuple(param.name for param in node.value.params),
                     tuple(param.default for param in node.value.params),
+                    self._canonical_effects(node.value.effects),
                 ),
                 declaration=node,
                 type_parameters=type_parameters,
@@ -417,11 +421,13 @@ class SemanticAnalyzer(
         self._predeclare_imports()
         if self.diagnostics:
             return self._finish()
+        self._predeclare_effect_names()
         self._predeclare_protocols()
         self._predeclare_records()
         self._predeclare_classes()
+        self._predeclare_effects()
         self._predeclare_compile_time_values()
-        self._predeclare_functions()
+        self._predeclare_effect_functions()
         self._predeclare_numeric_literals()
         if self.diagnostics:
             return self._finish()
@@ -444,6 +450,7 @@ class SemanticAnalyzer(
             class_symbol = self.current_scope.lookup(node.value)
             if isinstance(class_symbol, ClassSymbol):
                 self._record_implicit_protocol_implementations(node, class_symbol)
+        self._validate_effect_mro_contracts()
         self._validate_abstract_classes()
         pending_nodes = list(self._ast.get("body", []))
         while pending_nodes:
@@ -468,6 +475,7 @@ class SemanticAnalyzer(
                 if symbol is not None:
                     self.exported_symbols[name] = symbol
         self.exported_symbols.update(self._ast.get("module_exports", {}))
+        self.validate_callable_defaults()
         self._attach_specialization_body_types()
         return self._finish()
 

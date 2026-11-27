@@ -37,7 +37,8 @@ def test_native_compiler_dispatches_protocol_method_and_field(tmp_path: Path) ->
         tmp_path,
         """protocol Sized:
     length: int32
-    fn value(self) -> int32
+    fn value(self) -> int32:
+        ...
 
 class Box:
     length: int32 = 41
@@ -60,7 +61,8 @@ def test_native_compiler_dispatches_inherited_protocol_method(tmp_path: Path) ->
     result = run_program(
         tmp_path,
         """protocol Sized:
-    fn value(self) -> int32
+    fn value(self) -> int32:
+        ...
 
 class Base:
     fn value(self) -> int32:
@@ -83,7 +85,8 @@ def test_native_compiler_dispatches_inherited_protocol_method_with_multiple_base
     result = run_program(
         tmp_path,
         """protocol Sized:
-    fn value(self) -> int32
+    fn value(self) -> int32:
+        ...
 
 class Left:
     left: int32 = 40
@@ -111,7 +114,8 @@ def test_native_compiler_dispatches_protocol_self_argument(tmp_path: Path) -> No
     result = run_program(
         tmp_path,
         """protocol Comparable:
-    fn compare(self, other: Self) -> int32
+    fn compare(self, other: Self) -> int32:
+        ...
 
 class Box:
     fn compare(self, other: Self) -> int32:
@@ -184,7 +188,8 @@ def test_native_compiler_dispatches_structural_associated_protocols(tmp_path: Pa
         tmp_path,
         """protocol Producer:
     type Item
-    fn get(self) -> Item
+    fn get(self) -> Item:
+        ...
 
 class Box:
     fn get(self) -> int32:
@@ -205,7 +210,8 @@ def test_native_compiler_reboxes_protocol_self_return(tmp_path: Path) -> None:
     result = run_program(
         tmp_path,
         """protocol Cloneable:
-    fn clone(self) -> Self
+    fn clone(self) -> Self:
+        ...
     value: int32
 
 class Box:
@@ -228,7 +234,8 @@ def test_native_compiler_reboxes_protocol_option_self_return(tmp_path: Path) -> 
     result = run_program(
         tmp_path,
         """protocol Cloneable:
-    fn clone(self) -> Option[Self]
+    fn clone(self) -> Option[Self]:
+        ...
 
 class Box:
     fn clone(self) -> Option[Box]:
@@ -298,7 +305,8 @@ def test_native_compiler_returns_concrete_value_as_protocol(tmp_path: Path) -> N
     result = run_program(
         tmp_path,
         """protocol Sized:
-    fn value(self) -> int32
+    fn value(self) -> int32:
+        ...
 
 class Box:
     fn value(self) -> int32:
@@ -342,7 +350,8 @@ def test_native_compiler_dispatches_associated_option_return(tmp_path: Path) -> 
         tmp_path,
         """protocol Producer:
     type Item
-    fn get(self) -> Option[Item]
+    fn get(self) -> Option[Item]:
+        ...
 
 class Box:
     fn get(self) -> Option[int32]:
@@ -366,7 +375,8 @@ def test_native_compiler_dispatches_distinct_generic_protocol_specializations(tm
         tmp_path,
         """protocol Producer:
     type Item
-    fn get(self) -> Item
+    fn get(self) -> Item:
+        ...
 
 class Box[T]:
     value: T
@@ -399,7 +409,8 @@ def test_native_compiler_dispatches_structural_generic_protocol_specialization(t
         tmp_path,
         """protocol Producer:
     type Item
-    fn get(self) -> Item
+    fn get(self) -> Item:
+        ...
 
 class Box[T]:
     value: T

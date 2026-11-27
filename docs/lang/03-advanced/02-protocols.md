@@ -8,10 +8,27 @@ protocols may have associated types and separate specializations.
 
 ```sigil
 protocol Display:
-    fn display(self) -> string
+    fn display(self) -> string:
+        ...
 
 fn show[T: Display](value: T) -> string:
     return value.display()
+```
+
+## Migrating older declarations
+
+Protocol methods previously allowed a bare signature. Replace it with a colon
+and an indented `...` or `pass`; implementation methods do not change.
+
+```sigil
+# Before
+protocol Display:
+    fn display(self) -> string
+
+# After
+protocol Display:
+    fn display(self) -> string:
+        ...
 ```
 
 The complete rules for witness lookup and dynamic dispatch are exercised by

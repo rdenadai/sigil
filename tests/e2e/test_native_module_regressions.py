@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.e2e.native_harness import E2E_SKIP, ROOT, run_program
+from tests.e2e.native_harness import E2E_SKIP, ROOT, run_program, run_with_asan
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
@@ -108,6 +108,444 @@ def test_analyzer_rejects_imported_generic_class_collection_specialized_to_compl
     assert result.returncode != 0
     assert "Complex values are not supported as collection elements" in result.stderr
     assert "TypeOps does not support" not in result.stderr
+
+
+def test_reexported_effectful_generic_keeps_specializations(tmp_path: Path) -> None:
+    # docs/examples/04-expert/20-effects.sl: reexports retain generic effect identity.
+    (tmp_path / "provider.sl").write_text(
+        """effect Choice:
+    fn tick() -> int32:
+        ...
+
+export Choice
+
+export fn choose[T](value: T) -> T & {Choice}:
+    perform Choice.tick()
+    return value
+""",
+        encoding="utf-8",
+    )
+    (tmp_path / "facade.sl").write_text(
+        "from provider import Choice, choose\nexport Choice\nexport choose\n", encoding="utf-8"
+    )
+    run_with_asan(
+        tmp_path,
+        """from facade import Choice, choose
+
+fn main() -> None:
+    let number: int32 = handle choose[int32](42):
+        effect Choice.tick() => resume 0
+    let text: string = handle choose[string]('owned'):
+        effect Choice.tick():
+            let first: string = resume 1
+            let second: string = resume 2
+            return first
+    print(number)
+    print(text)
+""",
+        "42\nowned\n",
+    )
+
+
+def test_local_generic_class_specializes_imported_protocol_default(tmp_path: Path) -> None:
+    # docs/examples/04-expert/20-effects.sl: local class specializations propagate provider defaults.
+    (tmp_path / "lib.sl").write_text("""fn pick[T](value: T) -> T:
+    return value
+
+export protocol Merge[T]:
+    fn merge(self, first: T, second: T = pick[T](first)) -> T:
+        ...
+""")
+    run_with_asan(
+        tmp_path,
+        """from lib import Merge
+
+class Runner[V]:
+    fn choose(self, value: Merge[V], first: V) -> V:
+        return value.merge(first)
+
+class Adder:
+    fn merge(self, first: int32, second: int32) -> int32:
+        return first + second
+
+fn main() -> None:
+    let obj: Runner[int32] = Runner[int32]()
+    print(obj.choose(Adder(), 42))
+""",
+        "84\n",
+    )
+
+
+def test_local_nested_protocol_defaults_specialize_provider(tmp_path: Path) -> None:
+    # docs/examples/04-expert/20-effects.sl: nested local defaults register generic callees.
+    run_with_asan(
+        tmp_path,
+        """fn pick[T](value: T) -> T:
+    return value
+
+protocol Inner[U]:
+    fn choose(self, first: U, second: U = pick[U](first)) -> U:
+        ...
+
+protocol Outer[T]:
+    fn merge(self, helper: Inner[T], first: T, second: T = helper.choose(first)) -> T:
+        ...
+
+class Helper:
+    fn choose(self, first: int32, second: int32) -> int32:
+        return first + second
+
+class Worker:
+    fn merge(self, helper: Inner[int32], first: int32, second: int32) -> int32:
+        return first + second
+
+fn main() -> None:
+    let worker: Outer[int32] = Worker()
+    print(worker.merge(Helper(), 7))
+""",
+        "21\n",
+    )
+
+
+def test_qualified_generic_call_ignores_local_name_collision(tmp_path: Path) -> None:
+    # docs/examples/04-expert/20-effects.sl: qualified generic calls keep provider identity.
+    (tmp_path / "lib.sl").write_text("export fn pick[T](value: T) -> T:\n    return value\n")
+    run_with_asan(
+        tmp_path,
+        """import lib
+
+fn pick[A, B](first: A, second: B) -> A:
+    return first
+
+fn main() -> None:
+    print(lib.pick[int32](42))
+""",
+        "42\n",
+    )
+
+
+def test_generic_class_method_specializes_imported_default(tmp_path: Path) -> None:
+    # docs/examples/04-expert/20-effects.sl: class type arguments specialize defaults.
+    (tmp_path / "lib.sl").write_text("""fn pick[T](value: T) -> T:
+    return value
+
+export protocol Merge[T]:
+    fn merge(self, first: T, second: T = pick[T](first)) -> T:
+        ...
+""")
+    (tmp_path / "mid.sl").write_text("""from lib import Merge
+
+export class Runner[V]:
+    pub fn choose(self, value: Merge[V], first: V) -> V:
+        return value.merge(first)
+""")
+    run_with_asan(
+        tmp_path,
+        """from lib import Merge
+from mid import Runner
+
+class Adder:
+    fn merge(self, first: int32, second: int32) -> int32:
+        return first + second
+
+fn main() -> None:
+    let obj: Runner[int32] = Runner[int32]()
+    print(obj.choose(Adder(), 42))
+""",
+        "84\n",
+    )
+
+
+def test_generic_callable_in_protocol_default_is_defined(tmp_path: Path) -> None:
+    # docs/examples/04-expert/20-effects.sl: generic function values need definitions.
+    run_with_asan(
+        tmp_path,
+        """fn pick[T](value: T) -> T:
+    return value
+
+protocol Apply[T]:
+    fn apply(self, value: T, op: Callable[T, T] = pick[T]) -> T:
+        ...
+
+class Worker:
+    fn apply(self, value: int32, op: Callable[int32, int32]) -> int32:
+        return op(value)
+
+fn main() -> None:
+    let worker: Apply[int32] = Worker()
+    print(worker.apply(42))
+""",
+        "42\n",
+    )
+
+
+def test_imported_default_specializes_nested_protocol_default(tmp_path: Path) -> None:
+    # docs/examples/04-expert/20-effects.sl: nested protocol bindings compose.
+    (tmp_path / "lib.sl").write_text("""fn pick[T](value: T) -> T:
+    return value
+
+export protocol Inner[U]:
+    fn choose(self, first: U, second: U = pick[U](first)) -> U:
+        ...
+
+export protocol Outer[T]:
+    fn merge(self, helper: Inner[T], first: T, second: T = helper.choose(first)) -> T:
+        ...
+""")
+    run_with_asan(
+        tmp_path,
+        """from lib import Inner, Outer
+
+class Helper:
+    fn choose(self, first: int32, second: int32) -> int32:
+        return first + second
+
+class Worker:
+    fn merge(self, helper: Inner[int32], first: int32, second: int32) -> int32:
+        return first + second
+
+fn main() -> None:
+    let worker: Outer[int32] = Worker()
+    print(worker.merge(Helper(), 7))
+""",
+        "21\n",
+    )
+
+
+def test_imported_default_specializes_numeric_literal_helper(tmp_path: Path) -> None:
+    # docs/examples/04-expert/20-effects.sl: expanded literals retain provider types.
+    (tmp_path / "lib.sl").write_text("""fn pick[T](value: T) -> T:
+    return value
+
+literal m: int32 = pick[int32]($value)
+
+export protocol Merge:
+    fn merge(self, first: int32, second: int32 = 42m) -> int32:
+        ...
+""")
+    run_with_asan(
+        tmp_path,
+        """from lib import Merge
+
+class Adder:
+    fn merge(self, first: int32, second: int32) -> int32:
+        return first + second
+
+fn main() -> None:
+    let a: Merge = Adder()
+    print(a.merge(42))
+""",
+        "84\n",
+    )
+
+
+def test_imported_default_ignores_colliding_local_generic(tmp_path: Path) -> None:
+    # docs/examples/04-expert/20-effects.sl: provider defaults retain their symbols.
+    (tmp_path / "lib.sl").write_text("""fn pick[T](first: T) -> T:
+    return first
+
+export protocol Merge[T]:
+    fn merge(self, first: T, second: T = pick[T](first)) -> T:
+        ...
+""")
+    run_with_asan(
+        tmp_path,
+        """from lib import Merge
+
+fn pick[A, B](first: A, second: B) -> A:
+    return first
+
+class Adder:
+    fn merge(self, first: int32, second: int32) -> int32:
+        return first + second
+
+fn main() -> None:
+    let value: Merge[int32] = Adder()
+    print(value.merge(42))
+""",
+        "84\n",
+    )
+
+
+def test_imported_generic_method_specializes_protocol_default(tmp_path: Path) -> None:
+    # docs/examples/04-expert/20-effects.sl: specialized methods register default callees.
+    (tmp_path / "lib.sl").write_text("""fn pick[T](first: T) -> T:
+    return first
+
+export protocol Merge[T]:
+    fn merge(self, first: T, second: T = pick[T](first)) -> T:
+        ...
+""")
+    (tmp_path / "mid.sl").write_text("""from lib import Merge
+
+export class Runner:
+    pub fn choose[V](self, value: Merge[V], first: V) -> V:
+        return value.merge(first)
+""")
+    run_with_asan(
+        tmp_path,
+        """from lib import Merge
+from mid import Runner
+
+class Adder:
+    fn merge(self, first: int32, second: int32) -> int32:
+        return first + second
+
+fn main() -> None:
+    let obj: Runner = Runner()
+    print(obj.choose[int32](Adder(), 42))
+""",
+        "84\n",
+    )
+
+
+def test_late_local_default_helper_specializes_imported_callee(tmp_path: Path) -> None:
+    # docs/examples/04-expert/20-effects.sl: late defaults propagate through local helpers.
+    (tmp_path / "lib.sl").write_text("""export fn leaf[T](first: T) -> T:
+    return first
+""")
+    (tmp_path / "mid.sl").write_text("""from lib import leaf
+
+fn local_pick[T](first: T) -> T:
+    return leaf[T](first)
+
+export protocol Merge[T]:
+    fn merge(self, first: T, second: T = local_pick[T](first)) -> T:
+        ...
+
+export fn choose[V](value: Merge[V], first: V) -> V:
+    return value.merge(first)
+""")
+    (tmp_path / "runner.sl").write_text("""from mid import Merge, choose
+
+export fn run[V](value: Merge[V], first: V) -> V:
+    return choose[V](value, first)
+""")
+    run_with_asan(
+        tmp_path,
+        """from mid import Merge
+from runner import run
+
+class Adder:
+    fn merge(self, first: int32, second: int32) -> int32:
+        return first + second
+
+fn main() -> None:
+    print(run[int32](Adder(), 42))
+""",
+        "84\n",
+    )
+
+
+def test_imported_nested_omitted_defaults_register_types_and_generics(tmp_path: Path) -> None:
+    # docs/examples/04-expert/20-effects.sl: nested omitted defaults keep provider metadata.
+    (tmp_path / "lib.sl").write_text("""fn pick[T](first: T) -> T:
+    return first
+
+fn helper(first: int32 = pick[int32](42)) -> int32:
+    return first
+
+export protocol Merge:
+    fn merge(self, first: int32, second: int32 = helper()) -> int32:
+        ...
+""")
+    run_with_asan(
+        tmp_path,
+        """from lib import Merge
+
+class Adder:
+    fn merge(self, first: int32, second: int32) -> int32:
+        return first + second
+
+fn main() -> None:
+    let value: Merge = Adder()
+    print(value.merge(42))
+""",
+        "84\n",
+    )
+
+
+@pytest.mark.parametrize("generic", [False, True])
+def test_imported_protocol_suspending_generic_default(tmp_path: Path, generic: bool) -> None:
+    # docs/examples/04-expert/20-effects.sl: imported protocol defaults specialize provider functions.
+    (tmp_path / "lib.sl").write_text("""effect Choice:
+    fn tick() -> int32:
+        ...
+
+export Choice
+
+fn pick[T](first: T) -> T & {Choice}:
+    perform Choice.tick()
+    return first
+
+export protocol Merge[T]:
+    fn merge(self, first: T, second: T = pick[T](first)) -> T:
+        ...
+""")
+    run_with_asan(
+        tmp_path,
+        """from lib import Choice, Merge
+
+class Adder:
+    fn merge(self, first: int32, second: int32) -> int32:
+        return first + second
+
+fn CHOOSE:
+    return value.merge(FIRST)
+
+fn main() -> None:
+    let result: int32 = handle CALL:
+        effect Choice.tick() => resume 42
+    print(result)
+""".replace(
+            "CHOOSE",
+            "choose[V](value: Merge[V], first: V) -> V & {Choice}"
+            if generic
+            else "choose(value: Merge[int32]) -> int32 & {Choice}",
+        )
+        .replace("FIRST", "first" if generic else "42")
+        .replace("CALL", "choose[int32](Adder(), 42)" if generic else "choose(Adder())"),
+        "84\n",
+    )
+
+
+def test_imported_default_through_local_generic_helper(tmp_path: Path) -> None:
+    # docs/examples/04-expert/20-effects.sl: transitive local helpers specialize imported defaults.
+    (tmp_path / "lib.sl").write_text("""fn pick[T](first: T) -> T:
+    return first
+
+export protocol Merge[T]:
+    fn merge(self, first: T, second: T = pick[T](first)) -> T:
+        ...
+""")
+    (tmp_path / "mid.sl").write_text("""from lib import Merge
+
+fn bridge[V](value: Merge[V], first: V) -> V:
+    return value.merge(first)
+
+export fn choose[V](value: Merge[V], first: V) -> V:
+    return bridge[V](value, first)
+""")
+    (tmp_path / "runner.sl").write_text("""from lib import Merge
+from mid import choose
+
+export fn run[V](value: Merge[V], first: V) -> V:
+    return choose[V](value, first)
+""")
+    run_with_asan(
+        tmp_path,
+        """from lib import Merge
+from runner import run
+
+class Adder:
+    fn merge(self, first: int32, second: int32) -> int32:
+        return first + second
+
+fn main() -> None:
+    print(run[int32](Adder(), 42))
+""",
+        "84\n",
+    )
 
 
 def test_native_compiler_inherits_generic_method_through_aliased_base(tmp_path: Path) -> None:
@@ -312,9 +750,7 @@ def test_native_compiler_specializes_imported_generic_class_methods_per_receiver
 def test_native_compiler_keeps_same_named_module_method_specializations_separate(tmp_path: Path) -> None:
     for module, result_value in (("left", 1), ("right", 2)):
         (tmp_path / f"{module}.sl").write_text(
-            "export class Box:\n"
-            "    pub fn echo[T](self, value: T) -> int32:\n"
-            f"        return {result_value}\n",
+            f"export class Box:\n    pub fn echo[T](self, value: T) -> int32:\n        return {result_value}\n",
             encoding="utf-8",
         )
     result = run_program(
@@ -337,9 +773,7 @@ fn main() -> None:
 
 def test_native_compiler_does_not_specialize_local_same_named_method_from_import(tmp_path: Path) -> None:
     (tmp_path / "remote.sl").write_text(
-        "export class Box:\n"
-        "    pub fn echo[T](self, value: T) -> int32:\n"
-        "        return 7\n",
+        "export class Box:\n    pub fn echo[T](self, value: T) -> int32:\n        return 7\n",
         encoding="utf-8",
     )
     result = run_program(
@@ -672,6 +1106,31 @@ def test_native_compiler_updates_imported_mutable_global_with_postfix_increment(
     assert result.stdout == "1\n"
 
 
+def test_qualified_callable_alias_uses_reassigned_target_with_explicit_argument(tmp_path: Path) -> None:
+    # docs/examples/04-expert/20-effects.sl: qualified aliases preserve explicit calls.
+    (tmp_path / "state.sl").write_text(
+        """export fn left(value: int32 = 1) -> int32:
+    return value + 10
+export fn right(value: int32 = 2) -> int32:
+    return value + 20
+export let f: Callable[int32, int32] = left
+""",
+        encoding="utf-8",
+    )
+    result = run_program(
+        tmp_path,
+        """import state
+fn main() -> None:
+    state.f := state.right
+    const snapshot = state.f
+    print(snapshot(3))
+""",
+        capture_native_output=True,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "23\n"
+
+
 def test_native_compiler_runs_module_level_global_assignment(tmp_path: Path) -> None:
     (tmp_path / "state.sl").write_text("export let count: int32 = 0\ncount := 42\n", encoding="utf-8")
 
@@ -888,9 +1347,7 @@ def test_native_compiler_avoids_specializing_same_named_imported_descendant(tmp_
 
 
 def test_native_compiler_avoids_specializing_exported_class_with_local_name(tmp_path: Path) -> None:
-    (tmp_path / "remote.sl").write_text(
-        "export class Child[T, U]:\n    pub value: int32 = 9\n", encoding="utf-8"
-    )
+    (tmp_path / "remote.sl").write_text("export class Child[T, U]:\n    pub value: int32 = 9\n", encoding="utf-8")
     result = run_program(
         tmp_path,
         "import remote\n"
@@ -907,8 +1364,7 @@ def test_native_compiler_avoids_specializing_exported_class_with_local_name(tmp_
 
 def test_native_compiler_avoids_specializing_local_override_from_imported_descendant(tmp_path: Path) -> None:
     (tmp_path / "base.sl").write_text(
-        "export class Base[T]:\n"
-        "    pub fn echo[U](self, value: U) -> int32:\n        return 1\n",
+        "export class Base[T]:\n    pub fn echo[U](self, value: U) -> int32:\n        return 1\n",
         encoding="utf-8",
     )
     (tmp_path / "remote.sl").write_text(
@@ -937,9 +1393,7 @@ def test_native_compiler_avoids_specializing_local_override_from_imported_descen
 
 def test_native_compiler_uses_imported_mro_with_local_same_named_class(tmp_path: Path) -> None:
     (tmp_path / "base.sl").write_text(
-        "export class Base[T]:\n"
-        "    pub value: T\n"
-        "    fn new(value: T):\n        self.value = value\n",
+        "export class Base[T]:\n    pub value: T\n    fn new(value: T):\n        self.value = value\n",
         encoding="utf-8",
     )
     (tmp_path / "remote.sl").write_text(
@@ -968,13 +1422,11 @@ def test_native_compiler_uses_imported_mro_with_local_same_named_class(tmp_path:
 
 def test_native_compiler_specializes_imported_override_for_later_junction_member(tmp_path: Path) -> None:
     (tmp_path / "first.sl").write_text(
-        "export class First:\n"
-        "    pub fn echo[U](self, value: U) -> int32:\n        return 1\n",
+        "export class First:\n    pub fn echo[U](self, value: U) -> int32:\n        return 1\n",
         encoding="utf-8",
     )
     (tmp_path / "base.sl").write_text(
-        "export class Base[T]:\n"
-        "    pub fn echo[U](self, value: U) -> int32:\n        return 2\n",
+        "export class Base[T]:\n    pub fn echo[U](self, value: U) -> int32:\n        return 2\n",
         encoding="utf-8",
     )
     (tmp_path / "child.sl").write_text(
@@ -1001,8 +1453,7 @@ def test_native_compiler_specializes_imported_override_for_later_junction_member
 
 def test_native_compiler_specializes_junction_method_inside_generic_function(tmp_path: Path) -> None:
     (tmp_path / "base.sl").write_text(
-        "export class Base[T]:\n"
-        "    pub fn echo[U](self, value: U) -> int32:\n        return 1\n",
+        "export class Base[T]:\n    pub fn echo[U](self, value: U) -> int32:\n        return 1\n",
         encoding="utf-8",
     )
     (tmp_path / "child.sl").write_text(
@@ -1030,8 +1481,7 @@ def test_native_compiler_specializes_junction_method_inside_generic_function(tmp
 
 def test_native_compiler_specializes_ordinary_method_inside_generic_function(tmp_path: Path) -> None:
     (tmp_path / "api.sl").write_text(
-        "export class Box:\n"
-        "    pub fn echo[U](self, value: U) -> U:\n        return value\n",
+        "export class Box:\n    pub fn echo[U](self, value: U) -> U:\n        return value\n",
         encoding="utf-8",
     )
     result = run_program(
@@ -1050,8 +1500,7 @@ def test_native_compiler_specializes_ordinary_method_inside_generic_function(tmp
 
 def test_native_compiler_specializes_junction_method_inside_generic_method(tmp_path: Path) -> None:
     (tmp_path / "base.sl").write_text(
-        "export class Base:\n"
-        "    pub fn echo[U](self, value: U) -> int32:\n        return 1\n",
+        "export class Base:\n    pub fn echo[U](self, value: U) -> int32:\n        return 1\n",
         encoding="utf-8",
     )
     result = run_program(
@@ -1077,10 +1526,7 @@ def test_native_compiler_takes_qualified_generic_function_as_value(tmp_path: Pat
     )
     result = run_program(
         tmp_path,
-        "import functions\n"
-        "fn main() -> None:\n"
-        "    let callback = functions.identity[int32]\n"
-        "    print(callback(7))\n",
+        "import functions\nfn main() -> None:\n    let callback = functions.identity[int32]\n    print(callback(7))\n",
         capture_native_output=True,
     )
 
@@ -1201,9 +1647,7 @@ def test_analyzer_rejects_undeclared_qualified_function_type_argument(tmp_path: 
     )
     result = run_program(
         tmp_path,
-        "import functions\n"
-        "fn main() -> None:\n"
-        "    let callback = functions.identity[T]\n",
+        "import functions\nfn main() -> None:\n    let callback = functions.identity[T]\n",
     )
 
     assert result.returncode != 0
@@ -1220,9 +1664,7 @@ def test_analyzer_rejects_undeclared_qualified_function_type_argument(tmp_path: 
 )
 def test_analyzer_rejects_complex_collection_in_qualified_generic_value(tmp_path: Path, body: str) -> None:
     (tmp_path / "functions.sl").write_text(
-        "export fn collect[T](value: T) -> int32:\n"
-        "    let values: list[T] = [value]\n"
-        "    return len(values)\n",
+        "export fn collect[T](value: T) -> int32:\n    let values: list[T] = [value]\n    return len(values)\n",
         encoding="utf-8",
     )
     result = run_program(
@@ -1231,8 +1673,7 @@ def test_analyzer_rejects_complex_collection_in_qualified_generic_value(tmp_path
         "fn wrap[T](value: T) -> int32:\n"
         "    let callback = functions.collect[T]\n"
         "    return callback(value)\n"
-        "fn main() -> None:\n"
-        + body,
+        "fn main() -> None:\n" + body,
     )
 
     assert result.returncode != 0
@@ -1242,13 +1683,11 @@ def test_analyzer_rejects_complex_collection_in_qualified_generic_value(tmp_path
 
 def test_native_compiler_snapshots_generic_base_protocol_with_child_instance(tmp_path: Path) -> None:
     (tmp_path / "base.sl").write_text(
-        "export protocol HasValue:\n    value: int32\n"
-        "export class Base[T]:\n    pub value: int32 = 1\n",
+        "export protocol HasValue:\n    value: int32\nexport class Base[T]:\n    pub value: int32 = 1\n",
         encoding="utf-8",
     )
     (tmp_path / "child.sl").write_text(
-        "from base import Base\n"
-        "export class Child(Base[int32]):\n    pub marker: int32 = 2\n",
+        "from base import Base\nexport class Child(Base[int32]):\n    pub marker: int32 = 2\n",
         encoding="utf-8",
     )
     result = run_program(
@@ -1347,7 +1786,7 @@ def test_native_compiler_conforms_module_qualified_class_to_protocol_method(tmp_
     result = run_program(
         tmp_path,
         "import box\n"
-        "protocol HasValue:\n    fn get(self) -> int32\n"
+        "protocol HasValue:\n    fn get(self) -> int32:\n        ...\n"
         "fn read(item: HasValue) -> int32:\n    return item.get()\n"
         "fn main() -> None:\n    let value: HasValue = box.Box()\n    print(read(value))\n",
         capture_native_output=True,

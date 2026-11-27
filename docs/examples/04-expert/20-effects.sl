@@ -1,8 +1,10 @@
 # Effects
 
 effect IO:
-    fn read(prompt: string) -> string
-    fn write(text: string) -> None
+    fn read(prompt: string) -> string:
+        ...
+    fn write(text: string) -> None:
+        ...
 
 fn greet() -> None & {IO}:
     let name: string = perform IO.read('name?')
@@ -13,7 +15,8 @@ fn fail() -> string & {IO}:
     return 'unreachable'
 
 effect Choice:
-    fn pick() -> int32
+    fn pick() -> int32:
+        ...
 
 fn choose() -> int32 & {Choice}:
     try:
@@ -25,11 +28,15 @@ fn main() -> None:
     # A handler intercepts each effect operation.
     handle greet():
         effect IO.read(prompt) => resume 'mocked'
-        effect IO.write(text) => resume None
+        effect IO.write(text):
+            print(text)
+            return resume None
 
     # `abort` exits the handled computation with a compatible return value.
-    handle fail():
+    let fallback: string = handle fail():
         effect IO.read(prompt) => abort 'fallback'
+        effect IO.write(text) => resume None
+    print(fallback)
 
     # Multi-shot resume copies locals after the perform, then joins the two
     # completed branches in the handler; no OS threads are needed. Each

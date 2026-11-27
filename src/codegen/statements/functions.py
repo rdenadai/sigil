@@ -72,6 +72,8 @@ class FunctionsCodegenMixin:
         self._is_constructor = False
         self._is_main = False
         self.__dict__["_current_return_type"] = signature.returns
+        previous_effect_signature = getattr(self, "_current_effect_signature", None)
+        self._current_effect_signature = signature if signature.effects - {"Blocking"} else None
         for parameter, argument, parameter_type in zip(
             declaration.params, function.args[1:], signature.parameters, strict=True
         ):
@@ -91,8 +93,14 @@ class FunctionsCodegenMixin:
             emitted_return = self._emit_function_block(node.children, declaration.name)
         finally:
             self._type_substitutions = previous_substitutions
+            self._current_effect_signature = previous_effect_signature
         if not emitted_return:
-            raise self._error(f"Function '{declaration.name}' has no supported return")
+            if signature.returns != NONE or not signature.effects - {"Blocking"}:
+                raise self._error(f"Function '{declaration.name}' has no supported return")
+            self._release_lists()
+            outcome_type = self._effect_outcome_type(NONE)
+            outcome = self._builder.insert_value(ir.Constant(outcome_type, None), ir.Constant(ir.IntType(8), 0), 0)
+            self._builder.ret(self._builder.insert_value(outcome, ir.Constant(ir.IntType(8), 0), 1))
 
     def _emit_function_block(self, statements, function_name: str, is_main: bool = False) -> bool:
         """Emit statements until a terminator is produced."""
@@ -204,8 +212,21 @@ class FunctionsCodegenMixin:
                 if is_main and isinstance(current_return_type, ResultType):
                     self._builder.ret(self._main_result_status(value))
                 elif current_return_type == NONE:
-                    self._builder.ret_void()
+                    if getattr(self, "_current_effect_signature", None) is not None:
+                        outcome_type = self._effect_outcome_type(NONE)
+                        if value.type != outcome_type:
+                            value = ir.Constant(outcome_type, None)
+                        self._builder.ret(value)
+                    else:
+                        self._builder.ret_void()
                 else:
+                    if getattr(self, "_current_effect_signature", None) is not None:
+                        outcome_type = self._effect_outcome_type(current_return_type)
+                        if value.type != outcome_type:
+                            outcome = self._builder.insert_value(
+                                ir.Constant(outcome_type, None), ir.Constant(ir.IntType(8), 0), 0
+                            )
+                            value = self._builder.insert_value(outcome, value, 1)
                     self._builder.ret(value)
                 return True
             elif statement.type == ASTType.CALL_EXPRESSION:
@@ -216,7 +237,15 @@ class FunctionsCodegenMixin:
                         self._release_expression_temporary(value, semantic_type)
                     else:
                         self._release_managed(value, semantic_type)
-            elif statement.type in {ASTType.UNARY_EXPRESSION, ASTType.TERNARY_EXPRESSION, ASTType.TRY_EXPRESSION}:
+            elif statement.type == ASTType.RESUME_EXPRESSION and getattr(self, "_active_cps_resume", None) is not None:
+                value = self._active_cps_resume(statement.children[0])
+                self._release_managed(value, self._node_semantic_type(statement))
+            elif statement.type in {
+                ASTType.UNARY_EXPRESSION,
+                ASTType.TERNARY_EXPRESSION,
+                ASTType.TRY_EXPRESSION,
+                ASTType.HANDLE_EXPRESSION,
+            }:
                 value = self._emit_expression(
                     statement,
                     self._current_return_type if is_main and statement.type == ASTType.TRY_EXPRESSION else None,
@@ -316,7 +345,7 @@ class FunctionsCodegenMixin:
             self._drain_expression_temporaries()
         return False
 
-    def _emit_try_statement(self, node, function_name: str, is_main: bool = False) -> bool:
+    def _emit_try_statement(self, node, function_name: str, is_main: bool = False, *, cleanup: bool = False) -> bool:
         """Lower a Result handler without a finally clause."""
         catches = [clause for clause in node.children if clause.type == ASTType.CATCH_CLAUSE]
         finally_clause = next(
@@ -422,6 +451,12 @@ class FunctionsCodegenMixin:
                         self._release_lists()
                         if is_main and isinstance(current_return_type, ResultType):
                             self._builder.ret(self._main_result_status(returned))
+                        elif getattr(self, "_current_effect_signature", None) is not None:
+                            outcome_type = self._effect_outcome_type(current_return_type)
+                            value = ir.Constant(outcome_type, None)
+                            if current_return_type != NONE:
+                                value = self._builder.insert_value(value, returned, 1)
+                            self._builder.ret(value)
                         elif current_return_type == NONE:
                             self._builder.ret_void()
                         else:
@@ -449,6 +484,7 @@ class FunctionsCodegenMixin:
             if clause.value is not None:
                 catch_payload_pattern = self._catch_payload_pattern(clause.value)
                 self._emit_match_bindings(catch_payload_pattern, error_value, error_type)
+            self._release_managed(error_value, error_type)
             previous_catch_handler = getattr(self, "_active_try_handler", None)
             self._active_try_handler = handler_state
             saved_dispatch = handler_state["dispatch"]
@@ -504,6 +540,8 @@ class FunctionsCodegenMixin:
                 self._discard_tracked_since(catch_finally_snapshot)
         if self._builder.block.is_terminated:
             pass
+        elif cleanup:
+            self._builder.unreachable()
         elif enclosing_handler is not None and enclosing_handler.get("dispatch") is not None:
             catch_error = self._coerce_option_payload(
                 catch_error, enclosing_handler["error_type"], source_type=error_type
@@ -522,6 +560,9 @@ class FunctionsCodegenMixin:
             self._release_lists()
             if is_main:
                 self._builder.ret(self._main_result_status(propagated_catch_error))
+            elif getattr(self, "_current_effect_signature", None) is not None:
+                outcome = ir.Constant(self._effect_outcome_type(self._current_return_type), None)
+                self._builder.ret(self._builder.insert_value(outcome, propagated_catch_error, 1))
             else:
                 self._builder.ret(propagated_catch_error)
         else:
@@ -550,6 +591,12 @@ class FunctionsCodegenMixin:
                     self._release_lists()
                     if is_main and isinstance(current_return_type, ResultType):
                         self._builder.ret(self._main_result_status(returned))
+                    elif getattr(self, "_current_effect_signature", None) is not None:
+                        outcome_type = self._effect_outcome_type(current_return_type)
+                        value = ir.Constant(outcome_type, None)
+                        if current_return_type != NONE:
+                            value = self._builder.insert_value(value, returned, 1)
+                        self._builder.ret(value)
                     elif current_return_type == NONE:
                         self._builder.ret_void()
                     else:
@@ -599,7 +646,7 @@ class FunctionsCodegenMixin:
                 return True
             return False
 
-        if self._current_return_type is None or self._current_return_type == NONE:
+        if cleanup or not isinstance(self._current_return_type, ResultType):
             if not has_fallthrough:
                 self._builder.unreachable()
                 self._builder.position_at_end(merge_block)
@@ -619,6 +666,9 @@ class FunctionsCodegenMixin:
         self._release_lists()
         if is_main and isinstance(self._current_return_type, ResultType):
             self._builder.ret(self._main_result_status(propagated))
+        elif getattr(self, "_current_effect_signature", None) is not None:
+            outcome = ir.Constant(self._effect_outcome_type(self._current_return_type), None)
+            self._builder.ret(self._builder.insert_value(outcome, propagated, 1))
         else:
             self._builder.ret(propagated)
         self._builder.position_at_end(merge_block)
@@ -662,7 +712,9 @@ class FunctionsCodegenMixin:
             return result
         return self._emit_match_pattern(pattern, value, semantic_type)
 
-    def _catch_payload_pattern(self, pattern: ASTNode) -> ASTNode:
+    def _catch_payload_pattern(self, pattern: ASTNode | None) -> ASTNode:
+        if pattern is None:
+            return ASTNode(type=ASTType.WILDCARD_PATTERN)
         if pattern.type == ASTType.RESULT_PATTERN:
             if pattern.value == "Ok":
                 return ASTNode(type=ASTType.WILDCARD_PATTERN, token=pattern.token)

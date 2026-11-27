@@ -25,7 +25,8 @@ fields.
 
 ```sigil
 protocol Comparable:
-  fn compare(self, other: Self) -> int32
+  fn compare(self, other: Self) -> int32:
+    ...
 ```
 
 Associated types and fields use these grammar forms:
@@ -34,7 +35,8 @@ Associated types and fields use these grammar forms:
 protocol Container[T]:
   type Item
   value: Item
-  fn get(self, index: int32) -> T
+  fn get(self, index: int32) -> T:
+    ...
 ```
 
 The analyzer infers associated types from required fields and method signatures
@@ -75,7 +77,7 @@ their object through the ownership runtime. A `Self` argument crossing
 an erased protocol boundary is checked against the receiver witness; a mismatch
 traps rather than invoking an incompatible implementation.
 
-**Accepted effect-typing extension (SEP-022; unavailable today):** an
+**Effect typing (SEP-022; synchronous partial, async pending SEP-023):** an
 implementing method's effective effects must be a subset of those in the
 protocol requirement, including inferred `Blocking`. A pure protocol method
 cannot dispatch to an effectful witness. The compiler-owned `Stringable`
@@ -100,7 +102,9 @@ and other existing `for` forms are unrelated to protocol conformance.
 - A protocol method uses `self` as its receiver name; ordinary identifiers are
   also allowed by the method-parameter grammar.
 - `Self` is a type name in signatures, not a call or member-access expression.
-- A protocol member has a newline-terminated signature and no body.
+- A protocol method may end at the newline or have a colon and a block
+  containing only `...` or `pass`. Either form declares a requirement, not
+  an executable body.
 - Protocol conformance is implicit; `impl` and `implements` are rejected.
 
 ## See also

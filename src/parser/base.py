@@ -8,7 +8,15 @@ all three.
 
 from typing import Any
 
-from src.lexer import Token, TokenAnnotationTypes, TokenIndentation, TokenKeyword
+from src.lexer import (
+    Token,
+    TokenAnnotationTypes,
+    TokenDelimiter,
+    TokenIdentifier,
+    TokenIndentation,
+    TokenKeyword,
+    TokenLiteral,
+)
 from src.parser.schema import ASTType, ParserError
 
 
@@ -61,6 +69,15 @@ class ParserBase:
 
     def _match(self, expected_types: set[str]) -> Token:
         """Consume token if it matches expected_type, else raise SyntaxError."""
+        if expected_types & {TokenDelimiter.RPAREN, TokenDelimiter.RBRACKET, TokenDelimiter.RBRACE}:
+            end = self.pos
+            while end < len(self.tokens) and self.tokens[end].type in {
+                TokenIndentation.NEWLINE,
+                TokenIndentation.DEDENT,
+            }:
+                end += 1
+            if end < len(self.tokens) and self.tokens[end].type in expected_types:
+                self.pos = end
         token = self._current_token()
         if token and token.type in expected_types:
             self._advance()
@@ -80,6 +97,27 @@ class ParserBase:
             self._advance()
             return token
         return None
+
+    def _match_signature_stub(self) -> None:
+        self._match({TokenDelimiter.COLON})
+        self._match({TokenIndentation.NEWLINE})
+        while self._accept({TokenIndentation.NEWLINE}):
+            pass
+        self._match({TokenIndentation.INDENT})
+        marker = self._current_token()
+        if marker is None or not (
+            marker.type == TokenLiteral.ELLIPSIS or marker.type == TokenIdentifier.IDENTIFIER and marker.value == "pass"
+        ):
+            raise ParserError(
+                "Signature body must contain only '...' or 'pass'",
+                line=getattr(marker, "line", None),
+                column=getattr(marker, "column", None),
+            )
+        self._advance()
+        self._match({TokenIndentation.NEWLINE})
+        while self._accept({TokenIndentation.NEWLINE}):
+            pass
+        self._match({TokenIndentation.DEDENT})
 
     def _get_blocks(self) -> list[Any]:
         """Consume a sequence of layout tokens (NEWLINE/INDENT/DEDENT/EOF).

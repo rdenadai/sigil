@@ -6,6 +6,8 @@ import ast
 
 from llvmlite import ir
 
+from src.analyzer.symbols import FunctionSymbol
+from src.codegen.expressions.effects.frames import EffectAbort
 from src.analyzer.types import (
     ArrayType,
     BYTE,
@@ -44,6 +46,129 @@ class CoreCodegenMixin:
 
     def _emit_expression(self, node: ASTNode, expected_type: object | None = None) -> ir.Value:
         """Emit LLVM for an expression node."""
+        if node.type == ASTType.PERFORM_EXPRESSION and node is getattr(self, "_active_effect_node", None):
+            return self._active_effect_value
+        if node.type == ASTType.PERFORM_EXPRESSION and getattr(self, "_active_effect_handler", None) is not None:
+            return self._emit_deep_perform(node, self._active_effect_handler)
+        if node.type == ASTType.HANDLE_EXPRESSION:
+            try:
+                computation = node.children[0]
+                if computation.type == ASTType.PERFORM_EXPRESSION:
+                    return self._emit_direct_perform_handle(node, expected_type)
+                if computation.type in {
+                    ASTType.CALL_EXPRESSION,
+                    ASTType.CLASS_MEMBER_ACCESS,
+                    ASTType.STRING_TEMPLATE,
+                    ASTType.RECORD_LITERAL,
+                    ASTType.BINARY_EXPRESSION,
+                    ASTType.LOGICAL_EXPRESSION,
+                    ASTType.CHAINED_COMPARISON_EXPRESSION,
+                    ASTType.LIST_LITERAL,
+                    ASTType.TUPLE_LITERAL,
+                    ASTType.ARRAY_LITERAL,
+                    ASTType.SET_LITERAL,
+                    ASTType.MAP_LITERAL,
+                    ASTType.CAST_EXPRESSION,
+                    ASTType.UNARY_EXPRESSION,
+                    ASTType.TERNARY_EXPRESSION,
+                    ASTType.MATCH_EXPRESSION,
+                    ASTType.PIPE_EXPRESSION,
+                }:
+                    source = self._effect_source(computation)
+                    if source is not None and id(source) in self._decorator_chains:
+                        runtime = self._emit_runtime_effect_handle(node)
+                        if runtime is not None:
+                            return runtime
+                        if self._analysis["symbols"][source.value.name].type.effects - {"Blocking"}:
+                            raise self._error("Continuation lowering is required for a decorated effectful function")
+                        source = None
+                    if source is not None:
+                        direct = self._emit_direct_callable_handle(node, source, expected_type)
+                        if direct is not None:
+                            return direct
+                        forwarded = self._emit_forwarded_callable_handle(node, source)
+                        if forwarded is not None:
+                            return forwarded
+                        symbol = self._analysis["symbols"][source.value.name]
+                        name = symbol.codegen_name or source.value.name
+                        type_arguments = tuple(computation.metadata.get("resolved_type_arguments", ()))
+                        if type_arguments:
+                            name = self._specialized_function_name(name, type_arguments)
+                        function = self.module.globals.get(name)
+                        if (
+                            isinstance(function, ir.Function)
+                            and function.blocks
+                            and isinstance(symbol.type, FunctionType)
+                            and symbol.type.effects - {"Blocking"}
+                            and (
+                                bool(type_arguments)
+                                or any(argument.type == ASTType.RECORD_LITERAL for argument in computation.children)
+                                or self._function_cps_forwardable(source)
+                                or source.metadata.get("cps_sequence_lowered")
+                                or source.metadata.get("cps_normalized")
+                                or any(
+                                    self._cps_effectful_call(child) is not None
+                                    for child in self._nodes(source.children)
+                                )
+                                or any(self._cps_clause_forwards_perform(clause) for clause in node.children[1:])
+                                or any(
+                                    statement.type
+                                    in {
+                                        ASTType.CONDITIONAL_STATEMENT,
+                                        ASTType.FOR_STATEMENT,
+                                        ASTType.LOOP_STATEMENT,
+                                        ASTType.TRY_STATEMENT,
+                                    }
+                                    for clause in node.children[1:]
+                                    for statement in clause.children
+                                )
+                                or any(
+                                    statement.type
+                                    in {
+                                        ASTType.CONDITIONAL_STATEMENT,
+                                        ASTType.FOR_STATEMENT,
+                                        ASTType.LOOP_STATEMENT,
+                                        ASTType.MATCH_EXPRESSION,
+                                    }
+                                    for statement in self._nodes(source.children)
+                                )
+                                or any(
+                                    statement.type in {ASTType.FOR_STATEMENT, ASTType.LOOP_STATEMENT}
+                                    for child in source.children
+                                    if child.type == ASTType.TRY_STATEMENT
+                                    for statement in self._nodes(child.value)
+                                )
+                            )
+                        ):
+                            runtime = self._emit_runtime_effect_handle(node)
+                            if runtime is not None:
+                                return runtime
+                    if source is not None and self._function_has_perform(source):
+                        return self._emit_suspended_function_handle(node, source)
+                    if (
+                        source is not None
+                        and id(source) not in self._decorator_chains
+                        and not self._function_has_indirect_effect(source)
+                        and self._analysis["symbols"][source.value.name].type.effects - {"Blocking"}
+                    ):
+                        return self._builder.extract_value(self._emit_expression(computation), 1, name="effect_done")
+                    sources = self._local_effect_sources(computation)
+                    if sources:
+                        runtime = self._emit_runtime_effect_handle(node)
+                        if runtime is not None:
+                            return runtime
+                        return self._emit_mutable_effect_handle(node, sources)
+                    runtime = self._emit_runtime_effect_handle(node)
+                    if runtime is not None:
+                        return runtime
+                    pure_method = self._emit_pure_method_handle(node)
+                    if pure_method is not None:
+                        return pure_method
+                if not self._handle_computation_is_pure(computation):
+                    raise self._error("Continuation lowering is required for effectful handle expressions")
+                return self._emit_expression(computation, expected_type)
+            except EffectAbort as aborted:
+                return aborted.value
         if node.type == ASTType.CUSTOM_NUMERIC_LITERAL:
             expanded = node.metadata.get("expanded_expression")
             if not isinstance(expanded, ASTNode):
@@ -126,6 +251,8 @@ class CoreCodegenMixin:
         if semantic_type is not None and self._type_substitutions:
             semantic_type = self._substitute_type(semantic_type, self._type_substitutions)
         actual_type = self._node_semantic_type(node)
+        if actual_type is not None and self._type_substitutions:
+            actual_type = self._substitute_type(actual_type, self._type_substitutions)
         if (
             isinstance(expected_type, ResultType)
             and isinstance(actual_type, ResultType)
@@ -139,6 +266,12 @@ class CoreCodegenMixin:
                 return self._emit_expression(node)
             if actual_type != expected_type:
                 return self._emit_protocol_value(node, expected_type)
+        if (
+            node.type == ASTType.IDENTIFIER
+            and str(node.value) in self._default_values
+            and not node.metadata.get("numeric_literal_source_binding")
+        ):
+            return self._default_values[str(node.value)]
         llvm_type = self._llvm_type(semantic_type)
         if (
             expected_type is not None
@@ -146,12 +279,8 @@ class CoreCodegenMixin:
             and isinstance(expected_type, (ClassType, GenericType))
         ):
             llvm_type = self._llvm_type(expected_type)
-        if (
-            isinstance(semantic_type, OptionType)
-            and node.type != ASTType.NONE_LITERAL
-            and self._node_semantic_type(node) != semantic_type
-        ):
-            source_type = self._node_semantic_type(node)
+        if isinstance(semantic_type, OptionType) and node.type != ASTType.NONE_LITERAL and actual_type != semantic_type:
+            source_type = actual_type
             if isinstance(source_type, OptionType):
                 return self._coerce_option_value(self._emit_expression(node), source_type, semantic_type)
             payload = self._emit_expression(node, semantic_type.inner)
@@ -263,8 +392,6 @@ class CoreCodegenMixin:
             )
             return ir.Constant(llvm_type, [ir.Constant(ir.IntType(1), 0), payload])
         if node.type == ASTType.IDENTIFIER:
-            if str(node.value) in self._default_values and not node.metadata.get("numeric_literal_source_binding"):
-                return self._default_values[str(node.value)]
             if node.metadata.get("local_function") and node.metadata.get("function_declaration_id") is not None:
                 type_arguments = tuple(
                     self._substitute_type(argument, self._type_substitutions)
@@ -497,7 +624,11 @@ class CoreCodegenMixin:
                 result = self._builder.call(function, [environment, *arguments], name="recursive_call")
                 self._release_call_temporaries(temporaries)
                 return self._mark_owned_typeops_result(node, result)
-            if isinstance(function, ir.Function):
+            if (
+                isinstance(symbol, FunctionSymbol)
+                and not node.metadata.get("local_function")
+                and isinstance(function, ir.Function)
+            ):
                 result = self._builder.call(function, [self._null_environment(), *arguments], name="call")
                 self._release_call_temporaries(temporaries)
                 return self._mark_owned_typeops_result(node, result)
@@ -507,6 +638,10 @@ class CoreCodegenMixin:
                 function_pointer = self._builder.extract_value(closure, 0, name="closure_function")
                 environment = self._builder.extract_value(closure, 1, name="closure_environment")
                 result = self._builder.call(function_pointer, [environment, *arguments], name="closure_call")
+                self._release_call_temporaries(temporaries)
+                return self._mark_owned_typeops_result(node, result)
+            if isinstance(function, ir.Function):
+                result = self._builder.call(function, [self._null_environment(), *arguments], name="call")
                 self._release_call_temporaries(temporaries)
                 return self._mark_owned_typeops_result(node, result)
             capture = self._active_captures.get(str(node.value))
@@ -546,13 +681,44 @@ class CoreCodegenMixin:
                 return self._builder.or_(left, right, name="logical_or")
             return self._emit_comparison(node, left, right, operator)
         if node.type == ASTType.BINARY_EXPRESSION:
-            left = self._emit_expression(node.children[0])
-            right = self._emit_expression(node.children[1])
             operator = (
                 str(node.value[1])
                 if isinstance(node.value, list) and len(node.value) == 3
                 else (node.value.value if hasattr(node.value, "value") else str(node.value))
             )
+            left = self._emit_expression(node.children[0])
+            if (
+                operator == "+"
+                and left.type == self._effect_outcome_type(INT32)
+                and node.children[1].type == ASTType.CALL_EXPRESSION
+            ):
+                suffix = node.children[1]
+                source = self._effect_source(suffix)
+                signature = suffix.metadata.get("specialized_signature") or getattr(
+                    suffix.metadata.get("resolved_symbol"), "type", None
+                )
+                if (
+                    source is not None
+                    and isinstance(signature, FunctionType)
+                    and not signature.effects
+                    and not signature.parameters
+                    and not suffix.children
+                    and signature.returns == INT32
+                    and id(source) not in self._decorator_chains
+                ):
+                    symbol = self._analysis["symbols"][source.value.name]
+                    function = self.module.globals.get(symbol.codegen_name or source.value.name)
+                    if isinstance(function, ir.Function):
+                        return self._emit_cps_mapped_step(left, function, node.children[0], deferred=True)
+                raise self._error("Continuation lowering requires a deferred pure suffix")
+            right = self._emit_expression(node.children[1])
+            if (
+                operator == "+"
+                and self._node_semantic_type(node) == INT32
+                and left.type == self._effect_outcome_type(INT32)
+                and right.type == ir.IntType(32)
+            ):
+                return self._emit_cps_mapped_step(left, right, node.children[0])
             complex_operands = {
                 self._analysis["node_types"].get(id(node.children[0])),
                 self._analysis["node_types"].get(id(node.children[1])),
@@ -706,6 +872,14 @@ class CoreCodegenMixin:
                 or (isinstance(record_type, GenericType) and isinstance(record_type.base, ClassType))
             ):
                 result = self._emit_typeops_equality(left, right, record_type)
+                if record_type == STRING:
+                    for child, value in zip(node.children, (left, right), strict=True):
+                        if child.type not in {
+                            ASTType.IDENTIFIER,
+                            ASTType.CLASS_MEMBER_ACCESS,
+                            ASTType.ASSIGNMENT_EXPRESSION,
+                        }:
+                            self._release_managed(value, STRING)
                 return (
                     self._builder.xor(result, ir.Constant(ir.IntType(1), 1), name="tagged_not_equal")
                     if operator == "!="
@@ -879,6 +1053,8 @@ class CoreCodegenMixin:
         if isinstance(source_type, ResultType) and isinstance(target_type, ResultType):
             return self._coerce_result_value(value, source_type, target_type)
         if isinstance(target_type, OptionType):
+            if source_type == NONE:
+                return ir.Constant(target_llvm, None)
             if isinstance(source_type, OptionType):
                 return self._coerce_option_value(value, source_type, target_type)
             payload = self._coerce_option_payload(value, target_type.inner, source_type=source_type)

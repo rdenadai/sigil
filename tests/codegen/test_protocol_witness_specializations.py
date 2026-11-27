@@ -13,7 +13,8 @@ def test_codegen_emits_distinct_witnesses_for_structural_generic_specializations
         """
         protocol Producer:
             type Item
-            fn get(self) -> Item
+            fn get(self) -> Item:
+                ...
 
         class Box[T]:
             value: T
@@ -49,7 +50,8 @@ def test_codegen_verifies_generic_class_self_protocol_specialization() -> None:
     source = dedent(
         """
         protocol Comparable:
-            fn compare(self, other: Self) -> int32
+            fn compare(self, other: Self) -> int32:
+                ...
 
         class Box[T]:
             value: T

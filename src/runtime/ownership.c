@@ -6,6 +6,15 @@
 #define SIGIL_CLASS_FROZEN (UINT64_C(1) << 63)
 
 static _Atomic uint64_t next_class_id = 1;
+const uint8_t sigil_vtable_marker = 0;
+
+void *sigil_vtable_lookup(void *const *vtable, const char *name, uint64_t legacy_index) {
+    if (vtable[1] != &sigil_vtable_marker) return vtable[legacy_index];
+    for (size_t index = 2; vtable[index] != NULL; index += 2) {
+        if (strcmp((const char *)vtable[index], name) == 0) return vtable[index + 1];
+    }
+    abort();
+}
 
 typedef struct sigil_snapshot_frame {
     const void *source;

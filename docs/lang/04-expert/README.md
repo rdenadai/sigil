@@ -6,7 +6,7 @@ going, but most are not available in the current compiler.
 
 ## Chapters
 
-1. [Algebraic effects](01-effects.md) - reserved
+1. [Algebraic effects](01-effects.md) - partial
 2. [Async and await](02-async.md) - reserved
 3. [Regions and cleanup](03-regions.md) - reserved
 4. [Linear and affine values](04-linearity.md) - reserved
@@ -17,5 +17,5 @@ going, but most are not available in the current compiler.
 
 Runnable and reserved examples are in
 [`docs/examples/04-expert/`](../../examples/04-expert/). Read each page's
-status banner before using its syntax. This chapter is a design reference, not
-part of the current runnable learning path.
+status banner before using its syntax. Only examples marked passing are part
+of the runnable learning path.

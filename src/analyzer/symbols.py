@@ -34,6 +34,9 @@ class VariableSymbol(Symbol):
     is_mutable: bool = False
     is_initialized: bool = False
     is_pub: bool = False
+    initializer_effects: frozenset[str] = frozenset()
+    callable_target: FunctionSymbol | None = None
+    reassigned: bool = False
 
 
 @dataclass(slots=True)
@@ -46,6 +49,11 @@ class FunctionSymbol(Symbol):
     type_parameter_bounds: tuple[str | Any | None, ...] = ()
     is_builtin: bool = False
     is_pub: bool = False
+
+
+@dataclass(slots=True)
+class EffectSymbol(Symbol):
+    operations: dict[str, tuple[tuple[SemanticType, ...], SemanticType]] = field(default_factory=dict)
 
 
 @dataclass(slots=True)
@@ -63,6 +71,7 @@ class ClassSymbol(Symbol):
     is_abstract: bool = False
     declaration: Any = None
     base_symbols: dict[str, ClassSymbol] = field(default_factory=dict)
+    initializer_effects: frozenset[str] = frozenset()
 
 
 @dataclass(slots=True)
@@ -136,6 +145,7 @@ def unknown_symbol(name: str) -> VariableSymbol:
 
 __all__ = [
     "ClassSymbol",
+    "EffectSymbol",
     "FunctionSymbol",
     "ModuleSymbol",
     "NumericLiteralSymbol",

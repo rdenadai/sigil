@@ -23,7 +23,8 @@ def test_protocol_is_registered_with_generic_signature_requirements() -> None:
         """
         protocol Container[T]:
             length: int32
-            fn get(self, index: int32) -> T
+            fn get(self, index: int32) -> T:
+                ...
         """
     )
 
@@ -54,7 +55,8 @@ def test_class_conforms_to_protocol_with_inferred_associated_type() -> None:
         protocol SizedValue:
             type Value
             value: Value
-            fn get(self) -> Value
+            fn get(self) -> Value:
+                ...
 
         class Box:
             value: int32 = 0
@@ -75,7 +77,8 @@ def test_class_before_protocol_is_not_registered_from_empty_protocol() -> None:
 
         protocol SizedValue:
             value: int32
-            fn get(self) -> int32
+            fn get(self) -> int32:
+                ...
         """
     )
 
@@ -209,7 +212,8 @@ def test_generic_associated_protocol_is_not_implicitly_registered() -> None:
         """
         protocol Producer[T]:
             type Item
-            fn get(self) -> Item
+            fn get(self) -> Item:
+                ...
 
         class Box:
             fn get(self) -> int32:
@@ -235,8 +239,10 @@ def test_partial_structural_match_does_not_register_protocol_implementation() ->
         """
         protocol Producer:
             type Item
-            fn get(self) -> Item
-            fn reset(self) -> None
+            fn get(self) -> Item:
+                ...
+            fn reset(self) -> None:
+                ...
 
         class Broken:
             fn get(self) -> int32:
@@ -252,7 +258,8 @@ def test_conflicting_structural_protocol_views_are_rejected() -> None:
         """
         protocol Producer:
             type Item
-            fn get(self) -> Item
+            fn get(self) -> Item:
+                ...
 
         class Box:
             fn get(self) -> int32:
@@ -277,7 +284,8 @@ def test_protocol_annotation_accepts_named_associated_binding() -> None:
         """
         protocol Producer:
             type Value
-            fn values(self) -> Value
+            fn values(self) -> Value:
+                ...
 
         class Box:
             fn values(self) -> int32:
@@ -299,7 +307,8 @@ def test_structural_associated_protocol_conformance_records_inferred_binding() -
         """
         protocol Producer:
             type Item
-            fn get(self) -> Item
+            fn get(self) -> Item:
+                ...
 
         class Box:
             fn get(self) -> int32:
@@ -323,7 +332,8 @@ def test_class_records_unique_implicit_associated_protocol_implementation() -> N
         """
         protocol Producer:
             type Item
-            fn get(self) -> Item
+            fn get(self) -> Item:
+                ...
 
         class Box:
             fn get(self) -> int32:
@@ -340,7 +350,8 @@ def test_protocol_bound_accepts_named_associated_binding() -> None:
         """
         protocol Producer:
             type Value
-            fn values(self) -> Value
+            fn values(self) -> Value:
+                ...
 
         fn use[T: Producer[Value=int32]](value: T) -> int32:
             return value.values()
@@ -362,7 +373,8 @@ def test_parameterized_protocol_members_use_concrete_type_arguments() -> None:
         """
         protocol Container[T]:
             value: T
-            fn get(self) -> T
+            fn get(self) -> T:
+                ...
 
         fn use(value: Container[int32]) -> int32:
             return value.get()
@@ -405,7 +417,8 @@ def test_parameterized_protocol_rejects_mismatched_implementation_arguments() ->
     rejects(
         """
         protocol Container[T]:
-            fn get(self) -> T
+            fn get(self) -> T:
+                ...
 
         class Box[T]:
             fn get(self) -> string:
@@ -452,7 +465,8 @@ def test_method_type_parameter_shadows_class_type_parameter() -> None:
             length: int32
 
         protocol Display:
-            fn show(self) -> string
+            fn show(self) -> string:
+                ...
 
         class Box[T: Sized]:
             fn format[T: Display](value: T) -> string:
@@ -547,7 +561,8 @@ def test_bare_generic_protocol_bound_reports_arity_error() -> None:
     rejects(
         """
         protocol Container[T]:
-            fn get(self) -> T
+            fn get(self) -> T:
+                ...
 
         class Box:
             fn get(self) -> int32:
@@ -567,7 +582,8 @@ def test_class_structurally_conforms_to_protocol() -> None:
     result = analyze(
         """
         protocol Comparable:
-            fn compare(self, other: Self) -> int32
+            fn compare(self, other: Self) -> int32:
+                ...
 
         class Number:
             fn compare(self, other: Self) -> int32:
@@ -611,7 +627,8 @@ def test_protocol_conformance_substitutes_inherited_generic_members() -> None:
     result = analyze(
         """
         protocol Container[T]:
-            fn get(self, value: T) -> T
+            fn get(self, value: T) -> T:
+                ...
 
         class Base[U]:
             fn get(self, value: U) -> U:
@@ -695,7 +712,8 @@ def test_protocol_conformance_rejects_incompatible_method_signature() -> None:
     rejects(
         """
         protocol Comparable:
-            fn compare(self, other: Self) -> int32
+            fn compare(self, other: Self) -> int32:
+                ...
 
         class Wrong:
             fn compare(self, other: Self) -> string:
@@ -777,7 +795,8 @@ def test_generic_protocol_conformance_matches_class_type_arguments() -> None:
     result = analyze(
         """
         protocol Container[T]:
-            fn get(self) -> T
+            fn get(self) -> T:
+                ...
 
         class Box[T]:
             value: T
@@ -823,7 +842,8 @@ def test_protocol_conformance_requires_declared_method() -> None:
     rejects(
         """
         protocol Comparable:
-            fn compare(self, other: Self) -> int32
+            fn compare(self, other: Self) -> int32:
+                ...
 
         class Number:
             fn new():
@@ -843,7 +863,8 @@ def test_protocol_self_resolves_to_implementing_class() -> None:
     result = analyze(
         """
         protocol Comparable:
-            fn compare(self, other: Self) -> Self
+            fn compare(self, other: Self) -> Self:
+                ...
 
         class Number:
             fn compare(self, other: Self) -> Self:
@@ -864,7 +885,8 @@ def test_protocol_self_is_substituted_inside_option_return() -> None:
     result = analyze(
         """
         protocol Clonable:
-            fn clone(self) -> Option[Self]
+            fn clone(self) -> Option[Self]:
+                ...
 
         class Number:
             fn clone(self) -> Option[Self]:
@@ -886,7 +908,8 @@ def test_protocol_associated_type_substitutions_survive_callable_and_option_wrap
         """
         protocol Transformer:
             type Value
-            fn apply(self, operation: Callable[Value, Value]) -> Option[Value]
+            fn apply(self, operation: Callable[Value, Value]) -> Option[Value]:
+                ...
 
         class Number:
             fn apply(self, operation: Callable[int32, int32]) -> Option[int32]:
@@ -907,7 +930,8 @@ def test_protocol_rejects_collection_self_in_method_signature() -> None:
     rejects(
         """
         protocol Batch:
-            fn merge(self, values: list[Self]) -> Self
+            fn merge(self, values: list[Self]) -> Self:
+                ...
         """,
         "Protocol 'Batch' method 'merge' uses unsupported nested Self type 'list[Self]'",
     )
@@ -927,7 +951,8 @@ def test_protocol_rejects_callable_self_in_method_signature() -> None:
     rejects(
         """
         protocol Transformer:
-            fn apply(self, operation: Callable[Self, Self]) -> Self
+            fn apply(self, operation: Callable[Self, Self]) -> Self:
+                ...
         """,
         "Protocol 'Transformer' method 'apply' uses unsupported nested Self type 'Callable[Self, Self]'",
     )
@@ -999,7 +1024,8 @@ def test_bounded_generic_call_rejects_missing_protocol_method() -> None:
     rejects(
         """
         protocol Comparable:
-            fn compare(self, other: Self) -> int32
+            fn compare(self, other: Self) -> int32:
+                ...
 
         class Empty:
             value: int32 = 0
@@ -1112,7 +1138,8 @@ def test_bounded_generic_body_resolves_protocol_self_in_call_and_return() -> Non
     result = analyze(
         """
         protocol Comparable:
-            fn compare(self, other: Self) -> Self
+            fn compare(self, other: Self) -> Self:
+                ...
 
         class Number:
             fn compare(self, other: Self) -> Self:
@@ -1152,7 +1179,8 @@ def test_parameterized_protocol_bound_is_supported() -> None:
     result = analyze(
         """
         protocol Container[T]:
-            fn get(self, index: int32) -> T
+            fn get(self, index: int32) -> T:
+                ...
 
         class Box:
             fn get(self, index: int32) -> int32:
@@ -1173,7 +1201,8 @@ def test_bounded_generic_method_accepts_forwarded_compatible_bound() -> None:
     result = analyze(
         """
         protocol Display:
-            fn show(self) -> string
+            fn show(self) -> string:
+                ...
 
         class Box:
             fn show(self) -> string:

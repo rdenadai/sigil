@@ -6,6 +6,7 @@ from __future__ import annotations
 from llvmlite import ir
 
 from src.analyzer.types import (
+    INT32,
     NONE,
     FunctionType,
     ResultType,
@@ -96,6 +97,14 @@ class LambdasCodegenMixin:
                 self._retain_managed(capture, capture_type)
                 self._builder.store(capture, field_pointer)
         function = ir.Function(self.module, self._callable_function_type(signature), name=name)
+        if (
+            not capture_names
+            and signature.effects - {"Blocking"}
+            and self._emit_simple_effect_entry(node, function, signature)
+        ):
+            closure_type = self._callable_value_type(signature)
+            closure = self._builder.insert_value(ir.Constant(closure_type, None), function, 0, name="local_function")
+            return self._builder.insert_value(closure, self._null_environment(), 1, name="local_closure")
         saved = (
             self._builder,
             self._locals,
@@ -109,6 +118,7 @@ class LambdasCodegenMixin:
             self._closure_locals,
             self._generic_local_slots,
             getattr(self, "_current_return_type", None),
+            getattr(self, "_current_effect_signature", None),
             getattr(self, "_recursive_functions", {}),
             getattr(self, "_expression_temporaries", []),
         )
@@ -121,6 +131,7 @@ class LambdasCodegenMixin:
         self._generic_local_slots = {}
         self._expression_temporaries = []
         self._current_return_type = signature.returns
+        self._current_effect_signature = signature if signature.effects - {"Blocking"} else None
         if capture_names:
             environment_argument = function.args[0]
             self._active_captures = {
@@ -142,10 +153,33 @@ class LambdasCodegenMixin:
             self._builder.store(argument, slot)
             self._locals[parameter.name] = slot
             self._local_semantic_types[parameter.name] = parameter_type
-        emitted = self._emit_function_block(node.children, name)
+        emitted = False
+        if (
+            signature.effects - {"Blocking"}
+            and len(node.children) == 1
+            and node.children[0].type == ASTType.RETURN_STATEMENT
+            and node.children[0].children
+            and (
+                node.children[0].children[0].type == ASTType.PERFORM_EXPRESSION
+                or node.children[0].children[0].type == ASTType.BINARY_EXPRESSION
+                and node.children[0].children[0].value == "+"
+                and node.children[0].children[0].children[0].type == ASTType.PERFORM_EXPRESSION
+            )
+        ):
+            operation = ASTNode(ASTType.LAMBDA_EXPRESSION, declaration, [node.children[0].children[0]], node.token)
+            emitted = self._emit_lambda_cps_entry(operation, function, signature)
+        if not emitted:
+            emitted = self._emit_function_block(node.children, name)
         if not emitted:
             if signature.returns == NONE:
-                self._builder.ret_void()
+                if signature.effects - {"Blocking"}:
+                    outcome_type = self._effect_outcome_type(NONE)
+                    outcome = self._builder.insert_value(
+                        ir.Constant(outcome_type, None), ir.Constant(ir.IntType(8), 0), 0
+                    )
+                    self._builder.ret(self._builder.insert_value(outcome, ir.Constant(ir.IntType(8), 0), 1))
+                else:
+                    self._builder.ret_void()
             else:
                 raise self._error(f"Function '{declaration.name}' has no supported return")
         (
@@ -161,6 +195,7 @@ class LambdasCodegenMixin:
             self._closure_locals,
             self._generic_local_slots,
             self._current_return_type,
+            self._current_effect_signature,
             self._recursive_functions,
             self._expression_temporaries,
         ) = saved
@@ -257,6 +292,9 @@ class LambdasCodegenMixin:
         outer_environment = environment
         function_type = self._callable_function_type(signature)
         function = ir.Function(self.module, function_type, name=name)
+        node.metadata["effect_dispatch_function"] = function
+        node.metadata["effect_captures"] = tuple(capture_names)
+        node.metadata["effect_capture_types"] = tuple(capture_types)
         saved_builder = self._builder
         saved_locals = self._locals
         saved_types = self._local_semantic_types
@@ -305,18 +343,73 @@ class LambdasCodegenMixin:
             self._active_lambda_parameters.append((slot, parameter_type))
         if len(node.children) != 1:
             raise self._error("Only expression-bodied lambdas are lowered")
-        value = self._emit_expression(node.children[0])
-        if node.children[0].type == ASTType.TRY_EXPRESSION and isinstance(signature.returns, ResultType):
-            source_type = self._analysis["node_types"].get(id(node.children[0]))
-            value = self._coerce_option_payload(value, signature.returns.success, source_type=source_type)
-            result = ir.Constant(self._llvm_type(signature.returns), None)
-            result = self._builder.insert_value(result, ir.Constant(ir.IntType(8), 1), 0)
-            value = self._builder.insert_value(result, value, 1)
-        if node.children[0].type in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
-            self._retain_managed(value, self._analysis["node_types"].get(id(node.children[0])))
-        for slot, parameter_type in managed_parameters:
-            self._release_managed(self._builder.load(slot, name="lambda_parameter_to_release"), parameter_type)
-        self._builder.ret(value)
+        body = node.children[0]
+        called = body.metadata.get("resolved_symbol") if body.type == ASTType.CALL_EXPRESSION else None
+        called_signature = body.metadata.get("specialized_signature") or getattr(called, "type", None)
+        forwards_effect = (
+            isinstance(called_signature, FunctionType)
+            and bool(called_signature.effects - {"Blocking"})
+            and all(self._handle_computation_is_pure(argument) for argument in body.children)
+        )
+        mapped_call = body.children[0] if body.type == ASTType.BINARY_EXPRESSION else None
+        mapped_symbol = mapped_call.metadata.get("resolved_symbol") if mapped_call is not None else None
+        mapped_signature = getattr(mapped_symbol, "type", None)
+        mapped_source = self._effect_source(mapped_call) if mapped_call is not None else None
+        mapped_function = (
+            self.module.globals.get(mapped_symbol.codegen_name or mapped_symbol.name)
+            if mapped_source is not None
+            else None
+        )
+        maps_effect = (
+            body.type == ASTType.BINARY_EXPRESSION
+            and body.value == "+"
+            and mapped_call.type == ASTType.CALL_EXPRESSION
+            and isinstance(mapped_signature, FunctionType)
+            and bool(mapped_signature.effects - {"Blocking"})
+            and all(self._handle_computation_is_pure(argument) for argument in mapped_call.children)
+            and (
+                body.children[1].type in {ASTType.IDENTIFIER, ASTType.INTEGER_LITERAL}
+                or body.children[1].type == ASTType.BINARY_EXPRESSION
+                and self._handle_computation_is_pure(body.children[1])
+                and all(
+                    child.type != ASTType.IDENTIFIER or child.value in self._active_captures
+                    for child in self._nodes(body.children[1])
+                )
+                and not any(child.type == ASTType.CALL_EXPRESSION for child in self._nodes(body.children[1]))
+            )
+            and self._node_semantic_type(body.children[1]) == INT32
+            and isinstance(mapped_function, ir.Function)
+            and bool(mapped_function.blocks)
+        )
+        if signature.effects - {"Blocking"} and (
+            body.type == ASTType.PERFORM_EXPRESSION
+            or body.type == ASTType.BINARY_EXPRESSION
+            and body.children[0].type == ASTType.PERFORM_EXPRESSION
+            or not self._handle_computation_is_pure(body)
+            and not (forwards_effect or maps_effect)
+        ):
+            if not self._emit_lambda_cps_entry(node, function, signature):
+                raise self._error("Continuation lowering does not support this effectful lambda")
+        else:
+            value = self._emit_expression(body)
+            if body.type == ASTType.TRY_EXPRESSION and isinstance(signature.returns, ResultType):
+                source_type = self._analysis["node_types"].get(id(body))
+                value = self._coerce_option_payload(value, signature.returns.success, source_type=source_type)
+                result = ir.Constant(self._llvm_type(signature.returns), None)
+                result = self._builder.insert_value(result, ir.Constant(ir.IntType(8), 1), 0)
+                value = self._builder.insert_value(result, value, 1)
+            if body.type in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
+                self._retain_managed(value, self._analysis["node_types"].get(id(body)))
+            for slot, parameter_type in managed_parameters:
+                self._release_managed(self._builder.load(slot, name="lambda_parameter_to_release"), parameter_type)
+            if signature.effects - {"Blocking"}:
+                outcome_type = self._effect_outcome_type(signature.returns)
+                if value.type != outcome_type:
+                    outcome = self._builder.insert_value(
+                        ir.Constant(outcome_type, None), ir.Constant(ir.IntType(8), 0), 0
+                    )
+                    value = self._builder.insert_value(outcome, value, 1)
+            self._builder.ret(value)
         self._builder = saved_builder
         self._locals = saved_locals
         self._local_semantic_types = saved_types

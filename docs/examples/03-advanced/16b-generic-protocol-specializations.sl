@@ -2,7 +2,8 @@
 
 protocol Producer:
     type Item
-    fn get(self) -> Item
+    fn get(self) -> Item:
+        ...
 
 
 class Box[T]:

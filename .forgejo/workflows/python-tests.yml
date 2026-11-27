@@ -57,6 +57,76 @@ jobs:
         run: |
           uv run ruff check ./src ./tests
 
+      - name: Verify native ASan prerequisites
+        run: |
+          set -euo pipefail
+          llvm_major() {
+            "$1" --version 2>/dev/null | sed -nE 's/.*LLVM version ([0-9]+).*/\1/p' | head -n 1 || true
+          }
+          opt_major=$(llvm_major opt)
+          llc_major=$(llvm_major llc)
+          if [[ ! "$opt_major" =~ ^[0-9]+$ || ! "$llc_major" =~ ^[0-9]+$ || "$opt_major" != "$llc_major" ]] || (( opt_major < 14 )); then
+            for candidate in "${LLVM_PREFIX:-/usr/lib}"/llvm-*/bin; do
+              if [[ -x "$candidate/opt" && -x "$candidate/llc" ]]; then
+                candidate_opt=$(llvm_major "$candidate/opt")
+                candidate_llc=$(llvm_major "$candidate/llc")
+                if [[ "$candidate_opt" =~ ^[0-9]+$ && "$candidate_opt" == "$candidate_llc" ]] && (( candidate_opt >= 14 )); then
+                  export PATH="$candidate:$PATH"
+                  printf '%s\n' "$candidate" >> "$GITHUB_PATH"
+                  break
+                fi
+              fi
+            done
+          fi
+          command -v opt
+          command -v llc
+          command -v cc
+          test -f "$(cc -print-file-name=libasan.so)"
+          opt_major=$(llvm_major opt)
+          llc_major=$(llvm_major llc)
+          [[ "$opt_major" =~ ^[0-9]+$ && "$llc_major" =~ ^[0-9]+$ ]]
+          (( opt_major >= 14 && opt_major == llc_major ))
+
       - name: Run tests with pytest
         run: |
-          uv run pytest tests
+          SIGIL_ASAN_LOG=asan-runs.log uv run pytest tests --junitxml=effects.xml
+
+      - name: Verify effects test execution
+        run: |
+          python - <<'PY'
+          import pathlib
+          import xml.etree.ElementTree as ET
+
+          report = ET.parse("effects.xml")
+          cases = [
+              case
+              for case in report.iter("testcase")
+              if case.get("classname", "").startswith("tests.e2e.effects.")
+          ]
+          assert cases, "No effects tests collected"
+          skipped = [case.get("name") for case in cases if case.find("skipped") is not None]
+          assert not skipped, f"Effects tests were skipped: {skipped}"
+          log = pathlib.Path("asan-runs.log")
+          assert log.is_file(), "No AddressSanitizer run was recorded"
+          runs = [
+              line.strip() for line in log.read_text(encoding="utf-8").splitlines()
+              if line.strip().startswith("tests/e2e/effects/")
+          ]
+          assert runs, "No AddressSanitizer run was recorded"
+          required = {
+              "tests/e2e/effects/test_cps.py::test_dynamic_cps_clones_parameterized_frame_for_each_resume",
+              "tests/e2e/effects/test_ownership.py::test_multi_shot_finally_mutates_shared_heap_for_clones_and_original",
+              "tests/e2e/effects/test_control_flow.py::test_sequential_performs_run_finally_per_branch_and_original",
+              "tests/e2e/effects/cps/flow/clauses/try_finally/test_finally.py::test_clause_finally_runs_after_completed_resume",
+          }
+          missing = required - set(runs)
+          assert not missing, f"Required AddressSanitizer tests did not run: {sorted(missing)}"
+          collected = {(case.get("classname"), case.get("name")) for case in cases}
+          unknown = [
+              run
+              for run in runs
+              if (run.partition("::")[0].removesuffix(".py").replace("/", "."), run.partition("::")[2])
+              not in collected
+          ]
+          assert not unknown, f"AddressSanitizer runs are not collected effects tests: {unknown[:5]}"
+          PY

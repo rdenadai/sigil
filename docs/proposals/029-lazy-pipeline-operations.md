@@ -96,7 +96,7 @@ Each consumed item moves through the adapter chain in source order.
 - `take(0)` performs no source pull and invokes no callback.
 - No callback executes more than once for a consumed item.
 
-**Accepted effect-typing extension (SEP-022; unavailable today):** because
+**Effect typing (SEP-022; synchronous partial, async pending SEP-023):** because
 `Iterator[T]` carries no effect set, `transform` and `filter` require
 effect-set-pure callbacks at adapter creation. A callback with a user-declared
 effect or inferred `Blocking` is rejected even when imported or passed through
@@ -119,8 +119,9 @@ boundary and returns an independent list.
 - All terminals release current values, callbacks, accumulators, and partial
   output exactly once on success, short circuit, or error.
 
-Under SEP-022's future effect checking, `reduce` and `each` propagate callback
-effects when the terminal runs. An async caller rejects a terminal callback
+Under SEP-022, the analyzer propagates callback effects from `reduce` and `each`
+when the terminal runs; native lowering of user-effect callbacks remains partial.
+An async caller rejects a terminal callback
 with `Blocking`; a user effect must be handled or declared at that call site.
 The returned `Result` does not carry pending callback effects.
 

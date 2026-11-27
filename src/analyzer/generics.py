@@ -256,6 +256,8 @@ class GenericAnalyzerMixin:
             GenericType(symbol.type, resolved),
             specialized.parameter_names,
             specialized.defaults,
+            specialized.effects,
+            specialized.default_effects,
         )
         node.metadata["resolved_type_arguments"] = resolved
         node.metadata["specialized_signature"] = specialized
@@ -443,6 +445,8 @@ class GenericAnalyzerMixin:
                 self._substitute_type(semantic_type.returns, bindings),
                 semantic_type.parameter_names,
                 semantic_type.defaults,
+                semantic_type.effects,
+                semantic_type.default_effects,
             )
         if isinstance(semantic_type, ClassValueType):
             return ClassValueType(self._substitute_type(semantic_type.instance, bindings))

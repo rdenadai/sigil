@@ -118,6 +118,16 @@ unwrapped `Ok` payload, or returns the first compatible `Err` from the current
 function. Managed payloads are retained or released according to ownership.
 Handler statements select matching `Err` payloads, and `finally` executes once
 on normal, handled, unhandled, and terminal exits.
+`return` and handler-clause `abort` inside `finally` are rejected: cleanup
+cannot replace the result of the protected computation or handler. A local
+function declared in `finally` may return from its own body. A `try` expression
+in `finally` requires an exhaustive catch inside cleanup; an error cannot
+replace the result being cleaned up. Loops over `Iterator[T]` are rejected in
+`finally` because they can propagate `PipelineError` (SEP-022).
+With algebraic effects, `finally` must not suspend: direct `perform` and calls
+that may perform a user effect are rejected (SEP-022). Pure cleanup remains
+valid. Synchronous `Blocking` calls are allowed because they do not suspend
+an effect continuation.
 
 ## Type naming
 

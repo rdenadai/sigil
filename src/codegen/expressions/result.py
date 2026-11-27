@@ -15,7 +15,8 @@ class ResultCodegenMixin:
         if not isinstance(source_type, ResultType):
             raise self._error("try expression requires a Result value")
         return_type = getattr(self, "_current_return_type", None)
-        if not isinstance(return_type, ResultType):
+        handler = getattr(self, "_active_try_handler", None)
+        if not isinstance(return_type, ResultType) and (handler is None or handler.get("dispatch") is None):
             raise self._error("try expression requires a Result return type")
 
         result = self._emit_expression(source_node)
@@ -38,7 +39,6 @@ class ResultCodegenMixin:
         error_value = self._builder.extract_value(result, 2, name="try_error_value")
         self._drain_expression_temporaries()
         self._release_active_lambda_parameters()
-        handler = getattr(self, "_active_try_handler", None)
         if handler is not None and handler.get("dispatch") is not None:
             error_value = self._coerce_option_payload(error_value, handler["error_type"], source_type=source_type.error)
             if source_node.type in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
@@ -58,6 +58,9 @@ class ResultCodegenMixin:
             self._release_lists()
             if self._builder.function.name == "main":
                 self._builder.ret(self._main_result_status(propagated))
+            elif getattr(self, "_current_effect_signature", None) is not None:
+                outcome = ir.Constant(self._effect_outcome_type(return_type), None)
+                self._builder.ret(self._builder.insert_value(outcome, propagated, 1))
             else:
                 self._builder.ret(propagated)
 

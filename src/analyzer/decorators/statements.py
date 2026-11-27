@@ -1,5 +1,7 @@
 """Semantic validation for decorated declarations."""
 
+from dataclasses import replace
+
 from src.analyzer.base import AnalyzerBase
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol
@@ -23,6 +25,8 @@ from src.parser.schema import ASTNode, ASTType
 
 
 class DecoratorAnalyzerMixin:
+    _in_finally: bool
+
     def _type_from_ast(self, node: ASTNode) -> SemanticType:
         type_name = node.value.name if hasattr(node.value, "name") else str(node.value)
         if node.type == ASTType.IDENTIFIER and type_name.lower() == "classvalue":
@@ -54,6 +58,10 @@ class DecoratorAnalyzerMixin:
                 target_symbol = self.current_scope.lookup(target.value.name)
             if not isinstance(target_symbol, FunctionSymbol):
                 self._raise_error(f"Decorated function '{target.value.name}' is not declared", target)
+            original = target.metadata.get("predecorated_signature")
+            if isinstance(original, FunctionType):
+                target_symbol.type = original
+                target_symbol.signature = original
             target_type = target_symbol.type
         elif target.type == ASTType.CLASS_DECLARATION:
             if self._function_return_types:
@@ -76,7 +84,12 @@ class DecoratorAnalyzerMixin:
         expected_decorator = FunctionType("decorator", (target_type,), target_type)
         decorator_types = [self._visit_decorator_expression(wrapper.value, expected_decorator) for wrapper in wrappers]
         if local_function:
-            self._visit_function_body(target)
+            previous_finally = self._in_finally
+            self._in_finally = False
+            try:
+                self._visit_function_body(target)
+            finally:
+                self._in_finally = previous_finally
         else:
             self._safe_visit(target)
 
@@ -85,6 +98,7 @@ class DecoratorAnalyzerMixin:
             if not isinstance(symbol, FunctionSymbol):
                 self._raise_error(f"Decorated function '{target.value.name}' is not declared", target)
             target_type = symbol.type
+            target.metadata["original_signature"] = target_type
         elif target.type == ASTType.CLASS_DECLARATION:
             symbol = self.current_scope.lookup(str(target.value))
             if not isinstance(symbol, ClassSymbol):
@@ -92,9 +106,10 @@ class DecoratorAnalyzerMixin:
         else:
             self._raise_error("Decorators may only precede function or class declarations", node)
 
-        for wrapper, decorator_type in zip(wrappers, decorator_types, strict=True):
+        for wrapper, decorator_type in reversed(tuple(zip(wrappers, decorator_types, strict=True))):
             if not isinstance(decorator_type, FunctionType) or len(decorator_type.parameters) != 1:
                 self._raise_error("Decorator must be a unary callable", wrapper.value, TypeMismatchError)
+            self._check_effects(decorator_type.effects, wrapper.value)
             bindings: dict[str, str] = {}
             compatible = self._same_decorated_signature(
                 decorator_type.parameters[0], target_type, bindings
@@ -106,6 +121,10 @@ class DecoratorAnalyzerMixin:
                     wrapper.value,
                     TypeMismatchError,
                 )
+            if isinstance(target_type, FunctionType) and isinstance(decorator_type.returns, FunctionType):
+                target_type = replace(target_type, effects=decorator_type.returns.effects)
+                symbol.type = target_type
+                symbol.signature = target_type
         for wrapper in wrappers:
             self._record_type(wrapper, target_type)
 

@@ -154,13 +154,20 @@ class DeclarationStatementParserMixin(ParserBase):
         return_type_name = None
         return_type_node = None
         if self._accept({TokenOperator.ARROW}):
-            if self._looks_like_generic_type():
+            if self._accept({TokenDelimiter.LPAREN}):
                 return_type_node = self._parse_type()
+                self._match({TokenDelimiter.RPAREN})
+                return_type = TokenAnnotationTypes.OBJECT
+                return_type_name = str(return_type_node.value)
+            elif self._looks_like_generic_type():
+                return_type_node = self._parse_type(allow_effects=False)
                 return_type = TokenAnnotationTypes.OBJECT
                 return_type_name = str(return_type_node.value)
             else:
                 return_type, return_type_name = self._define_attribute_type()
-        self._match({TokenIndentation.NEWLINE})
+        effects = self._effect_clause()
+        if not self._accept({TokenIndentation.NEWLINE}):
+            self._match_signature_stub()
         return ASTNode(
             type=ASTType.PROTOCOL_METHOD,
             value=ASTProtocolMethod(
@@ -170,6 +177,7 @@ class DeclarationStatementParserMixin(ParserBase):
                     return_type=return_type,
                     return_type_name=return_type_name,
                     return_type_node=return_type_node,
+                    effects=effects,
                 )
             ),
             token=token_f,

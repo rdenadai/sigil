@@ -219,7 +219,10 @@ class MatchCodegenMixin:
                 name="match_complex_imaginary_equal",
             )
             return self._builder.and_(real_equal, imaginary_equal, name="match_complex_equal")
-        return self._emit_typeops_equality(value, literal, semantic_type)
+        matched = self._emit_typeops_equality(value, literal, semantic_type)
+        if not self._match_result_is_borrowed(pattern):
+            self._release_managed(literal, semantic_type)
+        return matched
 
     def _emit_match_bindings(self, pattern: ASTNode, value: ir.Value, semantic_type) -> None:
         if pattern.type == ASTType.RESULT_PATTERN:

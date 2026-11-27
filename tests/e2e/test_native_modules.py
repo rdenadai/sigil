@@ -696,7 +696,7 @@ def test_native_compiler_specializes_an_exported_generic_function(tmp_path: Path
 
 def test_native_compiler_uses_an_exported_protocol(tmp_path: Path) -> None:
     (tmp_path / "contracts.sl").write_text(
-        "export protocol HasValue:\n    value: int32\n    fn get(self) -> int32\n",
+        "export protocol HasValue:\n    value: int32\n    fn get(self) -> int32:\n        ...\n",
         encoding="utf-8",
     )
 

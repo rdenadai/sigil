@@ -18,6 +18,7 @@ from src.parser.constants import (
 )
 from src.parser.decorators import DecoratorParserMixin
 from src.parser.expressions import ExpressionParserMixin
+from src.parser.effects import EffectsParserMixin
 from src.parser.generics import GenericParserMixin
 from src.parser.junctions import JunctionParserMixin
 from src.parser.statements import StatementParserMixin
@@ -29,6 +30,7 @@ class Parser(
     ExpressionParserMixin,
     DecoratorParserMixin,
     StatementParserMixin,
+    EffectsParserMixin,
     ParserBase,
 ):
     """Recursive-descent parser for Sigil.

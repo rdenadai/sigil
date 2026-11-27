@@ -402,6 +402,7 @@ class ControlFlowCodegenMixin:
         cond = self._builder.icmp_signed("<", current_index, length_trunc, name="for_cond")
         self._builder.cbranch(cond, body_block, exit_block)
         self._builder.position_at_end(body_block)
+        body_snapshot = self._cleanup_snapshot()
         get_call_name = f"sigil_{collection_kind}_get"
         element_llvm_type = self._collection_element_llvm_type(element_type.element)
         get_runtime = self.module.globals.get(get_call_name) or ir.Function(
@@ -430,7 +431,7 @@ class ControlFlowCodegenMixin:
             )
             self._builder.store(element, self._locals[iterators[0].value])
             self._local_semantic_types[iterators[0].value] = element_type.element
-        body_snapshot = self._cleanup_snapshot()
+        self._track_managed_local(self._locals[iterators[-1].value], element_type.element)
         saved_scope = self._save_local_scope()
         self._loop_targets.append((step_block, exit_block, body_snapshot))
         body_terminated = self._emit_function_block(node.children[iterable_index + 1 :], None, is_main=False)

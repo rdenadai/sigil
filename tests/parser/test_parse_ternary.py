@@ -1,5 +1,7 @@
 from textwrap import dedent
 
+import pytest
+
 from src.lexer import (
     Lexer,
     Token,
@@ -10,6 +12,27 @@ from src.lexer import (
     TokenOperator,
 )
 from src.parser import ASTDeclaration, ASTFunctionDeclaration, ASTNode, ASTType, Parser
+
+
+def test_ternary_try_keeps_following_function_at_module_scope():
+    source = """effect Choice:
+    fn check() -> Result[int32, int32]:
+        ...
+
+fn choose(flag: bool) -> Result[int32, int32] & {Choice}:
+    return flag ? Ok(try perform Choice.check()) : Ok(9)
+
+fn main() -> None:
+    print(1)
+"""
+    ast = Parser(Lexer("ternary_try.sl", source.splitlines()).tokenize()).parse()
+
+    assert [node.type for node in ast["body"]] == [
+        ASTType.EFFECT_DECLARATION,
+        ASTType.FUNCTION_DECLARATION,
+        ASTType.MAIN_DECLARATION,
+    ]
+    assert len(ast["body"][1].children) == 1
 
 
 def test_parse_simple_ternary():
@@ -264,6 +287,41 @@ def test_parse_complex_ternary():
         ],
     }
     assert ast == expected_ast
+
+
+def test_multiline_ternary_preserves_outer_block(parse):
+    # docs/examples/01-basics/04-operators.sl: continuation indentation cannot extend a block.
+    ast = parse(
+        "fn main() -> int32:\n    if false:\n        let x: int32 = (true ?\n            1 : 2\n    )\n    return 7\n"
+    )
+    assert [statement.type for statement in ast["body"][0].children] == [
+        ASTType.CONDITIONAL_STATEMENT,
+        ASTType.RETURN_STATEMENT,
+    ]
+
+
+def test_multiline_ternary_preserves_following_function(parse):
+    # docs/examples/01-basics/04-operators.sl: delimiter layout does not nest the next function.
+    ast = parse("fn first() -> int32:\n    return (true ?\n        1 : 2\n)\nfn main() -> int32:\n    return first()\n")
+    assert [statement.type for statement in ast["body"]] == [ASTType.FUNCTION_DECLARATION, ASTType.MAIN_DECLARATION]
+
+
+@pytest.mark.parametrize(
+    "expression",
+    [
+        "print(true ?\n        1 : 2\n    )",
+        "let x = [true ?\n        1 : 2\n    ]",
+        "let x = (0, true ?\n        1 : 2\n    )",
+    ],
+)
+def test_multiline_ternary_in_delimiters(parse, expression):
+    # docs/examples/01-basics/04-operators.sl: grouped ternaries retain their enclosing delimiters.
+    parse("fn main() -> None:\n    " + expression + "\n")
+
+
+def test_grouped_multiline_ternary_with_dedented_closing_parenthesis(parse):
+    # docs/examples/01-basics/03-control-flow.sl: grouped expressions can span lines.
+    parse("fn main() -> int32:\n    return (true ?\n        1 : 2\n    )\n")
 
 
 def test_parse_multi_line_complex_ternary():

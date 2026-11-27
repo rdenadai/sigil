@@ -1,9 +1,10 @@
 # Effects, Async, and Concurrent I/O Implementation Plan
 
 This plan sequences the accepted SEP-022/023 designs and the proposed
-SEP-040/041 designs. No step below is implemented by this documentation PR.
-Each implementation concern gets a separate worktree based on the then-current
-`main`; keep the active SEP/example strict xfail until its own pipeline passes.
+SEP-040/041 designs. SEP-022 already has parser, analyzer, native multi-shot
+frames, park/wake hooks, and a runnable example; synchronous lowering is still
+being audited for valid compositions. Keep incomplete SEPs and
+examples at their current availability until their own pipeline passes.
 
 ## Shared contracts
 
@@ -26,80 +27,102 @@ Each implementation concern gets a separate worktree based on the then-current
 
 ## 1. Continuations and effect checking (SEP-022)
 
-**Surface:** `src/parser/sigil.ebnf`, parser schema/declarations/expressions,
-`src/analyzer/types.py`, `src/analyzer/symbols.py`, callable/function analysis,
-`src/codegen/`, and the ownership helpers in `src/runtime/`.
+### Synchronous continuation invariant
 
-1. Write parser tests for operation declarations with an explicit return type
-   (including `-> None`), rejecting omitted returns, bodies, and defaults;
-   cover `-> R & {E}`, `Callable[P, R] & {E}`, qualified `perform`, short and block
-   handler clauses, and illegal `resume`/`abort` positions. Run them red,
-   then implement parser AST nodes without accepting reserved example status
-   prematurely. Update normative grammar for any changed production.
-2. Add semantic tests for operation arity, `resume` result/argument types,
-   handler-clause `return`, terminal `abort`, unhandled and transitive effects,
-   `Callable` assignment/invocation, nested/deep handlers, and ambiguous
-   effect placement in function, protocol, and decorated-function return
-   annotations. Implement explicit effect sets in `FunctionType`; keep ordinary
-   pure signatures and ABI unchanged. Reserve `Blocking` in the effect namespace
-   without a `perform` operation, and infer it through direct `input()`,
-   synchronous wrappers, aliases, imports, recursion, generic specialization,
-   and higher-order `Callable` values. Test direct operation handling, partial
-   handlers that cannot discharge an indirect `& {E}` call, and combined
-   coverage across nested handlers that can discharge it. A `perform` in a
-    handler clause must resolve to an outer handler, while resumed branches
-    retain deep handling. Test that `transform` and `filter` reject callbacks
-    carrying `Blocking` or user effects at adapter creation, including imported
-    helpers, local lambdas, and generic specialization; a callback that only
-    calls `print()` remains valid. `reduce` and `each` must propagate callback
-    effects at their terminal call sites, rejecting `Blocking` in async code.
-    Tests must verify synchronous `main` can call `input()`, while an async
-    entry point cannot; no pure Callable annotation can erase `Blocking`.
-    Check override and protocol-witness effects after transitive inference and
-    generic specialization: pure base/protocol methods reject an implementation
-    that reaches `input()`, including through helpers; an override or witness
-    with fewer effects remains valid. Calls through base- and protocol-typed
-    values must retain the declared effect upper bound in async code. For
-    `Both(Left, Right)` with no override, reject a C3-selected `Left.f` with
-    inferred `Blocking` when `Right.f` is pure; accept a selected method whose
-    effects fit every same-name base contract.
-    Interpolating a concrete class value must propagate `to_string()` effects:
-    reject inferred `Blocking` in async code and require a handler or declared
-    effect for user operations. An effectful concrete `to_string()` may still
-    interpolate where handled, but cannot satisfy pure `Stringable`.
-    Infer effects of parent-constructor defaults selected by omitted arguments
-    through explicit and implicit `super(...)` along the C3 chain. A provided
-    argument must skip the default and its effects; a synchronous caller may
-    still execute a `Blocking` default. Pair ordinary function calls with
-    omitted and supplied arguments when the default calls `input()`: only the
-    omitted call acquires `Blocking`. Construction must include effects only
-    from field initializers selected for the concrete layout after C3 and
-    redeclarations: a later `new` assignment does not erase an executed
-    initializer, but a replaced or removed inherited initializer adds no
-    effect. Pair record construction with an omitted `input()` field default
-    and an explicitly supplied field: only omission acquires `Blocking`.
-    Check decorator expression and application effects when a local declaration
-    is reached, separately from the returned Callable's latent effects.
-    Module-level decorators run before async entry; a decorated name must
-    retain effects added by its wrapper and cannot become a pure Callable.
-    Also preserve the original declaration's default effects independently
-    when a decorator returns a pure replacement Callable: an omitted argument
-    evaluates the default, a supplied argument skips it, and an alias cannot
-    erase that immediate effect.
-3. Prove selective CPS lowering on a function that performs through another
-   function. Frame fields represent live locals and a resume point; retain
-   managed values when cloning for each resume and release them on completion
-   and abort. Drive handlers synchronously first; do not add libuv here.
-4. Add native tests for two resumes observing separate locals but shared
-   mutable heap aliases, nested propagation, side-effect order, abort after
-   resume, and managed captures. A `finally` around `perform` must run once
-   for each completed clone and once for the discarded original: two resumes
-   yield three cleanup observations. Cover handler return without resume and
-   abort after a prior completed branch. Validate LLVM and native output
-   before moving the SEP example out of strict xfail.
-5. Expose one-shot park/wake hooks for the future Task runtime, but keep
-   scheduler policy private to SEP-040. End with Ruff, example gate, native
-   tests, and touched-file mypy comparison against the repository baseline.
+| Transition | Frame and locals | Due `finally` |
+| --- | --- | --- |
+| `perform` or effectful call | Suspend with live locals and owned cleanup; retain the original while the handler may resume it. | Do not run on suspension. |
+| `resume` | Clone the suspended frame and retain managed captures; each branch owns its copy while heap aliases remain shared. | Run once when that clone completes or is discarded. |
+| Return without resume or terminal `abort` | Release the original and any still-active clones after preserving a borrowed result. | Run once per discarded frame; completed branches are not undone. |
+| `break`, `continue`, or fallthrough | Exit only the scopes being left; transfer any still-due outer cleanup to the next suspension. | Run exited scopes before the next statement or iteration; never run them again on frame release. |
+| Propagation to an outer handler | Transfer the suspended request and its owned cleanup without executing the suffix. | Do not run early; the resumed or discarded frame runs it. |
+
+The compiler currently uses both frame cleanup callbacks and cleanup contexts.
+`sigil_effect_frame_clear_cleanup` clears only the callback, not pending
+contexts. Keep those lifetimes distinct until tests demonstrate a shared
+mechanism. Native/ASan probes live under `tests/e2e/effects/cps/flow/` and
+`tests/e2e/effects/test_runtime_frames.py`; test completed clones, abandoned
+originals, managed captures, and nested cleanup order.
+Frame graph cloning preserves aliases within one clone: the handler environment,
+cleanup context, and continuation refer to the same cloned frame. Separate
+resumes still get independent frames. The runtime keeps clone mappings only for
+the duration of one clone operation, with a separate mapping per thread.
+
+### Delivered in the SEP-022 worktree
+
+The grammar and analyzer cover typed effects, `Blocking`, effectful `Callable`
+values, and explicit bodyless operation signatures. Native CPS covers deep
+handlers, multi-shot ownership, `Result` recovery, recursion, cleanup, and
+scalar and managed operation values. Frame park/wake hooks are available for
+SEP-023. The authoritative synchronous contract remains
+[SEP-022](../proposals/022-effects.md); syntax for protocols also belongs to
+[SEP-017](../proposals/017-protocols.md).
+The analyzer rejects `return` inside any `finally`, including pure functions,
+and rejects handler-clause `abort` there. Returning from a local function
+declared in `finally` remains valid.
+Synchronous cleanup permits transitive `Blocking` calls without suspending an
+effect continuation. Native/ASan coverage includes pure assertions, matches,
+loops, and nested `try/catch` in `finally`, with cleanup on resumed clones and
+discarded originals.
+The analyzer rejects `Iterator[T]` loops in `finally`: a `PipelineError` cannot
+replace a completed or discarded frame's result. Direct collection, range, and
+string loops remain available. A `try` expression in cleanup requires an
+exhaustive catch within that cleanup; nested functions have separate contexts.
+Generic protocol operation results now preserve their witness across multi-shot
+resumes. Synchronous `try/catch` in a cleanup loop runs for every due frame,
+including `break` and `continue`. Generic effectful functions can suspend and
+return a specialized scalar or managed argument across multiple resumes. The
+protocol witness adapter maps effectful `Self` and `Option[Self]` results across
+resumption, including generic class implementations. Operation arguments use
+the declared ABI and release temporary managed conversions after frame capture.
+The ordinary backend represents `complex` by pointer and lacks TypeOps for
+nested `Option[complex]`; these values are excluded
+from CPS until a clone-safe by-value representation exists.
+
+### Synchronous closure matrix
+
+This matrix defines a finite regression gate, not a proof that every AST
+composition is supported. Keep SEP-022 partial while a semantically valid
+composition with a supported value ABI still fails lowering.
+
+| Boundary | Required native/ASan evidence | Coverage or remaining audit |
+| --- | --- | --- |
+| Suspend, resume, discard | Zero, one and multiple resumes; borrowed managed locals and shared aliases; discarded original | `tests/e2e/effects/test_frames.py`, `test_ownership.py`, `cps/flow/test_loops.py` |
+| Handler propagation and abort | Unmatched operation to outer handler, clause-originated perform, abort after a completed clone | `cps/propagation/`, `cps/flow/test_cleanup_scopes.py` |
+| Scope exits | Nested `finally` on return, break, continue and later suspension; cleanup order and no duplicate execution | `cps/flow/test_try_catch.py`, `cps/flow/clauses/try_finally/`; shared handler and continuation frames preserve scalar and managed writes per clone across outer propagation. |
+| Catch and cleanup | Managed errors, nested catch/finally, pure and `Blocking` cleanup, loop exits | `cps/flow/test_cleanup_scopes.py`, `cps/flow/clauses/try_finally/` |
+| Discarded results | Standalone call and perform with owned scalar, `Option`, `Result`, tuple and protocol payloads, in function and clause paths | `cps/calls/test_calls.py`, `cps/flow/clauses/calls/`, `cps/flow/branches/test_arms.py`; audit remaining payload/path pairs |
+| Generic specialization | Scalar and managed results, nested generic calls, generic locals and cleanup, more than one specialization | `cps/calls/test_calls.py`; audit generic operation arguments and clause-local values |
+| Dispatch and construction | Direct and indirect callable, method and protocol witness, constructor and omitted defaults | `cps/classes/`, `cps/flow/expressions/test_defaults.py`, `cps/calls/`; forward constructor signatures and omitted effects covered in `tests/analyzer/test_effect_regressions.py` |
+| ABI boundary | Unsupported `union` and `complex` operation results fail at codegen, including nested `Option`, `Result` and tuple | `tests/codegen/test_effects.py`, `cps/returns/test_complex.py`; audit specializations and unsupported captures |
+
+Release requires all listed audits to have either native/ASan regression
+coverage or a documented, separately owned general ABI restriction; all known
+valid supported-ABI failures must be fixed. Run the full gate below after the
+last code change. This matrix does not narrow the language contract.
+
+### Remaining release work
+
+1. Audit semantically valid synchronous compositions against native and ASan
+   coverage. For each rejected shape, add a failing case before widening CPS
+   normalization and its emitter. Keep the pure function ABI unchanged.
+2. Enforce a codegen error for values the existing backend cannot represent
+   safely; never emit an executable `unsupported_effect` stub. In particular,
+   `union`, including within `Option`, `Result`, or tuples, currently has only
+   integer-literal payload lowering, not managed variant ownership or a uniform function-return annotation. Full `union`
+   support is separate from this synchronous effects gate (SEP-016).
+3. Verify borrowed/owned transfer, cloned locals, shared heap aliases, outer
+   propagation, and once-per-frame cleanup for each new transition, including
+   `break`, `continue`, normal fallthrough, `return`, and `abort`. Use
+   `tests/e2e/effects/cps/flow/` and `tests/e2e/effects/test_runtime_frames.py`.
+   Handler-clause loops that resume synchronously must not grow the native
+   stack; keep the long-loop regressions in `cps/flow/clauses/test_loops.py`.
+4. Run Ruff, `tests/test_examples.py`, focused native/ASan partitions, the fast
+   suite, touched-module mypy comparison, and `uv run pytest tests -q`. A
+   timeout is not a pass. The Forgejo gate must report zero skipped effects
+   tests; a skipped ASan partition is not a pass. Only set SEP-022 to
+   `implemented` after the supported synchronous contract passes end to end;
+   async Task coverage belongs to SEP-023.
 
 ## 2. Task types and a deterministic scheduler (SEP-023)
 

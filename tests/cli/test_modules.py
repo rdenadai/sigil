@@ -21,6 +21,23 @@ def check_program(
     return json.loads(capsys.readouterr().out)
 
 
+def test_check_rejects_forward_callable_with_imported_blocking_protocol(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # docs/examples/04-expert/20-effects.sl: imported requirements retain Blocking.
+    (tmp_path / "library.sl").write_text(
+        "export protocol Reader:\n    fn read(self) -> string & {Blocking}:\n        ...\n"
+    )
+    source = tmp_path / "main.sl"
+    source.write_text(
+        "from library import Reader\n"
+        "fn check() -> None:\n    let callback: Callable[Reader, string] = caller\n"
+        "fn caller(reader: Reader) -> string:\n    return reader.read()\n"
+    )
+    payload = check_program(monkeypatch, capsys, source, tmp_path / "build")
+    assert any("Blocking" in item["message"] for item in payload["diagnostics"]), payload
+
+
 def test_check_resolves_local_exported_function(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -82,6 +99,165 @@ def test_check_rejects_mutating_imported_constant(
     payload = check_program(monkeypatch, capsys, source, tmp_path / "build")
 
     assert any(message in item["message"] for item in payload["diagnostics"]), payload
+
+
+@pytest.mark.parametrize("call", ["state.f()", "f()"])
+@pytest.mark.parametrize("write_first", [False, True])
+def test_check_rejects_stale_callable_default_after_qualified_assignment(
+    call: str, write_first: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # docs/examples/04-expert/20-effects.sl: qualified writes invalidate callable defaults.
+    (tmp_path / "state.sl").write_text(
+        """export fn left(value: int32 = 1) -> int32:
+    return value
+export fn right(value: int32 = 2) -> int32:
+    return value
+export let f: Callable[int32, int32] = left
+""",
+        encoding="utf-8",
+    )
+    source = tmp_path / "main.sl"
+    statements = ["state.f := state.right", f"print({call})"]
+    if not write_first:
+        statements.reverse()
+    body = "".join(f"    {statement}\n" for statement in statements)
+    source.write_text(f"import state\nfrom state import f\nfn main() -> None:\n{body}", encoding="utf-8")
+    payload = check_program(monkeypatch, capsys, source, tmp_path / "build")
+    assert any("mutable callable" in item["message"].lower() for item in payload["diagnostics"]), payload
+
+
+def test_check_rejects_stale_callable_default_after_defining_module_reassignment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # docs/examples/04-expert/20-effects.sl: a write in the defining module invalidates defaults.
+    (tmp_path / "state.sl").write_text(
+        """export fn left(value: int32 = 1) -> int32:
+    return value
+export fn right(value: int32 = 2) -> int32:
+    return value
+export let f: Callable[int32, int32] = left
+export fn switch() -> None:
+    f := right
+    return None
+""",
+        encoding="utf-8",
+    )
+    source = tmp_path / "main.sl"
+    source.write_text("import state\nfn main() -> None:\n    state.switch()\n    print(state.f())\n", encoding="utf-8")
+    payload = check_program(monkeypatch, capsys, source, tmp_path / "build")
+    assert any("mutable callable" in item["message"].lower() for item in payload["diagnostics"]), payload
+
+
+def test_check_rejects_stale_callable_default_written_by_a_later_module(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # docs/examples/04-expert/20-effects.sl: a write in another module invalidates defaults.
+    (tmp_path / "state.sl").write_text(
+        """export fn left(value: int32 = 1) -> int32:
+    return value
+export fn right(value: int32 = 2) -> int32:
+    return value
+export let f: Callable[int32, int32] = left
+""",
+        encoding="utf-8",
+    )
+    (tmp_path / "reader.sl").write_text(
+        "import state\nexport fn read() -> int32:\n    return state.f()\n", encoding="utf-8"
+    )
+    source = tmp_path / "main.sl"
+    source.write_text(
+        "import state\nimport reader\nfn main() -> None:\n    state.f := state.right\n    print(reader.read())\n",
+        encoding="utf-8",
+    )
+    payload = check_program(monkeypatch, capsys, source, tmp_path / "build")
+    assert any("mutable callable" in item["message"].lower() for item in payload["diagnostics"]), payload
+
+
+def test_check_allows_explicit_argument_after_defining_module_reassignment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # docs/examples/04-expert/20-effects.sl: explicit arguments do not depend on defaults.
+    (tmp_path / "state.sl").write_text(
+        """export fn left(value: int32 = 1) -> int32:
+    return value
+export fn right(value: int32 = 2) -> int32:
+    return value
+export let f: Callable[int32, int32] = left
+export fn switch() -> None:
+    f := right
+    return None
+""",
+        encoding="utf-8",
+    )
+    source = tmp_path / "main.sl"
+    source.write_text("import state\nfn main() -> None:\n    state.switch()\n    print(state.f(3))\n", encoding="utf-8")
+    payload = check_program(monkeypatch, capsys, source, tmp_path / "build")
+    assert payload["diagnostics"] == [], payload
+
+
+def test_check_allows_explicit_argument_after_qualified_callable_assignment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # docs/examples/04-expert/20-effects.sl: explicit arguments do not depend on defaults.
+    (tmp_path / "state.sl").write_text(
+        """export fn left(value: int32 = 1) -> int32:
+    return value
+export fn right(value: int32 = 2) -> int32:
+    return value
+export let f: Callable[int32, int32] = left
+""",
+        encoding="utf-8",
+    )
+    source = tmp_path / "main.sl"
+    source.write_text(
+        "import state\nfn main() -> None:\n    state.f := state.right\n    print(state.f(3))\n", encoding="utf-8"
+    )
+    payload = check_program(monkeypatch, capsys, source, tmp_path / "build")
+    assert payload["diagnostics"] == []
+
+
+def test_check_distinguishes_callable_members_of_different_modules(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # docs/examples/04-expert/20-effects.sl: callable writes are tracked by binding.
+    source_text = """export fn left(value: int32 = 1) -> int32:
+    return value
+export fn right(value: int32 = 2) -> int32:
+    return value
+export let f: Callable[int32, int32] = left
+"""
+    (tmp_path / "state.sl").write_text(source_text, encoding="utf-8")
+    (tmp_path / "other.sl").write_text(source_text, encoding="utf-8")
+    source = tmp_path / "main.sl"
+    source.write_text(
+        "import state\nimport other\nfn main() -> None:\n    other.f := other.right\n    print(state.f())\n",
+        encoding="utf-8",
+    )
+    payload = check_program(monkeypatch, capsys, source, tmp_path / "build")
+    assert payload["diagnostics"] == []
+
+
+def test_check_rejects_stale_constant_alias_of_qualified_callable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # docs/examples/04-expert/20-effects.sl: aliases cannot inherit mutable target defaults.
+    (tmp_path / "state.sl").write_text(
+        """export fn left(value: int32 = 1) -> int32:
+    return value
+export fn right(value: int32 = 2) -> int32:
+    return value
+export let f: Callable[int32, int32] = left
+""",
+        encoding="utf-8",
+    )
+    source = tmp_path / "main.sl"
+    source.write_text(
+        "import state\nfn main() -> None:\n    state.f := state.right\n"
+        "    const snapshot = state.f\n    print(snapshot())\n",
+        encoding="utf-8",
+    )
+    payload = check_program(monkeypatch, capsys, source, tmp_path / "build")
+    assert any("expects 1 arguments, got 0" in item["message"] for item in payload["diagnostics"]), payload
 
 
 def test_check_rejects_unsupported_top_level_control_flow_in_module(

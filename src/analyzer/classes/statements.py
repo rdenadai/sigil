@@ -100,6 +100,7 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
                     )
                 elif member.type == ASTType.PROTOCOL_METHOD:
                     function = member.value.fn
+                    self._validate_effect_names(member, function.effects)
                     parameters = tuple(
                         TypeParameterType("Self")
                         if parameter.name == "self"
@@ -115,12 +116,46 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
                         if function.return_type_node is not None
                         else self._annotation_type(function.return_type, function.return_type_name)
                     )
+                    previous_scope = self.current_scope
+                    previous_collecting = self._collecting_default_effects
+                    previous_handlers = self._effect_handlers
+                    self._enter_scope()
+                    self._effect_handlers = []
+                    default_effects = []
+                    try:
+                        for parameter, parameter_type in zip(function.params, parameters, strict=True):
+                            if parameter.default is not None:
+                                self._inferred_effects.append(set())
+                                self._collecting_default_effects = True
+                                try:
+                                    default = self._safe_visit(parameter.default)
+                                finally:
+                                    default_effects.append(frozenset(self._inferred_effects.pop()))
+                                if not self._is_assignable(parameter_type, self._node_type(default), parameter.default):
+                                    self._raise_error(
+                                        f"Default for parameter '{parameter.name}' expects {parameter_type}, "
+                                        f"got {self._node_type(default)}",
+                                        parameter.default,
+                                        TypeMismatchError,
+                                        code="E0300",
+                                    )
+                            else:
+                                default_effects.append(frozenset())
+                            self.current_scope.define(
+                                parameter.name, VariableSymbol(parameter.name, parameter_type, is_initialized=True)
+                            )
+                    finally:
+                        self._collecting_default_effects = previous_collecting
+                        self._effect_handlers = previous_handlers
+                        self._leave_scope(previous_scope)
                     signature = FunctionType(
                         function.name,
                         parameters,
                         returns,
                         tuple(parameter.name for parameter in function.params),
                         tuple(parameter.default for parameter in function.params),
+                        self._canonical_effects(function.effects),
+                        tuple(default_effects),
                     )
                     self._validate_protocol_method_self_types(protocol.name, function.name, signature, node=member)
                     protocol.methods[function.name] = FunctionSymbol(
@@ -202,6 +237,7 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
                         actual_type.returns,
                         actual_type.parameter_names,
                         actual_type.defaults,
+                        actual_type.effects,
                     )
                 self._infer_type_arguments(requirement.type, actual_type, bindings, node, error_code=error_code)
 
@@ -237,7 +273,9 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
         )
         if declaration.type_name and declaration.declared_type is None:
             attr_type = self._validate_named_type(declaration.type_name, node)
-        value = self._safe_visit(node.children[0]) if node.children else None
+        value, initializer_effects = (
+            self._capture_initializer_effects(node.children[0]) if node.children else (None, frozenset())
+        )
         synthetic_none = value is not None and value.type == ASTType.NONE_LITERAL and value.token is None
         value_type = self._node_type(value) if value is not None else NONE
         expected_type = attr_type.inner if isinstance(attr_type, OptionType) and not synthetic_none else attr_type
@@ -272,12 +310,14 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
             is_mutable=not declaration.is_const,
             is_initialized=value is not None and not synthetic_none,
             is_pub=declaration.is_pub,
+            initializer_effects=initializer_effects,
         )
         self._record_type(node, attr_type)
 
     def _visit_ClassMethod(self, node: ASTNode, class_symbol: ClassSymbol) -> None:
         """Analyze and register a class method."""
         function = node.value.fn
+        self._validate_effect_names(node, function.effects)
         if function.name == "new" and node.value.is_static:
             self._raise_error("Constructor 'new' cannot be static", node)
         method_parameters = self._type_parameter_names(function.type_parameters, node)
@@ -342,6 +382,7 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
                 returns,
                 tuple(param.name for param in function.params),
                 tuple(param.default for param in function.params),
+                self._canonical_effects(function.effects),
             ),
             declaration=node,
             is_static=node.value.is_static,
@@ -369,6 +410,8 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
                 inherited_signature = self._substitute_type(
                     inherited.type, self._base_type_bindings(class_symbol, base_name)
                 )
+                if function.name != "new" and not symbol.type.effects <= inherited_signature.effects:
+                    self._raise_error(f"Override '{function.name}' adds effects to base method", node)
                 inherited_parameters = (
                     inherited_signature.parameters if inherited.is_static else inherited_signature.parameters[1:]
                 )
@@ -391,4 +434,10 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
         )
         if not symbol.is_abstract:
             self._visit_function_body(method_node)
+            if (
+                function.name != "new"
+                and inherited_method is not None
+                and not symbol.type.effects <= inherited_method.type.effects
+            ):
+                self._raise_error(f"Override '{function.name}' adds effects to base method", node)
         self._pop_type_parameters()

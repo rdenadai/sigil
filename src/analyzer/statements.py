@@ -176,8 +176,30 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                 note=f"The declaration requires {declared}",
                 help=f"Provide a value of type {declared}",
             )
+        source_binding = value.metadata.get("resolved_symbol")
+        if (
+            isinstance(declared, FunctionType)
+            and isinstance(source_binding, VariableSymbol)
+            and source_binding.is_mutable
+        ):
+            declared = FunctionType(
+                declared.name, declared.parameters, declared.returns, declared.parameter_names, effects=declared.effects
+            )
+        elif isinstance(declared, FunctionType) and isinstance(value_type, FunctionType) and value_type.defaults:
+            declared = FunctionType(
+                declared.name,
+                declared.parameters,
+                declared.returns,
+                value_type.parameter_names,
+                value_type.defaults,
+                declared.effects,
+                value_type.default_effects,
+            )
         self._validate_literal_range(declared, value, node)
         compile_time_integer = self._constant_integer(value)
+        callable_target = value.metadata.get("resolved_symbol") if value.type == ASTType.IDENTIFIER else None
+        if isinstance(callable_target, VariableSymbol) and not callable_target.is_mutable:
+            callable_target = callable_target.callable_target
         symbol = VariableSymbol(
             name=name,
             type=declared,
@@ -185,10 +207,14 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             compile_time_integer=compile_time_integer,
             is_mutable=is_mutable,
             is_initialized=True,
+            callable_target=callable_target if not is_mutable and isinstance(callable_target, FunctionSymbol) else None,
         )
+        if isinstance(declared, FunctionType) and self._function_body_stack:
+            self._callable_binding_bodies[id(symbol)] = self._function_body_stack[-1]
         if not self._function_return_types:
             symbol.codegen_name = qualified_codegen_name(getattr(self, "_module_namespace", None), name)
         self.current_scope.define(name, symbol)
+        node.metadata["declared_symbol"] = symbol
         self._record_type(node, declared)
 
     def _validate_literal_range(self, declared: SemanticType, value: ASTNode, node: ASTNode) -> None:
@@ -272,11 +298,51 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
     def _visit_FunctionDeclaration(self, node: ASTNode) -> None:
         if self._function_return_types:
             self._register_local_function(node)
-        self._visit_function_body(node)
+        saved_state = (
+            self.current_scope,
+            self._current_effects,
+            self._effect_clauses,
+            self._current_function_name,
+            self._main_returns_status,
+            self._constructor_initialized_fields,
+            self._constructor_assigned_fields,
+            self._constructor_explicit_fields,
+            self._loop_depth,
+        )
+        saved_return_types = self._function_return_types.copy()
+        saved_type_parameters = self._type_parameters.copy()
+        saved_inferred_effects = self._inferred_effects.copy()
+        previous_finally = self._in_finally
+        previous_handlers = self._effect_handlers
+        self._effect_handlers = []
+        self._in_finally = False
+        try:
+            self._visit_function_body(node)
+        except Exception:
+            (
+                self.current_scope,
+                self._current_effects,
+                self._effect_clauses,
+                self._current_function_name,
+                self._main_returns_status,
+                self._constructor_initialized_fields,
+                self._constructor_assigned_fields,
+                self._constructor_explicit_fields,
+                self._loop_depth,
+            ) = saved_state
+            self._function_return_types = saved_return_types
+            self._type_parameters = saved_type_parameters
+            self._inferred_effects = saved_inferred_effects
+            raise
+        finally:
+            self._effect_handlers = previous_handlers
+            self._in_finally = previous_finally
 
     def _visit_MainDeclaration(self, node: ASTNode) -> None:
         if self._function_return_types:
             self._raise_error("Nested main declarations are not allowed", node)
+        if self._canonical_effects(node.value.effects) - {"Blocking"}:
+            self._raise_error("User effects cannot escape the program entry point", node)
         self._visit_function_body(node)
 
     def _register_local_function(self, node: ASTNode) -> None:
@@ -308,6 +374,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                 returns,
                 tuple(param.name for param in node.value.params),
                 tuple(param.default for param in node.value.params),
+                self._canonical_effects(node.value.effects),
             ),
             declaration=node,
             type_parameters=type_parameters,
@@ -317,8 +384,20 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
         self._record_type(node, symbol.type)
 
     def _visit_function_body(self, node: ASTNode) -> None:
+        self._function_body_stack.append(node)
+        try:
+            self._visit_function_body_inner(node)
+        finally:
+            self._function_body_stack.pop()
+
+    def _visit_function_body_inner(self, node: ASTNode) -> None:
         """Analyze a function body within its local scope."""
         previous_scope = self.current_scope
+        previous_effects = self._current_effects
+        self._current_effects = self._canonical_effects(node.value.effects)
+        previous_clauses = self._effect_clauses
+        self._effect_clauses = []
+        self._inferred_effects.append(set())
         previous_function = self._current_function_name
         previous_main_status = self._main_returns_status
         previous_initialized = self._constructor_initialized_fields
@@ -347,18 +426,14 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
         )
         if node.type == ASTType.MAIN_DECLARATION:
             is_pipeline_result = (
-                node.value.return_type_name == "Result"
-                and isinstance(return_type, ResultType)
+                isinstance(return_type, ResultType)
                 and return_type.success == NONE
                 and isinstance(return_type.error, ClassType)
                 and return_type.error.name == "PipelineError"
             )
-            if not is_pipeline_result and (
-                node.value.return_type_node is not None
-                or node.value.return_type_name is not None
-                or node.value.return_type not in {None, TokenAnnotationTypes.NONE, TokenAnnotationTypes.INT32}
-            ):
+            if not is_pipeline_result and return_type not in {NONE, INT32}:
                 self._raise_error("main must return None, int32, or Result[None, PipelineError]", node)
+            self._main_returns_status = return_type == INT32 or is_pipeline_result
             if not is_pipeline_result:
                 return_type = INT32
         elif self._class_stack and node.value.name == "new":
@@ -392,6 +467,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                 name for name, field in self._class_stack[-1].attributes.items() if field.value is not None
             }
             self._constructor_explicit_fields = set()
+        default_effects = []
         for param in node.value.params:
             parameter_type = (
                 self._type_from_ast(param.declared_type)
@@ -407,10 +483,23 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                 parameter_type = self._validate_named_type(param.type_name, node)
             if param.name == "self" and self._class_stack:
                 parameter_type = self._class_stack[-1].type
+                if class_parameters:
+                    parameter_type = GenericType(
+                        parameter_type,
+                        tuple(
+                            self._lookup_type_parameter(name) or TypeParameterType(name) for name in class_parameters
+                        ),
+                    )
             if self.current_scope.contains_local(param.name):
                 self._raise_error(f"Parameter '{param.name}' already declared", node)
             if param.default is not None:
-                default = self._safe_visit(param.default)
+                self._inferred_effects.append(set())
+                self._collecting_default_effects = True
+                try:
+                    default = self._safe_visit(param.default)
+                finally:
+                    self._collecting_default_effects = False
+                    default_effects.append(frozenset(self._inferred_effects.pop()))
                 if not self._is_assignable(parameter_type, self._node_type(default), param.default):
                     self._raise_error(
                         f"Default for parameter '{param.name}' expects {parameter_type}, got {self._node_type(default)}",
@@ -418,6 +507,8 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                         TypeMismatchError,
                         code="E0300",
                     )
+            else:
+                default_effects.append(frozenset())
             self.current_scope.define(
                 param.name,
                 VariableSymbol(param.name, parameter_type, is_mutable=True, is_initialized=True),
@@ -458,24 +549,33 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                         }
                         if required_parameters - set(ancestor.attributes):
                             self._raise_error("Constructor must call super(...) for parent constructor arguments", node)
+                        self._check_effects(
+                            constructor.type.effects | frozenset().union(*constructor.type.default_effects), node
+                        )
                     self._constructor_initialized_fields.update(ancestor.attributes)
                     if self._constructor_assigned_fields is not None:
                         self._constructor_assigned_fields.update(ancestor.attributes)
                     if self._constructor_explicit_fields is not None:
                         self._constructor_explicit_fields.update(ancestor.attributes)
             elif super_calls:
-                parent = self.current_scope.lookup(self._class_stack[-1].mro[1])
-                if isinstance(parent, ClassSymbol):
-                    self._constructor_initialized_fields.update(parent.attributes)
+                for ancestor_name in self._class_stack[-1].mro[1:]:
+                    ancestor = self._class_stack[-1].base_symbols.get(ancestor_name) or self.current_scope.lookup(
+                        ancestor_name
+                    )
+                    if not isinstance(ancestor, ClassSymbol):
+                        continue
+                    self._constructor_initialized_fields.update(ancestor.attributes)
                     if self._constructor_assigned_fields is not None:
-                        self._constructor_assigned_fields.update(parent.attributes)
+                        self._constructor_assigned_fields.update(ancestor.attributes)
                     if self._constructor_explicit_fields is not None:
-                        self._constructor_explicit_fields.update(parent.attributes)
+                        self._constructor_explicit_fields.update(ancestor.attributes)
         for child in node.children:
             self._safe_visit(child)
         implicit_return = node.type == ASTType.MAIN_DECLARATION or (self._class_stack and node.value.name == "new")
         if return_type != NONE and not implicit_return and not self._block_guarantees_return(node.children):
             self._raise_error(f"Function '{node.value.name}' must return {return_type} on all paths", node)
+        inferred = self._inferred_effects.pop()
+        self._apply_inferred_effects(node, previous_scope, inferred, tuple(default_effects))
         self._function_return_types.pop()
         if self._class_stack and node.value.name == "new":
             missing = {
@@ -494,26 +594,30 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
         self._current_function_name = previous_function
         self._main_returns_status = previous_main_status
         self._loop_depth = previous_loop_depth
+        self._current_effects = previous_effects
+        self._effect_clauses = previous_clauses
         self._leave_scope(previous_scope)
 
     def _block_guarantees_return(self, nodes: list[ASTNode]) -> bool:
         return any(self._statement_guarantees_return(node) for node in nodes)
 
     def _statement_guarantees_return(self, node: ASTNode) -> bool:
-        if node.type == ASTType.RETURN_STATEMENT:
+        if node.type in {ASTType.RETURN_STATEMENT, ASTType.ABORT_EXPRESSION}:
             return True
         if node.type == ASTType.TRY_STATEMENT:
             catches = [child for child in node.children if child.type == ASTType.CATCH_CLAUSE]
-            finally_clause = next(
-                (child for child in node.children if child.type == ASTType.FINALLY_CLAUSE),
-                None,
-            )
-            if finally_clause is not None and self._block_guarantees_return(finally_clause.children):
-                return True
             protected_returns = self._block_guarantees_return(node.value)
             if not catches:
                 return protected_returns
             return protected_returns and all(self._block_guarantees_return(catch.children) for catch in catches)
+        if node.type == ASTType.MATCH_STATEMENT:
+            arms = node.children
+            return bool(
+                arms
+                and len(arms[-1].children) == 2
+                and self._is_irrefutable_pattern(arms[-1].children[0])
+                and all(self._statement_guarantees_return(arm.children[-1]) for arm in arms)
+            )
         if node.type != ASTType.CONDITIONAL_STATEMENT:
             if node.type == ASTType.LOOP_STATEMENT and node.value is None:
                 return self._block_guarantees_return(node.children)
@@ -525,8 +629,33 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
 
     def _visit_TryStatement(self, node: ASTNode) -> None:
         """Analyze protected, catch, and finally blocks in separate scopes."""
-        for statement in node.value:
-            self._safe_visit(statement)
+
+        def catches_all(pattern: ASTNode | None) -> bool:
+            if pattern is None or pattern.type in {
+                ASTType.IDENTIFIER,
+                ASTType.IDENTIFIER_PATTERN,
+                ASTType.WILDCARD_PATTERN,
+            }:
+                return True
+            if pattern.type == ASTType.BINDING_PATTERN:
+                return catches_all(pattern.children[0])
+            if pattern.type == ASTType.RESULT_PATTERN and pattern.value == "Err":
+                return catches_all(pattern.children[0])
+            if pattern.type == ASTType.OR_PATTERN:
+                return any(catches_all(child) for child in pattern.children)
+            return False
+
+        catches_cleanup_error = self._in_finally and any(
+            clause.type == ASTType.CATCH_CLAUSE and catches_all(clause.value) for clause in node.children
+        )
+        if catches_cleanup_error:
+            self._finally_catch_depth += 1
+        try:
+            for statement in node.value:
+                self._safe_visit(statement)
+        finally:
+            if catches_cleanup_error:
+                self._finally_catch_depth -= 1
 
         if self._function_return_types and isinstance(self._function_return_types[-1], ResultType):
             error_type = self._function_return_types[-1].error
@@ -551,8 +680,17 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                     self._safe_visit(statement)
                 self._leave_scope(previous_scope)
             else:
-                for statement in clause.children:
-                    self._safe_visit(statement)
+                previous_finally = self._in_finally
+                previous_catch_depth = self._finally_catch_depth
+                self._in_finally = True
+                if not previous_finally:
+                    self._finally_catch_depth = 0
+                try:
+                    for statement in clause.children:
+                        self._safe_visit(statement)
+                finally:
+                    self._in_finally = previous_finally
+                    self._finally_catch_depth = previous_catch_depth
         self._record_type(node, NONE)
 
     def _analyze_catch_pattern(self, pattern: ASTNode, error_type: SemanticType) -> dict[str, SemanticType]:
@@ -588,6 +726,8 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
 
     def _visit_ReturnStatement(self, node: ASTNode) -> None:
         """Validate a return statement against its enclosing function."""
+        if self._in_finally:
+            self._raise_error("return is not allowed inside finally", node)
         if not self._function_return_types:
             self._raise_error("Return outside function", node)
         expected = self._function_return_types[-1]
@@ -698,6 +838,8 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
         iterable_type = self._node_type(iterable_node)
         bindings: tuple[SemanticType, ...]
         if isinstance(iterable_type, IteratorType):
+            if self._in_finally:
+                self._raise_error("Iterator loops are not allowed inside finally", node, TypeMismatchError)
             return_type = self._function_return_types[-1] if self._function_return_types else NONE
             if not (
                 isinstance(return_type, ResultType)

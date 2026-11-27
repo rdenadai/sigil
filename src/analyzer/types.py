@@ -160,6 +160,31 @@ class FunctionType(SemanticType):
     returns: SemanticType = SemanticType("none")
     parameter_names: tuple[str, ...] = ()
     defaults: tuple[object | None, ...] = ()
+    effects: frozenset[str] = frozenset()
+    default_effects: tuple[frozenset[str], ...] = ()
+
+    def _effectful_defaults(self) -> tuple[tuple[int, frozenset[str]], ...]:
+        return tuple((index, effects) for index, effects in enumerate(self.default_effects) if effects)
+
+    def __str__(self) -> str:
+        name = f"{self.name} & {{{', '.join(sorted(self.effects))}}}" if self.effects else self.name
+        defaults = "; ".join(
+            f"{index}:{','.join(sorted(effects))}" for index, effects in enumerate(self.default_effects) if effects
+        )
+        return f"{name} [defaults {defaults}]" if defaults else name
+
+    def __eq__(self, other: object) -> bool:
+        return (
+            isinstance(other, FunctionType)
+            and self.name == other.name
+            and self.effects == other.effects
+            and self._effectful_defaults() == other._effectful_defaults()
+            and self.parameters == other.parameters
+            and self.returns == other.returns
+        )
+
+    def __hash__(self) -> int:
+        return hash((self.name, self.parameters, self.returns, self.effects, self._effectful_defaults()))
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -259,7 +284,8 @@ def can_assign(target: SemanticType, value: SemanticType) -> bool:
         return True
     if isinstance(target, FunctionType) and isinstance(value, FunctionType):
         return (
-            len(target.parameters) == len(value.parameters)
+            target.effects == value.effects
+            and len(target.parameters) == len(value.parameters)
             and all(
                 _same_callable_type(expected, actual)
                 for expected, actual in zip(target.parameters, value.parameters, strict=True)
@@ -345,7 +371,8 @@ def can_assign(target: SemanticType, value: SemanticType) -> bool:
 def _same_callable_type(left: SemanticType, right: SemanticType) -> bool:
     if isinstance(left, FunctionType) and isinstance(right, FunctionType):
         return (
-            len(left.parameters) == len(right.parameters)
+            left.effects == right.effects
+            and len(left.parameters) == len(right.parameters)
             and all(
                 _same_callable_type(expected, actual)
                 for expected, actual in zip(left.parameters, right.parameters, strict=True)

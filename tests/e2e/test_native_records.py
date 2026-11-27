@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.e2e.native_harness import E2E_SKIP, run_program
+from tests.e2e.native_harness import E2E_SKIP, run_program, run_with_asan
 
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
@@ -232,6 +232,29 @@ fn main() -> int32:
     )
 
     assert result.returncode == 5, result.stderr
+
+
+def test_protocol_binding_releases_boxed_record_and_managed_fields(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """protocol Named:
+    name: string
+
+record Item:
+    name: string
+
+fn read(label: string) -> int32:
+    let item: Item = Item { name: label }
+    let value: Named = item
+    return len(value.name)
+
+fn main() -> None:
+    let label: string = input()
+    print(read(label))
+""",
+        "5\n",
+        input_data="owned\n",
+    )
 
 
 def test_native_record_optional_collection_copy_handles_none(tmp_path: Path) -> None:

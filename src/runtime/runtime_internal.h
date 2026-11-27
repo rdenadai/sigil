@@ -41,6 +41,8 @@ static inline void *sigil_alloc_payload(uint64_t count, size_t size, uint64_t al
 
 char *sigil_string_alloc(size_t size);
 char *sigil_string_realloc(char *value, size_t size);
+extern const uint8_t sigil_vtable_marker;
+void *sigil_vtable_lookup(void *const *vtable, const char *name, uint64_t legacy_index);
 
 typedef struct sigil_string sigil_string;
 typedef struct {
@@ -54,6 +56,26 @@ sigil_string *sigil_string_from_scalar(uint32_t scalar);
 uint8_t sigil_string_to_scalar(const sigil_string *value, uint32_t *scalar);
 void sigil_string_retain(sigil_string *value);
 void sigil_string_release(sigil_string *value);
+
+typedef void (*sigil_effect_frame_action)(void *payload);
+typedef struct sigil_effect_parked sigil_effect_parked;
+void *sigil_effect_frame_new(const void *source, uint64_t size, sigil_effect_frame_action retain,
+                             sigil_effect_frame_action release);
+void *sigil_effect_frame_new_owned(const void *source, uint64_t size, sigil_effect_frame_action retain,
+                                   sigil_effect_frame_action release);
+void *sigil_effect_frame_clone(const void *payload);
+void *sigil_effect_frame_hold(void *payload);
+void sigil_effect_frame_set_ancestor(void *payload, void *ancestor);
+void sigil_effect_frame_set_cleanup(void *payload, sigil_effect_frame_action cleanup);
+void sigil_effect_frame_set_cleanup_context(void *payload, sigil_effect_frame_action cleanup, void *context);
+void sigil_effect_frame_transfer_cleanup_context(void *source, void *destination);
+void sigil_effect_frame_clear_cleanup(void *payload);
+void sigil_effect_frame_release(void *payload);
+/* Park holds a frame reference; wake transfers it once, and release drops it if unwoken. */
+sigil_effect_parked *sigil_effect_frame_park(void *payload);
+void *sigil_effect_frame_wake(sigil_effect_parked *parked);
+void sigil_effect_frame_park_release(sigil_effect_parked *parked);
+
 uint64_t sigil_string_byte_length(const sigil_string *value);
 const uint8_t *sigil_string_bytes(const sigil_string *value);
 char *sigil_string_to_cstr(const sigil_string *value);

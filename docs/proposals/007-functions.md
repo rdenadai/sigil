@@ -137,9 +137,9 @@ is parser-supported for compatibility but semantic analysis rejects it in
 variable declarations and parameters. Use a typed `Callable[...]` signature.
 
 SEP-022 specifies `Callable[P, R] & {E}` for a callable that may perform `E`
-when invoked. This effect suffix, effectful lambda typing, and its interaction
-with cold `Task[T] & {E}` are accepted designs but not supported by the current
-parser or analyzer. In function return annotations, parentheses distinguish a
+when invoked. The parser and analyzer support this suffix and effectful lambda
+typing; synchronous native lowering remains partial. Cold `Task[T] & {E}`
+depends on the pending SEP-023 implementation. In function return annotations, parentheses distinguish a
 returned effectful Task from an effectful factory: `-> (Task[T] & {E})` versus
 `-> Task[T] & {E}`. See [Async and Await](023-async-await.md).
 

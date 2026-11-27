@@ -1,6 +1,6 @@
 ---
 sep: 022
-status: accepted
+status: partial
 proposed: 2026-09-11
 approved: 2026-10-08
 implemented:
@@ -8,7 +8,8 @@ superseded-by:
 ---
 # Algebraic Effects
 
-> **Status:** accepted design; syntax and runtime remain reserved by the compiler.
+> **Status:** partial implementation; synchronous handlers run natively with
+> multi-shot ownership coverage, but lowering is not yet general.
 
 ## Overview
 
@@ -18,14 +19,19 @@ it, resumes the suspended computation, or aborts the whole `handle`.
 
 ## Syntax
 
+Effect declarations are module-scoped.
+
 Operations require an explicit return type, including `-> None`, and have no
-bodies or parameter defaults. Function and method signatures state their
+bodies or parameter defaults. Their declarations end in `:` and a block
+containing only `...` or `pass`. Function and method signatures state their
 immediate effects after the return type:
 
 ```sigil
 effect IO:
-    fn read(prompt: string) -> string
-    fn write(text: string) -> None
+    fn read(prompt: string) -> string:
+        ...
+    fn write(text: string) -> None:
+        ...
 
 fn greet() -> None & {IO}:
     let name: string = perform IO.read('name?')
@@ -43,7 +49,8 @@ result to that block; `return` in the block sets the result of the `handle`:
 
 ```sigil
 effect Choice:
-    fn pick() -> int32
+    fn pick() -> int32:
+        ...
 
 fn choose() -> int32 & {Choice}:
     return perform Choice.pick() + 10
@@ -99,6 +106,23 @@ resumes through a `finally`, that `finally` therefore runs three times: once
 per clone and once for the abandoned original. It sees shared heap state as
 left by earlier branches. `abort` is terminal and discards the original plus
 any still-active clones, running each frame's due cleanup exactly once.
+
+Synchronous `finally` cleanup cannot suspend. A direct `perform` or a call
+whose effective effects include a user-declared effect is rejected in a
+`finally` block, even when an outer handler could handle it. Pure calls such
+as `print()` remain valid. Declaring an effectful local function does not
+execute its body; calling it from `finally` is rejected. Scheduling children
+during async cleanup is specified separately by SEP-023.
+In synchronous code, `Blocking` from `input()` or a transitive helper is not a
+continuation suspension and remains permitted in `finally`.
+`return` inside `finally` is also rejected, including in synchronous functions
+without effects. Handler-clause `abort` is rejected there too: cleanup cannot
+replace a resumed branch or abandoned frame result.
+Loops over `Iterator[T]` are rejected inside `finally`: iteration can produce
+`PipelineError`, which would otherwise replace the frame's result. Direct loops
+over supported collections, ranges, and strings remain available.
+`try` expressions inside `finally` require an exhaustive catch within cleanup;
+an uncaught error cannot replace the frame's result either.
 
 In an async context, a `handle` waits cooperatively for Tasks spawned under it
 before leaving its scope; handlers therefore never outlive their lexical
@@ -238,11 +262,33 @@ pending effects, which are checked again at `spawn` or `await` (SEP-023).
 
 ## Status
 
-The design is accepted, but the lexer-reserved syntax is not parsed or executed.
-The canonical example remains a strict parser xfail in
-[`20-effects.sl`](../examples/04-expert/20-effects.sl). Parser, type analysis,
-LLVM codegen, native multi-shot execution, and ownership verification must
-pass before marking this SEP implemented.
+The canonical [`20-effects.sl`](../examples/04-expert/20-effects.sl) runs
+natively. Native and ASan tests cover multi-shot frames, nested handlers,
+`finally`, dynamic `Callable` and method dispatch, constructors and defaults,
+managed collections, and `Option`, `Callable`, and protocol operation results,
+including generic protocol witnesses. Synchronous `try/catch` inside a loop in
+`finally` runs on each clone and on original-frame disposal.
+One-shot frame park/wake hooks are available for
+SEP-023. A `try/catch` around a performed `Result` in an effectful function
+is covered by [`20b-effects-result-catch.sl`](../examples/04-expert/20b-effects-result-catch.sl).
+Lowering still selects supported AST shapes rather than covering every valid
+synchronous computation. The synchronous effects gate covers types with a
+supported clone-safe native value ABI. Handler-clause loops whose body resumes
+synchronously run iteratively, so long loops do not exhaust the native stack.
+Calls through mutable callable bindings
+that may be reassigned currently require explicit arguments: the compiler
+conservatively rejects omitted defaults rather than using a stale target's
+defaults. The same rule applies to qualified writes on imported callable
+members and to immutable aliases of a reassigned binding. Operations returning `complex`, including
+`Option`, `Result`, or tuple payloads containing it, require a by-value CPS
+representation; the ordinary backend uses a pointer and cannot safely clone
+it. They produce a codegen error until that representation is available.
+`union` operation results, including unions nested in `Option`, `Result`, or
+tuples, produce a codegen error, not a runtime trap, until managed union ownership and function annotations are
+complete ([SEP-016](016-records.md)). A failing iterator inside a handler clause
+releases the values owned by that clause before the error propagates. Async Task integration belongs to SEP-023.
+Keep this SEP partial until the remaining synchronous shapes have native
+coverage.
 
 ## Edge Cases
 

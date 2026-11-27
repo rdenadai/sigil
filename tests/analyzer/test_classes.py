@@ -47,6 +47,29 @@ fn main() -> None:
     assert result["diagnostics"] == []
 
 
+def test_sibling_bases_may_declare_same_named_static_methods() -> None:
+    # docs/examples/02-intermediate/11-classes.sl: static methods do not share a dispatch slot.
+    source = """class Left:
+    static fn value() -> int32:
+        return 3
+
+class Right:
+    static fn value() -> string:
+        return 'right'
+
+class Child(Left, Right):
+    marker: int32 = 0
+
+fn main() -> None:
+    let value: int32 = Child.value()
+"""
+    ast = Parser(Lexer("c3_static.sl", source.splitlines()).tokenize()).parse()
+
+    result = SemanticAnalyzer(ast).analyze()
+
+    assert result["diagnostics"] == []
+
+
 def test_instance_cannot_call_static_method() -> None:
     source = """class Math:
     static fn identity(value: int32) -> int32:
