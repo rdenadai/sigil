@@ -599,7 +599,7 @@ fn main() -> int32:
     assert not json.loads(capsys.readouterr().out)["diagnostics"]
 
 
-def test_method_junction_result_does_not_publish_short_circuit_fact(tmp_path, monkeypatch, capsys):
+def test_method_junction_result_updates_short_circuit_fact(tmp_path, monkeypatch, capsys):
     source = tmp_path / "main.sl"
     source.write_text("""class Box:
     pub fn choose(self, value: int32) -> any[bool, bool]:
@@ -614,9 +614,43 @@ fn main() -> int32:
 """)
     monkeypatch.setattr(sys, "argv", ["sigilc", str(source), "--check", "--format=json"])
     main_module.main()
-    diagnostics = json.loads(capsys.readouterr().out)["diagnostics"]
-    assert any("compile-time integer" in item["message"] for item in diagnostics)
-    assert not any("expects array[int32, 3]" in item["message"] for item in diagnostics)
+    assert not json.loads(capsys.readouterr().out)["diagnostics"]
+
+
+def test_method_scalar_result_preserves_short_circuit_fact(tmp_path, monkeypatch, capsys):
+    source = tmp_path / "main.sl"
+    source.write_text("""class Box:
+    pub fn choose(self, value: int32) -> bool:
+        return true
+let box = Box()
+let size = 3
+let unused = false and box.choose(size++)
+fn read(values: array[int32, size]) -> int32:
+    return 0
+fn main() -> int32:
+    return read(![1, 2, 3])
+""")
+    monkeypatch.setattr(sys, "argv", ["sigilc", str(source), "--check", "--format=json"])
+    main_module.main()
+    assert not json.loads(capsys.readouterr().out)["diagnostics"]
+
+
+def test_method_scalar_result_distributes_junction_before_short_circuit(tmp_path, monkeypatch, capsys):
+    source = tmp_path / "main.sl"
+    source.write_text("""class Box:
+    pub fn choose(self, value: int32) -> bool:
+        return true
+let box = Box()
+let size = 3
+let unused = false and box.choose(any(size++, 0))
+fn read(values: array[int32, size]) -> int32:
+    return 0
+fn main() -> int32:
+    return read(![1, 2, 3, 4])
+""")
+    monkeypatch.setattr(sys, "argv", ["sigilc", str(source), "--check", "--format=json"])
+    main_module.main()
+    assert not json.loads(capsys.readouterr().out)["diagnostics"]
 
 
 def test_signature_uses_arithmetic_operands_before_mutation(tmp_path, monkeypatch, capsys):

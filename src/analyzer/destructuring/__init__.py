@@ -22,7 +22,7 @@ from src.analyzer.types import (
     UnknownType,
 )
 from src.analyzer.schema import TypeMismatchError
-from src.lexer.token import TokenKeyword, TokenOperator
+from src.lexer.token import TokenAnnotationTypes, TokenKeyword, TokenOperator
 from src.parser.schema import ASTNode, ASTType
 
 if TYPE_CHECKING:
@@ -440,6 +440,41 @@ class DestructuringAnalyzerMixin:
             results = [self._predeclare_junction_result(child, seen) for child in node.children]
             return True if True in results else None if None in results else False
         if node.type == ASTType.CLASS_MEMBER_ACCESS:
+            receiver = next(
+                (
+                    declaration
+                    for declaration in self._ast.get("body", [])
+                    if declaration.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}
+                    and declaration.value.name == node.value
+                ),
+                None,
+            )
+            if receiver is not None and receiver.children and node.children:
+                initializer = receiver.children[0]
+                member = node.children[0]
+                if initializer.type == ASTType.CALL_EXPRESSION and member.type == ASTType.CALL_EXPRESSION:
+                    owner = self.current_scope.lookup(str(initializer.value))
+                    if isinstance(owner, ClassSymbol) and owner.declaration is not None:
+                        for method in owner.declaration.children:
+                            if method.type == ASTType.CLASS_METHOD and method.value.fn.name == member.value:
+                                function = method.value.fn
+                                result = function.return_type_node
+                                if result is not None and result.type == ASTType.JUNCTION_TYPE:
+                                    return True
+                                if function.return_type == TokenAnnotationTypes.BOOL:
+                                    parameters = function.params[1:]
+                                    if len(member.children) > len(parameters):
+                                        return None
+                                    results = []
+                                    for argument, parameter in zip(member.children, parameters):
+                                        if argument.type in {ASTType.SPREAD_EXPRESSION, ASTType.NAMED_ARGUMENT}:
+                                            return None
+                                        if parameter.declared_type is not None and (
+                                            parameter.declared_type.type == ASTType.JUNCTION_TYPE
+                                        ):
+                                            continue
+                                        results.append(self._predeclare_junction_result(argument, seen))
+                                    return True if True in results else None if None in results else False
             return None
         return False
 
