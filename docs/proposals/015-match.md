@@ -38,8 +38,8 @@ block.
 ## Edge cases
 
 - The wildcard `_` must be the final arm; non-final `_` is rejected.
-- The final arm must be unguarded and irrefutable. See
-  [SEP-033](033-surface-ergonomics.md) for tuple and list rest patterns.
+- The final arm must be an unguarded `_`, an irrefutable tuple rest pattern,
+  or a rest-only list pattern. See [SEP-033](033-surface-ergonomics.md).
 - Identifier patterns bind the matched value into the arm body and
   any guard on the same arm.
 - OR-pattern alternatives must define the same bindings with the same types.
