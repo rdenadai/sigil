@@ -167,8 +167,8 @@ Tuple, record, and class destructuring `let` and `const` are implemented.
 Tuple and record assignment is implemented; class assignment patterns remain
 unavailable. Tuple rest must be last. A nonempty variadic tuple supports a
 single head and required final rest (`...tail` or `..._`); other variadic declaration patterns remain
-unavailable. Native lowering of `tuple[complex, ...]` is not yet supported;
-fixed tuples containing `complex` are supported. List and tuple patterns with an optional final rest and named
+unavailable. Fixed and variadic tuples containing `complex` support native
+lowering. List and tuple patterns with an optional final rest and named
 record rest are implemented in `match`; record rest also works in declarations and
 assignment. List and record spread are implemented. Call spread supports fixed
 tuples in function calls, constructors, and methods, including generic
