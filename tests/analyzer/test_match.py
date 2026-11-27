@@ -13,6 +13,43 @@ def analyze(source: str):
     return SemanticAnalyzer(ast).analyze()
 
 
+def test_destructuring_in_zero_iteration_loop_does_not_change_integer_fact() -> None:
+    with pytest.raises(ExceptionGroup) as error:
+        analyze("""fn main() -> None:
+    let n = 300
+    let other = 2
+    loop false:
+        (n, other) := (1, 2)
+    let small: int8 = n
+""")
+    assert any("out of range" in str(item) for item in error.value.exceptions)
+
+
+def test_destructuring_in_conditional_loop_does_not_publish_body_fact() -> None:
+    with pytest.raises(ExceptionGroup) as error:
+        analyze("""fn inspect(flag: bool) -> None:
+    let size = 1
+    let other = 0
+    loop flag:
+        (size, other) := (2, 1)
+        break
+    let values: array[int32, size] = ![0, 0]
+""")
+    assert any("compile-time integer" in str(item) for item in error.value.exceptions)
+
+
+def test_destructuring_in_for_loop_does_not_publish_body_fact() -> None:
+    with pytest.raises(ExceptionGroup) as error:
+        analyze("""fn inspect(count: int32) -> None:
+    let size = 1
+    let other = 0
+    for i in range(0, count):
+        (size, other) := (2, 1)
+    let values: array[int32, size] = ![0, 0]
+""")
+    assert any("compile-time integer" in str(item) for item in error.value.exceptions)
+
+
 def test_finally_merges_unhandled_error_with_success_facts() -> None:
     with pytest.raises(ExceptionGroup) as error:
         analyze("""fn fail() -> Result[int32, int32]:

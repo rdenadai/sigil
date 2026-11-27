@@ -931,9 +931,25 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             condition = self._safe_visit(node.value)
             if not isinstance(self._node_type(condition), UnknownType) and self._node_type(condition) != BOOL:
                 self._raise_error("Loop condition requires bool", node, TypeMismatchError, code="E0300")
+        symbols = self._written_constant_symbols(  # type: ignore[attr-defined]
+            [*node.children, *([node.value] if node.value is not None else [])]
+        )
+        before = [symbol.compile_time_integer for symbol in symbols]
+        never_runs = (
+            node.value is not None
+            and node.value.type == ASTType.BOOLEAN_LITERAL
+            and str(node.value.value).lower() == "false"
+        )
+        if not never_runs:
+            for symbol in symbols:
+                symbol.compile_time_integer = None
         self._loop_depth += 1
-        self._visit_scoped_children(node.children)
-        self._loop_depth -= 1
+        try:
+            self._visit_scoped_children(node.children)
+        finally:
+            self._loop_depth -= 1
+            for index, symbol in enumerate(symbols):
+                symbol.compile_time_integer = before[index] if never_runs else None
 
     def _visit_ForStatement(self, node: ASTNode) -> None:
         iterators = node.value if isinstance(node.value, list) else []
@@ -982,6 +998,9 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             self._raise_error("for requires one or two bindings", node)
         if len(iterators) == 2 and len(bindings) != 2:
             self._raise_error("Indexed for requires key and value bindings", node, TypeMismatchError)
+        symbols = self._written_constant_symbols(node.children[iterable_index + 1 :])  # type: ignore[attr-defined]
+        for symbol in symbols:
+            symbol.compile_time_integer = None
         previous_scope = self.current_scope
         self._enter_scope()
         self._loop_depth += 1
@@ -995,6 +1014,8 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             self._safe_visit(child)
         self._loop_depth -= 1
         self._leave_scope(previous_scope)
+        for symbol in symbols:
+            symbol.compile_time_integer = None
 
     def _visit_BreakStatement(self, node: ASTNode) -> None:
         if self._loop_depth == 0:
