@@ -57,7 +57,7 @@ field without an initializer starts as `None`; an initializer for `Option[T]`
 must have type `T`. Other fields without an initializer must be assigned by
 `new` before the instance is returned.
 
-**Accepted effect-typing extension (SEP-022; unavailable today):** field
+**Effect typing (SEP-022; synchronous partial, async pending SEP-023):** field
 initializers selected for the concrete layout after C3 and field redeclarations
 run before the `new` body. Only their effects contribute to construction: an
 inherited initializer replaced or removed by a redeclaration does not run and
@@ -197,7 +197,7 @@ Method lookup checks that sequence from left to right. A method in `Diamond`
 therefore calls `Left`, then `Right`, then `Root` when every implementation
 cooperates with `super`.
 
-**Accepted effect-typing extension (SEP-022; unavailable today):** an override
+**Effect typing (SEP-022; synchronous partial, async pending SEP-023):** an override
 may remove effects but cannot add any effect absent from the inherited method,
 including inferred `Blocking`. Calls through a base-typed value retain the
 base method's effect upper bound, so dynamic dispatch cannot hide a blocking
@@ -293,7 +293,7 @@ class C(A, B):
     self.c = c
 ```
 
-**Accepted effect-typing extension (SEP-022; unavailable today):** defaults
+**Effect typing (SEP-022; synchronous partial, async pending SEP-023):** defaults
 evaluated for omitted parent constructor arguments contribute their effects to
 the derived construction call, whether `super(...)` is explicit or implicit.
 An inferred `Blocking` effect in such a default rejects construction in an

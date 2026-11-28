@@ -99,7 +99,8 @@ argument at a use site binds the association explicitly:
 ```sigil
 protocol Producer:
     type Item
-    fn get(self) -> Item
+    fn get(self) -> Item:
+        ...
 
 fn read_int(value: Producer[Item=int32]) -> int32:
     return value.get()

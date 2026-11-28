@@ -143,7 +143,8 @@ def test_codegen_lowers_parameterized_protocol_value_with_witness_dispatch() -> 
         """
         protocol Container[T]:
             value: T
-            fn get(self) -> T
+            fn get(self) -> T:
+                ...
 
         class Box:
             value: int32 = 41
@@ -171,7 +172,8 @@ def test_codegen_boxes_concrete_return_as_protocol_value() -> None:
     analysis = analyze(
         """
         protocol Sized:
-            fn value(self) -> int32
+            fn value(self) -> int32:
+                ...
 
         class Box:
             fn value(self) -> int32:
@@ -192,7 +194,8 @@ def test_codegen_lowers_associated_option_return_without_reboxing() -> None:
         """
         protocol Producer:
             type Item
-            fn get(self) -> Option[Item]
+            fn get(self) -> Option[Item]:
+                ...
 
         class Box:
             fn get(self) -> Option[int32]:
@@ -230,7 +233,8 @@ def test_codegen_preserves_associated_protocol_binding_in_witness_signature() ->
         """
         protocol Producer:
             type Item
-            fn get(self) -> Item
+            fn get(self) -> Item:
+                ...
 
         class Box:
             fn get(self) -> int32:
@@ -276,7 +280,8 @@ def test_codegen_checks_protocol_self_arguments_at_erased_boundary() -> None:
     analysis = analyze(
         """
         protocol Comparable:
-            fn compare(self, other: Self) -> int32
+            fn compare(self, other: Self) -> int32:
+                ...
 
         class Number:
             fn compare(self, other: Self) -> int32:
@@ -294,7 +299,8 @@ def test_codegen_reboxes_protocol_self_return() -> None:
     analysis = analyze(
         """
         protocol Cloneable:
-            fn clone(self) -> Self
+            fn clone(self) -> Self:
+                ...
 
         class Box:
             value: int32 = 42
@@ -314,7 +320,8 @@ def test_codegen_lowers_protocol_option_self_return() -> None:
     analysis = analyze(
         """
         protocol Cloneable:
-            fn clone(self) -> Option[Self]
+            fn clone(self) -> Option[Self]:
+                ...
 
         class Box:
             fn clone(self) -> Option[Box]:
@@ -335,7 +342,8 @@ def test_codegen_lowers_protocol_bound_generic_receiver() -> None:
         """
         protocol Producer:
             type Item
-            fn get(self) -> Item
+            fn get(self) -> Item:
+                ...
 
         class Box:
             fn get(self) -> int32:
@@ -359,7 +367,8 @@ def test_codegen_selects_unique_witness_for_bare_associated_protocol() -> None:
         """
         protocol Producer:
             type Item
-            fn get(self) -> Item
+            fn get(self) -> Item:
+                ...
 
         class Box:
             fn get(self) -> int32:

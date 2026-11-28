@@ -4,10 +4,12 @@
 protocol SizedValue:
     type Value
     value: Value
-    fn get(self) -> Value
+    fn get(self) -> Value:
+        ...
 
 protocol Comparable:
-    fn compare(self, other: Self) -> int32
+    fn compare(self, other: Self) -> int32:
+        ...
 
 # Associated type is inferred at protocol use sites.
 class ExplicitBox:

@@ -110,6 +110,13 @@ class ASTType(StrEnum):
     MATCH_STATEMENT = "MatchStatement"
     RESULT_PATTERN = "ResultPattern"
     TRY_STATEMENT = "TryStatement"
+    EFFECT_DECLARATION = "EffectDeclaration"
+    EFFECT_OPERATION = "EffectOperation"
+    PERFORM_EXPRESSION = "PerformExpression"
+    HANDLE_EXPRESSION = "HandleExpression"
+    HANDLER_CLAUSE = "HandlerClause"
+    RESUME_EXPRESSION = "ResumeExpression"
+    ABORT_EXPRESSION = "AbortExpression"
     CATCH_CLAUSE = "CatchClause"
     FINALLY_CLAUSE = "FinallyClause"
     LOOP_STATEMENT = "LoopStatement"
@@ -159,6 +166,7 @@ class ASTTypeValue:
     type_name: str | None = None
     declared_type: ASTNode | None = None
     default: ASTNode | None = None
+    has_annotation: bool = field(default=False, compare=False)
 
 
 @dataclass(slots=True)
@@ -182,6 +190,7 @@ class ASTFunctionDeclaration:
     return_type_node: ASTNode | None = None
     type_parameters: tuple[str, ...] = ()
     type_parameter_bounds: tuple[str | ASTNode | None, ...] = ()
+    effects: tuple[str, ...] = ()
 
 
 @dataclass(slots=True)

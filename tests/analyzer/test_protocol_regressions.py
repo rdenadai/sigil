@@ -18,7 +18,8 @@ def test_rejects_unbound_nested_associated_type_on_protocol_member() -> None:
             """
             protocol Producer:
                 type Item
-                fn values(self) -> list[Item]
+                fn values(self) -> list[Item]:
+                    ...
 
             fn use(value: Producer) -> None:
                 value.values()
@@ -45,6 +46,7 @@ def test_rejects_associated_type_shadowing_protocol_parameter() -> None:
             """
             protocol Invalid[T]:
                 type T
-                fn get(self) -> T
+                fn get(self) -> T:
+                    ...
             """
         )

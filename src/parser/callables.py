@@ -72,15 +72,21 @@ class CallableParserMixin:
         return_type_name = None
         return_type_node = None
         cur = self._current_token()
-        if cur is not None and cur.type == TokenOperator.DOUBLE_ARROW:
+        if cur is not None and cur.type in {TokenOperator.DOUBLE_ARROW, TokenOperator.ARROW, TokenOperator.AMPERSAND}:
             params = []
         else:
             params = self._get_wrapped_params()
-            if self._accept({TokenOperator.ARROW}):
-                if self._looks_like_generic_type():
-                    return_type_node = self._parse_type()
-                else:
-                    return_type_token, return_type_name = self._define_attribute_type()
+        if self._accept({TokenOperator.ARROW}):
+            if self._accept({TokenDelimiter.LPAREN}):
+                return_type_node = self._parse_type()
+                self._match({TokenDelimiter.RPAREN})
+                return_type_token = TokenAnnotationTypes.OBJECT
+                return_type_name = str(return_type_node.value)
+            elif self._looks_like_generic_type():
+                return_type_node = self._parse_type(allow_effects=False)
+            else:
+                return_type_token, return_type_name = self._define_attribute_type()
+        effects = self._effect_clause()
         self._match({TokenOperator.DOUBLE_ARROW})
         body = (
             self._get_wrapped_block()
@@ -95,6 +101,7 @@ class CallableParserMixin:
                 return_type=return_type_token,
                 return_type_name=return_type_name,
                 return_type_node=return_type_node,
+                effects=effects,
             ),
             children=body,
             token=token,

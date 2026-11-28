@@ -52,7 +52,7 @@ replacing a class with another type is rejected. `ClassValue[T]` is opaque and e
 signatures, not as a general class-metatype API. `main` cannot be decorated
 because it has a process ABI.
 
-**Accepted effect-typing extension (SEP-022; unavailable today):** evaluating
+**Effect typing (SEP-022; synchronous partial, async pending SEP-023):** evaluating
 each decorator expression and applying its result contribute effects when the
 declaration executes, not when the decorated function is later called. A local
 decorator with `Blocking` is therefore rejected inside an async function;

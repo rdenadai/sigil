@@ -981,7 +981,7 @@ class JunctionCodegenMixin:
                 true_value = self._copy_typeops_value(true_value, semantic_type)
         elif not true_retyped and self._junction_expression_is_borrowed(true_node):
             self._retain_managed(true_value, semantic_type)
-        for temporary, temporary_type in reversed(self._expression_temporaries[previous_temporaries:]):
+        for temporary, temporary_type in reversed(getattr(self, "_expression_temporaries", ())[previous_temporaries:]):
             self._release_expression_temporary(temporary, temporary_type)
         true_exit = self._builder.block
         self._builder.branch(merge_block)
@@ -999,7 +999,7 @@ class JunctionCodegenMixin:
                 false_value = self._copy_typeops_value(false_value, semantic_type)
         elif not false_retyped and self._junction_expression_is_borrowed(false_node):
             self._retain_managed(false_value, semantic_type)
-        for temporary, temporary_type in reversed(self._expression_temporaries[previous_temporaries:]):
+        for temporary, temporary_type in reversed(getattr(self, "_expression_temporaries", ())[previous_temporaries:]):
             self._release_expression_temporary(temporary, temporary_type)
         false_exit = self._builder.block
         self._builder.branch(merge_block)

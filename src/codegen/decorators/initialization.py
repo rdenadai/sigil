@@ -153,7 +153,6 @@ class DecoratorCodegenMixin:
 
     def _emit_decorator_dispatchers(self) -> None:
         for name, slot in self._decorated_function_slots.items():
-            signature = self._decorated_function_signatures[name]
             function = self.module.globals[name]
             if not isinstance(function, ir.Function):
                 raise self._error(f"Missing decorated function dispatcher '{name}'")
@@ -184,7 +183,7 @@ class DecoratorCodegenMixin:
             builder.position_at_end(call_block)
             environment = builder.extract_value(decorated, 1, name="decorator_environment")
             result = builder.call(callee, (environment, *function.args[1:]), name="decorated_call")
-            if signature.returns == NONE:
+            if isinstance(function.function_type.return_type, ir.VoidType):
                 builder.ret_void()
             else:
                 builder.ret(result)
@@ -238,7 +237,9 @@ class DecoratorCodegenMixin:
         signature = signature or self._analysis["symbols"][name].type
         symbol = self._analysis["symbols"][name]
         public_name = public_name or getattr(symbol, "codegen_name", None) or name
-        value_type = self._callable_value_type(signature)
+        original_signature = node.metadata.get("original_signature") or signature
+        original_signature = self._substitute_type(original_signature, self._type_substitutions)
+        value_type = self._callable_value_type(original_signature)
         original = self.module.globals.get(f"{public_name}.__decorated_original")
         if not isinstance(original, ir.Function):
             raise self._error(f"Missing original function for decorator target '{name}'")
@@ -260,8 +261,9 @@ class DecoratorCodegenMixin:
             environment = self._builder.extract_value(decorator, 1, name="decorator_environment")
             next_value = self._builder.call(function, (environment, value), name="decorator_apply")
             self._release_managed(decorator, decorator_type)
-            self._release_managed(value, signature)
+            self._release_managed(value, original_signature)
             value = next_value
+            original_signature = decorator_type.returns
         self._builder.store(value, self._decorated_function_slots[public_name])
 
     def _apply_class_decorators(

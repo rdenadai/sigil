@@ -274,6 +274,7 @@ def main():
     runtime_sources = (
         "ownership.c",
         "junctions.c",
+        "effects.c",
         "arrays.c",
         "lists.c",
         "tuples.c",

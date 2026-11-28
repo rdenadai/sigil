@@ -85,7 +85,7 @@ def test_record_declaration_and_named_construction(parse: Callable[[str], dict[s
 
 
 def test_protocol_declaration_with_self_type(parse: Callable[[str], dict[str, Any]]) -> None:
-    ast = parse("protocol Comparable:\n    fn compare(self, other: Self) -> int32\n")
+    ast = parse("protocol Comparable:\n    fn compare(self, other: Self) -> int32:\n        ...\n")
     assert find_first(ast, "ProtocolDeclaration") is not None
 
 
@@ -164,27 +164,26 @@ def test_result_type_try_propagation(parse: Callable[[str], dict[str, Any]]) -> 
     assert find_first(ast, "TypeDeclaration") is not None
 
 
-@future("docs/examples/04-expert/20-effects.sl: effect declarations and handlers")
 def test_effect_declaration_and_handler(parse: Callable[[str], dict[str, Any]]) -> None:
     ast = parse(
         "effect IO:\n"
-        "    fn request(url: string) -> string\n\n"
+        "    fn request(url: string) -> string:\n"
+        "        ...\n\n"
         "fn fetch(url: string) -> string & {IO}:\n"
         "    return perform IO.request(url)\n"
     )
     assert find_first(ast, "EffectDeclaration") is not None
 
 
-@future("docs/examples/04-expert/20-effects.sl: resume and abort")
 def test_effect_handler_resume_and_abort(parse: Callable[[str], dict[str, Any]]) -> None:
     ast = parse(
         "handle fetch(url):\n"
         "    effect IO.request(value) => resume 'fallback'\n"
-        "    effect Error.raise(error) => abort error\n"
+        "    effect Error.fail(error) => abort error\n"
     )
     assert find_first(ast, "HandleExpression") is not None
     clauses = find_all(ast, "HandlerClause")
-    assert [clause.value for clause in clauses] == ["IO.request", "Error.raise"]
+    assert [clause.value for clause in clauses] == [("IO", "request", ("value",)), ("Error", "fail", ("error",))]
     assert [clause.children[-1].type for clause in clauses] == ["ResumeExpression", "AbortExpression"]
     assert [clause.children[-1].children[0].value for clause in clauses] == ["fallback", "error"]
 

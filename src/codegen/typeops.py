@@ -47,7 +47,8 @@ class TypeOpsCodegenMixin:
 
         self._ensure_type_ops_type()
         callbacks = self._emit_type_ops_callbacks(semantic_type)
-        descriptor = ir.GlobalVariable(self.module, self._type_ops_type, name=f".sigil.typeops.{semantic_type}")
+        name = self.module.scope.deduplicate(f".sigil.typeops.{semantic_type}")
+        descriptor = ir.GlobalVariable(self.module, self._type_ops_type, name=name)
         descriptor.global_constant = True
         descriptor.linkage = "internal"
         descriptor.initializer = ir.Constant(
@@ -129,7 +130,7 @@ class TypeOpsCodegenMixin:
             return self._type_ops_copy_owns(semantic_type.success) or self._type_ops_copy_owns(semantic_type.error)
         if isinstance(semantic_type, TupleType):
             return any(self._type_ops_copy_owns(element) for element in semantic_type.elements)
-        return False
+        return semantic_type == STRING
 
     def _emit_type_ops_callbacks(self, semantic_type: SemanticType) -> tuple[ir.Function, ...]:
         callbacks = self._type_ops_callbacks_cache.get(semantic_type)

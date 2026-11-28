@@ -24,7 +24,7 @@ from src.analyzer.types import (
     UnknownType,
 )
 from src.lexer.token import TokenAnnotationTypes
-from src.parser.schema import ASTNode
+from src.parser.schema import ASTNode, ASTType
 
 
 class RecordAnalyzerMixin:
@@ -75,11 +75,12 @@ class RecordAnalyzerMixin:
                 if declaration.name in record.fields:
                     self._raise_error(f"Duplicate record field '{declaration.name}'", member)
                 default = member.children[0] if member.children else None
+                initializer_effects = frozenset()
                 if default is not None:
                     previous_expected = self._expected_expression_type
                     self._expected_expression_type = field_type
                     try:
-                        value = self._safe_visit(default)
+                        value, initializer_effects = self._capture_initializer_effects(default)
                     finally:
                         self._expected_expression_type = previous_expected
                     if self._contains_type_parameter(field_type):
@@ -111,6 +112,7 @@ class RecordAnalyzerMixin:
                     value=default.value if default is not None else None,
                     is_mutable=False,
                     is_initialized=default is not None,
+                    initializer_effects=initializer_effects,
                 )
                 self._validate_record_storage(field_type, member)
         finally:
@@ -163,6 +165,13 @@ class RecordAnalyzerMixin:
             bindings.update(dict(zip(record.type_parameters, expected.arguments, strict=True)))
         seen: set[str] = set()
         supplied = {str(field.value): field for field in node.children}
+        if not record.fields and isinstance(record.declaration, ASTNode):
+            for field in record.declaration.children:
+                if field.type == ASTType.RECORD_FIELD and field.value.name not in supplied:
+                    if field.children:
+                        self._check_effects(self._pending_initializer_effects(field.children[0]), node)
+                    else:
+                        self._raise_error(f"Missing required field '{field.value.name}'", node)
         for field_node in node.children:
             name = str(field_node.value)
             if name in seen:
@@ -186,6 +195,8 @@ class RecordAnalyzerMixin:
             self._infer_type_arguments(field.type, self._node_type(value), bindings, field_node)
             self._validate_record_storage(self._substitute_type(field.type, bindings), field_node)
         for name, field in record.fields.items():
+            if name not in supplied:
+                self._check_effects(field.initializer_effects, node)
             if name not in supplied and not field.is_initialized:
                 self._raise_error(
                     f"Missing required field '{name}'",

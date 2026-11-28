@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from llvmlite import ir
 
+from src.analyzer.types import FunctionType
 from src.parser.schema import ASTNode, ASTType
 
 
@@ -121,9 +122,11 @@ class PipelineTerminalsCodegenMixin:
         return result
 
     def _emit_builtin_reduce(self, node: ASTNode) -> ir.Value:
+        callback_type = self._analysis["node_types"][id(node.children[2])]
+        if isinstance(callback_type, FunctionType) and callback_type.effects - {"Blocking"}:
+            raise self._error("Continuation lowering does not support effectful reduce callbacks")
         source, iterator_type, owns_source = self._emit_adapter_source(node.children[0])
         accumulator_type = self._analysis["node_types"][id(node.children[1])]
-        callback_type = self._analysis["node_types"][id(node.children[2])]
         result_type = self._node_semantic_type(node)
         result_llvm = self._llvm_type(result_type)
         accumulator_llvm = self._llvm_type(accumulator_type)
@@ -196,8 +199,10 @@ class PipelineTerminalsCodegenMixin:
         return result
 
     def _emit_builtin_each(self, node: ASTNode) -> ir.Value:
-        source, iterator_type, owns_source = self._emit_adapter_source(node.children[0])
         callback_type = self._analysis["node_types"][id(node.children[1])]
+        if isinstance(callback_type, FunctionType) and callback_type.effects - {"Blocking"}:
+            raise self._error("Continuation lowering does not support effectful each callbacks")
+        source, iterator_type, owns_source = self._emit_adapter_source(node.children[0])
         result_type = self._node_semantic_type(node)
         result_llvm = self._llvm_type(result_type)
         element_llvm = self._llvm_type(iterator_type.element)

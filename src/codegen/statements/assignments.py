@@ -24,6 +24,27 @@ from src.parser.schema import ASTType
 
 
 class AssignmentsCodegenMixin:
+    def _declaration_value_is_borrowed(self, value, declared_type):
+        if (
+            value.type == ASTType.CLASS_MEMBER_ACCESS
+            and value.children
+            and value.children[0].type == ASTType.CALL_EXPRESSION
+        ):
+            return False
+        if value.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS, ASTType.ASSIGNMENT_EXPRESSION}:
+            return False
+        source_type = self._node_semantic_type(value)
+        if source_type is not None and self._type_substitutions:
+            source_type = self._substitute_type(source_type, self._type_substitutions)
+        return not (
+            self._protocol_value_type(declared_type)
+            and (
+                isinstance(source_type, RecordType)
+                or isinstance(source_type, GenericType)
+                and isinstance(source_type.base, RecordType)
+            )
+        )
+
     def _read_assignable(self, target):
         if target.type == ASTType.IDENTIFIER:
             slot = self._locals.get(str(target.value))
@@ -172,6 +193,7 @@ class AssignmentsCodegenMixin:
                 value = copied
             if (
                 self._junction_expression_is_borrowed(node.children[0])
+                and self._declaration_value_is_borrowed(node.children[0], declared_type)
                 and not retyped
                 and not self._type_ops_contains_complex(declared_type)
             ):
@@ -235,6 +257,7 @@ class AssignmentsCodegenMixin:
             and not node.children[0].metadata.get("junction_member_write_result_owned")
             and not retyped
             and not self._type_ops_contains_complex(declared_type)
+            and self._declaration_value_is_borrowed(node.children[0], declared_type)
         ):
             self._retain_managed(value, declared_type)
         owned_result = node.children[0].metadata.get("owned_typeops_result", False)

@@ -1,0 +1,1 @@
+"""Native effectful branch coverage."""

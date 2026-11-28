@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import os
+import re
 import shutil
 import subprocess
 import sys
+from functools import lru_cache
 from pathlib import Path
 
 import pytest
@@ -15,6 +18,23 @@ E2E_SKIP = pytest.mark.skipif(
     shutil.which("llc") is None or shutil.which("cc") is None,
     reason="native compiler toolchain is required",
 )
+
+
+ASAN_LOG_ENV = "SIGIL_ASAN_LOG"
+
+
+def _record_asan_run() -> None:
+    """Record that a test executed a sanitized program.
+
+    The CI gate reads this log to prove that the AddressSanitizer partition
+    ran instead of being skipped or left uncollected.
+    """
+    path = os.environ.get(ASAN_LOG_ENV)
+    if not path:
+        return
+    node_id = os.environ.get("PYTEST_CURRENT_TEST", "").removesuffix(" (call)")
+    with open(path, "a", encoding="utf-8") as handle:
+        handle.write(f"{node_id}\n")
 
 
 def run_program(
@@ -33,6 +53,7 @@ def run_program(
         text=True,
         input=input_data,
         check=False,
+        timeout=60,
     )
     if capture_native_output and result.returncode == 0:
         return subprocess.run(
@@ -42,5 +63,93 @@ def run_program(
             text=True,
             input=input_data,
             check=False,
+            timeout=30,
         )
     return result
+
+
+@lru_cache(maxsize=1)
+def _asan_pipeline() -> str:
+    version = subprocess.run(["opt", "--version"], capture_output=True, text=True, check=True, timeout=30).stdout
+    match = re.search(r"LLVM version (\d+)", version)
+    if match is None:
+        raise RuntimeError("Could not determine LLVM opt version")
+    return "asan-pipeline" if int(match.group(1)) <= 15 else "asan"
+
+
+def instrument_asan_ir(source: Path, tmp_path: Path) -> Path:
+    instrument_input = tmp_path / "effect-asan-input.ll"
+    instrumented_ir = tmp_path / "effect-asan.ll"
+    instrumented_object = tmp_path / "effect-asan.o"
+    llvm_ir = source.read_text()
+    instrument_input.write_text(re.sub(r"^(define .*) \{$", r"\1 sanitize_address {", llvm_ir, flags=re.MULTILINE))
+    instrumented = subprocess.run(
+        ["opt", f"-passes={_asan_pipeline()}", "-S", str(instrument_input), "-o", str(instrumented_ir)],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+    assert instrumented.returncode == 0, instrumented.stderr
+    compiled = subprocess.run(
+        ["llc", str(instrumented_ir), "-filetype=obj", "-o", str(instrumented_object)],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+    assert compiled.returncode == 0, compiled.stderr
+    return instrumented_object
+
+
+def run_with_asan(tmp_path: Path, source: str, expected: str, *, input_data: str | None = None) -> None:
+    if sys.platform != "linux":
+        pytest.skip("AddressSanitizer link flags are Linux-specific")
+    asan = subprocess.run(["cc", "-print-file-name=libasan.so"], capture_output=True, text=True, check=True)
+    if not Path(asan.stdout.strip()).is_file():
+        pytest.skip("AddressSanitizer runtime is unavailable")
+    if shutil.which("opt") is None:
+        pytest.skip("LLVM opt is required for AddressSanitizer instrumentation")
+
+    result = run_program(tmp_path, source, capture_native_output=True, input_data=input_data)
+    assert (tmp_path / "build/program.o").is_file(), result.stderr
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == expected, (result.stdout, expected)
+
+    output = tmp_path / "effect-asan"
+    instrumented_object = instrument_asan_ir(tmp_path / "build/program.ll", tmp_path)
+    runtime = sorted((ROOT / "src/runtime").glob("*.c"))
+    linked = subprocess.run(
+        [
+            "cc",
+            "-fsanitize=address",
+            "-fno-omit-frame-pointer",
+            str(instrumented_object),
+            *(str(path) for path in runtime),
+            "-no-pie",
+            "-o",
+            str(output),
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+    assert linked.returncode == 0, linked.stderr
+
+    checked = subprocess.run(
+        [str(output)],
+        cwd=ROOT,
+        env={**os.environ, "ASAN_OPTIONS": "detect_leaks=1:halt_on_error=1"},
+        input=input_data,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+    )
+    assert checked.returncode == 0, checked.stderr
+    assert checked.stdout == expected, (checked.stdout, expected)
+    _record_asan_run()

@@ -1,9 +1,11 @@
+import pytest
+
 from src.lexer import TokenAnnotationTypes
 from src.parser import ASTType
 
 
 def test_protocol_declaration_preserves_name_and_self_method(parse) -> None:
-    ast = parse("protocol Comparable:\n    fn compare(self, other: Self) -> int32\n")
+    ast = parse("protocol Comparable:\n    fn compare(self, other: Self) -> int32:\n        ...\n")
 
     protocol = ast["body"][0]
     assert protocol.type == ASTType.PROTOCOL_DECLARATION
@@ -17,8 +19,32 @@ def test_protocol_declaration_preserves_name_and_self_method(parse) -> None:
     assert method.children == []
 
 
+@pytest.mark.parametrize("marker", ["...", "pass"])
+def test_protocol_method_accepts_explicit_stub(parse, marker: str) -> None:
+    ast = parse(f"protocol Reader:\n    fn read(self) -> string:\n        {marker}\n")
+    assert ast["body"][0].children[0].children == []
+
+
+def test_protocol_method_accepts_bodyless_signature(parse) -> None:
+    ast = parse("protocol Reader:\n    fn read(self) -> string\n")
+    assert ast["body"][0].children[0].children == []
+
+
+@pytest.mark.parametrize(
+    "method",
+    [
+        "fn read(self) -> string:",
+        "fn read(self) -> string:\n        return 'value'",
+        "fn read(self) -> string:\n        ...\n        pass",
+    ],
+)
+def test_protocol_method_rejects_missing_or_executable_stub(parse, method: str) -> None:
+    with pytest.raises(ExceptionGroup, match="Parsing errors occurred"):
+        parse(f"protocol Reader:\n    {method}\n")
+
+
 def test_protocol_declaration_preserves_generic_associated_type_and_field(parse) -> None:
-    ast = parse("protocol Container[T]:\n    type Item\n    length: int32\n    fn get(self, index: int32) -> T\n")
+    ast = parse("protocol Container[T]:\n    type Item\n    length: int32\n    fn get(self, index: int32) -> T:\n        ...\n")
 
     protocol = ast["body"][0]
     assert protocol.value.name == "Container"

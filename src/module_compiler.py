@@ -8,7 +8,7 @@ from typing import Any
 from llvmlite import binding  # type: ignore[import-untyped]
 
 from src.analyzer import SemanticAnalyzer
-from src.analyzer.schema import SemanticError, TypeMismatchError
+from src.analyzer.schema import SemanticError, SemanticExceptionGroup, TypeMismatchError
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ModuleSymbol, RecordSymbol
 from src.analyzer.types import (
     ArrayType,
@@ -27,13 +27,14 @@ from src.analyzer.types import (
     UnionType,
 )
 from src.codegen import CodeGenerator
-from src.module_graph import ModuleGraph, attach_filename
+from src.module_graph import ModuleGraph, ModuleUnit, attach_filename
 from src.parser import ASTNode, ASTType
 
 
 def analyze_module_graph(graph: ModuleGraph, source_dir: Path) -> dict[str, Any]:
     modules: dict[str, ModuleSymbol] = {}
     analyses: dict[str, Any] = {}
+    analyzers: list[tuple[str, SemanticAnalyzer, ModuleUnit]] = []
     for name in graph.initialization_order:
         unit = graph.modules[name]
         namespace = name if len(graph.modules) > 1 else None
@@ -44,6 +45,7 @@ def analyze_module_graph(graph: ModuleGraph, source_dir: Path) -> dict[str, Any]
             filename = unit.path.relative_to(source_dir).as_posix()
             attach_filename(errors, filename)
             raise
+        analyzers.append((name, analyzer, unit))
         analyses[name] = analysis
         modules[name] = ModuleSymbol(
             name,
@@ -56,6 +58,7 @@ def analyze_module_graph(graph: ModuleGraph, source_dir: Path) -> dict[str, Any]
             },
             numeric_literals=analyzer.exported_numeric_literals,
         )
+    _validate_module_callable_defaults(analyzers, source_dir)
     record_symbols = {
         symbol.codegen_name: symbol
         for analysis in analyses.values()
@@ -169,6 +172,24 @@ def _generic_class_types(semantic_type: SemanticType):
         yield from _generic_class_types(member)
 
 
+def _validate_module_callable_defaults(
+    analyzers: list[tuple[str, SemanticAnalyzer, ModuleUnit]], source_dir: Path
+) -> None:
+    """Reject omitted defaults invalidated by a write in another module.
+
+    A module can write to a callable binding it imports, so the check runs
+    again once every module of the graph is analyzed.
+    """
+    for name, analyzer, unit in analyzers:
+        analyzer.validate_callable_defaults()
+        if not analyzer.diagnostics:
+            continue
+        filename = unit.path.relative_to(source_dir).as_posix()
+        errors = SemanticExceptionGroup("Semantic analysis errors occurred", list(analyzer.diagnostics))
+        attach_filename(errors, filename)
+        raise errors
+
+
 def compile_module_graph(graph: ModuleGraph, analyses: dict[str, Any]) -> str:
     llvm_modules = []
     for name in graph.initialization_order:
@@ -202,6 +223,40 @@ def _walk_ast_nodes(ast: dict[str, Any]):
             expanded = node.metadata.get("expanded_expression")
             if isinstance(expanded, ASTNode):
                 pending.append(expanded)
+
+
+def _walk_default_nodes(default: ASTNode, substitutions: dict[str, Any]):
+    pending = [(default, substitutions)]
+    seen = set()
+    while pending:
+        node, bindings = pending.pop()
+        key = (id(node), tuple(sorted(bindings.items())))
+        if key in seen:
+            continue
+        seen.add(key)
+        yield node, bindings
+        if isinstance(node.value, ASTNode):
+            pending.append((node.value, bindings))
+        pending.extend((child, bindings) for child in node.children if isinstance(child, ASTNode))
+        expanded = node.metadata.get("expanded_expression")
+        if isinstance(expanded, ASTNode):
+            pending.append((expanded, bindings))
+        nested_bindings = {
+            **bindings,
+            **{
+                name: CodeGenerator._substitute_type(kind, bindings)
+                for name, kind in node.metadata.get("default_type_substitutions", {}).items()
+            },
+        }
+        pending.extend(
+            (argument, nested_bindings)
+            for argument, omitted in zip(
+                node.metadata.get("bound_arguments", ()),
+                node.metadata.get("bound_argument_defaults", ()),
+                strict=False,
+            )
+            if omitted and isinstance(argument, ASTNode)
+        )
 
 
 def _contains_type_parameter(semantic_type: object) -> bool:
@@ -464,6 +519,38 @@ def _propagate_module_specializations(graph: ModuleGraph, analyses: dict[str, An
     for caller_name, unit in graph.modules.items():
         caller_analysis = analyses[caller_name]
         for node in _walk_ast_nodes(unit.ast):
+            substitutions = node.metadata.get("default_type_substitutions", {})
+            for default, omitted in zip(
+                node.metadata.get("bound_arguments", ()),
+                node.metadata.get("bound_argument_defaults", ()),
+                strict=False,
+            ):
+                if not omitted:
+                    continue
+                for nested, nested_bindings in _walk_default_nodes(default, substitutions):
+                    for provider in analyses.values():
+                        kind = provider["node_types"].get(id(nested))
+                        if kind is not None:
+                            caller_analysis["node_types"].setdefault(id(nested), kind)
+                            break
+                    target = owners.get(nested.metadata.get("codegen_name"))
+                    if target is None and nested.metadata.get("codegen_name") is None:
+                        local = caller_analysis["symbols"].get(str(nested.value))
+                        if local is nested.metadata.get("resolved_symbol") and isinstance(local, FunctionSymbol):
+                            target = (caller_name, str(nested.value), local)
+                    arguments = nested.metadata.get("resolved_type_arguments")
+                    signature = nested.metadata.get("specialized_signature")
+                    if target is None or not arguments or signature is None:
+                        continue
+                    owner_name, source_name, symbol = target
+                    if not isinstance(symbol, FunctionSymbol):
+                        continue
+                    arguments = tuple(CodeGenerator._substitute_type(arg, nested_bindings) for arg in arguments)
+                    if any(_contains_type_parameter(arg) for arg in arguments):
+                        continue
+                    signature = CodeGenerator._substitute_type(signature, nested_bindings)
+                    specializations = analyses[owner_name].setdefault("module_generic_specializations", {})
+                    specializations.setdefault(source_name, {})[arguments] = signature
             if node.type == ASTType.CALL_EXPRESSION:
                 for receiver_name, method_name, arguments, method_owner, slot_root in node.metadata.get(
                     "junction_member_method_specializations", ()
@@ -684,6 +771,28 @@ def _propagate_module_specializations(graph: ModuleGraph, analyses: dict[str, An
                 if semantic_type is not None:
                     analysis["node_types"][id(node)] = semantic_type
 
+    for module_name, unit in graph.modules.items():
+        generator = CodeGenerator(analyses[module_name], module_name=module_name)
+        for node in unit.ast.get("body", []):
+            declaration = node
+            while declaration.type == ASTType.DECORATOR:
+                declaration = declaration.children[0]
+            if declaration.type == ASTType.CLASS_DECLARATION:
+                symbol = analyses[module_name]["symbols"].get(str(declaration.value))
+                if isinstance(symbol, ClassSymbol) and symbol.type_parameters:
+                    arguments = generator._class_specializations(symbol.name)
+                    analyses[module_name].setdefault("module_class_specializations", {}).setdefault(
+                        symbol.name, set()
+                    ).update(arguments)
+            if declaration.type != ASTType.FUNCTION_DECLARATION or not declaration.value.type_parameters:
+                continue
+            name = declaration.value.name
+            found = generator._generic_function_specializations(name)
+            if found:
+                analyses[module_name].setdefault("module_generic_specializations", {}).setdefault(name, {}).update(
+                    found
+                )
+
     processed: set[tuple[str, str, tuple[Any, ...]]] = set()
     processed_methods: set[tuple[str, str, str, tuple[Any, ...], tuple[Any, ...]]] = set()
     while True:
@@ -737,13 +846,45 @@ def _propagate_module_specializations(graph: ModuleGraph, analyses: dict[str, An
             for call in declaration_nodes:
                 if call.type not in {ASTType.CALL_EXPRESSION, ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
                     continue
+                default_substitutions = {
+                    name: CodeGenerator._substitute_type(kind, substitutions)
+                    for name, kind in call.metadata.get("default_type_substitutions", {}).items()
+                }
+                for default, omitted in zip(
+                    call.metadata.get("bound_arguments", ()),
+                    call.metadata.get("bound_argument_defaults", ()),
+                    strict=False,
+                ):
+                    if not omitted:
+                        continue
+                    for nested, nested_bindings in _walk_default_nodes(default, default_substitutions):
+                        target = owners.get(nested.metadata.get("codegen_name"))
+                        nested_arguments = nested.metadata.get("resolved_type_arguments")
+                        nested_signature = nested.metadata.get("specialized_signature")
+                        if target is None or not nested_arguments or nested_signature is None:
+                            continue
+                        owner_name, source_name, callee = target
+                        if not isinstance(callee, FunctionSymbol):
+                            continue
+                        concrete = tuple(
+                            CodeGenerator._substitute_type(arg, nested_bindings) for arg in nested_arguments
+                        )
+                        if any(_contains_type_parameter(arg) for arg in concrete):
+                            continue
+                        specializations = analyses[owner_name].setdefault("module_generic_specializations", {})
+                        function_specializations = specializations.setdefault(source_name, {})
+                        if concrete not in function_specializations:
+                            function_specializations[concrete] = CodeGenerator._substitute_type(
+                                nested_signature, nested_bindings
+                            )
+                            propagated = True
                 nested_arguments = tuple(call.metadata.get("resolved_type_arguments", ()))
                 nested_signature = call.metadata.get("specialized_signature")
                 target = owners.get(call.metadata.get("codegen_name"))
                 if not nested_arguments or nested_signature is None or target is None:
                     continue
                 owner_name, source_name, callee = target
-                if owner_name == module_name or not isinstance(callee, FunctionSymbol) or not callee.type_parameters:
+                if not isinstance(callee, FunctionSymbol) or not callee.type_parameters:
                     continue
                 concrete_arguments = tuple(
                     CodeGenerator._substitute_type(argument, substitutions) for argument in nested_arguments
@@ -759,10 +900,17 @@ def _propagate_module_specializations(graph: ModuleGraph, analyses: dict[str, An
         for module_name, analysis in analyses.items():
             class_methods = analysis.get("module_class_method_specializations", {})
             class_specializations = analysis.get("module_class_specializations", {})
-            for class_name, methods in list(class_methods.items()):
+            for class_name in class_methods.keys() | class_specializations.keys():
                 class_symbol = analysis["symbols"].get(class_name)
                 if not isinstance(class_symbol, ClassSymbol) or class_symbol.declaration is None:
                     continue
+                method_specializations: dict[str, set[tuple[Any, ...]]] = {
+                    name: set(arguments) for name, arguments in class_methods.get(class_name, {}).items()
+                }
+                if class_symbol.type_parameters:
+                    method_specializations.update(
+                        (name, {()}) for name, method in class_symbol.methods.items() if not method.type_parameters
+                    )
                 method_nodes = {
                     member.value.fn.name: member
                     for member in class_symbol.declaration.children
@@ -771,7 +919,7 @@ def _propagate_module_specializations(graph: ModuleGraph, analyses: dict[str, An
                 class_arguments = class_specializations.get(class_name, {()})
                 if not class_symbol.type_parameters:
                     class_arguments = {()}
-                for method_name, method_arguments_set in list(methods.items()):
+                for method_name, method_arguments_set in list(method_specializations.items()):
                     method_symbol = class_symbol.methods.get(method_name)
                     method_node = method_nodes.get(method_name)
                     if method_symbol is None or method_node is None:
@@ -807,6 +955,42 @@ def _propagate_module_specializations(graph: ModuleGraph, analyses: dict[str, An
                                     ASTType.CLASS_MEMBER_ACCESS,
                                 }:
                                     continue
+                                default_substitutions = {
+                                    name: CodeGenerator._substitute_type(kind, substitutions)
+                                    for name, kind in call.metadata.get("default_type_substitutions", {}).items()
+                                }
+                                for default, omitted in zip(
+                                    call.metadata.get("bound_arguments", ()),
+                                    call.metadata.get("bound_argument_defaults", ()),
+                                    strict=False,
+                                ):
+                                    if not omitted:
+                                        continue
+                                    for nested, nested_bindings in _walk_default_nodes(default, default_substitutions):
+                                        target = owners.get(nested.metadata.get("codegen_name"))
+                                        nested_arguments = nested.metadata.get("resolved_type_arguments")
+                                        nested_signature = nested.metadata.get("specialized_signature")
+                                        if target is None or not nested_arguments or nested_signature is None:
+                                            continue
+                                        callee_module, callee_name, callee = target
+                                        if not isinstance(callee, FunctionSymbol):
+                                            continue
+                                        concrete = tuple(
+                                            CodeGenerator._substitute_type(arg, nested_bindings)
+                                            for arg in nested_arguments
+                                        )
+                                        if any(_contains_type_parameter(arg) for arg in concrete):
+                                            continue
+                                        specializations = (
+                                            analyses[callee_module]
+                                            .setdefault("module_generic_specializations", {})
+                                            .setdefault(callee_name, {})
+                                        )
+                                        if concrete not in specializations:
+                                            specializations[concrete] = CodeGenerator._substitute_type(
+                                                nested_signature, nested_bindings
+                                            )
+                                            propagated = True
                                 nested_arguments = tuple(call.metadata.get("resolved_type_arguments", ()))
                                 nested_signature = call.metadata.get("specialized_signature")
                                 target = owners.get(call.metadata.get("codegen_name"))

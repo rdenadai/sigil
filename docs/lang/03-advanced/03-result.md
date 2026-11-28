@@ -6,6 +6,9 @@
 expression unwraps success and propagates failure to the surrounding function.
 `try:` blocks can recover matching `Err` values and always run their `finally`
 block.
+`return` is not allowed inside `finally`; return from the protected block or a
+`catch` instead, and cleanup still runs. Handler-clause `abort` is also invalid
+inside `finally`.
 This makes failure explicit in a function's return type rather than relying on
 an implicit exception channel.
 

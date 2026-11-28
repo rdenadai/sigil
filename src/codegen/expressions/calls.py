@@ -333,6 +333,7 @@ class CallsCodegenMixin:
                 member.metadata.get("bound_argument_defaults"),
                 argument_types=argument_types,
                 source_indices=member.metadata.get("bound_argument_source_indices"),
+                default_type_substitutions=member.metadata.get("default_type_substitutions"),
             )
             slot = self._protocol_slots[protocol_name][str(member.value)]
             slot_pointer = self._builder.gep(
@@ -345,7 +346,9 @@ class CallsCodegenMixin:
             elif isinstance(signature.returns, OptionType) and isinstance(signature.returns.inner, TypeParameterType):
                 return_type = OptionType(receiver_type)
             function_type = ir.FunctionType(
-                self._protocol_return_llvm_type(signature.returns, protocol.type)
+                self._effect_outcome_type(return_type)
+                if signature.effects - {"Blocking"}
+                else self._protocol_return_llvm_type(signature.returns, protocol.type)
                 if isinstance(signature.returns, (TypeParameterType, OptionType))
                 else self._llvm_type(return_type),
                 [ir.IntType(8).as_pointer(), *[self._llvm_type(parameter) for parameter in argument_types]],
@@ -727,31 +730,48 @@ class CallsCodegenMixin:
             receiver_type,
             argument_types=parameter_types,
             source_indices=member.metadata.get("bound_argument_source_indices"),
+            default_type_substitutions=member.metadata.get("default_type_substitutions"),
         )
         arguments = [receiver, *arguments]
         slot_key = str(member.value)
         if method_suffix:
             root = member.metadata.get("virtual_slot_root", owner)
             slot_key = f"{root}::{member.value}.{method_suffix}"
+        receiver_symbol = self._class_symbol_by_name(receiver_class_name)
+        owner_symbol = self._class_mro_symbol(receiver_symbol, owner) if receiver_symbol is not None and owner else None
+        static_method = owner_symbol.methods.get(str(member.value)) if owner_symbol is not None else None
+        signature = member.metadata.get("specialized_signature") or getattr(static_method, "type", None)
+        effect_slot = isinstance(signature, FunctionType) and bool(signature.effects - {"Blocking"})
+        if effect_slot:
+            slot_key += "$effect"
         if method_suffix and node.value != "super" and slot_key not in self._vtable_slots.get(layout_name, {}):
             result = self._builder.call(function, arguments, name="generic_method_call")
             self._release_call_temporaries(temporaries)
             return self._mark_owned_typeops_result(node, result)
         if node.value != "super":
-            slot_index = self._vtable_slots[layout_name][slot_key]
-            vtable_pointer = self._builder.gep(
-                self._builder.load(
-                    self._builder.gep(
-                        receiver, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 1)], inbounds=True
-                    ),
-                    name="vtable",
+            pointer = ir.IntType(8).as_pointer()
+            vtable = self._builder.load(
+                self._builder.gep(
+                    receiver, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 1)], inbounds=True
                 ),
-                [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), slot_index)],
-                inbounds=True,
+                name="vtable",
             )
-            method_pointer = self._builder.load(vtable_pointer, name="method")
+            lookup = self.module.globals.get("sigil_vtable_lookup") or ir.Function(
+                self.module,
+                ir.FunctionType(pointer, (pointer.as_pointer(), pointer, ir.IntType(64))),
+                name="sigil_vtable_lookup",
+            )
+            method_pointer = self._builder.call(
+                lookup,
+                (
+                    self._builder.bitcast(vtable, pointer.as_pointer()),
+                    self._vtable_method_key(slot_key),
+                    ir.Constant(ir.IntType(64), self._vtable_slots[layout_name][slot_key]),
+                ),
+            )
             method_address = self._builder.ptrtoint(method_pointer, ir.IntType(64), name="method_address")
-            callee = self._builder.inttoptr(method_address, function.function_type.as_pointer(), name="virtual_method")
+            vtable_type = function.function_type
+            callee = self._builder.inttoptr(method_address, vtable_type.as_pointer(), name="virtual_method")
             result = self._builder.call(callee, arguments, name="virtual_call")
         else:
             result = self._builder.call(function, arguments, name="method_call")
@@ -828,8 +848,11 @@ class CallsCodegenMixin:
         default_receiver_type: object | None = None,
         argument_types: tuple[object, ...] | None = None,
         source_indices: list[int] | None = None,
+        default_type_substitutions: dict | None = None,
     ) -> tuple[list[ir.Value], list[tuple[ir.Value, object]]]:
         """Emit call arguments in their bound parameter order."""
+        if argument_types is not None and self._type_substitutions:
+            argument_types = tuple(self._substitute_type(kind, self._type_substitutions) for kind in argument_types)
         arguments = []
         temporaries = []
         source_nodes = nodes
@@ -837,11 +860,8 @@ class CallsCodegenMixin:
             source_nodes = bound_arguments
         previous_defaults = self._default_values
         previous_default_types = self._default_types
-        self._default_values = {}
-        self._default_types = {}
-        if default_receiver is not None:
-            self._default_values["self"] = default_receiver
-            self._default_types["self"] = default_receiver_type
+        self._default_values = dict(previous_defaults)
+        self._default_types = dict(previous_default_types)
         evaluated: list[ir.Value | None] = [None] * len(bound_arguments or source_nodes)
         for source_index, node in enumerate(source_nodes):
             if node.type == ASTType.NAMED_ARGUMENT:
@@ -889,12 +909,21 @@ class CallsCodegenMixin:
                     temporaries.append(temporary)
                     if not any(value is argument for value, _ in getattr(self, "_expression_temporaries", ())):
                         self._track_expression_temporary(*temporary)
-            if bound_names is not None and parameter_index < len(bound_names):
-                self._default_values[bound_names[parameter_index]] = argument
+        self._default_values = {}
+        self._default_types = {}
+        if default_receiver is not None:
+            self._default_values["self"] = default_receiver
+            self._default_types["self"] = default_receiver_type
         if bound_arguments is not None:
             for index, node in enumerate(bound_arguments):
                 if evaluated[index] is None:
                     expected_type = argument_types[index] if argument_types is not None else None
+                    if default_type_substitutions:
+                        substitutions = {
+                            name: self._substitute_type(kind, self._type_substitutions)  # type: ignore[attr-defined]
+                            for name, kind in default_type_substitutions.items()
+                        }
+                        node = self._cps_specialize_method_default(node, substitutions)  # type: ignore[attr-defined]
                     argument = self._emit_expression(node, expected_type)
                     argument, retyped = self._retype_junction_value(node, argument, expected_type)
                     argument = self._own_typeops_argument(
@@ -929,8 +958,10 @@ class CallsCodegenMixin:
                             temporaries.append(temporary)
                             if not any(value is argument for value, _ in getattr(self, "_expression_temporaries", ())):
                                 self._track_expression_temporary(*temporary)
-                    if bound_names is not None and index < len(bound_names):
-                        self._default_values[bound_names[index]] = argument
+                if bound_names is not None and index < len(bound_names):
+                    self._default_values[bound_names[index]] = evaluated[index]
+                    if argument_types is not None and index < len(argument_types):
+                        self._default_types[bound_names[index]] = argument_types[index]
                 arguments.append(evaluated[index])
         else:
             arguments = [value for value in evaluated if value is not None]

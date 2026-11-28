@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from llvmlite import ir
 
-from src.analyzer.symbols import ClassSymbol, ProtocolSymbol, RecordSymbol
+from src.analyzer.symbols import ClassSymbol, EffectSymbol, ProtocolSymbol, RecordSymbol
 from src.analyzer.types import (
+    NONE,
     ClassType,
     GenericType,
     OptionType,
@@ -145,7 +146,6 @@ class ProtocolCodegenMixin:
         return function
 
     def _emit_protocol_witnesses(self) -> None:
-        self._emit_record_protocol_witnesses()
         declared_symbols = {
             id(symbol)
             for node in self._ast.get("body", [])
@@ -461,6 +461,15 @@ class ProtocolCodegenMixin:
             for parameter in signature.parameters[1:]
         )
         return_type = self._protocol_return_llvm_type(signature.returns, protocol.type)
+        returns_self = isinstance(signature.returns, TypeParameterType) or (
+            isinstance(signature.returns, OptionType) and isinstance(signature.returns.inner, TypeParameterType)
+        )
+        if signature.effects - {"Blocking"}:
+            return_type = (
+                ir.LiteralStructType((ir.IntType(8), return_type, ir.IntType(8).as_pointer()))
+                if returns_self
+                else self._effect_outcome_type(signature.returns)
+            )
         adapter_type = ir.FunctionType(
             return_type,
             [ir.IntType(8).as_pointer(), *parameter_types],
@@ -513,10 +522,43 @@ class ProtocolCodegenMixin:
             else:
                 call_arguments.append(argument)
         result = builder.call(function, [receiver, *call_arguments], name="protocol_method")
-        if isinstance(signature.returns, TypeParameterType) or (
-            isinstance(signature.returns, OptionType) and isinstance(signature.returns.inner, TypeParameterType)
-        ):
+        if returns_self and implementation.type.effects - {"Blocking"}:
+            pointer = ir.IntType(8).as_pointer()
+            converter = ir.Function(
+                self.module,
+                ir.FunctionType(return_type, (pointer, result.type.elements[1])),
+                name=f".sigil.protocol.result.{len(self.module.globals)}",
+            )
+            converter.linkage = "private"
+            converted_builder = ir.IRBuilder(converter.append_basic_block("entry"))
+            converted = self._protocol_from_class_result(
+                converted_builder, converter.args[1], expected_witness, protocol, signature.returns
+            )
+            converted_builder.ret(converted_builder.insert_value(ir.Constant(return_type, None), converted, 1))
+            layouts = {}
+            for effect_name in implementation.type.effects - {"Blocking"}:
+                effect = self._effect_symbol(effect_name)
+                if not isinstance(effect, EffectSymbol):
+                    raise self._error(f"Unknown effect '{effect_name}' in protocol implementation")
+                for operation, (parameters, returned) in effect.operations.items():
+                    layouts[(effect_name, operation)] = (parameters, returned)
+            previous_builder = self._builder
+            self._builder = builder
+            try:
+                result = self._emit_cps_clause_select(
+                    result, ir.Constant(pointer, None), converter, layouts, abort_continuation=converter
+                )
+            finally:
+                self._builder = previous_builder
+        elif returns_self:
             result = self._protocol_from_class_result(builder, result, expected_witness, protocol, signature.returns)
+        if signature.effects - {"Blocking"} and result.type != return_type:
+            if not returns_self and result.type != self._llvm_type(signature.returns):
+                raise self._error(f"Protocol method '{protocol.name}.{method_name}' has incompatible effect ABI")
+            outcome = builder.insert_value(ir.Constant(return_type, None), ir.Constant(ir.IntType(8), 0), 0)
+            if signature.returns == NONE:
+                result = ir.Constant(ir.IntType(8), 0)
+            result = builder.insert_value(outcome, result, 1)
         builder.ret(result)
         return adapter.bitcast(ir.IntType(8).as_pointer())
 
@@ -614,6 +656,8 @@ class ProtocolCodegenMixin:
 
     def _emit_protocol_value(self, node: ASTNode, protocol_type: object) -> ir.Value:
         actual_type = self._analysis["node_types"].get(id(node))
+        if actual_type is not None and self._type_substitutions:
+            actual_type = self._substitute_type(actual_type, self._type_substitutions)
         if isinstance(actual_type, RecordType) or (
             isinstance(actual_type, GenericType) and isinstance(actual_type.base, RecordType)
         ):

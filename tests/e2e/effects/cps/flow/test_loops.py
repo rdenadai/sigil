@@ -1,0 +1,1001 @@
+"""Native CPS loop continuation coverage."""
+
+from pathlib import Path
+
+import pytest
+
+from tests.e2e.native_harness import E2E_SKIP, run_with_asan
+
+
+pytestmark = [pytest.mark.e2e, E2E_SKIP]
+
+
+@pytest.mark.parametrize(("action", "expected"), [("continue", "text\ntail\n2\n"), ("break", "text\n1\n")])
+def test_continue_after_suspending_branch_skips_tail(tmp_path: Path, action: str, expected: str) -> None:
+    # docs/examples/04-expert/20-effects.sl: continue exits a suspending branch.
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn text() -> string:
+        ...
+
+fn choose() -> int32 & {Choice}:
+    let count: int32 = 0
+    loop count < 2:
+        count := count + 1
+        if count == 1:
+            let count: string = perform Choice.text()
+            print(count)
+            ACTION
+        print('tail')
+    return count
+
+fn main() -> None:
+    let result: int32 = handle choose():
+        effect Choice.text() => resume 'text'
+    print(result)
+""".replace("ACTION", action),
+        expected,
+    )
+
+
+@pytest.mark.parametrize("endpoint", ["0", "2147483647", "(0 - 2147483647 - 1)"])
+def test_inclusive_singleton_range_runs_suspending_body(tmp_path: Path, endpoint: str) -> None:
+    # docs/examples/04-expert/20-effects.sl: continuation loops retain range bounds.
+    run_with_asan(
+        tmp_path,
+        f"""effect Choice:
+    fn pick() -> int32:
+        ...
+
+fn choose() -> int32 & {{Choice}}:
+    for value in {endpoint}..={endpoint}:
+        let selected: int32 = perform Choice.pick()
+        print(selected)
+    return 0
+
+fn main() -> None:
+    let result: int32 = handle choose():
+        effect Choice.pick() => resume 7
+    print(result)
+""",
+        "7\n0\n",
+    )
+
+
+@pytest.mark.parametrize(
+    "loop",
+    [
+        "for item in 0..50000:\n        total := total + 1",
+        "loop total < 50000:\n        total := total + 1",
+    ],
+)
+def test_long_pure_loop_after_resume_does_not_overflow_stack(tmp_path: Path, loop: str) -> None:
+    # docs/examples/04-expert/20-effects.sl: resumed computations iterate without growing stack.
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn pick() -> int32:
+        ...
+
+fn choose() -> int32 & {Choice}:
+    perform Choice.pick()
+    let total: int32 = 0
+    LOOP
+    return total
+
+fn main() -> None:
+    let result: int32 = handle choose():
+        effect Choice.pick() => resume 0
+    print(result)
+""".replace("LOOP", loop),
+        "50000\n",
+    )
+
+
+def test_long_effectful_loop_does_not_overflow_stack(tmp_path: Path) -> None:
+    # docs/examples/04-expert/20-effects.sl: repeated synchronous handling is stack bounded.
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn pick() -> int32:
+        ...
+
+fn choose() -> int32 & {Choice}:
+    let total: int32 = 0
+    for item in 0..50000:
+        let selected: int32 = perform Choice.pick()
+        total := total + selected
+    return total
+
+fn main() -> None:
+    let result: int32 = handle choose():
+        effect Choice.pick() => resume 1
+    print(result)
+""",
+        "50000\n",
+    )
+
+
+@pytest.mark.parametrize(
+    ("setup", "loop"),
+    [
+        ("", "for value in 0..1"),
+        ("let values: list[int32] = [1]", "for value in values"),
+        ("let text: string = 'x'", "for value in text"),
+        ("let count: int32 = 0", "loop count < 1"),
+    ],
+)
+def test_reassign_managed_loop_local_before_suspend(tmp_path: Path, setup: str, loop: str) -> None:
+    # docs/examples/04-expert/20-effects.sl: loop locals retain owned values.
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn pick() -> int32:
+        ...
+
+fn choose(label: string) -> int32 & {Choice}:
+    SETUP
+    LOOP:
+        label := 'changed'
+        let selected: int32 = perform Choice.pick()
+        print(label)
+        break
+    return 0
+
+fn main() -> None:
+    let label: string = input()
+    let result: int32 = handle choose(label):
+        effect Choice.pick() => resume 7
+    print(label)
+    print(result)
+""".replace("SETUP", setup).replace("LOOP", loop),
+        "changed\noriginal\n0\n",
+        input_data="original\n",
+    )
+
+
+def test_nested_loop_continue_exits_enclosing_try_after_suspend(tmp_path: Path) -> None:
+    # docs/examples/04-expert/20-effects.sl: continue runs cleanup before next iteration.
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn pick() -> int32:
+        ...
+
+fn choose() -> int32 & {Choice}:
+    for outer in 0..2:
+        try:
+            for inner in 0..1:
+                let value: int32 = perform Choice.pick()
+            continue
+        finally:
+            print('cleanup')
+        print('unexpected')
+    return 0
+
+fn main() -> None:
+    let result: int32 = handle choose():
+        effect Choice.pick() => resume 1
+    print(result)
+""",
+        "cleanup\ncleanup\ncleanup\ncleanup\n0\n",
+    )
+
+
+@pytest.mark.parametrize(
+    ("clause", "expected"),
+    [
+        ("effect Choice.pick() => resume 1", "3\n"),
+        (
+            "effect Choice.pick():\n            let first: int32 = resume 1\n            let second: int32 = resume 2\n            return first + second",
+            "36\n",
+        ),
+    ],
+)
+@pytest.mark.parametrize("span", ["0..3", "3..0", "0..0"])
+def test_dynamic_effectful_loop_resumes_each_iteration_multishot(
+    tmp_path: Path, clause: str, expected: str, span: str
+) -> None:
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn pick() -> int32:
+        ...
+
+fn choose() -> int32 & {Choice}:
+    let total: int32 = 0
+    for index in SPAN:
+        let picked: int32 = perform Choice.pick()
+        total := total + picked
+    return total
+
+fn factory(callback: Callable[int32] & {Choice}) -> (Callable[int32] & {Choice}):
+    let alias: Callable[int32] & {Choice} = callback
+    alias := choose
+    return alias
+
+fn main() -> None:
+    let operation: Callable[int32] & {Choice} = factory(choose)
+    let result: int32 = handle operation():
+        CLAUSE
+    print(result)
+""".replace("CLAUSE", clause).replace("SPAN", span),
+        "0\n" if span == "0..0" else expected,
+    )
+
+
+def test_dynamic_effectful_loop_keeps_temporary_string_alive_across_clones(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn pick() -> int32:
+        ...
+
+fn choose(label: string) -> int32 & {Choice}:
+    let total: int32 = 0
+    for index in 0..3:
+        let picked: int32 = perform Choice.pick()
+        total := total + picked + len(label)
+    return total
+
+fn factory(callback: Callable[string, int32] & {Choice}) -> (Callable[string, int32] & {Choice}):
+    let alias: Callable[string, int32] & {Choice} = callback
+    alias := choose
+    return alias
+
+fn main() -> None:
+    let operation: Callable[string, int32] & {Choice} = factory(choose)
+    let result: int32 = handle operation('tag'):
+        effect Choice.pick():
+            let first: int32 = resume 1
+            let second: int32 = resume 2
+            return first + second
+    print(result)
+""",
+        "108\n",
+    )
+
+
+def test_nested_effectful_loops_clone_each_iteration_state(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn pick() -> int32:
+        ...
+
+fn choose() -> int32 & {Choice}:
+    let total: int32 = 0
+    for outer in 0..2:
+        for inner in 0..2:
+            let picked: int32 = perform Choice.pick()
+            total := total + picked
+    return total
+
+fn factory(callback: Callable[int32] & {Choice}) -> (Callable[int32] & {Choice}):
+    let alias: Callable[int32] & {Choice} = callback
+    alias := choose
+    return alias
+
+fn main() -> None:
+    let operation: Callable[int32] & {Choice} = factory(choose)
+    let result: int32 = handle operation():
+        effect Choice.pick():
+            let first: int32 = resume 1
+            let second: int32 = resume 2
+            return first + second
+    print(result)
+""",
+        "96\n",
+    )
+
+
+def test_abort_discards_effectful_loop_frame_and_managed_capture(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn pick() -> int32:
+        ...
+
+fn choose(label: string) -> int32 & {Choice}:
+    let total: int32 = 0
+    for index in 0..3:
+        let picked: int32 = perform Choice.pick()
+        total := total + picked + len(label)
+    return total
+
+fn factory(callback: Callable[string, int32] & {Choice}) -> (Callable[string, int32] & {Choice}):
+    let alias: Callable[string, int32] & {Choice} = callback
+    alias := choose
+    return alias
+
+fn main() -> None:
+    let operation: Callable[string, int32] & {Choice} = factory(choose)
+    let result: int32 = handle operation('owned'):
+        effect Choice.pick() => abort 9
+    print(result)
+""",
+        "9\n",
+    )
+
+
+def test_effectful_method_loop_multishot_shares_receiver(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn pick() -> int32:
+        ...
+
+class Choices:
+    value: int32 = 0
+
+    fn choose(self) -> int32 & {Choice}:
+        for index in 0..2:
+            let picked: int32 = perform Choice.pick()
+            self.value := self.value + picked
+        return self.value
+
+fn main() -> None:
+    let choices: Choices = Choices()
+    let result: int32 = handle choices.choose():
+        effect Choice.pick():
+            let first: int32 = resume 1
+            let second: int32 = resume 2
+            return first + second
+    print(result)
+    print(choices.value)
+""",
+        "22\n9\n",
+    )
+
+
+def test_multistage_finally_runs_per_clone_and_abandoned_original(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn first() -> int32:
+        ...
+    fn second() -> int32:
+        ...
+
+fn choose() -> int32 & {Choice}:
+    try:
+        let first: int32 = perform Choice.first()
+        let second: int32 = perform Choice.second()
+        return first + second
+    finally:
+        print('cleanup')
+
+fn factory(callback: Callable[int32] & {Choice}) -> (Callable[int32] & {Choice}):
+    let alias: Callable[int32] & {Choice} = callback
+    alias := choose
+    return alias
+
+fn main() -> None:
+    let operation: Callable[int32] & {Choice} = factory(choose)
+    let result: int32 = handle operation():
+        effect Choice.first() => resume 1
+        effect Choice.second():
+            let first: int32 = resume 2
+            let second: int32 = resume 3
+            return first + second
+    print(result)
+""",
+        "cleanup\ncleanup\ncleanup\ncleanup\n7\n",
+    )
+
+
+def test_multistage_finally_unwinds_after_resume_then_abort(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn first() -> int32:
+        ...
+    fn second() -> int32:
+        ...
+
+fn choose(label: string) -> int32 & {Choice}:
+    try:
+        let first: int32 = perform Choice.first()
+        let second: int32 = perform Choice.second()
+        return first + second + len(label)
+    finally:
+        print('cleanup')
+
+fn factory(callback: Callable[string, int32] & {Choice}) -> (Callable[string, int32] & {Choice}):
+    let alias: Callable[string, int32] & {Choice} = callback
+    alias := choose
+    return alias
+
+fn main() -> None:
+    let operation: Callable[string, int32] & {Choice} = factory(choose)
+    let result: int32 = handle operation('live'):
+        effect Choice.first():
+            let completed: int32 = resume 1
+            print(completed)
+            abort 42
+        effect Choice.second() => resume 2
+    print(result)
+""",
+        "cleanup\ncleanup\n7\ncleanup\n42\n",
+    )
+
+
+def test_multistage_finally_without_perform_runs_once(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn first() -> int32:
+        ...
+    fn second() -> int32:
+        ...
+
+fn choose(flag: bool) -> int32 & {Choice}:
+    try:
+        if flag:
+            let first: int32 = perform Choice.first()
+            let second: int32 = perform Choice.second()
+            return first + second
+        else:
+            return 7
+    finally:
+        print('cleanup')
+
+fn factory(callback: Callable[bool, int32] & {Choice}) -> (Callable[bool, int32] & {Choice}):
+    let alias: Callable[bool, int32] & {Choice} = callback
+    alias := choose
+    return alias
+
+fn main() -> None:
+    let operation: Callable[bool, int32] & {Choice} = factory(choose)
+    let result: int32 = handle operation(false):
+        effect Choice.first() => resume 1
+        effect Choice.second() => resume 2
+    print(result)
+""",
+        "cleanup\n7\n",
+    )
+
+
+def test_effectful_loop_finally_unwinds_each_clone_and_original(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn pick() -> int32:
+        ...
+
+fn choose() -> int32 & {Choice}:
+    try:
+        let total: int32 = 0
+        for index in 0..2:
+            let picked: int32 = perform Choice.pick()
+            total := total + picked
+        return total
+    finally:
+        print('cleanup')
+
+fn factory(callback: Callable[int32] & {Choice}) -> (Callable[int32] & {Choice}):
+    let alias: Callable[int32] & {Choice} = callback
+    alias := choose
+    return alias
+
+fn main() -> None:
+    let operation: Callable[int32] & {Choice} = factory(choose)
+    let result: int32 = handle operation():
+        effect Choice.pick():
+            let first: int32 = resume 1
+            let second: int32 = resume 2
+            return first + second
+    print(result)
+""",
+        "cleanup\ncleanup\ncleanup\ncleanup\ncleanup\ncleanup\ncleanup\n12\n",
+    )
+
+
+def test_effectful_loop_finally_runs_on_empty_range(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn pick() -> int32:
+        ...
+
+fn choose() -> int32 & {Choice}:
+    try:
+        for index in 0..0:
+            let picked: int32 = perform Choice.pick()
+        return 7
+    finally:
+        print('cleanup')
+
+fn main() -> None:
+    let result: int32 = handle choose():
+        effect Choice.pick() => resume 1
+    print(result)
+""",
+        "cleanup\n7\n",
+    )
+
+
+def test_effectful_loop_releases_managed_local_per_clone(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn pick() -> int32:
+        ...
+
+fn choose() -> int32 & {Choice}:
+    let total: int32 = 0
+    for index in 0..3:
+        let label: string = 'x'
+        let picked: int32 = perform Choice.pick()
+        total := total + picked + len(label)
+    return total
+
+fn factory(callback: Callable[int32] & {Choice}) -> (Callable[int32] & {Choice}):
+    let alias: Callable[int32] & {Choice} = callback
+    alias := choose
+    return alias
+
+fn main() -> None:
+    let operation: Callable[int32] & {Choice} = factory(choose)
+    let result: int32 = handle operation():
+        effect Choice.pick():
+            let first: int32 = resume 1
+            let second: int32 = resume 2
+            return first + second
+    print(result)
+""",
+        "60\n",
+    )
+
+
+def test_effectful_loop_keeps_owned_local_from_prefix(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn pick() -> int32:
+        ...
+
+fn choose() -> int32 & {Choice}:
+    let label: string = 'x'
+    let total: int32 = 0
+    for index in 0..2:
+        let picked: int32 = perform Choice.pick()
+        total := total + picked + len(label)
+    return total
+
+fn factory(callback: Callable[int32] & {Choice}) -> (Callable[int32] & {Choice}):
+    let alias: Callable[int32] & {Choice} = callback
+    alias := choose
+    return alias
+
+fn main() -> None:
+    let operation: Callable[int32] & {Choice} = factory(choose)
+    let result: int32 = handle operation():
+        effect Choice.pick():
+            let first: int32 = resume 1
+            let second: int32 = resume 2
+            return first + second
+    print(result)
+""",
+        "20\n",
+    )
+
+
+def test_multistage_finally_reads_managed_capture_from_each_frame(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn first() -> int32:
+        ...
+    fn second() -> int32:
+        ...
+
+fn choose(label: string) -> int32 & {Choice}:
+    try:
+        let first: int32 = perform Choice.first()
+        let second: int32 = perform Choice.second()
+        return first + second
+    finally:
+        print(label)
+
+fn factory(callback: Callable[string, int32] & {Choice}) -> (Callable[string, int32] & {Choice}):
+    let alias: Callable[string, int32] & {Choice} = callback
+    alias := choose
+    return alias
+
+fn main() -> None:
+    let operation: Callable[string, int32] & {Choice} = factory(choose)
+    let result: int32 = handle operation('owned'):
+        effect Choice.first() => resume 1
+        effect Choice.second() => resume 2
+    print(result)
+""",
+        "owned\nowned\nowned\n3\n",
+    )
+
+
+def test_multistage_finally_observes_shared_receiver_after_each_branch(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn first() -> int32:
+        ...
+    fn second() -> int32:
+        ...
+
+class Choices:
+    value: int32 = 0
+
+    fn choose(self) -> int32 & {Choice}:
+        try:
+            let first: int32 = perform Choice.first()
+            self.value := self.value + first
+            let second: int32 = perform Choice.second()
+            self.value := self.value + second
+            return self.value
+        finally:
+            print(self.value)
+
+fn main() -> None:
+    let choices: Choices = Choices()
+    let result: int32 = handle choices.choose():
+        effect Choice.first():
+            let first: int32 = resume 1
+            let second: int32 = resume 2
+            return first + second
+        effect Choice.second() => resume 3
+    print(result)
+    print(choices.value)
+""",
+        "4\n4\n9\n9\n9\n13\n9\n",
+    )
+
+
+def test_multistage_finally_reads_owned_local_live_before_perform(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn first() -> int32:
+        ...
+    fn second() -> int32:
+        ...
+
+fn choose() -> int32 & {Choice}:
+    try:
+        let label: string = 'owned'
+        let first: int32 = perform Choice.first()
+        let second: int32 = perform Choice.second()
+        return first + second
+    finally:
+        print(label)
+
+fn factory(callback: Callable[int32] & {Choice}) -> (Callable[int32] & {Choice}):
+    let alias: Callable[int32] & {Choice} = callback
+    alias := choose
+    return alias
+
+fn main() -> None:
+    let operation: Callable[int32] & {Choice} = factory(choose)
+    let result: int32 = handle operation():
+        effect Choice.first() => resume 1
+        effect Choice.second() => resume 2
+    print(result)
+""",
+        "owned\nowned\nowned\n3\n",
+    )
+
+
+def test_effectful_conditional_loop_rechecks_cloned_state(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn pick() -> int32:
+        ...
+
+fn choose() -> int32 & {Choice}:
+    let iteration: int32 = 0
+    let total: int32 = 0
+    loop iteration < 3:
+        let picked: int32 = perform Choice.pick()
+        total := total + picked
+        iteration := iteration + 1
+    return total
+
+fn factory(callback: Callable[int32] & {Choice}) -> (Callable[int32] & {Choice}):
+    let alias: Callable[int32] & {Choice} = callback
+    alias := choose
+    return alias
+
+fn main() -> None:
+    let operation: Callable[int32] & {Choice} = factory(choose)
+    let result: int32 = handle operation():
+        effect Choice.pick():
+            let first: int32 = resume 1
+            let second: int32 = resume 2
+            return first + second
+    print(result)
+""",
+        "36\n",
+    )
+
+
+def test_effectful_unconditional_loop_breaks_after_resumed_branch(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn pick() -> int32:
+        ...
+
+fn choose() -> int32 & {Choice}:
+    let count: int32 = 0
+    let total: int32 = 0
+    loop:
+        let picked: int32 = perform Choice.pick()
+        total := total + picked
+        count := count + 1
+        if count >= 2:
+            break
+        else:
+            continue
+    return total
+
+fn factory(callback: Callable[int32] & {Choice}) -> (Callable[int32] & {Choice}):
+    let alias: Callable[int32] & {Choice} = callback
+    alias := choose
+    return alias
+
+fn main() -> None:
+    let operation: Callable[int32] & {Choice} = factory(choose)
+    let result: int32 = handle operation():
+        effect Choice.pick():
+            let first: int32 = resume 1
+            let second: int32 = resume 2
+            return first + second
+    print(result)
+""",
+        "12\n",
+    )
+
+
+def test_unconditional_loop_break_runs_finally_per_branch(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn pick() -> int32:
+        ...
+
+fn choose() -> int32 & {Choice}:
+    try:
+        let count: int32 = 0
+        let total: int32 = 0
+        loop:
+            let picked: int32 = perform Choice.pick()
+            total := total + picked
+            count := count + 1
+            if count >= 2:
+                break
+            else:
+                continue
+        return total
+    finally:
+        print('cleanup')
+
+fn factory(callback: Callable[int32] & {Choice}) -> (Callable[int32] & {Choice}):
+    let alias: Callable[int32] & {Choice} = callback
+    alias := choose
+    return alias
+
+fn main() -> None:
+    let operation: Callable[int32] & {Choice} = factory(choose)
+    let result: int32 = handle operation():
+        effect Choice.pick():
+            let first: int32 = resume 1
+            let second: int32 = resume 2
+            return first + second
+    print(result)
+""",
+        "cleanup\ncleanup\ncleanup\ncleanup\ncleanup\ncleanup\ncleanup\n12\n",
+    )
+
+
+def test_partial_handler_clause_keeps_operation_arguments_across_resumes(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn first(value: int32) -> int32:
+        ...
+    fn second(value: int32) -> int32:
+        ...
+
+fn choose() -> int32 & {Choice}:
+    try:
+        let first: int32 = perform Choice.first(10)
+        let second: int32 = perform Choice.second(first)
+        return first + second
+    finally:
+        print('cleanup')
+
+fn route(callback: Callable[int32] & {Choice}) -> int32 & {Choice}:
+    return handle callback():
+        effect Choice.first(value):
+            let left: int32 = resume 1
+            let right: int32 = resume 2
+            return left + right
+
+fn main() -> None:
+    let result: int32 = handle route(choose):
+        effect Choice.first(value) => resume 99
+        effect Choice.second(value) => resume value + 1
+    print(result)
+""",
+        "cleanup\ncleanup\ncleanup\ncleanup\ncleanup\n8\n",
+    )
+
+
+def test_partial_handler_clause_retains_string_operation_argument(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn first(prompt: string) -> int32:
+        ...
+    fn second(prompt: string) -> int32:
+        ...
+
+fn choose(label: string) -> int32 & {Choice}:
+    try:
+        let first: int32 = perform Choice.first(label)
+        let second: int32 = perform Choice.second(label)
+        return first + second
+    finally:
+        print('cleanup')
+
+fn route(callback: Callable[string, int32] & {Choice}) -> int32 & {Choice}:
+    return handle callback('owned'):
+        effect Choice.first(prompt):
+            let left: int32 = resume 1
+            let right: int32 = resume 2
+            return left + right
+
+fn main() -> None:
+    let result: int32 = handle route(choose):
+        effect Choice.first(prompt) => resume 99
+        effect Choice.second(text) => resume len(text)
+    print(result)
+""",
+        "cleanup\ncleanup\ncleanup\ncleanup\ncleanup\n13\n",
+    )
+
+
+def test_partial_handler_clause_delegates_mixed_operation_layouts(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn first() -> int32:
+        ...
+    fn second(prompt: string) -> int32:
+        ...
+
+fn choose(label: string) -> int32 & {Choice}:
+    try:
+        let first: int32 = perform Choice.first()
+        let second: int32 = perform Choice.second(label)
+        return first + second
+    finally:
+        print('cleanup')
+
+fn route(callback: Callable[string, int32] & {Choice}) -> int32 & {Choice}:
+    return handle callback('owned'):
+        effect Choice.first():
+            let left: int32 = resume 1
+            let right: int32 = resume 2
+            return left + right
+
+fn main() -> None:
+    let result: int32 = handle route(choose):
+        effect Choice.first() => resume 99
+        effect Choice.second(text) => resume len(text)
+    print(result)
+""",
+        "cleanup\ncleanup\ncleanup\ncleanup\ncleanup\n13\n",
+    )
+
+
+def test_partial_handler_clause_delegates_boolean_operation(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn first() -> int32:
+        ...
+    fn second() -> bool:
+        ...
+
+fn choose() -> int32 & {Choice}:
+    let first: int32 = perform Choice.first()
+    let second: bool = perform Choice.second()
+    if second:
+        return first + 10
+    else:
+        return first
+
+fn route(callback: Callable[int32] & {Choice}) -> int32 & {Choice}:
+    return handle callback():
+        effect Choice.first():
+            let left: int32 = resume 1
+            let right: int32 = resume 2
+            return left + right
+
+fn main() -> None:
+    let result: int32 = handle route(choose):
+        effect Choice.first() => resume 99
+        effect Choice.second() => resume true
+    print(result)
+""",
+        "23\n",
+    )
+
+
+def test_partial_handler_clause_delegates_owned_string_result(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn first() -> int32:
+        ...
+    fn second() -> string:
+        ...
+
+fn choose() -> int32 & {Choice}:
+    let first: int32 = perform Choice.first()
+    let label: string = perform Choice.second()
+    return first + len(label)
+
+fn route(callback: Callable[int32] & {Choice}) -> int32 & {Choice}:
+    return handle callback():
+        effect Choice.first():
+            let left: int32 = resume 1
+            let right: int32 = resume 2
+            return left + right
+
+fn main() -> None:
+    let result: int32 = handle route(choose):
+        effect Choice.first() => resume 99
+        effect Choice.second() => resume 'tag'
+    print(result)
+""",
+        "9\n",
+    )
+
+
+def test_perform_in_return_expression_runs_finally_for_each_clone(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn first() -> int32:
+        ...
+    fn second(value: int32) -> int32:
+        ...
+
+fn choose() -> int32 & {Choice}:
+    try:
+        let first: int32 = perform Choice.first()
+        return perform Choice.second(first) + first
+    finally:
+        print('cleanup')
+
+fn factory(callback: Callable[int32] & {Choice}) -> (Callable[int32] & {Choice}):
+    let alias: Callable[int32] & {Choice} = callback
+    alias := choose
+    return alias
+
+fn main() -> None:
+    let operation: Callable[int32] & {Choice} = factory(choose)
+    let result: int32 = handle operation():
+        effect Choice.first():
+            let left: int32 = resume 1
+            let right: int32 = resume 2
+            return left + right
+        effect Choice.second(value) => resume value + 3
+    print(result)
+""",
+        "cleanup\ncleanup\ncleanup\ncleanup\ncleanup\n12\n",
+    )

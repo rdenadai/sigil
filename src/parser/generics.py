@@ -137,7 +137,7 @@ class GenericParserMixin:
                 return True
         return False
 
-    def _parse_type(self) -> ASTNode:
+    def _parse_type(self, *, allow_effects: bool = True) -> ASTNode:
         """Parse a type annotation, including generic form ``list[int32]``.
 
         Returns:
@@ -193,7 +193,10 @@ class GenericParserMixin:
             args.append(self._parse_type_argument())
 
         self._match({TokenDelimiter.RBRACKET})
-        return ASTNode(type=ASTType.GENERIC_TYPE, value=type_name, children=args, token=token)
+        node = ASTNode(type=ASTType.GENERIC_TYPE, value=type_name, children=args, token=token)
+        if allow_effects and type_name == TokenAnnotationTypes.CALLABLE:
+            node.metadata["effects"] = self._effect_clause()
+        return node
 
     def _looks_like_generic_type(self) -> bool:
         """Return whether current tokens begin a generic type annotation."""

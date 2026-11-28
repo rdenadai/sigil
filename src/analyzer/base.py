@@ -13,6 +13,7 @@ from src.analyzer.symbols import (
     RecordSymbol,
     Symbol,
     SymbolTable,
+    VariableSymbol,
 )
 from src.analyzer.types import (
     BOOL,
@@ -111,6 +112,8 @@ class AnalyzerBase(NodeVisitor):
         self.node_types: dict[int, SemanticType] = {}
         self.diagnostics: list[SemanticError] = []
         self._function_return_types: list[SemanticType] = []
+        self._function_body_stack: list[ASTNode] = []
+        self._callable_binding_bodies: dict[int, ASTNode] = {}
         self._current_function_name: str | None = None
         self._main_returns_status = False
         self._constructor_initialized_fields: set[str] | None = None
@@ -129,6 +132,19 @@ class AnalyzerBase(NodeVisitor):
         self._top_level_compile_time_values: dict[str, int] = {}
         self._deferred_generic_collection_checks: list[tuple[ASTNode, dict[str, SemanticType], ASTNode]] = []
         self._deferred_generic_class_checks: list[tuple[ClassSymbol, dict[str, SemanticType], ASTNode]] = []
+        self._effect_operations: dict[str, dict[str, tuple[tuple[SemanticType, ...], SemanticType]]] = {}
+        self._effect_handlers: list[dict[str, set[str]]] = []
+        self._effect_clauses: list[tuple[SemanticType, SemanticType]] = []
+        self._handler_enclosing_functions: list[tuple[str | None, SymbolTable]] = []
+        self._current_effects: frozenset[str] = frozenset()
+        self._inferred_effects: list[set[str]] = []
+        self._collecting_default_effects = False
+        self._collecting_initializer_effects = False
+        self._in_finally = False
+        self._finally_catch_depth = 0
+        self._pending_callable_default_checks: list[tuple[ASTNode, VariableSymbol]] = []
+        self._queued_callable_default_checks: set[int] = set()
+        self._reported_callable_default_checks: set[int] = set()
 
     def _raise_error(
         self,
@@ -453,9 +469,13 @@ class AnalyzerBase(NodeVisitor):
 
     def _type_parameter_bound(self, name: str) -> ProtocolSymbol | None:
         """Find protocol bound declared by the active function or class."""
+        function_name = self._current_function_name
+        function_scope = self.current_scope
+        if function_name == "<handler>" and self._handler_enclosing_functions:
+            function_name, function_scope = self._handler_enclosing_functions[-1]
         if self._class_stack:
             class_symbol = self._class_stack[-1]
-            method = class_symbol.methods.get(self._current_function_name)
+            method = class_symbol.methods.get(function_name)
             if method and name in method.type_parameters:
                 index = method.type_parameters.index(name)
                 bound = method.type_parameter_bounds[index]
@@ -470,7 +490,7 @@ class AnalyzerBase(NodeVisitor):
                     self.current_scope.lookup(bound.value if isinstance(bound, ASTNode) else bound) if bound else None
                 )
                 return symbol if isinstance(symbol, ProtocolSymbol) else None
-        symbol = self.current_scope.lookup(self._current_function_name)
+        symbol = function_scope.lookup(function_name)
         if isinstance(symbol, FunctionSymbol) and name in symbol.type_parameters:
             index = symbol.type_parameters.index(name)
             bound = symbol.type_parameter_bounds[index]
@@ -482,15 +502,19 @@ class AnalyzerBase(NodeVisitor):
 
     def _type_parameter_bound_type(self, name: str) -> SemanticType | None:
         """Resolve the full protocol bound, including its type arguments."""
+        function_name = self._current_function_name
+        function_scope = self.current_scope
+        if function_name == "<handler>" and self._handler_enclosing_functions:
+            function_name, function_scope = self._handler_enclosing_functions[-1]
         if self._class_stack:
             class_symbol = self._class_stack[-1]
-            method = class_symbol.methods.get(self._current_function_name)
+            method = class_symbol.methods.get(function_name)
             owner = method if method is not None and name in method.type_parameters else class_symbol
             if name in owner.type_parameters:
                 index = owner.type_parameters.index(name)
                 bound = owner.type_parameter_bounds[index]
                 return self._type_from_ast(bound) if isinstance(bound, ASTNode) else self._annotation_type(None, bound)
-        symbol = self.current_scope.lookup(self._current_function_name)
+        symbol = function_scope.lookup(function_name)
         if isinstance(symbol, FunctionSymbol) and name in symbol.type_parameters:
             index = symbol.type_parameters.index(name)
             bound = symbol.type_parameter_bounds[index]
@@ -611,7 +635,10 @@ class AnalyzerBase(NodeVisitor):
         if name == "union":
             return UnionType(args)
         if name == "callable" and len(args) >= 1:
-            return FunctionType("callable", args[:-1], args[-1])
+            self._validate_effect_names(node, tuple(node.metadata.get("effects", ())))
+            return FunctionType(
+                "callable", args[:-1], args[-1], effects=self._canonical_effects(node.metadata.get("effects", ()))
+            )
         symbol = self.current_scope.lookup(str(value))
         if isinstance(symbol, RecordSymbol):
             expected = len(symbol.type_parameters)
@@ -727,7 +754,31 @@ class AnalyzerBase(NodeVisitor):
     def _is_assignable(self, target: SemanticType, value: SemanticType, node: ASTNode | None = None) -> bool:
         if isinstance(target, MapType):
             self._validate_hashable_key(target.key, node)
-        if target == value:
+        if isinstance(value, TypeParameterType) and (
+            isinstance(target, ProtocolType)
+            or isinstance(target, GenericType)
+            and isinstance(target.base, ProtocolType)
+        ):
+            if target == self._type_parameter_bound_type(value.name):
+                return True
+        if (
+            target == value
+            and not isinstance(
+                target,
+                (
+                    FunctionType,
+                    GenericType,
+                    CollectionType,
+                    ArrayType,
+                    MapType,
+                    OptionType,
+                    ResultType,
+                    TupleType,
+                    UnionType,
+                ),
+            )
+            and not isinstance(value, FunctionType)
+        ):
             return True
         if isinstance(target, GenericType) and isinstance(target.base, ClassType):
             actual = value.base if isinstance(value, GenericType) else value
@@ -757,10 +808,21 @@ class AnalyzerBase(NodeVisitor):
                         self._is_assignable(expected, actual_argument, node)
                         for expected, actual_argument in zip(target.arguments, value.arguments, strict=True)
                     )
+        if isinstance(target, ClassType) and isinstance(value, ClassType):
+            actual = self.current_scope.lookup(value.name) or self._lookup_symbol_by_codegen_name(value.name)
+            expected = self.current_scope.lookup(target.name) or self._lookup_symbol_by_codegen_name(target.name)
+            if isinstance(actual, ClassSymbol) and isinstance(expected, ClassSymbol):
+                return any(
+                    base is expected or expected.codegen_name is not None and base.codegen_name == expected.codegen_name
+                    for name in actual.mro[1:]
+                    if (base := actual.base_symbols.get(name) or self.current_scope.lookup(name)) is not None
+                )
         if isinstance(target, ProtocolType):
             self._validate_protocol_conformance(target, value, node)
             return True
         if isinstance(target, GenericType) and isinstance(target.base, ProtocolType):
+            if target == value:
+                return True
             self._validate_protocol_conformance(
                 target.base, value, node, target.arguments, dict(target.associated_bindings)
             )
@@ -795,6 +857,17 @@ class AnalyzerBase(NodeVisitor):
                     for expected, actual in zip(target.elements, value.elements, strict=True)
                 )
             )
+        if isinstance(target, UnionType) and isinstance(value, UnionType):
+            for variant in value.members:
+                for member in target.members:
+                    try:
+                        if self._is_assignable(member, variant, node):
+                            break
+                    except SemanticError:
+                        continue
+                else:
+                    return False
+            return True
         if isinstance(target, UnionType):
             for member in target.members:
                 try:
@@ -1028,8 +1101,15 @@ class AnalyzerBase(NodeVisitor):
                     actual_signature.returns,
                     actual_signature.parameter_names,
                     actual_signature.defaults,
+                    actual_signature.effects,
                 )
-            if not self._protocol_types_match(expected, actual_signature, bindings):
+            if not actual_signature.effects <= expected.effects:
+                self._raise_error(
+                    f"Protocol '{protocol_type.name}' method '{name}' adds effects",
+                    node,
+                    code=error_code,
+                )
+            if not self._protocol_types_match(expected, actual_signature, bindings, compare_effects=False):
                 self._raise_error(
                     f"Protocol '{protocol_type.name}' method '{name}' has incompatible signature",
                     node,
@@ -1124,12 +1204,18 @@ class AnalyzerBase(NodeVisitor):
         return self._substitute_type(semantic_type, bindings)
 
     def _protocol_types_match(
-        self, expected: SemanticType, actual: SemanticType, bindings: dict[str, SemanticType]
+        self,
+        expected: SemanticType,
+        actual: SemanticType,
+        bindings: dict[str, SemanticType],
+        *,
+        compare_effects: bool = True,
     ) -> bool:
         expected = self._substitute_protocol_type(expected, bindings)
         if isinstance(expected, FunctionType) and isinstance(actual, FunctionType):
             return (
-                len(expected.parameters) == len(actual.parameters)
+                (not compare_effects or expected.effects == actual.effects)
+                and len(expected.parameters) == len(actual.parameters)
                 and all(
                     self._protocol_types_match(expected_parameter, actual_parameter, bindings)
                     for expected_parameter, actual_parameter in zip(expected.parameters, actual.parameters, strict=True)

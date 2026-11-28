@@ -625,6 +625,12 @@ class BuiltinsCodegenMixin(PipelineTerminalsCodegenMixin):
             not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS, ASTType.ASSIGNMENT_EXPRESSION}
         ):
             self._release_managed(value, self._analysis["node_types"].get(id(argument.children[1])))
+        if semantic_type == STRING:
+            argument = node.children[0]
+            while argument.type == ASTType.CAST_EXPRESSION and self._node_semantic_type(argument.children[0]) == STRING:
+                argument = argument.children[0]
+            if not self._effect_value_is_borrowed(argument):
+                self._release_managed(value, STRING)
         self._release_call_temporaries([])
         return result
 

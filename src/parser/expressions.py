@@ -147,6 +147,15 @@ class ExpressionParserMixin(CallableParserMixin, NumericLiteralParserMixin):
         if token.type == TokenKeyword.TRY:
             return self._try_expression()
 
+        if token.type == TokenKeyword.PERFORM:
+            return self._perform_expression()
+
+        if token.type == TokenKeyword.HANDLE:
+            return self._handler_expression()
+
+        if token.type in {TokenKeyword.RESUME, TokenKeyword.ABORT}:
+            return self._effect_action()
+
         if token.type == TokenOperator.EXCLAMATION:
             return self._array_literal()
 
@@ -673,7 +682,6 @@ class ExpressionParserMixin(CallableParserMixin, NumericLiteralParserMixin):
             self._match({TokenDelimiter.COLON})
             self._get_blocks()
             false_expr = self._expression()
-            self._get_blocks()
             return ASTNode(
                 type=ASTType.TERNARY_EXPRESSION,
                 children=[node, true_expr, false_expr],

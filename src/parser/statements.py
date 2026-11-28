@@ -111,6 +111,8 @@ class StatementParserMixin(DeclarationStatementParserMixin):
         # Consume leading INDENT but do not emit it.
         self._accept({TokenIndentation.INDENT})
         block_depth = self._indentation_depth()
+        checked_pos = self.pos
+        current_depth = block_depth
 
         def depth_after(token_index: int) -> int:
             """Indentation depth if we were to consume up to ``token_index``."""
@@ -123,6 +125,14 @@ class StatementParserMixin(DeclarationStatementParserMixin):
             return depth
 
         while True:
+            for consumed in self.tokens[checked_pos : self.pos]:
+                if consumed.type == TokenIndentation.INDENT:
+                    current_depth += 1
+                elif consumed.type == TokenIndentation.DEDENT:
+                    current_depth = max(0, current_depth - 1)
+            checked_pos = self.pos
+            if current_depth < block_depth:
+                break
             token = self._current_token()
             if token is None or token.type == TokenIndentation.EOF:
                 break
@@ -165,7 +175,8 @@ class StatementParserMixin(DeclarationStatementParserMixin):
             attr_type = TokenAnnotationTypes.NONE
             type_name = None
             declared_type = None
-            if (token_m := self._current_token()) and token_m.type == TokenDelimiter.COLON:
+            has_annotation = bool((token_m := self._current_token()) and token_m.type == TokenDelimiter.COLON)
+            if has_annotation:
                 self._match({TokenDelimiter.COLON})
                 if self._looks_like_generic_type():
                     declared_type = self._parse_type()
@@ -185,6 +196,7 @@ class StatementParserMixin(DeclarationStatementParserMixin):
                     type_name=type_name,
                     declared_type=declared_type,
                     default=default,
+                    has_annotation=has_annotation,
                 )
             )
 
@@ -540,14 +552,24 @@ class StatementParserMixin(DeclarationStatementParserMixin):
         if (token_an := self._current_token()) and token_an.type == TokenOperator.ARROW:
             self._match({TokenOperator.ARROW})
             if token_an := self._current_token():
+                grouped_return = bool(self._accept({TokenDelimiter.LPAREN}))
+                if grouped_return:
+                    return_type_node = self._parse_type()
+                    self._match({TokenDelimiter.RPAREN})
+                    attr_type = TokenAnnotationTypes.OBJECT
+                    return_type_name = str(return_type_node.value)
+                else:
+                    token_an = self._current_token()
                 is_named_generic = (
                     token_an.type == TokenIdentifier.IDENTIFIER
                     and self._next_token() is not None
                     and self._next_token().type == TokenDelimiter.LBRACKET
                 )
                 is_junction_type = token_an.type in {TokenKeyword.ANY, TokenKeyword.ALL}
-                if token_an.type in COLLECTION_ANNOTATIONS or is_named_generic or is_junction_type:
-                    return_type_node = self._parse_type()
+                if not grouped_return and (
+                    token_an.type in COLLECTION_ANNOTATIONS or is_named_generic or is_junction_type
+                ):
+                    return_type_node = self._parse_type(allow_effects=False)
                     if return_type_node.value in COLLECTION_ANNOTATIONS:
                         attr_type = return_type_node.value
                     elif return_type_node.type == ASTType.JUNCTION_TYPE:
@@ -555,9 +577,10 @@ class StatementParserMixin(DeclarationStatementParserMixin):
                     else:
                         attr_type = TokenAnnotationTypes.OBJECT
                         return_type_name = str(return_type_node.value)
-                else:
+                elif not grouped_return:
                     attr_type, return_type_name = self._define_attribute_type()
 
+        effects = self._effect_clause()
         self._match({TokenDelimiter.COLON})
         token_m = self._match({TokenIndentation.NEWLINE})
         # Consume leading NEWLINE but do not emit it.
@@ -574,6 +597,7 @@ class StatementParserMixin(DeclarationStatementParserMixin):
                 return_type_node=return_type_node,
                 type_parameters=type_parameters,
                 type_parameter_bounds=type_parameter_bounds,
+                effects=effects,
             ),
             children=body,
             token=token_f,
@@ -731,6 +755,10 @@ class StatementParserMixin(DeclarationStatementParserMixin):
             return self._assignment()
         if token.type == TokenKeyword.LITERAL:
             return self._literal_declaration()
+        if token.type == TokenKeyword.EFFECT:
+            return self._effect_declaration()
+        if token.type == TokenKeyword.HANDLE:
+            return self._handler_expression()
         if (
             token.type == TokenKeyword.TRY
             and self._next_token() is not None

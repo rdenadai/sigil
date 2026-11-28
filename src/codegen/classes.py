@@ -145,7 +145,10 @@ class ClassCodegenMixin:
         vtable_type = self.module.context.get_identified_type(f"sigil.vtable.{class_name}")
         methods = self._class_method_order(symbol)
         if vtable_type.is_opaque:
-            vtable_type.set_body(*([ir.IntType(8).as_pointer()] * (len(methods) + 1)))
+            named = any(method.endswith("$effect") for method in methods)
+            vtable_type.set_body(
+                *([ir.IntType(8).as_pointer()] * (2 * len(methods) + 3 if named else len(methods) + 1))
+            )
         if class_type.is_opaque:
             class_type.set_body(
                 ir.IntType(64),
@@ -164,9 +167,34 @@ class ClassCodegenMixin:
                 continue
             method_type = self._substitute_type(method.type, substitutions)
             if method.type_parameters:
+                for call in self._nodes(self._ast):
+                    arguments = tuple(call.metadata.get("resolved_type_arguments", ()))
+                    signature = call.metadata.get("specialized_signature")
+                    if (
+                        call.type != ASTType.CALL_EXPRESSION
+                        or call.value != method_name
+                        or call.metadata.get("resolved_method_owner") != source_name
+                        or not arguments
+                        or not isinstance(signature, FunctionType)
+                    ):
+                        continue
+                    name = f"{class_name}.{method_name}.{self._specialized_function_suffix(arguments)}"
+                    if name not in self.module.globals:
+                        ir.Function(
+                            self.module,
+                            ir.FunctionType(
+                                self._effect_outcome_type(signature.returns)
+                                if signature.effects - {"Blocking"}
+                                else self._llvm_type(signature.returns),
+                                [class_type.as_pointer(), *[self._llvm_type(p) for p in signature.parameters[1:]]],
+                            ),
+                            name=name,
+                        )
                 continue
             function_type = ir.FunctionType(
-                self._llvm_type(method_type.returns),
+                self._effect_outcome_type(method_type.returns)
+                if method_type.effects - {"Blocking"}
+                else self._llvm_type(method_type.returns),
                 [class_type.as_pointer(), *[self._llvm_type(parameter) for parameter in method_type.parameters[1:]]],
             )
             ir.Function(self.module, function_type, name=f"{class_name}.{method_name}")
@@ -196,7 +224,10 @@ class ClassCodegenMixin:
         methods = self._class_method_order(symbol)
         vtable_type = self.module.context.get_identified_type(f"sigil.vtable.{class_name}")
         if vtable_type.is_opaque:
-            vtable_type.set_body(*([ir.IntType(8).as_pointer()] * (len(methods) + 1)))
+            named = any(method.endswith("$effect") for method in methods)
+            vtable_type.set_body(
+                *([ir.IntType(8).as_pointer()] * (2 * len(methods) + 3 if named else len(methods) + 1))
+            )
         if class_type.is_opaque:
             class_type.set_body(
                 ir.IntType(64),
@@ -216,17 +247,22 @@ class ClassCodegenMixin:
         vtable_global.global_constant = True
         self._vtable_globals[class_name] = vtable_global
         constructor = symbol.methods.get("new")
+        factory_return = (
+            self._effect_outcome_type(ClassType(class_name))
+            if self._constructor_effects(symbol) - {"Blocking"}
+            else class_type.as_pointer()
+        )
         if constructor is not None:
             parameters = tuple(
                 self._substitute_type(parameter, substitutions) for parameter in constructor.type.parameters
             )
             ir.Function(
                 self.module,
-                ir.FunctionType(class_type.as_pointer(), [self._llvm_type(parameter) for parameter in parameters]),
+                ir.FunctionType(factory_return, [self._llvm_type(parameter) for parameter in parameters]),
                 name=f"{class_name}.new",
             )
         else:
-            ir.Function(self.module, ir.FunctionType(class_type.as_pointer(), ()), name=f"{class_name}.new")
+            ir.Function(self.module, ir.FunctionType(factory_return, ()), name=f"{class_name}.new")
         for method_name in methods:
             owner_entry = next(
                 (
@@ -266,7 +302,9 @@ class ClassCodegenMixin:
                 ir.Function(
                     self.module,
                     ir.FunctionType(
-                        self._llvm_type(self._substitute_type(method.type.returns, method_substitutions)),
+                        self._effect_outcome_type(self._substitute_type(method.type.returns, method_substitutions))
+                        if method.type.effects - {"Blocking"} and method_name != "new"
+                        else self._llvm_type(self._substitute_type(method.type.returns, method_substitutions)),
                         argument_types,
                     ),
                     name=function_name,
@@ -317,7 +355,14 @@ class ClassCodegenMixin:
             if not method.is_static:
                 argument_types.insert(0, self._class_types[owner_class_name].as_pointer())
             ir.Function(
-                self.module, ir.FunctionType(self._llvm_type(signature.returns), argument_types), name=method_name
+                self.module,
+                ir.FunctionType(
+                    self._effect_outcome_type(signature.returns)
+                    if signature.effects - {"Blocking"}
+                    else self._llvm_type(signature.returns),
+                    argument_types,
+                ),
+                name=method_name,
             )
 
     def _emit_class(self, node: ASTNode, type_arguments: tuple[SemanticType, ...] = ()) -> None:
@@ -421,6 +466,8 @@ class ClassCodegenMixin:
                             source_name, member, layout_name=class_name, substitutions=substitutions
                         )
                     continue
+                if self._method_owner(source_name, method.name) != owner_name:
+                    continue
                 method_specializations: set[tuple[SemanticType, ...]] = set()
                 for call in self._nodes(self._ast):
                     arguments = tuple(call.metadata.get("resolved_type_arguments", ()))
@@ -473,14 +520,13 @@ class ClassCodegenMixin:
         has_required_fields = any(
             self._class_defaults.get(class_name, {}).get(name) is None and not isinstance(field_type, OptionType)
             for name, field_type in self._class_field_types[class_name].items()
+            if name in symbol.attributes
         )
-        if (
-            self._module_name is not None
-            and symbol.methods.get("new") is None
-            and not symbol.is_abstract
-            and not has_required_fields
-        ):
-            self._emit_implicit_class_constructor(class_name, symbol, substitutions)
+        if symbol.methods.get("new") is None and not symbol.is_abstract and not has_required_fields:
+            if self._constructor_effects(symbol) - {"Blocking"}:
+                self._emit_cps_implicit_constructor(class_name, self._class_types[class_name], symbol)
+            elif self._module_name is not None:
+                self._emit_implicit_class_constructor(class_name, symbol, substitutions)
 
     def _class_method_order(self, symbol: object) -> list[str]:
         """Return unique method names in concrete MRO order."""
@@ -532,7 +578,14 @@ class ClassCodegenMixin:
                     slot = f"{root}::{method_name}.{self._specialized_function_suffix(arguments)}"
                     if slot not in methods:
                         methods.append(slot)
-        return methods
+        effectful = any(
+            method.type.effects - {"Blocking"}
+            for owner in getattr(symbol, "mro", ()) or (getattr(symbol, "name", ""),)
+            if (owner_symbol := self._class_mro_symbol(symbol, owner)) is not None
+            for name, method in owner_symbol.methods.items()
+            if name != "new" and not method.is_static
+        )
+        return [slot for method in methods for slot in (method, f"{method}$effect")] if effectful else methods
 
     def _class_mro_symbol(self, class_symbol: object, owner_name: str):
         if getattr(class_symbol, "name", None) == owner_name:
@@ -541,6 +594,15 @@ class ClassCodegenMixin:
         if owner_name in base_symbols:
             return base_symbols[owner_name]
         return self._analysis["symbols"].get(owner_name)
+
+    def _vtable_method_key(self, name: str):
+        data = bytearray(name.encode("utf-8")) + b"\0"
+        array = ir.ArrayType(ir.IntType(8), len(data))
+        key = ir.GlobalVariable(self.module, array, name=f".sigil.vtable.key.{len(self.module.globals)}")
+        key.linkage = "private"
+        key.global_constant = True
+        key.initializer = ir.Constant(array, data)
+        return key.bitcast(ir.IntType(8).as_pointer())
 
     def _emit_vtable(self, class_name: str) -> None:
         """Emit a class vtable global."""
@@ -552,7 +614,18 @@ class ClassCodegenMixin:
         if not isinstance(destructor, ir.Function):
             raise self._error(f"Missing class destructor '{class_name}.__destroy'")
         values.append(destructor.bitcast(byte_pointer))
+        named = any(key.endswith("$effect") for key in self._vtable_slots[class_name])
+        if named:
+            marker = self.module.globals.get("sigil_vtable_marker")
+            if marker is None:
+                marker = ir.GlobalVariable(self.module, ir.IntType(8), name="sigil_vtable_marker")
+                marker.global_constant = True
+            values.append(marker.bitcast(byte_pointer))
         for method_key in self._vtable_slots[class_name]:
+            key = method_key
+            effect_slot = method_key.endswith("$effect")
+            if effect_slot:
+                method_key = method_key.removesuffix("$effect")
             root, separator, method_key = method_key.partition("::")
             if not separator:
                 method_key = root
@@ -592,7 +665,12 @@ class ClassCodegenMixin:
                 function_name = f"{owner_layout_name}.{method_name}.{method_suffix}"
             elif method_suffix and owner and not specialized:
                 function_name = f"{class_name}.{method_name}.{method_suffix}"
-            function = self.module.globals.get(specialized or function_name) if owner else None
+            function = (
+                self.module.globals.get(specialized or function_name)
+                or self.module.globals.get(f"{owner_layout_name}.{method_name}")
+                if owner
+                else None
+            )
             if function is None and owner and method_suffix:
                 inherited_name = f"{owner_layout_name}.{method_name}.{method_suffix}"
                 function = self.module.globals.get(inherited_name)
@@ -624,14 +702,68 @@ class ClassCodegenMixin:
                         function = ir.Function(
                             self.module,
                             ir.FunctionType(
-                                self._llvm_type(self._substitute_type(method.type.returns, substitutions)),
+                                self._effect_outcome_type(self._substitute_type(method.type.returns, substitutions))
+                                if method.type.effects - {"Blocking"} and method_name != "new"
+                                else self._llvm_type(self._substitute_type(method.type.returns, substitutions)),
                                 argument_types,
                             ),
                             name=inherited_name,
                         )
             if not isinstance(function, ir.Function):
                 raise self._error(f"Missing vtable method '{class_name}.{method_name}'")
+            selected = owner_symbol.methods.get(method_name) if owner_symbol is not None else None
+            if (
+                effect_slot
+                and selected is not None
+                and not selected.is_static
+                and not selected.type.effects - {"Blocking"}
+            ):
+                inherited = self._effectful_base_method_contract(source_name, method_name)
+                if inherited is not None:
+                    source_symbol = self._class_symbol_by_name(source_name)
+                    contract_owner = next(
+                        base_name
+                        for base_name in source_symbol.mro[1:]
+                        if (base := self._class_mro_symbol(source_symbol, base_name)) is not None
+                        and base.methods.get(method_name) is inherited
+                    )
+                    substitutions = self._mro_substitutions(source_name, class_bindings).get(contract_owner, {})
+                    if method_suffix and inherited.type_parameters:
+                        arguments = next(
+                            (
+                                tuple(call.metadata["resolved_type_arguments"])
+                                for call in self._nodes(self._ast)
+                                if call.type == ASTType.CALL_EXPRESSION
+                                and call.value == method_name
+                                and call.metadata.get("resolved_type_arguments")
+                                and self._specialized_function_suffix(tuple(call.metadata["resolved_type_arguments"]))
+                                == method_suffix
+                            ),
+                            next(
+                                (
+                                    arguments
+                                    for arguments in self._analysis.get("module_class_method_specializations", {})
+                                    .get(source_name, {})
+                                    .get(method_name, ())
+                                    if self._specialized_function_suffix(arguments) == method_suffix
+                                ),
+                                (),
+                            ),
+                        )
+                        if arguments:
+                            substitutions = {
+                                **substitutions,
+                                **dict(zip(inherited.type_parameters, arguments, strict=True)),
+                            }
+                    contract_return = self._substitute_type(inherited.type.returns, substitutions)
+                    function = self._emit_pure_effect_override_adapter(
+                        function, contract_return, class_name, method_key
+                    )
+            if named:
+                values.append(self._vtable_method_key(key))
             values.append(function.bitcast(byte_pointer))
+        if named:
+            values.append(ir.Constant(byte_pointer, None))
         global_value = self._vtable_globals[class_name]
         global_value.initializer = ir.Constant(vtable_type, values)
 
@@ -790,6 +922,8 @@ class ClassCodegenMixin:
                 ClassCodegenMixin._substitute_type(semantic_type.returns, substitutions),
                 semantic_type.parameter_names,
                 semantic_type.defaults,
+                semantic_type.effects,
+                semantic_type.default_effects,
             )
         if isinstance(semantic_type, GenericType):
             return GenericType(
@@ -835,7 +969,7 @@ class ClassCodegenMixin:
         self,
         concrete_name: str,
         owner_index: int,
-        values: dict[str, ASTNode],
+        values: dict[str | tuple[str, str], ASTNode],
     ) -> None:
         """Emit one owner constructor in a concrete class chain."""
         source_name = self._class_source_name(concrete_name)
@@ -882,7 +1016,7 @@ class ClassCodegenMixin:
             )
         )
         for parameter, parameter_type in zip(parameters, parameter_types, strict=True):
-            value = values.get(parameter.name) or parameter.default
+            value = values.get((owner_name, parameter.name)) or values.get(parameter.name) or parameter.default
             if value is None:
                 value = self._class_defaults.get(owner_name, {}).get(parameter.name)
             if value is None:
@@ -909,7 +1043,9 @@ class ClassCodegenMixin:
         self._constructor_values = previous_values
         self._constructor_inline_exit = previous_exit
 
-    def _emit_constructor_chain(self, concrete_name: str, owner_index: int, values: dict[str, ASTNode]) -> None:
+    def _emit_constructor_chain(
+        self, concrete_name: str, owner_index: int, values: dict[str | tuple[str, str], ASTNode]
+    ) -> None:
         """Emit remaining constructors in concrete MRO order."""
         source_name = self._class_source_name(concrete_name)
         for index in range(owner_index, len(self._analysis["symbols"][source_name].mro)):
@@ -946,16 +1082,99 @@ class ClassCodegenMixin:
         argument_types = [self._llvm_type(parameter) for parameter in method_types]
         if not is_static:
             argument_types.insert(0, class_type.as_pointer())
-        return_type = (
-            class_type.as_pointer()
+        semantic_return = self._substitute_type(symbol.type.returns, substitutions or {})
+        constructor_signature = (
+            replace(
+                self._substitute_type(symbol.type, substitutions or {}),
+                effects=self._constructor_effects(self._analysis["symbols"][symbol_name]),
+            )
             if is_constructor
-            else self._llvm_type(self._substitute_type(symbol.type.returns, substitutions or {}))
+            else None
+        )
+        effectful_constructor = is_constructor and bool(constructor_signature.effects - {"Blocking"})
+        return_type = (
+            self._effect_outcome_type(ClassType(layout_name))
+            if effectful_constructor
+            else class_type.as_pointer()
+            if is_constructor
+            else self._effect_outcome_type(semantic_return)
+            if symbol.type.effects - {"Blocking"}
+            else self._llvm_type(semantic_return)
         )
         function_type = ir.FunctionType(return_type, argument_types)
         function_name = function_name or (
             f"{layout_name}.__construct" if is_constructor else f"{layout_name}.{declaration.name}"
         )
         function = ir.Function(self.module, function_type, name=function_name)
+        if effectful_constructor:
+            previous_substitutions = self._type_substitutions
+            self._type_substitutions = substitutions or {}
+            try:
+                if not self._emit_cps_constructor_entry(node, function, constructor_signature, class_name, layout_name):
+                    raise self._error("Continuation lowering requires a supported effectful constructor body")
+            finally:
+                self._type_substitutions = previous_substitutions
+            self._emit_constructor_factory(layout_name, class_type, function, method_types)
+            return
+        if not is_constructor and symbol.type.effects - {"Blocking"}:
+            signature = self._substitute_type(symbol.type, substitutions or {})
+            if (
+                not is_static
+                and declaration.params
+                and declaration.params[0].name == "self"
+                and isinstance(signature, FunctionType)
+            ):
+                signature = FunctionType(
+                    signature.name,
+                    (ClassType(layout_name), *signature.parameters[1:]),
+                    signature.returns,
+                    signature.parameter_names,
+                    signature.defaults,
+                    signature.effects,
+                    signature.default_effects,
+                )
+            previous_substitutions = self._type_substitutions
+            previous_owner_index = self._method_owner_index
+            layout_source = self._class_source_name(layout_name)
+            self._method_owner_index = self._analysis["symbols"][layout_source].mro.index(class_name.split(".", 1)[0])
+            self._type_substitutions = substitutions or {}
+            try:
+                references = list(self._nodes(node.children))
+                for statement in node.children:
+                    if statement.type == ASTType.TRY_STATEMENT:
+                        references.extend(self._nodes(statement.value))
+                if is_static or not any(
+                    child.type in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS} and child.value in {"self", "super"}
+                    for child in references
+                ):
+                    method_signature = (
+                        signature
+                        if is_static
+                        else replace(
+                            signature,
+                            parameters=method_types,
+                            parameter_names=tuple(parameter.name for parameter in parameters),
+                            defaults=signature.defaults[1:],
+                            default_effects=signature.default_effects[1:],
+                        )
+                    )
+                    source = ASTNode(
+                        ASTType.FUNCTION_DECLARATION,
+                        replace(declaration, params=list(parameters)),
+                        node.children,
+                        node.token,
+                    )
+                    if self._emit_simple_effect_entry(source, function, method_signature):
+                        return
+                else:
+                    source = ASTNode(ASTType.FUNCTION_DECLARATION, declaration, node.children, node.token)
+                    if self._emit_scalar_expression_entry(source, function, signature, argument_offset=0):
+                        return
+                    if self._emit_linear_cps_entry(source, function, signature, argument_offset=0):
+                        return
+            finally:
+                self._type_substitutions = previous_substitutions
+                self._method_owner_index = previous_owner_index
         self._builder = ir.IRBuilder(function.append_basic_block("entry"))
         self._locals = {}
         self._local_semantic_types = {}
@@ -1031,18 +1250,30 @@ class ClassCodegenMixin:
                 self._retain_managed(argument, parameter_type)
             self._track_managed_local(slot, parameter_type)
         previous_substitutions = self._type_substitutions
+        previous_effect_signature = getattr(self, "_current_effect_signature", None)
+        self.__dict__["_current_effect_signature"] = (
+            signature if not is_constructor and symbol.type.effects - {"Blocking"} else None
+        )
         self._type_substitutions = substitutions or {}
         try:
             emitted_return = self._emit_function_block(node.children, f"{class_name}.{declaration.name}")
         finally:
             self._type_substitutions = previous_substitutions
+            self.__dict__["_current_effect_signature"] = previous_effect_signature
         if not emitted_return:
             if is_constructor:
                 self._release_lists()
                 self._builder.ret(self._builder.load(self._locals["self"], name="implicit_self"))
             elif self._current_return_type == NONE:
                 self._release_lists()
-                self._builder.ret_void()
+                if symbol.type.effects - {"Blocking"}:
+                    outcome_type = self._effect_outcome_type(NONE)
+                    outcome = self._builder.insert_value(
+                        ir.Constant(outcome_type, None), ir.Constant(ir.IntType(8), 0), 0
+                    )
+                    self._builder.ret(self._builder.insert_value(outcome, ir.Constant(ir.IntType(8), 0), 1))
+                else:
+                    self._builder.ret_void()
             else:
                 raise self._error(f"Method '{class_name}.{declaration.name}' has no supported return")
         if is_constructor:
@@ -1050,7 +1281,7 @@ class ClassCodegenMixin:
 
     def _emit_constructor_factory(self, class_name, class_type, initializer, parameter_types) -> None:
         """Emit a constructor factory that allocates and initializes an instance."""
-        return_type = class_type.as_pointer()
+        return_type = initializer.function_type.return_type
         factory = ir.Function(
             self.module,
             ir.FunctionType(return_type, [self._llvm_type(parameter) for parameter in parameter_types]),
@@ -1086,8 +1317,15 @@ class ClassCodegenMixin:
                 instance, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 2)], inbounds=True
             ),
         )
+        if return_type != class_type.as_pointer():
+            for field_name, field_type in self._class_field_types[class_name].items():
+                index = self._class_fields[class_name][field_name] + 3
+                slot = self._builder.gep(instance, (ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), index)))
+                self._builder.store(ir.Constant(self._llvm_type(field_type), None), slot)
         arguments = [instance, *list(factory.args)]
         result = self._builder.call(initializer, arguments, name="construct")
+        if return_type != class_type.as_pointer():
+            self._release_managed(instance, ClassType(class_name))
         self._builder.ret(result)
 
     def _method_owner(self, class_name: str, method_name: str) -> str | None:

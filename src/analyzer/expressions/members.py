@@ -49,7 +49,9 @@ class MemberExpressionAnalyzerMixin:
             if method is None or member.type != ASTType.CALL_EXPRESSION:
                 self._raise_error(f"Unknown super member '{member.value}'", member)
             self._validate_class_member_visibility(base, str(member.value), method, member, "method")
+            member.metadata["resolved_method_owner"] = self._method_owner(base, str(member.value))
             self._check_call(member, method.type, bound=not method.is_static)
+            self._check_effects(method.type.effects, member)
             self._record_type(member, method.type.returns)
             self._record_type(node, method.type.returns)
             return node
@@ -273,13 +275,7 @@ class MemberExpressionAnalyzerMixin:
                 target.metadata["specialized_signature"] = result_type
             self._record_type(member, result_type)
         else:
-            result_type = (
-                symbol.type
-                if isinstance(symbol, FunctionSymbol)
-                else symbol.type.returns
-                if isinstance(symbol.type, FunctionType)
-                else symbol.type
-            )
+            result_type = symbol.type
         self._record_type(node, result_type)
         if not isinstance(symbol, ModuleSymbol):
             node.metadata["module_member"] = True
@@ -340,12 +336,16 @@ class MemberExpressionAnalyzerMixin:
                             return self._call_indexed_junction_field(node, member)
                     self._raise_error(f"Unknown member '{member_name}' on '{protocol.name}'", member)
                 signature = self._substitute_type(method.type, bindings)
+                member.metadata["resolved_method_owner"] = protocol.name
+                member.metadata["specialized_signature"] = signature
+                member.metadata["default_type_substitutions"] = bindings
                 unbound = self._unbound_associated_type(signature.returns)
                 if unbound is not None:
                     self._raise_error(
                         f"Protocol '{protocol.name}' requires an associated type binding for '{unbound.name}'", member
                     )
                 self._check_call(member, signature, bound=True)
+                self._check_effects(signature.effects, member)
                 self._record_type(member, signature.returns)
                 self._record_type(node, signature.returns)
                 return node
@@ -383,7 +383,11 @@ class MemberExpressionAnalyzerMixin:
                             return self._call_indexed_junction_field(node, member)
                     self._raise_error(f"Unknown member '{member_name}' on '{protocol.name}'", member)
                 signature = self._substitute_type(method.type, bindings)
+                member.metadata["resolved_method_owner"] = protocol.name
+                member.metadata["specialized_signature"] = signature
+                member.metadata["default_type_substitutions"] = bindings
                 self._check_call(member, signature, bound=True)
+                self._check_effects(signature.effects, member)
                 self._record_type(member, signature.returns)
                 self._record_type(node, signature.returns)
                 return node
@@ -478,6 +482,7 @@ class MemberExpressionAnalyzerMixin:
                 signature = self._specialize_call(member, signature, method)
                 member.metadata["virtual_slot_root"] = self._virtual_method_root(class_symbol, member_name)
             self._check_call(member, signature, bound=not method.is_static)
+            self._check_effects(signature.effects, member)
             self._record_type(member, signature.returns)
             self._record_type(node, signature.returns)
             return node

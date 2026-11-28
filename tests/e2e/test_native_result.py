@@ -979,7 +979,7 @@ def test_native_return_runs_finally_before_releasing_managed_local(tmp_path: Pat
     assert result.stdout == "7\ntrue\n"
 
 
-def test_native_terminal_finally_return_releases_loop_local_list(tmp_path: Path) -> None:
+def test_native_break_finally_reads_loop_local_list(tmp_path: Path) -> None:
     result = run_program(
         tmp_path,
         """
@@ -989,7 +989,7 @@ def test_native_terminal_finally_return_releases_loop_local_list(tmp_path: Path)
                 try:
                     break
                 finally:
-                    return Ok(values.get(0))
+                    print(values.get(0))
             return Ok(0)
 
         fn main() -> None:
@@ -1000,10 +1000,10 @@ def test_native_terminal_finally_return_releases_loop_local_list(tmp_path: Path)
     )
 
     assert result.returncode == 0, result.stderr
-    assert result.stdout == "true\n"
+    assert result.stdout == "7\nfalse\n"
 
 
-def test_native_terminal_finally_return_releases_loop_local_result(tmp_path: Path) -> None:
+def test_native_break_finally_reads_loop_local_result(tmp_path: Path) -> None:
     result = run_program(
         tmp_path,
         """
@@ -1013,7 +1013,7 @@ def test_native_terminal_finally_return_releases_loop_local_result(tmp_path: Pat
                 try:
                     break
                 finally:
-                    return Ok(wrapped == Ok([7]) ? 7 : 0)
+                    print(wrapped == Ok([7]))
             return Ok(0)
 
         fn main() -> None:
@@ -1024,7 +1024,7 @@ def test_native_terminal_finally_return_releases_loop_local_result(tmp_path: Pat
     )
 
     assert result.returncode == 0, result.stderr
-    assert result.stdout == "true\n"
+    assert result.stdout == "true\nfalse\n"
 
 
 def test_native_result_break_runs_finally_before_leaving_loop(tmp_path: Path) -> None:

@@ -380,6 +380,7 @@ class ExpressionAnalyzerMixin(
                     self._raise_error(f"Cannot assign to non-variable module member '{member_name}'", left)
                 if not symbol.is_mutable:
                     self._raise_error(f"Cannot assign to constant module member '{member_name}'", left)
+                symbol.reassigned = True
                 if assignment_operator == "=" and symbol.is_initialized:
                     self._raise_error("Cannot initialize an initialized variable with '='", node)
                 if assignment_operator == ":=" and not symbol.is_initialized:
@@ -518,8 +519,11 @@ class ExpressionAnalyzerMixin(
         symbol = self.current_scope.lookup(left.value)
         if symbol is None:
             self._raise_error(f"Undefined variable '{left.value}'", left)
+        left.metadata["resolved_symbol"] = symbol
         if isinstance(symbol, VariableSymbol) and not symbol.is_mutable:
             self._raise_error(f"Cannot assign to constant variable '{left.value}'", left)
+        if isinstance(symbol, VariableSymbol):
+            symbol.reassigned = True
         if getattr(symbol, "codegen_name", None) is not None:
             left.metadata["codegen_name"] = symbol.codegen_name
         assignment_operator = node.token.value if node.token is not None else "="
@@ -576,6 +580,8 @@ class ExpressionAnalyzerMixin(
         return node
 
     def _visit_TryExpression(self, node: ASTNode) -> ASTNode:
+        if self._in_finally and not self._finally_catch_depth:
+            self._raise_error("try in finally requires an exhaustive catch", node, TypeMismatchError, code="E0300")
         previous_expected = self._expected_expression_type
         expected_return = self._function_return_types[-1] if self._function_return_types else None
         if isinstance(expected_return, ResultType) and previous_expected is not None:
@@ -615,13 +621,14 @@ class ExpressionAnalyzerMixin(
             if value_type in {STRING, BOOL, BYTE, CHAR, INT8, INT32, INT64, FLOAT32, FLOAT64, COMPLEX}:
                 continue
             if isinstance(value_type, ClassType):
-                if child.type != ASTType.IDENTIFIER:
+                if child.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
                     self._raise_error("string interpolation requires a class identifier", child)
                 symbol = self.current_scope.lookup(value_type.name)
                 if not isinstance(symbol, ClassSymbol) or not _has_stringable_method(symbol):
                     self._raise_error(
                         f"class '{value_type.name}' must implement Stringable.to_string() for interpolation", child
                     )
+                self._check_effects(symbol.methods["to_string"].type.effects, child)
                 continue
             self._raise_error(f"string interpolation does not support value type {value_type}", child)
         self._record_type(node, STRING)
@@ -630,6 +637,7 @@ class ExpressionAnalyzerMixin(
     def _visit_LambdaExpression(self, node: ASTNode) -> ASTNode:
         """Analyze a lambda expression in its parameter scope."""
         declaration = node.value
+        self._validate_effect_names(node)
         descendants = list(node.children)
         for child in descendants:
             descendants.extend(child.children)
@@ -671,12 +679,26 @@ class ExpressionAnalyzerMixin(
         self._function_return_types.append(return_type)
         self._loop_depth = 0
         previous_expected = self._expected_expression_type
+        previous_effects = self._current_effects
+        self._current_effects = self._canonical_effects(declaration.effects)
+        previous_clauses = self._effect_clauses
+        self._effect_clauses = []
+        previous_handlers = self._effect_handlers
+        self._effect_handlers = []
+        self._inferred_effects.append(set())
         self._expected_expression_type = return_type
+        previous_finally = self._in_finally
+        self._in_finally = False
         try:
             for child in node.children:
                 self._safe_visit(child)
         finally:
+            self._in_finally = previous_finally
             self._expected_expression_type = previous_expected
+            self._current_effects = previous_effects
+            self._effect_clauses = previous_clauses
+            self._effect_handlers = previous_handlers
+            inferred_effects = self._inferred_effects.pop()
         self._function_return_types.pop()
         self._loop_depth = previous_loop_depth
         self._leave_scope(previous_scope)
@@ -688,6 +710,7 @@ class ExpressionAnalyzerMixin(
                 return_type,
                 tuple(param.name for param in declaration.params),
                 tuple(param.default for param in declaration.params),
+                self._canonical_effects(declaration.effects) | inferred_effects,
             ),
         )
         return node
@@ -818,7 +841,7 @@ class ExpressionAnalyzerMixin(
         require_named: bool = False,
     ) -> list[ASTNode]:
         """Bind positional and named arguments to a signature."""
-        has_receiver = bound and signature.parameter_names and signature.parameter_names[0] == "self"
+        has_receiver = bool(bound and signature.parameter_names and signature.parameter_names[0] == "self")
         parameters = signature.parameters[1:] if has_receiver and signature.parameters else signature.parameters
         names = signature.parameter_names[1:] if has_receiver else signature.parameter_names
         defaults = signature.defaults[1:] if has_receiver else signature.defaults
@@ -896,11 +919,23 @@ class ExpressionAnalyzerMixin(
                         code="E0306",
                         help=f"Provide argument '{names[index]}'",
                     )
+                callable_symbol = node.metadata.get("resolved_symbol")
+                if isinstance(callable_symbol, VariableSymbol) and callable_symbol.is_mutable:
+                    if index + int(has_receiver) < len(signature.default_effects):
+                        self._check_effects(signature.default_effects[index + int(has_receiver)], node)
+                    if id(node) not in self._queued_callable_default_checks:
+                        self._queued_callable_default_checks.add(id(node))
+                        self._pending_callable_default_checks.append((node, callable_symbol))
                 bound_arguments[index] = default
             argument = bound_arguments[index]
-            if not self._is_assignable(expected, self._node_type(argument), argument):
+            argument_type = self._node_type(argument)
+            if not supplied[index]:
+                argument_type = self._substitute_type(
+                    argument_type, node.metadata.get("default_type_substitutions", {})
+                )
+            if not self._is_assignable(expected, argument_type, argument):
                 self._raise_error(
-                    f"Argument {index + 1} expects {expected}, got {self._node_type(argument)}",
+                    f"Argument {index + 1} expects {expected}, got {argument_type}",
                     argument,
                     TypeMismatchError,
                     code="E0307",
@@ -911,6 +946,9 @@ class ExpressionAnalyzerMixin(
             self._raise_error("Multiple-inheritance super requires named arguments", node)
         node.metadata["bound_arguments"] = bound_arguments
         node.metadata["bound_argument_defaults"] = [not value for value in supplied]
+        for index, omitted in enumerate(node.metadata["bound_argument_defaults"]):
+            if omitted and index + int(has_receiver) < len(signature.default_effects):
+                self._check_effects(signature.default_effects[index + int(has_receiver)], node)
         node.metadata["bound_argument_names"] = names
         node.metadata["bound_argument_types"] = parameters
         node.metadata["bound_argument_source_indices"] = source_indices

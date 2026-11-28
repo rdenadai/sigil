@@ -138,7 +138,8 @@ def test_record_annotation_validates_generic_bounds() -> None:
     rejects(
         """
         protocol Sized:
-            fn size(self) -> int32
+            fn size(self) -> int32:
+                ...
 
         record Box[T: Sized]:
             value: T
@@ -355,7 +356,8 @@ def test_record_does_not_conform_to_method_protocol() -> None:
     rejects(
         """
         protocol Display:
-            fn show(self) -> string
+            fn show(self) -> string:
+                ...
 
         record Name:
             value: string
@@ -447,7 +449,8 @@ def test_record_literal_checks_explicit_type_parameter_bounds() -> None:
     rejects(
         """
         protocol Sized:
-            fn size(self) -> int32
+            fn size(self) -> int32:
+                ...
 
         record Box[T: Sized]:
             value: T
@@ -463,7 +466,8 @@ def test_record_literal_checks_inferred_type_parameter_bounds() -> None:
     rejects(
         """
         protocol Sized:
-            fn size(self) -> int32
+            fn size(self) -> int32:
+                ...
 
         record Box[T: Sized]:
             value: T

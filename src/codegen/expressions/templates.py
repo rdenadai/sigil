@@ -27,7 +27,7 @@ class StringTemplateCodegenMixin:
             pieces.append(piece)
 
         pointer = ir.IntType(8).as_pointer()
-        storage = self._builder.alloca(ir.ArrayType(pointer, len(pieces)), name="template_pieces")
+        storage = self._entry_alloca(ir.ArrayType(pointer, len(pieces)), "template_pieces")  # type: ignore[attr-defined]
         for index, piece in enumerate(pieces):
             slot = self._builder.gep(
                 storage, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), index)], inbounds=True
@@ -47,7 +47,8 @@ class StringTemplateCodegenMixin:
             name="string_template",
         )
         for child, piece in zip(node.children, pieces, strict=True):
-            if child.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
+            child_type = self._analysis["node_types"].get(id(child))
+            if child_type != STRING or child.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
                 self._release_managed(piece, STRING)
         return result
 
@@ -56,8 +57,10 @@ class StringTemplateCodegenMixin:
         return self._cast_to_string(value, cast_node)
 
     def _emit_stringable(self, node: ASTNode, semantic_type: ClassType) -> ir.Value:
-        if node.type != ASTType.IDENTIFIER:
+        if node.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
             raise self._error("string interpolation requires a Stringable class value")
         call = ASTNode(type=ASTType.CALL_EXPRESSION, value="to_string", children=[], token=node.token)
         member = ASTNode(type=ASTType.CLASS_MEMBER_ACCESS, value=node.value, children=[call], token=node.token)
+        if node.type == ASTType.CLASS_MEMBER_ACCESS:
+            return self._emit_member_access(member, self._emit_expression(node), semantic_type)
         return self._emit_member_access(member)

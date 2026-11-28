@@ -197,6 +197,20 @@ def test_check_json_includes_parser_errors(
     assert any(d["stage"] == "parser" and d["line"] is not None for d in payload["diagnostics"])
 
 
+@pytest.mark.parametrize("suffix", ["", "        print('wrong indentation')\n"])
+def test_check_json_reports_incomplete_handler_clause(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], suffix: str
+) -> None:
+    # docs/examples/04-expert/20-effects.sl: incomplete clauses produce diagnostics.
+    patch_toolchain(monkeypatch)
+    source = tmp_path / "bad.sl"
+    source.write_text("fn main() -> None:\n    handle choose():\n        effect Choice.pick():\n" + suffix)
+    rc = run_main(monkeypatch, str(source), "--check", "--format=json")
+    assert rc == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert any(diagnostic["stage"] == "parser" for diagnostic in payload["diagnostics"])
+
+
 def test_check_json_includes_lexer_errors(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -335,7 +349,7 @@ def test_check_json_rejects_members_without_type_ops(
         ),
         (
             "protocol Producer:\n    type Item\n"
-            "    fn first(self) -> Item\n    fn second(self) -> Item\n"
+            "    fn first(self) -> Item:\n        ...\n    fn second(self) -> Item:\n        ...\n"
             "class Wrong:\n"
             "    fn first(self) -> int32:\n        return 1\n"
             "    fn second(self) -> string:\n        return ''\n"
@@ -345,7 +359,7 @@ def test_check_json_rejects_members_without_type_ops(
         ),
         (
             "protocol Producer:\n    type Item\n"
-            "    fn first(self) -> Item\n    fn second(self) -> Item\n"
+            "    fn first(self) -> Item:\n        ...\n    fn second(self) -> Item:\n        ...\n"
             "class Wrong:\n"
             "    fn first(self) -> int32:\n        return 1\n"
             "    fn second(self) -> string:\n        return ''\n"

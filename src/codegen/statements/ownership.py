@@ -240,6 +240,7 @@ class OwnershipCodegenMixin:
                 ASTType.UNARY_EXPRESSION,
                 ASTType.TERNARY_EXPRESSION,
                 ASTType.TRY_EXPRESSION,
+                ASTType.HANDLE_EXPRESSION,
             }:
                 value = self._emit_expression(
                     statement, self._current_return_type if statement.type == ASTType.TRY_EXPRESSION else None

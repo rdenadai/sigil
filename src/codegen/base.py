@@ -105,7 +105,7 @@ class CodegenBase:
         self._constructor_owner_index: int | None = None
         self._constructor_inline = False
         self._constructor_executed: set[int] = set()
-        self._constructor_values: dict[str, ASTNode] = {}
+        self._constructor_values: dict[str | tuple[str, str], ASTNode] = {}
         self._constructor_initialized_fields: set[str] = set()
         self._constructor_inline_exit = None
         self._method_owner_index: int | None = None
@@ -153,6 +153,10 @@ class CodegenBase:
                 self._decorator_declaration_indices[id(declaration)] = len(self._decorator_declaration_indices)
             body.append(declaration)
         self._ast["body"] = body
+        self._effect_function_sources = {
+            node.value.name: node for node in body if node.type == ASTType.FUNCTION_DECLARATION
+        }
+        self._effect_reaching_perform = None
         for declaration in body:
             if declaration.type != ASTType.CLASS_DECLARATION or id(declaration) not in self._decorator_chains:
                 continue
@@ -235,6 +239,7 @@ class CodegenBase:
                 slot.initializer = ir.Constant(callable_type, None)
                 self._decorated_function_slots[function_name] = slot
                 self._decorated_function_signatures[function_name] = symbol.type
+        self._emit_record_protocol_witnesses()
         for node in self._ast.get("body", []):
             if node.type == ASTType.CLASS_DECLARATION:
                 symbol = self._analysis["symbols"].get(node.value)
@@ -263,13 +268,45 @@ class CodegenBase:
             if node.type == ASTType.FUNCTION_DECLARATION:
                 declaration = node.value
                 symbol = self._analysis["symbols"].get(declaration.name)
+                original_signature = node.metadata.get("original_signature") or getattr(symbol, "type", None)
+                type_parameters = getattr(symbol, "type_parameters", ())
+                if (
+                    isinstance(original_signature, FunctionType)
+                    and bool(original_signature.effects - {"Blocking"})
+                    and (self._function_has_perform(node) or self._function_has_indirect_effect(node))
+                ) and (type_parameters or not self._function_cps_forwardable(node)):
+                    function_name = getattr(symbol, "codegen_name", None) or declaration.name
+                    if type_parameters:
+                        previous = self._type_substitutions
+                        try:
+                            for arguments, signature in self._generic_function_specializations(
+                                declaration.name
+                            ).items():
+                                self._type_substitutions = dict(zip(type_parameters, arguments, strict=True))
+                                specialized_name = self._specialized_function_name(function_name, arguments)
+                                if id(node) in self._decorator_chains:
+                                    specialized_name = f"{specialized_name}.__decorated_original"
+                                if self._function_cps_forwardable(node):
+                                    self._emit_function(node, signature, specialized_name, self._type_substitutions)
+                                else:
+                                    self._emit_effect_trap(node, specialized_name, signature)
+                        finally:
+                            self._type_substitutions = previous
+                    else:
+                        target_name = (
+                            f"{function_name}.__decorated_original"
+                            if id(node) in self._decorator_chains
+                            else function_name
+                        )
+                        self._emit_effect_trap(node, target_name, original_signature)
+                    continue
                 function_name = getattr(symbol, "codegen_name", None) or declaration.name
                 type_parameters = getattr(symbol, "type_parameters", ())
                 if not type_parameters:
                     target_name = (
                         f"{function_name}.__decorated_original" if id(node) in self._decorator_chains else function_name
                     )
-                    self._emit_function(node, function_name=target_name)
+                    self._emit_function(node, original_signature, function_name=target_name)
                     continue
                 function_specializations = self._generic_function_specializations(declaration.name)
                 for function_type_arguments, signature in function_specializations.items():
@@ -475,6 +512,36 @@ class CodegenBase:
                 local_decorators[id(target)] = (target, tuple(chain))
 
         for call in nodes:
+            substitutions = call.metadata.get("default_type_substitutions", {})
+            for default, omitted in zip(
+                call.metadata.get("bound_arguments", ()),
+                call.metadata.get("bound_argument_defaults", ()),
+                strict=False,
+            ):
+                if not omitted:
+                    continue
+                for nested in self._nodes(default):
+                    arguments = nested.metadata.get("resolved_type_arguments")
+                    signature = nested.metadata.get("specialized_signature")
+                    if (
+                        nested.type not in {ASTType.CALL_EXPRESSION, ASTType.IDENTIFIER}
+                        or not arguments
+                        or signature is None
+                    ):
+                        continue
+                    arguments = tuple(
+                        self._substitute_type(argument, substitutions)  # type: ignore[attr-defined]
+                        for argument in arguments
+                    )
+                    if any(self._contains_unresolved_type(argument) for argument in arguments):
+                        continue
+                    signature = self._substitute_type(signature, substitutions)  # type: ignore[attr-defined]
+                    name = str(nested.value)
+                    local_symbol = self._analysis["symbols"].get(name)
+                    if nested.metadata.get("codegen_name") != getattr(local_symbol, "codegen_name", None):
+                        continue
+                    all_specializations.setdefault(name, {})[arguments] = signature
+                    pending.append((name, arguments, signature))
             arguments = call.metadata.get("resolved_type_arguments")
             signature = call.metadata.get("specialized_signature")
             if call.type not in {ASTType.CALL_EXPRESSION, ASTType.IDENTIFIER} or not arguments or signature is None:
@@ -483,6 +550,9 @@ class CodegenBase:
             if any(self._contains_unresolved_type(argument) for argument in arguments):
                 continue
             name = str(call.value)
+            local_symbol = self._analysis["symbols"].get(name)
+            if call.metadata.get("codegen_name") != getattr(local_symbol, "codegen_name", None):
+                continue
             all_specializations.setdefault(name, {})[arguments] = signature
             pending.append((name, arguments, signature))
             local_target = local_decorators.get(call.metadata.get("function_declaration_id"))
@@ -499,6 +569,40 @@ class CodegenBase:
                 zip(getattr(self._analysis["symbols"][owner_name], "type_parameters", ()), type_arguments, strict=True)
             )
             for call in self._nodes(declaration):
+                default_substitutions = {
+                    name: self._substitute_type(kind, substitutions)  # type: ignore[attr-defined]
+                    for name, kind in call.metadata.get("default_type_substitutions", {}).items()
+                }
+                for default, omitted in zip(
+                    call.metadata.get("bound_arguments", ()),
+                    call.metadata.get("bound_argument_defaults", ()),
+                    strict=False,
+                ):
+                    if not omitted:
+                        continue
+                    for nested in self._nodes(default):
+                        arguments = nested.metadata.get("resolved_type_arguments")
+                        signature = nested.metadata.get("specialized_signature")
+                        if (
+                            nested.type not in {ASTType.CALL_EXPRESSION, ASTType.IDENTIFIER}
+                            or not arguments
+                            or signature is None
+                        ):
+                            continue
+                        arguments = tuple(
+                            self._substitute_type(arg, default_substitutions)  # type: ignore[attr-defined]
+                            for arg in arguments
+                        )
+                        if any(self._contains_unresolved_type(arg) for arg in arguments):
+                            continue
+                        signature = self._substitute_type(signature, default_substitutions)  # type: ignore[attr-defined]
+                        local_symbol = self._analysis["symbols"].get(str(nested.value))
+                        if nested.metadata.get("codegen_name") != getattr(local_symbol, "codegen_name", None):
+                            continue
+                        specializations = all_specializations.setdefault(str(nested.value), {})
+                        if arguments not in specializations:
+                            specializations[arguments] = signature
+                            pending.append((str(nested.value), arguments, signature))
                 nested_arguments = call.metadata.get("resolved_type_arguments")
                 nested_signature = call.metadata.get("specialized_signature")
                 if (
@@ -514,6 +618,9 @@ class CodegenBase:
                     continue
                 concrete_signature = self._substitute_type(nested_signature, substitutions)
                 nested_name = str(call.value)
+                local_symbol = self._analysis["symbols"].get(nested_name)
+                if call.metadata.get("codegen_name") != getattr(local_symbol, "codegen_name", None):
+                    continue
                 nested_specializations = all_specializations.setdefault(nested_name, {})
                 if concrete_arguments not in nested_specializations:
                     nested_specializations[concrete_arguments] = concrete_signature
@@ -809,7 +916,9 @@ class CodegenBase:
     def _callable_function_type(self, signature: FunctionType) -> ir.FunctionType:
         """Return callable code-pointer type, including its environment argument."""
         return ir.FunctionType(
-            self._llvm_type(signature.returns),
+            self._effect_outcome_type(signature.returns)
+            if signature.effects - {"Blocking"}
+            else self._llvm_type(signature.returns),
             [ir.IntType(8).as_pointer(), *[self._llvm_type(parameter) for parameter in signature.parameters]],
         )
 

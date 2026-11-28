@@ -68,21 +68,33 @@ EXPECTED_OUTPUTS = {
     "03-advanced/19-custom-numeric-literals.sl": "10\n-10\n3.5\n40\n60\n-10\n10\n-10\n",
     "02-intermediate/12-modules-and-imports.sl": "6\n8\n",
     "02-intermediate/13-decorators.sl": "called\nregistered\n42\ndefault\n",
+    "04-expert/20-effects.sl": "hello, mocked\nfallback\nchoice cleanup\nchoice cleanup\nchoice cleanup\n23\n",
+    "04-expert/20b-effects-result-catch.sl": "3\n9\n",
 }
 
 
 def _passing_examples() -> list[object]:
     cases = []
+    included = set()
     for path in sorted(EXAMPLES_DIR.rglob("*.sl")):
         if str(path.relative_to(EXAMPLES_DIR)) in MODULE_SUPPORT_FILES:
             continue
         if path.name in RESERVED_FEATURES | SEMANTIC_FAILURES | CODEGEN_FAILURES:
             continue
+        included.add(str(path.relative_to(EXAMPLES_DIR)))
         cases.append(pytest.param(path, id=str(path.relative_to(EXAMPLES_DIR))))
+    missing = (EXPECTED_OUTPUTS.keys() | EXPECTED_EXIT_CODES.keys()) - included
+    assert not missing, f"Expected runnable examples missing or excluded: {sorted(missing)}"
     return cases
 
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
+
+
+def test_missing_expected_example_fails_collection(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(EXPECTED_OUTPUTS, "missing-example.sl", "")
+    with pytest.raises(AssertionError, match="missing-example.sl"):
+        _passing_examples()
 
 
 @pytest.mark.parametrize("path", _passing_examples())

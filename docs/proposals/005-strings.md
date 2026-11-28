@@ -55,7 +55,7 @@ Single-quoted literals represent strings. Backtick templates interpolate
 expressions and produce strings. Byte literals use the `b` prefix and produce
 one numeric `byte`. The proposed `c` prefix produces one `char`.
 
-**Accepted effect-typing extension (SEP-022; unavailable today):** interpolating
+**Effect typing (SEP-022; synchronous partial, async pending SEP-023):** interpolating
 a concrete class value calls its `to_string()` and propagates the method's
 effective effects. In async code, a `to_string()` with inferred `Blocking` is
 rejected; user effects require a compatible handler or function effect clause.

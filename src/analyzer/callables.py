@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from src.analyzer.schema import TypeMismatchError
+from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, VariableSymbol
 from src.analyzer.types import (
     CALLABLE,
@@ -61,7 +61,8 @@ class CallableAnalyzerMixin:
                 signature = self._substitute_type(
                     constructor.type, self._base_type_bindings(self._class_stack[-1], self._class_stack[-1].bases[0])
                 )
-                self._check_call(node, signature, bound=False)
+                self._check_call(node, signature, bound=True)
+                self._check_effects(signature.effects, node)
             self._record_type(node, NONE)
             return node
         symbol = node.metadata.get("resolved_symbol") or self.current_scope.lookup(str(node.value))
@@ -77,6 +78,7 @@ class CallableAnalyzerMixin:
             if constructor is not None:
                 signature = self._specialize_class_call(node, constructor.type, symbol)
                 self._bind_call_arguments(node, signature, bound=True)
+                self._check_effects(signature.effects, node)
             elif node.children:
                 self._raise_error(f"Constructor '{node.value}' expects 0 arguments, got {len(node.children)}", node)
             elif any(
@@ -86,6 +88,9 @@ class CallableAnalyzerMixin:
             elif symbol.type_parameters:
                 signature = self._specialize_class_call(node, FunctionType("new"), symbol)
                 self._bind_call_arguments(node, signature, bound=True)
+            self._check_effects(self._class_initializer_effects(symbol), node)
+            if constructor is None:
+                self._check_effects(self._implicit_super_effects(symbol), node)
             arguments = tuple(node.metadata.get("resolved_type_arguments", ()))
             self._record_type(node, GenericType(symbol.type, arguments) if arguments else symbol.type)
             return node
@@ -215,6 +220,8 @@ class CallableAnalyzerMixin:
             if is_callback_builtin:
                 source_type = self._node_type(arguments[0])
                 callback_type = self._node_type(arguments[1])
+                if isinstance(callback_type, FunctionType) and callback_type.effects:
+                    self._raise_error(f"{node.value} callback must be effect-set pure", arguments[1])
                 source_element = self._iterator_element_type(source_type)
                 if source_element is None:
                     self._raise_error(
@@ -273,10 +280,15 @@ class CallableAnalyzerMixin:
                     self._raise_error("each expects a unary callback", arguments[1], TypeMismatchError, code="E0307")
                 elif callback_type.parameters[0] != source_element or callback_type.returns != NONE:
                     self._raise_error("each callback must be T -> None", arguments[1], TypeMismatchError, code="E0307")
+            if is_reduce_builtin or is_each_builtin:
+                callback_type = self._node_type(arguments[-1])
+                if isinstance(callback_type, FunctionType):
+                    self._check_effects(callback_type.effects, node)
             self._validate_builtin_arguments(node, arguments)
         if not (isinstance(symbol, FunctionSymbol) and symbol.is_builtin):
             signature = self._specialize_call(node, signature, symbol)
             self._bind_call_arguments(node, signature)
+        self._check_effects(signature.effects, node)
         if is_builtin_call and node.value in {"Ok", "Err"} and arguments and isinstance(expected_result, ResultType):
             result_type = expected_result
             expected_payload = result_type.success if node.value == "Ok" else result_type.error
@@ -352,6 +364,27 @@ class CallableAnalyzerMixin:
             return CHAR
         return None
 
+    def validate_callable_defaults(self) -> None:
+        """Reject omitted defaults on callable bindings that are written to.
+
+        The check runs after the module is analyzed so every write to the
+        binding is known. It is idempotent: a module graph runs it again
+        after every module is analyzed, because a write in another module
+        can invalidate a default this module already bound.
+        """
+        for node, symbol in self._pending_callable_default_checks:
+            if id(node) in self._reported_callable_default_checks:
+                continue
+            if symbol.reassigned:
+                self._reported_callable_default_checks.add(id(node))
+                self.diagnostics.append(
+                    SemanticError(
+                        "Omitted defaults on a mutable callable are not supported; provide the argument explicitly",
+                        line=node.token.line if node and node.token else None,
+                        column=node.token.column if node and node.token else None,
+                    )
+                )
+
     def _check_super_pool(self, node: ASTNode) -> None:
         """Validate named values against every constructor in the concrete MRO."""
         current = self._class_stack[-1]
@@ -359,11 +392,13 @@ class CallableAnalyzerMixin:
             self._raise_error("Multiple-inheritance super requires named arguments", node)
         names: dict[str, SemanticType] = {}
         required: set[str] = set()
+        default_effects: dict[str, frozenset[str]] = {}
         for base_name in current.mro[1:]:
             base = current.base_symbols.get(base_name) or self.current_scope.lookup(base_name)
             constructor = base.methods.get("new") if isinstance(base, ClassSymbol) else None
             if constructor is None:
                 continue
+            self._check_effects(constructor.type.effects, node)
             declaration = constructor.declaration.value.fn
             parameters = (
                 declaration.params[1:]
@@ -383,6 +418,10 @@ class CallableAnalyzerMixin:
                 names[parameter.name] = expected
                 if parameter.default is None:
                     required.add(parameter.name)
+                else:
+                    index = declaration.params.index(parameter)
+                    if index < len(constructor.type.default_effects):
+                        default_effects[parameter.name] = constructor.type.default_effects[index]
         bound: list[ASTNode] = []
         seen: set[str] = set()
         for argument in node.children:
@@ -399,9 +438,13 @@ class CallableAnalyzerMixin:
         missing = [name for name in required if name not in seen]
         if missing:
             self._raise_error(f"Missing required super argument '{missing[0]}'", node)
+        for name, effects in default_effects.items():
+            if name not in seen:
+                self._check_effects(effects, node)
         node.metadata["bound_arguments"] = bound
         node.metadata["bound_argument_names"] = tuple(argument.value for argument in node.children)
         node.metadata["bound_argument_types"] = tuple(names[name] for name in node.metadata["bound_argument_names"])
+        node.metadata["bound_argument_source_indices"] = list(range(len(node.children)))
 
 
 __all__ = ["CallableAnalyzerMixin"]
