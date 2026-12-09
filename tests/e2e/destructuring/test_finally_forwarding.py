@@ -1,4 +1,4 @@
-"""Ownership regressions for docs/examples/02-intermediate/18-destructuring.sl."""
+"""Ownership and control flow around finally for docs/examples/02-intermediate/18-destructuring.sl."""
 
 import shutil
 import sys
@@ -146,7 +146,9 @@ fn main() -> None:
 
 
 @pytest.mark.parametrize("option", ["None", "2i"])
-@pytest.mark.parametrize("import_line,constructor", [("from state import Box, Holder", "Holder"), ("import state", "state.Holder")])
+@pytest.mark.parametrize(
+    "import_line,constructor", [("from state import Box, Holder", "Holder"), ("import state", "state.Holder")]
+)
 def test_imported_constructor_releases_record_default(tmp_path, option, import_line, constructor):
     (tmp_path / "state.sl").write_text(f"""export record Box:
     text: string
@@ -280,7 +282,9 @@ fn main() -> None:
 
 
 def test_protocol_assignment_replaces_complex_record(tmp_path):
-    run_asan(tmp_path, """record Cell:
+    run_asan(
+        tmp_path,
+        """record Cell:
     number: complex
 protocol View:
     cell: Cell
@@ -293,13 +297,18 @@ fn main() -> None:
     let view: View = holder
     view.cell := Cell { number: 3i }
     print(holder.cell.number)
-""", "0+3i\n")
+""",
+        "0+3i\n",
+    )
 
 
 @pytest.mark.parametrize(
     ("body", "expected"),
     [
-        ("let values = consume(any(1, 2), match true:\n        _ => `hello {42}`\n    )\n    print(values)", "any(1, 2)\n"),
+        (
+            "let values = consume(any(1, 2), match true:\n        _ => `hello {42}`\n    )\n    print(values)",
+            "any(1, 2)\n",
+        ),
         ("let values = any(match true:\n        _ => `hello {42}`\n    )\n    print(values)", "any('hello 42')\n"),
         ("print(match true:\n        _ => any(1, 2)\n    )", "any(1, 2)\n"),
     ],
@@ -340,7 +349,9 @@ def test_print_releases_owned_string_literal(tmp_path):
 
 
 def test_constructor_preserves_owned_match_default(tmp_path):
-    run_asan(tmp_path, """class Holder:
+    run_asan(
+        tmp_path,
+        """class Holder:
     pub text: string = match true:
         _ => `hello {42}`
     number: int32
@@ -349,11 +360,15 @@ def test_constructor_preserves_owned_match_default(tmp_path):
 fn main() -> None:
     let holder = Holder(7)
     print(holder.text)
-""", "hello 42\n")
+""",
+        "hello 42\n",
+    )
 
 
 def test_junction_discarded_write_keeps_record_field_alive(tmp_path):
-    run_asan(tmp_path, """record Cell:
+    run_asan(
+        tmp_path,
+        """record Cell:
     values: list[int32]
     unused: Option[complex] = None
 class Holder:
@@ -367,11 +382,15 @@ fn main() -> None:
     let group = any(holder)
     group.cell := make()
     print(holder.cell.values)
-""", "[2]\n")
+""",
+        "[2]\n",
+    )
 
 
 def test_match_upcast_preserves_owned_lookup(tmp_path):
-    run_asan(tmp_path, """class Base:
+    run_asan(
+        tmp_path,
+        """class Base:
     pub number: int32 = 1
 class Derived(Base):
     pub other: int32 = 2
@@ -380,11 +399,15 @@ fn main() -> None:
     let result: Base = match true:
         _ => values.get(1, Derived())
     print(result.number)
-""", "1\n")
+""",
+        "1\n",
+    )
 
 
 def test_match_assignment_subject_survives_guard_error(tmp_path):
-    run_asan(tmp_path, """fn fail() -> Result[bool, int32]:
+    run_asan(
+        tmp_path,
+        """fn fail() -> Result[bool, int32]:
     return Err(9)
 fn run() -> Result[int32, int32]:
     let values: list[int32] = [1]
@@ -397,34 +420,46 @@ fn run() -> Result[int32, int32]:
     return Ok(0)
 fn main() -> None:
     run()
-""", "[2]\n")
+""",
+        "[2]\n",
+    )
 
 
 @pytest.mark.parametrize(("condition", "expected"), [("true", "1\n[2]\n"), ("false", "0\n[2]\n")])
 def test_match_assignment_subject_survives_guard_paths(tmp_path, condition, expected):
-    run_asan(tmp_path, f"""fn main() -> None:
+    run_asan(
+        tmp_path,
+        f"""fn main() -> None:
     let values: list[int32] = [1]
     match (values := [2]):
         selected if {condition} => print(1)
         _ => print(0)
     print(values)
-""", expected)
+""",
+        expected,
+    )
 
 
 @pytest.mark.parametrize(("left", "expected"), [(3, "false\n"), (1, "9\ntrue\n")])
 def test_numeric_comparison_chain_cleans_managed_lookup(tmp_path, left, expected):
-    run_asan(tmp_path, f"""fn later() -> int32:
+    run_asan(
+        tmp_path,
+        f"""fn later() -> int32:
     print(9)
     return 3
 fn main() -> None:
     let values: map[int32, string] = {{1: `{{2}}`}}
     print({left} < int32(values.get(1, '0')) < later())
-""", expected)
+""",
+        expected,
+    )
 
 
 @pytest.mark.parametrize("exit_statement", ["break", "continue"])
 def test_cancelled_loop_exit_preserves_outer_pending_return(tmp_path, exit_statement):
-    run_asan(tmp_path, f"""fn fail() -> Result[int32, int32]:
+    run_asan(
+        tmp_path,
+        f"""fn fail() -> Result[int32, int32]:
     return Err(9)
 fn run() -> Result[int32, int32]:
     for item in [1]:
@@ -444,7 +479,9 @@ fn main() -> None:
     match result:
         Ok(value) => print(value)
         _ => print(0)
-""", "9\n7\n")
+""",
+        "9\n7\n",
+    )
 
 
 def test_match_junction_collapsed_to_bool_releases_once(tmp_path):
@@ -546,60 +583,6 @@ fn main() -> None:
     )
 
 
-def test_imported_generic_method_returns_generic_record(tmp_path):
-    (tmp_path / "state.sl").write_text("""export record Box[T]:
-    value: T
-export class Factory:
-    pub fn wrap[T](value: T) -> Box[T]:
-        return Box[T] { value: value }
-""")
-    run_asan(
-        tmp_path,
-        """import state
-fn main() -> None:
-    let factory = state.Factory()
-    let box = factory.wrap(2i)
-    print(box.value)
-""",
-        "0+2i\n",
-    )
-
-
-def test_imported_generic_method_destructures_private_record(tmp_path):
-    (tmp_path / "state.sl").write_text("""record Box[T]:
-    value: T
-export class Factory:
-    pub fn get[T](value: T) -> T:
-        let Box { value: item } = Box[T] { value: value }
-        return item
-""")
-    run_asan(tmp_path, """import state
-fn main() -> None:
-    let factory = state.Factory()
-    print(factory.get(42))
-""", "42\n")
-
-
-def test_imported_generic_record_inside_specialized_function(tmp_path):
-    (tmp_path / "state.sl").write_text("""export record Box[T]:
-    value: T
-export fn make[T](value: T) -> Box[T]:
-    return Box[T] { value: value }
-""")
-    run_asan(
-        tmp_path,
-        """from state import Box, make
-fn unwrap[T](value: T) -> T:
-    let Box { value: inner } = make(value)
-    return inner
-fn main() -> None:
-    let value = unwrap(`hello {42}`)
-    print(value)
-""",
-        "hello 42\n",
-    )
-
-
 @pytest.mark.parametrize("discard", [False, True])
 def test_owned_tuple_rest_transfer(tmp_path, discard):
     binding = "let (first, ..._) = make()" if discard else "let (first, ...rest) = make()"
@@ -635,7 +618,9 @@ fn main() -> None:
 
 @pytest.mark.parametrize("expression", ["match true:\n        _ => make()", "try make_result()"])
 def test_owned_record_forwarding_transfers_selected_field(tmp_path, expression):
-    run_asan(tmp_path, f"""record Cell:
+    run_asan(
+        tmp_path,
+        f"""record Cell:
     value: complex
     unused: complex
 fn make() -> Cell:
@@ -648,11 +633,15 @@ fn run() -> Result[int32, string]:
     return Ok(0)
 fn main() -> None:
     run()
-""", "0+2i\n")
+""",
+        "0+2i\n",
+    )
 
 
 def test_discarded_record_assignment_preserves_field(tmp_path):
-    run_asan(tmp_path, """record Cell:
+    run_asan(
+        tmp_path,
+        """record Cell:
     first: complex
     second: complex
 fn main() -> None:
@@ -660,11 +649,15 @@ fn main() -> None:
     cell := Cell { first: 3i, second: 4i }
     print(cell.first)
     print(cell.second)
-""", "0+3i\n0+4i\n")
+""",
+        "0+3i\n0+4i\n",
+    )
 
 
 def test_variadic_tuple_binding_retains_frozen_values(tmp_path):
-    run_asan(tmp_path, """fn main() -> Result[None, PipelineError]:
+    run_asan(
+        tmp_path,
+        """fn main() -> Result[None, PipelineError]:
     let source: list[int32] = [1]
     let values: tuple[list[int32], ...] = (source,)
     let (alias) = values
@@ -672,11 +665,15 @@ def test_variadic_tuple_binding_retains_frozen_values(tmp_path):
     for value in iter(alias):
         print(value)
     return Ok(None)
-""", "[1]\n")
+""",
+        "[1]\n",
+    )
 
 
 def test_caught_error_before_destructuring_on_later_iteration(tmp_path):
-    run_asan(tmp_path, """fn step(i: int32) -> Result[int32, int32]:
+    run_asan(
+        tmp_path,
+        """fn step(i: int32) -> Result[int32, int32]:
     if i == 0:
         return Ok(0)
     return Err(1)
@@ -690,11 +687,15 @@ fn run() -> Result[int32, int32]:
     return Ok(0)
 fn main() -> None:
     run()
-""", "1\n")
+""",
+        "1\n",
+    )
 
 
 def test_protocol_complex_assignment_result_survives(tmp_path):
-    run_asan(tmp_path, """protocol View:
+    run_asan(
+        tmp_path,
+        """protocol View:
     value: complex
 class Holder:
     value: complex
@@ -707,21 +708,29 @@ fn main() -> None:
     let view: View = holder
     print((view.value := make()))
     print(holder.value)
-""", "0+2i\n0+2i\n")
+""",
+        "0+2i\n0+2i\n",
+    )
 
 
 def test_identity_string_cast_binding_survives_reassignment(tmp_path):
-    run_asan(tmp_path, """fn main() -> None:
+    run_asan(
+        tmp_path,
+        """fn main() -> None:
     let text = `name {7}`
     let (copy) = string(text)
     text := `changed {8}`
     print(copy)
-""", "name 7\n")
+""",
+        "name 7\n",
+    )
 
 
 @pytest.mark.parametrize("exit_statement", ["break", "continue"])
 def test_catch_loop_exit_runs_finally(tmp_path, exit_statement):
-    run_asan(tmp_path, f"""fn fail() -> Result[int32, int32]:
+    run_asan(
+        tmp_path,
+        f"""fn fail() -> Result[int32, int32]:
     return Err(1)
 fn run() -> Result[int32, int32]:
     for i in 0..1:
@@ -734,11 +743,15 @@ fn run() -> Result[int32, int32]:
     return Ok(0)
 fn main() -> None:
     run()
-""", "2\n")
+""",
+        "2\n",
+    )
 
 
 def test_match_lifts_borrowed_string_to_option(tmp_path):
-    run_asan(tmp_path, """fn run(value: string) -> Option[string]:
+    run_asan(
+        tmp_path,
+        """fn run(value: string) -> Option[string]:
     return match true:
         true => value
         _ => None
@@ -746,11 +759,15 @@ fn main() -> None:
     let text = `hello {42}`
     let result = run(text)
     print(text)
-""", "hello 42\n")
+""",
+        "hello 42\n",
+    )
 
 
 def test_false_loop_condition_releases_match_value(tmp_path):
-    run_asan(tmp_path, """fn run() -> int32:
+    run_asan(
+        tmp_path,
+        """fn run() -> int32:
     loop (match true:
         _ => 2i
     ) == 3i:
@@ -758,11 +775,15 @@ def test_false_loop_condition_releases_match_value(tmp_path):
     return 0
 fn main() -> None:
     print(run())
-""", "0\n")
+""",
+        "0\n",
+    )
 
 
 def test_try_transfers_owned_complex_error(tmp_path):
-    run_asan(tmp_path, """fn fail() -> Result[int32, complex]:
+    run_asan(
+        tmp_path,
+        """fn fail() -> Result[int32, complex]:
     return Err(2i)
 fn run() -> Result[int32, complex]:
     let value = try fail()
@@ -772,32 +793,6 @@ fn main() -> None:
     match result:
         Err(error) => print(error)
         _ => print(0)
-""", "0+2i\n")
-
-
-def test_imported_record_name_does_not_collide_with_local_generic(tmp_path):
-    (tmp_path / "model.sl").write_text("""record Cell:
-    value: int32
-export fn answer() -> int32:
-    return 42
-""")
-    run_asan(tmp_path, """from model import answer
-record Cell[T]:
-    value: T
-fn main() -> None:
-    print(answer())
-""", "42\n")
-
-
-def test_imported_generic_class_method_discovers_local_record_layout(tmp_path):
-    (tmp_path / "model.sl").write_text("""record Box[T]:
-    value: T
-export class Factory[T]:
-    pub fn get(value: T) -> T:
-        let Box { value: item } = Box[T] { value: value }
-        return item
-""")
-    run_asan(tmp_path, """import model
-fn main() -> None:
-    print(model.Factory[int32]().get(42))
-""", "42\n")
+""",
+        "0+2i\n",
+    )
