@@ -58,4 +58,9 @@ The right side is evaluated once and all values are prepared before any target
 is written. Targets must be distinct initialized mutable names; `_` discards a
 value. Destructuring assignment is a statement, not an expression.
 
+Integration with [effects](../04-expert/01-effects.md) is partial. In
+supported cases, each resumed branch applies the pattern to its own completed
+initializer. If a handler aborts before the initializer completes, no binding
+or destination is published.
+
 [Previous: Layout](01-layout.md) | [Basics](README.md) | Next: [Values](03-values.md)

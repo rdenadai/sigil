@@ -351,7 +351,7 @@ class CallsCodegenMixin:
             self._release_call_temporaries(temporaries)
             self._release_expression_temporary(receiver, receiver_type)  # type: ignore[attr-defined]
             return result
-        if self._protocol_value_type(receiver_type):
+        if receiver_type is not None and self._protocol_value_type(receiver_type):
             protocol_name = self._protocol_global_name(receiver_type)
             protocol = self._analysis["symbols"].get(protocol_name) or self._symbol_by_codegen_name(protocol_name)
             if protocol is None:
@@ -1032,10 +1032,10 @@ class CallsCodegenMixin:
         bound_defaults: list[bool] | None = None,
         default_receiver: ir.Value | None = None,
         default_receiver_type: object | None = None,
-        argument_types: tuple[object, ...] | None = None,
+        argument_types: tuple[SemanticType, ...] | None = None,
         source_indices: list[int] | None = None,
         default_type_substitutions: dict | None = None,
-    ) -> tuple[list[ir.Value], list[tuple[ir.Value, object]]]:
+    ) -> tuple[list[ir.Value], list[tuple[ir.Value, SemanticType]]]:
         """Emit call arguments in their bound parameter order."""
         if argument_types is not None and self._type_substitutions:
             argument_types = tuple(self._substitute_type(kind, self._type_substitutions) for kind in argument_types)
@@ -1273,6 +1273,11 @@ class CallsCodegenMixin:
             if bound_names is not None and parameter_index < len(bound_names):
                 self._default_values[bound_names[parameter_index]] = argument
                 self._default_types[bound_names[parameter_index]] = expected_type or self._node_semantic_type(node)  # type: ignore[attr-defined]
+        self._default_values = {}
+        self._default_types = {}
+        if default_receiver is not None:
+            self._default_values["self"] = default_receiver
+            self._default_types["self"] = default_receiver_type
         if bound_arguments is not None:
             for index, node in enumerate(bound_arguments):
                 if evaluated[index] is None:

@@ -17,6 +17,10 @@ class DirectEffectCodegenMixin:
         performed = source.children[0].children[0]
         if performed.type != ASTType.PERFORM_EXPRESSION or performed.children:
             return None
+        if self._type_ops_contains_complex(self._node_semantic_type(performed)) and any(
+            len(clause.children) != 1 for clause in node.children[1:]
+        ):
+            return None
         for clause in node.children[1:]:
             if not clause.children or (clause.metadata.get("resolved_effect", clause.value[0]), clause.value[1]) != (
                 performed.metadata.get("resolved_effect", performed.value[0]),
@@ -73,6 +77,10 @@ class DirectEffectCodegenMixin:
                 continue
             statements = clause.children[:-1]
             action = clause.children[-1]
+            if self._type_ops_contains_complex(self._node_semantic_type(computation)) and (
+                statements or action.type not in {ASTType.RESUME_EXPRESSION, ASTType.ABORT_EXPRESSION}
+            ):
+                raise self._error("Continuation lowering requires a supported operation result")
             returned = action.type == ASTType.RETURN_STATEMENT and bool(action.children)
             if returned:
                 action = action.children[0]
@@ -156,7 +164,9 @@ class DirectEffectCodegenMixin:
                     if result_type == NONE and action_value.type == ASTType.NONE_LITERAL:
                         return ir.Constant(ir.IntType(8), 0)
                     source_type = self._node_semantic_type(action_value)
-                    if action.type == ASTType.RESUME_EXPRESSION:
+                    if action.type == ASTType.RESUME_EXPRESSION or (
+                        action.type == ASTType.ABORT_EXPRESSION and self._type_ops_contains_complex(result_type)
+                    ):
                         source_type = self._node_semantic_type(computation)
                         result = self._cps_resume_value(action_value, source_type)
                     else:
@@ -170,6 +180,11 @@ class DirectEffectCodegenMixin:
                         action_value, result_type
                     ):
                         self._retain_managed(result, result_type)
+                    if self._type_ops_contains_complex(result_type) and action.type in {
+                        ASTType.RESUME_EXPRESSION,
+                        ASTType.ABORT_EXPRESSION,
+                    }:
+                        return self._mark_owned_typeops_result(node, result)
                     return result
                 finally:
                     self._active_effect_handler = previous_handler

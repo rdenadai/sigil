@@ -15,6 +15,7 @@ from src.analyzer.types import (
     NONE,
     OptionType,
     ResultType,
+    UnionType,
 )
 from src.parser.schema import ASTNode, ASTType
 
@@ -190,7 +191,7 @@ class FunctionsCodegenMixin:
                             current_return_type
                             if statement.children[0].type == ASTType.MATCH_EXPRESSION
                             or current_return_type == BOOL
-                            or isinstance(current_return_type, (ArrayType, OptionType, ResultType))
+                            or isinstance(current_return_type, (ArrayType, OptionType, ResultType, UnionType))
                             or self._protocol_value_type(current_return_type)
                             else None,
                         )

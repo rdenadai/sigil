@@ -68,6 +68,7 @@ void *sigil_effect_frame_hold(void *payload);
 void sigil_effect_frame_set_ancestor(void *payload, void *ancestor);
 void sigil_effect_frame_set_cleanup(void *payload, sigil_effect_frame_action cleanup);
 void sigil_effect_frame_set_cleanup_context(void *payload, sigil_effect_frame_action cleanup, void *context);
+void sigil_effect_frame_discard_cleanup_context(void *payload, sigil_effect_frame_action cleanup);
 void sigil_effect_frame_transfer_cleanup_context(void *source, void *destination);
 void sigil_effect_frame_clear_cleanup(void *payload);
 void sigil_effect_frame_release(void *payload);

@@ -8,6 +8,508 @@ import pytest
 from tests.e2e.native_harness import E2E_SKIP, run_asan
 
 
+@pytest.mark.parametrize("abort", [False, True])
+def test_match_rest_spread_with_effectful_element(tmp_path, abort):
+    handler = (
+        "abort 0"
+        if abort
+        else "let first = resume 'one'\n            let second = resume 'two'\n            return first + second"
+    )
+    run_asan(
+        tmp_path,
+        f"""effect Choice:
+    fn pick() -> string:
+        ...
+fn choose() -> int32 & {{Choice}}:
+    let values: list[string] = [`first {{1}}`, `second {{2}}`]
+    let count = match values:
+        [head, ...tail] => len([...tail, perform Choice.pick()])
+        _ => 0
+    return count
+fn main() -> None:
+    let result: int32 = handle choose():
+        effect Choice.pick():
+            {handler}
+    print(result)
+""",
+        "0\n" if abort else "4\n",
+    )
+
+
+def test_match_rest_spread_with_effectful_source(tmp_path):
+    run_asan(
+        tmp_path,
+        """effect Choice:
+    fn pick() -> list[string]:
+        ...
+fn choose() -> int32 & {Choice}:
+    let values: list[string] = [`first {1}`, `second {2}`]
+    let count = match values:
+        [head, ...tail] => len([...perform Choice.pick(), ...tail])
+        _ => 0
+    return count
+fn main() -> None:
+    let result: int32 = handle choose():
+        effect Choice.pick():
+            let first = resume ['one']
+            let second = resume ['two', 'three']
+            return first + second
+    print(result)
+""",
+        "5\n",
+    )
+
+
+@pytest.mark.parametrize("abort", [False, True])
+def test_match_record_rest_spread_with_effectful_override(tmp_path, abort):
+    handler = (
+        "abort 0"
+        if abort
+        else "let first = resume 1\n            let second = resume 2\n            return first + second"
+    )
+    run_asan(
+        tmp_path,
+        f"""record Config:
+    host: string
+    port: int32
+record Rest:
+    port: int32
+effect Choice:
+    fn pick() -> int32:
+        ...
+fn choose() -> int32 & {{Choice}}:
+    let source = Config {{ host: `host {{1}}`, port: 10 }}
+    let selected = match source:
+        Config {{ host, ...rest: Rest }} => Config {{ ...source, port: perform Choice.pick() }}
+        _ => source
+    print(selected.host)
+    return selected.port
+fn main() -> None:
+    let result: int32 = handle choose():
+        effect Choice.pick():
+            {handler}
+    print(result)
+""",
+        "0\n" if abort else "host 1\nhost 1\n3\n",
+    )
+
+
+def test_match_record_rest_spread_with_effectful_source(tmp_path):
+    run_asan(
+        tmp_path,
+        """record Config:
+    host: string
+    port: int32
+record Rest:
+    port: int32
+effect Choice:
+    fn pick() -> Config:
+        ...
+fn choose() -> int32 & {Choice}:
+    let source = Config { host: `source {1}`, port: 10 }
+    let selected = match source:
+        Config { host, ...rest: Rest } => Config { ...perform Choice.pick(), port: rest.port }
+        _ => source
+    print(selected.host)
+    return selected.port
+fn main() -> None:
+    let result: int32 = handle choose():
+        effect Choice.pick():
+            let first = resume Config { host: `first {1}`, port: 1 }
+            let second = resume Config { host: `second {2}`, port: 2 }
+            return first + second
+    print(result)
+""",
+        "first 1\nsecond 2\n20\n",
+    )
+
+
+def test_match_record_rest_spread_with_effectful_guard(tmp_path):
+    run_asan(
+        tmp_path,
+        """record Config:
+    host: string
+    port: int32
+record Rest:
+    port: int32
+effect Choice:
+    fn pick() -> int32:
+        ...
+fn choose() -> int32 & {Choice}:
+    let source = Config { host: `host {1}`, port: 10 }
+    let selected = match source:
+        Config { host, ...rest: Rest } if perform Choice.pick() > 0 => Config { ...source, port: perform Choice.pick() }
+        _ => source
+    print(selected.host)
+    return selected.port
+fn main() -> None:
+    let result: int32 = handle choose():
+        effect Choice.pick():
+            let first = resume 1
+            let second = resume 2
+            return first + second
+    print(result)
+""",
+        "host 1\nhost 1\nhost 1\nhost 1\n6\n",
+    )
+
+
+@pytest.mark.parametrize(("receiver", "expected"), [("Box()", "5\n"), ("None", "0\n")])
+def test_match_rest_optional_call_with_effectful_argument(tmp_path, receiver, expected):
+    run_asan(
+        tmp_path,
+        f"""effect Choice:
+    fn pick() -> int32:
+        ...
+class Box:
+    pub fn select(self, value: int32) -> int32:
+        return value
+fn choose(box: Option[Box]) -> int32 & {{Choice}}:
+    let values: list[int32] = [1, 2]
+    return match values:
+        [head, ...tail] => box?.select(perform Choice.pick() + len(tail)) ?? 0
+        _ => 0
+fn main() -> None:
+    let result: int32 = handle choose({receiver}):
+        effect Choice.pick():
+            let first = resume 1
+            let second = resume 2
+            return first + second
+    print(result)
+""",
+        expected,
+    )
+
+
+@pytest.mark.parametrize(("receiver", "expected"), [("Box()", "5\n"), ("None", "3\n")])
+def test_match_rest_optional_call_with_effectful_fallback(tmp_path, receiver, expected):
+    run_asan(
+        tmp_path,
+        f"""effect Choice:
+    fn pick() -> int32:
+        ...
+class Box:
+    pub fn select(self, value: int32) -> int32:
+        return value
+fn choose(box: Option[Box]) -> int32 & {{Choice}}:
+    let values: list[int32] = [1, 2]
+    return match values:
+        [head, ...tail] => box?.select(perform Choice.pick() + len(tail)) ?? perform Choice.pick()
+        _ => 0
+fn main() -> None:
+    let result: int32 = handle choose({receiver}):
+        effect Choice.pick():
+            let first = resume 1
+            let second = resume 2
+            return first + second
+    print(result)
+""",
+        expected,
+    )
+
+
+def test_match_rest_returns_effectful_string(tmp_path):
+    run_asan(
+        tmp_path,
+        """effect Choice:
+    fn pick() -> string:
+        ...
+fn choose() -> string & {Choice}:
+    let values: list[string] = [`first {1}`, `second {2}`]
+    return match values:
+        [head, ...tail] => perform Choice.pick()
+        _ => 'empty'
+fn main() -> None:
+    let result: string = handle choose():
+        effect Choice.pick():
+            let first = resume `one {1}`
+            let second = resume `two {2}`
+            return second
+    print(result)
+""",
+        "two 2\n",
+    )
+
+
+def test_match_rest_returns_effectful_complex(tmp_path):
+    run_asan(
+        tmp_path,
+        """effect Choice:
+    fn pick() -> complex:
+        ...
+fn choose() -> complex & {Choice}:
+    let values: list[string] = [`first {1}`, `second {2}`]
+    return match values:
+        [head, ...tail] => perform Choice.pick()
+        _ => complex(0.0, 0.0)
+fn main() -> None:
+    let result: complex = handle choose():
+        effect Choice.pick():
+            let first = resume complex(1.0, 2.0)
+            let second = resume complex(3.0, 4.0)
+            return second
+    print(result)
+""",
+        "3+4i\n",
+    )
+
+
+def test_match_effectful_guard_returns_effectful_complex(tmp_path):
+    run_asan(
+        tmp_path,
+        """effect Choice:
+    fn guard() -> bool:
+        ...
+    fn pick() -> complex:
+        ...
+fn choose() -> complex & {Choice}:
+    let values: list[string] = [`first {1}`, `second {2}`]
+    return match values:
+        [head, ...tail] if perform Choice.guard() => perform Choice.pick()
+        _ => complex(0.0, 0.0)
+fn main() -> None:
+    let result: complex = handle choose():
+        effect Choice.guard():
+            let first = resume true
+            let second = resume true
+            return second
+        effect Choice.pick():
+            let first = resume complex(1.0, 2.0)
+            let second = resume complex(3.0, 4.0)
+            return second
+    print(result)
+""",
+        "3+4i\n",
+    )
+
+
+@pytest.mark.parametrize("abort", [False, True])
+def test_match_rest_nested_tuple_effect_result(tmp_path, abort):
+    handler = (
+        "abort 0"
+        if abort
+        else "let first = resume (complex(1.0, 2.0), (complex(3.0, 4.0), text))\n"
+        "            let second = resume (complex(5.0, 6.0), (complex(7.0, 8.0), text))\n"
+        "            return first + second"
+    )
+    run_asan(
+        tmp_path,
+        f"""effect Choice:
+    fn pick() -> tuple[complex, tuple[complex, string]]:
+        ...
+fn choose() -> int32 & {{Choice}}:
+    let values: list[int32] = [1, 2]
+    let selected = match values:
+        [head, ...tail] => perform Choice.pick()
+        _ => (complex(0.0, 0.0), (complex(0.0, 0.0), 'empty'))
+    let (number, (other, text)) = selected
+    print(number)
+    print(other)
+    print(text)
+    return 7
+fn main() -> None:
+    let text: string = `text {{1}}`
+    let result: int32 = handle choose():
+        effect Choice.pick():
+            {handler}
+    print(result)
+""",
+        "0\n" if abort else "1+2i\n3+4i\ntext 1\n5+6i\n7+8i\ntext 1\n14\n",
+    )
+
+
+def test_match_rest_nested_record_effect_result(tmp_path):
+    run_asan(
+        tmp_path,
+        """record Box:
+    number: complex
+    text: string
+effect Choice:
+    fn pick() -> tuple[complex, Box]:
+        ...
+fn choose() -> int32 & {Choice}:
+    let values: list[int32] = [1, 2]
+    let selected = match values:
+        [head, ...tail] => perform Choice.pick()
+        _ => (complex(0.0, 0.0), Box { number: complex(0.0, 0.0), text: 'empty' })
+    let (number, box) = selected
+    print(number)
+    print(box.number)
+    print(box.text)
+    return 7
+fn main() -> None:
+    let text: string = `text {1}`
+    let first_box = Box { number: complex(3.0, 4.0), text: text }
+    let result: int32 = handle choose():
+        effect Choice.pick():
+            let first = resume (complex(1.0, 2.0), first_box)
+            let second = resume (complex(5.0, 6.0), Box { number: complex(7.0, 8.0), text: text })
+            return first + second
+    print(result)
+""",
+        "1+2i\n3+4i\ntext 1\n5+6i\n7+8i\ntext 1\n14\n",
+    )
+
+
+def test_match_rest_record_with_nested_record_effect_result(tmp_path):
+    run_asan(
+        tmp_path,
+        """record Box:
+    number: complex
+    text: string
+record Wrapper:
+    number: complex
+    inner: Box
+effect Choice:
+    fn pick() -> Wrapper:
+        ...
+fn choose() -> int32 & {Choice}:
+    let values: list[int32] = [1, 2]
+    let selected = match values:
+        [head, ...tail] => perform Choice.pick()
+        _ => Wrapper { number: complex(0.0, 0.0), inner: Box { number: complex(0.0, 0.0), text: 'empty' } }
+    print(selected.number)
+    print(selected.inner.text)
+    return 7
+fn main() -> None:
+    let text: string = `text {1}`
+    let inner = Box { number: complex(3.0, 4.0), text: text }
+    let result: int32 = handle choose():
+        effect Choice.pick():
+            let first = resume Wrapper { number: complex(1.0, 2.0), inner: inner }
+            let second = resume Wrapper { number: complex(5.0, 6.0), inner: inner }
+            return first + second
+    print(result)
+""",
+        "1+2i\ntext 1\n5+6i\ntext 1\n14\n",
+    )
+
+
+def test_match_rest_nested_optional_record_effect_result(tmp_path):
+    run_asan(
+        tmp_path,
+        """record Box:
+    number: complex
+    text: string
+record Wrapper:
+    number: complex
+    inner: Option[Box]
+effect Choice:
+    fn pick() -> Wrapper:
+        ...
+fn choose() -> int32 & {Choice}:
+    let values: list[int32] = [1, 2]
+    let selected = match values:
+        [head, ...tail] => perform Choice.pick()
+        _ => Wrapper { number: complex(0.0, 0.0), inner: None }
+    print(selected.number)
+    return 7
+fn main() -> None:
+    let text: string = `text {1}`
+    let inner = Box { number: complex(3.0, 4.0), text: text }
+    let result: int32 = handle choose():
+        effect Choice.pick():
+            let first = resume Wrapper { number: complex(1.0, 2.0), inner: inner }
+            let second = resume Wrapper { number: complex(5.0, 6.0), inner: None }
+            return first + second
+    print(result)
+""",
+        "1+2i\n5+6i\n14\n",
+    )
+
+
+def test_match_rest_nested_optional_tuple_effect_result(tmp_path):
+    run_asan(
+        tmp_path,
+        """record Wrapper:
+    number: complex
+    inner: Option[tuple[complex, string]]
+effect Choice:
+    fn pick() -> Wrapper:
+        ...
+fn choose() -> int32 & {Choice}:
+    let values: list[int32] = [1, 2]
+    let selected = match values:
+        [head, ...tail] => perform Choice.pick()
+        _ => Wrapper { number: complex(0.0, 0.0), inner: None }
+    print(selected.number)
+    return 7
+fn main() -> None:
+    let text: string = `text {1}`
+    let inner: tuple[complex, string] = (complex(3.0, 4.0), text)
+    let result: int32 = handle choose():
+        effect Choice.pick():
+            let first = resume Wrapper { number: complex(1.0, 2.0), inner: inner }
+            let second = resume Wrapper { number: complex(5.0, 6.0), inner: None }
+            return first + second
+    print(result)
+""",
+        "1+2i\n5+6i\n14\n",
+    )
+
+
+def test_match_rest_nested_optional_result_effect_result(tmp_path):
+    run_asan(
+        tmp_path,
+        """record Wrapper:
+    number: complex
+    inner: Option[Result[complex, string]]
+effect Choice:
+    fn pick() -> Wrapper:
+        ...
+fn choose() -> int32 & {Choice}:
+    let values: list[int32] = [1, 2]
+    let selected = match values:
+        [head, ...tail] => perform Choice.pick()
+        _ => Wrapper { number: complex(0.0, 0.0), inner: None }
+    print(selected.number)
+    return 7
+fn main() -> None:
+    let inner: Result[complex, string] = Err(`error {1}`)
+    let result: int32 = handle choose():
+        effect Choice.pick():
+            let first = resume Wrapper { number: complex(1.0, 2.0), inner: inner }
+            let second = resume Wrapper { number: complex(5.0, 6.0), inner: None }
+            return first + second
+    print(result)
+""",
+        "1+2i\n5+6i\n14\n",
+    )
+
+
+def test_match_rest_result_optional_string_and_complex(tmp_path):
+    run_asan(
+        tmp_path,
+        """effect Choice:
+    fn pick() -> Result[Option[string], complex]:
+        ...
+fn choose() -> int32 & {Choice}:
+    let values: list[int32] = [1, 2]
+    let fallback: Result[Option[string], complex] = Ok(None)
+    let selected = match values:
+        [head, ...tail] => perform Choice.pick()
+        _ => fallback
+    match selected:
+        Ok(text) => print(text ?? 'empty')
+        Err(number) => print(number)
+        _ => print('unexpected')
+    return 7
+fn main() -> None:
+    let present: Result[Option[string], complex] = Ok(`text {1}`)
+    let empty: Result[Option[string], complex] = Ok(None)
+    let error: Result[Option[string], complex] = Err(complex(3.0, 4.0))
+    let result: int32 = handle choose():
+        effect Choice.pick():
+            let first = resume present
+            let second = resume error
+            let third = resume empty
+            return first + second + third
+    print(result)
+""",
+        "text 1\n3+4i\nempty\n21\n",
+    )
+
+
 def test_result_pattern_skips_inactive_variadic_payload(tmp_path):
     run_asan(tmp_path, """fn main() -> None:
     let value: Result[tuple[int32, ...], string] = Err('absent')

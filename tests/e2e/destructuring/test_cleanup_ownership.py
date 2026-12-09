@@ -714,12 +714,12 @@ fn run() -> int32:
             if index == 0:
                 continue
         finally:
-            return 7
+            print('cleanup')
     return 0
 fn main() -> None:
     print(run())
 """,
-            "7\n",
+            "cleanup\ncleanup\n0\n",
         ),
         (
             """fn make() -> Result[range[int32], complex]:

@@ -610,7 +610,7 @@ class ControlFlowCodegenMixin:
             self._builder.position_at_end(condition_block)
             temporary_count = len(getattr(self, "_expression_temporaries", ()))
             condition = self._emit_expression(node.value, BOOL)
-            for temporary, kind in reversed(self._expression_temporaries[temporary_count:]):  # type: ignore[attr-defined]
+            for temporary, kind in reversed(getattr(self, "_expression_temporaries", ())[temporary_count:]):
                 self._release_expression_temporary(temporary, kind)  # type: ignore[attr-defined]
             self._builder.cbranch(condition, body_block, exit_block)
         self._builder.position_at_end(body_block)

@@ -125,6 +125,9 @@ class EffectsCodegenMixin(
         if any(rewritten is not original for rewritten, original in zip(body, node.children, strict=True)):
             source = ASTNode(ASTType.FUNCTION_DECLARATION, node.value, body, node.token)
             if self._emit_linear_cps_entry(source, function, signature):
+                for flag in ("cps_sequence_lowered", "cps_normalized"):
+                    if source.metadata.get(flag):
+                        node.metadata[flag] = True
                 return
         if self._emit_recursive_cps_entry(node, function, signature):
             return
@@ -213,11 +216,28 @@ class EffectsCodegenMixin(
                         continue
                     if current.type == ASTType.PERFORM_EXPRESSION:
                         reachable.add(name)
+                    elif (
+                        current.type == ASTType.SAFE_MEMBER_EXPRESSION
+                        and (access := current.metadata.get("safe_member_access")) is not None
+                        and self._cps_effectful_call(access) is not None  # type: ignore[attr-defined]
+                    ):
+                        reachable.add(name)
                     elif current.type == ASTType.CALL_EXPRESSION:
                         called = self._effect_source(current)
                         if called is not None:
                             dependents[called.value.name].add(name)
+                        pending.extend(
+                            argument
+                            for argument, omitted in zip(
+                                current.metadata.get("bound_arguments", ()),
+                                current.metadata.get("bound_argument_defaults", ()),
+                            )
+                            if omitted
+                        )
                     pending.extend(current.children)
+                    receiver = current.metadata.get("junction_receiver_expression")
+                    if isinstance(receiver, ASTNode):
+                        pending.append(receiver)
                     values = current.value if isinstance(current.value, (list, tuple)) else (current.value,)
                     pending.extend(value for value in values if isinstance(value, ASTNode))
             queue = deque(reachable)
@@ -240,6 +260,12 @@ class EffectsCodegenMixin(
                 continue
             if current.type == ASTType.PERFORM_EXPRESSION:
                 return True
+            if (
+                current.type == ASTType.SAFE_MEMBER_EXPRESSION
+                and (access := current.metadata.get("safe_member_access")) is not None
+                and self._cps_effectful_call(access) is not None  # type: ignore[attr-defined]
+            ):
+                return True
             if current.type == ASTType.CALL_EXPRESSION:
                 called = self._effect_source(current)
                 if called is not None and called.value.name not in visited:
@@ -247,7 +273,18 @@ class EffectsCodegenMixin(
                         return True
                     visited.add(called.value.name)
                     pending.extend(called.children)
+                pending.extend(
+                    argument
+                    for argument, omitted in zip(
+                        current.metadata.get("bound_arguments", ()),
+                        current.metadata.get("bound_argument_defaults", ()),
+                    )
+                    if omitted
+                )
             pending.extend(current.children)
+            receiver = current.metadata.get("junction_receiver_expression")
+            if isinstance(receiver, ASTNode):
+                pending.append(receiver)
             values = current.value if isinstance(current.value, (list, tuple)) else (current.value,)
             pending.extend(value for value in values if isinstance(value, ASTNode))
         return False
@@ -443,6 +480,14 @@ class EffectsCodegenMixin(
         value = self._emit_expression(argument, operation_type)
         if value.type != self._llvm_type(operation_type):
             value = self._coerce_option_payload(value, operation_type, source_type=self._node_semantic_type(argument))
+        if self._type_ops_contains_complex(operation_type):
+            source = value
+            value = self._acquire_value(source, operation_type)
+            if argument.metadata.get("owned_typeops_result"):
+                self._release_expression_temporary(source, operation_type)
+            elif self._is_raw_typeops_literal(argument):
+                self._release_raw_typeops_argument(argument, source, operation_type)
+                getattr(self, "_pending_tuple_owners", {}).pop(id(argument), None)
         return value
 
     def _emit_effect_cleanup(self, statements: list[ASTNode]) -> None:
@@ -866,9 +911,32 @@ class EffectsCodegenMixin(
             self._locals = previous_locals
             self._local_semantic_types = previous_types
 
+    def _effect_member_call_is_pure(self, member):
+        """Report whether a resolved method call performs no effect."""
+        owner = self._analysis["symbols"].get(member.metadata.get("resolved_method_owner"))
+        method = owner.methods.get(str(member.value)) if isinstance(owner, ClassSymbol) else None
+        signature = member.metadata.get("specialized_signature") or getattr(method, "type", None)
+        if not isinstance(signature, FunctionType) or signature.effects:
+            return False
+        defaults = signature.default_effects
+        if signature.parameter_names and signature.parameter_names[0] == "self":
+            defaults = defaults[1:]
+        omitted = member.metadata.get("bound_argument_defaults")
+        if (
+            omitted is None
+            and any(defaults)
+            or omitted is not None
+            and any(used and effects for used, effects in zip(omitted, defaults, strict=False))
+        ):
+            return False
+        return all(self._handle_computation_is_pure(argument) for argument in member.children)
+
     def _handle_computation_is_pure(self, node: ASTNode) -> bool:
         if node.type == ASTType.LAMBDA_EXPRESSION:
             return True
+        receiver = node.metadata.get("junction_receiver_expression")
+        if isinstance(receiver, ASTNode) and not self._handle_computation_is_pure(receiver):
+            return False
         if (
             node.type == ASTType.CALL_EXPRESSION
             and node.value in {"reduce", "each"}
@@ -883,6 +951,8 @@ class EffectsCodegenMixin(
                 isinstance(self._node_semantic_type(child), PrimitiveType) and self._handle_computation_is_pure(child)
                 for child in node.children
             )
+        if node.type == ASTType.RECORD_LITERAL:
+            return self._cps_pure_record_literal(node)
         if node.type in {
             ASTType.HANDLE_EXPRESSION,
             ASTType.PERFORM_EXPRESSION,
@@ -890,7 +960,6 @@ class EffectsCodegenMixin(
             ASTType.ABORT_EXPRESSION,
             ASTType.CUSTOM_NUMERIC_LITERAL,
             ASTType.PIPE_EXPRESSION,
-            ASTType.RECORD_LITERAL,
         }:
             return False
         if (
@@ -898,24 +967,12 @@ class EffectsCodegenMixin(
             and node.children
             and node.children[0].type == ASTType.CALL_EXPRESSION
         ):
-            member = node.children[0]
-            owner = self._analysis["symbols"].get(member.metadata.get("resolved_method_owner"))
-            method = owner.methods.get(str(member.value)) if isinstance(owner, ClassSymbol) else None
-            signature = member.metadata.get("specialized_signature") or getattr(method, "type", None)
-            if not isinstance(signature, FunctionType) or signature.effects:
-                return False
-            defaults = signature.default_effects
-            if signature.parameter_names and signature.parameter_names[0] == "self":
-                defaults = defaults[1:]
-            omitted = member.metadata.get("bound_argument_defaults")
-            if (
-                omitted is None
-                and any(defaults)
-                or omitted is not None
-                and any(used and effects for used, effects in zip(omitted, defaults, strict=False))
-            ):
-                return False
-            return all(self._handle_computation_is_pure(argument) for argument in member.children)
+            return self._effect_member_call_is_pure(node.children[0])
+        if node.type == ASTType.SAFE_MEMBER_EXPRESSION and len(node.children) == 2:
+            receiver, access = node.children
+            if access.type == ASTType.CALL_EXPRESSION:
+                return self._handle_computation_is_pure(receiver) and self._effect_member_call_is_pure(access)
+            return self._handle_computation_is_pure(receiver)
         if node.type == ASTType.CALL_EXPRESSION and self._cps_pure_class_constructor(node):
             return True
         if node.type == ASTType.CALL_EXPRESSION:
@@ -930,9 +987,10 @@ class EffectsCodegenMixin(
                 used and effects for used, effects in zip(omitted, signature.default_effects, strict=False)
             ):
                 return False
+        values = node.value if isinstance(node.value, (list, tuple)) else (node.value,)
         return all(
-            self._handle_computation_is_pure(child) for child in node.children if isinstance(child, ASTNode)
-        ) and (not isinstance(node.value, ASTNode) or self._handle_computation_is_pure(node.value))
+            self._handle_computation_is_pure(child) for child in (*node.children, *values) if isinstance(child, ASTNode)
+        )
 
     def _cps_cleanup_expression_is_synchronous(self, node: ASTNode) -> bool:
         if self._handle_computation_is_pure(node):

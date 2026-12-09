@@ -709,6 +709,26 @@ fn main() -> None:
     assert any("mutable callable" in str(item).lower() for item in error.value.exceptions)
 
 
+@pytest.mark.parametrize("argument", ["", "3"])
+def test_destructuring_reassigned_callable_requires_explicit_argument(argument: str) -> None:
+    # docs/examples/04-expert/20-effects.sl: destructuring invalidates callable defaults.
+    source = f"""fn left(n: int32 = 1) -> int32:
+    return n
+fn right(n: int32 = 2) -> int32:
+    return n
+fn main() -> None:
+    let f: Callable[int32, int32] = left
+    (f,) := (right,)
+    print(f({argument}))
+"""
+    if argument:
+        analyze(source)
+    else:
+        with pytest.raises(ExceptionGroup) as error:
+            analyze(source)
+        assert any("mutable callable" in str(item).lower() for item in error.value.exceptions)
+
+
 def test_mutable_callable_with_explicit_argument_remains_valid() -> None:
     analyze("""fn left(n: int32 = 1) -> int32:
     return n

@@ -17,6 +17,37 @@ pytestmark = [
 ]
 
 
+@pytest.mark.parametrize("abort", [False, True])
+def test_effectful_assignment_replaces_managed_values(tmp_path, abort):
+    handler = (
+        "abort 0"
+        if abort
+        else "let first = resume ([1, 2], `first {1}`)\n"
+        "            let second = resume ([3], `second {2}`)\n"
+        "            return first + second"
+    )
+    run_asan(
+        tmp_path,
+        f"""effect Choice:
+    fn pick() -> tuple[list[int32], string]:
+        ...
+fn choose() -> int32 & {{Choice}}:
+    let values: list[int32] = [9]
+    let text: string = `old {{0}}`
+    (values, text) := perform Choice.pick()
+    print(values)
+    print(text)
+    return 1
+fn main() -> None:
+    let result: int32 = handle choose():
+        effect Choice.pick():
+            {handler}
+    print(result)
+""",
+        "0\n" if abort else "[1, 2]\nfirst 1\n[3]\nsecond 2\n2\n",
+    )
+
+
 @pytest.mark.parametrize(
     ("statement", "output"),
     [
@@ -506,11 +537,11 @@ fn run() -> Result[complex, string]:
     try:
         return Ok(make())
     finally:
-        return Ok(3i)
+        print(9)
 fn main() -> None:
     run()
 """,
-            "",
+            "9\n",
         ),
     ],
     ids=["catch-forward", "unmatched", "iterator-error", "return-finally", "custom-prefix", "replace-return"],

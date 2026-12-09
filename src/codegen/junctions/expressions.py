@@ -37,6 +37,8 @@ from src.parser.schema import ASTNode, ASTType
 
 
 class JunctionCodegenMixin:
+    _junction_retype_callbacks: dict[tuple[SemanticType, SemanticType, bool], ir.Function]
+
     @staticmethod
     def _member_access_returns_call(node: ASTNode) -> bool:
         member = node
@@ -1592,6 +1594,9 @@ class JunctionCodegenMixin:
     def _emit_junction_member_retype_callback(
         self, source_type: SemanticType, target_type: SemanticType, *, preserve_frozen: bool = False
     ) -> ir.Function:
+        key = (source_type, target_type, preserve_frozen)
+        if key in self._junction_retype_callbacks:
+            return self._junction_retype_callbacks[key]
         pointer = ir.IntType(8).as_pointer()
         index = getattr(self, "_junction_retype_callback_index", 0)
         self._junction_retype_callback_index = index + 1
@@ -1600,6 +1605,7 @@ class JunctionCodegenMixin:
             ir.FunctionType(ir.VoidType(), (pointer, pointer)),
             name=f".sigil.junction.retype.{index}",
         )
+        self._junction_retype_callbacks[key] = callback
         builder = ir.IRBuilder(callback.append_basic_block("entry"))
         if source_type == target_type:
             copy = self._emit_type_ops_callbacks(target_type)[0]

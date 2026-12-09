@@ -10,7 +10,7 @@ superseded-by:
 
 > **Status:** partial. Destructuring, fixed-tuple call spread, list/record
 > spread, option chaining, and option coalescing are implemented. Integration
-> with effects remains pending.
+> with effects is partial.
 
 This SEP groups three closely related expression conveniences: destructuring
 `let`, spread expressions, and option chaining. They reuse existing pattern,
@@ -125,7 +125,8 @@ let display = user?.name ?? 'Anonymous'
 ```
 
 List and record spread, fixed-tuple call spread, list rest patterns, `?.`, and
-`??` are implemented. Their interaction with effects remains pending.
+`??` are implemented. Selected combinations with effects are covered by native
+tests; effect integration is not complete.
 
 ## Edge cases
 
@@ -183,17 +184,66 @@ tuple spreads and evaluates them before reading input. `??` unwraps one option l
 only for `None`. `?.` supports fields and methods, including named arguments and
 defaults, and flattens an already-optional result.
 
-### Accepted extensions awaiting implementation
+### Partial effect integration
 
-The following decisions describe planned behavior. They do not make these forms
-available until the corresponding parser, analyzer, codegen, and native tests
-are implemented.
+The following behavior is covered for selected forms. Other combinations remain
+pending parser, analyzer, codegen, and native test support.
 
 - When combined with effects, evaluate the initializer before publishing
   bindings or writing assignment destinations. Each resumed branch applies
   the pattern to its own result. Aborting before completion releases temporary
   values without publishing bindings or performing partial destination writes;
   already-executed effects are not undone.
+- Selected list, record, and fixed-tuple call spreads preserve evaluation order
+  and managed values across suspension and resumed branches.
+- Selected optional method calls support multiple effectful arguments, named
+  arguments, fixed-tuple spreads, scalar defaults, and managed arguments and
+  results including strings, lists, tuples, records, and classes.
+  Selected effectful optional method calls can be bound or used as the left
+  operand of coalescing, including effectful fallbacks. Selected calls also
+  support effects in omitted default parameters, including references to
+  earlier parameters and the receiver, as well as effectful method bodies.
+  Selected optional field and method accesses also support effectful receivers,
+  including a receiver, argument, and method body that each suspend.
+  Effectful coalescing supports scalar, `string`, and `list` payloads, plus
+  selected bindings with records, classes, tuples, arrays, maps,
+  sets, and nested options. Selected bindings and returns accept a performed
+  operation on the left and an effectful fallback, preserving short-circuiting.
+  Selected fallbacks can also call an effectful function; coalescing assignments
+  support local, class-member, and destructuring destinations. Selected
+  destructuring declarations also accept an effectful coalescing initializer.
+  Pure left operands and fallbacks that embed multiple performed operations in
+  a larger expression are also supported. An optional method result may feed
+  an effectful fallback.
+  Other operand types and expression forms remain unsupported.
+- Selected effectful functions return `complex`, optional `complex`, and
+  tuples or records containing them, including supported generic records and
+  selected combinations with strings, lists, sets, maps, nested aggregates,
+  and options of those values. Nested options containing `complex` are also
+  supported in selected operations, captured values, returns, and coalescing.
+  Record rest bindings can be captured across a
+  later suspension and used for selected list operations.
+  Selected operations and returns also support `Result` variants containing
+  `complex`, optional `complex`, strings, supported unions and collections,
+  and selected records and tuples. Selected optional results support effectful
+  coalescing, including when both operands suspend.
+  Handler clauses preserve ownership across multiple resumes and aborts.
+  Selected conditional clauses support destructuring and tuple rest, including
+  nested conditionals. Selected handler matches support destructuring and
+  effectful guards, including comparisons, optional method calls with effectful
+  receivers, arguments, defaults or method bodies, short-circuiting `and`/`or`,
+  shadowed names and selected `complex` fields. Selected consecutive handler
+  matches and matches inside conditionals support effectful guards. A subsequent
+  `perform` can suspend after the match. Selected handler loops also allow
+  matches with effectful guards, followed by `break`, `continue`, conditional
+  loop control, another `perform`, or destructuring declarations and
+  assignments. Tested patterns include records, record rest, classes, fixed
+  tuples and variadic head/rest; other handler forms remain incomplete.
+- Selected effect operations and returns support unions of `bool`, `byte`,
+  `char`, `int8`, `int32`, `int64`, `float32`, `float64`, `complex`, `string`,
+  lists, sets and maps, including selected options, results, tuples, record fields and
+  coalescing fallbacks. Managed payloads retain their
+  ownership across cloned continuations; other union members remain unsupported.
 
 ## See also
 

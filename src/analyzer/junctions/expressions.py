@@ -700,6 +700,8 @@ class JunctionAnalyzerMixin:
                 visited = super()._visit_ClassMemberAccess(node)
             finally:
                 self._junction_call_binding = previous_binding
+            if "bound_argument_source_indices" not in member.metadata:
+                return visited
             bound_types = member.metadata.get("bound_argument_types", ())
             bound_arguments = member.metadata.get("bound_arguments", ())
             source_indices = member.metadata.get("bound_argument_source_indices", ())

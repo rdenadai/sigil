@@ -12,7 +12,10 @@ from src.analyzer.types import (
     ArrayType,
     BOOL,
     BYTE,
+    CHAR,
     COMPLEX,
+    FLOAT32,
+    FLOAT64,
     INT8,
     INT32,
     INT64,
@@ -29,6 +32,7 @@ from src.analyzer.types import (
     STRING,
     TupleType,
     UnionType,
+    can_assign,
 )
 from src.lexer.token import TokenKeyword, TokenOperator
 from src.parser.schema import ASTNode, ASTType
@@ -79,7 +83,7 @@ class CoreCodegenMixin:
                     if source is not None and id(source) in self._decorator_chains:
                         runtime = self._emit_runtime_effect_handle(node)
                         if runtime is not None:
-                            return runtime
+                            return self._mark_owned_typeops_result(node, runtime)
                         if self._analysis["symbols"][source.value.name].type.effects - {"Blocking"}:
                             raise self._error("Continuation lowering is required for a decorated effectful function")
                         source = None
@@ -143,7 +147,7 @@ class CoreCodegenMixin:
                         ):
                             runtime = self._emit_runtime_effect_handle(node)
                             if runtime is not None:
-                                return runtime
+                                return self._mark_owned_typeops_result(node, runtime)
                     if source is not None and self._function_has_perform(source):
                         return self._emit_suspended_function_handle(node, source)
                     if (
@@ -157,11 +161,11 @@ class CoreCodegenMixin:
                     if sources:
                         runtime = self._emit_runtime_effect_handle(node)
                         if runtime is not None:
-                            return runtime
+                            return self._mark_owned_typeops_result(node, runtime)
                         return self._emit_mutable_effect_handle(node, sources)
                     runtime = self._emit_runtime_effect_handle(node)
                     if runtime is not None:
-                        return runtime
+                        return self._mark_owned_typeops_result(node, runtime)
                     pure_method = self._emit_pure_method_handle(node)
                     if pure_method is not None:
                         return pure_method
@@ -338,16 +342,57 @@ class CoreCodegenMixin:
                 self._forget_expression_temporary(tracked_payload)  # type: ignore[attr-defined]
                 self._track_expression_temporary(wrapped, semantic_type)  # type: ignore[attr-defined]
             return wrapped
-        if isinstance(semantic_type, UnionType):
+        if isinstance(semantic_type, UnionType) and actual_type != semantic_type:
             actual_type = self._node_semantic_type(node)
+            source_type = actual_type
+            if actual_type not in semantic_type.members:
+                actual_type = next(
+                    (
+                        kind
+                        for kind in (INT32, INT64, FLOAT32, FLOAT64, COMPLEX)
+                        if kind in semantic_type.members and can_assign(kind, source_type)
+                    ),
+                    actual_type,
+                )
             if actual_type not in semantic_type.members:
                 raise self._error("Union literal does not match any member")
             tag = semantic_type.members.index(actual_type)
-            if node.type in {ASTType.INTEGER_LITERAL, ASTType.BYTE_LITERAL}:
+            if node.type in {ASTType.INTEGER_LITERAL, ASTType.BYTE_LITERAL} and actual_type in {
+                BYTE,
+                INT8,
+                INT32,
+                INT64,
+            }:
                 payload = ir.Constant(ir.IntType(64), self._integer_literal_value(node))
+            elif actual_type == BOOL:
+                boolean = self._emit_expression(node)
+                payload = self._builder.zext(boolean, ir.IntType(64), name="union_boolean_payload")
+            elif actual_type == COMPLEX or self._union_member_managed_handle(actual_type):
+                handle = self._emit_expression(node)
+                if source_type != actual_type:
+                    handle = self._coerce_option_payload(handle, actual_type, source_type=source_type)
+                payload = self._builder.ptrtoint(handle, ir.IntType(64), name="union_handle_payload")
+            elif actual_type in {BYTE, CHAR, INT8, INT32, INT64}:
+                payload = self._emit_expression(node)
+                if source_type != actual_type:
+                    payload = self._coerce_option_payload(payload, actual_type, source_type=source_type)
+                if payload.type.width < 64:
+                    extend = self._builder.sext if actual_type in {INT8, INT32} else self._builder.zext
+                    payload = extend(payload, ir.IntType(64), name="union_integer_payload")
+            elif actual_type in {FLOAT32, FLOAT64}:
+                value = self._emit_expression(node)
+                if source_type != actual_type:
+                    value = self._coerce_option_payload(value, actual_type, source_type=source_type)
+                bits = ir.IntType(32 if actual_type == FLOAT32 else 64)
+                payload = self._builder.bitcast(value, bits, name="union_float_bits")
+                if actual_type == FLOAT32:
+                    payload = self._builder.zext(payload, ir.IntType(64), name="union_float_payload")
             else:
-                raise self._error("Only integer Union payloads are lowered")
-            return ir.Constant(llvm_type, [ir.Constant(ir.IntType(8), tag), payload])
+                raise self._error("Unsupported Union payload type")
+            if isinstance(payload, ir.Constant):
+                return ir.Constant(llvm_type, [ir.Constant(ir.IntType(8), tag), payload])
+            result = self._builder.insert_value(ir.Constant(llvm_type, None), ir.Constant(ir.IntType(8), tag), 0)
+            return self._builder.insert_value(result, payload, 1, name="union_payload")
         if node.type in {ASTType.INTEGER_LITERAL, ASTType.BYTE_LITERAL}:
             return ir.Constant(llvm_type, self._integer_literal_value(node))
         if node.type == ASTType.CHAR_LITERAL:
@@ -428,6 +473,10 @@ class CoreCodegenMixin:
                 element = self._emit_expression(child, child_type)
                 if child_type == NONE and isinstance(element.type, ir.VoidType):
                     element = ir.Constant(ir.IntType(8), 0)
+                elif element.type != self._llvm_type(child_type):
+                    element = self._coerce_option_payload(
+                        element, child_type, source_type=self._node_semantic_type(child)
+                    )
                 copied = self._record_field_requires_copy(child_type) or isinstance(child_type, ClassType)
                 nested_owners = pending_tuples.pop(id(child), [])
                 if not copied:
@@ -1151,12 +1200,8 @@ class CoreCodegenMixin:
                 result = self._emit_typeops_equality(left, right, record_type)
                 if record_type == STRING:
                     for child, value in zip(node.children, (left, right), strict=True):
-                        if child.type not in {
-                            ASTType.IDENTIFIER,
-                            ASTType.CLASS_MEMBER_ACCESS,
-                            ASTType.ASSIGNMENT_EXPRESSION,
-                        }:
-                            self._release_managed(value, STRING)
+                        if child.metadata.get("owned_typeops_result") or not self._effect_value_is_borrowed(child):
+                            self._release_expression_temporary(value, STRING)
                 return (
                     self._builder.xor(result, ir.Constant(ir.IntType(1), 1), name="tagged_not_equal")
                     if operator == "!="

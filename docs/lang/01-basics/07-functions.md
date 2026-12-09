@@ -38,4 +38,8 @@ Arguments and spread operands evaluate once, from left to right. Fixed tuple
 spread also supports constructors, methods, and supported built-ins. Dynamic
 tuple spread is not supported.
 
+Spread across [effects](../04-expert/01-effects.md) is partially supported.
+Selected fixed-tuple spreads preserve argument order and ownership across
+`resume`; other combinations may be rejected during code generation.
+
 [Previous: Control flow](06-control-flow.md) | [Basics](README.md) | Next: [Built-ins](08-builtins.md)

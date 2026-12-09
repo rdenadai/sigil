@@ -20,6 +20,7 @@ from src.analyzer.types import (
     SemanticType,
     RecordType,
     TupleType,
+    UnionType,
     IteratorType,
     NONE,
 )
@@ -72,10 +73,15 @@ class OwnershipCodegenMixin:
                 index = self._record_fields[layout][name]  # type: ignore[attr-defined]
                 field = builder.extract_value(result, index)
                 result = builder.insert_value(result, self._acquire_value(field, field_type, builder), index)
-        elif semantic_type == COMPLEX or (
-            isinstance(semantic_type, TupleType)
-            and semantic_type.variadic
-            and self._type_ops_contains_complex(semantic_type)  # type: ignore[attr-defined]
+        elif (
+            semantic_type == COMPLEX
+            or isinstance(semantic_type, UnionType)
+            and self._type_ops_contains_complex(semantic_type)
+            or (
+                isinstance(semantic_type, TupleType)
+                and semantic_type.variadic
+                and self._type_ops_contains_complex(semantic_type)  # type: ignore[attr-defined]
+            )
         ):
             result = self._snapshot_typeops_value(value, semantic_type, builder)  # type: ignore[attr-defined]
         else:
@@ -552,9 +558,37 @@ class OwnershipCodegenMixin:
             return None
         return self.module.globals.get(name) or ir.Function(self.module, function_type, name=name)
 
+    def _union_member_managed_handle(self, semantic_type) -> bool:
+        return (
+            semantic_type == STRING
+            or isinstance(semantic_type, MapType)
+            or isinstance(semantic_type, CollectionType)
+            and semantic_type.name.startswith(("list[", "set["))
+        )
+
+    def _dispatch_union_managed(self, value, semantic_type, operation, builder) -> None:
+        tag = builder.extract_value(value, 0)
+        payload = builder.extract_value(value, 1)
+        for index, member in enumerate(semantic_type.members):
+            if not self._union_member_managed_handle(member):
+                continue
+            runtime = self._managed_runtime(member, operation)
+            active = builder.function.append_basic_block(f"union_managed_{operation}")
+            done = builder.function.append_basic_block(f"union_managed_{operation}_done")
+            matches = builder.icmp_unsigned("==", tag, ir.Constant(tag.type, index))
+            builder.cbranch(matches, active, done)
+            builder.position_at_end(active)
+            pointer = builder.inttoptr(payload, ir.IntType(8).as_pointer())
+            builder.call(runtime, (pointer,))
+            builder.branch(done)
+            builder.position_at_end(done)
+
     def _retain_managed(self, value, semantic_type, builder=None) -> None:
         """Retain a managed value when its runtime supports it."""
         builder = builder or self._builder
+        if isinstance(semantic_type, UnionType):
+            self._dispatch_union_managed(value, semantic_type, "retain", builder)
+            return
         if isinstance(semantic_type, TupleType):
             if semantic_type.variadic:
                 runtime = self._managed_runtime(semantic_type, "retain")
@@ -641,6 +675,9 @@ class OwnershipCodegenMixin:
 
     def _release_managed(self, value, semantic_type) -> None:
         """Release a managed value when its runtime supports it."""
+        if isinstance(semantic_type, UnionType):
+            self._dispatch_union_managed(value, semantic_type, "release", self._builder)
+            return
         if isinstance(semantic_type, TupleType):
             if semantic_type.variadic:
                 runtime = self._managed_runtime(semantic_type, "release")
@@ -724,6 +761,8 @@ class OwnershipCodegenMixin:
         self._builder.call(runtime, (value,))
 
     def _managed_value_needs_traversal(self, semantic_type) -> bool:
+        if isinstance(semantic_type, UnionType):
+            return any(self._union_member_managed_handle(member) for member in semantic_type.members)
         if isinstance(semantic_type, OptionType):
             return self._managed_runtime(
                 semantic_type.inner, "release"
@@ -774,6 +813,8 @@ class OwnershipCodegenMixin:
         elif isinstance(semantic_type, FunctionType):
             self._closure_locals[str(len(self._closure_locals))] = slot
         elif semantic_type == STRING:
+            self._option_locals.append((slot, semantic_type))
+        elif isinstance(semantic_type, UnionType) and self._managed_value_needs_traversal(semantic_type):
             self._option_locals.append((slot, semantic_type))
         elif isinstance(semantic_type, OptionType) and (
             self._managed_runtime(semantic_type.inner, "release") is not None

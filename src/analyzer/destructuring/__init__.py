@@ -45,7 +45,9 @@ class DestructuringAnalyzerMixin:
         )
         variables = self._written_constant_symbols([member])
         before = [symbol.compile_time_integer for symbol in variables]
+        constructor_fields = self._optional_constructor_fields()
         self._visit_ClassMemberAccess(access)
+        self._merge_optional_constructor_fields(constructor_fields)
         for symbol, original in zip(variables, before, strict=True):
             if symbol.compile_time_integer != original:
                 symbol.compile_time_integer = None
@@ -63,6 +65,7 @@ class DestructuringAnalyzerMixin:
         previous = getattr(self, "_expected_expression_type", None)
         variables = self._written_constant_symbols([node.children[1]])
         before = [symbol.compile_time_integer for symbol in variables]
+        constructor_fields = self._optional_constructor_fields()
         setattr(self, "_expected_expression_type", left_type.inner)
         try:
             right = self._safe_visit(node.children[1])
@@ -72,6 +75,7 @@ class DestructuringAnalyzerMixin:
             self._validate_literal_range(left_type.inner, right, node)
         finally:
             setattr(self, "_expected_expression_type", previous)
+        self._merge_optional_constructor_fields(constructor_fields)
         for symbol, original in zip(variables, before, strict=True):
             if symbol.compile_time_integer != original:
                 symbol.compile_time_integer = None
@@ -79,6 +83,14 @@ class DestructuringAnalyzerMixin:
             self._raise_error("Fallback type of ?? must match Option payload", right, TypeMismatchError)
         self._record_type(node, left_type.inner)
         return node
+
+    def _optional_constructor_fields(self: Any) -> dict[str, set[str]]:
+        names = ("_constructor_initialized_fields", "_constructor_assigned_fields", "_constructor_explicit_fields")
+        return {name: set(value) for name in names if (value := getattr(self, name)) is not None}
+
+    def _merge_optional_constructor_fields(self: Any, before: dict[str, set[str]]) -> None:
+        for name, fields in before.items():
+            setattr(self, name, fields & getattr(self, name))
 
     def _call_spread_items(self: SemanticAnalyzer, node: ASTNode) -> list[ASTNode]:  # type: ignore[misc]
         if "spread_items" not in node.metadata:
@@ -230,6 +242,7 @@ class DestructuringAnalyzerMixin:
             leaf.metadata["resolved_symbol"] = symbol
             targets.append((name, symbol))
         for name, symbol in targets:
+            symbol.reassigned = True
             symbol.compile_time_integer = constants.get(name)
 
     def _contextualize_assignment_literals(self: SemanticAnalyzer, pattern: ASTNode, value: ASTNode) -> None:  # type: ignore[misc]

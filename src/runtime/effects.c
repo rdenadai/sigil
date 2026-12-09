@@ -114,6 +114,16 @@ void sigil_effect_frame_set_cleanup_context(void *payload, sigil_effect_frame_ac
     *slot = entry;
 }
 
+void sigil_effect_frame_discard_cleanup_context(void *payload, sigil_effect_frame_action cleanup) {
+    sigil_effect_cleanup_context **slot = &header_for(payload)->fields.cleanups;
+    while (*slot != NULL && (*slot)->cleanup != cleanup) slot = &(*slot)->next;
+    if (*slot == NULL) abort();
+    sigil_effect_cleanup_context *entry = *slot;
+    *slot = entry->next;
+    sigil_effect_frame_release(entry->context);
+    free(entry);
+}
+
 void sigil_effect_frame_transfer_cleanup_context(void *source, void *destination) {
     if (source == NULL || destination == NULL || source == destination) return;
     sigil_effect_cleanup_context *pending = header_for(source)->fields.cleanups;

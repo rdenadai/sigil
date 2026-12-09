@@ -261,6 +261,8 @@ class StatementCPSCodegenMixin:
         semantic_type = self._node_semantic_type(iterable)
         if iterable.type == ASTType.IDENTIFIER:
             return None
+        if iterable.type == ASTType.RANGE_EXPRESSION and self._handle_computation_is_pure(iterable):
+            return None
         if iterable.type == ASTType.RANGE_EXPRESSION and any(
             not self._handle_computation_is_pure(bound) for bound in iterable.children
         ):
@@ -286,14 +288,20 @@ class StatementCPSCodegenMixin:
             value = ASTNode(iterable.type, iterable.value, bounds, iterable.token, dict(iterable.metadata))
             self._synthetic_node_types[id(value)] = semantic_type
             self._analysis["node_types"][id(value)] = semantic_type
-        elif self._cps_managed_result_type(semantic_type) and self._cps_normalized_prefix(iterable):
+        elif self._cps_managed_result_type(semantic_type):
             name = f".sigil.effect.iterable.{position}"
             value = ASTNode(ASTType.IDENTIFIER, name, token=iterable.token)
             binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [iterable])
             for item in (value, binding):
                 self._synthetic_node_types[id(item)] = semantic_type
                 self._analysis["node_types"][id(item)] = semantic_type
-            stages = [binding]
+            stages = (
+                [binding]
+                if self._cps_normalized_prefix(iterable)
+                else self._cps_normalize_statement(binding, f"{position}.iterable")
+            )
+            if stages is None:
+                return None
         else:
             return None
         loop = ASTNode(
@@ -393,7 +401,11 @@ class StatementCPSCodegenMixin:
         return [first], performed, suffix
 
     def _cps_stageable_default(self, expression):
-        return self._cps_normalized_prefix(expression) or self._cps_normalized_operands(expression) is not None
+        return (
+            self._cps_normalized_prefix(expression)
+            or self._cps_normalized_operands(expression) is not None
+            or self._cps_embedded_conditional(expression)
+        )
 
     def _cps_expand_pipe(self, expression):
         if expression.type != ASTType.PIPE_EXPRESSION:
@@ -445,7 +457,9 @@ class StatementCPSCodegenMixin:
             return None
         child = expression.children[0]
         if self._handle_computation_is_pure(child) or (
-            not self._cps_normalized_prefix(child) and self._cps_normalized_operands(child) is None
+            not self._cps_normalized_prefix(child)
+            and self._cps_normalized_operands(child) is None
+            and not self._cps_embedded_conditional(child)
         ):
             return None
         return [], child, []

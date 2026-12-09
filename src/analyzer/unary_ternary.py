@@ -44,6 +44,8 @@ class UnaryTernaryAnalyzerMixin:
                 ASTType.MATCH_EXPRESSION,
             } and isinstance(current.value, ASTNode):
                 pending.append(current.value)
+            if current.type == ASTType.TRY_STATEMENT and isinstance(current.value, list):
+                pending.extend(current.value)
             if current.type == ASTType.DESTRUCTURING_ASSIGNMENT:
                 patterns = [current.children[1]]
                 while patterns:

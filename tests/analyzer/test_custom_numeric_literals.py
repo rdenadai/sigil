@@ -32,6 +32,24 @@ def test_numeric_literal_expands_using_integer_and_float_payload_types() -> None
     assert decimal.metadata["expanded_expression"].value == "1.5"
 
 
+def test_template_validation_restores_existing_node_types(monkeypatch) -> None:
+    tokens = Lexer("custom-literals.sl", ["literal m: float64 = $value", "let value = 1m"]).tokenize()
+    analyzer = SemanticAnalyzer(Parser(tokens).parse())
+    analyzer.analyze()
+    node_id, original_type = next(iter(analyzer.node_types.items()))
+    visit = analyzer._safe_visit
+
+    def visit_with_reused_id(node):
+        result = visit(node)
+        analyzer.node_types[node_id] = ClassType("Temporary")
+        return result
+
+    monkeypatch.setattr(analyzer, "_safe_visit", visit_with_reused_id)
+    analyzer._validate_numeric_literal_templates()
+
+    assert analyzer.node_types[node_id] == original_type
+
+
 def test_match_subject_placeholder_is_expanded() -> None:
     result = analyze(
         "literal classify: int32 = match $value:\n"

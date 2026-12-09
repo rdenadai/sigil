@@ -365,8 +365,105 @@ class ClauseTryCPSCodegenMixin:
         self._builder.branch(merge)
         self._builder.position_at_end(merge)
 
+    def _cps_clause_pure_try(self, statement):
+        if statement.type != ASTType.TRY_STATEMENT or len(statement.children) != 1:
+            return False
+        cleanup = statement.children[0]
+        if cleanup.type != ASTType.FINALLY_CLAUSE:
+            return False
+        allowed = {
+            ASTType.DESTRUCTURING_DECLARATION,
+            ASTType.VARIABLE_DECLARATION,
+            ASTType.CONSTANT_DECLARATION,
+            ASTType.CALL_EXPRESSION,
+        }
+        return all(
+            child.type in allowed and self._handle_computation_is_pure(child)
+            for child in (*statement.value, *cleanup.children)
+        )
+
+    def _cps_clause_sequential_finally(self, statement):
+        if (
+            statement.type != ASTType.TRY_STATEMENT
+            or len(statement.children) != 1
+            or statement.children[0].type != ASTType.FINALLY_CLAUSE
+            or not statement.value
+        ):
+            return False
+
+        def direct_perform(child):
+            return (
+                child.type == ASTType.PERFORM_EXPRESSION
+                and self._cps_clause_perform_statement_supported(child)
+                or child.type == ASTType.CALL_EXPRESSION
+                and self._cps_effectful_call(child) is not None
+                or self._cps_clause_perform_binding_supported(child)
+                and child.children[0].type == ASTType.PERFORM_EXPRESSION
+            )
+
+        position = next(
+            (
+                index
+                for index, child in enumerate(statement.value)
+                if self._cps_clause_perform_binding_supported(child) or direct_perform(child)
+            ),
+            None,
+        )
+        first_call = (
+            position is not None
+            and statement.value[position].type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}
+            and statement.value[position].children[0].type in {ASTType.CALL_EXPRESSION, ASTType.CLASS_MEMBER_ACCESS}
+        )
+        return (
+            position is not None
+            and (direct_perform(statement.value[position]) or first_call)
+            and all(
+                self._cps_clause_simple_destructuring(child)
+                or self._cps_clause_pure_binding(child)
+                or direct_perform(child)
+                or self._cps_clause_perform_binding_supported(child)
+                or self._cps_clause_sequential_finally(child)
+                or child.type in {ASTType.BREAK_STATEMENT, ASTType.CONTINUE_STATEMENT}
+                or child.type == ASTType.CALL_EXPRESSION
+                and self._handle_computation_is_pure(child)
+                for child in (*statement.value[:position], *statement.value[position + 1 :])
+            )
+            and self._cps_cleanup_statements_supported(
+                statement.children[0].children,
+                {
+                    **(self._local_semantic_types or {}),
+                    **{
+                        str(child.value): self._node_semantic_type(child)
+                        for child in self._nodes(statement.children[0].children)
+                        if child.type == ASTType.IDENTIFIER
+                    },
+                },
+            )
+        )
+
     def _cps_clause_flow_supported(self, clause, signature):
         statements = self._cps_clause_statements(clause)
+        for index, statement in enumerate(statements[:-1]):
+            if self._cps_clause_sequential_finally(statement):
+                nested = ASTNode(
+                    ASTType.HANDLER_CLAUSE,
+                    clause.value,
+                    [
+                        *statements[:index],
+                        *(
+                            self._cps_clause_discarded_perform_node(child)
+                            if child.type == ASTType.CALL_EXPRESSION and self._cps_effectful_call(child) is not None
+                            else child
+                            for child in statement.value
+                        ),
+                        *statements[index + 1 :],
+                    ],
+                    clause.token,
+                    dict(clause.metadata),
+                )
+                nested.metadata.pop("cps_clause_statements", None)
+                if self._cps_clause_flow_supported(nested, signature):
+                    return True
         if len(statements) != 1 or statements[0].type != ASTType.TRY_STATEMENT:
             if (
                 len(statements) > 1
@@ -432,7 +529,25 @@ class ClauseTryCPSCodegenMixin:
     def _emit_cps_clause_stage(self, statements, runner, request, layouts, *, owns_request, **options):
         while statements:
             statement = statements[0]
+            if "cps_clause_finally_exit" in statement.metadata:
+                cleanup, body = statement.metadata["cps_clause_finally_exit"]
+                self._emit_effect_cleanup(body)
+                pointer = ir.IntType(8).as_pointer()
+                action = ir.FunctionType(ir.VoidType(), (pointer,)).as_pointer()
+                discard = self.module.globals.get("sigil_effect_frame_discard_cleanup_context") or ir.Function(
+                    self.module,
+                    ir.FunctionType(ir.VoidType(), (pointer, action)),
+                    name="sigil_effect_frame_discard_cleanup_context",
+                )
+                self._builder.call(discard, (self._cps_cleanup_frame, cleanup))
+                return self._emit_cps_clause_stage(
+                    statements[1:], runner, request, layouts, owns_request=owns_request, **options
+                )
             if self._cps_clause_pure_binding(statement):
+                if statement.value.name in self._locals or any(
+                    "cps_conditional_scope_boundary" in item.metadata for item in statements[1:]
+                ):
+                    break
                 kind = self._emit_cps_clause_pure_binding(statement)
                 if self._cps_owned_value_type(kind):
                     options["owned_names"] = options.get("owned_names", frozenset()) | {statement.value.name}
@@ -447,6 +562,111 @@ class ClauseTryCPSCodegenMixin:
                 statements, runner, request, layouts, owns_request=owns_request, **options
             )
         protected = statements[0]
+        if self._cps_clause_sequential_finally(protected) and any(
+            child.type == ASTType.CALL_EXPRESSION and self._cps_effectful_call(child) is not None
+            for child in protected.value
+        ):
+            protected = ASTNode(
+                protected.type,
+                [
+                    self._cps_clause_discarded_perform_node(child)
+                    if child.type == ASTType.CALL_EXPRESSION and self._cps_effectful_call(child) is not None
+                    else child
+                    for child in protected.value
+                ],
+                protected.children,
+                protected.token,
+                dict(protected.metadata),
+            )
+        if self._cps_clause_pure_try(protected):
+            snapshot = self._cleanup_snapshot()
+            saved_locals, saved_types = self._locals.copy(), self._local_semantic_types.copy()
+            self._emit_try_statement(protected, self._builder.function.name)
+            self._release_tracked_since(snapshot)
+            self._discard_tracked_since(snapshot)
+            self._locals, self._local_semantic_types = saved_locals, saved_types
+            return self._emit_cps_clause_stage(
+                statements[1:], runner, request, layouts, owns_request=owns_request, **options
+            )
+        if self._cps_clause_sequential_finally(protected) and (statements[1:] or options.get("on_fallthrough")):
+            first_effect_index = next(
+                index
+                for index, child in enumerate(protected.value)
+                if self._cps_clause_perform_binding_supported(child) or child.type == ASTType.PERFORM_EXPRESSION
+            )
+            if first_effect_index:
+                remaining = ASTNode(
+                    protected.type,
+                    protected.value[first_effect_index:],
+                    protected.children,
+                    protected.token,
+                    dict(protected.metadata),
+                )
+                return self._emit_cps_clause_stage(
+                    [*protected.value[:first_effect_index], remaining, *statements[1:]],
+                    runner,
+                    request,
+                    layouts,
+                    owns_request=owns_request,
+                    **options,
+                )
+            pointer = ir.IntType(8).as_pointer()
+            action = ir.FunctionType(ir.VoidType(), (pointer,)).as_pointer()
+            cleanup, context = self._cps_clause_cleanup_context(
+                protected.children[0].children, options.get("handler_environment")
+            )
+            first_effect = next(
+                child
+                for child in protected.value
+                if self._cps_clause_perform_binding_supported(child) or child.type == ASTType.PERFORM_EXPRESSION
+            )
+            first_call = first_effect.type in {
+                ASTType.VARIABLE_DECLARATION,
+                ASTType.CONSTANT_DECLARATION,
+            } and first_effect.children[0].type in {ASTType.CALL_EXPRESSION, ASTType.CLASS_MEMBER_ACCESS}
+            boundary = ASTNode(ASTType.RETURN_STATEMENT, metadata={"cps_conditional_scope_boundary": True})
+            exit_marker = ASTNode(
+                ASTType.RETURN_STATEMENT,
+                metadata={"cps_clause_finally_exit": (cleanup, protected.children[0].children)},
+            )
+            previous_finally = getattr(self, "_cps_pending_clause_finally", None)
+            if first_call:
+                self._cps_pending_clause_finally = (cleanup, context)
+            try:
+                body = [
+                    item
+                    for child in protected.value
+                    for item in (
+                        (boundary, exit_marker, child)
+                        if child.type in {ASTType.BREAK_STATEMENT, ASTType.CONTINUE_STATEMENT}
+                        else (child,)
+                    )
+                ]
+                result = self._emit_cps_clause_stage(
+                    [*body, boundary, exit_marker, *statements[1:]],
+                    runner,
+                    request,
+                    layouts,
+                    owns_request=False,
+                    **options,
+                )
+            finally:
+                self._cps_pending_clause_finally = previous_finally
+            setter = self.module.globals.get("sigil_effect_frame_set_cleanup_context") or ir.Function(
+                self.module,
+                ir.FunctionType(ir.VoidType(), (pointer, action, pointer)),
+                name="sigil_effect_frame_set_cleanup_context",
+            )
+            if not first_call:
+                self._builder.call(
+                    setter, (self._builder.extract_value(result, 2), cleanup, context or ir.Constant(pointer, None))
+                )
+            if owns_request:
+                release = self.module.globals.get("sigil_effect_frame_release") or ir.Function(
+                    self.module, ir.FunctionType(ir.VoidType(), (pointer,)), name="sigil_effect_frame_release"
+                )
+                self._builder.call(release, (request,))
+            return result
         catches = any(child.type == ASTType.CATCH_CLAUSE for child in protected.children)
         finally_clause = next((child for child in protected.children if child.type == ASTType.FINALLY_CLAUSE), None)
         if finally_clause is None and catches:

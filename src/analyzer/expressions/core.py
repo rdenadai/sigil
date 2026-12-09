@@ -918,9 +918,17 @@ class ExpressionAnalyzerMixin(
             finally:
                 self._expected_expression_type = previous
             if index is not None and index < len(parameters):
-                wrapper = ASTNode(type=ASTType.TUPLE_LITERAL, children=[value], token=value.token)
-                spread = ASTNode(type=ASTType.SPREAD_EXPRESSION, children=[wrapper], token=value.token)
-                self._contextualize_spread_literals(spread, (parameters[index],), 0)  # type: ignore[attr-defined]
+                if value.type in {
+                    ASTType.TUPLE_LITERAL,
+                    ASTType.LIST_LITERAL,
+                    ASTType.ARRAY_LITERAL,
+                    ASTType.MAP_LITERAL,
+                }:
+                    wrapper = ASTNode(type=ASTType.TUPLE_LITERAL, children=[value], token=value.token)
+                    spread = ASTNode(type=ASTType.SPREAD_EXPRESSION, children=[wrapper], token=value.token)
+                    self._contextualize_spread_literals(spread, (parameters[index],), 0)  # type: ignore[attr-defined]
+                else:
+                    self._contextualize_integer_literal(value, parameters[index])  # type: ignore[attr-defined]
         bound_arguments: list[ASTNode | None] = [None] * len(parameters)
         supplied = [False] * len(parameters)
         source_indices: list[int] = []

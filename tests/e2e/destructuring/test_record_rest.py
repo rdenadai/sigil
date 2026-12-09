@@ -16,6 +16,573 @@ pytestmark = [
 ]
 
 
+@pytest.mark.parametrize("abort", [False, True])
+def test_record_rest_complex_and_string_effect_result(tmp_path, abort):
+    handler = (
+        "abort 0"
+        if abort
+        else "let first = resume Config { host: text, number: complex(1.0, 2.0), count: 3 }\n"
+        "            let second = resume Config { host: text, number: complex(4.0, 5.0), count: 6 }\n"
+        "            return first + second"
+    )
+    run_asan(
+        tmp_path,
+        f"""record Config:
+    host: string
+    number: complex
+    count: int32
+record Rest:
+    number: complex
+    count: int32
+effect Choice:
+    fn pick() -> Config:
+        ...
+fn choose() -> int32 & {{Choice}}:
+    let Config {{ host, ...rest: Rest }} = perform Choice.pick()
+    print(host)
+    print(rest.number)
+    return rest.count
+fn main() -> None:
+    let text: string = `hello {{1}}`
+    let result: int32 = handle choose():
+        effect Choice.pick():
+            {handler}
+    print(result)
+""",
+        "0\n" if abort else "hello 1\n1+2i\nhello 1\n4+5i\n9\n",
+    )
+
+
+def test_record_rest_complex_and_list_effect_result(tmp_path):
+    run_asan(
+        tmp_path,
+        """record Config:
+    number: complex
+    values: list[int32]
+record Rest:
+    values: list[int32]
+effect Choice:
+    fn pick() -> Config:
+        ...
+fn choose() -> int32 & {Choice}:
+    let Config { number, ...rest: Rest } = perform Choice.pick()
+    print(number)
+    print(rest.values.len())
+    return 7
+fn main() -> None:
+    let values: list[int32] = [7]
+    let result: int32 = handle choose():
+        effect Choice.pick():
+            let first = resume Config { number: complex(1.0, 2.0), values: values }
+            let second = resume Config { number: complex(3.0, 4.0), values: values }
+            return first + second
+    print(result)
+""",
+        "1+2i\n1\n3+4i\n1\n14\n",
+    )
+
+
+@pytest.mark.parametrize(
+    ("kind", "literal"),
+    [("list[int32]", "[7]"), ("set[int32]", "{1, 2}"), ("map[string, int32]", "{'a': 1}")],
+)
+def test_tuple_rest_complex_and_list_effect_result(tmp_path, kind, literal):
+    run_asan(
+        tmp_path,
+        f"""effect Choice:
+    fn pick() -> tuple[complex, {kind}, int32]:
+        ...
+fn choose() -> int32 & {{Choice}}:
+    let (number, ...rest) = perform Choice.pick()
+    print(number)
+    return 7
+fn main() -> None:
+    let values: {kind} = {literal}
+    let result: int32 = handle choose():
+        effect Choice.pick():
+            let first = resume (complex(1.0, 2.0), values, 1)
+            let second = resume (complex(3.0, 4.0), values, 2)
+            return first + second
+    print(result)
+""",
+        "1+2i\n3+4i\n14\n",
+    )
+
+
+def test_record_rest_captured_across_later_effect(tmp_path):
+    run_asan(
+        tmp_path,
+        """record Config:
+    host: string
+    values: list[int32]
+record Rest:
+    values: list[int32]
+effect Choice:
+    fn pick() -> int32:
+        ...
+fn choose() -> int32 & {Choice}:
+    let source = Config { host: `host {1}`, values: [7] }
+    let Config { host, ...rest: Rest } = source
+    let value = perform Choice.pick()
+    print(rest.values.len())
+    return value
+fn main() -> None:
+    let result: int32 = handle choose():
+        effect Choice.pick():
+            let first = resume 1
+            let second = resume 2
+            return first + second
+    print(result)
+""",
+        "1\n1\n3\n",
+    )
+
+
+def test_tuple_rest_captured_across_later_effect(tmp_path):
+    run_asan(
+        tmp_path,
+        """effect Choice:
+    fn pick() -> int32:
+        ...
+fn choose() -> int32 & {Choice}:
+    let values: list[int32] = [7]
+    let (number, ...rest) = (complex(1.0, 2.0), values, 4)
+    let value = perform Choice.pick()
+    let (remaining, count) = rest
+    print(remaining.len())
+    return value + count
+fn main() -> None:
+    let result: int32 = handle choose():
+        effect Choice.pick():
+            let first = resume 1
+            let second = resume 2
+            return first + second
+    print(result)
+""",
+        "1\n1\n11\n",
+    )
+
+
+@pytest.mark.parametrize(
+    ("kind", "literal"),
+    [("set[int32]", "{1, 2}"), ("map[string, int32]", "{'a': 1}")],
+)
+def test_record_rest_complex_and_collection_effect_result(tmp_path, kind, literal):
+    run_asan(
+        tmp_path,
+        f"""record Config:
+    number: complex
+    values: {kind}
+record Rest:
+    values: {kind}
+effect Choice:
+    fn pick() -> Config:
+        ...
+fn choose() -> int32 & {{Choice}}:
+    let Config {{ number, ...rest: Rest }} = perform Choice.pick()
+    print(number)
+    return 7
+fn main() -> None:
+    let values: {kind} = {literal}
+    let result: int32 = handle choose():
+        effect Choice.pick():
+            let first = resume Config {{ number: complex(1.0, 2.0), values: values }}
+            let second = resume Config {{ number: complex(3.0, 4.0), values: values }}
+            return first + second
+    print(result)
+""",
+        "1+2i\n3+4i\n14\n",
+    )
+
+
+def test_record_rest_complex_and_optional_string_effect_result(tmp_path):
+    run_asan(
+        tmp_path,
+        """record Config:
+    number: complex
+    text: Option[string]
+record Rest:
+    text: Option[string]
+effect Choice:
+    fn pick() -> Config:
+        ...
+fn choose() -> int32 & {Choice}:
+    let Config { number, ...rest: Rest } = perform Choice.pick()
+    print(number)
+    print(rest.text ?? 'missing')
+    return 7
+fn main() -> None:
+    let text: string = `text {1}`
+    let result: int32 = handle choose():
+        effect Choice.pick():
+            let first = resume Config { number: complex(1.0, 2.0), text: text }
+            let second = resume Config { number: complex(3.0, 4.0), text: None }
+            return first + second
+    print(result)
+""",
+        "1+2i\ntext 1\n3+4i\nmissing\n14\n",
+    )
+
+
+def test_tuple_rest_complex_and_optional_string_effect_result(tmp_path):
+    run_asan(
+        tmp_path,
+        """effect Choice:
+    fn pick() -> tuple[complex, Option[string]]:
+        ...
+fn choose() -> int32 & {Choice}:
+    let (number, ...rest) = perform Choice.pick()
+    print(number)
+    return 7
+fn main() -> None:
+    let text: Option[string] = `text {1}`
+    let result: int32 = handle choose():
+        effect Choice.pick():
+            let first = resume (complex(1.0, 2.0), text)
+            let second = resume (complex(3.0, 4.0), None)
+            return first + second
+    print(result)
+""",
+        "1+2i\n3+4i\n14\n",
+    )
+
+
+def test_tuple_resume_coerces_integer_members(tmp_path):
+    run_asan(
+        tmp_path,
+        """effect Choice:
+    fn pick() -> tuple[int64, int64]:
+        ...
+fn choose() -> int32 & {Choice}:
+    let (first, second) = perform Choice.pick()
+    print(first)
+    print(second)
+    return 1
+fn main() -> None:
+    let number: int32 = -7
+    let result: int32 = handle choose():
+        effect Choice.pick() => resume (number, 3)
+    print(result)
+""",
+        "-7\n3\n1\n",
+    )
+
+
+@pytest.mark.parametrize(
+    ("kind", "literal"),
+    [("list[int32]", "[7]"), ("set[int32]", "{1, 2}"), ("map[string, int32]", "{'a': 1}")],
+)
+def test_record_rest_complex_and_optional_list_effect_result(tmp_path, kind, literal):
+    run_asan(
+        tmp_path,
+        f"""record Config:
+    number: complex
+    values: Option[{kind}]
+record Rest:
+    values: Option[{kind}]
+effect Choice:
+    fn pick() -> Config:
+        ...
+fn choose() -> int32 & {{Choice}}:
+    let Config {{ number, ...rest: Rest }} = perform Choice.pick()
+    print(number)
+    return 7
+fn main() -> None:
+    let values: Option[{kind}] = {literal}
+    let result: int32 = handle choose():
+        effect Choice.pick():
+            let first = resume Config {{ number: complex(1.0, 2.0), values: values }}
+            let second = resume Config {{ number: complex(3.0, 4.0), values: None }}
+            return first + second
+    print(result)
+""",
+        "1+2i\n3+4i\n14\n",
+    )
+
+
+@pytest.mark.parametrize(
+    ("kind", "literal"),
+    [("list[int32]", "[7]"), ("set[int32]", "{1, 2}"), ("map[string, int32]", "{'a': 1}")],
+)
+def test_tuple_rest_complex_and_optional_collection_effect_result(tmp_path, kind, literal):
+    run_asan(
+        tmp_path,
+        f"""effect Choice:
+    fn pick() -> tuple[complex, Option[{kind}]]:
+        ...
+fn choose() -> int32 & {{Choice}}:
+    let (number, ...rest) = perform Choice.pick()
+    print(number)
+    return 7
+fn main() -> None:
+    let values: Option[{kind}] = {literal}
+    let result: int32 = handle choose():
+        effect Choice.pick():
+            let first = resume (complex(1.0, 2.0), values)
+            let second = resume (complex(3.0, 4.0), None)
+            return first + second
+    print(result)
+""",
+        "1+2i\n3+4i\n14\n",
+    )
+
+
+@pytest.mark.parametrize(
+    ("kind", "literal"),
+    [("union[int32, string]", "`text {1}`"), ("union[int32, complex]", "complex(8.0, 9.0)")],
+)
+def test_record_rest_complex_and_optional_union_effect_result(tmp_path, kind, literal):
+    run_asan(
+        tmp_path,
+        f"""record Config:
+    number: complex
+    value: Option[{kind}]
+record Rest:
+    value: Option[{kind}]
+effect Choice:
+    fn pick() -> Config:
+        ...
+fn choose() -> int32 & {{Choice}}:
+    let Config {{ number, ...rest: Rest }} = perform Choice.pick()
+    print(number)
+    return 7
+fn main() -> None:
+    let value: {kind} = {literal}
+    let result: int32 = handle choose():
+        effect Choice.pick():
+            let first = resume Config {{ number: complex(1.0, 2.0), value: value }}
+            let second = resume Config {{ number: complex(3.0, 4.0), value: None }}
+            return first + second
+    print(result)
+""",
+        "1+2i\n3+4i\n14\n",
+    )
+
+
+@pytest.mark.parametrize(
+    ("kind", "literal"),
+    [("union[int32, string]", "`text {1}`"), ("union[int32, complex]", "complex(8.0, 9.0)")],
+)
+def test_tuple_rest_complex_and_optional_union_effect_result(tmp_path, kind, literal):
+    run_asan(
+        tmp_path,
+        f"""effect Choice:
+    fn pick() -> tuple[complex, Option[{kind}]]:
+        ...
+fn choose() -> int32 & {{Choice}}:
+    let (number, ...rest) = perform Choice.pick()
+    print(number)
+    return 7
+fn main() -> None:
+    let value: {kind} = {literal}
+    let result: int32 = handle choose():
+        effect Choice.pick():
+            let first = resume (complex(1.0, 2.0), value)
+            let second = resume (complex(3.0, 4.0), None)
+            return first + second
+    print(result)
+""",
+        "1+2i\n3+4i\n14\n",
+    )
+
+
+@pytest.mark.parametrize(("kind", "value"), [("int32", "4"), ("bool", "true"), ("float64", "2.5")])
+def test_tuple_rest_complex_and_optional_scalar_effect_result(tmp_path, kind, value):
+    run_asan(
+        tmp_path,
+        f"""effect Choice:
+    fn pick() -> tuple[complex, Option[{kind}]]:
+        ...
+fn choose() -> int32 & {{Choice}}:
+    let (number, ...rest) = perform Choice.pick()
+    print(number)
+    return 7
+fn main() -> None:
+    let result: int32 = handle choose():
+        effect Choice.pick():
+            let first = resume (complex(1.0, 2.0), {value})
+            let second = resume (complex(3.0, 4.0), None)
+            return first + second
+    print(result)
+""",
+        "1+2i\n3+4i\n14\n",
+    )
+
+
+@pytest.mark.parametrize(("kind", "value"), [("int32", "4"), ("bool", "true"), ("float64", "2.5")])
+def test_record_rest_complex_and_optional_scalar_effect_result(tmp_path, kind, value):
+    run_asan(
+        tmp_path,
+        f"""record Config:
+    number: complex
+    value: Option[{kind}]
+record Rest:
+    value: Option[{kind}]
+effect Choice:
+    fn pick() -> Config:
+        ...
+fn choose() -> int32 & {{Choice}}:
+    let Config {{ number, ...rest: Rest }} = perform Choice.pick()
+    print(number)
+    return 7
+fn main() -> None:
+    let result: int32 = handle choose():
+        effect Choice.pick():
+            let first = resume Config {{ number: complex(1.0, 2.0), value: {value} }}
+            let second = resume Config {{ number: complex(3.0, 4.0), value: None }}
+            return first + second
+    print(result)
+""",
+        "1+2i\n3+4i\n14\n",
+    )
+
+
+def test_tuple_rest_nested_optional_complex_effect_result(tmp_path):
+    run_asan(
+        tmp_path,
+        """effect Choice:
+    fn pick() -> tuple[complex, Option[Option[complex]]]:
+        ...
+fn choose() -> int32 & {Choice}:
+    let (number, ...rest) = perform Choice.pick()
+    print(number)
+    return 7
+fn main() -> None:
+    let nested: Option[Option[complex]] = complex(8.0, 9.0)
+    let result: int32 = handle choose():
+        effect Choice.pick():
+            let first = resume (complex(1.0, 2.0), nested)
+            let second = resume (complex(3.0, 4.0), None)
+            return first + second
+    print(result)
+""",
+        "1+2i\n3+4i\n14\n",
+    )
+
+
+@pytest.mark.parametrize("abort", [False, True])
+def test_record_rest_nested_optional_complex_effect_result(tmp_path, abort):
+    handler = (
+        "abort 0"
+        if abort
+        else "let first = resume Config { number: complex(1.0, 2.0), value: nested }\n"
+        "            let second = resume Config { number: complex(3.0, 4.0), value: None }\n"
+        "            return first + second"
+    )
+    run_asan(
+        tmp_path,
+        f"""record Config:
+    number: complex
+    value: Option[Option[complex]]
+record Rest:
+    value: Option[Option[complex]]
+effect Choice:
+    fn pick() -> Config:
+        ...
+fn choose() -> int32 & {{Choice}}:
+    let Config {{ number, ...rest: Rest }} = perform Choice.pick()
+    print(number)
+    return 7
+fn main() -> None:
+    let nested: Option[Option[complex]] = complex(8.0, 9.0)
+    let result: int32 = handle choose():
+        effect Choice.pick():
+            {handler}
+    print(result)
+""",
+        "0\n" if abort else "1+2i\n3+4i\n14\n",
+    )
+
+
+@pytest.mark.parametrize("abort", [False, True])
+def test_record_rest_complex_and_result_effect_result(tmp_path, abort):
+    handler = (
+        "abort 0"
+        if abort
+        else "let first = resume Config { number: complex(1.0, 2.0), value: ok }\n"
+        "            let second = resume Config { number: complex(3.0, 4.0), value: error }\n"
+        "            return first + second"
+    )
+    run_asan(
+        tmp_path,
+        f"""record Config:
+    number: complex
+    value: Result[complex, string]
+record Rest:
+    value: Result[complex, string]
+effect Choice:
+    fn pick() -> Config:
+        ...
+fn choose() -> int32 & {{Choice}}:
+    let Config {{ number, ...rest: Rest }} = perform Choice.pick()
+    print(number)
+    return 7
+fn main() -> None:
+    let ok: Result[complex, string] = Ok(complex(8.0, 9.0))
+    let error: Result[complex, string] = Err(`error {{1}}`)
+    let result: int32 = handle choose():
+        effect Choice.pick():
+            {handler}
+    print(result)
+""",
+        "0\n" if abort else "1+2i\n3+4i\n14\n",
+    )
+
+
+def test_tuple_rest_complex_and_result_effect_result(tmp_path):
+    run_asan(
+        tmp_path,
+        """effect Choice:
+    fn pick() -> tuple[complex, Result[complex, string]]:
+        ...
+fn choose() -> int32 & {Choice}:
+    let (number, ...rest) = perform Choice.pick()
+    print(number)
+    return 7
+fn main() -> None:
+    let ok: Result[complex, string] = Ok(complex(8.0, 9.0))
+    let error: Result[complex, string] = Err(`error {1}`)
+    let result: int32 = handle choose():
+        effect Choice.pick():
+            let first = resume (complex(1.0, 2.0), ok)
+            let second = resume (complex(3.0, 4.0), error)
+            return first + second
+    print(result)
+""",
+        "1+2i\n3+4i\n14\n",
+    )
+
+
+@pytest.mark.parametrize(("text", "expected"), [("None", "one\ntwo\n14\n"), ("'present'", "present\n7\n")])
+def test_record_rest_optional_field_with_effectful_fallback(tmp_path, text, expected):
+    run_asan(
+        tmp_path,
+        f"""record Config:
+    number: complex
+    text: Option[string]
+record Rest:
+    text: Option[string]
+effect Choice:
+    fn pick() -> string:
+        ...
+fn choose() -> int32 & {{Choice}}:
+    let source = Config {{ number: complex(1.0, 2.0), text: {text} }}
+    let Config {{ number, ...rest: Rest }} = source
+    let value = rest.text ?? perform Choice.pick()
+    print(value)
+    return 7
+fn main() -> None:
+    let result: int32 = handle choose():
+        effect Choice.pick():
+            let first = resume 'one'
+            let second = resume 'two'
+            return first + second
+    print(result)
+""",
+        expected,
+    )
+
+
 def test_record_rest_projects_owned_fields_without_defaults(tmp_path):
     run_asan(
         tmp_path,

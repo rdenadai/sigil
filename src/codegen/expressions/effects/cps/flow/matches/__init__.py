@@ -7,18 +7,79 @@ from src.parser.schema import ASTDeclaration, ASTNode, ASTType
 
 
 class MatchCPSCodegenMixin:
+    def _cps_match_statement_body(self, result, position):
+        if result.type in {ASTType.PERFORM_EXPRESSION, ASTType.CALL_EXPRESSION}:
+            return self._cps_normalize_statement(result, position) or [result]
+        if self._handle_computation_is_pure(result):
+            return None
+        name = f".sigil.effect.match.discard.{position}"
+        binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [result], result.token)
+        kind = self._node_semantic_type(result)
+        self._synthetic_node_types[id(binding)] = kind
+        self._analysis["node_types"][id(binding)] = kind
+        return self._cps_normalize_statement(binding, position)
+
+    def _cps_match_binding_statement(self, statement):
+        expression = statement.children[0]
+        name = statement.value.name
+        kind = self._node_semantic_type(statement)
+        arms = []
+        for index, arm in enumerate(expression.children):
+            identifier = ASTNode(ASTType.IDENTIFIER, name, token=arm.token)
+            self._synthetic_node_types[id(identifier)] = kind
+            self._analysis["node_types"][id(identifier)] = kind
+            assignment = ASTNode(ASTType.ASSIGNMENT_EXPRESSION, children=[identifier, arm.children[-1]])
+            guarded = len(arm.children) == 3
+            body = self._cps_normalize_statement(assignment, f"{name}.arm.{index}") or [assignment]
+            if len(body) == 1 and body[0] is assignment and not self._handle_computation_is_pure(arm.children[-1]):
+                temporary = f"{name}.arm.{index}"
+                reference = ASTNode(ASTType.IDENTIFIER, temporary, token=arm.token)
+                binding = ASTNode(
+                    ASTType.VARIABLE_DECLARATION, ASTDeclaration(temporary, None), [arm.children[-1]], arm.token
+                )
+                for item in (reference, binding):
+                    self._synthetic_node_types[id(item)] = kind
+                    self._analysis["node_types"][id(item)] = kind
+                body = [
+                    *(self._cps_normalize_statement(binding, temporary) or [binding]),
+                    ASTNode(ASTType.ASSIGNMENT_EXPRESSION, children=[identifier, reference]),
+                ]
+            arms.append(
+                ASTNode(
+                    ASTType.MATCH_ARM,
+                    children=[*arm.children[:-1], *body],
+                    token=arm.token,
+                    metadata={"cps_arm": True, "cps_guarded": guarded},
+                )
+            )
+        return ASTNode(ASTType.MATCH_STATEMENT, expression.value, arms, expression.token)
+
+    def _emit_cps_match_tail(self, tail, parent_frame):
+        function, names, aliases = tail
+        pointer = ir.IntType(8).as_pointer()
+        arguments = (parent_frame if parent_frame is not None else ir.Constant(pointer, None),) + tuple(
+            self._locals[aliases.get(name, name)] for name in names
+        )
+        result = self._builder.call(function, arguments)
+        self._release_cps_managed_locals()
+        self._builder.ret(result)
+
     def _cps_effectful_match_guard(self, node, guard):
         return (
             (
                 node.value.type in {ASTType.IDENTIFIER, ASTType.PERFORM_EXPRESSION}
                 or self._handle_computation_is_pure(node.value)
             )
-            and guard.type == ASTType.PERFORM_EXPRESSION
             and self._node_semantic_type(guard) == BOOL
-            and all(self._handle_computation_is_pure(argument) for argument in guard.children)
+            and (
+                guard.type == ASTType.PERFORM_EXPRESSION
+                and all(self._handle_computation_is_pure(argument) for argument in guard.children)
+                or self._cps_embedded_conditional(guard)
+                or self._cps_normalized_operands(guard) is not None
+            )
         )
 
-    def _emit_cps_guarded_match_arm(self, node, index, function, cleanup, parent_frame):
+    def _emit_cps_guarded_match_arm(self, node, index, function, cleanup, parent_frame, tail=None):
         arm = node.children[index]
         guard = arm.children[1]
         name = f".sigil.effect.match.guard.{len(self.module.globals)}"
@@ -30,18 +91,34 @@ class MatchCPSCodegenMixin:
         self._synthetic_node_types[id(remaining)] = self._node_semantic_type(node)
         self._analysis["node_types"][id(remaining)] = self._node_semantic_type(node)
         chosen = ASTNode(ASTType.RETURN_STATEMENT, children=[arm.children[-1]], token=arm.token)
+        position = f"match.arm.{node.token.line if node.token else 0}.{node.token.column if node.token else 0}.{index}"
+        chosen_body = self._cps_normalize_statement(chosen, position) or [chosen]
         fallback = ASTNode(ASTType.RETURN_STATEMENT, children=[remaining], token=arm.token)
+        if tail is not None:
+            fallback.metadata["cps_match_tail"] = tail
         conditional = ASTNode(
             ASTType.CONDITIONAL_STATEMENT,
             children=[
-                ASTNode(ASTType.IF_STATEMENT, identifier, [chosen], arm.token),
+                ASTNode(ASTType.IF_STATEMENT, identifier, chosen_body, arm.token),
                 ASTNode(ASTType.ELSE_STATEMENT, children=[fallback]),
             ],
         )
-        self._emit_cps_sequence([binding, conditional], function, cleanup=cleanup, parent_frame=parent_frame)
+        staged = self._cps_normalize_statement(binding, name) or [binding]
+        self._emit_cps_sequence([*staged, conditional], function, cleanup=cleanup, parent_frame=parent_frame)
 
     def _emit_cps_guarded_match_statement_arm(
-        self, node, index, suffix, function, on_fallthrough, cleanup, parent_frame, on_break, on_continue=None
+        self,
+        node,
+        index,
+        suffix,
+        function,
+        on_fallthrough,
+        cleanup,
+        parent_frame,
+        on_break,
+        on_continue=None,
+        tail=None,
+        success_tail=None,
     ):
         arm = node.children[index]
         guard = arm.children[1]
@@ -51,12 +128,28 @@ class MatchCPSCodegenMixin:
         remaining = ASTNode(ASTType.MATCH_STATEMENT, node.value, node.children[index + 1 :], node.token)
         self._synthetic_node_types[id(identifier)] = BOOL
         self._synthetic_node_types[id(binding)] = BOOL
-        body = arm.children[2:] if arm.metadata.get("cps_guarded") else [arm.children[-1]]
-        chosen = ASTNode(ASTType.IF_STATEMENT, identifier, [*body, *suffix], arm.token)
-        fallback = ASTNode(ASTType.ELSE_STATEMENT, children=[remaining, *suffix])
+        if arm.metadata.get("cps_guarded"):
+            body = arm.children[2:]
+        else:
+            result = arm.children[-1]
+            position = f"match.statement.{node.token.line if node.token else 0}.{index}"
+            body = self._cps_match_statement_body(result, position) or [result]
+        chosen_suffix = (
+            [ASTNode(ASTType.RETURN_STATEMENT, metadata={"cps_match_tail": success_tail})]
+            if success_tail is not None
+            else suffix
+        )
+        chosen = ASTNode(ASTType.IF_STATEMENT, identifier, [*body, *chosen_suffix], arm.token)
+        fallback = ASTNode(
+            ASTType.ELSE_STATEMENT,
+            children=[ASTNode(ASTType.RETURN_STATEMENT, metadata={"cps_match_tail": tail})]
+            if tail is not None
+            else [remaining, *suffix],
+        )
         conditional = ASTNode(ASTType.CONDITIONAL_STATEMENT, children=[chosen, fallback])
+        staged = self._cps_normalize_statement(binding, name) or [binding]
         self._emit_cps_sequence(
-            [binding, conditional],
+            [*staged, conditional],
             function,
             on_fallthrough,
             cleanup=cleanup,
@@ -75,7 +168,7 @@ class MatchCPSCodegenMixin:
             or not node.children
         ):
             return False
-        for arm in node.children:
+        for index, arm in enumerate(node.children):
             pattern = arm.children[0]
             if not self._handle_computation_is_pure(pattern):
                 return False
@@ -104,13 +197,10 @@ class MatchCPSCodegenMixin:
                 return False
             result = arm.children[-1]
             branch_names = names | set(self._pattern_binding_names(pattern))
-            statements = (
-                [result, *suffix] if result.type in {ASTType.PERFORM_EXPRESSION, ASTType.CALL_EXPRESSION} else suffix
-            )
-            if result.type not in {
-                ASTType.PERFORM_EXPRESSION,
-                ASTType.CALL_EXPRESSION,
-            } and not self._handle_computation_is_pure(result):
+            position = f"match.statement.{node.token.line if node.token else 0}.{index}"
+            staged = self._cps_match_statement_body(result, position)
+            statements = [*staged, *suffix] if staged is not None else suffix
+            if staged is None and not self._handle_computation_is_pure(result):
                 return False
             if not self._cps_sequence_supported(
                 statements,
@@ -130,7 +220,7 @@ class MatchCPSCodegenMixin:
             ".sigil.effect.match.subject."
         )
         if not staged_identifier and any(
-            (len(arm.children) == 3 or arm.metadata.get("cps_guarded"))
+            (arm.metadata.get("cps_guarded") if arm.metadata.get("cps_arm") else len(arm.children) == 3)
             and self._cps_effectful_match_guard(node, arm.children[1])
             for arm in node.children
         ):
@@ -159,6 +249,27 @@ class MatchCPSCodegenMixin:
         saved_options, saved_lists, saved_classes = self._option_locals, self._list_locals, self._class_locals
         for index, arm in enumerate(node.children):
             pattern = arm.children[0]
+            guarded = arm.metadata.get("cps_guarded") if arm.metadata.get("cps_arm") else len(arm.children) == 3
+            effectful_guard = guarded and self._cps_effectful_match_guard(node, arm.children[1])
+            tail = None
+            success_tail = None
+            if effectful_guard:
+                aliases = {}
+                for name in self._pattern_binding_names(pattern):
+                    if name in self._locals:
+                        alias = f".sigil.effect.match.capture.{len(self.module.globals)}.{name}"
+                        self._locals[alias] = self._locals[name]
+                        self._local_semantic_types[alias] = self._local_semantic_types[name]
+                        aliases[name] = alias
+                remaining = ASTNode(ASTType.MATCH_STATEMENT, node.value, node.children[index + 1 :], node.token)
+                function_tail, names = self._emit_cps_conditional_tail(
+                    [remaining, *suffix], function, on_fallthrough, cleanup, parent_frame, on_break, on_continue
+                )
+                tail = function_tail, names, aliases
+                success_function, success_names = self._emit_cps_conditional_tail(
+                    suffix, function, on_fallthrough, cleanup, parent_frame, on_break, on_continue
+                )
+                success_tail = success_function, success_names, aliases
             matched = self._builder.function.append_basic_block(f"effect_match_statement_{index}")
             next_arm = self._builder.function.append_basic_block(f"effect_match_statement_next_{index}")
             self._builder.cbranch(self._emit_match_pattern(pattern, subject, subject_type), matched, next_arm)
@@ -187,15 +298,25 @@ class MatchCPSCodegenMixin:
                 self._option_locals, self._list_locals, self._class_locals = saved_options, saved_lists, saved_classes
                 self._builder.position_at_end(next_arm)
                 continue
-            guarded = arm.metadata.get("cps_guarded") or len(arm.children) == 3
-            if guarded and self._cps_effectful_match_guard(node, arm.children[1]):
+            if effectful_guard:
                 self._emit_cps_guarded_match_statement_arm(
-                    node, index, suffix, function, on_fallthrough, cleanup, parent_frame, on_break, on_continue
+                    node,
+                    index,
+                    suffix,
+                    function,
+                    on_fallthrough,
+                    cleanup,
+                    parent_frame,
+                    on_break,
+                    on_continue,
+                    tail,
+                    success_tail,
                 )
                 self._locals, self._local_semantic_types = saved_locals, saved_types
                 self._option_locals, self._list_locals, self._class_locals = saved_options, saved_lists, saved_classes
                 self._builder.position_at_end(next_arm)
-                continue
+                self._emit_cps_match_tail(tail, parent_frame)
+                return
             if guarded:
                 guard = self._emit_expression(arm.children[1])
                 guarded = self._builder.function.append_basic_block(f"effect_match_statement_guard_{index}")
@@ -222,8 +343,10 @@ class MatchCPSCodegenMixin:
                 self._builder.position_at_end(next_arm)
                 continue
             result = arm.children[-1]
-            if result.type in {ASTType.PERFORM_EXPRESSION, ASTType.CALL_EXPRESSION}:
-                remaining = [result, *suffix]
+            position = f"match.statement.{node.token.line if node.token else 0}.{index}"
+            staged = self._cps_match_statement_body(result, position)
+            if staged is not None:
+                remaining = [*staged, *suffix]
             else:
                 value = self._emit_expression(result)
                 if not self._effect_value_is_borrowed(result):
@@ -267,7 +390,7 @@ class MatchCPSCodegenMixin:
             )
         ):
             return False
-        for arm in node.children:
+        for index, arm in enumerate(node.children):
             pattern = arm.children[0]
             if not self._handle_computation_is_pure(pattern):
                 return False
@@ -277,8 +400,12 @@ class MatchCPSCodegenMixin:
             ):
                 return False
             returned = ASTNode(ASTType.RETURN_STATEMENT, children=[arm.children[-1]], token=arm.token)
+            position = (
+                f"match.arm.{node.token.line if node.token else 0}.{node.token.column if node.token else 0}.{index}"
+            )
+            statements = self._cps_normalize_statement(returned, position) or [returned]
             if not self._cps_sequence_supported(
-                [returned], names | set(self._pattern_binding_names(pattern)), result_type=result_type
+                statements, names | set(self._pattern_binding_names(pattern)), result_type=result_type
             ):
                 return False
         return True
@@ -327,6 +454,24 @@ class MatchCPSCodegenMixin:
         saved_options, saved_lists, saved_classes = self._option_locals, self._list_locals, self._class_locals
         for index, arm in enumerate(node.children):
             pattern = arm.children[0]
+            effectful_guard = len(arm.children) == 3 and self._cps_effectful_match_guard(node, arm.children[1])
+            tail = None
+            if effectful_guard:
+                aliases = {}
+                for name in self._pattern_binding_names(pattern):
+                    if name in self._locals:
+                        alias = f".sigil.effect.match.capture.{len(self.module.globals)}.{name}"
+                        self._locals[alias] = self._locals[name]
+                        self._local_semantic_types[alias] = self._local_semantic_types[name]
+                        aliases[name] = alias
+                remaining = ASTNode(ASTType.MATCH_EXPRESSION, node.value, node.children[index + 1 :], node.token)
+                self._synthetic_node_types[id(remaining)] = self._node_semantic_type(node)
+                self._analysis["node_types"][id(remaining)] = self._node_semantic_type(node)
+                returned = ASTNode(ASTType.RETURN_STATEMENT, children=[remaining], token=arm.token)
+                function_tail, names = self._emit_cps_conditional_tail(
+                    [returned], function, None, cleanup, parent_frame, None, None
+                )
+                tail = function_tail, names, aliases
             matched = self._builder.function.append_basic_block(f"effect_match_arm_{index}")
             next_arm = self._builder.function.append_basic_block(f"effect_match_next_{index}")
             condition = self._emit_match_pattern(pattern, subject, subject_type)
@@ -340,12 +485,13 @@ class MatchCPSCodegenMixin:
             )
             binding_snapshot = self._cleanup_snapshot()
             self._emit_match_bindings(pattern, subject, subject_type)
-            if len(arm.children) == 3 and self._cps_effectful_match_guard(node, arm.children[1]):
-                self._emit_cps_guarded_match_arm(node, index, function, cleanup, parent_frame)
+            if effectful_guard:
+                self._emit_cps_guarded_match_arm(node, index, function, cleanup, parent_frame, tail)
                 self._locals, self._local_semantic_types = saved_locals, saved_types
                 self._option_locals, self._list_locals, self._class_locals = saved_options, saved_lists, saved_classes
                 self._builder.position_at_end(next_arm)
-                continue
+                self._emit_cps_match_tail(tail, parent_frame)
+                return
             if len(arm.children) == 3:
                 guard = self._emit_expression(arm.children[1])
                 guarded = self._builder.function.append_basic_block(f"effect_match_guard_{index}")
@@ -358,7 +504,11 @@ class MatchCPSCodegenMixin:
             if subject_owned:
                 self._release_managed(subject, subject_type)
             returned = ASTNode(ASTType.RETURN_STATEMENT, children=[arm.children[-1]], token=arm.token)
-            self._emit_cps_sequence([returned], function, cleanup=cleanup, parent_frame=parent_frame)
+            position = (
+                f"match.arm.{node.token.line if node.token else 0}.{node.token.column if node.token else 0}.{index}"
+            )
+            statements = self._cps_normalize_statement(returned, position) or [returned]
+            self._emit_cps_sequence(statements, function, cleanup=cleanup, parent_frame=parent_frame)
             self._locals, self._local_semantic_types = saved_locals, saved_types
             self._option_locals, self._list_locals, self._class_locals = saved_options, saved_lists, saved_classes
             self._builder.position_at_end(next_arm)

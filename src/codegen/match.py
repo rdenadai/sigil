@@ -14,7 +14,6 @@ from src.analyzer.types import (
     INT32,
     INT64,
     RecordType,
-    STRING,
     CollectionType,
     OptionType,
     ResultType,
@@ -584,11 +583,34 @@ class MatchCodegenMixin:
             if self._contains_list_pattern(pattern) or any(
                 self._contains_branching_pattern(alternative) for alternative in pattern.children
             ):
-                for name in self._pattern_binding_names(pattern):
-                    binding_type = self._match_binding_type(pattern, name, semantic_type)
-                    selected = self._owned_or_binding(pattern, name, value, semantic_type)
-                    self._define_match_binding(name, selected, binding_type)
-                    self._release_list_pattern_element(selected, binding_type)
+                names = tuple(self._pattern_binding_names(pattern))
+                types = {name: self._match_binding_type(pattern, name, semantic_type) for name in names}
+                merge = self._builder.function.append_basic_block("match_or_bindings_merge")
+                incoming = []
+                for alternative in pattern.children:
+                    matched = self._emit_match_pattern(alternative, value, semantic_type)
+                    selected = self._builder.function.append_basic_block("match_or_bindings_selected")
+                    next_block = self._builder.function.append_basic_block("match_or_bindings_next")
+                    self._builder.cbranch(matched, selected, next_block)
+                    self._builder.position_at_end(selected)
+                    values = {
+                        name: self._owned_match_binding(alternative, name, value, semantic_type) for name in names
+                    }
+                    selected_end = self._builder.block
+                    self._builder.branch(merge)
+                    incoming.append((values, selected_end))
+                    self._builder.position_at_end(next_block)
+                self._builder.unreachable()
+                self._builder.position_at_end(merge)
+                bindings = {}
+                for name in names:
+                    selected = self._builder.phi(self._llvm_type(types[name]))
+                    for values, block in incoming:
+                        selected.add_incoming(values[name], block)
+                    bindings[name] = selected
+                for name, selected in bindings.items():
+                    self._define_match_binding(name, selected, types[name])
+                    self._release_list_pattern_element(selected, types[name])
                 return
             for name in self._pattern_binding_names(pattern):
                 selected = None

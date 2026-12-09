@@ -97,6 +97,7 @@ class CodegenBase:
         self._vtable_globals: dict[str, ir.GlobalVariable] = {}
         self._class_locals: list[ir.AllocaInstr] = []
         self._option_locals: list[tuple[ir.AllocaInstr, object]] = []
+        self._expression_temporaries: list[tuple[ir.Value, SemanticType]] = []
         self._closure_locals: dict[str, ir.AllocaInstr] = {}
         self._generic_local_slots: dict[tuple[int, tuple[object, ...]], ir.AllocaInstr] = {}
         self._active_captures: dict[str, tuple[ir.Value, object, int]] = {}
@@ -125,6 +126,7 @@ class CodegenBase:
         self._type_ops_type: ir.IdentifiedStructType | None = None
         self._type_ops_cache: dict[object, ir.GlobalVariable] = {}
         self._type_ops_callbacks_cache: dict[object, tuple[ir.Function, ...]] = {}
+        self._junction_retype_callbacks: dict[tuple[SemanticType, SemanticType, bool], ir.Function] = {}
         self._complex_type = self.module.context.get_identified_type("sigil.complex")
         if self._complex_type.is_opaque:
             self._complex_type.set_body(ir.DoubleType(), ir.DoubleType())

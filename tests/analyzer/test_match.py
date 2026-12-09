@@ -216,6 +216,19 @@ def test_skipped_postfix_statement_preserves_array_length() -> None:
 """)
 
 
+def test_skipped_try_destructuring_preserves_array_length() -> None:
+    # docs/examples/02-intermediate/18-destructuring.sl: skipped writes do not change facts.
+    analyze("""fn main() -> None:
+    let size = 3
+    if false:
+        try:
+            (size,) := (4,)
+        finally:
+            print(0)
+    let values: array[int32, size] = ![1, 2, 3]
+""")
+
+
 @pytest.mark.parametrize("branch", ["else", "else if true"])
 def test_skipped_else_branch_preserves_array_length(branch: str) -> None:
     analyze(f"""fn main() -> None:

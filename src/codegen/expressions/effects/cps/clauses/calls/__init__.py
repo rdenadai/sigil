@@ -98,9 +98,10 @@ class ClauseCallCPSCodegenMixin:
         on_fallthrough=None,
         on_break=None,
         loop_keys=None,
+        precomputed_step=None,
     ):
         call = statement.children[0]
-        step = self._emit_expression(call)
+        step = precomputed_step if precomputed_step is not None else self._emit_expression(call)
         pointer = ir.IntType(8).as_pointer()
         integer = ir.IntType(32)
         zero = ir.Constant(integer, 0)
@@ -127,16 +128,39 @@ class ClauseCallCPSCodegenMixin:
         managed = {
             index + 1: type_
             for index, (name, _, type_) in enumerate(captures)
-            if name in managed_names | owned_names and self._cps_owned_value_type(type_)
+            if name in managed_names | owned_names
+            and (self._cps_owned_value_type(type_) or self._type_ops_contains_complex(type_))
         }
         for index, type_ in managed.items():
             if captures[index - 1][0] in managed_names:
-                self._retain_managed(values[index], type_)
+                if self._type_ops_contains_complex(type_):
+                    values[index] = self._acquire_value(values[index], type_)
+                else:
+                    self._retain_managed(values[index], type_)
         name = f".sigil.effect.clause.call.{len(self.module.globals)}"
         owned_indices = (0, handler_index) if handler_index is not None else (0,)
         environment, layout = self._cps_clause_frame(
-            values, owned_indices, name, held_indices=(0,), managed_indices=managed
+            values, owned_indices, name, held_indices=(0,), managed_indices=managed, deep_copy_complex=True
         )
+        pending_finally = getattr(self, "_cps_pending_clause_finally", None)
+        if pending_finally is not None:
+            cleanup, context = pending_finally
+            action = ir.FunctionType(ir.VoidType(), (pointer,)).as_pointer()
+            setter = self.module.globals.get("sigil_effect_frame_set_cleanup_context") or ir.Function(
+                self.module,
+                ir.FunctionType(ir.VoidType(), (pointer, action, pointer)),
+                name="sigil_effect_frame_set_cleanup_context",
+            )
+            self._builder.call(setter, (environment, cleanup, context or ir.Constant(pointer, None)))
+            self._cps_pending_clause_finally = None
+        cleanup_frame = getattr(self, "_cps_cleanup_frame", None)
+        if cleanup_frame is not None:
+            transfer = self.module.globals.get("sigil_effect_frame_transfer_cleanup_context") or ir.Function(
+                self.module,
+                ir.FunctionType(ir.VoidType(), (pointer, pointer)),
+                name="sigil_effect_frame_transfer_cleanup_context",
+            )
+            self._builder.call(transfer, (cleanup_frame, environment))
         continuation = ir.Function(
             self.module,
             ir.FunctionType(outcome_type, (pointer, self._result_payload_llvm_type(kind))),
@@ -145,7 +169,9 @@ class ClauseCallCPSCodegenMixin:
         continuation.linkage = "private"
         saved_builder, saved_locals, saved_types = self._builder, self._locals, self._local_semantic_types
         saved_shared_handler = getattr(self, "_cps_shared_handler", None)
+        saved_cleanup_frame = getattr(self, "_cps_cleanup_frame", None)
         self._builder = ir.IRBuilder(continuation.append_basic_block("entry"))
+        self._cps_cleanup_frame = continuation.args[0]
         self._locals, self._local_semantic_types = {}, {}
         try:
             frame = self._builder.bitcast(continuation.args[0], layout.as_pointer())
@@ -194,8 +220,10 @@ class ClauseCallCPSCodegenMixin:
             )
             if discard:
                 self._release_managed(continuation.args[1], kind)
+            self._cps_transfer_cleanup_context(continuation.args[0], result)
             self._builder.ret(result)
         finally:
             self._builder, self._locals, self._local_semantic_types = saved_builder, saved_locals, saved_types
             self._cps_shared_handler = saved_shared_handler
+            self._cps_cleanup_frame = saved_cleanup_frame
         return self._emit_cps_clause_select(step, environment, continuation, layouts)

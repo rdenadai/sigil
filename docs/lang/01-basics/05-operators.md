@@ -37,4 +37,13 @@ arguments and defaults are not evaluated for `None`; optional results are
 flattened. `value ?? fallback` unwraps one optional layer and evaluates the
 fallback only for `None`.
 
+Interaction with [effects](../04-expert/01-effects.md) is partial. Supported
+optional method calls can suspend while evaluating arguments, including
+multiple `perform` operations; arguments remain unevaluated for `None`.
+Selected results and effectful `??` fallbacks support scalars and managed
+values, including collections, records, and tuples. Other expression shapes
+and value types may be rejected during code generation. See the
+[SEP-033 effect integration notes](../../proposals/033-surface-ergonomics.md#partial-effect-integration)
+for the covered forms.
+
 [Previous: Strings](04-strings.md) | [Basics](README.md) | Next: [Control flow](06-control-flow.md)

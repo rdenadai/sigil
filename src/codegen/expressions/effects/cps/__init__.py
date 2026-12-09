@@ -522,6 +522,64 @@ class RuntimeCPSCodegenMixin(
         signature = self._runtime_cps_signature(node.children[0])
         if not self._cps_runtime_result_type(result_type) or signature is None:
             return None
+
+        def simple_conditional(statement):
+            arms = self._cps_conditional_arms(statement)
+            return arms is not None and all(
+                bool(arm.children)
+                and all(
+                    child.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}
+                    and child.children
+                    and child.children[0].type == ASTType.RESUME_EXPRESSION
+                    or child.type == ASTType.DESTRUCTURING_DECLARATION
+                    and len(child.children) == 2
+                    and self._type_ops_contains_complex(self._node_semantic_type(child.children[0]))
+                    and self._cps_supported_operation_result(self._node_semantic_type(child.children[0]))
+                    and self._handle_computation_is_pure(child.children[0])
+                    or child.type == ASTType.CALL_EXPRESSION
+                    and self._handle_computation_is_pure(child)
+                    and not self._type_ops_contains_complex(self._node_semantic_type(child))
+                    for child in arm.children[:-1]
+                )
+                and (
+                    arm.children[-1].type in {ASTType.RETURN_STATEMENT, ASTType.ABORT_EXPRESSION}
+                    or arm.children[-1].type == ASTType.CONDITIONAL_STATEMENT
+                    and simple_conditional(arm.children[-1])
+                )
+                for arm in arms
+            )
+
+        if self._type_ops_contains_complex(result_type) and (
+            propagate_unmatched
+            or propagate_clause
+            or any(
+                not clause.children
+                or not (
+                    clause.children[-1].type
+                    in {ASTType.RETURN_STATEMENT, ASTType.RESUME_EXPRESSION, ASTType.ABORT_EXPRESSION}
+                    or clause.children[-1].type == ASTType.CONDITIONAL_STATEMENT
+                    and simple_conditional(clause.children[-1])
+                )
+                or any(
+                    not (
+                        statement.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}
+                        and statement.children
+                        and statement.children[0].type == ASTType.RESUME_EXPRESSION
+                        or statement.type == ASTType.DESTRUCTURING_DECLARATION
+                        and len(statement.children) == 2
+                        and self._type_ops_contains_complex(self._node_semantic_type(statement.children[0]))
+                        and self._cps_supported_operation_result(self._node_semantic_type(statement.children[0]))
+                        and self._handle_computation_is_pure(statement.children[0])
+                        or statement.type == ASTType.CALL_EXPRESSION
+                        and self._handle_computation_is_pure(statement)
+                        and not self._type_ops_contains_complex(self._node_semantic_type(statement))
+                    )
+                    for statement in clause.children[:-1]
+                )
+                for clause in node.children[1:]
+            )
+        ):
+            return None
         operation_types = {}
         layouts = {}
         argument_types = None
@@ -554,9 +612,13 @@ class RuntimeCPSCodegenMixin(
                 if operation_signature[1] != INT32:
                     return None
                 continue
-            if self._cps_clause_requires_stage(clause, signature, propagate_unmatched):
+            if not self._type_ops_contains_complex(result_type) and self._cps_clause_requires_stage(
+                clause, signature, propagate_unmatched
+            ):
                 continue
             for index, statement in enumerate(clause.children):
+                if self._type_ops_contains_complex(result_type) and statement.type == ASTType.DESTRUCTURING_DECLARATION:
+                    continue
                 if statement.type == ASTType.CONDITIONAL_STATEMENT:
                     if not self._cps_clause_conditional_supported(
                         statement, result_type, operation_signature[1], clause.children[index + 1 :]
@@ -587,7 +649,9 @@ class RuntimeCPSCodegenMixin(
                 else:
                     return None
                 expected_type = operation_signature[1] if action.type == ASTType.RESUME_EXPRESSION else result_type
-                if not self._handle_computation_is_pure(expression) or (
+                if (
+                    not self._handle_computation_is_pure(expression) and not self._cps_pure_record_literal(expression)
+                ) or (
                     self._llvm_type(self._node_semantic_type(expression)) != self._llvm_type(expected_type)
                     and not isinstance(expected_type, OptionType)
                     and not self._cps_clause_value_supported(expression, expected_type)
@@ -615,6 +679,8 @@ class RuntimeCPSCodegenMixin(
         saved_locals = self._locals
         saved_types = self._local_semantic_types
         previous_shared_handler = getattr(self, "_cps_shared_handler", None)
+        saved_temporaries = getattr(self, "_expression_temporaries", [])
+        self._expression_temporaries = []
         self._cps_shared_handler = (layout, captures) if shared_environment is not None else None
         self._builder = ir.IRBuilder(runner.append_basic_block("entry"))
         self._locals, self._local_semantic_types = {}, {}
@@ -658,6 +724,8 @@ class RuntimeCPSCodegenMixin(
                 self.module, ir.FunctionType(ir.VoidType(), (pointer,)), name="sigil_effect_frame_release"
             )
 
+            owned_complex = []
+
             def resume_with(argument):
                 copied = self._builder.call(clone, (request,))
                 value = self._cps_resume_value(argument, operation_type)
@@ -674,12 +742,15 @@ class RuntimeCPSCodegenMixin(
                 completed_block = runner.append_basic_block("resume_completed")
                 self._builder.cbranch(completed, completed_block, exit_block)
                 self._builder.position_at_end(exit_block)
+                for slot, kind in reversed(owned_complex):
+                    self._release_typeops_value(self._builder.load(slot), kind)
                 self._builder.call(release, (request,))
                 self._builder.ret(result)
                 self._builder.position_at_end(completed_block)
                 return self._builder.extract_value(result, 1)
 
             for clause in node.children[1:]:
+                owned_complex = []
                 effect = self._effect_symbol(str(clause.metadata.get("resolved_effect", clause.value[0])))
                 operation_type = effect.operations[clause.value[1]][1]
                 callback_type = ir.FunctionType(outcome_type, (pointer, self._result_payload_llvm_type(operation_type)))
@@ -710,7 +781,9 @@ class RuntimeCPSCodegenMixin(
                     )
                     self._builder.position_at_end(next_clause)
                     continue
-                if self._cps_clause_requires_stage(clause, signature, propagate_unmatched):
+                if not self._type_ops_contains_complex(result_type) and self._cps_clause_requires_stage(
+                    clause, signature, propagate_unmatched
+                ):
                     self._builder.ret(
                         self._emit_cps_clause_flow(
                             clause, runner, request, signature, runner.args[1] if captures else None
@@ -746,6 +819,16 @@ class RuntimeCPSCodegenMixin(
                             self._builder.store(result, local)
                             self._locals[statement.value.name] = local
                             self._local_semantic_types[statement.value.name] = destination
+                            if self._type_ops_contains_complex(result_type):
+                                owned_complex.append((local, destination))
+                        elif statement.type == ASTType.DESTRUCTURING_DECLARATION:
+                            previous_options = self._option_locals
+                            self._option_locals = []
+                            try:
+                                self._emit_destructuring(statement)
+                                owned_complex.extend(self._option_locals)
+                            finally:
+                                self._option_locals = previous_options
                         elif self._cps_clause_step_before_end(statement, clause):
                             self._cps_clause_step(statement, resume_with)
                         elif statement.type == ASTType.CONDITIONAL_STATEMENT:
@@ -758,6 +841,7 @@ class RuntimeCPSCodegenMixin(
                                 request,
                                 release,
                                 clause.children[index + 1 :],
+                                owned_complex,
                             )
                             break
                         elif statement.type == ASTType.MATCH_STATEMENT or self._cps_clause_return_match(statement):
@@ -767,7 +851,7 @@ class RuntimeCPSCodegenMixin(
                         else:
                             action = statement.children[0] if statement.type == ASTType.RETURN_STATEMENT else statement
                             self._cps_finish_scalar_handler(
-                                action, resume_with, result_type, outcome_type, request, release
+                                action, resume_with, result_type, outcome_type, request, release, owned_complex
                             )
                 finally:
                     self._locals = clause_locals
@@ -808,6 +892,7 @@ class RuntimeCPSCodegenMixin(
             self._locals = saved_locals
             self._local_semantic_types = saved_types
             self._cps_shared_handler = previous_shared_handler
+            self._expression_temporaries = saved_temporaries
         result = self._builder.call(boundary or runner, (step, environment) if captures else (step,))
         if shared_environment is None:
             self._cps_release_handler_environment(environment, layout, captures)

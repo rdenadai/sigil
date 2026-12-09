@@ -698,6 +698,8 @@ class BuiltinsCodegenMixin(PipelineTerminalsCodegenMixin):
             real = self._builder.extract_value(loaded, 0, name="print_complex_real")
             imag = self._builder.extract_value(loaded, 1, name="print_complex_imag")
             result = self._builder.call(runtime, (real, imag), name="print_complex_call")
+            if node.children[0].metadata.get("owned_typeops_result"):
+                self._release_expression_temporary(value, semantic_type)
             self._release_call_temporaries([])
             return result
         else:
@@ -705,8 +707,7 @@ class BuiltinsCodegenMixin(PipelineTerminalsCodegenMixin):
         result = self._builder.call(runtime, (value,), name="print_call")
         argument = node.children[0]
         if semantic_type == STRING and (
-            argument.metadata.get("owned_typeops_result")
-            or argument.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS, ASTType.ASSIGNMENT_EXPRESSION}
+            argument.metadata.get("owned_typeops_result") or not self._effect_value_is_borrowed(argument)
         ):
             self._release_expression_temporary(value, STRING)  # type: ignore[attr-defined]
         if (
@@ -716,12 +717,6 @@ class BuiltinsCodegenMixin(PipelineTerminalsCodegenMixin):
             not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS, ASTType.ASSIGNMENT_EXPRESSION}
         ):
             self._release_managed(value, self._analysis["node_types"].get(id(argument.children[1])))
-        if semantic_type == STRING:
-            argument = node.children[0]
-            while argument.type == ASTType.CAST_EXPRESSION and self._node_semantic_type(argument.children[0]) == STRING:
-                argument = argument.children[0]
-            if not self._effect_value_is_borrowed(argument):
-                self._release_managed(value, STRING)
         self._release_call_temporaries([])
         return result
 

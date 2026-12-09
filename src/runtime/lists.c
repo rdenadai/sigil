@@ -333,8 +333,21 @@ uint8_t sigil_list_append(sigil_list *list, const void *value) {
 uint8_t sigil_list_extend(sigil_list *list, const sigil_list *source) {
     if (list == NULL || source == NULL || list == source) return 0;
     if (list->ops.size != source->ops.size || list->ops.alignment != source->ops.alignment) return 0;
+    if (source->length == 0) return 1;
+    if (list->frozen || source->length > UINT64_MAX - list->length) return 0;
+    uint64_t length = list->length + source->length;
+    if (length > list->capacity) {
+        uint8_t *data = sigil_payload_alloc(&list->ops, length);
+        if (data == NULL) return 0;
+        if (list->length != 0) memcpy(data, list->data, (size_t)(list->length * list->ops.size));
+        free(list->data);
+        list->data = data;
+        list->capacity = length;
+    }
     for (uint64_t i = 0; i < source->length; ++i) {
-        if (!sigil_list_append(list, sigil_list_at(source, i))) return 0;
+        sigil_value_copy(&list->ops, sigil_list_at(list, list->length), sigil_list_at(source, i));
+        ++list->length;
+        ++list->mutation_version;
     }
     return 1;
 }

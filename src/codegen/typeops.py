@@ -29,12 +29,14 @@ from src.analyzer.types import (
     ResultType,
     SemanticType,
     TupleType,
+    UnionType,
     IteratorType,
 )
 from src.parser.schema import ASTNode
+from src.codegen.union_typeops import UnionTypeOpsCodegenMixin
 
 
-class TypeOpsCodegenMixin:
+class TypeOpsCodegenMixin(UnionTypeOpsCodegenMixin):
     """Emit immutable descriptors for concrete scalar values."""
 
     def _type_ops_descriptor(self, semantic_type: SemanticType, *, allow_complex: bool = False) -> ir.GlobalVariable:
@@ -78,6 +80,14 @@ class TypeOpsCodegenMixin:
             or (
                 isinstance(semantic_type, TupleType)
                 and all(self._type_ops_supported(element, seen) for element in semantic_type.elements)
+            )
+            or (
+                isinstance(semantic_type, UnionType)
+                and all(
+                    member in {BOOL, BYTE, CHAR, INT8, INT32, INT64, FLOAT32, FLOAT64}
+                    or self._union_member_managed_handle(member)
+                    for member in semantic_type.members
+                )
             )
             or isinstance(semantic_type, (IteratorType, RangeType))
             or isinstance(semantic_type, FunctionType)
@@ -130,6 +140,8 @@ class TypeOpsCodegenMixin:
             return self._type_ops_copy_owns(semantic_type.success) or self._type_ops_copy_owns(semantic_type.error)
         if isinstance(semantic_type, TupleType):
             return any(self._type_ops_copy_owns(element) for element in semantic_type.elements)
+        if isinstance(semantic_type, UnionType):
+            return any(self._type_ops_copy_owns(member) for member in semantic_type.members)
         return semantic_type == STRING
 
     def _emit_type_ops_callbacks(self, semantic_type: SemanticType) -> tuple[ir.Function, ...]:
@@ -174,6 +186,8 @@ class TypeOpsCodegenMixin:
                 if semantic_type.variadic
                 else self._emit_tuple_type_ops(semantic_type)
             )
+        elif isinstance(semantic_type, UnionType):
+            callbacks = self._emit_union_type_ops(semantic_type)
         elif isinstance(semantic_type, (IteratorType, RangeType)):
             callbacks = self._emit_handle_type_ops(semantic_type)
         elif isinstance(semantic_type, FunctionType):
@@ -1311,6 +1325,15 @@ class TypeOpsCodegenMixin:
         source = builder.bitcast(copy.args[1], value_type.as_pointer())
         destination = builder.bitcast(copy.args[0], value_type.as_pointer())
         source_value = builder.load(source)
+        empty_block = copy.append_basic_block("empty")
+        allocate_block = copy.append_basic_block("allocate")
+        builder.cbranch(
+            builder.icmp_unsigned("==", source_value, ir.Constant(value_type, None)), empty_block, allocate_block
+        )
+        builder.position_at_end(empty_block)
+        builder.store(ir.Constant(value_type, None), destination)
+        builder.ret_void()
+        builder.position_at_end(allocate_block)
         malloc = self.module.globals.get("malloc") or ir.Function(
             self.module, ir.FunctionType(pointer, (ir.IntType(64),)), name="malloc"
         )
@@ -1382,6 +1405,8 @@ class TypeOpsCodegenMixin:
             )
         if isinstance(semantic_type, TupleType):
             return any(self._type_ops_contains_complex(item) for item in semantic_type.elements)
+        if isinstance(semantic_type, UnionType):
+            return any(self._type_ops_contains_complex(item) for item in semantic_type.members)
         if isinstance(semantic_type, RecordType) or (
             isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, RecordType)
         ):
@@ -1426,7 +1451,7 @@ class TypeOpsCodegenMixin:
 
     def _mark_owned_typeops_result(self, node: ASTNode, value: ir.Value) -> ir.Value:
         semantic_type = self._substitute_type(self._node_semantic_type(node), self._type_substitutions)
-        if self._type_ops_contains_complex(semantic_type):
+        if self._type_ops_contains_complex(semantic_type) and value.type == self._llvm_type(semantic_type):
             node.metadata["owned_typeops_result"] = True
             self._track_expression_temporary(value, semantic_type)
         else:
@@ -1463,6 +1488,8 @@ class TypeOpsCodegenMixin:
         return ir.Function(self.module, ir.FunctionType(return_type, arguments), name=name)
 
     def _type_ops_size(self, semantic_type: SemanticType) -> int:
+        if isinstance(semantic_type, UnionType):
+            return 16
         if self._protocol_value_type(semantic_type):
             return 16
         if isinstance(semantic_type, FunctionType):
@@ -1539,6 +1566,8 @@ class TypeOpsCodegenMixin:
         return (value + alignment - 1) // alignment * alignment
 
     def _type_ops_llvm_type(self, semantic_type: SemanticType) -> ir.Type:
+        if isinstance(semantic_type, UnionType):
+            return self._llvm_type(semantic_type)
         if self._protocol_value_type(semantic_type):
             return self._llvm_type(semantic_type)
         if isinstance(semantic_type, FunctionType):

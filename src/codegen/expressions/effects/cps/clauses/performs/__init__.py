@@ -192,6 +192,10 @@ class ClausePerformCPSCodegenMixin:
         if statement.type not in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}:
             return False
         performed = statement.children[0]
+        if performed.type in {ASTType.COALESCE_EXPRESSION, ASTType.SAFE_MEMBER_EXPRESSION}:
+            return not self._handle_computation_is_pure(performed) and self._cps_supported_operation_result(
+                self._node_semantic_type(performed)
+            )
         if performed.type in {ASTType.CALL_EXPRESSION, ASTType.CLASS_MEMBER_ACCESS}:
             return self._cps_effectful_call(performed) is not None
         return (
@@ -222,6 +226,10 @@ class ClausePerformCPSCodegenMixin:
         loop_keys=None,
     ):
         performed = statement.children[0]
+        if performed.type in {ASTType.COALESCE_EXPRESSION, ASTType.SAFE_MEMBER_EXPRESSION}:
+            performed = self._cps_clause_guard_safe_call(performed)
+            statement = ASTNode(statement.type, statement.value, [performed], statement.token, dict(statement.metadata))
+            self._synthetic_node_types[id(statement)] = self._node_semantic_type(performed)
         if performed.type in {ASTType.CALL_EXPRESSION, ASTType.CLASS_MEMBER_ACCESS}:
             return self._emit_cps_clause_call_stage(
                 statement,
@@ -272,7 +280,8 @@ class ClausePerformCPSCodegenMixin:
         managed_indices = {
             request_index + 1 + index: kind
             for index, (name, _, kind) in enumerate(captures)
-            if name in managed_names | owned_names and self._cps_owned_value_type(kind)
+            if name in managed_names | owned_names
+            and (self._cps_owned_value_type(kind) or self._type_ops_contains_complex(kind))
         }
         for index, (_, kind, borrowed) in enumerate(prepared, start=2):
             if self._cps_owned_value_type(kind):
@@ -281,7 +290,10 @@ class ClausePerformCPSCodegenMixin:
                     self._retain_managed(fields[index], kind)
         for index, kind in managed_indices.items():
             if index > request_index and captures[index - request_index - 1][0] in managed_names:
-                self._retain_managed(fields[index], kind)
+                if self._type_ops_contains_complex(kind):
+                    fields[index] = self._acquire_value(fields[index], kind)
+                else:
+                    self._retain_managed(fields[index], kind)
         name = f".sigil.effect.clause.perform.{len(self.module.globals)}"
         callback = ir.Function(
             self.module,
@@ -291,10 +303,14 @@ class ClausePerformCPSCodegenMixin:
         callback.linkage = "private"
         fields[1] = self._builder.bitcast(callback, pointer)
         owned_indices = (request_index, handler_index) if handler_index is not None else (request_index,)
-        frame, layout = self._cps_clause_frame(fields, owned_indices, name, managed_indices=managed_indices)
+        frame, layout = self._cps_clause_frame(
+            fields, owned_indices, name, managed_indices=managed_indices, deep_copy_complex=True
+        )
         saved_builder, saved_locals, saved_types = self._builder, self._locals, self._local_semantic_types
         saved_shared_handler = getattr(self, "_cps_shared_handler", None)
+        saved_cleanup_frame = getattr(self, "_cps_cleanup_frame", None)
         self._builder = ir.IRBuilder(callback.append_basic_block("entry"))
+        self._cps_cleanup_frame = callback.args[0]
         self._locals, self._local_semantic_types = {}, {}
         try:
             data = self._builder.bitcast(callback.args[0], layout.as_pointer())
@@ -348,5 +364,6 @@ class ClausePerformCPSCodegenMixin:
         finally:
             self._builder, self._locals, self._local_semantic_types = saved_builder, saved_locals, saved_types
             self._cps_shared_handler = saved_shared_handler
+            self._cps_cleanup_frame = saved_cleanup_frame
         suspended = self._builder.insert_value(ir.Constant(outcome_type, None), ir.Constant(ir.IntType(8), 1), 0)
         return self._builder.insert_value(suspended, frame, 2)

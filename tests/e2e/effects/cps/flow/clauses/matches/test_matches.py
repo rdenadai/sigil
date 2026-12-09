@@ -470,3 +470,329 @@ fn main() -> None:
 """,
         "fallback\nowned\n11\n",
     )
+
+
+@pytest.mark.parametrize(
+    ("handler", "expected"),
+    [
+        ("return resume true", "hello\n1\n1\n"),
+        (
+            "let first = resume true\n            let second = resume false\n            return first + second",
+            "hello\n1\nsecond fallback\nfirst fallback\n1\nsecond fallback\n4\n",
+        ),
+        ("abort 7", "7\n"),
+    ],
+)
+def test_handler_consecutive_matches_suspend_independently(tmp_path: Path, handler: str, expected: str) -> None:
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn first() -> int32:
+        ...
+    fn guard() -> bool:
+        ...
+fn choose() -> int32 & {Choice}:
+    return perform Choice.first()
+fn route(callback: Callable[int32] & {Choice}, items: list[string]) -> int32 & {Choice}:
+    return handle callback():
+        effect Choice.first():
+            match items:
+                [head, ...tail] if perform Choice.guard() => print(head)
+                _ => print('first fallback')
+            match items:
+                [head, ...tail] if perform Choice.guard() => print(len(tail))
+                _ => print('second fallback')
+            return resume 1
+fn main() -> None:
+    let items: list[string] = [input(), input()]
+    let result: int32 = handle route(choose, items):
+        effect Choice.first() => resume 0
+        effect Choice.guard():
+            HANDLER
+    print(result)
+""".replace("HANDLER", handler),
+        expected,
+        input_data="hello\nworld\n",
+    )
+
+
+def test_handler_perform_after_match(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn first() -> int32:
+        ...
+    fn guard() -> bool:
+        ...
+    fn next() -> int32:
+        ...
+fn choose() -> int32 & {Choice}:
+    return perform Choice.first()
+fn route(callback: Callable[int32] & {Choice}, items: list[string]) -> int32 & {Choice}:
+    return handle callback():
+        effect Choice.first():
+            match items:
+                [head, ...tail] if perform Choice.guard() => print(head)
+                _ => print('fallback')
+            let value = perform Choice.next()
+            print(value)
+            return resume 1
+fn main() -> None:
+    let items: list[string] = [input()]
+    let result: int32 = handle route(choose, items):
+        effect Choice.first() => resume 0
+        effect Choice.guard() => resume true
+        effect Choice.next():
+            let first = resume 2
+            let second = resume 3
+            return first + second
+    print(result)
+""",
+        "hello\n2\n3\n2\n",
+        input_data="hello\n",
+    )
+
+
+def test_handler_match_after_effectful_call(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn first() -> int32:
+        ...
+    fn guard() -> bool:
+        ...
+fn choose() -> int32 & {Choice}:
+    return perform Choice.first()
+fn check() -> bool & {Choice}:
+    return perform Choice.guard()
+fn route(callback: Callable[int32] & {Choice}, items: list[string]) -> int32 & {Choice}:
+    return handle callback():
+        effect Choice.first():
+            let enabled = check()
+            match items:
+                [head, ...tail] if enabled and perform Choice.guard() => print(head)
+                _ => print('fallback')
+            return resume 1
+fn main() -> None:
+    let items: list[string] = [input()]
+    let result: int32 = handle route(choose, items):
+        effect Choice.first() => resume 0
+        effect Choice.guard() => resume true
+    print(result)
+""",
+        "hello\n1\n",
+        input_data="hello\n",
+    )
+
+
+@pytest.mark.parametrize(
+    ("enabled", "handler", "expected"),
+    [
+        ("true", "return resume true", "hello\n1\n"),
+        ("false", "abort 9", "disabled\n1\n"),
+        (
+            "true",
+            "let first = resume true\n            let second = resume false\n            return first + second",
+            "hello\nfallback\n2\n",
+        ),
+        ("true", "abort 9", "9\n"),
+    ],
+)
+def test_handler_conditional_with_effectful_match_guard(
+    tmp_path: Path, enabled: str, handler: str, expected: str
+) -> None:
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn first() -> int32:
+        ...
+    fn guard() -> bool:
+        ...
+fn choose() -> int32 & {Choice}:
+    return perform Choice.first()
+fn route(callback: Callable[int32] & {Choice}, items: list[string], enabled: bool) -> int32 & {Choice}:
+    return handle callback():
+        effect Choice.first():
+            if enabled:
+                match items:
+                    [head, ...tail] if perform Choice.guard() => print(head)
+                    _ => print('fallback')
+            else:
+                print('disabled')
+            return resume 1
+fn main() -> None:
+    let items: list[string] = [input()]
+    let result: int32 = handle route(choose, items, ENABLED):
+        effect Choice.first() => resume 0
+        effect Choice.guard():
+            HANDLER
+    print(result)
+""".replace("ENABLED", enabled).replace("HANDLER", handler),
+        expected,
+        input_data="hello\n",
+    )
+
+
+@pytest.mark.parametrize(
+    ("receiver", "expected"),
+    [("Box()", "selected\n1\n"), ("None", "fallback\n1\n")],
+)
+def test_handler_guard_with_effectful_optional_receiver(tmp_path: Path, receiver: str, expected: str) -> None:
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn first() -> int32:
+        ...
+    fn box() -> Option[Box]:
+        ...
+    fn value() -> int32:
+        ...
+effect Body:
+    fn pick() -> int32:
+        ...
+class Box:
+    pub fn add(self, value: int32) -> int32 & {Body}:
+        return value + perform Body.pick()
+fn choose() -> int32 & {Choice}:
+    return perform Choice.first()
+fn route(callback: Callable[int32] & {Choice}) -> int32 & {Choice, Body}:
+    return handle callback():
+        effect Choice.first():
+            match 1:
+                1 if ((perform Choice.box())?.add(perform Choice.value()) ?? 0) > 1 => print('selected')
+                _ => print('fallback')
+            return resume 1
+fn main() -> None:
+    let result: int32 = handle route(choose):
+        effect Choice.first() => resume 0
+        effect Choice.box() => resume RECEIVER
+        effect Choice.value() => resume 2
+        effect Body.pick() => resume 1
+    print(result)
+""".replace("RECEIVER", receiver),
+        expected,
+    )
+
+
+@pytest.mark.parametrize(
+    ("control", "expected"),
+    [
+        ("break", "1\n1\n"),
+        ("continue", "1\n2\n3\n1\n"),
+    ],
+)
+def test_handler_loop_control_after_effectful_match(tmp_path: Path, control: str, expected: str) -> None:
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn first() -> int32:
+        ...
+    fn guard() -> bool:
+        ...
+fn choose() -> int32 & {Choice}:
+    return perform Choice.first()
+fn route(callback: Callable[int32] & {Choice}) -> int32 & {Choice}:
+    return handle callback():
+        effect Choice.first():
+            let count: int32 = 0
+            loop count < 3:
+                count := count + 1
+                match count:
+                    number if perform Choice.guard() => print(number)
+                    _ => print(0)
+                CONTROL
+                print(99)
+            return resume 1
+fn main() -> None:
+    let result: int32 = handle route(choose):
+        effect Choice.first() => resume 0
+        effect Choice.guard() => resume true
+    print(result)
+""".replace("CONTROL", control),
+        expected,
+    )
+
+
+@pytest.mark.parametrize(
+    ("handler", "expected"),
+    [
+        ("return resume 5", "0\n5\n1\n5\n1\n"),
+        ("abort 7", "0\n7\n"),
+        (
+            "let first = resume 5\n            let second = resume 6\n            return first + second",
+            "0\n5\n1\n5\n6\n6\n1\n5\n6\n4\n",
+        ),
+    ],
+)
+def test_handler_loop_perform_after_effectful_match(tmp_path: Path, handler: str, expected: str) -> None:
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn first() -> int32:
+        ...
+    fn guard() -> bool:
+        ...
+    fn next() -> int32:
+        ...
+fn choose() -> int32 & {Choice}:
+    return perform Choice.first()
+fn route(callback: Callable[int32] & {Choice}) -> int32 & {Choice}:
+    return handle callback():
+        effect Choice.first():
+            let count: int32 = 0
+            loop count < 2:
+                match count:
+                    number if perform Choice.guard() => print(number)
+                    _ => print(9)
+                let next = perform Choice.next()
+                print(next)
+                count := count + 1
+            return resume 1
+fn main() -> None:
+    let result: int32 = handle route(choose):
+        effect Choice.first() => resume 0
+        effect Choice.guard() => resume true
+        effect Choice.next():
+            HANDLER
+    print(result)
+""".replace("HANDLER", handler),
+        expected,
+    )
+
+
+@pytest.mark.parametrize(
+    ("handler", "expected"),
+    [
+        ("return resume true", "1\n2\n1\n"),
+        ("return resume false", "0\n0\n1\n"),
+        ("let a = resume true\n            let b = resume false\n            return a + b", "1\n2\n0\n0\n2\n0\n4\n"),
+        ("abort 9", "9\n"),
+    ],
+)
+def test_handler_for_with_effectful_match_guard(tmp_path: Path, handler: str, expected: str) -> None:
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn first() -> int32:
+        ...
+    fn guard() -> bool:
+        ...
+fn choose() -> int32 & {Choice}:
+    return perform Choice.first()
+fn route(callback: Callable[int32] & {Choice}) -> int32 & {Choice}:
+    return handle callback():
+        effect Choice.first():
+            for value in 1..3:
+                match value:
+                    number if perform Choice.guard() => print(number)
+                    _ => print(0)
+            return resume 1
+fn main() -> None:
+    let result: int32 = handle route(choose):
+        effect Choice.first() => resume 0
+        effect Choice.guard():
+            HANDLER
+    print(result)
+""".replace("HANDLER", handler),
+        expected,
+    )

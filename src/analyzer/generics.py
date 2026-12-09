@@ -430,34 +430,41 @@ class GenericAnalyzerMixin:
                     ),
                 )
                 continue
-            literal = item.type == ASTType.INTEGER_LITERAL or (
-                item.type == ASTType.UNARY_EXPRESSION
-                and len(item.children) == 1
-                and item.children[0].type == ASTType.INTEGER_LITERAL
-            )
-            if not literal:
-                continue
-            self._validate_literal_range(expected, item, item)
-            number = self._constant_integer(item)
-            if (
-                expected == INT64
-                or expected in {FLOAT32, FLOAT64}
-                and number is not None
-                and not (-(1 << 31) <= number < (1 << 31))
-            ):
-                kind = (
-                    expected
-                    if expected in {FLOAT32, FLOAT64} and number is not None and not (-(1 << 63) <= number < (1 << 63))
-                    else INT64
-                )
-                self._record_type(item, kind)
-                if item.type == ASTType.UNARY_EXPRESSION:
-                    self._record_type(item.children[0], kind)
+            self._contextualize_integer_literal(item, expected)
         tuple_type = TupleType(tuple(self._node_type(item) for item in source.children))
         self._record_type(source, tuple_type)
         self._record_type(argument, tuple_type)
         for item, kind in zip(argument.metadata.get("spread_items", ()), tuple_type.elements):
             self._record_type(item, kind)
+
+    def _contextualize_integer_literal(self, item, expected):
+        while isinstance(expected, OptionType):
+            expected = expected.inner
+        literal = item.type == ASTType.INTEGER_LITERAL or (
+            item.type == ASTType.UNARY_EXPRESSION
+            and len(item.children) == 1
+            and item.children[0].type == ASTType.INTEGER_LITERAL
+        )
+        if not literal:
+            return
+        self._validate_literal_range(expected, item, item)
+        if expected not in {INT64, FLOAT32, FLOAT64}:
+            return
+        number = self._constant_integer(item) if expected != INT64 else None
+        if (
+            expected == INT64
+            or expected in {FLOAT32, FLOAT64}
+            and number is not None
+            and not (-(1 << 31) <= number < (1 << 31))
+        ):
+            kind = (
+                expected
+                if expected in {FLOAT32, FLOAT64} and number is not None and not (-(1 << 63) <= number < (1 << 63))
+                else INT64
+            )
+            self._record_type(item, kind)
+            if item.type == ASTType.UNARY_EXPRESSION:
+                self._record_type(item.children[0], kind)
 
     def _infer_type_arguments(
         self,

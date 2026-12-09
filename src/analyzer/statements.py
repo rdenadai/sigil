@@ -678,6 +678,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
 
     def _visit_TryStatement(self, node: ASTNode) -> None:
         """Analyze protected, catch, and finally blocks in separate scopes."""
+
         def catches_all(pattern: ASTNode | None) -> bool:
             if pattern is None or pattern.type in {
                 ASTType.IDENTIFIER,
@@ -705,9 +706,36 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
         frames = getattr(self, "_try_failure_frames", [])
         self._try_failure_frames = frames
         frames.append((symbols, failures))
+        maybe_uninitialized = {}
+        suspended = False
+
+        def can_suspend(statement: ASTNode) -> bool:
+            pending = [statement]
+            while pending:
+                current = pending.pop()
+                if current.type in {ASTType.FUNCTION_DECLARATION, ASTType.LAMBDA_EXPRESSION}:
+                    continue
+                if self._pending_initializer_effects(current) - {"Blocking"}:  # type: ignore[attr-defined]
+                    return True
+                if current.type == ASTType.HANDLE_EXPRESSION:
+                    continue
+                pending.extend(child for child in current.children if isinstance(child, ASTNode))
+                if isinstance(current.value, ASTNode):
+                    pending.append(current.value)
+                elif isinstance(current.value, list):
+                    pending.extend(child for child in current.value if isinstance(child, ASTNode))
+            return False
+
         try:
             for statement in node.value:
                 self._safe_visit(statement)
+                suspended = suspended or can_suspend(statement)
+                if suspended and statement.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}:
+                    name = statement.value.name
+                    maybe_uninitialized[name] = self.current_scope.lookup(name)
+                elif suspended and statement.type == ASTType.DESTRUCTURING_DECLARATION:
+                    for name in statement.metadata.get("destructuring_names", ()):
+                        maybe_uninitialized[name] = self.current_scope.lookup(name)
         finally:
             if catches_cleanup_error:
                 self._finally_catch_depth -= 1
@@ -755,6 +783,24 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                 try:
                     for statement in clause.children:
                         self._safe_visit(statement)
+                    pending = list(clause.children)
+                    while pending:
+                        current = pending.pop()
+                        if current.type in {ASTType.FUNCTION_DECLARATION, ASTType.LAMBDA_EXPRESSION}:
+                            continue
+                        if (
+                            current.type == ASTType.IDENTIFIER
+                            and current.value in maybe_uninitialized
+                            and current.metadata.get("resolved_symbol") is maybe_uninitialized[current.value]
+                        ):
+                            self._raise_error(
+                                f"'{current.value}' may be uninitialized in finally after an effect", current
+                            )
+                        pending.extend(child for child in current.children if isinstance(child, ASTNode))
+                        if isinstance(current.value, ASTNode):
+                            pending.append(current.value)
+                        elif isinstance(current.value, list):
+                            pending.extend(child for child in current.value if isinstance(child, ASTNode))
                 finally:
                     self._in_finally = previous_finally
                     self._finally_catch_depth = previous_catch_depth

@@ -2,7 +2,7 @@
 
 from llvmlite import ir
 
-from src.analyzer.types import NONE, STRING, FunctionType
+from src.analyzer.types import COMPLEX, NONE, STRING, FunctionType
 from src.parser.schema import ASTFunctionDeclaration, ASTNode, ASTType, ASTTypeValue
 
 
@@ -48,7 +48,23 @@ class EffectFrameCodegenMixin:
                     payload, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), index)], inbounds=True
                 )
                 value = self._builder.load(slot)
-                if retain:
+                if self._type_ops_contains_complex(semantic_type):
+                    if retain:
+                        if semantic_type == COMPLEX:
+                            present = self._builder.function.append_basic_block("complex_frame_copy")
+                            done = self._builder.function.append_basic_block("complex_frame_copy_done")
+                            self._builder.cbranch(
+                                self._builder.icmp_unsigned("!=", value, ir.Constant(value.type, None)), present, done
+                            )
+                            self._builder.position_at_end(present)
+                            self._builder.store(self._acquire_value(value, semantic_type), slot)
+                            self._builder.branch(done)
+                            self._builder.position_at_end(done)
+                        else:
+                            self._builder.store(self._acquire_value(value, semantic_type), slot)
+                    else:
+                        self._release_typeops_value(value, semantic_type)
+                elif retain:
                     self._retain_managed(value, semantic_type)
                 else:
                     self._release_managed(value, semantic_type)
@@ -74,6 +90,7 @@ class EffectFrameCodegenMixin:
         if any(
             self._managed_runtime(semantic_type, "retain") is not None
             or self._managed_value_needs_traversal(semantic_type)
+            or self._type_ops_contains_complex(semantic_type)
             for _, semantic_type in fields
         ):
             name = f".sigil.effect.frame.{len(self.module.globals)}"

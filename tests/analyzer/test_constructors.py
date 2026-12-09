@@ -541,6 +541,30 @@ def test_constructor_rejects_required_field_left_uninitialized() -> None:
     assert any("initialize" in str(item).lower() for item in error.value.exceptions)
 
 
+@pytest.mark.parametrize(
+    "expression",
+    [
+        "present ?? (self.value = value)",
+        "receiver?.accept(self.value = value)",
+    ],
+)
+def test_constructor_rejects_field_initialized_only_in_optional_branch(expression: str) -> None:
+    # docs/examples/02-intermediate/18-destructuring.sl: optional branches may be skipped.
+    with pytest.raises(ExceptionGroup) as error:
+        analyze(
+            f"""
+            class Receiver:
+                fn accept(self, value: int32) -> int32:
+                    return value
+            class Counter:
+                value: int32
+                fn new(value: int32, present: Option[int32], receiver: Option[Receiver]):
+                    let ignored = {expression}
+            """
+        )
+    assert any("initialize" in str(item).lower() for item in error.value.exceptions)
+
+
 def test_constructor_rejects_field_read_before_assignment() -> None:
     with pytest.raises(ExceptionGroup) as error:
         analyze(

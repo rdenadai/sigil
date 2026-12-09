@@ -194,6 +194,7 @@ class JunctionCallsCodegenMixin:
         temporary_name = f".junction.scalar.receiver.{index}"
         original_value = node.value
         previous_plan = node.metadata.get("junction_member_plan")
+        receiver_symbol = node.metadata.pop("resolved_receiver_symbol", None)
         self._locals[temporary_name] = slot
         self._local_semantic_types[temporary_name] = junction_type
         node.value = temporary_name
@@ -208,6 +209,8 @@ class JunctionCallsCodegenMixin:
             self._locals.pop(temporary_name, None)
             self._local_semantic_types.pop(temporary_name, None)
             node.value = original_value
+            if receiver_symbol is not None:
+                node.metadata["resolved_receiver_symbol"] = receiver_symbol
             if previous_plan is None:
                 node.metadata.pop("junction_member_plan", None)
             else:

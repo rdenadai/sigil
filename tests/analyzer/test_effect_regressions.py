@@ -82,6 +82,106 @@ fn ask(text: string = input()) -> string:
     assert any("Blocking" in item for item in diagnostics), diagnostics
 
 
+def test_safe_member_call_does_not_infer_effects_from_unrelated_function() -> None:
+    # docs/examples/02-intermediate/18-destructuring.sl: optional calls resolve their receiver.
+    analyze("""fn describe() -> string:
+    return input()
+class Item:
+    fn describe(self) -> string:
+        return 'item'
+fn render(item: Option[Item]) -> Option[string]:
+    return item?.describe()
+fn main() -> None:
+    let pure: Callable[Option[Item], Option[string]] = render
+""")
+
+
+def test_safe_member_call_infers_effects_from_method() -> None:
+    # docs/examples/02-intermediate/18-destructuring.sl: optional calls retain method effects.
+    with pytest.raises(ExceptionGroup) as error:
+        analyze("""class Item:
+    fn describe(self) -> string:
+        return input()
+fn render(item: Option[Item]) -> Option[string]:
+    return item?.describe()
+fn main() -> None:
+    let pure: Callable[Option[Item], Option[string]] = render
+""")
+    assert any("Blocking" in str(item) for item in error.value.exceptions)
+
+
+@pytest.mark.parametrize("arguments", ["...('first', 'ready')", "...(), 'first', 'ready'"])
+def test_spread_arguments_supply_blocking_defaults(arguments: str) -> None:
+    # docs/examples/02-intermediate/18-destructuring.sl: supplied defaults are not evaluated.
+    analyze(f"""fn ask(first: string, second: string = input()) -> string:
+    return second
+fn caller() -> string:
+    return ask({arguments})
+fn main() -> None:
+    let pure: Callable[string] = caller
+""")
+
+
+def test_record_spread_supplies_blocking_default() -> None:
+    # docs/examples/02-intermediate/18-destructuring.sl: record spread supplies all fields.
+    analyze("""record Config:
+    name: string = input()
+fn caller(base: Config) -> Config:
+    return Config { ...base }
+fn main() -> None:
+    let pure: Callable[Config, Config] = caller
+""")
+
+
+def test_empty_spread_does_not_supply_blocking_default() -> None:
+    # docs/examples/02-intermediate/18-destructuring.sl: empty spread supplies no arguments.
+    with pytest.raises(ExceptionGroup) as error:
+        analyze("""fn ask(first: string = input()) -> string:
+    return first
+fn caller() -> string:
+    return ask(...())
+fn main() -> None:
+    let pure: Callable[string] = caller
+""")
+    assert any("Blocking" in str(item) for item in error.value.exceptions)
+
+
+def test_tuple_parameter_spread_supplies_blocking_default() -> None:
+    # docs/examples/02-intermediate/18-destructuring.sl: fixed tuple spreads supply their full arity.
+    analyze("""fn ask(first: string, second: string = input()) -> string:
+    return second
+fn caller(pair: tuple[string, string]) -> string:
+    return ask(...pair)
+fn main() -> None:
+    let pure: Callable[tuple[string, string], string] = caller
+""")
+
+
+def test_short_tuple_parameter_spread_keeps_blocking_default() -> None:
+    # docs/examples/02-intermediate/18-destructuring.sl: an omitted default still executes.
+    with pytest.raises(ExceptionGroup) as error:
+        analyze("""fn ask(first: string, second: string = input()) -> string:
+    return second
+fn caller(pair: tuple[string]) -> string:
+    return ask(...pair)
+fn main() -> None:
+    let pure: Callable[tuple[string], string] = caller
+""")
+    assert any("Blocking" in str(item) for item in error.value.exceptions)
+
+
+def test_local_tuple_spread_supplies_blocking_default() -> None:
+    # docs/examples/02-intermediate/18-destructuring.sl: local fixed tuple spreads supply each argument.
+    analyze("""fn ask(first: string, second: string = input()) -> string:
+    return second
+fn caller() -> string:
+    let pair = ('first', 'ready')
+    return ask(...pair)
+fn main() -> None:
+    let pure: Callable[string] = caller
+""")
+
+
 def test_forward_callable_remains_pure_when_alias_supplies_default() -> None:
     result = analyze("""fn main() -> None:
     let safe: Callable[string] = caller
@@ -1267,6 +1367,94 @@ fn work() -> int32 & {{IO}}:
     with pytest.raises(ExceptionGroup) as error:
         analyze(source)
     assert any("finally cannot suspend" in str(item) for item in error.value.exceptions)
+
+
+@pytest.mark.parametrize("initializer", ["perform IO.read()", "read()"])
+def test_finally_rejects_binding_not_initialized_before_suspension(initializer: str) -> None:
+    source = f"""effect IO:
+    fn read() -> int32:
+        ...
+fn read() -> int32 & {{IO}}:
+    return perform IO.read()
+fn work() -> int32 & {{IO}}:
+    try:
+        let value = {initializer}
+    finally:
+        print(value)
+    return 0
+"""
+    with pytest.raises(ExceptionGroup) as error:
+        analyze(source)
+    assert any("may be uninitialized in finally" in str(item) for item in error.value.exceptions)
+
+
+def test_finally_rejects_destructured_binding_after_suspension() -> None:
+    # docs/examples/02-intermediate/18-destructuring.sl: abort must not publish bindings.
+    source = """effect IO:
+    fn read() -> tuple[int32, int32]:
+        ...
+fn work() -> int32 & {IO}:
+    try:
+        let (value, other) = perform IO.read()
+    finally:
+        print(value)
+    return 0
+"""
+    with pytest.raises(ExceptionGroup) as error:
+        analyze(source)
+    assert any("may be uninitialized in finally" in str(item) for item in error.value.exceptions)
+
+
+def test_finally_rejects_binding_after_effectful_condition() -> None:
+    source = """effect IO:
+    fn check() -> bool:
+        ...
+fn work() -> int32 & {IO}:
+    try:
+        if perform IO.check():
+            print(1)
+        let value = 2
+    finally:
+        print(value)
+    return 0
+"""
+    with pytest.raises(ExceptionGroup) as error:
+        analyze(source)
+    assert any("may be uninitialized in finally" in str(item) for item in error.value.exceptions)
+
+
+def test_finally_accepts_binding_after_locally_handled_effect() -> None:
+    analyze("""effect IO:
+    fn read() -> int32:
+        ...
+fn work() -> int32:
+    try:
+        let ignored: int32 = handle perform IO.read():
+            effect IO.read() => resume 1
+        let value = 2
+    finally:
+        print(value)
+    return 0
+""")
+
+
+def test_finally_rejects_binding_initialized_by_effectful_alias() -> None:
+    source = """effect IO:
+    fn read() -> int32:
+        ...
+fn read() -> int32 & {IO}:
+    return perform IO.read()
+fn work() -> int32 & {IO}:
+    let alias = read
+    try:
+        let value = alias()
+    finally:
+        print(value)
+    return 0
+"""
+    with pytest.raises(ExceptionGroup) as error:
+        analyze(source)
+    assert any("may be uninitialized in finally" in str(item) for item in error.value.exceptions)
 
 
 def test_finally_skips_effectful_default_when_argument_is_supplied() -> None:

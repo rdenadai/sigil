@@ -6,6 +6,16 @@ from src.analyzer.schema import TypeMismatchError
 from src.analyzer.symbols import RecordSymbol, VariableSymbol
 from src.analyzer.types import (
     CALLABLE,
+    BOOL,
+    BYTE,
+    CHAR,
+    COMPLEX,
+    FLOAT32,
+    FLOAT64,
+    INT8,
+    INT32,
+    INT64,
+    STRING,
     ArrayType,
     ClassType,
     CollectionType,
@@ -28,8 +38,18 @@ from src.parser.schema import ASTNode, ASTType
 
 
 class RecordAnalyzerMixin:
+    def _record_union_supported(self, semantic_type: UnionType) -> bool:
+        return all(
+            member in {BOOL, BYTE, CHAR, COMPLEX, FLOAT32, FLOAT64, INT8, INT32, INT64, STRING}
+            or isinstance(member, TypeParameterType)
+            or isinstance(member, MapType)
+            or isinstance(member, CollectionType)
+            and member.name.startswith(("list[", "set["))
+            for member in semantic_type.members
+        )
+
     def _validate_record_application_type(self, semantic_type: SemanticType, node: ASTNode) -> None:
-        if isinstance(semantic_type, UnionType):
+        if isinstance(semantic_type, UnionType) and not self._record_union_supported(semantic_type):
             self._raise_error("Record field cannot store unsupported value ABI", node, TypeMismatchError)
         if isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, RecordType):
             symbol = self.current_scope.lookup(semantic_type.base.name)
@@ -43,6 +63,8 @@ class RecordAnalyzerMixin:
             nested = (semantic_type.element if hasattr(semantic_type, "element") else semantic_type.inner,)
         elif isinstance(semantic_type, MapType):
             nested = (semantic_type.key, semantic_type.value)
+        elif isinstance(semantic_type, ResultType):
+            nested = (semantic_type.success, semantic_type.error)
         elif isinstance(semantic_type, TupleType):
             nested = semantic_type.elements
         for child in nested:
@@ -120,7 +142,7 @@ class RecordAnalyzerMixin:
         self._record_type(node, record.type)
 
     def _validate_record_storage(self, semantic_type: SemanticType, node: ASTNode) -> None:
-        if isinstance(semantic_type, UnionType):
+        if isinstance(semantic_type, UnionType) and not self._record_union_supported(semantic_type):
             self._raise_error("Record field cannot store unsupported value ABI", node, TypeMismatchError)
         if isinstance(semantic_type, (ClassType, ProtocolType, FunctionType)) or semantic_type == CALLABLE:
             self._raise_error(f"Record field cannot store '{semantic_type}'", node, TypeMismatchError)

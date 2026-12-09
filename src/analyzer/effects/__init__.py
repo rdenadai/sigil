@@ -18,9 +18,12 @@ from src.analyzer.types import (
     ClassType,
     FunctionType,
     GenericType,
+    OptionType,
     ProtocolType,
     SemanticType,
+    TupleType,
     TypeParameterType,
+    UnknownType,
 )
 from src.lexer.token import TokenAnnotationTypes
 from src.parser.schema import ASTNode, ASTType
@@ -36,11 +39,29 @@ class EffectsAnalyzerMixin:
     def _canonical_effects(self, names: tuple[str, ...]) -> frozenset[str]:
         return frozenset(self._effect_name(name) for name in names)
 
-    @staticmethod
-    def _omitted_default_effects(signature: FunctionType, call: ASTNode) -> frozenset[str]:
-        positional = sum(argument.type != ASTType.NAMED_ARGUMENT for argument in call.children)
-        supplied = set(signature.parameter_names[:positional])
+    def _supplied_call_parameters(self, parameters: tuple[str, ...], call: ASTNode) -> set[str]:
+        positional = 0
+        for argument in call.children:
+            if argument.type == ASTType.NAMED_ARGUMENT:
+                continue
+            if argument.type == ASTType.SPREAD_EXPRESSION:
+                source = argument.children[0]
+                if source.type == ASTType.TUPLE_LITERAL:
+                    positional += len(source.children)
+                else:
+                    kind = self.node_types.get(id(source))  # type: ignore[attr-defined]
+                    if isinstance(kind, TupleType) and not kind.variadic:
+                        positional += len(kind.elements)
+                    else:
+                        positional += argument.metadata.get("prepass_spread_arity", 0)
+            else:
+                positional += 1
+        supplied = set(parameters[:positional])
         supplied.update(str(argument.value) for argument in call.children if argument.type == ASTType.NAMED_ARGUMENT)
+        return supplied
+
+    def _omitted_default_effects(self, signature: FunctionType, call: ASTNode) -> frozenset[str]:
+        supplied = self._supplied_call_parameters(signature.parameter_names, call)
         return frozenset().union(
             *(
                 effects
@@ -76,7 +97,7 @@ class EffectsAnalyzerMixin:
                 effects.add(effect)
         elif node.type == ASTType.CALL_EXPRESSION:
             target = self.current_scope.lookup(str(node.value))
-            if isinstance(target, FunctionSymbol) and isinstance(target.type, FunctionType):
+            if isinstance(target, (FunctionSymbol, VariableSymbol)) and isinstance(target.type, FunctionType):
                 effects.update(target.type.effects)
                 effects.update(self._omitted_default_effects(target.type, node))
                 effects = {
@@ -447,6 +468,8 @@ class EffectsAnalyzerMixin:
             record = self.current_scope.lookup(str(node.value))
             if not isinstance(record, RecordSymbol) or not isinstance(record.declaration, ASTNode):
                 return ()
+            if any(field.type == ASTType.SPREAD_EXPRESSION for field in node.children):
+                return ()
             supplied = {str(field.value) for field in node.children}
             return tuple(
                 field.children[0]
@@ -540,7 +563,7 @@ class EffectsAnalyzerMixin:
             for index, parameter in enumerate(node.value.params):
                 kind = signature.parameters[index] if isinstance(signature, FunctionType) else None
                 kind = bounded_parameter_type(node, kind)
-                if isinstance(kind, (FunctionType, ClassType, ProtocolType)) or (
+                if isinstance(kind, (FunctionType, ClassType, ProtocolType, OptionType, TupleType)) or (
                     isinstance(kind, GenericType) and isinstance(kind.base, (ClassType, ProtocolType))
                 ):
                     target = parameter_symbols.setdefault((name, index), VariableSymbol(parameter.name, kind))
@@ -585,6 +608,28 @@ class EffectsAnalyzerMixin:
             def expression_calls(expression, scope, member_call=False, handlers=()):
                 if expression.type in {ASTType.FUNCTION_DECLARATION, ASTType.LAMBDA_EXPRESSION}:
                     return
+                if expression.type == ASTType.CALL_EXPRESSION:
+                    for argument in expression.children:
+                        if (
+                            argument.type != ASTType.SPREAD_EXPRESSION
+                            or argument.children[0].type != ASTType.IDENTIFIER
+                        ):
+                            continue
+                        name = str(argument.children[0].value)
+                        targets = scope.get(name, ())
+                        kinds = [target.type for target in targets if isinstance(target, VariableSymbol)]
+                        arities = {
+                            len(kind.elements) for kind in kinds if isinstance(kind, TupleType) and not kind.variadic
+                        }
+                        if (
+                            kinds
+                            and len(kinds) == len(targets)
+                            and len(arities) == 1
+                            and all(isinstance(kind, TupleType) and not kind.variadic for kind in kinds)
+                        ):
+                            argument.metadata["prepass_spread_arity"] = arities.pop()
+                        else:
+                            argument.metadata.pop("prepass_spread_arity", None)
                 if expression.type == ASTType.RECORD_LITERAL and id(expression) not in expanding_records:
                     expanding_records.add(id(expression))
                     try:
@@ -636,6 +681,20 @@ class EffectsAnalyzerMixin:
                         declared = yield from scan(clause.children, clause_scope, handlers)
                         branches.append((clause_scope, declared | bindings))
                     merge(scope, branches)
+                    return
+                if expression.type == ASTType.SAFE_MEMBER_EXPRESSION:
+                    receiver, member = expression.children
+                    yield from expression_calls(receiver, scope, handlers=handlers)
+                    if receiver.type == ASTType.IDENTIFIER:
+                        name = str(receiver.value)
+                        narrowed = []
+                        for target in scope.get(name, (self.current_scope.lookup(name),)):
+                            if isinstance(target, VariableSymbol) and isinstance(target.type, OptionType):
+                                narrowed.append(VariableSymbol(name, target.type.inner))
+                        access = ASTNode(ASTType.CLASS_MEMBER_ACCESS, name, [member], expression.token)
+                        yield from expression_calls(access, {**scope, name: tuple(narrowed)}, handlers=handlers)
+                    else:
+                        yield from expression_calls(member, scope, member_call=True, handlers=handlers)
                     return
                 if expression.type == ASTType.CLASS_MEMBER_ACCESS and expression.children:
                     member = expression.children[0]
@@ -744,6 +803,10 @@ class EffectsAnalyzerMixin:
             def callable_targets(expression, scope):
                 if expression is None:
                     return ()
+                if expression.type == ASTType.TUPLE_LITERAL:
+                    key = (id(expression), 0)
+                    kind = TupleType(tuple(UnknownType() for _ in expression.children))
+                    return (callable_results.setdefault(key, VariableSymbol("$tuple", kind)),)
                 if expression.type == ASTType.IDENTIFIER:
                     name = str(expression.value)
                     candidates = scope[name] if name in scope else (self.current_scope.lookup(name),)
@@ -956,7 +1019,7 @@ class EffectsAnalyzerMixin:
                         default_scopes[(name, index)] = dict(scope)
                     kind = default_signature.parameters[index] if isinstance(default_signature, FunctionType) else None
                     kind = bounded_parameter_type(node, kind)
-                    if isinstance(kind, (FunctionType, ClassType, ProtocolType)) or (
+                    if isinstance(kind, (FunctionType, ClassType, ProtocolType, OptionType, TupleType)) or (
                         isinstance(kind, GenericType) and isinstance(kind.base, (ClassType, ProtocolType))
                     ):
                         target = parameter_symbols.setdefault((name, index), VariableSymbol(parameter.name, kind))
@@ -1064,11 +1127,7 @@ class EffectsAnalyzerMixin:
                     return True
             else:
                 return False
-            positional = sum(argument.type != ASTType.NAMED_ARGUMENT for argument in call.children)
-            supplied = set(parameters[:positional])
-            supplied.update(
-                str(argument.value) for argument in call.children if argument.type == ASTType.NAMED_ARGUMENT
-            )
+            supplied = self._supplied_call_parameters(parameters, call)
             return any(effect and param not in supplied for param, effect in zip(parameters, effects, strict=False))
 
         operations_by_fact: dict[tuple, list] = {

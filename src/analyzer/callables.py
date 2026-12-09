@@ -91,8 +91,8 @@ class CallableAnalyzerMixin:
             self._check_effects(self._class_initializer_effects(symbol), node)
             if constructor is None:
                 self._check_effects(self._implicit_super_effects(symbol), node)
-            arguments = tuple(node.metadata.get("resolved_type_arguments", ()))
-            self._record_type(node, GenericType(symbol.type, arguments) if arguments else symbol.type)
+            type_arguments = tuple(node.metadata.get("resolved_type_arguments", ()))
+            self._record_type(node, GenericType(symbol.type, type_arguments) if type_arguments else symbol.type)
             return node
         if symbol is None or not isinstance(symbol, (FunctionSymbol, VariableSymbol)):
             self._raise_error(f"Unknown callable '{node.value}'", node)

@@ -7,6 +7,7 @@ import pytest
 
 from tests.e2e.native_harness import E2E_SKIP
 from tests.e2e.native_harness import run_asan
+from tests.e2e.native_harness import run_program
 
 pytestmark = [
     pytest.mark.e2e,
@@ -17,12 +18,19 @@ pytestmark = [
 ]
 
 
+def assert_finally_rejected(tmp_path, source, message):
+    result = run_program(tmp_path, source)
+    assert result.returncode != 0
+    assert message in result.stderr
+
+
 @pytest.mark.parametrize("handled", [False, True])
 def test_pending_return_lifetime_during_finally_error(tmp_path, handled):
     finalizer = "let ignored = try fail()"
     if handled:
         finalizer = "try:\n            let ignored = try fail()\n        catch Err(error):\n            print(error)"
-    run_asan(
+    runner = run_asan if handled else assert_finally_rejected
+    runner(
         tmp_path,
         f"""fn make() -> complex:
     return 2i
@@ -40,12 +48,12 @@ fn main() -> None:
         Err(error) => print(error)
         _ => print(0)
 """,
-        "failed 9\n0+2i\n" if handled else "failed 9\n",
+        "failed 9\n0+2i\n" if handled else "try in finally requires an exhaustive catch",
     )
 
 
-def test_finally_return_releases_superseded_error(tmp_path):
-    run_asan(
+def test_finally_return_is_rejected(tmp_path):
+    assert_finally_rejected(
         tmp_path,
         """fn fail() -> Result[int32, string]:
     return Err(`failed {42}`)
@@ -58,12 +66,12 @@ fn run() -> Result[int32, string]:
 fn main() -> None:
     run()
 """,
-        "",
+        "return is not allowed inside finally",
     )
 
 
-def test_finally_error_releases_superseded_error(tmp_path):
-    run_asan(
+def test_finally_uncaught_error_is_rejected(tmp_path):
+    assert_finally_rejected(
         tmp_path,
         """fn first() -> Result[int32, string]:
     return Err(`old {1}`)
@@ -81,7 +89,7 @@ fn main() -> None:
         Err(error) => print(error)
         _ => print(0)
 """,
-        "new 2\n",
+        "try in finally requires an exhaustive catch",
     )
 
 
@@ -165,8 +173,8 @@ fn main() -> None:
     )
 
 
-def test_catch_error_in_finally_releases_pending_return(tmp_path):
-    run_asan(
+def test_uncaught_error_inside_finally_catch_is_rejected(tmp_path):
+    assert_finally_rejected(
         tmp_path,
         """fn fail() -> Result[int32, string]:
     return Err(`failed {42}`)
@@ -184,7 +192,7 @@ fn main() -> None:
         Err(error) => print(error)
         _ => print(0)
 """,
-        "failed 42\n",
+        "try in finally requires an exhaustive catch",
     )
 
 
@@ -451,8 +459,8 @@ def test_match_junction_collapsed_to_bool_releases_once(tmp_path):
     )
 
 
-def test_inner_return_cancelled_by_finally_preserves_outer_return(tmp_path):
-    run_asan(
+def test_inner_return_in_finally_is_rejected_with_pending_return(tmp_path):
+    assert_finally_rejected(
         tmp_path,
         """fn run() -> Result[int32, string]:
     try:
@@ -470,12 +478,12 @@ fn main() -> None:
         Ok(value) => print(value)
         _ => print(0)
 """,
-        "7\n",
+        "return is not allowed inside finally",
     )
 
 
-def test_inner_return_cancelled_by_finally_preserves_outer_error(tmp_path):
-    run_asan(
+def test_inner_return_in_finally_is_rejected_with_pending_error(tmp_path):
+    assert_finally_rejected(
         tmp_path,
         """fn fail() -> Result[int32, string]:
     return Err(`outer {7}`)
@@ -495,7 +503,7 @@ fn main() -> None:
         Err(error) => print(error)
         _ => print(0)
 """,
-        "outer 7\n",
+        "return is not allowed inside finally",
     )
 
 
@@ -518,8 +526,8 @@ fn main() -> None:
     )
 
 
-def test_iterator_error_in_finally_releases_pending_return(tmp_path):
-    run_asan(
+def test_iterator_loop_in_finally_is_rejected(tmp_path):
+    assert_finally_rejected(
         tmp_path,
         """fn run() -> Result[string, PipelineError]:
     let values = [1, 2]
@@ -534,7 +542,7 @@ fn main() -> None:
         Err(error) => print(1)
         _ => print(0)
 """,
-        "1\n",
+        "Iterator loops are not allowed inside finally",
     )
 
 
