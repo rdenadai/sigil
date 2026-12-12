@@ -680,6 +680,8 @@ class RuntimeCPSCodegenMixin(
         saved_types = self._local_semantic_types
         previous_shared_handler = getattr(self, "_cps_shared_handler", None)
         saved_temporaries = getattr(self, "_expression_temporaries", [])
+        saved_tracking = self._save_managed_tracking()
+        self._restore_managed_tracking(([], [], [], [], [], {}))
         self._expression_temporaries = []
         self._cps_shared_handler = (layout, captures) if shared_environment is not None else None
         self._builder = ir.IRBuilder(runner.append_basic_block("entry"))
@@ -743,7 +745,7 @@ class RuntimeCPSCodegenMixin(
                 self._builder.cbranch(completed, completed_block, exit_block)
                 self._builder.position_at_end(exit_block)
                 for slot, kind in reversed(owned_complex):
-                    self._release_typeops_value(self._builder.load(slot), kind)
+                    self._release_expression_temporary(self._builder.load(slot), kind)
                 self._builder.call(release, (request,))
                 self._builder.ret(result)
                 self._builder.position_at_end(completed_block)
@@ -822,13 +824,7 @@ class RuntimeCPSCodegenMixin(
                             if self._type_ops_contains_complex(result_type):
                                 owned_complex.append((local, destination))
                         elif statement.type == ASTType.DESTRUCTURING_DECLARATION:
-                            previous_options = self._option_locals
-                            self._option_locals = []
-                            try:
-                                self._emit_destructuring(statement)
-                                owned_complex.extend(self._option_locals)
-                            finally:
-                                self._option_locals = previous_options
+                            self._cps_clause_bind_owned_destructuring(statement, owned_complex)
                         elif self._cps_clause_step_before_end(statement, clause):
                             self._cps_clause_step(statement, resume_with)
                         elif statement.type == ASTType.CONDITIONAL_STATEMENT:
@@ -893,6 +889,7 @@ class RuntimeCPSCodegenMixin(
             self._local_semantic_types = saved_types
             self._cps_shared_handler = previous_shared_handler
             self._expression_temporaries = saved_temporaries
+            self._restore_managed_tracking(saved_tracking)
         result = self._builder.call(boundary or runner, (step, environment) if captures else (step,))
         if shared_environment is None:
             self._cps_release_handler_environment(environment, layout, captures)

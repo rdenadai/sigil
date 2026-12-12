@@ -7,6 +7,42 @@ from tests.e2e.native_harness import E2E_SKIP, run_asan
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
 
+def test_destructuring_uses_same_union_member_as_ordinary_assignment(tmp_path):
+    run_asan(
+        tmp_path,
+        """fn main() -> None:
+    let ordinary: union[float64, int64] = 1
+    let via_pattern: union[float64, int64] = 1
+    let candidate: int32 = 7
+    ordinary := candidate
+    (via_pattern,) := (candidate,)
+    let expected: set[union[float64, int64]] = {ordinary}
+    print(expected.contains(via_pattern))
+""",
+        "true\n",
+    )
+
+
+def test_assignment_converts_generic_record_layout_and_retains_fields(tmp_path):
+    run_asan(
+        tmp_path,
+        """record Box[T]:
+    value: T
+    text: string
+fn make() -> Box[int32]:
+    let number = 7
+    return Box { value: number, text: `kept {number}` }
+fn main() -> None:
+    let large: int64 = 1
+    let target: Box[int64] = Box { value: large, text: 'initial' }
+    (target,) := (make(),)
+    print(target.value)
+    print(target.text)
+""",
+        "7\nkept 7\n",
+    )
+
+
 def test_assignment_converts_list_element_layout(tmp_path):
     run_asan(
         tmp_path,

@@ -460,7 +460,13 @@ class ExpressionParserMixin(CallableParserMixin, NumericLiteralParserMixin):
                 self._current_token()
                 and self._current_token().type == TokenDelimiter.DOT
                 and (
-                    node.type in {ASTType.JUNCTION_LITERAL, ASTType.INDEX_EXPRESSION, ASTType.CALL_EXPRESSION}
+                    node.type
+                    in {
+                        ASTType.JUNCTION_LITERAL,
+                        ASTType.INDEX_EXPRESSION,
+                        ASTType.CALL_EXPRESSION,
+                        ASTType.COALESCE_EXPRESSION,
+                    }
                     or last_member.type == ASTType.CALL_EXPRESSION
                     or node.metadata.get("junction_receiver_expression")
                 )

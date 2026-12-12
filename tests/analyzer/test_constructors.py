@@ -735,9 +735,10 @@ def test_constructor_does_not_require_parameter_for_initialized_field() -> None:
 
 
 @pytest.mark.parametrize("initialized", [False, True])
-def test_constructor_class_pattern_requires_initialized_field(initialized: bool) -> None:
+@pytest.mark.parametrize("pattern", ["let Box { value: before } = self", "let (Box { value: before },) = (self,)"])
+def test_constructor_class_pattern_requires_initialized_field(initialized: bool, pattern: str) -> None:
+    # docs/examples/02-intermediate/18-destructuring.sl: class fields must already be initialized.
     assignment = "self.value = value" if initialized else ""
-    pattern = "let Box { value: before } = self"
     source = f"""class Box:
     pub value: int32
     fn new(value: int32):

@@ -932,6 +932,10 @@ class EffectsCodegenMixin(
         return all(self._handle_computation_is_pure(argument) for argument in member.children)
 
     def _handle_computation_is_pure(self, node: ASTNode) -> bool:
+        while node.type == ASTType.COALESCE_EXPRESSION:
+            left, node = node.children
+            if not self._handle_computation_is_pure(left):
+                return False
         if node.type == ASTType.LAMBDA_EXPRESSION:
             return True
         receiver = node.metadata.get("junction_receiver_expression")

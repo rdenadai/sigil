@@ -732,6 +732,54 @@ fn main() -> None:
     )
 
 
+@pytest.mark.parametrize(("answer", "expected"), [("true", "inner\nouter\n1\n"), ("false", "fallback\nouter\n1\n")])
+def test_suspending_match_suffix_reads_outer_binding(tmp_path: Path, answer: str, expected: str) -> None:
+    # docs/examples/04-expert/20-effects.sl: shared continuations preserve lexical scope.
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn allow() -> bool:
+        ...
+fn choose(label: string, subject: string) -> int32 & {Choice}:
+    match subject:
+        label if perform Choice.allow() => print(label)
+        _ => print('fallback')
+    print(label)
+    return 1
+fn main() -> None:
+    let outer = input()
+    let inner = input()
+    let result: int32 = handle choose(outer, inner):
+        effect Choice.allow() => resume ANSWER
+    print(result)
+""".replace("ANSWER", answer),
+        expected,
+        input_data="outer\ninner\n",
+    )
+
+
+@pytest.mark.parametrize(("answer", "expected"), [("true", "7\n"), ("false", "2\n")])
+def test_suspending_match_initializer_does_not_write_pattern_binding(tmp_path: Path, answer: str, expected: str) -> None:
+    # docs/examples/04-expert/20-effects.sl: the initializer publishes its own result.
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn accept() -> bool:
+        ...
+fn choose() -> int32 & {Choice}:
+    let value = match 9:
+        value if perform Choice.accept() => 7
+        _ => 2
+    return value
+fn main() -> None:
+    let result = handle choose():
+        effect Choice.accept() => resume ANSWER
+    print(result)
+""".replace("ANSWER", answer),
+        expected,
+    )
+
+
 def test_performed_string_match_subject_stays_owned_through_selected_arm(tmp_path: Path) -> None:
     run_with_asan(
         tmp_path,

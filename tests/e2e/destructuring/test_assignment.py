@@ -38,6 +38,22 @@ def test_swap_managed_bindings_preserves_both_values(tmp_path):
     )
 
 
+@pytest.mark.parametrize("source", ["'value'", "narrow"])
+def test_assignment_boxes_or_remaps_union_value(tmp_path, source):
+    run_asan(
+        tmp_path,
+        f"""fn main() -> None:
+    let narrow: union[int32, string] = `value`
+    let destination: union[string, int32, bool] = true
+    (destination,) := ({source},)
+    let expected: union[string, int32, bool] = 'value'
+    let values: set[union[string, int32, bool]] = {{expected}}
+    print(values.contains(destination))
+""",
+        "true\n",
+    )
+
+
 def test_assignment_evaluates_rhs_once_and_handles_rest(tmp_path):
     run_asan(
         tmp_path,

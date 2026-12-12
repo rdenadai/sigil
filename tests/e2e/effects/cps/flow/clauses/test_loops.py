@@ -82,12 +82,13 @@ fn route(callback: Callable[int32] & {Choice}) -> int32 & {Choice}:
                 print(one)
                 total := total + one
             print(99)
+            let first_total = total
             for second in SECOND_SPAN:
                 let two = perform Choice.next(label)
                 print(two)
                 total := total + two
             print(99)
-            return resume total
+            return resume first_total + (total - first_total)
 fn main() -> None:
     let result: int32 = handle route(choose):
         effect Choice.first() => resume 0

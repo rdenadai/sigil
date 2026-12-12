@@ -49,6 +49,17 @@ def test_coalesce_precedence_and_right_associativity(parse):
     assert coalesce.children[1].children[1].type == ASTType.LOGICAL_EXPRESSION
 
 
+def test_long_coalesce_chain_parses_right_associatively(parse):
+    operands = [f"option{i}" for i in range(1_200)]
+    ast = parse(f"let result = {' ?? '.join([*operands, '0'])}\n")
+    expression = ast["body"][0].children[0]
+    for name in operands:
+        assert expression.type == ASTType.COALESCE_EXPRESSION
+        assert expression.children[0].value == name
+        expression = expression.children[1]
+    assert expression.type == ASTType.INTEGER_LITERAL
+
+
 def test_record_destructuring_parses(parse):
     parse("""
 record Point:

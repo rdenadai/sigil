@@ -51,17 +51,29 @@ class ClauseFlowCPSCodegenMixin(ClauseLoopCPSCodegenMixin, ClauseCallCPSCodegenM
             result = self._coerce_option_payload(result, result_type, source_type=self._node_semantic_type(returned))
         if (
             action.type != ASTType.RESUME_EXPRESSION
+            and not self._type_ops_contains_complex(result_type)
             and self._cps_owned_value_type(result_type)
             and self._effect_value_is_borrowed_as(returned, result_type)
         ):
             self._retain_managed(result, result_type)
         for slot, kind in reversed(owned):
-            self._release_typeops_value(self._builder.load(slot), kind)
+            self._release_expression_temporary(self._builder.load(slot), kind)
         self._builder.call(release, (request,))
         outcome = ir.Constant(outcome_type, None)
         if action.type == ASTType.ABORT_EXPRESSION:
             outcome = self._builder.insert_value(outcome, ir.Constant(ir.IntType(8), 2), 0)
         self._builder.ret(self._builder.insert_value(outcome, result, 1))
+
+    def _cps_clause_bind_owned_destructuring(self, statement, owned):
+        tracking = self._save_managed_tracking()
+        try:
+            self._emit_destructuring(statement)
+            for name in self._pattern_binding_names(statement.children[1]):
+                kind = self._local_semantic_types[name]
+                if self._cps_frame_has_managed_values((kind,)):
+                    owned.append((self._locals[name], kind))
+        finally:
+            self._restore_managed_tracking(tracking)
 
     def _cps_clause_conditional_arms(self, statement, remainder=()):
         arms = self._cps_conditional_arms(statement)
@@ -114,13 +126,7 @@ class ClauseFlowCPSCodegenMixin(ClauseLoopCPSCodegenMixin, ClauseCallCPSCodegenM
             try:
                 for declaration in arm.children[:-1]:
                     if declaration.type == ASTType.DESTRUCTURING_DECLARATION:
-                        previous_options = self._option_locals
-                        self._option_locals = []
-                        try:
-                            self._emit_destructuring(declaration)
-                            owned.extend(self._option_locals)
-                        finally:
-                            self._option_locals = previous_options
+                        self._cps_clause_bind_owned_destructuring(declaration, owned)
                         continue
                     if declaration.type not in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}:
                         self._cps_clause_step(declaration, resume_with)
@@ -146,9 +152,8 @@ class ClauseFlowCPSCodegenMixin(ClauseLoopCPSCodegenMixin, ClauseCallCPSCodegenM
                 action = terminal.children[0] if terminal.type == ASTType.RETURN_STATEMENT else terminal
                 self._cps_finish_scalar_handler(action, resume_with, result_type, outcome_type, request, release, owned)
             finally:
-                if self._type_ops_contains_complex(result_type):
-                    while len(owned) > owned_count:
-                        owned.pop()
+                if len(owned) > owned_count:
+                    del owned[owned_count:]
                 self._locals, self._local_semantic_types = saved_locals, saved_types
 
     def _cps_clause_branch_step_supported(self, statement, result_type, operation_type):

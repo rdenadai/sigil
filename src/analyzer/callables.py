@@ -137,7 +137,12 @@ class CallableAnalyzerMixin:
                 previous_expected = self._expected_expression_type
                 self._expected_expression_type = expected_payload
                 try:
-                    arguments = [self._safe_visit(argument) for argument in argument_nodes]
+                    arguments = [
+                        self._safe_visit(argument)
+                        if self._call_argument_needs_visit(argument, expected_payload)  # type: ignore[attr-defined]
+                        else argument
+                        for argument in argument_nodes
+                    ]
                 finally:
                     self._expected_expression_type = previous_expected
             else:

@@ -10,6 +10,51 @@ from tests.e2e.native_harness import E2E_SKIP, run_with_asan
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
 
+@pytest.mark.parametrize("argument", ["...(2,)", "2", "first=2"])
+def test_optional_method_default_reads_coerced_argument(tmp_path: Path, argument: str) -> None:
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn pick() -> int32:
+        ...
+class Box:
+    pub fn add(self, first: Option[int32], second: int32 = (first ?? 0) + perform Choice.pick()) -> int32:
+        return second
+fn choose(box: Option[Box]) -> int32 & {Choice}:
+    return box?.add(ARGUMENT) ?? 0
+fn main() -> None:
+    let result: int32 = handle choose(Box()):
+        effect Choice.pick() => resume 3
+    print(result)
+""".replace("ARGUMENT", argument),
+        "5\n",
+    )
+
+
+def test_optional_method_initializer_reads_outer_binding(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn pick() -> int32:
+        ...
+class Box:
+    pub fn update(self, value: int32) -> Box:
+        return self
+fn choose(box: Option[Box]) -> Option[Box] & {Choice}:
+    if true:
+        let box = box?.update(...(perform Choice.pick(),))
+        return box
+    return None
+fn main() -> None:
+    let result: Option[Box] = handle choose(Box()):
+        effect Choice.pick():
+            print('performed')
+            return resume 2
+""",
+        "performed\n",
+    )
+
+
 def test_optional_method_spread_effect_runs_only_for_present_receiver(tmp_path: Path) -> None:
     run_with_asan(
         tmp_path,

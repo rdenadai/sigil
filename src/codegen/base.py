@@ -789,27 +789,29 @@ class CodegenBase:
                 raise CodegenError(f"Unknown semantic type for {node.type.value}")
 
     def _nodes(self, value: object):
-        if isinstance(value, ASTNode):
-            yield value
-            if value.type == ASTType.LITERAL_DECLARATION:
-                return
-            if value.type in {ASTType.MATCH_EXPRESSION, ASTType.MATCH_STATEMENT} and isinstance(value.value, ASTNode):
-                yield from self._nodes(value.value)
-            for child in value.children:
-                yield from self._nodes(child)
-            receiver = value.metadata.get("junction_receiver_expression")
-            if isinstance(receiver, ASTNode):
-                yield from self._nodes(receiver)
-            if value.type == ASTType.CUSTOM_NUMERIC_LITERAL:
-                expanded = value.metadata.get("expanded_expression")
-                if isinstance(expanded, ASTNode):
-                    yield from self._nodes(expanded)
-        elif isinstance(value, dict):
-            for child in value.values():
-                yield from self._nodes(child)
-        elif isinstance(value, (list, tuple)):
-            for child in value:
-                yield from self._nodes(child)
+        pending = [value]
+        while pending:
+            current = pending.pop()
+            if isinstance(current, ASTNode):
+                yield current
+                if current.type == ASTType.LITERAL_DECLARATION:
+                    continue
+                if current.type == ASTType.CUSTOM_NUMERIC_LITERAL:
+                    expanded = current.metadata.get("expanded_expression")
+                    if isinstance(expanded, ASTNode):
+                        pending.append(expanded)
+                receiver = current.metadata.get("junction_receiver_expression")
+                if isinstance(receiver, ASTNode):
+                    pending.append(receiver)
+                pending.extend(reversed(current.children))
+                if current.type in {ASTType.MATCH_EXPRESSION, ASTType.MATCH_STATEMENT} and isinstance(
+                    current.value, ASTNode
+                ):
+                    pending.append(current.value)
+            elif isinstance(current, dict):
+                pending.extend(reversed(current.values()))
+            elif isinstance(current, (list, tuple)):
+                pending.extend(reversed(current))
 
     def _has_unknown(self, semantic_type: object) -> bool:
         if isinstance(semantic_type, UnknownType):

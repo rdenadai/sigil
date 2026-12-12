@@ -859,6 +859,18 @@ class ExpressionAnalyzerMixin(
         """Validate a call against its function signature."""
         self._bind_call_arguments(node, signature, bound=bound, require_named=require_named)
 
+    def _call_argument_needs_visit(self, node: ASTNode, expected: SemanticType | None) -> bool:
+        if node.type == ASTType.JUNCTION_LITERAL or id(node) not in self.node_types:
+            return True
+        if node.type != ASTType.CALL_EXPRESSION or node.value not in {"Ok", "Err"}:
+            return False
+        symbol = node.metadata.get("resolved_symbol")
+        if not isinstance(symbol, FunctionSymbol) or not symbol.is_builtin:
+            return False
+        # Result constructors need the expected type of the inactive variant, too.
+        result_context = self._nested_result_context(expected)
+        return result_context is not None and self._node_type(node) != result_context
+
     def _bind_call_arguments(
         self,
         node: ASTNode,
@@ -906,14 +918,9 @@ class ExpressionAnalyzerMixin(
             )
             try:
                 arguments.append(
-                    child
-                    if (
-                        value.type not in {ASTType.CALL_EXPRESSION, ASTType.JUNCTION_LITERAL}
-                        and id(value) in self.node_types
-                        or value.type == ASTType.CALL_EXPRESSION
-                        and "resolved_type_arguments" in value.metadata
-                    )
-                    else self._safe_visit(child)
+                    self._safe_visit(child)
+                    if self._call_argument_needs_visit(value, self._expected_expression_type)
+                    else child
                 )
             finally:
                 self._expected_expression_type = previous

@@ -1241,10 +1241,13 @@ class AnalyzerBase(NodeVisitor):
         try:
             return self.visit(node)
         except SemanticError as error:
-            self.diagnostics.append(error)
-            self._error_nodes.add(id(node))
-            self._record_type(node, UnknownType(error.message))
+            self._record_semantic_error(node, error)
             return node
+
+    def _record_semantic_error(self, node: ASTNode, error: SemanticError) -> None:
+        self.diagnostics.append(error)
+        self._error_nodes.add(id(node))
+        self._record_type(node, UnknownType(error.message))
 
     def _enter_scope(self) -> SymbolTable:
         self.current_scope = self.current_scope.child()

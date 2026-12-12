@@ -2,10 +2,76 @@
 
 from llvmlite import ir
 
-from src.analyzer.types import COMPLEX, INT8, INT32
+from src.analyzer.types import COMPLEX, FLOAT32, FLOAT64, INT8, INT32, INT64, SemanticType, UnionType, can_assign
+
+
+def union_member_for_value(source: SemanticType, target: UnionType) -> SemanticType | None:
+    if source in target.members:
+        return source
+    return next(
+        (
+            kind
+            for kind in (INT32, INT64, FLOAT32, FLOAT64, COMPLEX)
+            if kind in target.members and can_assign(kind, source)
+        ),
+        None,
+    )
 
 
 class UnionTypeOpsCodegenMixin:
+    @staticmethod
+    def _encode_union_payload(builder, value, kind):
+        integer = ir.IntType(64)
+        if isinstance(value.type, ir.PointerType):
+            return builder.ptrtoint(value, integer)
+        if isinstance(value.type, ir.FloatType):
+            return builder.zext(builder.bitcast(value, ir.IntType(32)), integer)
+        if isinstance(value.type, ir.DoubleType):
+            return builder.bitcast(value, integer)
+        if value.type.width < integer.width:
+            extend = builder.sext if kind in {INT8, INT32} else builder.zext
+            return extend(value, integer)
+        return value
+
+    @staticmethod
+    def _decode_union_payload(builder, payload, member_type):
+        if isinstance(member_type, ir.PointerType):
+            return builder.inttoptr(payload, member_type)
+        if isinstance(member_type, ir.FloatType):
+            return builder.bitcast(builder.trunc(payload, ir.IntType(32)), member_type)
+        if isinstance(member_type, ir.DoubleType):
+            return builder.bitcast(payload, member_type)
+        return builder.trunc(payload, member_type) if member_type.width < 64 else payload
+
+    def _map_union_value(self, value, source_type, target_type, convert):
+        builder = self._builder
+        tag = builder.extract_value(value, 0)
+        payload = builder.extract_value(value, 1)
+        entry = builder.block
+        done = builder.function.append_basic_block("union_convert_done")
+        switch = builder.switch(tag, done)
+        result_type = self._llvm_type(target_type)
+        incoming = [(ir.Constant(result_type, None), entry)]
+        for index, member in enumerate(source_type.members):
+            block = builder.function.append_basic_block("union_convert_member")
+            switch.add_case(ir.Constant(tag.type, index), block)
+            builder.position_at_end(block)
+            decoded = self._decode_union_payload(builder, payload, self._llvm_type(member))
+            converted = convert(decoded, member)
+            incoming.append((converted, builder.block))
+            builder.branch(done)
+        builder.position_at_end(done)
+        result = builder.phi(result_type)
+        for converted, block in incoming:
+            result.add_incoming(converted, block)
+        return result
+
+    def _box_union_value(self, value, member, union):
+        result = ir.Constant(self._llvm_type(union), None)
+        tag = ir.Constant(ir.IntType(8), union.members.index(member))
+        payload = self._encode_union_payload(self._builder, value, member)
+        return self._builder.insert_value(self._builder.insert_value(result, tag, 0), payload, 1)
+
     def _emit_union_type_ops(self, semantic_type):
         pointer = ir.IntType(8).as_pointer()
         integer = ir.IntType(64)
@@ -45,17 +111,7 @@ class UnionTypeOpsCodegenMixin:
                 switch.add_case(ir.Constant(tag.type, index), block)
                 builder.position_at_end(block)
                 slot = builder.alloca(member_type)
-                member_value = (
-                    builder.inttoptr(payload, member_type)
-                    if isinstance(member_type, ir.PointerType)
-                    else builder.bitcast(builder.trunc(payload, ir.IntType(32)), member_type)
-                    if isinstance(member_type, ir.FloatType)
-                    else builder.bitcast(payload, member_type)
-                    if isinstance(member_type, ir.DoubleType)
-                    else builder.trunc(payload, member_type)
-                    if member_type.width < 64
-                    else payload
-                )
+                member_value = self._decode_union_payload(builder, payload, member_type)
                 builder.store(member_value, slot)
                 encoded_slot = builder.bitcast(slot, pointer)
                 if operation == "copy":
@@ -68,19 +124,7 @@ class UnionTypeOpsCodegenMixin:
                     destination = builder.alloca(member_type)
                     builder.call(callbacks[0], (builder.bitcast(destination, pointer), encoded_slot))
                     copied = builder.load(destination)
-                    encoded = (
-                        builder.ptrtoint(copied, integer)
-                        if isinstance(member_type, ir.PointerType)
-                        else builder.zext(builder.bitcast(copied, ir.IntType(32)), integer)
-                        if isinstance(member_type, ir.FloatType)
-                        else builder.bitcast(copied, integer)
-                        if isinstance(member_type, ir.DoubleType)
-                        else builder.sext(copied, integer)
-                        if kind in {INT8, INT32}
-                        else builder.zext(copied, integer)
-                        if member_type.width < 64
-                        else copied
-                    )
+                    encoded = self._encode_union_payload(builder, copied, kind)
                     builder.store(
                         builder.insert_value(value, encoded, 1),
                         builder.bitcast(function.args[0], union_type.as_pointer()),
@@ -98,17 +142,7 @@ class UnionTypeOpsCodegenMixin:
                     builder.position_at_end(compare)
                     other_payload = builder.extract_value(other, 1)
                     other_slot = builder.alloca(member_type)
-                    other_value = (
-                        builder.inttoptr(other_payload, member_type)
-                        if isinstance(member_type, ir.PointerType)
-                        else builder.bitcast(builder.trunc(other_payload, ir.IntType(32)), member_type)
-                        if isinstance(member_type, ir.FloatType)
-                        else builder.bitcast(other_payload, member_type)
-                        if isinstance(member_type, ir.DoubleType)
-                        else builder.trunc(other_payload, member_type)
-                        if member_type.width < 64
-                        else other_payload
-                    )
+                    other_value = self._decode_union_payload(builder, other_payload, member_type)
                     builder.store(other_value, other_slot)
                     equal = builder.call(callbacks[4], (encoded_slot, builder.bitcast(other_slot, pointer)))
                     builder.store(equal, result)

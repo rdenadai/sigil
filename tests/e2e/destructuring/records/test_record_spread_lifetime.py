@@ -16,6 +16,26 @@ pytestmark = [
 ]
 
 
+@pytest.mark.parametrize("literal", ["Config { values: source }", "Config { ...expected, values: source }"])
+def test_record_construction_snapshots_collection_inside_union(tmp_path, literal):
+    run_asan(
+        tmp_path,
+        """record Config:
+    values: union[int32, list[string]]
+fn main() -> None:
+    let source: list[string] = [`item {1}`]
+    let expected = Config { values: [`item {1}`] }
+    let result = LITERAL
+    let copied = Config { ...result }
+    source.append(`item {2}`)
+    print(result == expected)
+    print(copied == expected)
+    print(source)
+""".replace("LITERAL", literal),
+        "true\ntrue\n[item 1, item 2]\n",
+    )
+
+
 def test_record_spread_override_converts_list_spread_once(tmp_path):
     run_asan(
         tmp_path,
@@ -26,6 +46,24 @@ fn main() -> None:
     let ints: list[int32] = [1]
     let result = Config { ...base, values: [...ints] }
     print(result.values.get(0) == 1.0)
+""",
+        "true\n",
+    )
+
+
+def test_plain_record_releases_collection_returned_by_method(tmp_path):
+    run_asan(
+        tmp_path,
+        """record Snapshot:
+    value: union[int32, list[string]]
+class Source:
+    pub fn values(self, number: int32) -> list[string]:
+        return [`item {number}`]
+fn main() -> None:
+    let source = Source()
+    let result = Snapshot { value: source.values(42) }
+    let expected = Snapshot { value: ['item 42'] }
+    print(result == expected)
 """,
         "true\n",
     )

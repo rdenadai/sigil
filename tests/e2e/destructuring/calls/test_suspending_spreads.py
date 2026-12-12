@@ -10,6 +10,28 @@ from tests.e2e.native_harness import E2E_SKIP, run_with_asan
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
 
+@pytest.mark.parametrize("statement", ["let (a, b) = VALUE", "let a = 0\n    let b = 0\n    (a, b) := VALUE"])
+def test_suspending_member_result_preserves_destructuring_pattern(tmp_path: Path, statement: str) -> None:
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn pick() -> int32:
+        ...
+class Box:
+    pub fn pair(self, value: int32) -> tuple[int32, int32]:
+        return (value, 1)
+fn choose(box: Box) -> int32 & {Choice}:
+    STATEMENT
+    return a + b
+fn main() -> None:
+    let result: int32 = handle choose(Box()):
+        effect Choice.pick() => resume 2
+    print(result)
+""".replace("STATEMENT", statement).replace("VALUE", "box.pair(perform Choice.pick())"),
+        "3\n",
+    )
+
+
 def test_list_spread_survives_effectful_following_element(tmp_path: Path) -> None:
     run_with_asan(
         tmp_path,

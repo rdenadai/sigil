@@ -21,7 +21,7 @@ from src.analyzer.types import (
     TupleType,
     UnknownType,
 )
-from src.analyzer.schema import TypeMismatchError
+from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.lexer.token import TokenAnnotationTypes, TokenKeyword, TokenOperator
 from src.parser.schema import ASTNode, ASTType
 
@@ -35,7 +35,6 @@ class DestructuringAnalyzerMixin:
         receiver_type = self._node_type(self._safe_visit(receiver))
         if not isinstance(receiver_type, OptionType):
             self._raise_error("Receiver of ?. must be Option", node, TypeMismatchError)
-            return node
         access = ASTNode(
             type=ASTType.CLASS_MEMBER_ACCESS,
             value="$safe_receiver",
@@ -56,32 +55,52 @@ class DestructuringAnalyzerMixin:
         self._record_type(node, member_type if isinstance(member_type, OptionType) else OptionType(member_type))
         return node
 
-    def _visit_CoalesceExpression(self: Any, node: ASTNode) -> ASTNode:
-        left = self._safe_visit(node.children[0])
-        left_type = self._node_type(left)
-        if not isinstance(left_type, OptionType):
-            self._raise_error("Left operand of ?? must be Option", node, TypeMismatchError)
-            return node
-        previous = getattr(self, "_expected_expression_type", None)
+    def _visit_CoalesceExpression(self: SemanticAnalyzer, node: ASTNode) -> ASTNode:  # type: ignore[misc]
+        # Descend the right spine in evaluation order, then check each fallback's type.
+        previous = getattr(self, "_expected_expression_type")
         variables = self._written_constant_symbols([node.children[1]])
-        before = [symbol.compile_time_integer for symbol in variables]
-        constructor_fields = self._optional_constructor_fields()
-        setattr(self, "_expected_expression_type", left_type.inner)
+        frames = []
+        current = node
         try:
-            right = self._safe_visit(node.children[1])
-            wrapper = ASTNode(type=ASTType.TUPLE_LITERAL, children=[right], token=right.token)
-            spread = ASTNode(type=ASTType.SPREAD_EXPRESSION, children=[wrapper], token=right.token)
-            self._contextualize_spread_literals(spread, (left_type.inner,), 0)
-            self._validate_literal_range(left_type.inner, right, node)
+            while current.type == ASTType.COALESCE_EXPRESSION:
+                left, fallback = current.children
+                left_type = self._node_type(self._safe_visit(left))
+                if not isinstance(left_type, OptionType):
+                    try:
+                        self._raise_error("Left operand of ?? must be Option", current, TypeMismatchError)
+                    except SemanticError as error:
+                        if current is node:
+                            raise
+                        self._record_semantic_error(current, error)
+                    right = current
+                    break
+                before = [symbol.compile_time_integer for symbol in variables]
+                frames.append((current, left_type.inner, before, self._optional_constructor_fields()))
+                setattr(self, "_expected_expression_type", left_type.inner)
+                current = fallback
+            else:
+                right = self._safe_visit(current)
+            for current, kind, before, fields in reversed(frames):
+                setattr(self, "_expected_expression_type", kind)
+                try:
+                    wrapper = ASTNode(type=ASTType.TUPLE_LITERAL, children=[right], token=right.token)
+                    spread = ASTNode(type=ASTType.SPREAD_EXPRESSION, children=[wrapper], token=right.token)
+                    self._contextualize_spread_literals(spread, (kind,), 0)
+                    self._validate_literal_range(kind, right, current)
+                    self._merge_optional_constructor_fields(fields)
+                    for symbol, original in zip(variables, before, strict=True):
+                        if symbol.compile_time_integer != original:
+                            symbol.compile_time_integer = None
+                    if not self._is_assignable(kind, self._node_type(right), right):
+                        self._raise_error("Fallback type of ?? must match Option payload", right, TypeMismatchError)
+                    self._record_type(current, kind)
+                except SemanticError as error:
+                    if current is node:
+                        raise
+                    self._record_semantic_error(current, error)
+                right = current
         finally:
             setattr(self, "_expected_expression_type", previous)
-        self._merge_optional_constructor_fields(constructor_fields)
-        for symbol, original in zip(variables, before, strict=True):
-            if symbol.compile_time_integer != original:
-                symbol.compile_time_integer = None
-        if not self._is_assignable(left_type.inner, self._node_type(right), right):
-            self._raise_error("Fallback type of ?? must match Option payload", right, TypeMismatchError)
-        self._record_type(node, left_type.inner)
         return node
 
     def _optional_constructor_fields(self: Any) -> dict[str, set[str]]:
@@ -170,15 +189,8 @@ class DestructuringAnalyzerMixin:
         self._validate_destructuring_literals(value, node)
         bindings: dict[str, tuple[SemanticType, ASTNode]] = {}
         self._destructuring_bindings(pattern, self._node_type(value), bindings)
-        if (
-            self._constructor_initialized_fields is not None
-            and value.type == ASTType.IDENTIFIER
-            and value.value == "self"
-            and pattern.metadata.get("class_pattern")
-        ):
-            for field in pattern.children:
-                if str(field.value) not in self._constructor_initialized_fields:
-                    self._raise_error(f"Field '{field.value}' read before constructor initialization", field)
+        if self._constructor_initialized_fields is not None:
+            self._check_constructor_pattern_reads(pattern, value)
         constants = self._destructuring_constant_values(pattern, value)
         for name, (binding_type, leaf) in bindings.items():
             if self.current_scope.contains_local(name):
@@ -308,25 +320,7 @@ class DestructuringAnalyzerMixin:
         if node.type == ASTType.JUNCTION_LITERAL:
             return True
         if node.type == ASTType.IDENTIFIER:
-            name = str(node.value)
-            symbol = self.current_scope.lookup(name)
-            if isinstance(symbol, VariableSymbol) and isinstance(symbol.type, JunctionType):
-                return True
-            if isinstance(symbol, VariableSymbol) and not isinstance(symbol.type, UnknownType):
-                return False
-            if name in seen:
-                return None
-            for declaration in self._ast.get("body", []):
-                if (
-                    declaration.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}
-                    and declaration.value.name == name
-                ):
-                    annotation = declaration.value.declared_type
-                    if annotation is not None:
-                        return annotation.type == ASTType.JUNCTION_TYPE
-                    if declaration.children:
-                        return self._predeclare_junction_result(declaration.children[0], seen | {name})
-            return None
+            return self._predeclare_junction_alias(node, seen)
         if node.type == ASTType.CALL_EXPRESSION:
             symbol = self.current_scope.lookup(str(node.value))
             if (
@@ -532,21 +526,23 @@ class DestructuringAnalyzerMixin:
                 self._predeclare_unknown_names.update(changed)
                 return {}
         if value.type in {ASTType.COALESCE_EXPRESSION, ASTType.SAFE_MEMBER_EXPRESSION}:
-            self._predeclare_destructuring_constants(ASTNode(type=ASTType.WILDCARD_PATTERN), value.children[0])
-            conditional_before = self._top_level_compile_time_values.copy()
-            before_unknown = self._predeclare_unknown_names.copy()
-            self._predeclare_destructuring_constants(ASTNode(type=ASTType.WILDCARD_PATTERN), value.children[1])
-            after = self._top_level_compile_time_values
-            changed = {
-                name
-                for name in conditional_before.keys() | after.keys()
-                if conditional_before.get(name) != after.get(name)
-            }
-            self._top_level_compile_time_values.clear()
-            self._top_level_compile_time_values.update(
-                {name: number for name, number in conditional_before.items() if name not in changed}
-            )
-            self._predeclare_unknown_names.update(before_unknown | changed)
+            wildcard = ASTNode(type=ASTType.WILDCARD_PATTERN)
+            snapshots = []
+            while value.type in {ASTType.COALESCE_EXPRESSION, ASTType.SAFE_MEMBER_EXPRESSION}:
+                left, value = value.children
+                self._predeclare_destructuring_constants(wildcard, left)
+                snapshots.append((self._top_level_compile_time_values.copy(), self._predeclare_unknown_names.copy()))
+            self._predeclare_destructuring_constants(wildcard, value)
+            for conditional_before, before_unknown in reversed(snapshots):
+                after = self._top_level_compile_time_values
+                changed = {
+                    name
+                    for name in conditional_before.keys() | after.keys()
+                    if conditional_before.get(name) != after.get(name)
+                }
+                after.clear()
+                after.update({name: number for name, number in conditional_before.items() if name not in changed})
+                self._predeclare_unknown_names.update(before_unknown | changed)
             return {}
         if value.type == ASTType.CHAINED_COMPARISON_EXPRESSION:
             previous = None

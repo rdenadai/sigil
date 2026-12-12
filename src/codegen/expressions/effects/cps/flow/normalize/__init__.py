@@ -408,6 +408,15 @@ class NormalizeCPSCodegenMixin(StatementCPSCodegenMixin):
         return self._emit_runtime_effect_handle(handled)
 
     def _rewrite_omitted_default_calls(self, node):
+        if node.type == ASTType.COALESCE_EXPRESSION:
+            spine = []
+            while node.type == ASTType.COALESCE_EXPRESSION:
+                spine.append((node, self._rewrite_omitted_default_calls(node.children[0])))
+                node = node.children[1]
+            fallback = self._rewrite_omitted_default_calls(node)
+            for parent, left in reversed(spine):
+                fallback = self._rewrite_default_call_children(parent, parent.value, [left, fallback])
+            return fallback
         if node.type == ASTType.PIPE_EXPRESSION:
             terminal = self._emit_effectful_terminal_call(self._cps_expand_pipe(node))
             if terminal is not None:
@@ -434,16 +443,20 @@ class NormalizeCPSCodegenMixin(StatementCPSCodegenMixin):
         ]
         if isinstance(node.value, ASTNode):
             value = self._rewrite_omitted_default_calls(node.value)
-            value_unchanged = value is node.value
         elif isinstance(node.value, list):
             value = [
                 self._rewrite_omitted_default_calls(item) if isinstance(item, ASTNode) else item for item in node.value
             ]
-            value_unchanged = all(item is original for item, original in zip(value, node.value, strict=True))
+            if all(item is original for item, original in zip(value, node.value, strict=True)):
+                value = node.value
         else:
             value = node.value
-            value_unchanged = True
-        if value_unchanged and all(child is original for child, original in zip(children, node.children, strict=True)):
+        return self._rewrite_default_call_children(node, value, children)
+
+    def _rewrite_default_call_children(self, node, value, children):
+        if value is node.value and all(
+            child is original for child, original in zip(children, node.children, strict=True)
+        ):
             return node
         metadata = dict(node.metadata)
         if node.type == ASTType.CALL_EXPRESSION and metadata.get("bound_arguments") is not None:
@@ -927,7 +940,6 @@ class NormalizeCPSCodegenMixin(StatementCPSCodegenMixin):
         ordered.extend((index, None) for index, used in enumerate(omitted) if used)
         for index, spread_source in ordered:
             if spread_source is not None:
-                tuple_type = self._node_semantic_type(spread_source)
                 name = f".sigil.effect.method.spread.{position}.{len(bindings)}"
                 reference = ASTNode(ASTType.IDENTIFIER, name, token=spread_source.token)
                 binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [spread_source])
@@ -936,38 +948,11 @@ class NormalizeCPSCodegenMixin(StatementCPSCodegenMixin):
                     self._analysis["node_types"][id(item)] = self._node_semantic_type(spread_source)
                 normalized = self._cps_normalize_statement(binding, name)
                 bindings.extend(normalized if normalized is not None else [binding])
-                patterns = []
-                conversions = []
-                for offset, element_index in enumerate(index):
-                    element_name = f"{name}.{element_index}"
-                    pattern = ASTNode(ASTType.IDENTIFIER_PATTERN, element_name, token=spread_source.token)
-                    identifier = ASTNode(ASTType.IDENTIFIER, element_name, token=spread_source.token)
-                    for item in (pattern, identifier):
-                        self._synthetic_node_types[id(item)] = tuple_type.elements[offset]
-                        self._analysis["node_types"][id(item)] = tuple_type.elements[offset]
-                    patterns.append(pattern)
-                    if tuple_type.elements[offset] != kinds[element_index]:
-                        converted_name = f"{element_name}.converted"
-                        cast = ASTNode(
-                            ASTType.CAST_EXPRESSION,
-                            children=[identifier],
-                            token=spread_source.token,
-                            metadata={"cps_argument_coercion": True},
-                        )
-                        self._synthetic_node_types[id(cast)] = kinds[element_index]
-                        self._analysis["node_types"][id(cast)] = kinds[element_index]
-                        converted = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(converted_name, None), [cast])
-                        identifier = ASTNode(ASTType.IDENTIFIER, converted_name, token=spread_source.token)
-                        for item in (converted, identifier):
-                            self._synthetic_node_types[id(item)] = kinds[element_index]
-                            self._analysis["node_types"][id(item)] = kinds[element_index]
-                        conversions.append(converted)
-                        element_name = converted_name
+                projected, references = self._cps_method_spread_bindings(reference, index, kinds, name)
+                for element_index, identifier in zip(index, references, strict=True):
                     identifiers[element_index] = identifier
-                    renamed[names[element_index]] = element_name
-                pattern = ASTNode(ASTType.TUPLE_PATTERN, children=patterns, token=spread_source.token)
-                bindings.append(ASTNode(ASTType.DESTRUCTURING_DECLARATION, children=[reference, pattern]))
-                bindings.extend(conversions)
+                    renamed[names[element_index]] = identifier.value
+                bindings.extend(projected)
                 continue
             argument = arguments[index]
             if omitted[index]:
@@ -1005,7 +990,11 @@ class NormalizeCPSCodegenMixin(StatementCPSCodegenMixin):
         for item in (rebound, returned):
             self._synthetic_node_types[id(item)] = self._node_semantic_type(expression)
             self._analysis["node_types"][id(item)] = self._node_semantic_type(expression)
-        children = [statement.children[0], returned] if statement.type == ASTType.ASSIGNMENT_EXPRESSION else [returned]
+        children = (
+            [statement.children[0], returned]
+            if statement.type == ASTType.ASSIGNMENT_EXPRESSION
+            else [returned, *statement.children[1:]]
+        )
         rewritten = ASTNode(statement.type, statement.value, children, statement.token, dict(statement.metadata))
         if statement.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}:
             self._synthetic_node_types[id(rewritten)] = self._node_semantic_type(statement)
@@ -1178,7 +1167,9 @@ class NormalizeCPSCodegenMixin(StatementCPSCodegenMixin):
                 self._synthetic_node_types[id(member)] = self._node_semantic_type(expression)
                 self._analysis["node_types"][id(member)] = self._node_semantic_type(expression)
                 children = (
-                    [statement.children[0], member] if statement.type == ASTType.ASSIGNMENT_EXPRESSION else [member]
+                    [statement.children[0], member]
+                    if statement.type == ASTType.ASSIGNMENT_EXPRESSION
+                    else [member, *statement.children[1:]]
                 )
                 rewritten = ASTNode(
                     statement.type, statement.value, children, statement.token, dict(statement.metadata)

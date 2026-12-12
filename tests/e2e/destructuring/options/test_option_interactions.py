@@ -52,6 +52,36 @@ fn main() -> None:
     )
 
 
+def test_coalesce_chain_short_circuits_owned_operands(tmp_path):
+    run_asan(
+        tmp_path,
+        """fn source(label: string, present: bool) -> Option[string]:
+    print(label)
+    if present:
+        return `selected {label}`
+    return None
+fn main() -> None:
+    print(source('first', false) ?? source('second', true) ?? source('third', true) ?? 'fallback')
+    print(source('absent', false) ?? source('also absent', false) ?? 'fallback')
+""",
+        "first\nsecond\nselected second\nabsent\nalso absent\nfallback\n",
+    )
+
+
+def test_coalesce_converts_union_fallback(tmp_path):
+    run_asan(
+        tmp_path,
+        """fn main() -> None:
+    let option: Option[union[int64, string]] = None
+    let fallback: union[int32, string] = 7
+    let result = option ?? fallback
+    let expected: set[union[int64, string]] = {int64(7)}
+    print(expected.contains(result))
+""",
+        "true\n",
+    )
+
+
 def test_nested_option_coalesce_wraps_void_fallback(tmp_path):
     run_asan(
         tmp_path,

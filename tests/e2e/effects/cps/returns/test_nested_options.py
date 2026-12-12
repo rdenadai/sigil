@@ -1,4 +1,4 @@
-"""Nested optional values across synchronous continuations."""
+"""Nested optional continuations for docs/examples/04-expert/20-effects.sl."""
 
 from pathlib import Path
 

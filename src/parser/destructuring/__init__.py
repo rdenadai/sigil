@@ -33,10 +33,17 @@ class DestructuringParserMixin:
         return ASTNode(type=ASTType.SAFE_MEMBER_EXPRESSION, children=[receiver, access], token=token)
 
     def _coalesce_expression(self: Parser) -> ASTNode:  # type: ignore[misc]
-        left = self._comparison_expression()
-        if token := self._accept({TokenOperator.COALESCE}):
-            return ASTNode(type=ASTType.COALESCE_EXPRESSION, children=[left, self._coalesce_expression()], token=token)
-        return left
+        operand = self._comparison_expression()
+        if not (token := self._accept({TokenOperator.COALESCE})):
+            return operand
+        chain = []
+        while token:
+            chain.append((operand, token))
+            operand = self._comparison_expression()
+            token = self._accept({TokenOperator.COALESCE})
+        for left, operator in reversed(chain):
+            operand = ASTNode(type=ASTType.COALESCE_EXPRESSION, children=[left, operand], token=operator)
+        return operand
 
     def _list_literal_element(self: Parser) -> ASTNode:  # type: ignore[misc]
         current = self._current_token()

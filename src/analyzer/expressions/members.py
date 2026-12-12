@@ -60,8 +60,9 @@ class MemberExpressionAnalyzerMixin:
             receiver = self._class_stack[-1]
         if receiver is None and "receiver_type" not in node.metadata:
             self._raise_error(f"Undefined variable '{node.value}'", node)
-        if isinstance(receiver, VariableSymbol) and receiver.codegen_name:
-            node.metadata["resolved_receiver_symbol"] = receiver
+        if isinstance(receiver, VariableSymbol):
+            key = "resolved_receiver_symbol" if receiver.codegen_name else "resolved_local_receiver"
+            node.metadata[key] = receiver
         if isinstance(receiver, ModuleSymbol):
             return self._visit_module_member_access(node, receiver)
         if node.children and node.children[0].type != ASTType.CALL_EXPRESSION:
@@ -496,13 +497,8 @@ class MemberExpressionAnalyzerMixin:
         if attribute is None:
             self._raise_error(f"Unknown member '{member_name}' on '{class_symbol.name}'", member)
         self._validate_class_member_visibility(class_symbol, member_name, attribute, member, "attribute")
-        if (
-            self._constructor_initialized_fields is not None
-            and not self._checking_assignment_target
-            and node.value == "self"
-            and member_name not in self._constructor_initialized_fields
-        ):
-            self._raise_error(f"Field '{member_name}' read before constructor initialization", member)
+        if not self._checking_assignment_target and node.value == "self":
+            self._check_constructor_field_read(member)
         attribute_type = self._member_type(class_symbol, receiver_type, member_name)
         if member.children:
             member.metadata["receiver_type"] = attribute_type
@@ -511,6 +507,23 @@ class MemberExpressionAnalyzerMixin:
         self._record_type(member, attribute_type)
         self._record_type(node, attribute_type)
         return node
+
+    def _check_constructor_field_read(self, field: ASTNode) -> None:
+        if (
+            self._constructor_initialized_fields is not None
+            and str(field.value) not in self._constructor_initialized_fields
+        ):
+            self._raise_error(f"Field '{field.value}' read before constructor initialization", field)
+
+    def _check_constructor_pattern_reads(self, pattern: ASTNode, value: ASTNode) -> None:
+        pending = [(pattern, value)]
+        while pending:
+            selected, source = pending.pop()
+            if source.type == ASTType.IDENTIFIER and source.value == "self" and selected.metadata.get("class_pattern"):
+                for field in selected.children:
+                    self._check_constructor_field_read(field)
+            elif selected.type == ASTType.TUPLE_PATTERN and source.type == ASTType.TUPLE_LITERAL:
+                pending.extend(reversed(list(zip(selected.children, source.children))))
 
     def _validate_class_member_visibility(
         self,

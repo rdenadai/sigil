@@ -788,11 +788,12 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                         current = pending.pop()
                         if current.type in {ASTType.FUNCTION_DECLARATION, ASTType.LAMBDA_EXPRESSION}:
                             continue
-                        if (
-                            current.type == ASTType.IDENTIFIER
-                            and current.value in maybe_uninitialized
-                            and current.metadata.get("resolved_symbol") is maybe_uninitialized[current.value]
-                        ):
+                        symbol = None
+                        if current.type == ASTType.IDENTIFIER:
+                            symbol = current.metadata.get("resolved_symbol")
+                        elif current.type == ASTType.CLASS_MEMBER_ACCESS:
+                            symbol = current.metadata.get("resolved_local_receiver")
+                        if symbol is not None and symbol is maybe_uninitialized.get(current.value):
                             self._raise_error(
                                 f"'{current.value}' may be uninitialized in finally after an effect", current
                             )

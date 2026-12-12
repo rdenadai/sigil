@@ -4,6 +4,7 @@ import pytest
 
 from src.analyzer import SemanticAnalyzer
 from src import diagnostics
+from src.analyzer.types import BOOL
 from src.lexer import Lexer
 from src.parser import Parser
 
@@ -339,6 +340,37 @@ fn main() -> None:
     consume(identity(n++), ...((n := 127),))
     let narrowed: int8 = n
 """)
+
+
+def test_call_argument_postfix_updates_destructured_length_once() -> None:
+    # docs/examples/02-intermediate/18-destructuring.sl: destructured bindings keep flow facts.
+    analyze("""fn consume(value: int32) -> None:
+    print(value)
+    return None
+fn main() -> None:
+    let (size,) = (2,)
+    consume(abs(size++))
+    let values: array[int32, size] = ![1, 2, 3]
+""")
+
+
+def test_contextual_result_argument_updates_destructured_length_once() -> None:
+    # docs/examples/02-intermediate/18-destructuring.sl: call arguments preserve flow facts.
+    analyze("""protocol Sized:
+    length: int32
+fn main() -> None:
+    let table: map[int32, Result[Result[int32, Sized], Sized]] = {}
+    let (size,) = (2,)
+    table.get(key=1, default=Ok(Ok(size++)))
+    let values: array[int32, size] = ![1, 2, 3]
+""")
+
+
+def test_long_module_alias_chain_keeps_scalar_gate() -> None:
+    # docs/examples/02-intermediate/18-destructuring.sl: module constants keep short-circuit facts.
+    aliases = "".join(f"let flag{i} = flag{i - 1}\n" for i in range(1, 1201))
+    result = analyze(f"let flag0 = false\n{aliases}let gated = true or flag1200\n")
+    assert result["symbols"]["gated"].type == BOOL
 
 
 def test_catch_does_not_observe_uncommitted_destructuring_facts() -> None:

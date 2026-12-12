@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from llvmlite import ir
 
-from src.analyzer.types import BOOL, CollectionType, MapType, OptionType
+from src.analyzer.types import BOOL, CollectionType, MapType, OptionType, TupleType, UnionType
 from src.parser.schema import ASTNode, ASTType
 from src.lexer.scanners import decode_string_value
 
@@ -202,18 +202,30 @@ class CollectionCodegenMixin:
             or isinstance(source_type, OptionType)
             and isinstance(target_type, OptionType)
         )
+        variadic_tuple = (
+            isinstance(source_type, TupleType)
+            and not source_type.variadic
+            and isinstance(target_type, TupleType)
+            and target_type.variadic
+        )
+        converts_union = isinstance(source_type, UnionType) or isinstance(target_type, UnionType)
         if nested_collection:
             convert = self._emit_junction_member_retype_callback(source_type, target_type)
             self._builder.call(convert, (self._void_pointer(source_slot), self._void_pointer(target_slot)))
             converted = self._builder.load(target_slot)
         else:
-            converted = self._coerce_junction_argument(self._builder, value, source_type, target_type)
+            if converts_union:
+                converted = self._prepare_destructuring_assignment_value(value, source_type, target_type)  # type: ignore[attr-defined]
+            elif variadic_tuple:
+                converted = self._fixed_to_variadic_tuple(value, source_type, target_type)
+            else:
+                converted = self._coerce_junction_argument(self._builder, value, source_type, target_type)
             if target_type == BOOL:
                 converted = self._builder.zext(converted, ir.IntType(8))
             self._builder.store(converted, target_slot)
         status = self._builder.call(append, (target, self._void_pointer(target_slot)))
         self._trap_on_runtime_failure(status, "spread_convert_append")  # type: ignore[attr-defined]
-        if nested_collection:
+        if nested_collection or variadic_tuple or converts_union:
             self._release_expression_temporary(converted, target_type)  # type: ignore[attr-defined]
         self._release_managed(value, source_type)
         self._builder.store(self._builder.add(position, ir.Constant(count_type, 1)), index)

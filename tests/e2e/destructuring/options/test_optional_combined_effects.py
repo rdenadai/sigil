@@ -1,4 +1,4 @@
-"""Optional method calls whose receiver, argument and body suspend."""
+"""Optional method calls with suspension for docs/examples/04-expert/20-effects.sl."""
 
 from pathlib import Path
 

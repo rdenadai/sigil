@@ -30,6 +30,45 @@ fn main() -> None:
     )
 
 
+@pytest.mark.parametrize(
+    ("kind", "values", "checks", "output"),
+    [
+        ("int32", "[7]", "", "true\n"),
+        ("union[int32, string]", "[7, `item {number}`]", "print(expected.contains(target.get(1)))", "true\ntrue\n"),
+    ],
+)
+def test_list_spread_converts_union_elements(tmp_path, kind, values, checks, output):
+    run_asan(
+        tmp_path,
+        f"""fn main() -> None:
+    let number = 7
+    let source: list[{kind}] = {values}
+    let target: list[union[bool, int32, string]] = [...source]
+    let expected: set[union[bool, int32, string]] = {{7, 'item 7'}}
+    print(expected.contains(target.get(0)))
+    {checks}
+""",
+        output,
+    )
+
+
+def test_list_spread_converts_fixed_to_variadic_tuple_elements(tmp_path):
+    run_asan(
+        tmp_path,
+        """fn main() -> None:
+    let fixed: list[tuple[string, string]] = [(`first {1}`, `second {2}`)]
+    let entry: tuple[string, ...] = (`third {3}`, `fourth {4}`)
+    let variable = [entry]
+    let values = [...fixed, ...variable]
+    let (first, ..._) = values.get(0)
+    let (second, ..._) = values.get(1)
+    print(first)
+    print(second)
+""",
+        "first 1\nthird 3\n",
+    )
+
+
 def test_list_spread_supports_empty_bool_and_nested_lists(tmp_path):
     run_asan(
         tmp_path,

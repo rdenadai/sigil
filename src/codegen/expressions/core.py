@@ -32,11 +32,11 @@ from src.analyzer.types import (
     STRING,
     TupleType,
     UnionType,
-    can_assign,
 )
 from src.lexer.token import TokenKeyword, TokenOperator
 from src.parser.schema import ASTNode, ASTType
 from src.lexer.scanners import decode_char_literal, decode_integer_literal
+from src.codegen.union_typeops import union_member_for_value
 
 
 class CoreCodegenMixin:
@@ -314,7 +314,7 @@ class CoreCodegenMixin:
             source_type = actual_type
             if isinstance(source_type, OptionType):
                 source = self._emit_expression(node)
-                if node.type == ASTType.SAFE_MEMBER_EXPRESSION:
+                if node.type in {ASTType.SAFE_MEMBER_EXPRESSION, ASTType.COALESCE_EXPRESSION}:
                     result = self._prepare_destructuring_assignment_value(source, source_type, semantic_type)  # type: ignore[attr-defined]
                     if node.metadata.get("owned_typeops_result"):
                         self._release_expression_temporary(source, source_type)  # type: ignore[attr-defined]
@@ -343,20 +343,12 @@ class CoreCodegenMixin:
                 self._track_expression_temporary(wrapped, semantic_type)  # type: ignore[attr-defined]
             return wrapped
         if isinstance(semantic_type, UnionType) and actual_type != semantic_type:
-            actual_type = self._node_semantic_type(node)
-            source_type = actual_type
-            if actual_type not in semantic_type.members:
-                actual_type = next(
-                    (
-                        kind
-                        for kind in (INT32, INT64, FLOAT32, FLOAT64, COMPLEX)
-                        if kind in semantic_type.members and can_assign(kind, source_type)
-                    ),
-                    actual_type,
-                )
-            if actual_type not in semantic_type.members:
+            source_type = self._node_semantic_type(node)
+            actual_type = union_member_for_value(source_type, semantic_type)
+            if actual_type is None:
                 raise self._error("Union literal does not match any member")
             tag = semantic_type.members.index(actual_type)
+            owned_handle = None
             if node.type in {ASTType.INTEGER_LITERAL, ASTType.BYTE_LITERAL} and actual_type in {
                 BYTE,
                 INT8,
@@ -369,6 +361,8 @@ class CoreCodegenMixin:
                 payload = self._builder.zext(boolean, ir.IntType(64), name="union_boolean_payload")
             elif actual_type == COMPLEX or self._union_member_managed_handle(actual_type):
                 handle = self._emit_expression(node)
+                if node.metadata.get("owned_typeops_result"):
+                    owned_handle = handle
                 if source_type != actual_type:
                     handle = self._coerce_option_payload(handle, actual_type, source_type=source_type)
                 payload = self._builder.ptrtoint(handle, ir.IntType(64), name="union_handle_payload")
@@ -392,7 +386,11 @@ class CoreCodegenMixin:
             if isinstance(payload, ir.Constant):
                 return ir.Constant(llvm_type, [ir.Constant(ir.IntType(8), tag), payload])
             result = self._builder.insert_value(ir.Constant(llvm_type, None), ir.Constant(ir.IntType(8), tag), 0)
-            return self._builder.insert_value(result, payload, 1, name="union_payload")
+            boxed = self._builder.insert_value(result, payload, 1, name="union_payload")
+            if owned_handle is not None:
+                self._forget_expression_temporary(owned_handle)  # type: ignore[attr-defined]
+                self._track_expression_temporary(boxed, semantic_type)  # type: ignore[attr-defined]
+            return boxed
         if node.type in {ASTType.INTEGER_LITERAL, ASTType.BYTE_LITERAL}:
             return ir.Constant(llvm_type, self._integer_literal_value(node))
         if node.type == ASTType.CHAR_LITERAL:

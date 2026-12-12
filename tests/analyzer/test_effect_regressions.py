@@ -182,6 +182,52 @@ fn main() -> None:
 """)
 
 
+@pytest.mark.parametrize("argument", ["...pair()", "...(true ? pair() : ('first', 'ready'))", "...provider.pair()"])
+def test_tuple_result_spread_supplies_blocking_default(argument: str) -> None:
+    # docs/examples/02-intermediate/18-destructuring.sl: call spread skips supplied defaults.
+    analyze(f"""fn ask(first: string, second: string = input()) -> string:
+    return second
+fn pair() -> tuple[string, string]:
+    return ('first', 'ready')
+class Provider:
+    pub fn pair(self) -> tuple[string, string]:
+        return pair()
+fn caller() -> string:
+    let provider = Provider()
+    return ask({argument})
+fn main() -> None:
+    let pure: Callable[string] = caller
+""")
+
+
+@pytest.mark.parametrize(
+    "argument,raises",
+    [("...(1, 2)", False), ("...pair()", False), ("...(optional_pair() ?? (1, 2))", False), ("...(), 1", True)],
+)
+def test_forward_default_counts_spread_arity_for_user_effect(argument: str, raises: bool) -> None:
+    # docs/examples/02-intermediate/18-destructuring.sl: an empty spread supplies no arguments.
+    source = f"""effect Choice:
+    fn pick() -> int32:
+        ...
+fn caller() -> int32:
+    return outer()
+fn outer(x: int32 = leaf({argument})) -> int32:
+    return x
+fn leaf(x: int32, y: int32 = perform Choice.pick()) -> int32:
+    return y
+fn pair() -> tuple[int32, int32]:
+    return (1, 2)
+fn optional_pair() -> Option[tuple[int32, int32]]:
+    return pair()
+"""
+    if raises:
+        with pytest.raises(ExceptionGroup) as error:
+            analyze(source)
+        assert any("Unhandled effect 'Choice' at line 5" in str(item) for item in error.value.exceptions)
+    else:
+        analyze(source)
+
+
 def test_forward_callable_remains_pure_when_alias_supplies_default() -> None:
     result = analyze("""fn main() -> None:
     let safe: Callable[string] = caller
@@ -1388,21 +1434,24 @@ fn work() -> int32 & {{IO}}:
     assert any("may be uninitialized in finally" in str(item) for item in error.value.exceptions)
 
 
-def test_finally_rejects_destructured_binding_after_suspension() -> None:
+@pytest.mark.parametrize(("kind", "expression", "binding"), [("int32", "value", "value"), ("Box", "box.value", "box")])
+def test_finally_rejects_destructured_binding_after_suspension(kind: str, expression: str, binding: str) -> None:
     # docs/examples/02-intermediate/18-destructuring.sl: abort must not publish bindings.
-    source = """effect IO:
-    fn read() -> tuple[int32, int32]:
+    source = f"""record Box:
+    value: int32
+effect IO:
+    fn read() -> tuple[{kind}, int32]:
         ...
-fn work() -> int32 & {IO}:
+fn work() -> int32 & {{IO}}:
     try:
-        let (value, other) = perform IO.read()
+        let ({binding}, other) = perform IO.read()
     finally:
-        print(value)
+        print({expression})
     return 0
 """
     with pytest.raises(ExceptionGroup) as error:
         analyze(source)
-    assert any("may be uninitialized in finally" in str(item) for item in error.value.exceptions)
+    assert any(f"'{binding}' may be uninitialized in finally" in str(item) for item in error.value.exceptions)
 
 
 def test_finally_rejects_binding_after_effectful_condition() -> None:

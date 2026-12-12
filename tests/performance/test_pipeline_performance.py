@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from copy import deepcopy
 import cProfile
-import gc
 from pathlib import Path
 import shutil
 import subprocess
@@ -63,7 +62,8 @@ def test_list_or_pattern_binding_ir_growth() -> None:
 
 @pytest.mark.performance
 @pytest.mark.skipif(sys.platform != "linux" or shutil.which("cc") is None, reason="Linux C toolchain required")
-def test_list_extend_allocates_once_for_bulk_copy(tmp_path: Path) -> None:
+@pytest.mark.parametrize(("copies", "max_allocations"), [(1, 1), (64, 8)])
+def test_list_extend_allocates_in_bulk(tmp_path: Path, copies: int, max_allocations: int) -> None:
     # docs/examples/02-intermediate/18-destructuring.sl: list spread copies in bulk.
     root = Path(__file__).parents[2]
     source = tmp_path / "list_extend.c"
@@ -85,7 +85,10 @@ int main(void) {
     sigil_list *target = sigil_list_new(&ops, NULL, 0);
     if (!source || !target) return 2;
     allocations = 0;
-    if (!sigil_list_extend(target, source)) return 3;
+    for (unsigned i = 0; i < COPIES; ++i) {
+        if (!sigil_list_extend(target, source)) return 3;
+    }
+    if (sigil_list_len(target) != 256 * COPIES) return 4;
     printf("%u\\n", allocations);
     sigil_list_release(source);
     sigil_list_release(target);
@@ -96,6 +99,7 @@ int main(void) {
     subprocess.run(
         [
             "cc",
+            f"-DCOPIES={copies}",
             "-I",
             str(root / "src/runtime"),
             str(source),
@@ -109,7 +113,18 @@ int main(void) {
         text=True,
     )
     result = subprocess.run([str(executable)], check=True, capture_output=True, text=True)
-    assert int(result.stdout) <= 1
+    assert int(result.stdout) <= max_allocations
+
+
+@pytest.mark.performance
+def test_same_type_list_spread_emits_bulk_extend() -> None:
+    # docs/examples/02-intermediate/18-destructuring.sl: a spread uses one bulk append.
+    source = """fn copy(items: list[int32]) -> list[int32]:
+    return [...items]
+"""
+    ir = CodeGenerator(SemanticAnalyzer(parse_tokens(lex_source(source))).analyze()).generate()
+    assert re.search(r'\bcall\b.*@"sigil_list_extend"', ir)
+    assert not re.search(r'\bcall\b.*@"sigil_list_append"', ir)
 
 
 @pytest.mark.performance
@@ -145,8 +160,29 @@ def test_ordinary_calls_avoid_spread_contextualization() -> None:
 
 
 @pytest.mark.performance
+def test_nested_method_spreads_traverse_arguments_once() -> None:
+    # docs/examples/02-intermediate/18-destructuring.sl: nested spread arities don't require argument traversal.
+    expression = "(1, 2)"
+    for _ in range(12):
+        expression = f"provider.pair(...{expression})"
+    source = f"""class Provider:
+    pub fn pair(self, left: int32, right: int32) -> tuple[int32, int32]:
+        return (left, right)
+fn run(provider: Provider) -> tuple[int32, int32]:
+    return {expression}
+"""
+    analyzer = SemanticAnalyzer(parse_tokens(lex_source(source)))
+    profile = cProfile.Profile()
+    profile.runcall(analyzer.analyze)
+    visits = sum(
+        entry.callcount for entry in profile.getstats() if getattr(entry.code, "co_name", None) == "expression_calls"
+    )
+    assert 0 < visits < 500
+
+
+@pytest.mark.performance
 @pytest.mark.parametrize("capture", ["none", "string", "list"])
-@pytest.mark.parametrize("work", ["none", "print", "assign", "between", "break"])
+@pytest.mark.parametrize("work", ["none", "print", "assign", "between", "binding", "break"])
 @pytest.mark.parametrize("named", [False, True])
 def test_sequential_handler_suspending_loops_ir_growth(capture: str, work: str, named: bool) -> None:
     # docs/examples/04-expert/20-effects.sl: each continuation is emitted once.
@@ -185,11 +221,21 @@ def test_sequential_handler_suspending_loops_ir_growth(capture: str, work: str, 
                     if work == "break"
                     else ""
                 )
-                + ("            print(99)\n" if work == "between" else "")
+                + (
+                    "            print(99)\n"
+                    if work == "between"
+                    else f"            let extra{index}: int32 = {index}\n"
+                    if work == "binding"
+                    else ""
+                )
                 for index in range(count)
             )
-            + "            return resume 1\n"
-            "fn main() -> None:\n"
+            + (
+                f"            return resume extra{count - 1}\n"
+                if work == "binding"
+                else "            return resume 1\n"
+            )
+            + "fn main() -> None:\n"
             "    let result: int32 = handle route(choose):\n"
             "        effect Choice.first() => resume 0\n"
             f"        effect Choice.next({'text' if capture != 'none' else ''}) => resume 2\n"
@@ -320,6 +366,36 @@ def test_sequential_handler_effectful_match_guard_ir_growth() -> None:
         return len(CodeGenerator(analysis).generate())
 
     assert ir_size(6) < 6 * ir_size(3)
+
+
+@pytest.mark.performance
+@pytest.mark.parametrize("extra_locals", [False, True])
+def test_sequential_cps_match_guards_share_suffix(extra_locals: bool) -> None:
+    # docs/examples/04-expert/20-effects.sl: both outcomes continue after each match.
+    def ir_size(count: int) -> int:
+        source = (
+            "effect Choice:\n"
+            "    fn guard() -> bool:\n"
+            "        ...\n"
+            "fn choose(value: int32) -> int32 & {Choice}:\n"
+            + "".join(
+                (f"    let unused{i} = value + {i}\n" if extra_locals else "")
+                + "    match value:\n        1 if perform Choice.guard() => print(1)\n        _ => print(0)\n"
+                for i in range(count)
+            )
+            + "    return value\n"
+            "fn main() -> None:\n"
+            "    let result: int32 = handle choose(1):\n"
+            "        effect Choice.guard() => resume true\n"
+            "    print(result)\n"
+        )
+        analysis = SemanticAnalyzer(parse_tokens(lex_source(source))).analyze()
+        return len(CodeGenerator(analysis).generate())
+
+    assert ir_size(8) < 3 * ir_size(4)
+    small = ir_size(16)
+    assert ir_size(32) < 3 * small
+    assert ir_size(512) < 40 * small
 
 
 @pytest.mark.performance
@@ -524,6 +600,30 @@ def test_effectful_short_circuit_ir_growth() -> None:
 
 
 @pytest.mark.performance
+@pytest.mark.parametrize("context", ["function", "module", "cps"])
+def test_long_coalesce_expression_compiles(context: str) -> None:
+    # docs/examples/02-intermediate/18-destructuring.sl: ?? associates to the right.
+    chain = "value ?? " * 1200 + "7"
+    if context == "module":
+        source = f"let value: Option[int32] = None\nlet result = {chain}\nfn main() -> None:\n    print(result)\n"
+    elif context == "cps":
+        source = (
+            "effect Choice:\n    fn pick() -> int32:\n        ...\n"
+            "fn select(value: Option[int32]) -> int32 & {Choice}:\n"
+            f"    let picked = perform Choice.pick()\n    return {chain}\n"
+        )
+    else:
+        source = f"fn select(value: Option[int32]) -> int32:\n    return {chain}\n"
+    analysis = SemanticAnalyzer(parse_tokens(lex_source(source))).analyze()
+    if context == "module":
+        generator = CodeGenerator(analysis, module_name="example", module_initializers=("example",))
+    else:
+        generator = CodeGenerator(analysis)
+    output = generator.generate()
+    assert output.count("phi  i32") == 1200
+
+
+@pytest.mark.performance
 def test_effectful_coalesce_ir_growth() -> None:
     def ir_size(count: int) -> int:
         source = (
@@ -589,7 +689,7 @@ def test_effectful_optional_method_binding_ir_growth() -> None:
         analysis = SemanticAnalyzer(parse_tokens(lex_source(source))).analyze()
         return len(CodeGenerator(analysis).generate())
 
-    assert ir_size(8) < 8 * ir_size(4)
+    assert ir_size(32) < 3 * ir_size(16)
 
 
 @pytest.mark.performance
@@ -664,15 +764,15 @@ def test_analyzer_medium_program_performance(medium_ast: dict[str, Any]) -> None
 
 
 @pytest.mark.performance
-def test_codegen_medium_program_performance(medium_ast: dict[str, Any]) -> None:
+def test_codegen_medium_program_work_budget(medium_ast: dict[str, Any]) -> None:
     analysis = SemanticAnalyzer(deepcopy(medium_ast)).analyze()
-    gc.collect()
-    start = perf_counter()
-    ir_text = CodeGenerator(analysis).generate()
-    elapsed = perf_counter() - start
+    with cProfile.Profile() as profile:
+        ir_text = CodeGenerator(analysis).generate()
 
     assert "target triple" in ir_text
-    assert_under(elapsed, 0.05, "codegen")
+    # Allow roughly 25% headroom over 208,443 calls; pipeline tests measure wall time.
+    calls = sum(entry.callcount for entry in profile.getstats())
+    assert calls < 260_000, f"codegen made {calls:,} calls, expected fewer than 260,000"
 
 
 @pytest.mark.performance

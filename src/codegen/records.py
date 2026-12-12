@@ -19,6 +19,7 @@ from src.analyzer.types import (
     SemanticType,
     TupleType,
     TypeParameterType,
+    UnionType,
 )
 from src.parser.schema import ASTNode, ASTType
 
@@ -316,7 +317,7 @@ class RecordCodegenMixin:
                 if copied_collection:
                     if field_node.metadata.get("owned_typeops_result"):
                         self._release_expression_temporary(source_value, field_types[field_name])  # type: ignore[attr-defined]
-                    elif field_node.type not in {
+                    elif self._member_access_returns_call(field_node) or field_node.type not in {  # type: ignore[attr-defined]
                         ASTType.IDENTIFIER,
                         ASTType.CLASS_MEMBER_ACCESS,
                         ASTType.ASSIGNMENT_EXPRESSION,
@@ -419,6 +420,17 @@ class RecordCodegenMixin:
     def _copy_frozen_record_field(
         self, value: ir.Value, semantic_type: SemanticType, *, retain_borrowed: bool = False
     ) -> ir.Value:
+        if isinstance(semantic_type, UnionType) and self._record_field_requires_copy(semantic_type):
+            return self._map_union_value(  # type: ignore[attr-defined]
+                value,
+                semantic_type,
+                semantic_type,
+                lambda payload, member: self._box_union_value(  # type: ignore[attr-defined]
+                    self._copy_frozen_record_field(payload, member, retain_borrowed=retain_borrowed),
+                    member,
+                    semantic_type,
+                ),
+            )
         if isinstance(semantic_type, CollectionType):
             kind = semantic_type.name.split("[", 1)[0]
             if kind not in {"list", "set"}:
@@ -551,6 +563,8 @@ class RecordCodegenMixin:
         return copied
 
     def _record_field_requires_copy(self, semantic_type: SemanticType) -> bool:
+        if isinstance(semantic_type, UnionType):
+            return any(self._record_field_requires_copy(member) for member in semantic_type.members)
         if isinstance(semantic_type, (CollectionType, MapType)):
             return True
         if isinstance(semantic_type, ArrayType):

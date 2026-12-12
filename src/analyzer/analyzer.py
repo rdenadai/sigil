@@ -36,6 +36,7 @@ from src.analyzer.types import (
     ClassType,
     FunctionType,
     GenericType,
+    JunctionType,
     IteratorType,
     ProtocolType,
     RecordType,
@@ -868,12 +869,48 @@ class SemanticAnalyzer(
                     nodes.get(name),
                 )
 
+    def _predeclare_junction_alias(self, node: ASTNode, seen: set[str]) -> bool | None:
+        visited: set[str] = set()
+        result: bool | None
+        while node.type == ASTType.IDENTIFIER:
+            name = str(node.value)
+            symbol = self.current_scope.lookup(name)
+            if isinstance(symbol, VariableSymbol) and not isinstance(symbol.type, UnknownType):
+                result = isinstance(symbol.type, JunctionType)
+                break
+            if name in seen or name in visited:
+                return None
+            if name in self._predeclare_junction_aliases:
+                result = self._predeclare_junction_aliases[name]
+                break
+            visited.add(name)
+            declaration = self._predeclare_variable_nodes.get(name)
+            if declaration is None:
+                return None
+            annotation = declaration.value.declared_type
+            if annotation is not None:
+                result = annotation.type == ASTType.JUNCTION_TYPE
+                break
+            if not declaration.children:
+                return None
+            node = declaration.children[0]
+        else:
+            result = self._predeclare_junction_result(node, seen | visited)
+        if result is not None:
+            self._predeclare_junction_aliases.update(dict.fromkeys(visited, result))
+        return result
+
     def _predeclare_compile_time_values(self) -> None:
         """Snapshot top-level integer bindings before function signatures resolve."""
         self._signature_compile_time_values = {}
         self._signature_unknown_names = {}
         self._predeclare_constant_environment = True
         self._predeclare_unknown_names = set()
+        self._predeclare_junction_aliases: dict[str, bool] = {}
+        self._predeclare_variable_nodes: dict[str, ASTNode] = {}
+        for node in self._ast.get("body", []):
+            if node.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}:
+                self._predeclare_variable_nodes.setdefault(node.value.name, node)
         for name, symbol in self.current_scope.symbols.items():
             if isinstance(symbol, VariableSymbol) and symbol.compile_time_integer is not None:
                 self._top_level_compile_time_values.setdefault(name, symbol.compile_time_integer)

@@ -84,10 +84,13 @@ static uint8_t *sigil_payload_alloc(const sigil_type_ops *ops, uint64_t capacity
     return sigil_alloc_payload(capacity, (size_t)ops->size, ops->alignment);
 }
 
-static uint8_t sigil_list_grow(sigil_list *list) {
-    uint64_t capacity;
-    if (!sigil_next_capacity(list->capacity, &capacity) || !sigil_allocation_fits(capacity, (size_t)list->ops.size)) {
-        return 0;
+static uint8_t sigil_list_reserve(sigil_list *list, uint64_t required) {
+    if (required <= list->capacity) return 1;
+    uint64_t capacity = required;
+    uint64_t grown;
+    if (sigil_next_capacity(list->capacity, &grown) && grown > required &&
+        sigil_allocation_fits(grown, (size_t)list->ops.size)) {
+        capacity = grown;
     }
     uint8_t *data = sigil_payload_alloc(&list->ops, capacity);
     if (data == NULL) {
@@ -312,13 +315,13 @@ uint8_t sigil_list_pop(sigil_list *list, uint64_t index, void *destination) {
 }
 
 uint8_t sigil_list_append(sigil_list *list, const void *value) {
-    if (list == NULL || value == NULL || list->frozen) {
+    if (list == NULL || value == NULL || list->frozen || list->length == UINT64_MAX) {
         return 0;
     }
     uint8_t *temporary = sigil_alloc_payload(1, (size_t)list->ops.size, list->ops.alignment);
     if (temporary == NULL) return 0;
     sigil_value_copy(&list->ops, temporary, value);
-    if (list->length == list->capacity && !sigil_list_grow(list)) {
+    if (!sigil_list_reserve(list, list->length + 1)) {
         sigil_value_release(&list->ops, temporary);
         free(temporary);
         return 0;
@@ -335,15 +338,7 @@ uint8_t sigil_list_extend(sigil_list *list, const sigil_list *source) {
     if (list->ops.size != source->ops.size || list->ops.alignment != source->ops.alignment) return 0;
     if (source->length == 0) return 1;
     if (list->frozen || source->length > UINT64_MAX - list->length) return 0;
-    uint64_t length = list->length + source->length;
-    if (length > list->capacity) {
-        uint8_t *data = sigil_payload_alloc(&list->ops, length);
-        if (data == NULL) return 0;
-        if (list->length != 0) memcpy(data, list->data, (size_t)(list->length * list->ops.size));
-        free(list->data);
-        list->data = data;
-        list->capacity = length;
-    }
+    if (!sigil_list_reserve(list, list->length + source->length)) return 0;
     for (uint64_t i = 0; i < source->length; ++i) {
         sigil_value_copy(&list->ops, sigil_list_at(list, list->length), sigil_list_at(source, i));
         ++list->length;

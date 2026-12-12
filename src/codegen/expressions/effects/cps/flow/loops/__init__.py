@@ -372,6 +372,15 @@ class LoopCPSCodegenMixin(IteratorCPSCodegenMixin):
                         inline_call = True
                         continue
                 if (
+                    statement.type == ASTType.DESTRUCTURING_DECLARATION
+                    and self._handle_computation_is_pure(statement.children[0])
+                    and not any(
+                        name in self._locals or name == iterator
+                        for name in self._pattern_binding_names(statement.children[1])
+                    )
+                ):
+                    continue
+                if (
                     statement.type == ASTType.ASSIGNMENT_EXPRESSION
                     and statement.children[0].type == ASTType.IDENTIFIER
                     and statement.children[0].value != iterator

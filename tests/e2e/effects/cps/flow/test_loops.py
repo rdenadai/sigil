@@ -284,7 +284,8 @@ fn main() -> None:
     )
 
 
-def test_long_range_releases_managed_local_each_iteration(tmp_path: Path) -> None:
+@pytest.mark.parametrize("declaration", ["let label = `label {item}`", "let (label, _) = (`label {item}`, 0)"])
+def test_long_range_releases_managed_local_each_iteration(tmp_path: Path, declaration: str) -> None:
     # docs/examples/04-expert/20-effects.sl: synchronous loop iterations drop their locals.
     run_with_asan(
         tmp_path,
@@ -299,7 +300,7 @@ fn choose() -> int32 & {Choice}:
     let total: int32 = 0
     let values = 0..50000
     for item in values:
-        let label = `label {item}`
+        DECLARATION
         let selected: int32 = select(item == 100)
         total := total + selected + len(label) - len(label)
     return total
@@ -307,7 +308,7 @@ fn main() -> None:
     let result: int32 = handle choose():
         effect Choice.pick() => resume 2
     print(result)
-""",
+""".replace("DECLARATION", declaration),
         "50001\n",
     )
 

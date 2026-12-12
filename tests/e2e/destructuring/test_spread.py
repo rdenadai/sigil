@@ -2,7 +2,7 @@
 
 import pytest
 
-from tests.e2e.native_harness import E2E_SKIP, run_asan, run_program
+from tests.e2e.native_harness import E2E_SKIP, run_asan, run_program, run_with_asan
 
 pytestmark = [
     pytest.mark.e2e,
@@ -23,6 +23,25 @@ fn main() -> None:
     print(combine(...values(), third=4))
 """,
         "1\n237\n1\n234\n",
+    )
+
+
+def test_call_spread_releases_managed_method_result(tmp_path):
+    run_with_asan(
+        tmp_path,
+        """class Source:
+    pub fn pair(self) -> tuple[string, string]:
+        return (input(), input())
+fn consume(first: string, second: string) -> None:
+    print(first)
+    print(second)
+    return None
+fn main() -> None:
+    let source = Source()
+    consume(...source.pair())
+""",
+        "first\nsecond\n",
+        input_data="first\nsecond\n",
     )
 
 

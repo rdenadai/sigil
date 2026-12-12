@@ -594,17 +594,22 @@ class CallsCodegenMixin:
                 )
                 return self._builder.call(runtime, (receiver,), name="length")
             if receiver_type.name.startswith("set[") and member.value == "contains":
-                element_type = self._collection_element_llvm_type(receiver_type.element)
+                kind = receiver_type.element
+                element_type = self._collection_element_llvm_type(kind)
                 runtime_type = ir.FunctionType(ir.IntType(8), (ir.IntType(8).as_pointer(), ir.IntType(8).as_pointer()))
                 runtime = self.module.globals.get("sigil_set_contains") or ir.Function(
                     self.module, runtime_type, name="sigil_set_contains"
                 )
-                value = self._emit_expression(call_arguments[0], receiver_type.element)
-                if receiver_type.element == BOOL:
-                    value = self._builder.zext(value, element_type, name="bool_value")
+                argument = call_arguments[0]
+                value = self._emit_expression(argument, kind)
+                stored = self._builder.zext(value, element_type, name="bool_value") if kind == BOOL else value
                 value_slot = self._builder.alloca(element_type, name="set_contains_value")
-                self._builder.store(value, value_slot)
+                self._builder.store(stored, value_slot)
                 result = self._builder.call(runtime, (receiver, self._void_pointer(value_slot)))
+                if argument.metadata.get("owned_typeops_result"):
+                    self._release_expression_temporary(value, kind)  # type: ignore[attr-defined]
+                elif not self._junction_expression_is_borrowed(argument) or self._member_access_returns_call(argument):  # type: ignore[attr-defined]
+                    self._release_raw_typeops_argument(argument, value, kind)
                 return self._builder.icmp_unsigned("!=", result, ir.Constant(ir.IntType(8), 0), name="set_contains")
         if isinstance(receiver_type, MapType) and member.type == ASTType.CALL_EXPRESSION:
             call_arguments = member.metadata.get("bound_arguments", member.children)
@@ -1158,7 +1163,7 @@ class CallsCodegenMixin:
                     self._release_expression_temporary(tuple_value, tuple_type)  # type: ignore[attr-defined]
                 elif self._is_raw_typeops_literal(tuple_node):
                     self._release_raw_typeops_argument(tuple_node, tuple_value, tuple_type)
-                elif tuple_node.type not in {
+                elif self._member_access_returns_call(tuple_node) or tuple_node.type not in {  # type: ignore[attr-defined]
                     ASTType.IDENTIFIER,
                     ASTType.CLASS_MEMBER_ACCESS,
                     ASTType.ASSIGNMENT_EXPRESSION,

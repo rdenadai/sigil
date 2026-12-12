@@ -954,6 +954,9 @@ class ClauseLoopCPSCodegenMixin:
                 or child.type == ASTType.CALL_EXPRESSION
                 and self._node_semantic_type(child) == NONE
                 and self._handle_computation_is_pure(child)
+                or child.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}
+                and self._node_semantic_type(child) == INT32
+                and self._handle_computation_is_pure(child.children[0])
                 for child in suffix
             )
         )

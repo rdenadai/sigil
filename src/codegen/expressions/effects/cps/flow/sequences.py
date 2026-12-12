@@ -924,9 +924,14 @@ class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPS
                     return False
                 continue
             if statement.type == ASTType.MATCH_STATEMENT:
-                return self._cps_match_statement_supported(
-                    statement, statements[index + 1 :], names, result_type, allow_fallthrough, allow_break, types
-                )
+                has_suffix = index < len(statements) - 1
+                if not self._cps_match_statement_supported(
+                    statement, names, result_type, allow_fallthrough or has_suffix, allow_break, types
+                ):
+                    return False
+                if not has_suffix:
+                    return True
+                continue
             if statement.type == ASTType.DESTRUCTURING_DECLARATION:
                 source, pattern = statement.children
                 if not self._handle_computation_is_pure(source):
@@ -953,16 +958,20 @@ class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPS
                     and self._cps_match_supported(initializer, names, self._node_semantic_type(statement))
                 ):
                     name = statement.value.name
-                    binding_types = {**types, name: self._node_semantic_type(statement)}
-                    return self._cps_match_statement_supported(
-                        self._cps_match_binding_statement(statement),
-                        statements[index + 1 :],
-                        names | {name},
+                    kind = self._node_semantic_type(statement)
+                    result_name = f".sigil.effect.match.result.{name}"
+                    if not self._cps_match_statement_supported(
+                        self._cps_match_binding_statement(statement, result_name),
+                        names | {result_name},
                         result_type,
-                        allow_fallthrough,
+                        allow_fallthrough or index < len(statements) - 1,
                         allow_break,
-                        binding_types,
-                    )
+                        {**types, result_name: kind},
+                    ):
+                        return False
+                    names.add(name)
+                    types[name] = kind
+                    continue
                 if self._cps_safe_perform(initializer) is not None:
                     names.add(statement.value.name)
                     types[statement.value.name] = self._node_semantic_type(statement)
@@ -1110,7 +1119,7 @@ class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPS
         self._release_cps_managed_locals()
         self._builder.ret(self._builder.insert_value(ir.Constant(outcome_type, None), value, 1))
 
-    def _cps_scalar_coalesce_tail_names(self, statements):
+    def _cps_straight_tail_names(self, statements):
         """Find live slots in a straight-line suffix with no implicit references."""
         if not statements:
             return None
@@ -1119,27 +1128,62 @@ class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPS
             last.type != ASTType.RETURN_STATEMENT
             or last.metadata.get("cps_match_tail") is not None
             or len(last.children) != 1
-            or last.children[0].type != ASTType.IDENTIFIER
         ):
             return None
-        live = {last.children[0].value}
+        returned = last.children[0]
+        if returned.type == ASTType.COALESCE_EXPRESSION and returned.children[1].type == ASTType.INTEGER_LITERAL:
+            returned = returned.children[0]
+        if returned.type != ASTType.IDENTIFIER:
+            return None
+        live = {returned.value}
+        explicit_operands = {
+            ASTType.IDENTIFIER,
+            ASTType.INTEGER_LITERAL,
+            ASTType.BOOLEAN_LITERAL,
+            ASTType.NONE_LITERAL,
+            ASTType.STRING_LITERAL,
+            ASTType.TUPLE_LITERAL,
+            ASTType.SPREAD_EXPRESSION,
+            ASTType.NAMED_ARGUMENT,
+            ASTType.PERFORM_EXPRESSION,
+        }
         for statement in reversed(statements[:-1]):
             if (
                 statement.type not in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}
                 or not statement.children
-                or statement.children[0].type != ASTType.COALESCE_EXPRESSION
             ):
                 return None
-            left, fallback = statement.children[0].children
-            if (
-                left.type != ASTType.IDENTIFIER
-                or fallback.type != ASTType.PERFORM_EXPRESSION
-                or fallback.children
-                or self._node_semantic_type(statement) not in {BOOL, BYTE, INT8, INT32, INT64}
-            ):
-                return None
+            expression = statement.children[0]
             live.discard(statement.value.name)
-            live.add(left.value)
+            if expression.type == ASTType.COALESCE_EXPRESSION:
+                left, fallback = expression.children
+                if (
+                    left.type != ASTType.IDENTIFIER
+                    or fallback.type != ASTType.PERFORM_EXPRESSION
+                    or fallback.children
+                    or self._node_semantic_type(statement) not in {BOOL, BYTE, INT8, INT32, INT64}
+                ):
+                    return None
+                live.add(left.value)
+                continue
+            if expression.type != ASTType.SAFE_MEMBER_EXPRESSION:
+                return None
+            receiver, call = expression.children
+            if receiver.type != ASTType.IDENTIFIER or call.type != ASTType.CALL_EXPRESSION:
+                return None
+            live.add(receiver.value)
+            defaults = [
+                value
+                for value, omitted in zip(
+                    call.metadata.get("bound_arguments", ()), call.metadata.get("bound_argument_defaults", ())
+                )
+                if omitted
+            ]
+            for operand in self._nodes([*call.children, *defaults]):
+                if operand.type not in explicit_operands:
+                    return None
+                if operand.type == ASTType.IDENTIFIER:
+                    live.add(operand.value)
         return tuple(name for name in self._locals if name in live)
 
     def _emit_cps_conditional_tail(
@@ -1154,6 +1198,7 @@ class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPS
         *,
         names=None,
         pending_tails=None,
+        match_suffix_liveness=None,
     ):
         if names is None:
             names = tuple(self._locals)
@@ -1192,7 +1237,8 @@ class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPS
                     parent_frame=tail.args[0],
                     on_break=on_break,
                     on_continue=on_continue,
-                    pending_coalesce_tails=pending_tails,
+                    pending_join_tails=pending_tails,
+                    match_suffix_liveness=match_suffix_liveness,
                 )
             finally:
                 if inherited:
@@ -1217,7 +1263,8 @@ class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPS
         parent_frame=None,
         on_break=None,
         on_continue=None,
-        pending_coalesce_tails=None,
+        pending_join_tails=None,
+        match_suffix_liveness=None,
     ):
         outcome_type = function.function_type.return_type
         pointer = ir.IntType(8).as_pointer()
@@ -1235,20 +1282,29 @@ class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPS
                 )
             ):
                 kind = self._node_semantic_type(statement)
-                slot = self._entry_alloca(self._llvm_type(kind), statement.value.name)
+                result_name = f".sigil.effect.match.result.{len(self.module.globals)}.{statement.value.name}"
+                slot = self._entry_alloca(self._llvm_type(kind), result_name)
                 self._builder.store(ir.Constant(self._llvm_type(kind), None), slot)
-                self._locals[statement.value.name] = slot
-                self._local_semantic_types[statement.value.name] = kind
+                self._locals[result_name] = slot
+                self._local_semantic_types[result_name] = kind
                 self._track_managed_local(slot, kind)
+                reference = ASTNode(ASTType.IDENTIFIER, result_name, token=statement.token)
+                publish = ASTNode(
+                    statement.type, statement.value, [reference], statement.token, dict(statement.metadata)
+                )
+                for node in (reference, publish):
+                    self._synthetic_node_types[id(node)] = kind
+                    self._analysis["node_types"][id(node)] = kind
                 self._emit_cps_match_statement(
-                    self._cps_match_binding_statement(statement),
-                    statements[index + 1 :],
+                    self._cps_match_binding_statement(statement, result_name),
+                    [publish, *statements[index + 1 :]],
                     function,
                     on_fallthrough,
                     cleanup,
                     parent_frame,
                     on_break,
                     on_continue,
+                    pending_tails=pending_join_tails,
                 )
                 return
             coalesce_position = f"coalesce.{index}"
@@ -1289,10 +1345,10 @@ class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPS
                         and cleanup is None
                         and not getattr(self, "_cps_unattached_cleanups", {}).get(id(parent_frame))
                     ):
-                        names = self._cps_scalar_coalesce_tail_names(suffix)
+                        names = self._cps_straight_tail_names(suffix)
                     pending_tails = None
                     if names is not None:
-                        pending_tails = [] if pending_coalesce_tails is None else pending_coalesce_tails
+                        pending_tails = [] if pending_join_tails is None else pending_join_tails
                     tail, names = self._emit_cps_conditional_tail(
                         suffix,
                         function,
@@ -1333,7 +1389,7 @@ class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPS
                         on_break=on_break,
                         on_continue=on_continue,
                     )
-                    if pending_tails is not None and pending_coalesce_tails is None:
+                    if pending_tails is not None and pending_join_tails is None:
                         while pending_tails:
                             pending_tails.pop()()
                     return
@@ -1355,26 +1411,49 @@ class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPS
             if safe_expression is not None and (safe := self._cps_safe_perform(safe_expression)) is not None:
                 expression = safe_expression
                 binding = statement.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}
+                pending_tails = None
                 if binding:
+                    binding_name = statement.value.name
+                    result_slot_name = f".sigil.effect.safe.result.{len(self.module.globals)}"
                     kind = self._node_semantic_type(statement)
-                    slot = self._entry_alloca(self._llvm_type(kind), statement.value.name)
+                    slot = self._entry_alloca(self._llvm_type(kind), result_slot_name)
                     self._builder.store(ir.Constant(self._llvm_type(kind), None), slot)
-                    self._locals[statement.value.name] = slot
-                    self._local_semantic_types[statement.value.name] = kind
+                    previous_locals, previous_types = self._locals, self._local_semantic_types
+                    self._locals = {**previous_locals, binding_name: slot}
+                    self._local_semantic_types = {**previous_types, binding_name: kind}
+                    try:
+                        suffix = statements[index + 1 :]
+                        live = None
+                        if (
+                            on_fallthrough is None
+                            and on_break is None
+                            and on_continue is None
+                            and cleanup is None
+                            and not getattr(self, "_cps_unattached_cleanups", {}).get(id(parent_frame))
+                        ):
+                            live = self._cps_straight_tail_names(suffix)
+                        if live is not None:
+                            pending_tails = [] if pending_join_tails is None else pending_join_tails
+                        tail, names = self._emit_cps_conditional_tail(
+                            suffix,
+                            function,
+                            on_fallthrough,
+                            cleanup,
+                            parent_frame,
+                            on_break,
+                            on_continue,
+                            names=live,
+                            pending_tails=pending_tails,
+                        )
+                    finally:
+                        self._locals, self._local_semantic_types = previous_locals, previous_types
+                    self._locals[result_slot_name] = slot
+                    self._local_semantic_types[result_slot_name] = kind
                     self._track_managed_local(slot, kind)
-                    tail, names = self._emit_cps_conditional_tail(
-                        statements[index + 1 :],
-                        function,
-                        on_fallthrough,
-                        cleanup,
-                        parent_frame,
-                        on_break,
-                        on_continue,
-                    )
 
                     def after_safe(frame):
                         arguments = (frame if frame is not None else ir.Constant(pointer, None),) + tuple(
-                            self._locals[name] for name in names
+                            self._locals[result_slot_name if name == binding_name else name] for name in names
                         )
                         result = self._builder.call(tail, arguments)
                         self._release_cps_managed_locals()
@@ -1484,30 +1563,35 @@ class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPS
                 ]
                 if effectful_defaults:
                     parameter_names = call_metadata.get("bound_argument_names", ())
+                    kinds = call_metadata["bound_argument_types"]
                     indices = list(call_metadata.get("bound_argument_source_indices", range(len(call.children))))
                     renamed = {}
+                    staged_arguments = []
                     offset = 0
                     for source in arguments:
                         if source.type == ASTType.SPREAD_EXPRESSION:
                             tuple_type = self._node_semantic_type(source)
-                            patterns = []
-                            for element_index, kind in enumerate(tuple_type.elements):
-                                element_name = f"{name}.spread.{offset}.{element_index}"
-                                pattern = ASTNode(ASTType.IDENTIFIER_PATTERN, element_name, token=source.token)
-                                self._synthetic_node_types[id(pattern)] = kind
-                                self._analysis["node_types"][id(pattern)] = kind
-                                patterns.append(pattern)
-                                renamed[parameter_names[indices[offset]]] = element_name
-                                offset += 1
-                            pattern = ASTNode(ASTType.TUPLE_PATTERN, children=patterns, token=source.token)
-                            prefix.append(
-                                ASTNode(ASTType.DESTRUCTURING_DECLARATION, children=[source.children[0], pattern])
+                            spread_indices = indices[offset : offset + len(tuple_type.elements)]
+                            projected, references = self._cps_method_spread_bindings(
+                                source.children[0], spread_indices, kinds, f"{name}.spread.{offset}"
                             )
+                            prefix.extend(projected)
+                            staged_arguments.extend(references)
+                            for parameter_index, reference in zip(spread_indices, references, strict=True):
+                                renamed[parameter_names[parameter_index]] = reference.value
+                            offset += len(spread_indices)
                         else:
-                            renamed[parameter_names[indices[offset]]] = (
-                                source.children[0].value if source.type == ASTType.NAMED_ARGUMENT else source.value
+                            parameter_index = indices[offset]
+                            conversion, reference = self._cps_coerce_argument_binding(
+                                source.children[0] if source.type == ASTType.NAMED_ARGUMENT else source,
+                                kinds[parameter_index],
                             )
+                            if conversion is not None:
+                                prefix.append(conversion)
+                            staged_arguments.append(reference)
+                            renamed[parameter_names[parameter_index]] = reference.value
                             offset += 1
+                    arguments = staged_arguments
                     if any(
                         node.value == "self" and node.type in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}
                         for index, used in enumerate(omitted)
@@ -1616,7 +1700,7 @@ class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPS
                     self._synthetic_node_types[id(rewritten)] = self._node_semantic_type(coalesce)
                     self._analysis["node_types"][id(rewritten)] = self._node_semantic_type(coalesce)
                 if binding:
-                    target = ASTNode(ASTType.IDENTIFIER, statement.value.name, token=statement.token)
+                    target = ASTNode(ASTType.IDENTIFIER, result_slot_name, token=statement.token)
                     self._synthetic_node_types[id(target)] = kind
                     self._analysis["node_types"][id(target)] = kind
                     final = ASTNode(ASTType.ASSIGNMENT_EXPRESSION, children=[target, rewritten])
@@ -1629,6 +1713,9 @@ class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPS
                     cleanup=cleanup,
                     parent_frame=parent_frame,
                 )
+                if pending_tails is not None and pending_join_tails is None:
+                    while pending_tails:
+                        pending_tails.pop()()
                 return
             if (
                 statement.type == ASTType.RETURN_STATEMENT
@@ -1983,6 +2070,8 @@ class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPS
                     parent_frame,
                     on_break,
                     on_continue,
+                    pending_tails=pending_join_tails,
+                    suffix_liveness=match_suffix_liveness,
                 )
                 return
             if statement.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION} and statement.children:

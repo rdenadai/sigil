@@ -19,9 +19,8 @@ class MatchCPSCodegenMixin:
         self._analysis["node_types"][id(binding)] = kind
         return self._cps_normalize_statement(binding, position)
 
-    def _cps_match_binding_statement(self, statement):
+    def _cps_match_binding_statement(self, statement, name):
         expression = statement.children[0]
-        name = statement.value.name
         kind = self._node_semantic_type(statement)
         arms = []
         for index, arm in enumerate(expression.children):
@@ -63,6 +62,39 @@ class MatchCPSCodegenMixin:
         result = self._builder.call(function, arguments)
         self._release_cps_managed_locals()
         self._builder.ret(result)
+
+    def _cps_match_suffix_liveness(self, suffix):
+        """Prune captures only when every lookup in the suffix is explicit."""
+        explicit = {
+            ASTType.BINARY_EXPRESSION,
+            ASTType.BOOLEAN_LITERAL,
+            ASTType.CONSTANT_DECLARATION,
+            ASTType.IDENTIFIER,
+            ASTType.IDENTIFIER_PATTERN,
+            ASTType.INTEGER_LITERAL,
+            ASTType.MATCH_ARM,
+            ASTType.MATCH_STATEMENT,
+            ASTType.PERFORM_EXPRESSION,
+            ASTType.RETURN_STATEMENT,
+            ASTType.STRING_LITERAL,
+            ASTType.VARIABLE_DECLARATION,
+            ASTType.WILDCARD_PATTERN,
+        }
+        positions = {id(statement): index for index, statement in enumerate(suffix)}
+        last_reads = {}
+        for index in range(len(suffix) - 1, -1, -1):
+            for node in self._nodes(suffix[index]):
+                if (
+                    node.type == ASTType.CALL_EXPRESSION
+                    and node.value == "print"
+                    and self._is_builtin_call("print", node)
+                ):
+                    continue
+                if node.type not in explicit or "cps_match_tail" in node.metadata:
+                    return positions, last_reads, index
+                if node.type == ASTType.IDENTIFIER:
+                    last_reads.setdefault(node.value, index)
+        return positions, last_reads, -1
 
     def _cps_effectful_match_guard(self, node, guard):
         return (
@@ -118,7 +150,6 @@ class MatchCPSCodegenMixin:
         on_break,
         on_continue=None,
         tail=None,
-        success_tail=None,
     ):
         arm = node.children[index]
         guard = arm.children[1]
@@ -134,12 +165,7 @@ class MatchCPSCodegenMixin:
             result = arm.children[-1]
             position = f"match.statement.{node.token.line if node.token else 0}.{index}"
             body = self._cps_match_statement_body(result, position) or [result]
-        chosen_suffix = (
-            [ASTNode(ASTType.RETURN_STATEMENT, metadata={"cps_match_tail": success_tail})]
-            if success_tail is not None
-            else suffix
-        )
-        chosen = ASTNode(ASTType.IF_STATEMENT, identifier, [*body, *chosen_suffix], arm.token)
+        chosen = ASTNode(ASTType.IF_STATEMENT, identifier, [*body, *suffix], arm.token)
         fallback = ASTNode(
             ASTType.ELSE_STATEMENT,
             children=[ASTNode(ASTType.RETURN_STATEMENT, metadata={"cps_match_tail": tail})]
@@ -158,9 +184,7 @@ class MatchCPSCodegenMixin:
             on_continue=on_continue,
         )
 
-    def _cps_match_statement_supported(
-        self, node, suffix, names, result_type, allow_fallthrough, allow_break, types=None
-    ):
+    def _cps_match_statement_supported(self, node, names, result_type, allow_fallthrough, allow_break, types):
         subject_type = self._node_semantic_type(node.value)
         if (
             not self._cps_supported_operation_result(subject_type)
@@ -181,12 +205,12 @@ class MatchCPSCodegenMixin:
                     return False
                 branch = arm.children[2:] if guarded else arm.children[1:]
                 if not self._cps_sequence_supported(
-                    [*branch, *suffix],
+                    branch,
                     names | set(self._pattern_binding_names(pattern)),
                     result_type=result_type,
                     allow_fallthrough=allow_fallthrough,
                     allow_break=allow_break,
-                    types=(types or {}).copy(),
+                    types=types.copy(),
                 ):
                     return False
                 continue
@@ -199,23 +223,50 @@ class MatchCPSCodegenMixin:
             branch_names = names | set(self._pattern_binding_names(pattern))
             position = f"match.statement.{node.token.line if node.token else 0}.{index}"
             staged = self._cps_match_statement_body(result, position)
-            statements = [*staged, *suffix] if staged is not None else suffix
             if staged is None and not self._handle_computation_is_pure(result):
                 return False
             if not self._cps_sequence_supported(
-                statements,
+                staged or (),
                 branch_names,
                 result_type=result_type,
                 allow_fallthrough=allow_fallthrough,
                 allow_break=allow_break,
-                types=(types or {}).copy(),
+                types=types.copy(),
             ):
                 return False
         return True
 
     def _emit_cps_match_statement(
-        self, node, suffix, function, on_fallthrough, cleanup, parent_frame, on_break, on_continue=None
+        self,
+        node,
+        suffix,
+        function,
+        on_fallthrough,
+        cleanup,
+        parent_frame,
+        on_break,
+        on_continue=None,
+        *,
+        pending_tails=None,
+        suffix_liveness=None,
     ):
+        if pending_tails is None:
+            pending_tails = []
+            self._emit_cps_match_statement(
+                node,
+                suffix,
+                function,
+                on_fallthrough,
+                cleanup,
+                parent_frame,
+                on_break,
+                on_continue,
+                pending_tails=pending_tails,
+                suffix_liveness=suffix_liveness,
+            )
+            while pending_tails:
+                pending_tails.pop()()
+            return
         staged_identifier = node.value.type == ASTType.IDENTIFIER and str(node.value.value).startswith(
             ".sigil.effect.match.subject."
         )
@@ -240,19 +291,58 @@ class MatchCPSCodegenMixin:
                 parent_frame=parent_frame,
                 on_break=on_break,
                 on_continue=on_continue,
+                pending_join_tails=pending_tails,
+                match_suffix_liveness=suffix_liveness,
             )
             return
         subject_type = self._node_semantic_type(node.value)
         subject = self._emit_expression(node.value)
         subject_owned = self._match_subject_is_owned(node.value)
         saved_locals, saved_types = self._locals, self._local_semantic_types
-        saved_options, saved_lists, saved_classes = self._option_locals, self._list_locals, self._class_locals
+        tracking = self._save_managed_tracking()
+        if suffix and not (len(suffix) == 1 and "cps_match_tail" in suffix[0].metadata):
+            live = tuple(name for name in saved_locals if not staged_identifier or name != node.value.value)
+            if (
+                on_fallthrough is None
+                and on_break is None
+                and on_continue is None
+                and cleanup is None
+                and not getattr(self, "_cps_unattached_cleanups", {}).get(id(parent_frame))
+            ):
+                if suffix_liveness is None or id(suffix[0]) not in suffix_liveness[0]:
+                    suffix_liveness = self._cps_match_suffix_liveness(suffix)
+                positions, last_reads, last_opaque = suffix_liveness
+                start = positions[id(suffix[0])]
+                if start > last_opaque:
+                    live = tuple(name for name in live if last_reads.get(name, -1) >= start)
+            post_match, names = self._emit_cps_conditional_tail(
+                suffix,
+                function,
+                on_fallthrough,
+                cleanup,
+                parent_frame,
+                on_break,
+                on_continue,
+                names=live,
+                pending_tails=pending_tails,
+                match_suffix_liveness=suffix_liveness,
+            )
+            shadowed = {
+                name
+                for arm in node.children
+                for name in self._pattern_binding_names(arm.children[0])
+                if name in saved_locals
+            }
+            aliases = {name: f"{post_match.name}.outer.{name}" for name in sorted(shadowed)}
+            for name, alias in aliases.items():
+                saved_locals[alias] = saved_locals[name]
+                saved_types[alias] = saved_types[name]
+            suffix = [ASTNode(ASTType.RETURN_STATEMENT, metadata={"cps_match_tail": (post_match, names, aliases)})]
         for index, arm in enumerate(node.children):
             pattern = arm.children[0]
             guarded = arm.metadata.get("cps_guarded") if arm.metadata.get("cps_arm") else len(arm.children) == 3
             effectful_guard = guarded and self._cps_effectful_match_guard(node, arm.children[1])
             tail = None
-            success_tail = None
             if effectful_guard:
                 aliases = {}
                 for name in self._pattern_binding_names(pattern):
@@ -266,20 +356,12 @@ class MatchCPSCodegenMixin:
                     [remaining, *suffix], function, on_fallthrough, cleanup, parent_frame, on_break, on_continue
                 )
                 tail = function_tail, names, aliases
-                success_function, success_names = self._emit_cps_conditional_tail(
-                    suffix, function, on_fallthrough, cleanup, parent_frame, on_break, on_continue
-                )
-                success_tail = success_function, success_names, aliases
             matched = self._builder.function.append_basic_block(f"effect_match_statement_{index}")
             next_arm = self._builder.function.append_basic_block(f"effect_match_statement_next_{index}")
             self._builder.cbranch(self._emit_match_pattern(pattern, subject, subject_type), matched, next_arm)
             self._builder.position_at_end(matched)
             self._locals, self._local_semantic_types = dict(saved_locals), dict(saved_types)
-            self._option_locals, self._list_locals, self._class_locals = (
-                saved_options.copy(),
-                saved_lists.copy(),
-                saved_classes.copy(),
-            )
+            self._restore_managed_tracking(tracking)
             binding_snapshot = self._cleanup_snapshot()
             self._emit_match_bindings(pattern, subject, subject_type)
             if arm.metadata.get("cps_arm") and not arm.metadata.get("cps_guarded"):
@@ -295,7 +377,7 @@ class MatchCPSCodegenMixin:
                     on_continue=on_continue,
                 )
                 self._locals, self._local_semantic_types = saved_locals, saved_types
-                self._option_locals, self._list_locals, self._class_locals = saved_options, saved_lists, saved_classes
+                self._restore_managed_tracking(tracking)
                 self._builder.position_at_end(next_arm)
                 continue
             if effectful_guard:
@@ -310,10 +392,9 @@ class MatchCPSCodegenMixin:
                     on_break,
                     on_continue,
                     tail,
-                    success_tail,
                 )
                 self._locals, self._local_semantic_types = saved_locals, saved_types
-                self._option_locals, self._list_locals, self._class_locals = saved_options, saved_lists, saved_classes
+                self._restore_managed_tracking(tracking)
                 self._builder.position_at_end(next_arm)
                 self._emit_cps_match_tail(tail, parent_frame)
                 return
@@ -339,7 +420,7 @@ class MatchCPSCodegenMixin:
                     on_continue=on_continue,
                 )
                 self._locals, self._local_semantic_types = saved_locals, saved_types
-                self._option_locals, self._list_locals, self._class_locals = saved_options, saved_lists, saved_classes
+                self._restore_managed_tracking(tracking)
                 self._builder.position_at_end(next_arm)
                 continue
             result = arm.children[-1]
@@ -362,7 +443,7 @@ class MatchCPSCodegenMixin:
                 on_continue=on_continue,
             )
             self._locals, self._local_semantic_types = saved_locals, saved_types
-            self._option_locals, self._list_locals, self._class_locals = saved_options, saved_lists, saved_classes
+            self._restore_managed_tracking(tracking)
             self._builder.position_at_end(next_arm)
         if subject_owned:
             self._release_managed(subject, subject_type)

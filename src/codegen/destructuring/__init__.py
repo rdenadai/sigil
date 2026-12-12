@@ -21,8 +21,11 @@ from src.analyzer.types import (
     ResultType,
     SemanticType,
     TupleType,
+    UnionType,
+    can_assign,
 )
 from src.parser.schema import ASTNode, ASTType
+from src.codegen.union_typeops import union_member_for_value
 
 if TYPE_CHECKING:
     from src.codegen.codegen import CodeGenerator
@@ -104,23 +107,67 @@ class DestructuringCodegenMixin:
         return self._mark_owned_typeops_result(node, result)
 
     def _emit_coalesce(self: CodeGenerator, node: ASTNode, semantic_type):  # type: ignore[misc]
-        left_node, right_node = node.children
-        option_type = self._substitute_type(self._node_semantic_type(left_node), self._type_substitutions)
-        option = self._emit_expression(left_node)
-        present = self._builder.extract_value(option, 0)
         function = self._builder.function
-        some_block = function.append_basic_block("coalesce_some")
-        none_block = function.append_basic_block("coalesce_none")
-        merge = function.append_basic_block("coalesce_merge")
-        self._builder.cbranch(present, some_block, none_block)
-        self._builder.position_at_end(some_block)
-        payload = self._acquire_value(self._builder.extract_value(option, 1), semantic_type)
-        some_end = self._builder.block
-        self._builder.branch(merge)
-        self._builder.position_at_end(none_block)
-        temporary_start = len(getattr(self, "_expression_temporaries", ()))
-        source_type = self._substitute_type(self._node_semantic_type(right_node), self._type_substitutions)
-        emission_type = (
+        frames = []
+        while True:
+            left, right = node.children
+            option_type = self._substitute_type(self._node_semantic_type(left), self._type_substitutions)
+            option = self._emit_expression(left)
+            present = self._builder.extract_value(option, 0)
+            some_block = function.append_basic_block("coalesce_some")
+            none_block = function.append_basic_block("coalesce_none")
+            merge = function.append_basic_block("coalesce_merge")
+            self._builder.cbranch(present, some_block, none_block)
+            self._builder.position_at_end(some_block)
+            payload = self._acquire_value(self._builder.extract_value(option, 1), semantic_type)
+            some_end = self._builder.block
+            self._builder.branch(merge)
+            self._builder.position_at_end(none_block)
+            temporary_start = len(getattr(self, "_expression_temporaries", ()))
+            source_type = self._substitute_type(self._node_semantic_type(right), self._type_substitutions)
+            frames.append(
+                (node, semantic_type, option, option_type, payload, some_end, merge, temporary_start, source_type)
+            )
+            emission_type = self._coalesce_fallback_type(source_type, semantic_type)
+            if right.type != ASTType.COALESCE_EXPRESSION or emission_type != source_type:
+                fallback = self._emit_expression(right, emission_type)
+                break
+            node, semantic_type = right, source_type
+        for (
+            node,
+            semantic_type,
+            option,
+            option_type,
+            payload,
+            some_end,
+            merge,
+            temporary_start,
+            source_type,
+        ) in reversed(frames):
+            left, right = node.children
+            acquired_fallback = self._own_coalesce_fallback(right, fallback, source_type, semantic_type)
+            for temporary, kind in reversed(getattr(self, "_expression_temporaries", [])[temporary_start:]):
+                self._release_expression_temporary(temporary, kind)
+            none_end = self._builder.block
+            self._builder.branch(merge)
+            self._builder.position_at_end(merge)
+            result = self._builder.phi(self._result_payload_llvm_type(semantic_type), name="coalesce_value")
+            result.add_incoming(payload, some_end)
+            result.add_incoming(acquired_fallback, none_end)
+            if left.metadata.get("owned_typeops_result"):
+                self._release_expression_temporary(option, option_type)
+            elif self._member_access_returns_call(left) or left.type not in {
+                ASTType.IDENTIFIER,
+                ASTType.CLASS_MEMBER_ACCESS,
+                ASTType.ASSIGNMENT_EXPRESSION,
+            }:
+                self._release_managed(option, option_type)
+            fallback = self._mark_owned_typeops_result(node, result)
+        return fallback
+
+    @staticmethod
+    def _coalesce_fallback_type(source_type, semantic_type):
+        return (
             source_type
             if isinstance(source_type, OptionType)
             and isinstance(semantic_type, OptionType)
@@ -141,9 +188,13 @@ class DestructuringCodegenMixin:
             or isinstance(source_type, ResultType)
             and isinstance(semantic_type, ResultType)
             and source_type != semantic_type
+            or isinstance(source_type, UnionType)
+            and isinstance(semantic_type, UnionType)
+            and source_type != semantic_type
             else semantic_type
         )
-        fallback = self._emit_expression(right_node, emission_type)
+
+    def _own_coalesce_fallback(self: CodeGenerator, right_node, fallback, source_type, semantic_type):  # type: ignore[misc]
         if source_type == NONE and isinstance(semantic_type, OptionType):
             acquired_fallback = ir.Constant(self._llvm_type(semantic_type), None)
             release_type = source_type
@@ -168,23 +219,7 @@ class DestructuringCodegenMixin:
                 self._release_raw_typeops_argument(right_node, fallback, release_type)
             else:
                 self._release_managed(fallback, release_type)
-        for temporary, kind in reversed(getattr(self, "_expression_temporaries", [])[temporary_start:]):
-            self._release_expression_temporary(temporary, kind)
-        none_end = self._builder.block
-        self._builder.branch(merge)
-        self._builder.position_at_end(merge)
-        result = self._builder.phi(self._result_payload_llvm_type(semantic_type), name="coalesce_value")
-        result.add_incoming(payload, some_end)
-        result.add_incoming(acquired_fallback, none_end)
-        if left_node.metadata.get("owned_typeops_result"):
-            self._release_expression_temporary(option, option_type)
-        elif self._member_access_returns_call(left_node) or left_node.type not in {
-            ASTType.IDENTIFIER,
-            ASTType.CLASS_MEMBER_ACCESS,
-            ASTType.ASSIGNMENT_EXPRESSION,
-        }:
-            self._release_managed(option, option_type)
-        return self._mark_owned_typeops_result(node, result)
+        return acquired_fallback
 
     def _emit_destructuring(self: CodeGenerator, node: ASTNode) -> None:  # type: ignore[misc]
         source, pattern = node.children
@@ -280,6 +315,21 @@ class DestructuringCodegenMixin:
     def _prepare_destructuring_assignment_value(  # type: ignore[misc]
         self: CodeGenerator, value: ir.Value, source_type: SemanticType, target_type: SemanticType
     ) -> ir.Value:
+        if source_type != target_type and isinstance(source_type, UnionType):
+            return self._map_union_value(
+                value,
+                source_type,
+                target_type,
+                lambda payload, member: self._prepare_destructuring_assignment_value(payload, member, target_type),
+            )
+        if source_type != target_type and isinstance(target_type, UnionType):
+            member = union_member_for_value(source_type, target_type)
+            if member is None:
+                member = next((kind for kind in target_type.members if can_assign(kind, source_type)), None)
+            if member is None:
+                raise self._error(f"Cannot convert '{source_type}' to '{target_type}'")
+            payload = self._prepare_destructuring_assignment_value(value, source_type, member)
+            return self._box_union_value(payload, member, target_type)
         if self._protocol_value_type(target_type) and (
             isinstance(source_type, RecordType)
             or isinstance(source_type, GenericType)
@@ -291,6 +341,27 @@ class DestructuringCodegenMixin:
             convert = self._emit_junction_member_retype_callback(source_type, target_type, preserve_frozen=True)
             self._builder.call(convert, (self._void_pointer(source_slot), self._void_pointer(target_slot)))
             return self._builder.load(target_slot)
+        if (
+            isinstance(source_type, GenericType)
+            and isinstance(target_type, GenericType)
+            and isinstance(source_type.base, RecordType)
+            and source_type.base == target_type.base
+            and source_type != target_type
+        ):
+            source_layout = self._record_layout_name(source_type)
+            target_layout = self._record_layout_name(target_type)
+            source_fields = cast(dict[str, SemanticType], self._record_field_types[source_layout])
+            target_fields = cast(dict[str, SemanticType], self._record_field_types[target_layout])
+            converted = ir.Constant(self._llvm_type(target_type), None)
+            for name, target_kind in target_fields.items():
+                source_field = self._builder.extract_value(value, self._record_fields[source_layout][name])
+                target_field = self._prepare_destructuring_assignment_value(
+                    source_field, source_fields[name], target_kind
+                )
+                converted = self._builder.insert_value(
+                    converted, target_field, self._record_fields[target_layout][name]
+                )
+            return converted
         if (
             isinstance(source_type, JunctionType)
             and isinstance(target_type, JunctionType)
