@@ -188,8 +188,7 @@ class DestructuringCodegenMixin:
             or isinstance(source_type, ResultType)
             and isinstance(semantic_type, ResultType)
             and source_type != semantic_type
-            or isinstance(source_type, UnionType)
-            and isinstance(semantic_type, UnionType)
+            or isinstance(semantic_type, UnionType)
             and source_type != semantic_type
             else semantic_type
         )

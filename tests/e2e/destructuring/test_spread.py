@@ -10,6 +10,106 @@ pytestmark = [
 ]
 
 
+def test_call_spread_boxes_union_argument(tmp_path):
+    run_asan(
+        tmp_path,
+        """fn consume(value: Union[int32, string]) -> int32:
+    return 2
+fn main() -> None:
+    let arguments = (2,)
+    print(consume(...arguments))
+""",
+        "2\n",
+    )
+
+
+def test_record_spread_converts_array_override(tmp_path):
+    run_asan(
+        tmp_path,
+        """record Box:
+    values: array[float32, 1]
+fn main() -> None:
+    let base = Box { values: ![0.0] }
+    let source: array[int32, 1] = ![1]
+    let copy = Box { ...base, values: source }
+    print(copy.values.get(0) == 1.0)
+""",
+        "true\n",
+    )
+
+
+@pytest.mark.parametrize(
+    ("kind", "base", "source", "check"),
+    [
+        ("map[int32, float32]", "{1: 0.0}", "{1: 1}", "copy.values.get(1, 0.0) == 1.0"),
+        ("set[float32]", "{0.0}", "{1}", "copy.values.contains(1.0)"),
+    ],
+)
+def test_record_spread_converts_map_and_set_override(tmp_path, kind, base, source, check):
+    run_asan(
+        tmp_path,
+        f"""record Box:
+    values: {kind}
+fn main() -> None:
+    let base = Box {{ values: {base} }}
+    let source = {source}
+    let copy = Box {{ ...base, values: source }}
+    print({check})
+""",
+        "true\n",
+    )
+
+
+@pytest.mark.parametrize("value", ["Ok(2)", "Err('error')"])
+def test_result_constructor_in_assignment_rest(tmp_path, value):
+    run_asan(
+        tmp_path,
+        f"""fn main() -> None:
+    let seed: Result[int32, string] = Ok(1)
+    let head = 1
+    let tail = (seed,)
+    (head, ...tail) := (2, {value})
+    let (result,) = tail
+    match result:
+        Ok(number) => print(number)
+        Err(message) => print(message)
+        _ => print('unexpected')
+""",
+        "2\n" if value == "Ok(2)" else "error\n",
+    )
+
+
+def test_list_spread_wraps_and_converts_nested_list(tmp_path):
+    run_asan(
+        tmp_path,
+        """fn main() -> None:
+    let source: list[list[int32]] = [[1]]
+    let other: Option[list[float32]] = [0.0]
+    let value: list[Option[list[float32]]] = [...source, other]
+    let item = value.get(0) ?? [0.0]
+    print(item.get(0) == 1.0)
+""",
+        "true\n",
+    )
+
+
+@pytest.mark.parametrize("value", ["Ok(2)", "Err('error')"])
+@pytest.mark.parametrize(("target", "source"), [("(result,)", "({value},)"), ("(result, _)", "({value}, 0)")])
+def test_assignment_contextualizes_result_constructor(tmp_path, value, target, source):
+    run_asan(
+        tmp_path,
+        f"""fn main() -> None:
+    let result: Result[int32, string] = Ok(1)
+    {target} := {source.format(value=value)}
+    match result:
+        Ok(number) => print(number)
+        Err(message) => print(message)
+        _ => print('unexpected')
+""",
+        "2\n" if value == "Ok(2)" else "error\n",
+    )
+
+
 def test_call_spread_evaluates_tuple_once_and_binds_defaults(tmp_path):
     run_asan(
         tmp_path,

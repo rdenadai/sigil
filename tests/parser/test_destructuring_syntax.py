@@ -39,6 +39,20 @@ def test_bare_ellipsis_remains_an_expression(parse, source):
     assert find_first(ast, ASTType.ELLIPSIS_LITERAL) is not None
 
 
+@pytest.mark.parametrize("template", ["print(... {} ...)", "[... {} ...]"])
+@pytest.mark.parametrize("operator", ["==", "!=", "<", "<=", ">", ">="])
+def test_ellipsis_comparison_is_not_spread(parse, template, operator):
+    expression = template.format(operator)
+    ast = parse(f"fn main() -> None:\n    {expression}\n")
+    assert find_first(ast, ASTType.ELLIPSIS_LITERAL) is not None
+
+
+@pytest.mark.parametrize("expression", ["print(... is ...)", "[... is ...]", "print(... in [...])", "[... in [...]]"])
+def test_ellipsis_keyword_comparison_is_not_spread(parse, expression):
+    ast = parse(f"fn main() -> None:\n    {expression}\n")
+    assert find_first(ast, ASTType.ELLIPSIS_LITERAL) is not None
+
+
 def test_coalesce_precedence_and_right_associativity(parse):
     ast = parse("fn main() -> None:\n    let result = first ?? second ?? 2 == 2 and true\n")
     logical = find_first(ast, ASTType.LOGICAL_EXPRESSION)

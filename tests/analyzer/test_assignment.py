@@ -6,6 +6,83 @@ from src.analyzer import SemanticAnalyzer
 from src.lexer import Lexer, TokenAnnotationTypes
 from src.parser import Parser
 
+
+def test_grouped_scalar_assignment_matches_bare_assignment(parse):
+    ast = parse("""fn main() -> None:
+    let tiny: int8 = 0
+    let wide: int32 = 7
+    (tiny) := wide
+""")
+    SemanticAnalyzer(ast).analyze()
+
+
+def test_record_union_map_key_rejects_unhashable_member(parse):
+    ast = parse("""record Key:
+    field: Union[bool, list[int32]]
+fn main() -> None:
+    let values: map[Key, int32] = {}
+""")
+    with pytest.raises(ExceptionGroup) as error:
+        SemanticAnalyzer(ast).analyze()
+    assert any("not hashable" in str(item) for item in error.value.exceptions)
+
+
+def test_record_result_map_key_rejects_unhashable_member(parse):
+    ast = parse("""record Key:
+    field: Result[bool, list[int32]]
+fn main() -> None:
+    let values: map[Key, int32] = {}
+""")
+    with pytest.raises(ExceptionGroup) as error:
+        SemanticAnalyzer(ast).analyze()
+    assert any("not hashable" in str(item) for item in error.value.exceptions)
+
+
+def test_destructured_tuple_variable_rejects_stale_callable_default(parse):
+    ast = parse("""fn left(n: int32 = 1) -> int32:
+    return n
+fn right(n: int32 = 2) -> int32:
+    return n
+fn main() -> None:
+    let f: Callable[int32, int32] = left
+    f := right
+    let pair = (f,)
+    const (snapshot,) = pair
+    print(snapshot())
+""")
+    with pytest.raises(ExceptionGroup):
+        SemanticAnalyzer(ast).analyze()
+
+
+def test_failed_match_guard_does_not_publish_stale_local_constant(parse):
+    ast = parse("""fn main() -> None:
+    let size = 3
+    let unused = match 1:
+        1 if size++ < 0 => size--
+        _ => 0
+    let (n,) = (size,)
+    let values: array[int32, n] = ![1, 1, 1]
+""")
+    with pytest.raises(ExceptionGroup):
+        SemanticAnalyzer(ast).analyze()
+
+
+def test_destructured_callable_alias_rejects_stale_default(parse):
+    ast = parse("""fn left(n: int32 = 1) -> int32:
+    return n
+fn right(n: int32 = 2) -> int32:
+    return n
+fn main() -> None:
+    let f: Callable[int32, int32] = left
+    f := right
+    const (snapshot,) = (f,)
+    print(snapshot())
+""")
+    with pytest.raises(ExceptionGroup) as error:
+        SemanticAnalyzer(ast).analyze()
+    assert any("expects 1 arguments" in str(item) for item in error.value.exceptions)
+
+
 # def test_simple_analyzer_var_declaration():
 #     code = dedent(
 #         """\

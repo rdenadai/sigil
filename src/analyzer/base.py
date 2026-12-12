@@ -881,7 +881,7 @@ class AnalyzerBase(NodeVisitor):
         return can_assign(target, value)
 
     def _validate_hashable_key(self, semantic_type: SemanticType, node: ASTNode | None = None) -> None:
-        if isinstance(semantic_type, JunctionType):
+        if isinstance(semantic_type, (JunctionType, UnionType)):
             for member in semantic_type.members:
                 self._validate_hashable_key(member, node)
             return
@@ -891,6 +891,9 @@ class AnalyzerBase(NodeVisitor):
             self._validate_hashable_key(semantic_type.element, node)
         elif isinstance(semantic_type, OptionType):
             self._validate_hashable_key(semantic_type.inner, node)
+        elif isinstance(semantic_type, ResultType):
+            self._validate_hashable_key(semantic_type.success, node)
+            self._validate_hashable_key(semantic_type.error, node)
         elif isinstance(semantic_type, TupleType):
             for element in semantic_type.elements:
                 self._validate_hashable_key(element, node)

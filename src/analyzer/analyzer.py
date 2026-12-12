@@ -237,6 +237,40 @@ class SemanticAnalyzer(
                 assert isinstance(symbol, FunctionSymbol)
                 self._validate_type_parameter_bound_names(symbol, node)
 
+    @staticmethod
+    def _destructuring_sources(pattern, value):
+        if pattern.type == ASTType.IDENTIFIER_PATTERN:
+            return {str(pattern.value): value}
+        if pattern.type == ASTType.TUPLE_PATTERN and value.type == ASTType.TUPLE_LITERAL:
+            return {
+                name: source
+                for child, item in zip(pattern.children, value.children)
+                for name, source in SemanticAnalyzer._destructuring_sources(child, item).items()
+            }
+        return {}
+
+    def _destructuring_expected_type(self, target, value=None):
+        if target.type == ASTType.IDENTIFIER_PATTERN:
+            symbol = self.current_scope.lookup(str(target.value))
+            return symbol.type if isinstance(symbol, VariableSymbol) else None
+        if target.type == ASTType.TUPLE_PATTERN:
+            elements = []
+            for index, child in enumerate(target.children):
+                if child.type == ASTType.REST_PATTERN:
+                    symbol = self.current_scope.lookup(str(child.value))
+                    if isinstance(symbol, VariableSymbol) and isinstance(symbol.type, TupleType):
+                        elements.extend(symbol.type.elements)
+                    break
+                item = (
+                    value.children[index]
+                    if value is not None and value.type == ASTType.TUPLE_LITERAL and index < len(value.children)
+                    else None
+                )
+                elements.append(self._destructuring_expected_type(child, item))
+            if any(element is not None for element in elements):
+                return TupleType(tuple(element if element is not None else UnknownType() for element in elements))
+        return None
+
     def _predeclare_classes(self) -> None:
         for node in self._ast.get("body", []):
             node = self._decorated_declaration(node)
@@ -971,6 +1005,9 @@ class SemanticAnalyzer(
                 ASTType.COALESCE_EXPRESSION,
                 ASTType.SAFE_MEMBER_EXPRESSION,
                 ASTType.LOGICAL_EXPRESSION,
+                ASTType.CALL_EXPRESSION,
+                ASTType.CLASS_MEMBER_ACCESS,
+                ASTType.TERNARY_EXPRESSION,
                 ASTType.UNARY_EXPRESSION,
                 ASTType.ASSIGNMENT_EXPRESSION,
             }:

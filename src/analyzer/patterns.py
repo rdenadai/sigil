@@ -27,6 +27,39 @@ from src.parser.schema import ASTNode, ASTType
 class PatternAnalyzerMixin(AnalyzerBase):
     """Match statement/expression visitors mixed into the analyzer facade."""
 
+    def _predeclare_match_constants(self, node):
+        wildcard = ASTNode(type=ASTType.WILDCARD_PATTERN)
+        self._predeclare_destructuring_constants(wildcard, node.value)
+        before = self._top_level_compile_time_values.copy()
+        before_unknown = self._predeclare_unknown_names.copy()
+        outcomes = []
+        unknown = before_unknown.copy()
+        guard_changes = set()
+        for arm in node.children:
+            self._top_level_compile_time_values.clear()
+            self._top_level_compile_time_values.update(before)
+            self._predeclare_unknown_names = before_unknown.copy()
+            for index, child in enumerate(arm.children[1:]):
+                guard_before = self._top_level_compile_time_values.copy()
+                self._predeclare_destructuring_constants(wildcard, child)
+                if len(arm.children) == 3 and index == 0:
+                    guard_changes.update(
+                        name
+                        for name in guard_before.keys() | self._top_level_compile_time_values.keys()
+                        if guard_before.get(name) != self._top_level_compile_time_values.get(name)
+                    )
+            outcomes.append(self._top_level_compile_time_values.copy())
+            unknown.update(self._predeclare_unknown_names)
+        merged = {
+            name: number
+            for name, number in before.items()
+            if name not in guard_changes and all(outcome.get(name) == number for outcome in outcomes)
+        }
+        unknown.update(before.keys() - merged.keys())
+        self._top_level_compile_time_values.clear()
+        self._top_level_compile_time_values.update(merged)
+        self._predeclare_unknown_names = unknown
+
     def _visit_MatchExpression(self, node: ASTNode) -> ASTNode:
         return self._analyze_match(node, expression=True)
 
@@ -39,7 +72,13 @@ class PatternAnalyzerMixin(AnalyzerBase):
         subject_type = self._node_type(subject)
         result_types: list[SemanticType] = []
         previous_irrefutable = False
+        written = self._written_constant_symbols(node.children)  # type: ignore[attr-defined]
+        before = [symbol.compile_time_integer for symbol in written]
+        outcomes = []
+        guard_written: set[int] = set()
         for arm in node.children:
+            for symbol, original in zip(written, before, strict=True):
+                symbol.compile_time_integer = original
             previous_scope = self.current_scope
             self._enter_scope()
             pattern = arm.children[0]
@@ -53,14 +92,24 @@ class PatternAnalyzerMixin(AnalyzerBase):
                 )
             offset = 1
             if len(arm.children) == 3:
+                guard_symbols = self._written_constant_symbols([arm.children[1]])  # type: ignore[attr-defined]
+                guard_written.update(id(symbol) for symbol in guard_symbols)
                 guard = self._safe_visit(arm.children[1])
                 if not isinstance(self._node_type(guard), UnknownType) and self._node_type(guard) != BOOL:
                     self._raise_error("Match guard requires bool", arm.children[1], TypeMismatchError, code="E0300")
                 offset = 2
             result = self._safe_visit(arm.children[offset])
             result_types.append(self._node_type(result))
+            outcomes.append([symbol.compile_time_integer for symbol in written])
             self._leave_scope(previous_scope)
             previous_irrefutable = len(arm.children) == 2 and self._is_irrefutable_pattern(pattern)
+        for index, symbol in enumerate(written):
+            values = [outcome[index] for outcome in outcomes]
+            symbol.compile_time_integer = (
+                values[0]
+                if id(symbol) not in guard_written and values and all(value == values[0] for value in values)
+                else None
+            )
         if (
             node.children
             and node.children[-1].children[0].type != ASTType.WILDCARD_PATTERN

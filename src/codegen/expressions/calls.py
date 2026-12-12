@@ -23,6 +23,7 @@ from src.analyzer.types import (
     SemanticType,
     TupleType,
     TypeParameterType,
+    UnionType,
 )
 from src.parser.schema import ASTNode, ASTType
 
@@ -1132,7 +1133,8 @@ class CallsCodegenMixin:
                         self._track_expression_temporary(*temporary)  # type: ignore[attr-defined]
                         evaluated[parameter_index] = element
                     elif (
-                        isinstance(expected_type, OptionType)
+                        isinstance(expected_type, (OptionType, UnionType))
+                        or isinstance(element_type, UnionType)
                         or isinstance(expected_type, CollectionType)
                         and isinstance(element_type, CollectionType)
                         or isinstance(expected_type, MapType)

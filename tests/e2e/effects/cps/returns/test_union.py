@@ -9,6 +9,70 @@ from tests.e2e.native_harness import E2E_SKIP, run_with_asan
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
 
+def test_effectful_branch_restores_destructured_shadow(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn choose() -> bool:
+        ...
+fn choose() -> int32 & {Choice}:
+    let n = 1
+    if perform Choice.choose():
+        let (n,) = (2,)
+    return n
+fn main() -> None:
+    let value = handle choose():
+        effect Choice.choose() => resume true
+    print(value)
+""",
+        "1\n",
+    )
+
+
+def test_discarded_complex_string_effect_result_releases_once(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn value() -> tuple[complex, string]:
+        ...
+fn choose() -> int32 & {Choice}:
+    perform Choice.value()
+    return 1
+fn main() -> None:
+    let text = input()
+    let result = handle choose():
+        effect Choice.value() => resume (1i, text)
+    print(text)
+    print(result)
+""",
+        "hello\n1\n",
+        input_data="hello\n",
+    )
+
+
+def test_resumed_union_widens_tags(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn pick() -> union[int32, string]:
+        ...
+fn classify(picked: union[bool, int32, string]) -> int32:
+    let expected: set[union[bool, int32, string]] = {'hello'}
+    if expected.contains(picked):
+        return 1
+    return 0
+fn choose() -> int32 & {Choice}:
+    let picked: union[bool, int32, string] = perform Choice.pick()
+    return classify(picked)
+fn main() -> None:
+    let result: int32 = handle choose():
+        effect Choice.pick() => resume 'hello'
+    print(result)
+""",
+        "1\n",
+    )
+
+
 @pytest.mark.parametrize(
     "handler, expected",
     [("let a = resume 3\n            let b = resume 4\n            return a + b", "2\n"), ("abort 0", "0\n")],

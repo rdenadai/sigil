@@ -316,6 +316,23 @@ fn main() -> int32:
     assert_array_argument_diagnostics(json.loads(capsys.readouterr().out)["diagnostics"], length, 4)
 
 
+@pytest.mark.parametrize("statement", ["print(size++)", "true ? size++ : 0"])
+@pytest.mark.parametrize("length", [3, 4])
+def test_module_expression_updates_destructured_signature(tmp_path, monkeypatch, capsys, statement, length):
+    source = tmp_path / "main.sl"
+    source.write_text(f"""let size = 3
+{statement}
+let (n,) = (size,)
+fn check(values: array[int32, n]) -> int32:
+    return 0
+fn main() -> int32:
+    return check(![{", ".join("1" for _ in range(length))}])
+""")
+    monkeypatch.setattr(sys, "argv", ["sigilc", str(source), "--check", "--format=json"])
+    main_module.main()
+    assert_array_argument_diagnostics(json.loads(capsys.readouterr().out)["diagnostics"], length, 4)
+
+
 def test_optional_fallback_preserving_imported_constant(tmp_path, monkeypatch, capsys):
     (tmp_path / "state.sl").write_text("export let value = 3\n")
     source = tmp_path / "main.sl"

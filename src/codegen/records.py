@@ -362,6 +362,20 @@ class RecordCodegenMixin:
                 and source_type.name.startswith("list[")
                 and kind.name.startswith("list[")
                 and source_type != kind
+                or not spread
+                and isinstance(source_type, ArrayType)
+                and isinstance(kind, ArrayType)
+                and source_type != kind
+                or not spread
+                and isinstance(source_type, MapType)
+                and isinstance(kind, MapType)
+                and source_type != kind
+                or not spread
+                and isinstance(source_type, CollectionType)
+                and isinstance(kind, CollectionType)
+                and source_type.name.startswith("set[")
+                and kind.name.startswith("set[")
+                and source_type != kind
             ):
                 kind = source_type
             raw = self._emit_expression(source, kind)
@@ -372,7 +386,18 @@ class RecordCodegenMixin:
                 converted_owner = None
                 if not spread:
                     if (
-                        isinstance(source_type, CollectionType)
+                        isinstance(source_type, ArrayType)
+                        and isinstance(field_type, ArrayType)
+                        and source_type != field_type
+                        or isinstance(source_type, MapType)
+                        and isinstance(field_type, MapType)
+                        and source_type != field_type
+                        or isinstance(source_type, CollectionType)
+                        and isinstance(field_type, CollectionType)
+                        and source_type.name.startswith("set[")
+                        and field_type.name.startswith("set[")
+                        and source_type != field_type
+                        or isinstance(source_type, CollectionType)
                         and isinstance(field_type, CollectionType)
                         and source_type.name.startswith("list[")
                         and field_type.name.startswith("list[")

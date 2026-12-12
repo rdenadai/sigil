@@ -566,6 +566,8 @@ class ProtocolCodegenMixin:
         if isinstance(semantic_type, TypeParameterType):
             return self._protocol_llvm_type(protocol_type)
         if isinstance(semantic_type, OptionType):
+            if semantic_type.inner == NONE:
+                return self._llvm_type(semantic_type)
             return ir.LiteralStructType(
                 [ir.IntType(1), self._protocol_return_llvm_type(semantic_type.inner, protocol_type)]
             )

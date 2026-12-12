@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from src.lexer import TokenDelimiter, TokenIdentifier, TokenLiteral, TokenOperator
+from src.lexer import TokenDelimiter, TokenIdentifier, TokenKeyword, TokenLiteral, TokenOperator
 from src.parser.schema import ASTNode, ASTType, ParserError
 
 if TYPE_CHECKING:
@@ -52,7 +52,20 @@ class DestructuringParserMixin:
             current is not None
             and current.type == TokenLiteral.ELLIPSIS
             and following is not None
-            and following.type not in {TokenDelimiter.COMMA, TokenDelimiter.RBRACKET}
+            and following.type
+            not in {
+                TokenDelimiter.COMMA,
+                TokenDelimiter.RBRACKET,
+                TokenOperator.EQUAL_EQUAL,
+                TokenOperator.NOT_EQUAL,
+                TokenOperator.LESS,
+                TokenOperator.LESS_EQUAL,
+                TokenOperator.GREATER,
+                TokenOperator.GREATER_EQUAL,
+                TokenKeyword.IS,
+                TokenKeyword.IN,
+                TokenKeyword.NOT,
+            }
         ):
             token = self._accept({TokenLiteral.ELLIPSIS})
             return ASTNode(type=ASTType.SPREAD_EXPRESSION, children=[self._expression()], token=token)
@@ -119,6 +132,9 @@ class DestructuringParserMixin:
         try:
             pattern = self._destructuring_pattern()
         except ParserError:
+            setattr(self, "pos", position)
+            return None
+        if pattern.type == ASTType.IDENTIFIER_PATTERN:
             setattr(self, "pos", position)
             return None
         token = self._accept({TokenOperator.WALRUS})

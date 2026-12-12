@@ -1916,6 +1916,9 @@ class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPS
                         for child in branch.children
                         if child.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}
                     }
+                    for child in branch.children:
+                        if child.type == ASTType.DESTRUCTURING_DECLARATION:
+                            declared.update(child.metadata.get("destructuring_names", ()))
                     aliases = {}
                     for name in declared & saved_locals.keys():
                         alias = f".sigil.effect.branch.{id(branch)}.{name}"
@@ -2147,7 +2150,7 @@ class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPS
                         self._node_semantic_type(performed)
                     ):
                         self._release_typeops_value(callback.args[1], self._node_semantic_type(performed))
-                    if statement.type == ASTType.PERFORM_EXPRESSION and self._cps_owned_value_type(
+                    elif statement.type == ASTType.PERFORM_EXPRESSION and self._cps_owned_value_type(
                         self._node_semantic_type(performed)
                     ):
                         self._release_managed(callback.args[1], self._node_semantic_type(performed))
@@ -2158,7 +2161,18 @@ class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPS
                         if self._type_substitutions:
                             destination_type = self._substitute_type(destination_type, self._type_substitutions)
                             source_type = self._substitute_type(source_type, self._type_substitutions)
-                        if value.type != self._llvm_type(destination_type):
+                        if source_type != destination_type and (
+                            isinstance(source_type, UnionType) or isinstance(destination_type, UnionType)
+                        ):
+                            converted = self._prepare_destructuring_assignment_value(
+                                value, source_type, destination_type
+                            )
+                            if self._type_ops_contains_complex(source_type):
+                                self._release_typeops_value(value, source_type)
+                            else:
+                                self._release_managed(value, source_type)
+                            value = converted
+                        elif value.type != self._llvm_type(destination_type):
                             value = self._coerce_option_payload(value, destination_type, source_type=source_type)
                         slot = self._entry_alloca(value.type, statement.value.name)
                         self._builder.store(value, slot)

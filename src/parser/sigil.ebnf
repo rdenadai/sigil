@@ -72,7 +72,7 @@ literal_declaration = "literal", identifier, colon, type, equal, expression;
 ownership_qualifier = "linear" | "affine";
 assignment_statement = assignment_target, assignment_operator, expression
                      | ( binding_group | binding_tuple | binding_record ), walrus, expression;
-assignment_target = identifier | member_access;
+assignment_target = identifier | member_access | lparen, assignment_target, rparen;
 assignment_operator = equal | walrus | compound_operator;
 compound_operator = "+=" | "-=" | "*=" | "/=" | "//=" | "%=" | "**="
                    | "&=" | "|=" | "^=" | "<<=" | ">>=";

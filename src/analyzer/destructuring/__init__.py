@@ -192,12 +192,25 @@ class DestructuringAnalyzerMixin:
         if self._constructor_initialized_fields is not None:
             self._check_constructor_pattern_reads(pattern, value)
         constants = self._destructuring_constant_values(pattern, value)
+        sources = self._destructuring_sources(pattern, value)
         for name, (binding_type, leaf) in bindings.items():
             if self.current_scope.contains_local(name):
                 existing = self.current_scope.lookup(name)
                 if not (isinstance(existing, FunctionSymbol) and existing.is_builtin):
                     self._raise_error(f"Variable '{name}' already declared in this scope", leaf)
         for name, (binding_type, leaf) in bindings.items():
+            source = sources.get(name)
+            source_binding = source.metadata.get("resolved_symbol") if source is not None else None
+            if isinstance(binding_type, FunctionType) and (
+                source is None or isinstance(source_binding, VariableSymbol) and source_binding.is_mutable
+            ):
+                binding_type = FunctionType(
+                    binding_type.name,
+                    binding_type.parameters,
+                    binding_type.returns,
+                    binding_type.parameter_names,
+                    effects=binding_type.effects,
+                )
             symbol = VariableSymbol(
                 name,
                 binding_type,
@@ -214,7 +227,13 @@ class DestructuringAnalyzerMixin:
     def _visit_DestructuringAssignment(self: SemanticAnalyzer, node: ASTNode) -> None:  # type: ignore[misc]
         value, pattern = node.children
         errors_before = len(self.diagnostics)
-        value = self._safe_visit(value)
+
+        previous_expected = getattr(self, "_expected_expression_type")
+        self._expected_expression_type = self._destructuring_expected_type(pattern, value)
+        try:
+            value = self._safe_visit(value)
+        finally:
+            self._expected_expression_type = previous_expected
         node.children[0] = value
         if len(self.diagnostics) != errors_before:
             return
@@ -497,6 +516,9 @@ class DestructuringAnalyzerMixin:
 
     def _predeclare_destructuring_constants(self: SemanticAnalyzer, pattern: ASTNode, value: ASTNode) -> dict[str, int]:  # type: ignore[misc]
         if value.type == ASTType.LAMBDA_EXPRESSION:
+            return {}
+        if value.type == ASTType.MATCH_EXPRESSION:
+            self._predeclare_match_constants(value)
             return {}
         if (
             value.type == ASTType.LOGICAL_EXPRESSION

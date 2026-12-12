@@ -59,7 +59,20 @@ class CallableParserMixin:
             token is not None
             and token.type == TokenLiteral.ELLIPSIS
             and next_token is not None
-            and next_token.type not in {TokenDelimiter.COMMA, TokenDelimiter.RPAREN}
+            and next_token.type
+            not in {
+                TokenDelimiter.COMMA,
+                TokenDelimiter.RPAREN,
+                TokenOperator.EQUAL_EQUAL,
+                TokenOperator.NOT_EQUAL,
+                TokenOperator.LESS,
+                TokenOperator.LESS_EQUAL,
+                TokenOperator.GREATER,
+                TokenOperator.GREATER_EQUAL,
+                TokenKeyword.IS,
+                TokenKeyword.IN,
+                TokenKeyword.NOT,
+            }
         ):
             self._advance()  # type: ignore[attr-defined]
             return ASTNode(type=ASTType.SPREAD_EXPRESSION, children=[self._expression()], token=token)  # type: ignore[attr-defined]

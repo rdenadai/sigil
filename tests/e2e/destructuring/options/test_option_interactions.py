@@ -17,6 +17,38 @@ pytestmark = [
 ]
 
 
+def test_optional_void_protocol_return(tmp_path):
+    run_asan(
+        tmp_path,
+        """protocol Runner:
+    fn run(self) -> Option[None]
+class Worker:
+    pub fn show(self) -> None:
+        print(7)
+class Driver:
+    pub fn run(self) -> Option[None]:
+        let worker: Option[Worker] = Worker()
+        return worker?.show()
+fn main() -> None:
+    let runner: Runner = Driver()
+    runner.run()
+""",
+        "7\n",
+    )
+
+
+def test_coalesce_converts_collection_before_boxing_union(tmp_path):
+    run_asan(
+        tmp_path,
+        """fn main() -> None:
+    let maybe: Option[Union[bool, list[int64]]] = None
+    let fallback: list[int32] = [1]
+    let value = maybe ?? fallback
+""",
+        "",
+    )
+
+
 def test_module_optional_expressions_execute_and_short_circuit(tmp_path):
     run_asan(
         tmp_path,
