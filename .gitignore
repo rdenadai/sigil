@@ -63,3 +63,10 @@ docs/superpowers/
 *.log
 *.bak
 *.tmp
+
+# --- Local test runs ---
+# TMPDIR and --basetemp directories created in the worktree root.
+.test-tmp*/
+.pytest-tmp/
+pytest-of-*/
+uv-*.lock
