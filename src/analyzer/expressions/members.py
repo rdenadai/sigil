@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.symbols import (
     ClassSymbol,
@@ -515,15 +517,67 @@ class MemberExpressionAnalyzerMixin:
         ):
             self._raise_error(f"Field '{field.value}' read before constructor initialization", field)
 
-    def _check_constructor_pattern_reads(self, pattern: ASTNode, value: ASTNode) -> None:
+    def _check_constructor_pattern_reads(self: Any, pattern: ASTNode, value: ASTNode) -> None:
         pending = [(pattern, value)]
         while pending:
             selected, source = pending.pop()
-            if source.type == ASTType.IDENTIFIER and source.value == "self" and selected.metadata.get("class_pattern"):
+            if source.type == ASTType.IDENTIFIER and self._function_body_stack:
+                function = self._function_body_stack[-1]
+                body = function.children
+                for index, statement in enumerate(body):
+                    if (
+                        statement.type == ASTType.DESTRUCTURING_DECLARATION
+                        and statement.children[0] is source
+                        and index
+                    ):
+                        symbol = self.current_scope.lookup(str(source.value))
+                        for previous in reversed(body[:index]):
+                            if (
+                                previous.type == ASTType.ASSIGNMENT_EXPRESSION
+                                and previous.children[0].type == ASTType.IDENTIFIER
+                                and previous.children[0].metadata.get("resolved_symbol") is symbol
+                                and previous.children[1].type == ASTType.IDENTIFIER
+                            ):
+                                origin = self.current_scope.lookup(str(previous.children[1].value))
+                                if isinstance(origin, VariableSymbol) and not origin.reassigned:
+                                    source = previous.children[1]
+                                break
+                            called = self.current_scope.lookup(str(previous.value))
+                            if (
+                                previous.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}
+                                and previous.children
+                                and previous.children[0].type == ASTType.IDENTIFIER
+                            ):
+                                continue
+                            if not (
+                                previous.type == ASTType.CALL_EXPRESSION
+                                and previous.value == "print"
+                                and isinstance(called, FunctionSymbol)
+                                and called.is_builtin
+                                and all(child.type == ASTType.IDENTIFIER for child in previous.children)
+                            ):
+                                break
+                        break
+            if (
+                source.type == ASTType.IDENTIFIER
+                and (
+                    self._resolves_to_receiver(source.value)
+                    or isinstance(self.current_scope.lookup(str(source.value)), VariableSymbol)
+                    and self.current_scope.lookup(str(source.value)).reassigned
+                )
+                and selected.metadata.get("class_pattern")
+            ):
                 for field in selected.children:
                     self._check_constructor_field_read(field)
             elif selected.type == ASTType.TUPLE_PATTERN and source.type == ASTType.TUPLE_LITERAL:
                 pending.extend(reversed(list(zip(selected.children, source.children))))
+            elif source.type == ASTType.TERNARY_EXPRESSION:
+                condition = source.children[0]
+                if condition.type == ASTType.BOOLEAN_LITERAL:
+                    index = 1 if str(condition.value).lower() == "true" else 2
+                    pending.append((selected, source.children[index]))
+                else:
+                    pending.extend((selected, child) for child in source.children[1:])
 
     def _validate_class_member_visibility(
         self,
