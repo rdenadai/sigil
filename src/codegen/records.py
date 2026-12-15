@@ -355,32 +355,8 @@ class RecordCodegenMixin:
             name = str(contribution.value)
             kind = cast(SemanticType, semantic_type) if spread else kinds[name]
             source_type = self._substitute_type(self._node_semantic_type(source), self._type_substitutions)
-            if (
-                not spread
-                and isinstance(source_type, CollectionType)
-                and isinstance(kind, CollectionType)
-                and source_type.name.startswith("list[")
-                and kind.name.startswith("list[")
-                and source_type != kind
-                or not spread
-                and isinstance(source_type, ArrayType)
-                and isinstance(kind, ArrayType)
-                and source_type != kind
-                or not spread
-                and isinstance(source_type, MapType)
-                and isinstance(kind, MapType)
-                and source_type != kind
-                or not spread
-                and isinstance(source_type, CollectionType)
-                and isinstance(kind, CollectionType)
-                and source_type.name.startswith("set[")
-                and kind.name.startswith("set[")
-                and source_type != kind
-                or not spread
-                and isinstance(source_type, TupleType)
-                and isinstance(kind, TupleType)
-                and source_type != kind
-            ):
+            convert = not spread and self._value_conversion_allocates(source_type, kind)
+            if convert:
                 kind = source_type
             raw = self._emit_expression(source, kind)
             contributions = fields if spread else {name: fields[name]}
@@ -389,27 +365,7 @@ class RecordCodegenMixin:
                 field_value = self._builder.extract_value(raw, index) if spread else raw
                 converted_owner = None
                 if not spread:
-                    if (
-                        isinstance(source_type, ArrayType)
-                        and isinstance(field_type, ArrayType)
-                        and source_type != field_type
-                        or isinstance(source_type, MapType)
-                        and isinstance(field_type, MapType)
-                        and source_type != field_type
-                        or isinstance(source_type, CollectionType)
-                        and isinstance(field_type, CollectionType)
-                        and source_type.name.startswith("set[")
-                        and field_type.name.startswith("set[")
-                        and source_type != field_type
-                        or isinstance(source_type, CollectionType)
-                        and isinstance(field_type, CollectionType)
-                        and source_type.name.startswith("list[")
-                        and field_type.name.startswith("list[")
-                        and source_type.element != field_type.element
-                        or isinstance(source_type, TupleType)
-                        and isinstance(field_type, TupleType)
-                        and source_type != field_type
-                    ):
+                    if convert:
                         field_value = self._prepare_destructuring_assignment_value(field_value, source_type, field_type)
                         converted_owner = field_value
                     else:

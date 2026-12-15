@@ -311,6 +311,25 @@ class DestructuringCodegenMixin:
                     self._release_managed(old, target_type)
                 self._builder.store(self._builder.load(slots[name]), target)
 
+    def _value_conversion_allocates(self, source_type: object, target_type: object) -> bool:
+        """Report conversions that build new storage, so a pointer cast cannot express them."""
+        if source_type == target_type or source_type == NONE or self._has_unknown(source_type):  # type: ignore[attr-defined]
+            return False
+        if isinstance(target_type, OptionType):
+            return self._value_conversion_allocates(
+                source_type.inner if isinstance(source_type, OptionType) else source_type, target_type.inner
+            )
+        if isinstance(source_type, ResultType) and isinstance(target_type, ResultType):
+            return self._value_conversion_allocates(
+                source_type.success, target_type.success
+            ) or self._value_conversion_allocates(source_type.error, target_type.error)
+        if isinstance(source_type, GenericType) and isinstance(target_type, GenericType):
+            return isinstance(source_type.base, RecordType) and source_type.base == target_type.base
+        return any(
+            isinstance(source_type, kind) and isinstance(target_type, kind)
+            for kind in (CollectionType, ArrayType, MapType, TupleType)
+        )
+
     def _prepare_destructuring_assignment_value(  # type: ignore[misc]
         self: CodeGenerator, value: ir.Value, source_type: SemanticType, target_type: SemanticType
     ) -> ir.Value:

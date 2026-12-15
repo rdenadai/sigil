@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from llvmlite import ir
 
-from src.analyzer.types import BOOL, CollectionType, MapType, OptionType, TupleType, UnionType
+from src.analyzer.types import BOOL, CollectionType, GenericType, MapType, OptionType, TupleType, UnionType
 from src.parser.schema import ASTNode, ASTType
 from src.lexer.scanners import decode_string_value
 
@@ -119,13 +119,10 @@ class CollectionCodegenMixin:
         for child in node.children:
             spread = child.type == ASTType.SPREAD_EXPRESSION
             source = child.children[0] if spread else child
-            value = self._emit_expression(source, None if spread else element)
-            source_type = (
-                self._substitute_type(self._analysis["node_types"].get(id(source)), self._type_substitutions)
-                if spread
-                else None
-            )
-            if isinstance(source_type, CollectionType) and source_type.element != element:
+            source_type = self._substitute_type(self._analysis["node_types"].get(id(source)), self._type_substitutions)
+            convert = not spread and self._value_conversion_allocates(source_type, element)  # type: ignore[attr-defined]
+            value = self._emit_expression(source, None if spread else source_type if convert else element)
+            if spread and isinstance(source_type, CollectionType) and source_type.element != element:
                 self._emit_converted_list_spread(result, value, source_type.element, element)
                 if source.type not in {
                     ASTType.IDENTIFIER,
@@ -141,22 +138,24 @@ class CollectionCodegenMixin:
             else:
                 storage_type = self._collection_element_llvm_type(element)
                 storage = self._entry_alloca(storage_type, "spread_list_element")
-                value_type = self._substitute_type(  # type: ignore[attr-defined]
-                    self._analysis["node_types"].get(id(source)),  # type: ignore[attr-defined]
-                    self._type_substitutions,  # type: ignore[attr-defined]
+                converted = (
+                    self._prepare_destructuring_assignment_value(value, source_type, element)  # type: ignore[attr-defined]
+                    if convert
+                    else self._coerce_junction_argument(self._builder, value, source_type, element)  # type: ignore[attr-defined]
                 )
-                converted = self._coerce_junction_argument(self._builder, value, value_type, element)  # type: ignore[attr-defined]
                 stored = self._builder.zext(converted, storage_type) if element == BOOL else converted  # type: ignore[attr-defined]
                 self._builder.store(stored, storage)
                 argument = self._void_pointer(storage)
             status = self._builder.call(runtime, (result, argument))
             self._trap_on_runtime_failure(status, "spread_list")  # type: ignore[attr-defined]
+            if convert:
+                self._release_managed(converted, element)
             if source.type not in {
                 ASTType.IDENTIFIER,
                 ASTType.CLASS_MEMBER_ACCESS,
                 ASTType.ASSIGNMENT_EXPRESSION,
             } or self._member_access_returns_call(source):  # type: ignore[attr-defined]
-                kind = self._analysis["node_types"].get(id(source)) if spread else element
+                kind = source_type if spread or convert else element
                 if source.metadata.get("owned_typeops_result"):
                     self._release_expression_temporary(value, kind)  # type: ignore[attr-defined]
                 else:
@@ -207,12 +206,17 @@ class CollectionCodegenMixin:
         converts_tuple = (
             isinstance(source_type, TupleType) and isinstance(target_type, TupleType) and source_type != target_type
         )
+        converts_record = (
+            isinstance(source_type, GenericType)
+            and isinstance(target_type, GenericType)
+            and self._value_conversion_allocates(source_type, target_type)  # type: ignore[attr-defined]
+        )
         if nested_collection:
             convert = self._emit_junction_member_retype_callback(source_type, target_type)
             self._builder.call(convert, (self._void_pointer(source_slot), self._void_pointer(target_slot)))
             converted = self._builder.load(target_slot)
         else:
-            if converts_union or wraps_option or converts_tuple:
+            if converts_union or wraps_option or converts_tuple or converts_record:
                 converted = self._prepare_destructuring_assignment_value(value, source_type, target_type)  # type: ignore[attr-defined]
             else:
                 converted = self._coerce_junction_argument(self._builder, value, source_type, target_type)
@@ -221,7 +225,7 @@ class CollectionCodegenMixin:
             self._builder.store(converted, target_slot)
         status = self._builder.call(append, (target, self._void_pointer(target_slot)))
         self._trap_on_runtime_failure(status, "spread_convert_append")  # type: ignore[attr-defined]
-        if nested_collection or converts_union or wraps_option or converts_tuple:
+        if nested_collection or converts_union or wraps_option or converts_tuple or converts_record:
             self._release_expression_temporary(converted, target_type)  # type: ignore[attr-defined]
         self._release_managed(value, source_type)
         self._builder.store(self._builder.add(position, ir.Constant(count_type, 1)), index)

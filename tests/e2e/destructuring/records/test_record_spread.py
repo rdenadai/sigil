@@ -2,7 +2,7 @@
 
 import pytest
 
-from tests.e2e.native_harness import E2E_SKIP, run_asan
+from tests.e2e.native_harness import E2E_SKIP, run_asan, run_with_asan
 
 pytestmark = [
     pytest.mark.e2e,
@@ -126,4 +126,53 @@ fn main() -> None:
     print(source)
 """,
         "[1]\n[1, 2]\n",
+    )
+
+
+@pytest.mark.parametrize("source", ["Option[list[int32]]", "list[int32]"])
+def test_record_spread_converts_optional_list_override(tmp_path, source):
+    # docs/examples/02-intermediate/18-destructuring.sl: an override gets the declared storage.
+    run_with_asan(
+        tmp_path,
+        f"""record Box:
+    values: Option[list[int64]]
+    count: int32
+
+fn main() -> None:
+    let fallback: list[int64] = [9]
+    let source: {source} = [3, 4]
+    let base = Box {{ values: None, count: 1 }}
+    let copy = Box {{ ...base, values: source }}
+    for number in copy.values ?? fallback:
+        print(number)
+    for number in base.values ?? fallback:
+        print(number)
+""",
+        "3\n4\n9\n",
+    )
+
+
+def test_record_spread_converts_optional_tuple_with_managed_field(tmp_path):
+    # docs/examples/02-intermediate/18-destructuring.sl: converted and borrowed fields keep their owners.
+    run_with_asan(
+        tmp_path,
+        """record Box:
+    pair: Option[tuple[string, list[int64]]]
+    count: int32
+
+fn main() -> None:
+    let name: string = input()
+    let values: list[int32] = [3, 4]
+    let source: tuple[string, list[int32]] = (name, values)
+    let base = Box { pair: None, count: 1 }
+    let copy = Box { ...base, pair: source }
+    let fallback: tuple[string, list[int64]] = ('none', [9])
+    let (label, numbers) = copy.pair ?? fallback
+    print(label)
+    for number in numbers:
+        print(number)
+    print(name)
+""",
+        "owned\n3\n4\nowned\n",
+        input_data="owned\n",
     )
