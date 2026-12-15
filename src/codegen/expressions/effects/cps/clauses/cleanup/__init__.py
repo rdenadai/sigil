@@ -462,6 +462,8 @@ class ClauseTryCPSCodegenMixin:
         cleanup_locals = dict(self._locals)
         cleanup_types = dict(self._local_semantic_types)
         cleanup, context = self._cps_clause_cleanup_context(finally_clause.children, options.get("handler_environment"))
+        # The cleanup below needs the branch's own outcome, so its resumes cannot be deferred.
+        saved_request, self._cps_resume_request = self._cps_resume_request, None
         if catches and any(child.type == ASTType.TRY_EXPRESSION for child in self._nodes(protected.value)):
             result = self._emit_cps_clause_result_catch(
                 protected, statements[1:], runner, request, layouts, owns_request=False, **options
@@ -470,6 +472,7 @@ class ClauseTryCPSCodegenMixin:
             result = self._emit_cps_clause_stage(
                 [*protected.value, *statements[1:]], runner, request, layouts, owns_request=False, **options
             )
+        self._cps_resume_request = saved_request
         pointer = ir.IntType(8).as_pointer()
         action = ir.FunctionType(ir.VoidType(), (pointer,)).as_pointer()
         pending = self._builder.function.append_basic_block("clause_finally_pending")

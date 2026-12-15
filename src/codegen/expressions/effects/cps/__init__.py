@@ -12,11 +12,16 @@ from src.parser.schema import ASTNode, ASTType
 from .arguments import CPSArgumentBindingsMixin
 from .classes import ClassCPSCodegenMixin
 from .clauses import ClauseCPSCodegenMixin
+from .dispatch import DispatchCPSCodegenMixin
 from .handlers import HandlerSignatureCPSCodegenMixin
 
 
 class RuntimeCPSCodegenMixin(
-    CPSArgumentBindingsMixin, ClassCPSCodegenMixin, ClauseCPSCodegenMixin, HandlerSignatureCPSCodegenMixin
+    CPSArgumentBindingsMixin,
+    ClassCPSCodegenMixin,
+    ClauseCPSCodegenMixin,
+    DispatchCPSCodegenMixin,
+    HandlerSignatureCPSCodegenMixin,
 ):
     def _cps_dispatch_nodes(self, value):
         if isinstance(value, ASTNode):
@@ -689,6 +694,15 @@ class RuntimeCPSCodegenMixin(
             environment, layout = self._cps_handler_environment(captures)
         else:
             environment, layout, captures = shared_environment
+        if propagate_unmatched or propagate_clause:
+            clauses = self._cps_dispatch_clauses(node, signature, propagate_unmatched, forwards=True)
+            if clauses is not None:
+                result = self._emit_dispatched_handle(
+                    node, clauses, step, signature, (environment, layout, captures), forwards=True, propagates=True
+                )
+                if shared_environment is None:
+                    self._cps_release_handler_environment(environment, layout, captures)
+                return result
         runner = ir.Function(
             self.module,
             ir.FunctionType(outcome_type, (outcome_type, pointer) if captures else (outcome_type,)),
@@ -700,6 +714,7 @@ class RuntimeCPSCodegenMixin(
         saved_locals = self._locals
         saved_types = self._local_semantic_types
         previous_shared_handler = getattr(self, "_cps_shared_handler", None)
+        previous_resume_request, self._cps_resume_request = self._cps_resume_request, None
         self._cps_shared_handler = (layout, captures) if shared_environment is not None else None
         computation = node.children[0]
         source = (
@@ -1083,6 +1098,7 @@ class RuntimeCPSCodegenMixin(
             self._locals = saved_locals
             self._local_semantic_types = saved_types
             self._cps_shared_handler = previous_shared_handler
+            self._cps_resume_request = previous_resume_request
         result = self._builder.call(boundary or runner, (step, environment) if captures else (step,))
         if shared_environment is None:
             self._cps_release_handler_environment(environment, layout, captures)

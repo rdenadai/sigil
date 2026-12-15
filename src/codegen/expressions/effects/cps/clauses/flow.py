@@ -777,6 +777,7 @@ class ClauseFlowCPSCodegenMixin(ClauseLoopCPSCodegenMixin, ClauseCallCPSCodegenM
                 continue
             action = statement if statement.type == ASTType.RESUME_EXPRESSION else statement.children[0]
             if action.type == ASTType.RESUME_EXPRESSION:
+                deferred = precomputed_resume is None and self._cps_resume_request is not None
                 if precomputed_resume is None:
                     operation_type = self._cps_clause_operation_type
                     argument = self._cps_resume_value(action.children[0], operation_type)
@@ -788,10 +789,17 @@ class ClauseFlowCPSCodegenMixin(ClauseLoopCPSCodegenMixin, ClauseCallCPSCodegenM
                     resumed = self._builder.call(
                         self._builder.bitcast(callback, callback_type.as_pointer()), (copied, argument)
                     )
-                    routed = self._builder.call(
-                        runner, (resumed, handler_environment) if handler_environment is not None else (resumed,)
-                    )
-                    self._builder.call(release, (copied,))
+                    if deferred:
+                        if statement.type == ASTType.RETURN_STATEMENT and not owned_names:
+                            held = (
+                                request if owns_request else self._builder.call(self._cps_dispatch_hold(), (request,))
+                            )
+                            return self._cps_request_resume(resumed, copied, request=held)
+                    else:
+                        routed = self._builder.call(
+                            runner, (resumed, handler_environment) if handler_environment is not None else (resumed,)
+                        )
+                        self._builder.call(release, (copied,))
                 else:
                     routed = precomputed_resume
                 captures = [(name, self._builder.load(slot)) for name, slot in self._locals.items()]
@@ -904,6 +912,8 @@ class ClauseFlowCPSCodegenMixin(ClauseLoopCPSCodegenMixin, ClauseCallCPSCodegenM
                 finally:
                     self._builder, self._locals, self._local_semantic_types = saved_builder, saved_locals, saved_types
                     self._cps_shared_handler = saved_shared_handler
+                if deferred:
+                    return self._cps_request_resume(resumed, copied, environment=environment, continuation=continuation)
                 return self._emit_cps_clause_select(routed, environment, continuation, layouts)
             if statement.type == ASTType.RETURN_STATEMENT:
                 semantic_type = self._node_semantic_type(action)
