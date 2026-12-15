@@ -221,7 +221,9 @@ class NormalizeCPSCodegenMixin(StatementCPSCodegenMixin):
         )
 
     def _emit_effectful_record_call(self, record):
-        if record.type != ASTType.RECORD_LITERAL:
+        if record.type != ASTType.RECORD_LITERAL or any(
+            field.type == ASTType.SPREAD_EXPRESSION for field in record.children
+        ):
             return None
         record_type = self._node_semantic_type(record)
         if not isinstance(record_type, RecordType) and not (

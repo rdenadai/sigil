@@ -303,3 +303,34 @@ fn main() -> None:
 """,
         "host 1\nhost 2\n18\n",
     )
+
+
+def test_effectful_record_spread_keeps_fields_that_have_defaults(tmp_path):
+    # docs/examples/02-intermediate/18-destructuring.sl: spread fields replace defaults in source order.
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn pick() -> int32:
+        ...
+
+record Config:
+    name: string = 'default'
+    port: int32 = perform Choice.pick()
+    retries: int32 = 3
+
+fn update(base: Config) -> Config & {Choice}:
+    return Config { port: perform Choice.pick(), ...base, retries: perform Choice.pick() }
+
+fn main() -> None:
+    let name: string = input()
+    let config: Config = handle update(Config { name: name, port: 1, retries: 99 }):
+        effect Choice.pick():
+            print('pick')
+            return resume 443
+    print(config.name)
+    print(config.port)
+    print(config.retries)
+""",
+        "pick\npick\nowned\n1\n443\n",
+        input_data="owned\n",
+    )
