@@ -134,8 +134,8 @@ tests; effect integration is not complete.
   fields need no `_`.
 - List, tuple, and record rest patterns are supported in `match`. Variadic
   tuple patterns require one head and a final rest, as in declarations.
-  An unguarded, irrefutable tuple rest pattern can be the final arm instead of
-  a wildcard; a refutable or guarded final tuple rest pattern is rejected.
+  An unguarded, irrefutable tuple pattern, with or without a rest, can be the
+  final arm instead of a wildcard; a refutable or guarded one is rejected.
   An unguarded rest-only list pattern can also be the final arm.
 - Named record rest uses an explicit destination, for example
   `Config { host, ...rest: ServerSettings }`. The destination must declare
