@@ -327,7 +327,6 @@ class ClauseLoopCPSCodegenMixin:
                     self._synthetic_node_types[id(binding)] = self._node_semantic_type(child)
                     remaining = rename_scope(remaining, name, renamed)
                     child, name = binding, renamed
-                    steps = [child, *remaining]
                 kind = self._node_semantic_type(child)
                 if (kind in {BOOL, INT32, INT64} or self._cps_owned_value_type(kind)) and (
                     self._cps_clause_immediate_condition(child.children[0])
@@ -344,7 +343,7 @@ class ClauseLoopCPSCodegenMixin:
                     emit_steps(remaining, target, suffix, child_owned, scope_start)
                     self._locals, self._local_semantic_types = saved_locals, saved_types
                     return
-                suspend([*steps, *suffix], owned)
+                suspend([child, *preserve_scope(remaining), *suffix], owned)
                 return
             if child.type == ASTType.ASSIGNMENT_EXPRESSION:
                 self._emit_assignment(child)

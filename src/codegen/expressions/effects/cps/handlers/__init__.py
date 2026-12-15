@@ -13,6 +13,16 @@ class HandlerSignatureCPSCodegenMixin:
             return set()
         return {name for name, (_, slot) in shared[1].items() if self._locals.get(name) is slot}
 
+    def _cps_alias_shared_captures(self, aliases):
+        """Give each target name the environment field recorded for its source name."""
+        shared = getattr(self, "_cps_shared_handler", None)
+        if shared is None:
+            return
+        layout, fields = shared
+        moved = {target: fields[source] for source, target in aliases.items() if source in fields}
+        if moved:
+            self._cps_shared_handler = (layout, {**fields, **moved})
+
     def _cps_rebind_shared_captures(self, environment, names):
         shared = getattr(self, "_cps_shared_handler", None)
         if shared is None or environment is None or not names:

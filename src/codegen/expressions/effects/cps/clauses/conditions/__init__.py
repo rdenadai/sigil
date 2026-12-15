@@ -139,14 +139,15 @@ class ClauseConditionCPSCodegenMixin:
             return self._emit_cps_clause_stage(
                 statements[1:], runner, request, layouts, owns_request=owns_request, **options
             )
-        # Keep the existing path when an arm can hide a capture needed by the suffix.
+        # An arm can hide a capture that the suffix or an enclosing loop still needs.
         shadowed = any(
             child.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}
             and child.value.name in self._locals
             for arm in arms
             for child in self._nodes(arm.children)
         )
-        if shadowed and statements[1:]:
+        exits = any(options.get(key) is not None for key in ("on_fallthrough", "on_continue", "on_break"))
+        if shadowed and (statements[1:] or exits):
             return self._emit_cps_clause_shadowed_condition(
                 statements, arms, runner, request, layouts, owns_request, options
             )
@@ -185,6 +186,10 @@ class ClauseConditionCPSCodegenMixin:
         }
         prefix = f".sigil.effect.clause.scope.{len(self.module.globals)}"
         aliases = {name: f"{prefix}.{index}" for index, name in enumerate(sorted(shadowed))}
+        restored_names = {alias: name for name, alias in aliases.items()}
+        saved_shared = getattr(self, "_cps_shared_handler", None)
+        shared_names = self._cps_shared_capture_names()
+        self._cps_alias_shared_captures({name: alias for name, alias in aliases.items() if name in shared_names})
         managed = options.get("managed_names", frozenset()) | options.get("owned_names", frozenset())
         for name, alias in aliases.items():
             self._locals[alias] = self._locals[name]
@@ -207,6 +212,8 @@ class ClauseConditionCPSCodegenMixin:
 
             def exit_branch(current_managed, current_owned):
                 current_locals, current_types = self._locals, self._local_semantic_types
+                current_shared = getattr(self, "_cps_shared_handler", None)
+                self._cps_alias_shared_captures(restored_names)
                 for name in current_owned:
                     self._release_managed(self._builder.load(current_locals[name]), current_types[name])
                 self._locals = {name: current_locals[aliases.get(name, name)] for name in saved_locals}
@@ -219,11 +226,14 @@ class ClauseConditionCPSCodegenMixin:
                     return callback(restored, frozenset())
                 finally:
                     self._locals, self._local_semantic_types = current_locals, current_types
+                    self._cps_shared_handler = current_shared
 
             return exit_branch
 
         def fallthrough(current_managed, current_owned):
             current_locals, current_types = self._locals, self._local_semantic_types
+            current_shared = getattr(self, "_cps_shared_handler", None)
+            self._cps_alias_shared_captures(restored_names)
             for name in current_owned:
                 self._release_managed(self._builder.load(current_locals[name]), current_types[name])
             self._locals = {name: current_locals[aliases.get(name, name)] for name in saved_locals}
@@ -253,6 +263,7 @@ class ClauseConditionCPSCodegenMixin:
                 )
             finally:
                 self._locals, self._local_semantic_types = current_locals, current_types
+                self._cps_shared_handler = current_shared
 
         outcome = runner.function_type.return_type
         result_slot = self._entry_alloca(outcome, "clause.scope.result")
@@ -282,6 +293,7 @@ class ClauseConditionCPSCodegenMixin:
             self._builder.store(result, result_slot)
             self._builder.branch(merge)
         self._locals, self._local_semantic_types = saved_locals, saved_types
+        self._cps_shared_handler = saved_shared
         self._builder.position_at_end(merge)
         for name in options.get("owned_names", frozenset()):
             self._release_managed(self._builder.load(self._locals[name]), self._local_semantic_types[name])

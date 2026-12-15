@@ -136,3 +136,168 @@ fn main() -> None:
 """.replace("EXIT", exit_statement),
         expected,
     )
+
+
+def test_shadow_after_suspended_declaration_stays_in_branch(tmp_path: Path) -> None:
+    # docs/examples/04-expert/20-effects.sl: a suspended declaration preserves lexical scope.
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn first() -> int32:
+        ...
+    fn second() -> int32:
+        ...
+    fn third() -> int32:
+        ...
+
+fn choose() -> int32 & {Choice}:
+    let result: int32 = perform Choice.first()
+    print(result)
+    return result
+
+fn route(flags: list[bool]) -> int32 & {Choice}:
+    return handle choose():
+        effect Choice.first():
+            let value: int32 = 42
+            for flag in flags:
+                if flag:
+                    let selected: int32 = perform Choice.second()
+                    print(value + selected)
+                    let value: int32 = perform Choice.third()
+                    resume value
+                print(value)
+            return 9
+
+fn main() -> None:
+    let flags: list[bool] = [true, true]
+    let result: int32 = handle route(flags):
+        effect Choice.first() => resume 0
+        effect Choice.second() => resume 1
+        effect Choice.third() => resume 2
+    print(result)
+""",
+        "43\n2\n42\n43\n2\n42\n9\n",
+    )
+
+
+@pytest.mark.parametrize(
+    ("exit_statement", "expected"),
+    [("continue", "42\n1\n42\n42\n9\n"), ("break", "42\n1\n42\n9\n"), ("print(0)", "42\n1\n0\n42\n42\n9\n")],
+)
+def test_final_branch_exit_restores_shadowed_capture(tmp_path: Path, exit_statement: str, expected: str) -> None:
+    # docs/examples/04-expert/20-effects.sl: a branch that ends the loop body restores captures.
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn first() -> int32:
+        ...
+    fn second() -> int32:
+        ...
+
+fn choose() -> int32 & {Choice}:
+    return perform Choice.first()
+
+fn route(flags: list[bool]) -> int32 & {Choice}:
+    return handle choose():
+        effect Choice.first():
+            let value: int32 = 42
+            for flag in flags:
+                print(value)
+                let selected: int32 = perform Choice.second()
+                resume selected
+                if flag:
+                    let value: int32 = perform Choice.second()
+                    print(value)
+                    resume value
+                    EXIT
+            print(value)
+            return 9
+
+fn main() -> None:
+    let flags: list[bool] = [true, false]
+    let result: int32 = handle route(flags):
+        effect Choice.first() => resume 0
+        effect Choice.second() => resume 1
+    print(result)
+""".replace("EXIT", exit_statement),
+        expected,
+    )
+
+
+@pytest.mark.parametrize(("flag", "expected"), [("true", "1\n43\n5\n"), ("false", "43\n5\n")])
+def test_shared_capture_survives_shadowing_branch(tmp_path: Path, flag: str, expected: str) -> None:
+    # docs/examples/04-expert/20-effects.sl: handler state outlives a suspended branch that shadows it.
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn first() -> int32:
+        ...
+    fn second() -> int32:
+        ...
+
+fn choose() -> int32 & {Choice}:
+    return perform Choice.first()
+
+fn route(flag: bool) -> int32 & {Choice}:
+    let count: int32 = 42
+    let result: int32 = handle choose():
+        effect Choice.first():
+            if flag:
+                let count: int32 = perform Choice.second()
+                print(count)
+            count := count + 1
+            return resume 5
+    print(count)
+    return result
+
+fn main() -> None:
+    let result: int32 = handle route(FLAG):
+        effect Choice.first() => resume 0
+        effect Choice.second() => resume 1
+    print(result)
+""".replace("FLAG", flag),
+        expected,
+    )
+
+
+@pytest.mark.parametrize(("exit_statement", "expected"), [("continue", "1\n54\n9\n"), ("break", "1\n53\n9\n")])
+def test_shared_capture_survives_shadowing_loop_exit(tmp_path: Path, exit_statement: str, expected: str) -> None:
+    # docs/examples/04-expert/20-effects.sl: loop exits keep handler state shared.
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn first() -> int32:
+        ...
+    fn second() -> int32:
+        ...
+
+fn choose() -> int32 & {Choice}:
+    return perform Choice.first()
+
+fn route(flags: list[bool]) -> int32 & {Choice}:
+    let count: int32 = 42
+    let result: int32 = handle choose():
+        effect Choice.first():
+            for flag in flags:
+                let selected: int32 = perform Choice.second()
+                resume selected
+                if flag:
+                    let count: int32 = perform Choice.second()
+                    print(count)
+                    resume count
+                    EXIT
+                count := count + 1
+            count := count + 10
+            return 9
+    print(count)
+    return result
+
+fn main() -> None:
+    let flags: list[bool] = [false, true, false]
+    let result: int32 = handle route(flags):
+        effect Choice.first() => resume 0
+        effect Choice.second() => resume 1
+    print(result)
+""".replace("EXIT", exit_statement),
+        expected,
+    )
