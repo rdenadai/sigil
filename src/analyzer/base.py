@@ -119,6 +119,7 @@ class AnalyzerBase(NodeVisitor):
         self._constructor_initialized_fields: set[str] | None = None
         self._constructor_assigned_fields: set[str] | None = None
         self._constructor_explicit_fields: set[str] | None = None
+        self._receiver_aliases: dict[int, VariableSymbol] = {}
         self._checking_assignment_target = False
         self._loop_depth = 0
         self._class_stack: list[Any] = []

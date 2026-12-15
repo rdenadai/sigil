@@ -554,6 +554,8 @@ class ExpressionAnalyzerMixin(
             self._raise_error("Cannot initialize an initialized variable with '='", node)
         if assignment_operator == ":=" and not symbol.is_initialized:
             self._raise_error("Cannot reassign an uninitialized variable with ':='", node)
+        if isinstance(symbol, VariableSymbol):
+            self._track_receiver_aliases([(symbol, right)])
         right_type = self._node_type(right)
         if (
             isinstance(symbol, VariableSymbol)

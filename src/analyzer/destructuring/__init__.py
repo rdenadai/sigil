@@ -189,8 +189,7 @@ class DestructuringAnalyzerMixin:
         self._validate_destructuring_literals(value, node)
         bindings: dict[str, tuple[SemanticType, ASTNode]] = {}
         self._destructuring_bindings(pattern, self._node_type(value), bindings)
-        if self._constructor_initialized_fields is not None:
-            self._check_constructor_pattern_reads(pattern, value)
+        self._check_constructor_pattern_reads(pattern, value)
         constants = self._destructuring_constant_values(pattern, value)
         sources = self._destructuring_sources(pattern, value)
         for name, (binding_type, leaf) in bindings.items():
@@ -222,12 +221,12 @@ class DestructuringAnalyzerMixin:
             if not self._function_return_types:
                 symbol.codegen_name = qualified_codegen_name(getattr(self, "_module_namespace", None), name)
             self.current_scope.define(name, symbol)
+            self._track_receiver_aliases([(symbol, source)])
         node.metadata["destructuring_names"] = tuple(bindings)
 
     def _visit_DestructuringAssignment(self: SemanticAnalyzer, node: ASTNode) -> None:  # type: ignore[misc]
         value, pattern = node.children
         errors_before = len(self.diagnostics)
-
         previous_expected = getattr(self, "_expected_expression_type")
         self._expected_expression_type = self._destructuring_expected_type(pattern, value)
         try:
@@ -272,6 +271,7 @@ class DestructuringAnalyzerMixin:
                 self._raise_error(f"Cannot assign {value_type} to {symbol.type}", leaf)
             leaf.metadata["resolved_symbol"] = symbol
             targets.append((name, symbol))
+        self._track_destructured_receivers(targets, pattern, value)
         for name, symbol in targets:
             symbol.reassigned = True
             symbol.compile_time_integer = constants.get(name)

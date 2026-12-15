@@ -214,6 +214,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             self._callable_binding_bodies[id(symbol)] = self._function_body_stack[-1]
         if not self._function_return_types:
             symbol.codegen_name = qualified_codegen_name(getattr(self, "_module_namespace", None), name)
+        self._track_receiver_aliases([(symbol, value)])
         self.current_scope.define(name, symbol)
         node.metadata["declared_symbol"] = symbol
         self._record_type(node, declared)
@@ -897,6 +898,8 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             initial = set(self._constructor_initialized_fields or set())
             assigned_initial = set(self._constructor_assigned_fields or set())
             explicit_initial = set(self._constructor_explicit_fields or set())
+            aliases_initial = dict(self._receiver_aliases)
+            aliases = dict(aliases_initial)
             branch_states = []
             assigned_states = []
             explicit_states = []
@@ -910,6 +913,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                 self._constructor_initialized_fields = set(initial)
                 self._constructor_assigned_fields = set(assigned_initial)
                 self._constructor_explicit_fields = set(explicit_initial)
+                self._receiver_aliases = dict(aliases_initial)
             for symbol, value in zip(symbols, remaining_values, strict=True):
                 symbol.compile_time_integer = value
             condition = branch.value if branch.type != ASTType.ELSE_STATEMENT else None
@@ -926,6 +930,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                 branch_states.append(set(self._constructor_initialized_fields or set()))
                 assigned_states.append(set(self._constructor_assigned_fields or set()))
                 explicit_states.append(set(self._constructor_explicit_fields or set()))
+                aliases |= self._receiver_aliases
             literal = (
                 str(condition.value).lower()
                 if condition is not None and condition.type == ASTType.BOOLEAN_LITERAL
@@ -940,6 +945,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
         if remaining:
             outcomes.append(remaining_values)
         if in_constructor:
+            self._receiver_aliases = aliases
             if not any(branch.type == ASTType.ELSE_STATEMENT for branch in node.children):
                 branch_states.append(initial)
                 assigned_states.append(assigned_initial)
@@ -974,6 +980,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
         self._leave_scope(previous_scope)
 
     def _visit_LoopStatement(self, node: ASTNode) -> None:
+        self._track_loop_receiver_aliases(node.children)
         if node.value is not None:
             condition = self._safe_visit(node.value)
             if not isinstance(self._node_type(condition), UnknownType) and self._node_type(condition) != BOOL:
@@ -1001,6 +1008,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
     def _visit_ForStatement(self, node: ASTNode) -> None:
         iterators = node.value if isinstance(node.value, list) else []
         iterable_index = len(iterators)
+        self._track_loop_receiver_aliases(node.children[iterable_index + 1 :])
         iterable = node.children[iterable_index]
         iterable_node = self._safe_visit(iterable)
         iterable_type = self._node_type(iterable_node)

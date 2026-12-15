@@ -517,67 +517,78 @@ class MemberExpressionAnalyzerMixin:
         ):
             self._raise_error(f"Field '{field.value}' read before constructor initialization", field)
 
+    def _may_be_receiver(self: Any, value: ASTNode, names: frozenset[str] = frozenset()) -> bool:
+        """Report whether an expression can evaluate to the object under construction."""
+        if value.type == ASTType.IDENTIFIER:
+            symbol = self.current_scope.lookup(str(value.value))
+            return value.value == "self" or value.value in names or id(symbol) in self._receiver_aliases
+        if value.type == ASTType.TERNARY_EXPRESSION:
+            condition, *arms = value.children
+            if condition.type == ASTType.BOOLEAN_LITERAL:
+                arms = arms[:1] if str(condition.value).lower() == "true" else arms[1:]
+            return any(self._may_be_receiver(arm, names) for arm in arms)
+        if value.type == ASTType.COALESCE_EXPRESSION:
+            return any(self._may_be_receiver(child, names) for child in value.children)
+        if value.type == ASTType.ASSIGNMENT_EXPRESSION:
+            return self._may_be_receiver(value.children[1], names)
+        if value.type == ASTType.MATCH_EXPRESSION:
+            return any(self._may_be_receiver(arm.children[-1], names) for arm in value.children if arm.children)
+        return False
+
+    def _track_receiver_aliases(self: Any, bindings: list[tuple[VariableSymbol, ASTNode | None]]) -> None:
+        """Record bindings of the receiver; forget one only when every later read sees the new value."""
+        if self._constructor_initialized_fields is None:
+            return
+        receivers = [value is not None and self._may_be_receiver(value) for _, value in bindings]
+        for (symbol, _), receiver in zip(bindings, receivers, strict=True):
+            if receiver:
+                self._receiver_aliases[id(symbol)] = symbol
+            elif self.current_scope.symbols.get(symbol.name) is symbol:
+                self._receiver_aliases.pop(id(symbol), None)
+
+    def _track_destructured_receivers(
+        self: Any, targets: list[tuple[str, VariableSymbol]], pattern: ASTNode, value: ASTNode
+    ) -> None:
+        sources = self._destructuring_sources(pattern, value)
+        self._track_receiver_aliases([(symbol, sources.get(name)) for name, symbol in targets])
+
+    def _track_loop_receiver_aliases(self: Any, body: list[ASTNode]) -> None:
+        """Include bindings that a previous iteration may have pointed at the receiver."""
+        if self._constructor_initialized_fields is None:
+            return
+        nodes = list(body)
+        for node in nodes:
+            nodes.extend(child for child in node.children if isinstance(child, ASTNode))
+            if isinstance(node.value, ASTNode):
+                nodes.append(node.value)
+        bindings: list[tuple[str, ASTNode]] = []
+        for node in nodes:
+            if node.type == ASTType.ASSIGNMENT_EXPRESSION and node.children[0].type == ASTType.IDENTIFIER:
+                bindings.append((str(node.children[0].value), node.children[1]))
+            elif node.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION} and node.children:
+                bindings.append((node.value.name, node.children[0]))
+            elif node.type in {ASTType.DESTRUCTURING_DECLARATION, ASTType.DESTRUCTURING_ASSIGNMENT}:
+                bindings.extend(self._destructuring_sources(node.children[1], node.children[0]).items())
+        names: frozenset[str] = frozenset()
+        while added := {name for name, value in bindings if name not in names and self._may_be_receiver(value, names)}:
+            names |= added
+        for name in names:
+            symbol = self.current_scope.lookup(name)
+            if isinstance(symbol, VariableSymbol):
+                self._receiver_aliases[id(symbol)] = symbol
+
     def _check_constructor_pattern_reads(self: Any, pattern: ASTNode, value: ASTNode) -> None:
         pending = [(pattern, value)]
         while pending:
             selected, source = pending.pop()
-            if source.type == ASTType.IDENTIFIER and self._function_body_stack:
-                function = self._function_body_stack[-1]
-                body = function.children
-                for index, statement in enumerate(body):
-                    if (
-                        statement.type == ASTType.DESTRUCTURING_DECLARATION
-                        and statement.children[0] is source
-                        and index
-                    ):
-                        symbol = self.current_scope.lookup(str(source.value))
-                        for previous in reversed(body[:index]):
-                            if (
-                                previous.type == ASTType.ASSIGNMENT_EXPRESSION
-                                and previous.children[0].type == ASTType.IDENTIFIER
-                                and previous.children[0].metadata.get("resolved_symbol") is symbol
-                                and previous.children[1].type == ASTType.IDENTIFIER
-                            ):
-                                origin = self.current_scope.lookup(str(previous.children[1].value))
-                                if isinstance(origin, VariableSymbol) and not origin.reassigned:
-                                    source = previous.children[1]
-                                break
-                            called = self.current_scope.lookup(str(previous.value))
-                            if (
-                                previous.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}
-                                and previous.children
-                                and previous.children[0].type == ASTType.IDENTIFIER
-                            ):
-                                continue
-                            if not (
-                                previous.type == ASTType.CALL_EXPRESSION
-                                and previous.value == "print"
-                                and isinstance(called, FunctionSymbol)
-                                and called.is_builtin
-                                and all(child.type == ASTType.IDENTIFIER for child in previous.children)
-                            ):
-                                break
-                        break
-            if (
-                source.type == ASTType.IDENTIFIER
-                and (
-                    self._resolves_to_receiver(source.value)
-                    or isinstance(self.current_scope.lookup(str(source.value)), VariableSymbol)
-                    and self.current_scope.lookup(str(source.value)).reassigned
-                )
-                and selected.metadata.get("class_pattern")
-            ):
-                for field in selected.children:
-                    self._check_constructor_field_read(field)
+            if selected.metadata.get("class_pattern"):
+                if self._may_be_receiver(source):
+                    for field in selected.children:
+                        self._check_constructor_field_read(field)
             elif selected.type == ASTType.TUPLE_PATTERN and source.type == ASTType.TUPLE_LITERAL:
                 pending.extend(reversed(list(zip(selected.children, source.children))))
-            elif source.type == ASTType.TERNARY_EXPRESSION:
-                condition = source.children[0]
-                if condition.type == ASTType.BOOLEAN_LITERAL:
-                    index = 1 if str(condition.value).lower() == "true" else 2
-                    pending.append((selected, source.children[index]))
-                else:
-                    pending.extend((selected, child) for child in source.children[1:])
+            elif selected.type == ASTType.TUPLE_PATTERN and source.type == ASTType.TERNARY_EXPRESSION:
+                pending.extend((selected, child) for child in source.children[1:])
 
     def _validate_class_member_visibility(
         self,
