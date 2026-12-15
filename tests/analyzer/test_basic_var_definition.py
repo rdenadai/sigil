@@ -138,7 +138,7 @@ def test_simple_analyzer_const_declaration_no_type():
                 let a: int64 = 10000000000000000000
             """
             ),
-            "SemanticError: Value 10000000000000000000 out of range for int64 at line 2, column 8",
+            "SemanticError: Value 10000000000000000000 out of range for int64 at line 2, column 19",
         ),
         (
             dedent(

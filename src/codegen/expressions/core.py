@@ -31,6 +31,7 @@ from src.analyzer.types import (
     TupleType,
     UnionType,
 )
+from src.analyzer.unary_ternary import signed_integer_literal
 from src.lexer.token import TokenKeyword, TokenOperator
 from src.parser.schema import ASTNode, ASTType
 from src.lexer.scanners import decode_char_literal
@@ -678,6 +679,9 @@ class CoreCodegenMixin:
         if node.type == ASTType.LAMBDA_EXPRESSION:
             return self._emit_lambda(node)
         if node.type == ASTType.UNARY_EXPRESSION:
+            number = None if node.metadata.get("negate_custom_payload") else signed_integer_literal(node)
+            if number is not None and semantic_type in _WIDENING_SCALARS:
+                return ir.Constant(llvm_type, float(number) if semantic_type in {FLOAT32, FLOAT64} else number)
             return self._emit_unary_expression(node, semantic_type)
         if node.type == ASTType.TERNARY_EXPRESSION:
             return self._emit_ternary_expression(node, semantic_type)

@@ -330,9 +330,6 @@ fn main() -> None:
     "source",
     [
         """fn main() -> None:
-    let value: int32 = -2147483648
-""",
-        """fn main() -> None:
     let value: int8 = 127
     value++
 """,
@@ -366,6 +363,7 @@ def test_postfix_overflow_traps(tmp_path: Path, source: str) -> None:
     result = _run_and_capture(tmp_path, source)
 
     assert result.returncode != 0, f"{result.returncode=}, {result.stdout=}, {result.stderr=}"
+    assert "Traceback" not in result.stderr
 
 
 def test_array_ternary_call_releases_managed_elements(tmp_path: Path) -> None:

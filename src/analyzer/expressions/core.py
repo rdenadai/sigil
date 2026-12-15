@@ -140,7 +140,18 @@ class ExpressionAnalyzerMixin(
             else:
                 if any(0xD800 <= ord(character) <= 0xDFFF for character in decoded):
                     self._raise_error("string literal cannot contain Unicode surrogates", node)
+        elif node.type == ASTType.INTEGER_LITERAL:
+            return self._record_integer_constant(node)
         return self._record_type(node, LITERAL_TYPES[node.type]) and node
+
+    def _record_integer_constant(self, node: ASTNode) -> ASTNode:
+        """Type a literal, or a signed literal, by whether its value fits ``int32``."""
+        number = self._constant_integer(node)
+        if number is None or -(2**31) <= number < 2**31:
+            return self._record_type(node, INT32) and node
+        if not -(2**63) <= number < 2**63 and not node.metadata.get("signed_literal_operand"):
+            self._raise_error(f"Value {number} out of range for {INT64}", node)
+        return self._record_type(node, INT64) and node
 
     _visit_BooleanLiteral = _visit_literal
     _visit_ByteLiteral = _visit_literal

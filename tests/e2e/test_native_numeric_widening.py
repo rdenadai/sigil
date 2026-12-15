@@ -354,3 +354,24 @@ fn main() -> None:
 )
 def test_narrow_numbers_widen_where_a_wider_type_is_expected(tmp_path, source, expected):
     run_with_asan(tmp_path, source, expected)
+
+
+@pytest.mark.parametrize(
+    ("statements", "expected"),
+    [
+        pytest.param("let v: int64 = -5\nprint(v)", "-5", id="negative"),
+        pytest.param("let v: int64 = -9223372036854775808\nprint(v)", "-9223372036854775808", id="int64_minimum"),
+        pytest.param("let v: int32 = -2147483648\nprint(v)", "-2147483648", id="int32_minimum"),
+        pytest.param("let v: int8 = -128\nprint(v)", "-128", id="int8_minimum"),
+        pytest.param("let v: int64 = -(-5000000000)\nprint(v)", "5000000000", id="repeated_sign"),
+        pytest.param("let v: float64 = -5000000000\nprint(v == float64(-5000000000.0))", "true", id="float"),
+        pytest.param("let v: list[int64] = [-5000000000, 1]\nprint(v)", "[-5000000000, 1]", id="list"),
+        pytest.param("let v: int64 = len('a') == 1 ? -5000000000 : 1\nprint(v)", "-5000000000", id="ternary"),
+        pytest.param("let v: int64 = 1\nprint(v - 5000000000)", "-4999999999", id="operand"),
+        pytest.param("print(int64(-5000000000))", "-5000000000", id="cast"),
+        pytest.param("print(5000000000)\nprint(-5000000000)", "5000000000\n-5000000000", id="untyped"),
+    ],
+)
+def test_integer_literals_keep_their_value(tmp_path, statements, expected):
+    body = "".join(f"    {line}\n" for line in statements.splitlines())
+    run_with_asan(tmp_path, f"fn main() -> None:\n{body}", f"{expected}\n")
