@@ -1283,20 +1283,12 @@ class NormalizeCPSCodegenMixin(StatementCPSCodegenMixin):
         ):
             left, right = expression.children
             if statement.type != ASTType.RETURN_STATEMENT:
-                name = (
-                    f".sigil.effect.short.value.{position}"
-                    if statement.type == ASTType.ASSIGNMENT_EXPRESSION
-                    else statement.value.name
-                )
+                # The right operand must still read an outer binding of the declared name.
+                name = f".sigil.effect.short.value.{position}"
                 temp = f".sigil.effect.short.{position}"
                 identifier = ASTNode(ASTType.IDENTIFIER, name, token=statement.token)
                 reference = ASTNode(ASTType.IDENTIFIER, temp, token=right.token)
-                declaration = (
-                    ASTDeclaration(name, None) if statement.type == ASTType.ASSIGNMENT_EXPRESSION else statement.value
-                )
-                binding = ASTNode(
-                    ASTType.VARIABLE_DECLARATION, declaration, [left], statement.token, dict(statement.metadata)
-                )
+                binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [left], statement.token)
                 staged = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(temp, None), [right], right.token)
                 for node in (identifier, reference, binding, staged):
                     self._synthetic_node_types[id(node)] = BOOL
@@ -1309,18 +1301,18 @@ class NormalizeCPSCodegenMixin(StatementCPSCodegenMixin):
                 other = ASTNode(
                     ASTType.ELSE_STATEMENT, children=[] if expression.value == TokenKeyword.AND else evaluated
                 )
-                result = [binding, ASTNode(ASTType.CONDITIONAL_STATEMENT, children=[taken, other])]
-                if statement.type == ASTType.ASSIGNMENT_EXPRESSION:
-                    result.append(
-                        ASTNode(
-                            statement.type,
-                            statement.value,
-                            [statement.children[0], identifier],
-                            statement.token,
-                            dict(statement.metadata),
-                        )
-                    )
-                return result
+                rewritten = ASTNode(
+                    statement.type,
+                    statement.value,
+                    [statement.children[0], identifier]
+                    if statement.type == ASTType.ASSIGNMENT_EXPRESSION
+                    else [identifier],
+                    statement.token,
+                    dict(statement.metadata),
+                )
+                self._synthetic_node_types[id(rewritten)] = self._node_semantic_type(statement)
+                self._analysis["node_types"][id(rewritten)] = self._node_semantic_type(statement)
+                return [binding, ASTNode(ASTType.CONDITIONAL_STATEMENT, children=[taken, other]), rewritten]
             returned = ASTNode(ASTType.RETURN_STATEMENT, children=[right], token=statement.token)
             evaluated = self._cps_normalize_statement(returned, f"{position}.short") or [returned]
             literal = ASTNode(ASTType.BOOLEAN_LITERAL, expression.value == TokenKeyword.OR, token=expression.token)
