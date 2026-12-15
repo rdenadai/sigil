@@ -3,6 +3,7 @@ from textwrap import dedent
 import pytest
 
 from src.analyzer import SemanticAnalyzer
+from src.analyzer.schema import SemanticError
 from src.analyzer.types import ArrayType, INT8
 from src.lexer import Lexer
 from src.parser import Parser
@@ -217,3 +218,21 @@ def test_static_array_contains_rejects_nested_arrays() -> None:
                 let present: bool = values.contains(![1])
             """
         )
+
+
+@pytest.mark.parametrize("operator", ["and", "or"])
+def test_array_length_is_unknown_after_conditional_assignment(operator: str) -> None:
+    source = f"""let flag: bool = false
+let size: int32 = 3
+let checked = flag {operator} ((size := 5) > 0)
+
+fn consume(values: array[int32, size]) -> int32:
+    return 1
+
+fn main() -> None:
+    let values: array[int32, 3] = ![1, 2, 3]
+    print(consume(values))
+"""
+    # A second diagnostic would mean the signature used the conditional value.
+    with pytest.raises(SemanticError, match="non-negative compile-time integer"):
+        analyze(source)

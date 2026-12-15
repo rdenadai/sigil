@@ -517,38 +517,33 @@ class DestructuringAnalyzerMixin:
             return None
         return False
 
+    def _forget_conditional_constants(self: SemanticAnalyzer, before: dict[str, int]) -> None:  # type: ignore[misc]
+        """Keep only constants that an expression which may not run leaves unchanged."""
+        after = self._top_level_compile_time_values
+        changed = {name for name in before.keys() | after.keys() if before.get(name) != after.get(name)}
+        after.clear()
+        after.update({name: number for name, number in before.items() if name not in changed})
+        self._predeclare_unknown_names.update(changed)
+
     def _predeclare_destructuring_constants(self: SemanticAnalyzer, pattern: ASTNode, value: ASTNode) -> dict[str, int]:  # type: ignore[misc]
         if value.type == ASTType.LAMBDA_EXPRESSION:
             return {}
         if value.type == ASTType.MATCH_EXPRESSION:
             self._predeclare_match_constants(value)
             return {}
-        if (
-            value.type == ASTType.LOGICAL_EXPRESSION
-            and value.value in {TokenKeyword.AND, TokenKeyword.OR}
-            and value.children[0].type == ASTType.BOOLEAN_LITERAL
-        ):
-            has_junction = self._predeclare_junction_result(value.children[1], set())
-            left = str(value.children[0].value).lower()
-            short_circuits = (
-                value.value == TokenKeyword.AND and left == "false" or value.value == TokenKeyword.OR and left == "true"
-            )
-            if has_junction is False and short_circuits:
+        if value.type == ASTType.LOGICAL_EXPRESSION and value.value in {TokenKeyword.AND, TokenKeyword.OR}:
+            left, right = value.children
+            known = str(left.value).lower() if left.type == ASTType.BOOLEAN_LITERAL else None
+            skips = known == ("false" if value.value == TokenKeyword.AND else "true")
+            junctions = {self._predeclare_junction_result(child, set()) for child in value.children}
+            if junctions == {False} and skips:
                 return {}
-            if has_junction is None and short_circuits:
-                short_circuit_before = self._top_level_compile_time_values.copy()
-                self._predeclare_destructuring_constants(ASTNode(type=ASTType.WILDCARD_PATTERN), value.children[1])
-                after = self._top_level_compile_time_values
-                changed = {
-                    name
-                    for name in short_circuit_before.keys() | after.keys()
-                    if short_circuit_before.get(name) != after.get(name)
-                }
-                self._top_level_compile_time_values.clear()
-                self._top_level_compile_time_values.update(
-                    {name: number for name, number in short_circuit_before.items() if name not in changed}
-                )
-                self._predeclare_unknown_names.update(changed)
+            # Junction operands never short circuit, so both sides then run unconditionally.
+            if True not in junctions and (skips or known is None):
+                self._predeclare_destructuring_constants(ASTNode(type=ASTType.WILDCARD_PATTERN), left)
+                left_values = self._top_level_compile_time_values.copy()
+                self._predeclare_destructuring_constants(ASTNode(type=ASTType.WILDCARD_PATTERN), right)
+                self._forget_conditional_constants(left_values)
                 return {}
         if value.type in {ASTType.COALESCE_EXPRESSION, ASTType.SAFE_MEMBER_EXPRESSION}:
             wildcard = ASTNode(type=ASTType.WILDCARD_PATTERN)
@@ -559,15 +554,8 @@ class DestructuringAnalyzerMixin:
                 snapshots.append((self._top_level_compile_time_values.copy(), self._predeclare_unknown_names.copy()))
             self._predeclare_destructuring_constants(wildcard, value)
             for conditional_before, before_unknown in reversed(snapshots):
-                after = self._top_level_compile_time_values
-                changed = {
-                    name
-                    for name in conditional_before.keys() | after.keys()
-                    if conditional_before.get(name) != after.get(name)
-                }
-                after.clear()
-                after.update({name: number for name, number in conditional_before.items() if name not in changed})
-                self._predeclare_unknown_names.update(before_unknown | changed)
+                self._forget_conditional_constants(conditional_before)
+                self._predeclare_unknown_names.update(before_unknown)
             return {}
         if value.type == ASTType.CHAINED_COMPARISON_EXPRESSION:
             previous = None
