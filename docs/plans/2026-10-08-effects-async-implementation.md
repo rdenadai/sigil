@@ -112,7 +112,9 @@ another handler safely. Hand-written C callbacks that visit children directly
 stay bounded by the native stack; `tests/test_effect_runtime_depth.py` covers
 both forms.
 Effectful body loops still emit one native frame per iteration, so unbounded
-iteration counts remain a stack limit outside this gate.
+iteration counts remain a stack limit outside this gate. The
+[stack-bounded dispatch plan](2026-12-15-effects-stack-bounded-dispatch.md)
+tracks that work.
 
 ### Remaining release work
 

@@ -281,7 +281,8 @@ only operations covered by that handler, and has no `try` or nested handler.
 Otherwise each resume may keep a native frame: a loop with `finally` whose
 handler forwards other operations completes 50,000 iterations with the default
 8 MiB stack but overflows at 200,000. Bounding it requires reifying the pending
-resumes as a clonable frame.
+resumes as a clonable frame. That work continues in the
+[stack-bounded dispatch plan](../plans/2026-12-15-effects-stack-bounded-dispatch.md).
 Calls through mutable callable bindings
 that may be reassigned currently require explicit arguments: the compiler
 conservatively rejects omitted defaults rather than using a stale target's
