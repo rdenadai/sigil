@@ -376,6 +376,10 @@ class RecordCodegenMixin:
                 and source_type.name.startswith("set[")
                 and kind.name.startswith("set[")
                 and source_type != kind
+                or not spread
+                and isinstance(source_type, TupleType)
+                and isinstance(kind, TupleType)
+                and source_type != kind
             ):
                 kind = source_type
             raw = self._emit_expression(source, kind)
@@ -402,6 +406,9 @@ class RecordCodegenMixin:
                         and source_type.name.startswith("list[")
                         and field_type.name.startswith("list[")
                         and source_type.element != field_type.element
+                        or isinstance(source_type, TupleType)
+                        and isinstance(field_type, TupleType)
+                        and source_type != field_type
                     ):
                         field_value = self._prepare_destructuring_assignment_value(field_value, source_type, field_type)
                         converted_owner = field_value

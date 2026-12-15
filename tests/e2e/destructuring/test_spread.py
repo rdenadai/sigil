@@ -10,6 +10,49 @@ pytestmark = [
 ]
 
 
+def test_list_spread_converts_nested_tuple_element(tmp_path):
+    run_asan(
+        tmp_path,
+        """fn main() -> None:
+    let source: list[tuple[list[int32]]] = [([1],)]
+    let result: list[tuple[list[float32]]] = [...source]
+    let (item,) = result.get(0)
+    print(item.get(0) == 1.0)
+""",
+        "true\n",
+    )
+
+
+def test_list_spread_converts_variadic_tuple_element(tmp_path):
+    run_asan(
+        tmp_path,
+        """fn main() -> None:
+    let item: tuple[int32, ...] = (1, 2)
+    let source: list[tuple[int32, ...]] = [item]
+    let result: list[tuple[float32, ...]] = [...source]
+    let (head, ...tail) = result.get(0)
+    print(head == 1.0)
+""",
+        "true\n",
+    )
+
+
+def test_record_spread_converts_fixed_tuple_override(tmp_path):
+    run_asan(
+        tmp_path,
+        """record Box:
+    values: tuple[int32, ...]
+fn main() -> None:
+    let base = Box { values: (0,) }
+    let source = (1, 2)
+    let copy = Box { ...base, values: source }
+    let (head, ...tail) = copy.values
+    print(head == 1)
+""",
+        "true\n",
+    )
+
+
 def test_call_spread_boxes_union_argument(tmp_path):
     run_asan(
         tmp_path,

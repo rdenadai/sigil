@@ -202,23 +202,18 @@ class CollectionCodegenMixin:
             or isinstance(source_type, OptionType)
             and isinstance(target_type, OptionType)
         )
-        variadic_tuple = (
-            isinstance(source_type, TupleType)
-            and not source_type.variadic
-            and isinstance(target_type, TupleType)
-            and target_type.variadic
-        )
         converts_union = isinstance(source_type, UnionType) or isinstance(target_type, UnionType)
         wraps_option = isinstance(target_type, OptionType) and not isinstance(source_type, OptionType)
+        converts_tuple = (
+            isinstance(source_type, TupleType) and isinstance(target_type, TupleType) and source_type != target_type
+        )
         if nested_collection:
             convert = self._emit_junction_member_retype_callback(source_type, target_type)
             self._builder.call(convert, (self._void_pointer(source_slot), self._void_pointer(target_slot)))
             converted = self._builder.load(target_slot)
         else:
-            if converts_union or wraps_option:
+            if converts_union or wraps_option or converts_tuple:
                 converted = self._prepare_destructuring_assignment_value(value, source_type, target_type)  # type: ignore[attr-defined]
-            elif variadic_tuple:
-                converted = self._fixed_to_variadic_tuple(value, source_type, target_type)
             else:
                 converted = self._coerce_junction_argument(self._builder, value, source_type, target_type)
             if target_type == BOOL:
@@ -226,7 +221,7 @@ class CollectionCodegenMixin:
             self._builder.store(converted, target_slot)
         status = self._builder.call(append, (target, self._void_pointer(target_slot)))
         self._trap_on_runtime_failure(status, "spread_convert_append")  # type: ignore[attr-defined]
-        if nested_collection or variadic_tuple or converts_union or wraps_option:
+        if nested_collection or converts_union or wraps_option or converts_tuple:
             self._release_expression_temporary(converted, target_type)  # type: ignore[attr-defined]
         self._release_managed(value, source_type)
         self._builder.store(self._builder.add(position, ir.Constant(count_type, 1)), index)
