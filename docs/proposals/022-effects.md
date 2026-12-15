@@ -275,6 +275,13 @@ Lowering still selects supported AST shapes rather than covering every valid
 synchronous computation. The synchronous effects gate covers types with a
 supported clone-safe native value ABI. Handler-clause loops whose body resumes
 synchronously run iteratively, so long loops do not exhaust the native stack.
+A long loop that performs an operation on each iteration is stack bounded only
+when the handled function makes no calls other than to pure functions, performs
+only operations covered by that handler, and has no `try` or nested handler.
+Otherwise each resume may keep a native frame: a loop with `finally` whose
+handler forwards other operations completes 50,000 iterations with the default
+8 MiB stack but overflows at 200,000. Bounding it requires reifying the pending
+resumes as a clonable frame.
 Calls through mutable callable bindings
 that may be reassigned currently require explicit arguments: the compiler
 conservatively rejects omitted defaults rather than using a stale target's
