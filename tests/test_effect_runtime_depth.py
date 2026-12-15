@@ -10,9 +10,9 @@ resource = pytest.importorskip("resource", reason="POSIX stack limits are requir
 
 ROOT = Path(__file__).resolve().parents[1]
 
-# Generated frames drain clones and releases through a worklist, so their depth
-# is unbounded. Hand-written C callbacks keep synchronous order and therefore
-# stay bounded by the native stack; they are exercised at a depth that fits.
+# Generated callbacks defer their children to the runtime, so their depth is
+# unbounded. Hand-written C callbacks that visit children directly stay bounded
+# by the native stack; they are exercised at a depth that fits.
 CALLBACK_DEPTH = 500
 
 
@@ -201,6 +201,102 @@ static void clone_context_cycle(void) {
     sigil_effect_frame_release(root);
     sigil_effect_frame_release(holder);
 }
+static void deferred_clone(void *data) {
+    node *n = data;
+    if (n->id == 10) ++deep_clones;
+    sigil_effect_frame_defer_clone((void **)&n->child);
+}
+static void deferred_release(void *data) {
+    node *n = data;
+    if (n->id < 10) record(300 + n->id);
+    sigil_effect_frame_defer_release(n->child);
+}
+static node *deferred_node(int id, node *child) {
+    node value = {id, child};
+    return sigil_effect_frame_new_owned(&value, sizeof(value), deferred_clone, deferred_release);
+}
+static void set_owned_ancestor(node *frame, node *ancestor) {
+    sigil_effect_frame_set_ancestor(frame, ancestor);
+    sigil_effect_frame_release(ancestor);
+}
+static void deferred_order(void) {
+    /* 1 owns 2 in its payload and 5 as ancestor; 2 owns 3 and ancestor 4. */
+    node *nodes[6] = {0};
+    for (int i = 5; i > 0; i--) nodes[i] = deferred_node(i, NULL);
+    for (int i = 1; i < 6; i++) sigil_effect_frame_set_cleanup(nodes[i], cleanup);
+    nodes[1]->child = nodes[2];
+    nodes[2]->child = nodes[3];
+    set_owned_ancestor(nodes[2], nodes[4]);
+    set_owned_ancestor(nodes[1], nodes[5]);
+    node *copy = sigil_effect_frame_clone(nodes[1]);
+    assert(copy->child != nodes[2] && copy->child->child != nodes[3]);
+    int expected[] = {101, 301, 102, 302, 103, 303, 104, 304, 105, 305};
+    for (int pass = 0; pass < 2; pass++) {
+        count = 0;
+        sigil_effect_frame_release(pass == 0 ? copy : nodes[1]);
+        assert(count == (int)(sizeof(expected) / sizeof(expected[0])));
+        for (int i = 0; i < count; i++) assert(events[i] == expected[i]);
+    }
+}
+static void deferred_aliases(void) {
+    node *shared = deferred_node(3, NULL);
+    node *child = deferred_node(2, sigil_effect_frame_hold(shared));
+    node *root = deferred_node(1, child);
+    set_owned_ancestor(root, shared);
+    node *copy = sigil_effect_frame_clone(root);
+    assert(copy->child != child && copy->child->child != shared);
+    node *copy_shared = copy->child->child;
+    sigil_effect_frame_set_cleanup_context(copy, verify_context, sigil_effect_frame_hold(copy_shared));
+    expected_context = copy_shared;
+    node *again = sigil_effect_frame_clone(copy);
+    expected_context = again->child->child;
+    assert(expected_context != copy_shared);
+    sigil_effect_frame_release(again);
+    expected_context = copy_shared;
+    sigil_effect_frame_release(copy);
+    count = 0;
+    sigil_effect_frame_release(root);
+    assert(count == 3 && events[2] == 303);
+}
+static node *reentrant_source;
+static void cloning_cleanup(void *data) {
+    (void)data;
+    node *copy = sigil_effect_frame_clone(reentrant_source);
+    assert(copy != reentrant_source);
+    assert(copy->child != reentrant_source->child);
+    assert(copy->child->child != reentrant_source->child->child);
+    sigil_effect_frame_release(copy);
+    record(700);
+}
+static void deferred_reentrant(void) {
+    /* The cleanup belongs to a nested child, so it runs while 1 is released. */
+    reentrant_source = deferred_node(10, deferred_node(10, deferred_node(10, NULL)));
+    node *child = deferred_node(2, NULL);
+    node *root = deferred_node(1, deferred_node(3, child));
+    sigil_effect_frame_set_cleanup(child, cloning_cleanup);
+    sigil_effect_frame_release(root);
+    assert(count == 4);
+    assert(events[0] == 301 && events[1] == 303 && events[2] == 700 && events[3] == 302);
+    sigil_effect_frame_release(reentrant_source);
+}
+static void deferred_depth(void) {
+    node *head = NULL;
+    for (int i = 0; i < depth_limit; i++) head = deferred_node(10, head);
+    node *copy = sigil_effect_frame_clone(head);
+    assert(deep_clones == depth_limit);
+    sigil_effect_frame_release(copy);
+    sigil_effect_frame_release(head);
+}
+static void deferred_outside_operation(void) {
+    node value = {1, deferred_node(2, NULL)};
+    node *original = value.child;
+    node *root = sigil_effect_frame_new(&value, sizeof(value), deferred_clone, deferred_release);
+    assert(root->child != original && root->child->id == 2);
+    deferred_release(&value);
+    assert(count == 2 && events[0] == 301 && events[1] == 302);
+    sigil_effect_frame_release(root);
+    assert(count == 4);
+}
 int main(int argc, char **argv) {
     assert(argc >= 2);
     if (argc > 2) depth_limit = atoi(argv[2]);
@@ -211,6 +307,11 @@ int main(int argc, char **argv) {
     else if (strcmp(argv[1], "clone_order") == 0) clone_order_and_alias();
     else if (strcmp(argv[1], "clone_cycle") == 0) clone_cycle();
     else if (strcmp(argv[1], "clone_context_cycle") == 0) clone_context_cycle();
+    else if (strcmp(argv[1], "deferred_order") == 0) deferred_order();
+    else if (strcmp(argv[1], "deferred_aliases") == 0) deferred_aliases();
+    else if (strcmp(argv[1], "deferred_reentrant") == 0) deferred_reentrant();
+    else if (strcmp(argv[1], "deferred_depth") == 0) deferred_depth();
+    else if (strcmp(argv[1], "deferred_outside_operation") == 0) deferred_outside_operation();
     else depth(argv[1]);
     return 0;
 }
@@ -253,6 +354,11 @@ int main(int argc, char **argv) {
         "callback_clone",
         "context_release",
         "context_clone",
+        "deferred_order",
+        "deferred_aliases",
+        "deferred_reentrant",
+        "deferred_depth",
+        "deferred_outside_operation",
     ],
 )
 def test_frame_traversal(frame_program: Path, mode: str) -> None:
@@ -301,6 +407,11 @@ def test_ancestor_release_keeps_descendant_alive(frame_program: Path, tmp_path: 
         "clone",
         "context_release",
         "context_clone",
+        "deferred_order",
+        "deferred_aliases",
+        "deferred_reentrant",
+        "deferred_depth",
+        "deferred_outside_operation",
     ):
         result = subprocess.run([str(output), mode], capture_output=True, text=True, check=False, timeout=30)
         assert result.returncode == 0, f"{mode}: {result.stderr}"

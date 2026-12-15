@@ -10,11 +10,6 @@ typedef struct sigil_effect_clone_entry {
     const void *source;
     void *copy;
     struct sigil_effect_clone_entry *next;
-    struct sigil_effect_clone_entry *pending;
-    sigil_effect_cleanup_context *cleanup;
-    sigil_effect_cleanup_context *cloned_cleanup;
-    sigil_effect_cleanup_context **slot;
-    int phase;
 } sigil_effect_clone_entry;
 
 typedef struct {
@@ -23,7 +18,21 @@ typedef struct {
     size_t count;
 } sigil_effect_clone_context;
 
+typedef struct {
+    void **items;
+    size_t count;
+    size_t capacity;
+} sigil_effect_worklist;
+
+/*
+ * Generated frame callbacks report their children instead of visiting them, so
+ * frame depth never grows the native stack. Each clone or release owns its list
+ * and drains it before returning; a cleanup that starts another operation
+ * therefore observes a finished frame graph.
+ */
 static _Thread_local sigil_effect_clone_context *active_clone;
+static _Thread_local sigil_effect_worklist *clone_work;
+static _Thread_local sigil_effect_worklist *release_work;
 
 typedef union {
     struct {
@@ -37,6 +46,7 @@ typedef union {
         void *release_next;
         sigil_effect_cleanup_context *release_cursor;
         sigil_effect_cleanup_context *release_current;
+        size_t release_base;
         int release_phase;
     } fields;
     max_align_t alignment;
@@ -44,6 +54,56 @@ typedef union {
 
 static sigil_effect_frame_header *header_for(const void *payload) {
     return ((sigil_effect_frame_header *)payload) - 1;
+}
+
+static void work_push(sigil_effect_worklist *work, void *item) {
+    if (work->count == work->capacity) {
+        if (work->capacity > SIZE_MAX / 2 / sizeof(*work->items)) sigil_abort_oom();
+        size_t capacity = work->capacity == 0 ? 16 : work->capacity * 2;
+        void **items = realloc(work->items, capacity * sizeof(*items));
+        if (items == NULL) sigil_abort_oom();
+        work->items = items;
+        work->capacity = capacity;
+    }
+    work->items[work->count++] = item;
+}
+
+/* Items are popped from the end, so reverse a segment to keep its push order. */
+static void work_reverse(sigil_effect_worklist *work, size_t base) {
+    if (work->count - base < 2) return;
+    for (size_t left = base, right = work->count - 1; left < right; ++left, --right) {
+        void *item = work->items[left];
+        work->items[left] = work->items[right];
+        work->items[right] = item;
+    }
+}
+
+static void run_retain(sigil_effect_frame_action retain, void *payload, sigil_effect_worklist *work) {
+    sigil_effect_worklist *previous = clone_work;
+    clone_work = work;
+    retain(payload);
+    clone_work = previous;
+}
+
+static void run_release(sigil_effect_frame_action release, void *payload, sigil_effect_worklist *work) {
+    sigil_effect_worklist *previous = release_work;
+    release_work = work;
+    release(payload);
+    release_work = previous;
+}
+
+/* Cleanups run user code, which must not join the operation that triggered it. */
+static void run_cleanup(sigil_effect_frame_action cleanup, void *payload) {
+    sigil_effect_clone_context *previous_clone = active_clone;
+    sigil_effect_worklist *previous_clone_work = clone_work;
+    sigil_effect_worklist *previous_release_work = release_work;
+    active_clone = NULL;
+    clone_work = NULL;
+    release_work = NULL;
+    cleanup(payload);
+    active_clone = previous_clone;
+    clone_work = previous_clone_work;
+    release_work = previous_release_work;
 }
 
 static size_t clone_bucket(const void *source, size_t capacity) {
@@ -63,7 +123,7 @@ static sigil_effect_clone_entry *clone_find(sigil_effect_clone_context *context,
     return NULL;
 }
 
-static sigil_effect_clone_entry *clone_insert(sigil_effect_clone_context *context, const void *source, void *copy) {
+static void clone_insert(sigil_effect_clone_context *context, const void *source, void *copy) {
     if (context->count >= context->capacity - context->capacity / 4) {
         if (context->capacity > SIZE_MAX / 2 / sizeof(*context->buckets)) sigil_abort_oom();
         size_t capacity = context->capacity == 0 ? 64 : context->capacity * 2;
@@ -89,7 +149,6 @@ static sigil_effect_clone_entry *clone_insert(sigil_effect_clone_context *contex
     *entry = (sigil_effect_clone_entry){.source = source, .copy = copy, .next = context->buckets[index]};
     context->buckets[index] = entry;
     ++context->count;
-    return entry;
 }
 
 void *sigil_effect_frame_new_owned(const void *source, uint64_t size, sigil_effect_frame_action retain,
@@ -114,65 +173,62 @@ void *sigil_effect_frame_new_owned(const void *source, uint64_t size, sigil_effe
 void *sigil_effect_frame_new(const void *source, uint64_t size, sigil_effect_frame_action retain,
                              sigil_effect_frame_action release) {
     void *payload = sigil_effect_frame_new_owned(source, size, retain, release);
-    if (retain != NULL) retain(payload);
+    if (retain != NULL) {
+        sigil_effect_worklist work = {0};
+        run_retain(retain, payload, &work);
+        for (size_t i = 0; i < work.count; ++i) {
+            void **slot = work.items[i];
+            *slot = sigil_effect_frame_clone(*slot);
+        }
+        free(work.items);
+    }
     return payload;
+}
+
+/* Every item is a slot that still holds the source frame to clone into it. */
+static void clone_slots(sigil_effect_clone_context *context, sigil_effect_worklist *work) {
+    while (work->count != 0) {
+        void **slot = work->items[--work->count];
+        void *source = *slot;
+        if (source == NULL) continue;
+        sigil_effect_clone_entry *entry = clone_find(context, source);
+        if (entry != NULL) {
+            *slot = sigil_effect_frame_hold(entry->copy);
+            continue;
+        }
+        sigil_effect_frame_header *frame = header_for(source);
+        void *copy = sigil_effect_frame_new_owned(source, frame->fields.size, frame->fields.retain, frame->fields.release);
+        clone_insert(context, source, copy);
+        *slot = copy;
+        size_t base = work->count;
+        if (frame->fields.retain != NULL) run_retain(frame->fields.retain, copy, work);
+        sigil_effect_frame_header *cloned_frame = header_for(copy);
+        cloned_frame->fields.ancestor = frame->fields.ancestor;
+        work_push(work, &cloned_frame->fields.ancestor);
+        cloned_frame->fields.cleanup = frame->fields.cleanup;
+        sigil_effect_cleanup_context **tail = &cloned_frame->fields.cleanups;
+        for (sigil_effect_cleanup_context *cleanup = frame->fields.cleanups; cleanup != NULL; cleanup = cleanup->next) {
+            sigil_effect_cleanup_context *cloned = malloc(sizeof(*cloned));
+            if (cloned == NULL) sigil_abort_oom();
+            *cloned = (sigil_effect_cleanup_context){.cleanup = cleanup->cleanup, .context = cleanup->context};
+            *tail = cloned;
+            tail = &cloned->next;
+            work_push(work, &cloned->context);
+        }
+        work_reverse(work, base);
+    }
 }
 
 void *sigil_effect_frame_clone(const void *payload) {
     if (payload == NULL) return NULL;
-    static _Thread_local sigil_effect_clone_context root;
+    sigil_effect_clone_context root = {0};
     int is_root = active_clone == NULL;
     if (is_root) active_clone = &root;
-    sigil_effect_clone_entry *pending = NULL;
-    void *copy = NULL;
-    for (;;) {
-        if (payload != NULL) {
-            sigil_effect_clone_entry *entry = clone_find(active_clone, payload);
-            if (entry != NULL) {
-                copy = sigil_effect_frame_hold(entry->copy);
-                payload = NULL;
-                continue;
-            }
-            sigil_effect_frame_header *frame = header_for(payload);
-            copy = sigil_effect_frame_new_owned(payload, frame->fields.size, frame->fields.retain, frame->fields.release);
-            entry = clone_insert(active_clone, payload, copy);
-            if (frame->fields.retain != NULL) frame->fields.retain(copy);
-            entry->pending = pending;
-            pending = entry;
-            payload = frame->fields.ancestor;
-            copy = NULL;
-            continue;
-        }
-        if (pending == NULL) break;
-        sigil_effect_clone_entry *entry = pending;
-        sigil_effect_frame_header *frame = header_for(entry->source);
-        sigil_effect_frame_header *cloned_frame = header_for(entry->copy);
-        if (entry->phase == 0) {
-            cloned_frame->fields.ancestor = copy;
-            cloned_frame->fields.cleanup = frame->fields.cleanup;
-            entry->cleanup = frame->fields.cleanups;
-            entry->slot = &cloned_frame->fields.cleanups;
-            entry->phase = 1;
-        } else if (entry->phase == 2) {
-            entry->cloned_cleanup->context = copy;
-            entry->cloned_cleanup->next = NULL;
-            *entry->slot = entry->cloned_cleanup;
-            entry->slot = &entry->cloned_cleanup->next;
-            entry->cleanup = entry->cleanup->next;
-            entry->phase = 1;
-        }
-        if (entry->cleanup != NULL) {
-            entry->cloned_cleanup = malloc(sizeof(*entry->cloned_cleanup));
-            if (entry->cloned_cleanup == NULL) sigil_abort_oom();
-            entry->cloned_cleanup->cleanup = entry->cleanup->cleanup;
-            entry->phase = 2;
-            payload = entry->cleanup->context;
-            copy = NULL;
-            continue;
-        }
-        pending = entry->pending;
-        copy = entry->copy;
-    }
+    sigil_effect_worklist work = {0};
+    void *copy = (void *)payload;
+    work_push(&work, &copy);
+    clone_slots(active_clone, &work);
+    free(work.items);
     if (is_root) {
         for (size_t i = 0; i < root.capacity; ++i) {
             sigil_effect_clone_entry *entry = root.buckets[i];
@@ -183,10 +239,26 @@ void *sigil_effect_frame_clone(const void *payload) {
             }
         }
         free(root.buckets);
-        root = (sigil_effect_clone_context){0};
         active_clone = NULL;
     }
     return copy;
+}
+
+void sigil_effect_frame_defer_clone(void **slot) {
+    if (clone_work != NULL) {
+        work_push(clone_work, slot);
+    } else {
+        *slot = sigil_effect_frame_clone(*slot);
+    }
+}
+
+void sigil_effect_frame_defer_release(void *payload) {
+    if (payload == NULL) return;
+    if (release_work != NULL) {
+        work_push(release_work, payload);
+    } else {
+        sigil_effect_frame_release(payload);
+    }
 }
 
 void sigil_effect_frame_set_cleanup(void *payload, sigil_effect_frame_action cleanup) {
@@ -236,11 +308,12 @@ void sigil_effect_frame_set_ancestor(void *payload, void *ancestor) {
 
 void sigil_effect_frame_release(void *payload) {
     sigil_effect_frame_header *pending = NULL;
+    sigil_effect_worklist work = {0};
     for (;;) {
         if (payload != NULL) {
             sigil_effect_frame_header *frame = header_for(payload);
             if (--frame->fields.references == 0) {
-                if (frame->fields.cleanup != NULL) frame->fields.cleanup(payload);
+                if (frame->fields.cleanup != NULL) run_cleanup(frame->fields.cleanup, payload);
                 frame->fields.release_next = pending;
                 frame->fields.release_cursor = frame->fields.cleanups;
                 frame->fields.release_current = NULL;
@@ -259,20 +332,30 @@ void sigil_effect_frame_release(void *payload) {
         sigil_effect_cleanup_context *entry = frame->fields.release_cursor;
         if (entry != NULL) {
             frame->fields.release_cursor = entry->next;
-            entry->cleanup(entry->context);
+            run_cleanup(entry->cleanup, entry->context);
             frame->fields.release_current = entry;
             payload = entry->context;
             continue;
         }
         if (frame->fields.release_phase == 0) {
-            if (frame->fields.release != NULL) frame->fields.release(frame + 1);
+            frame->fields.release_base = work.count;
+            if (frame->fields.release != NULL) run_release(frame->fields.release, frame + 1, &work);
+            work_reverse(&work, frame->fields.release_base);
             frame->fields.release_phase = 1;
+        }
+        if (frame->fields.release_phase == 1) {
+            if (work.count > frame->fields.release_base) {
+                payload = work.items[--work.count];
+                continue;
+            }
+            frame->fields.release_phase = 2;
             payload = frame->fields.ancestor;
             continue;
         }
         pending = frame->fields.release_next;
         free(frame);
     }
+    free(work.items);
 }
 
 struct sigil_effect_parked {

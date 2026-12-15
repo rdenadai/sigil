@@ -103,11 +103,14 @@ last code change. This matrix does not narrow the language contract.
 
 ### Frame traversal depth
 
-Generated frame `retain` and `release` callbacks push their clone and release
-work onto a per-thread worklist that the outermost callback drains, so frame
-chains no longer grow the native stack. Hand-written C callbacks keep their
-synchronous order and therefore stay bounded by the native stack;
-`tests/test_effect_runtime_depth.py` exercises them at `CALLBACK_DEPTH`.
+Generated frame `retain` and `release` callbacks defer their children to the
+runtime through `sigil_effect_frame_defer_clone` and
+`sigil_effect_frame_defer_release`. The clone or release that invoked the
+callback finishes that work before it returns, payload children before the
+ancestor, so frame chains do not grow the native stack and a cleanup may run
+another handler safely. Hand-written C callbacks that visit children directly
+stay bounded by the native stack; `tests/test_effect_runtime_depth.py` covers
+both forms.
 Effectful body loops still emit one native frame per iteration, so unbounded
 iteration counts remain a stack limit outside this gate.
 
