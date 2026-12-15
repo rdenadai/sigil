@@ -1,0 +1,244 @@
+"""Temporary operands for docs/examples/02-intermediate/08a-collection-operations.sl."""
+
+import pytest
+
+from tests.e2e.native_harness import E2E_SKIP, run_with_asan
+
+pytestmark = [
+    pytest.mark.e2e,
+    E2E_SKIP,
+]
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        pytest.param(
+            """fn main() -> None:
+    let m: map[string, int32] = {'k': 3}
+    print(m.get('k', 9))
+""",
+            "3\n",
+            id="literal_key",
+        ),
+        pytest.param(
+            """fn main() -> None:
+    let m: map[string, int32] = {'k1': 3}
+    print(m.get(`k{1}`, 9))
+""",
+            "3\n",
+            id="interpolated_key",
+        ),
+        pytest.param(
+            """fn main() -> None:
+    let m: map[string, int32] = {'1': 3}
+    print(m.get(string(1), 9))
+""",
+            "3\n",
+            id="converted_key",
+        ),
+        pytest.param(
+            """fn main() -> None:
+    let k = `k{1}`
+    let m: map[string, int32] = {k: 3}
+    print(m.get(k, 9))
+    print(k)
+""",
+            "3\nk1\n",
+            id="variable_key",
+        ),
+        pytest.param(
+            """fn key() -> string:
+    return `k{1}`
+
+fn main() -> None:
+    let m: map[string, int32] = {'k1': 3}
+    print(m.get(key(), 9))
+""",
+            "3\n",
+            id="call_key",
+        ),
+        pytest.param(
+            """class A:
+    pub n: string
+    fn new(n: string):
+        self.n = n
+
+    fn key(self) -> string:
+        return self.n
+
+fn main() -> None:
+    let a = A('k')
+    let m: map[string, int32] = {'k': 3}
+    print(m.get(a.key(), 9))
+    print(m.get(a.n, 9))
+    print(a.n)
+""",
+            "3\n3\nk\n",
+            id="method_key",
+        ),
+        pytest.param(
+            """fn main() -> None:
+    let k = `k{1}`
+    let m: map[string, int32] = {k: 3}
+    print(m.get((len(m) == 1 ? k : 'z'), 9))
+    print(k)
+""",
+            "3\nk1\n",
+            id="ternary_key",
+        ),
+        pytest.param(
+            """fn main() -> None:
+    let m: map[int32, string] = {1: `v{1}`}
+    print(m.get(1, `f{2}`))
+    print(m.get(2, `f{2}`))
+    let d = 'd'
+    print(m.get(1, d))
+    print(m.get(2, d))
+    print(d)
+""",
+            "v1\nf2\nv1\nd\nd\n",
+            id="fallbacks",
+        ),
+        pytest.param(
+            """fn main() -> None:
+    let m: map[string, string] = {}
+    m.set('k', `v{1}`)
+    m.set(string(5), string(6))
+    print(len(m))
+""",
+            "2\n",
+            id="map_set_temporaries",
+        ),
+        pytest.param(
+            """class A:
+    pub n: string
+    fn new(n: string):
+        self.n = n
+
+    fn key(self) -> string:
+        return self.n
+
+fn main() -> None:
+    let a = A('k')
+    let m: map[string, string] = {}
+    m.set(a.key(), a.key())
+    print(len(m))
+    print(a.n)
+""",
+            "1\nk\n",
+            id="map_set_method",
+        ),
+        pytest.param(
+            """fn main() -> None:
+    let s: set[string] = {'k'}
+    print(s.contains('k'))
+    print(s.contains(`k{1}`))
+""",
+            "true\nfalse\n",
+            id="set_contains",
+        ),
+        pytest.param(
+            """fn main() -> None:
+    let s: array[string, 1] = !['k']
+    print(s.contains('k'))
+    print(s.contains(`k{1}`))
+""",
+            "true\nfalse\n",
+            id="array_contains",
+        ),
+        pytest.param(
+            """record K:
+    a: string
+
+fn main() -> None:
+    let m: map[K, int32] = {K {a: 'x'}: 3}
+    print(m.get(K {a: 'x'}, 9))
+""",
+            "3\n",
+            id="record_key",
+        ),
+        pytest.param(
+            """fn main() -> None:
+    let m: map[tuple[string, int32], int32] = {('x', 1): 3}
+    print(m.get(('x', 1), 9))
+""",
+            "3\n",
+            id="tuple_key",
+        ),
+        pytest.param(
+            """class A:
+    pub n: string
+    fn new(n: string):
+        self.n = n
+
+    fn key(self) -> string:
+        return self.n
+
+fn main() -> None:
+    let a = A('k')
+    let m: list[string] = []
+    m.append(a.key())
+    print(len(m))
+    print(a.n)
+""",
+            "1\nk\n",
+            id="list_append_method",
+        ),
+        pytest.param(
+            """fn main() -> None:
+    let m: map[string, int32] = {'k': 3}
+    for i in 0..3:
+        print(m.get('k', i))
+""",
+            "3\n3\n3\n",
+            id="repeated_lookup",
+        ),
+        pytest.param(
+            """fn main() -> None:
+    let i: int32 = 4
+    let s = `k{i}`
+    let m: map[string, int32] = {s: 3}
+    print(m.get(string(s), 9))
+    m.set(string(s), 5)
+    print(m.get(s, 9))
+    let l: list[string] = []
+    l.append(string(s))
+    print(l)
+""",
+            "3\n5\n[k4]\n",
+            id="same_string_cast",
+        ),
+        pytest.param(
+            """fn main() -> None:
+    let i: int32 = 4
+    let m: map[string, int32] = {'k4': 3}
+    print(m.get(string(`k{i}`), 9))
+    let l: list[string] = []
+    l.append(string(`k{i}`))
+    l.append(string(string(`k{i}`)))
+    print(l)
+""",
+            "3\n[k4, k4]\n",
+            id="temporary_string_cast",
+        ),
+        pytest.param(
+            """fn main() -> None:
+    let i: int32 = 4
+    let l: list[tuple[string, int32]] = []
+    let s = `k{i}`
+    l.append((s, 1))
+    l.append((`z{i}`, 1))
+    print(len(l))
+    let x: set[tuple[string, int32]] = {(s, 1)}
+    print(x.contains((s, 1)))
+    print(x.contains((`k{4}`, 1)))
+    print(s)
+""",
+            "2\ntrue\ntrue\nk4\n",
+            id="tuple_elements",
+        ),
+    ],
+)
+def test_collection_operations_release_temporary_operands(tmp_path, source, expected):
+    run_with_asan(tmp_path, source, expected)

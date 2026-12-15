@@ -21,6 +21,7 @@ from src.analyzer.types import (
     MapType,
     OptionType,
     ResultType,
+    STRING,
     SemanticType,
     TupleType,
     TypeParameterType,
@@ -393,6 +394,7 @@ class CallsCodegenMixin:
                     self.module, ir.FunctionType(return_type, argument_types), name=runtime_name
                 )
                 result = self._builder.call(runtime, (receiver, self._void_pointer(value_slot)))
+                self._release_collection_operand(call_arguments[0], needle, receiver_type.element)
                 return self._builder.icmp_unsigned("!=", result, ir.Constant(ir.IntType(8), 0), name="array_contains")
             if member.value == "len":
                 if call_arguments:
@@ -445,8 +447,7 @@ class CallsCodegenMixin:
                 )
                 success = self._builder.call(runtime, (receiver, index, self._void_pointer(value_slot)))
                 self._trap_on_runtime_failure(success, "array_set")
-                if call_arguments[1].type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
-                    self._release_managed(value, receiver_type.element)
+                self._release_collection_operand(call_arguments[1], value, receiver_type.element)
                 return ir.Constant(ir.IntType(1), 0)
         if isinstance(receiver_type, CollectionType) and member.type == ASTType.CALL_EXPRESSION:
             call_arguments = member.metadata.get("bound_arguments", member.children)
@@ -463,12 +464,7 @@ class CallsCodegenMixin:
                 self._builder.store(value, value_slot)
                 success = self._builder.call(runtime, (receiver, self._void_pointer(value_slot)))
                 self._trap_on_runtime_failure(success, "list_append")
-                if call_arguments[0].type not in {
-                    ASTType.IDENTIFIER,
-                    ASTType.CLASS_MEMBER_ACCESS,
-                    ASTType.ASSIGNMENT_EXPRESSION,
-                }:
-                    self._release_managed(value, receiver_type.element)
+                self._release_collection_operand(call_arguments[0], value, receiver_type.element)
                 return ir.Constant(ir.IntType(1), 0)
             if receiver_type.name.startswith("list[") and member.value == "len":
                 runtime_type = ir.FunctionType(ir.IntType(64), (ir.IntType(8).as_pointer(),))
@@ -524,6 +520,7 @@ class CallsCodegenMixin:
                 value_slot = self._builder.alloca(element_type, name="set_contains_value")
                 self._builder.store(value, value_slot)
                 result = self._builder.call(runtime, (receiver, self._void_pointer(value_slot)))
+                self._release_collection_operand(call_arguments[0], value, receiver_type.element)
                 return self._builder.icmp_unsigned("!=", result, ir.Constant(ir.IntType(8), 0), name="set_contains")
         if isinstance(receiver_type, MapType) and member.type == ASTType.CALL_EXPRESSION:
             call_arguments = member.metadata.get("bound_arguments", member.children)
@@ -548,14 +545,11 @@ class CallsCodegenMixin:
                 key_slot = self._builder.alloca(key_llvm_type, name="map_get_key")
                 value_slot = self._builder.alloca(value_llvm_type, name="map_get_value")
                 self._builder.store(key, key_slot)
-                if call_arguments[1].type in {
-                    ASTType.IDENTIFIER,
-                    ASTType.CLASS_MEMBER_ACCESS,
-                    ASTType.ASSIGNMENT_EXPRESSION,
-                }:
+                if self._collection_operand_is_borrowed(call_arguments[1]):
                     self._retain_managed(fallback, value_type)
                 self._builder.store(fallback, value_slot)
                 self._builder.call(runtime, (receiver, self._void_pointer(key_slot), self._void_pointer(value_slot)))
+                self._release_collection_operand(call_arguments[0], key, key_type)
                 value = self._builder.load(value_slot, name="map_value")
                 return self._builder.trunc(value, ir.IntType(1), name="bool_map_value") if value_type == BOOL else value
             if member.value == "set":
@@ -581,18 +575,8 @@ class CallsCodegenMixin:
                     runtime, (receiver, self._void_pointer(key_slot), self._void_pointer(value_slot))
                 )
                 self._trap_on_runtime_failure(success, "map_set")
-                if call_arguments[0].type not in {
-                    ASTType.IDENTIFIER,
-                    ASTType.CLASS_MEMBER_ACCESS,
-                    ASTType.ASSIGNMENT_EXPRESSION,
-                }:
-                    self._release_managed(key, key_type)
-                if call_arguments[1].type not in {
-                    ASTType.IDENTIFIER,
-                    ASTType.CLASS_MEMBER_ACCESS,
-                    ASTType.ASSIGNMENT_EXPRESSION,
-                }:
-                    self._release_managed(value, value_type)
+                self._release_collection_operand(call_arguments[0], key, key_type)
+                self._release_collection_operand(call_arguments[1], value, value_type)
                 return ir.Constant(ir.IntType(1), 0)
             raise self._error(f"Unknown map member '{member.value}'")
 
@@ -837,6 +821,21 @@ class CallsCodegenMixin:
             )
             return
         self._release_managed(value, semantic_type)
+
+    def _collection_operand_is_borrowed(self, node: ASTNode) -> bool:
+        while (
+            node.type == ASTType.CAST_EXPRESSION
+            and node.children
+            and self._node_semantic_type(node) == STRING
+            and self._node_semantic_type(node.children[0]) == STRING
+        ):
+            node = node.children[0]
+        return self._junction_expression_is_borrowed(node) and not self._member_access_returns_call(node)
+
+    def _release_collection_operand(self, node: ASTNode, value: ir.Value, semantic_type: SemanticType) -> None:
+        """Release a temporary operand once the collection runtime has read or copied it."""
+        if not self._collection_operand_is_borrowed(node):
+            self._release_expression_temporary(value, semantic_type)
 
     def _emit_call_arguments(
         self,
