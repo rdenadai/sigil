@@ -89,7 +89,11 @@ class EffectStepCodegenMixin(
             )
         if any(self._cps_clause_forwards_perform(clause) for clause in node.children[1:]):
             return self._emit_recursive_runtime_handle(node, propagate_clause=True)
-        recursive = self._emit_recursive_runtime_handle(node) if self._runtime_cps_may_suspend(computation) else None
+        recursive = (
+            self._emit_recursive_runtime_handle(node, propagate_clause=clause_propagates)
+            if clause_propagates or self._runtime_cps_may_suspend(computation)
+            else None
+        )
         if recursive is not None:
             return recursive
         if len(node.children) != 2:
