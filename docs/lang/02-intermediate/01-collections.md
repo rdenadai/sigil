@@ -46,6 +46,26 @@ their fields are hashable.
 | `map[K, V]` | `get(key, fallback)`, `set(key, value)`, `len(value)`, `iter(value)` | Iteration yields insertion-ordered `Entry[K, V]` values. |
 | `tuple[...]` | Fixed tuples include `()`, `(value,)`, and [destructuring with `...rest`](../../proposals/033-surface-ergonomics.md); nonempty variadic tuples support `(head, ...tail)` and `iter(value)` | A variadic tail has type `Option[tuple[T, ...]]`; direct iteration of fixed tuples is incomplete. |
 
+## Conversion
+
+**Status: implemented.** See [SEP-009](../../proposals/009-collections.md#implicit-conversion).
+
+You can pass a collection where a wider element type is expected. Sigil copies
+it and converts each element, so the two collections are independent:
+
+```sigil
+fn main() -> None:
+    let small: list[int32] = [3, 4]
+    let wide: list[int64] = small
+    small.append(5)
+    print(wide)
+```
+
+This prints `[3, 4]`. When the types are equal there is no copy: both names refer
+to the same collection. In a loop, convert a large collection once and reuse the
+result, because each conversion copies every element. See
+[`08d-collection-conversions.sl`](../../examples/02-intermediate/08d-collection-conversions.sl).
+
 `print` supports homogeneous primitive collections for numeric, boolean, byte,
 character, and string values. Supported map forms include homogeneous numeric
 and boolean maps plus `map[string, int32]` and `map[int32, string]`. Heterogeneous

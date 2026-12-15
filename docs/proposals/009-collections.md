@@ -287,6 +287,43 @@ print(counts.get('caio', 0))   # 3
 print(counts.get('zzz', 0))     # 0 (fallback)
 ```
 
+## Implicit Conversion
+
+A collection can be used where a collection of the same form with a wider
+element type is expected, such as a `list[int32]` value for a `list[int64]`
+parameter. The elements must be assignable to the new element type.
+
+Collections store their elements inline, so the two types have different
+storage. The compiler therefore builds a new collection and converts each
+element:
+
+```sigil
+fn main() -> None:
+    let small: list[int32] = [3, 4]
+    let wide: list[int64] = small
+    small.append(5)
+    print(wide)
+    print(small)
+```
+
+This prints `[3, 4]` and then `[3, 4, 5]`. After the conversion, a change to one
+collection is not visible through the other.
+
+- A value of the same type is not converted. The new name is an alias, and
+  changes are visible through both names.
+- The rule applies wherever a value meets a declared type: bindings,
+  assignments, arguments, results, fields, collection elements, `Option`,
+  `Result`, and union payloads, ternary and match results, and the values of
+  `perform`, `resume`, and `abort`.
+- The rule is recursive. Nested collections, tuple elements, and the fields of
+  a generic record are converted too.
+- Class elements are not duplicated. A `list[Dog]` converted to `list[Animal]`
+  is a new list that holds the same objects.
+- A read-only collection stays read-only after the conversion.
+- Each conversion takes time and memory proportional to the number of elements.
+- A single number written to a collection is widened to the element type, in a
+  literal or through `append`, `set`, `get`, and `contains`.
+
 ## Nested Generics
 
 Collection types can be nested:
