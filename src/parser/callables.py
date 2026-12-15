@@ -69,6 +69,7 @@ class CallableParserMixin:
                 TokenOperator.LESS_EQUAL,
                 TokenOperator.GREATER,
                 TokenOperator.GREATER_EQUAL,
+                TokenOperator.PIPE,
                 TokenKeyword.IS,
                 TokenKeyword.IN,
                 TokenKeyword.NOT,

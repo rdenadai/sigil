@@ -53,6 +53,12 @@ def test_ellipsis_keyword_comparison_is_not_spread(parse, expression):
     assert find_first(ast, ASTType.ELLIPSIS_LITERAL) is not None
 
 
+@pytest.mark.parametrize("expression", ["print(... |> describe)", "[... |> describe]"])
+def test_ellipsis_pipe_is_not_spread(parse, expression):
+    ast = parse(f"fn main() -> None:\n    {expression}\n")
+    assert find_first(ast, ASTType.PIPE_EXPRESSION) is not None
+
+
 def test_coalesce_precedence_and_right_associativity(parse):
     ast = parse("fn main() -> None:\n    let result = first ?? second ?? 2 == 2 and true\n")
     logical = find_first(ast, ASTType.LOGICAL_EXPRESSION)
