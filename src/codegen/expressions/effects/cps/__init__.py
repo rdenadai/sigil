@@ -1,10 +1,13 @@
 """Runtime dispatch for tagged effectful Callable results."""
 
+from dataclasses import fields, is_dataclass
+
 from llvmlite import ir
 
-from src.analyzer.symbols import EffectSymbol
-from src.analyzer.types import BOOL, INT32, OptionType
-from src.parser.schema import ASTType
+from src.analyzer.symbols import EffectSymbol, FunctionSymbol
+from src.analyzer.types import BOOL, INT32, FunctionType, OptionType
+from src.codegen.expressions.effects.worklist import CLONE, RELEASE
+from src.parser.schema import ASTNode, ASTType
 
 from .arguments import CPSArgumentBindingsMixin
 from .classes import ClassCPSCodegenMixin
@@ -15,6 +18,80 @@ from .handlers import HandlerSignatureCPSCodegenMixin
 class RuntimeCPSCodegenMixin(
     CPSArgumentBindingsMixin, ClassCPSCodegenMixin, ClauseCPSCodegenMixin, HandlerSignatureCPSCodegenMixin
 ):
+    def _cps_dispatch_nodes(self, value):
+        if isinstance(value, ASTNode):
+            yield value
+            yield from self._cps_dispatch_nodes(value.value)
+            yield from self._cps_dispatch_nodes(value.children)
+            for key in ("junction_receiver_expression", "expanded_expression"):
+                yield from self._cps_dispatch_nodes(value.metadata.get(key))
+        elif isinstance(value, dict):
+            for child in value.values():
+                yield from self._cps_dispatch_nodes(child)
+        elif isinstance(value, (list, tuple)):
+            for child in value:
+                yield from self._cps_dispatch_nodes(child)
+        elif is_dataclass(value) and not isinstance(value, type):
+            for field in fields(value):
+                yield from self._cps_dispatch_nodes(getattr(value, field.name))
+
+    def _cps_dispatch_pure_direct_call(self, call, seen=frozenset()):
+        symbol = call.metadata.get("resolved_symbol")
+        signature = getattr(symbol, "type", None)
+        if (
+            not isinstance(symbol, FunctionSymbol)
+            or self._analysis["symbols"].get(call.value) is not symbol
+            or not isinstance(signature, FunctionType)
+            or signature.effects
+            or any(signature.default_effects)
+            or symbol.declaration is None
+            or (symbol.codegen_name or symbol.name) in self._decorated_function_slots
+            or call.value in seen
+        ):
+            return False
+        return all(
+            child.type
+            not in {
+                ASTType.PERFORM_EXPRESSION,
+                ASTType.HANDLE_EXPRESSION,
+                ASTType.TRY_STATEMENT,
+                ASTType.CLASS_MEMBER_ACCESS,
+                ASTType.LAMBDA_EXPRESSION,
+                ASTType.PIPE_EXPRESSION,
+                ASTType.CUSTOM_NUMERIC_LITERAL,
+            }
+            and (
+                child.type != ASTType.CALL_EXPRESSION or self._cps_dispatch_pure_direct_call(child, seen | {call.value})
+            )
+            for child in self._cps_dispatch_nodes(symbol.declaration)
+        )
+
+    def _cps_dispatch_clause_suffix(self, clause, result_type):
+        if result_type != INT32 or len(clause.children) < 2:
+            return None
+        binding, returned = clause.children[-2:]
+        if (
+            binding.type not in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}
+            or self._node_semantic_type(binding) != INT32
+            or len(binding.children) != 1
+            or binding.children[0].type != ASTType.RESUME_EXPRESSION
+            or returned.type != ASTType.RETURN_STATEMENT
+            or len(returned.children) != 1
+        ):
+            return None
+        expression = returned.children[0]
+        if (
+            expression.type != ASTType.BINARY_EXPRESSION
+            or expression.value != "+"
+            or len(expression.children) != 2
+            or expression.children[0].type != ASTType.IDENTIFIER
+            or expression.children[0].value != binding.value.name
+            or expression.children[1].type != ASTType.INTEGER_LITERAL
+            or self._node_semantic_type(expression) != INT32
+        ):
+            return None
+        return binding, expression
+
     def _runtime_cps_may_suspend(self, computation):
         signature = self._runtime_cps_signature(computation)
         if signature is None:
@@ -91,15 +168,18 @@ class RuntimeCPSCodegenMixin(
         try:
             self._builder = ir.IRBuilder(retain.append_basic_block("entry"))
             frame = self._builder.bitcast(retain.args[0], frame_type.as_pointer())
-            for index in (child_index, ancestor_index, *((environment_index,) if environment is not None else ())):
+            indices = (child_index, ancestor_index, *((environment_index,) if environment is not None else ()))
+            actions = []
+            for index in indices:
                 slot = self._builder.gep(frame, index)
-                self._builder.store(self._builder.call(clone, (self._builder.load(slot),)), slot)
+                actions.append((self._builder.load(slot), slot, CLONE))
+            self._emit_cps_frame_actions(actions)
             self._builder.ret_void()
 
             self._builder = ir.IRBuilder(drop.append_basic_block("entry"))
             frame = self._builder.bitcast(drop.args[0], frame_type.as_pointer())
-            for index in (child_index, ancestor_index, *((environment_index,) if environment is not None else ())):
-                self._builder.call(release, (self._builder.load(self._builder.gep(frame, index)),))
+            actions = [(self._builder.load(self._builder.gep(frame, index)), None, RELEASE) for index in indices]
+            self._emit_cps_frame_actions(actions)
             self._builder.ret_void()
 
             for resume in resumes:
@@ -313,9 +393,6 @@ class RuntimeCPSCodegenMixin(
         drop = ir.Function(self.module, action_type, name=f"{name}.release")
         for function in (mapper, resume, retain, drop):
             function.linkage = "private"
-        clone = self.module.globals.get("sigil_effect_frame_clone") or ir.Function(
-            self.module, ir.FunctionType(pointer, (pointer,)), name="sigil_effect_frame_clone"
-        )
         release = self.module.globals.get("sigil_effect_frame_release") or ir.Function(
             self.module, ir.FunctionType(ir.VoidType(), (pointer,)), name="sigil_effect_frame_release"
         )
@@ -326,13 +403,13 @@ class RuntimeCPSCodegenMixin(
             self._builder = ir.IRBuilder(retain.append_basic_block("entry"))
             frame = self._builder.bitcast(retain.args[0], request_type.as_pointer())
             child_slot = self._builder.gep(frame, child_field)
-            self._builder.store(self._builder.call(clone, (self._builder.load(child_slot),)), child_slot)
+            self._emit_cps_frame_actions([(self._builder.load(child_slot), child_slot, CLONE)])
             self._builder.ret_void()
 
             self._builder = ir.IRBuilder(drop.append_basic_block("entry"))
             frame = self._builder.bitcast(drop.args[0], request_type.as_pointer())
             child = self._builder.load(self._builder.gep(frame, child_field))
-            self._builder.call(release, (child,))
+            self._emit_cps_frame_actions([(child, None, RELEASE)])
             self._builder.ret_void()
 
             self._builder = ir.IRBuilder(resume.append_basic_block("entry"))
@@ -599,6 +676,7 @@ class RuntimeCPSCodegenMixin(
         if step.type != outcome_type:
             return None
         pointer = ir.IntType(8).as_pointer()
+        integer = ir.IntType(32)
         if shared_environment is None:
             captures = self._cps_outer_handler_captures(node)
             environment, layout = self._cps_handler_environment(captures)
@@ -616,6 +694,58 @@ class RuntimeCPSCodegenMixin(
         saved_types = self._local_semantic_types
         previous_shared_handler = getattr(self, "_cps_shared_handler", None)
         self._cps_shared_handler = (layout, captures) if shared_environment is not None else None
+        computation = node.children[0]
+        source = (
+            next(
+                (
+                    declaration
+                    for declaration in self._ast.get("body", ())
+                    if declaration.type == ASTType.FUNCTION_DECLARATION
+                    and declaration.value.name == computation.value
+                    and computation.metadata.get("resolved_symbol")
+                    is self._analysis["symbols"].get(declaration.value.name)
+                ),
+                None,
+            )
+            if computation.type == ASTType.CALL_EXPRESSION
+            else None
+        )
+        handled = {
+            (str(clause.metadata.get("resolved_effect", clause.value[0])), str(clause.value[1]))
+            for clause in node.children[1:]
+        }
+        iterative = (
+            source is not None
+            and id(source) not in self._decorator_chains
+            and all(
+                child.type not in {ASTType.TRY_STATEMENT, ASTType.HANDLE_EXPRESSION}
+                and not (propagate_unmatched and child.type == ASTType.RECORD_LITERAL)
+                and (child.type != ASTType.CALL_EXPRESSION or self._cps_dispatch_pure_direct_call(child))
+                and (
+                    child.type != ASTType.PERFORM_EXPRESSION
+                    or (str(child.metadata.get("resolved_effect", child.value[0])), str(child.value[1])) in handled
+                )
+                for child in self._cps_dispatch_nodes(source)
+            )
+            and bool(node.children[1:])
+            and all(
+                clause.children
+                and (
+                    clause.children[-1].type == ASTType.RETURN_STATEMENT
+                    and clause.children[-1].children
+                    and clause.children[-1].children[0].type == ASTType.RESUME_EXPRESSION
+                    and all(self._cps_clause_pure_step(statement) for statement in clause.children[:-1])
+                    or self._cps_dispatch_clause_suffix(clause, result_type) is not None
+                    and all(self._cps_clause_pure_step(statement) for statement in clause.children[:-2])
+                )
+                and all(
+                    child.children and self._handle_computation_is_pure(child.children[0])
+                    for child in self._cps_dispatch_nodes(clause)
+                    if child.type == ASTType.RESUME_EXPRESSION
+                )
+                for clause in node.children[1:]
+            )
+        )
         self._builder = ir.IRBuilder(runner.append_basic_block("entry"))
         self._locals, self._local_semantic_types = {}, {}
         try:
@@ -625,7 +755,31 @@ class RuntimeCPSCodegenMixin(
                     layout,
                     {name: (index, self._locals[name]) for index, (name, _, _) in enumerate(captures)},
                 )
-            tag = self._builder.extract_value(runner.args[0], 0)
+            if iterative:
+                node_type = ir.LiteralStructType((pointer, pointer, pointer, pointer))
+                pending_slot = self._entry_alloca(pointer, "effect.pending.releases")
+                current_slot = self._entry_alloca(outcome_type, "effect.current")
+                result_slot = self._entry_alloca(outcome_type, "effect.result")
+                self._builder.store(ir.Constant(pointer, None), pending_slot)
+                self._builder.store(runner.args[0], current_slot)
+                dispatch = runner.append_basic_block("dispatch")
+                unwind = runner.append_basic_block("unwind")
+                unwind_item = runner.append_basic_block("unwind_item")
+                unwind_done = runner.append_basic_block("unwind_done")
+                self._builder.branch(dispatch)
+                self._builder.position_at_end(dispatch)
+                current = self._builder.load(current_slot)
+            else:
+                current = runner.args[0]
+
+            def finish(value):
+                if iterative:
+                    self._builder.store(value, result_slot)
+                    self._builder.branch(unwind)
+                else:
+                    self._builder.ret(value)
+
+            tag = self._builder.extract_value(current, 0)
             complete = self._builder.or_(
                 self._builder.icmp_unsigned("==", tag, ir.Constant(ir.IntType(8), 0)),
                 self._builder.icmp_unsigned("==", tag, ir.Constant(ir.IntType(8), 2)),
@@ -635,14 +789,14 @@ class RuntimeCPSCodegenMixin(
             invalid = runner.append_basic_block("unhandled")
             self._builder.cbranch(complete, done, suspended)
             self._builder.position_at_end(done)
-            self._builder.ret(runner.args[0])
+            finish(current)
             self._builder.position_at_end(suspended)
             active = runner.append_basic_block("active")
             self._builder.cbranch(
                 self._builder.icmp_unsigned("==", tag, ir.Constant(ir.IntType(8), 1)), active, invalid
             )
             self._builder.position_at_end(active)
-            request = self._builder.extract_value(runner.args[0], 2)
+            request = self._builder.extract_value(current, 2)
             request_type = ir.LiteralStructType((pointer, pointer))
             frame = self._builder.bitcast(request, request_type.as_pointer())
             zero = ir.Constant(ir.IntType(32), 0)
@@ -693,6 +847,74 @@ class RuntimeCPSCodegenMixin(
                 next_clause = runner.append_basic_block("next_clause")
                 self._builder.cbranch(same, matched, next_clause)
                 self._builder.position_at_end(matched)
+                if iterative:
+                    clause_locals, clause_types = self._locals, self._local_semantic_types
+                    self._locals, self._local_semantic_types = dict(clause_locals), dict(clause_types)
+                    try:
+                        self._cps_bind_operation_arguments(request, clause, INT32)
+                        suffix = self._cps_dispatch_clause_suffix(clause, result_type)
+                        for statement in clause.children[: -2 if suffix else -1]:
+                            self._cps_clause_step(statement, None)
+                        argument = (suffix[0] if suffix else clause.children[-1]).children[0].children[0]
+                        value = self._cps_resume_value(argument, operation_type)
+                        self._cps_retain_resumed_argument(value, operation_type, argument)
+                        copied = self._builder.call(clone, (request,))
+                        resumed = self._builder.call(
+                            self._builder.bitcast(callback, callback_type.as_pointer()), (copied, value)
+                        )
+                        suffix_callback = ir.Constant(pointer, None)
+                        if suffix:
+                            suffix_function = ir.Function(
+                                self.module,
+                                ir.FunctionType(integer, (integer,)),
+                                name=f"{runner.name}.suffix.{len(self.module.globals)}",
+                            )
+                            suffix_function.linkage = "private"
+                            current_builder, current_locals = self._builder, self._locals
+                            self._builder = ir.IRBuilder(suffix_function.append_basic_block("entry"))
+                            self._locals = {}
+                            slot = self._entry_alloca(integer, suffix[0].value.name)
+                            self._builder.store(suffix_function.args[0], slot)
+                            self._locals[suffix[0].value.name] = slot
+                            self._builder.ret(self._emit_expression(suffix[1]))
+                            self._builder, self._locals = current_builder, current_locals
+                            suffix_callback = self._builder.bitcast(suffix_function, pointer)
+                        malloc = self.module.globals.get("malloc") or ir.Function(
+                            self.module, ir.FunctionType(pointer, (ir.IntType(64),)), name="malloc"
+                        )
+                        size = self._builder.ptrtoint(
+                            self._builder.gep(ir.Constant(node_type.as_pointer(), None), (ir.Constant(integer, 1),)),
+                            ir.IntType(64),
+                        )
+                        item = self._builder.call(malloc, (size,))
+                        allocation_failed = runner.append_basic_block("pending_alloc_failed")
+                        allocation_ok = runner.append_basic_block("pending_alloc_ok")
+                        self._builder.cbranch(
+                            self._builder.icmp_unsigned("==", item, ir.Constant(pointer, None)),
+                            allocation_failed,
+                            allocation_ok,
+                        )
+                        self._builder.position_at_end(allocation_failed)
+                        abort = self.module.globals.get("abort") or ir.Function(
+                            self.module, ir.FunctionType(ir.VoidType(), ()), name="abort"
+                        )
+                        self._builder.call(abort, ())
+                        self._builder.unreachable()
+                        self._builder.position_at_end(allocation_ok)
+                        item_frame = self._builder.bitcast(item, node_type.as_pointer())
+                        for index, field in enumerate(
+                            (copied, request, self._builder.load(pending_slot), suffix_callback)
+                        ):
+                            self._builder.store(
+                                field, self._builder.gep(item_frame, (zero, ir.Constant(integer, index)))
+                            )
+                        self._builder.store(item, pending_slot)
+                        self._builder.store(resumed, current_slot)
+                        self._builder.branch(dispatch)
+                    finally:
+                        self._locals, self._local_semantic_types = clause_locals, clause_types
+                    self._builder.position_at_end(next_clause)
+                    continue
                 if self._cps_clause_forwards_perform(clause):
                     performed = clause.children[0].children[0]
                     operation_name = (
@@ -779,7 +1001,7 @@ class RuntimeCPSCodegenMixin(
                 wrapped = (
                     self._emit_heterogeneous_handler_bind(
                         boundary,
-                        runner.args[0],
+                        current,
                         layouts,
                         runner.args[1] if captures else None,
                         share_environment=shared_environment is not None,
@@ -787,14 +1009,14 @@ class RuntimeCPSCodegenMixin(
                     if mixed_arguments
                     else self._emit_cps_handler_bind(
                         boundary,
-                        runner.args[0],
+                        current,
                         operation_types=operation_types,
                         argument_types=argument_types or (),
                         environment=runner.args[1] if captures else None,
                         share_environment=shared_environment is not None,
                     )
                 )
-                self._builder.ret(wrapped)
+                finish(wrapped)
             else:
                 self._builder.branch(invalid)
             self._builder.position_at_end(invalid)
@@ -803,6 +1025,52 @@ class RuntimeCPSCodegenMixin(
             )
             self._builder.call(trap, ())
             self._builder.unreachable()
+            if iterative:
+                free = self.module.globals.get("free") or ir.Function(
+                    self.module, ir.FunctionType(ir.VoidType(), (pointer,)), name="free"
+                )
+                self._builder.position_at_end(unwind)
+                item = self._builder.load(pending_slot)
+                self._builder.cbranch(
+                    self._builder.icmp_unsigned("==", item, ir.Constant(pointer, None)), unwind_done, unwind_item
+                )
+                self._builder.position_at_end(unwind_item)
+                item_frame = self._builder.bitcast(item, node_type.as_pointer())
+                self._builder.call(release, (self._builder.load(self._builder.gep(item_frame, (zero, zero))),))
+                if result_type == INT32:
+                    suffix_callback = self._builder.load(self._builder.gep(item_frame, (zero, ir.Constant(integer, 3))))
+                    result = self._builder.load(result_slot)
+                    apply_suffix = runner.append_basic_block("unwind_suffix")
+                    release_request = runner.append_basic_block("unwind_release")
+                    self._builder.cbranch(
+                        self._builder.and_(
+                            self._builder.icmp_unsigned("!=", suffix_callback, ir.Constant(pointer, None)),
+                            self._builder.icmp_unsigned(
+                                "==", self._builder.extract_value(result, 0), ir.Constant(ir.IntType(8), 0)
+                            ),
+                        ),
+                        apply_suffix,
+                        release_request,
+                    )
+                    self._builder.position_at_end(apply_suffix)
+                    suffix_type = ir.FunctionType(integer, (integer,))
+                    value = self._builder.call(
+                        self._builder.bitcast(suffix_callback, suffix_type.as_pointer()),
+                        (self._builder.extract_value(result, 1),),
+                    )
+                    self._builder.store(self._builder.insert_value(result, value, 1), result_slot)
+                    self._builder.branch(release_request)
+                    self._builder.position_at_end(release_request)
+                self._builder.call(
+                    release, (self._builder.load(self._builder.gep(item_frame, (zero, ir.Constant(integer, 1)))),)
+                )
+                self._builder.store(
+                    self._builder.load(self._builder.gep(item_frame, (zero, ir.Constant(integer, 2)))), pending_slot
+                )
+                self._builder.call(free, (item,))
+                self._builder.branch(unwind)
+                self._builder.position_at_end(unwind_done)
+                self._builder.ret(self._builder.load(result_slot))
         finally:
             self._builder = saved_builder
             self._locals = saved_locals

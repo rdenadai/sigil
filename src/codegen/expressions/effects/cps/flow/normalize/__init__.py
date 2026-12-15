@@ -200,6 +200,8 @@ class NormalizeCPSCodegenMixin(StatementCPSCodegenMixin):
         if record.type != ASTType.RECORD_LITERAL:
             return False
         record_type = self._node_semantic_type(record)
+        if record_type is not None and self._type_substitutions:
+            record_type = self._substitute_type(record_type, self._type_substitutions)
         if not isinstance(record_type, RecordType) and not (
             isinstance(record_type, GenericType) and isinstance(record_type.base, RecordType)
         ):
@@ -217,6 +219,8 @@ class NormalizeCPSCodegenMixin(StatementCPSCodegenMixin):
         if record.type != ASTType.RECORD_LITERAL:
             return None
         record_type = self._node_semantic_type(record)
+        if record_type is not None and self._type_substitutions:
+            record_type = self._substitute_type(record_type, self._type_substitutions)
         if not isinstance(record_type, RecordType) and not (
             isinstance(record_type, GenericType) and isinstance(record_type.base, RecordType)
         ):
@@ -259,6 +263,25 @@ class NormalizeCPSCodegenMixin(StatementCPSCodegenMixin):
         ):
             return None
         name = f".sigil.effect.record.{len(self.module.globals)}"
+        capture_types = {}
+        capture_symbols = {}
+        local_types = getattr(self, "_local_semantic_types", None) or {}
+        for expression in expressions.values():
+            for node in self._nodes(expression):
+                if node.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS, ASTType.CALL_EXPRESSION}:
+                    continue
+                capture = str(node.value)
+                symbol = node.metadata.get("resolved_symbol")
+                kind = local_types.get(capture)
+                if kind is None and isinstance(symbol, VariableSymbol):
+                    kind = symbol.type
+                if kind is not None:
+                    capture_types[capture] = (
+                        self._substitute_type(kind, self._type_substitutions) if self._type_substitutions else kind
+                    )
+                    if isinstance(symbol, VariableSymbol):
+                        capture_symbols[capture] = symbol
+        captures = list(capture_types.items())
         bindings = []
         explicit = []
         effects = set()
@@ -282,17 +305,32 @@ class NormalizeCPSCodegenMixin(StatementCPSCodegenMixin):
         returned = ASTNode(ASTType.RECORD_LITERAL, record.value, explicit, record.token, {"cps_pure_record": True})
         self._synthetic_node_types[id(returned)] = record_type
         self._analysis["node_types"][id(returned)] = record_type
-        signature = FunctionType(name, (), record_type, effects=frozenset(effects))
+        signature = FunctionType(
+            name,
+            tuple(kind for _, kind in captures),
+            record_type,
+            parameter_names=tuple(capture for capture, _ in captures),
+            effects=frozenset(effects),
+        )
         source = ASTNode(
             ASTType.FUNCTION_DECLARATION,
-            ASTFunctionDeclaration(name, [], None),
+            ASTFunctionDeclaration(name, [ASTTypeValue(capture, None) for capture, _ in captures], None),
             [*bindings, ASTNode(ASTType.RETURN_STATEMENT, children=[returned])],
             metadata={"cps_normalized": True},
         )
         function = ir.Function(self.module, self._callable_function_type(signature), name=name)
         if not self._emit_sequence_cps_entry(source, function, signature):
             return None
-        call = ASTNode(ASTType.CALL_EXPRESSION, name, metadata={"resolved_symbol": FunctionSymbol(name, signature)})
+        arguments = []
+        for capture, kind in captures:
+            symbol = capture_symbols.get(capture) or VariableSymbol(capture, kind)
+            argument = ASTNode(ASTType.IDENTIFIER, capture, metadata={"resolved_symbol": symbol})
+            self._synthetic_node_types[id(argument)] = kind
+            self._analysis["node_types"][id(argument)] = kind
+            arguments.append(argument)
+        call = ASTNode(
+            ASTType.CALL_EXPRESSION, name, arguments, metadata={"resolved_symbol": FunctionSymbol(name, signature)}
+        )
         self._synthetic_node_types[id(call)] = record_type
         self._analysis["node_types"][id(call)] = record_type
         return call

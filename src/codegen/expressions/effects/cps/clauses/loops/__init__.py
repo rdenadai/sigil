@@ -1,5 +1,7 @@
 """Carry a handler clause's loop cursor across forwarded resumes."""
 
+from dataclasses import replace
+
 from llvmlite import ir
 
 from src.analyzer.types import (
@@ -60,8 +62,8 @@ class ClauseLoopCPSCodegenMixin:
             )
         )
 
-    def _cps_clause_loop_exit(self, statement, on_break, on_fallthrough, managed_names, owned_names):
-        callback = on_break if statement.type == ASTType.BREAK_STATEMENT else on_fallthrough
+    def _cps_clause_loop_exit(self, statement, on_break, on_continue, managed_names, owned_names):
+        callback = on_break if statement.type == ASTType.BREAK_STATEMENT else on_continue
         return callback(managed_names, owned_names)
 
     def _cps_clause_iterative_statement_supported(
@@ -69,11 +71,15 @@ class ClauseLoopCPSCodegenMixin:
     ):
         """Report whether a loop body statement can run inside the iterative path.
 
-        The iterative path runs the body on the native stack of the loop
-        helper, so a statement is eligible when it neither suspends nor
-        transfers ownership.
+        Immediate steps run in the loop helper. Supported suspensions are
+        staged with the locals and ownership needed by their continuation.
         """
         if statement.type == ASTType.RESUME_EXPRESSION:
+            return True
+        if allow_nested_resume and (
+            self._cps_clause_perform_binding_supported(statement)
+            or self._cps_clause_perform_statement_supported(statement)
+        ):
             return True
         if statement.type == ASTType.ASSIGNMENT_EXPRESSION:
             return (
@@ -192,6 +198,8 @@ class ClauseLoopCPSCodegenMixin:
             )
         return (
             child.type in {ASTType.BREAK_STATEMENT, ASTType.CONTINUE_STATEMENT}
+            or self._cps_clause_perform_binding_supported(child)
+            or self._cps_clause_perform_statement_supported(child)
             or child.type == ASTType.ASSIGNMENT_EXPRESSION
             and child.children[0].type == ASTType.IDENTIFIER
             and child.children[0].value in bound
@@ -225,11 +233,64 @@ class ClauseLoopCPSCodegenMixin:
             and not self._function_has_indirect_effect(source)
         )
 
-    def _emit_cps_iterative_conditional_steps(self, statements, advance, done, resume, pending):
+    def _emit_cps_iterative_conditional_steps(self, statements, advance, done, resume, pending, suspend):
         function = self._builder.function
+        renamed_count = 0
 
-        def emit_steps(steps, target, suffix):
+        def rename_scope(statements, name, renamed):
+            nonlocal renamed_count
+            result = []
+            for statement in statements:
+                if statement.type == ASTType.CONDITIONAL_STATEMENT:
+                    arms = []
+                    for arm in statement.children:
+                        condition = (
+                            self._rename_parent_parameter(arm.value, {name: renamed})
+                            if isinstance(arm.value, ASTNode)
+                            else arm.value
+                        )
+                        children = rename_scope(arm.children, name, renamed)
+                        arms.append(ASTNode(arm.type, condition, children, arm.token, dict(arm.metadata)))
+                    result.append(
+                        ASTNode(statement.type, statement.value, arms, statement.token, dict(statement.metadata))
+                    )
+                else:
+                    rewritten = self._rename_parent_parameter(statement, {name: renamed})
+                    if (
+                        statement.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}
+                        and statement.value.name == name
+                    ):
+                        renamed_count += 1
+                        renamed = f".sigil.loop.branch.{len(self.module.globals)}.{renamed_count}.{name}"
+                        rewritten = ASTNode(
+                            rewritten.type,
+                            replace(rewritten.value, name=renamed),
+                            rewritten.children,
+                            rewritten.token,
+                            dict(rewritten.metadata),
+                        )
+                        self._synthetic_node_types[id(rewritten)] = self._node_semantic_type(statement)
+                    result.append(rewritten)
+            return result
+
+        def release_owned(owned):
+            for name in reversed(owned):
+                self._release_managed(self._builder.load(self._locals[name]), self._local_semantic_types[name])
+
+        def preserve_scope(steps):
+            names = {
+                node.value.name
+                for node in self._nodes(steps)
+                if node.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}
+                and node.value.name in self._locals
+            }
+            for name in sorted(names):
+                steps = rename_scope(steps, name, name)
+            return steps
+
+        def emit_steps(steps, target, suffix, owned=(), scope_start=0):
             if not steps:
+                release_owned(owned[scope_start:])
                 self._builder.branch(target)
                 return
             child, remaining = steps[0], steps[1:]
@@ -241,12 +302,49 @@ class ClauseLoopCPSCodegenMixin:
                 self._builder.cbranch(self._emit_expression(arms[0].value), taken, skipped)
                 for arm, block in zip(arms, (taken, skipped), strict=True):
                     self._builder.position_at_end(block)
-                    emit_steps(arm.children, merge, [*remaining, *suffix])
+                    emit_steps(arm.children, merge, [*remaining, *suffix], owned, len(owned))
                 self._builder.position_at_end(merge)
-                emit_steps(remaining, target, suffix)
+                emit_steps(remaining, target, suffix, owned, scope_start)
                 return
             if child.type in {ASTType.BREAK_STATEMENT, ASTType.CONTINUE_STATEMENT}:
+                release_owned(owned)
                 self._builder.branch(done if child.type == ASTType.BREAK_STATEMENT else advance)
+                return
+            if self._cps_clause_perform_statement_supported(child):
+                suspend([child, *preserve_scope(remaining), *suffix], owned)
+                return
+            if self._cps_clause_perform_binding_supported(child):
+                name = child.value.name
+                if name in self._locals:
+                    renamed = f".sigil.loop.branch.{len(self.module.globals)}.{name}"
+                    binding = ASTNode(
+                        child.type,
+                        replace(child.value, name=renamed),
+                        child.children,
+                        child.token,
+                        dict(child.metadata),
+                    )
+                    self._synthetic_node_types[id(binding)] = self._node_semantic_type(child)
+                    remaining = rename_scope(remaining, name, renamed)
+                    child, name = binding, renamed
+                    steps = [child, *remaining]
+                kind = self._node_semantic_type(child)
+                if (kind in {BOOL, INT32, INT64} or self._cps_owned_value_type(kind)) and (
+                    self._cps_clause_immediate_condition(child.children[0])
+                ):
+                    saved_locals, saved_types = self._locals, self._local_semantic_types
+                    self._locals, self._local_semantic_types = dict(saved_locals), dict(saved_types)
+                    result = self._emit_expression(child.children[0])
+                    value = self._builder.extract_value(result, 1)
+                    slot = self._entry_alloca(value.type, name)
+                    self._builder.store(value, slot)
+                    self._locals[name] = slot
+                    self._local_semantic_types[name] = kind
+                    child_owned = (*owned, name) if self._cps_owned_value_type(kind) else owned
+                    emit_steps(remaining, target, suffix, child_owned, scope_start)
+                    self._locals, self._local_semantic_types = saved_locals, saved_types
+                    return
+                suspend([*steps, *suffix], owned)
                 return
             if child.type == ASTType.ASSIGNMENT_EXPRESSION:
                 self._emit_assignment(child)
@@ -264,10 +362,10 @@ class ClauseLoopCPSCodegenMixin:
                     suspended,
                 )
                 self._builder.position_at_end(suspended)
-                pending([*steps, *suffix], routed)
+                pending([child, *preserve_scope(remaining), *suffix], routed, owned)
                 self._builder.position_at_end(completed)
                 self._release_managed(self._builder.extract_value(routed, 1), self._cps_clause_result_type)
-            emit_steps(remaining, target, suffix)
+            emit_steps(remaining, target, suffix, owned, scope_start)
 
         emit_steps(statements, advance, [])
 
@@ -353,6 +451,11 @@ class ClauseLoopCPSCodegenMixin:
                 saved_names, saved_kinds = dict(self._locals), dict(self._local_semantic_types)
 
                 def next_iteration(current_managed, current_owned):
+                    capture_names = {capture for capture, _, _ in captures}
+                    for local in current_owned - capture_names:
+                        self._release_managed(
+                            self._builder.load(self._locals[local]), self._local_semantic_types[local]
+                        )
                     return self._builder.call(
                         borrowed,
                         (
@@ -404,6 +507,7 @@ class ClauseLoopCPSCodegenMixin:
                         owned_names=stage_owned,
                         handler_environment=environment,
                         on_fallthrough=next_iteration,
+                        on_continue=next_iteration,
                         on_break=break_loop,
                         loop_keys=(request_key, environment_key),
                     )
@@ -429,7 +533,7 @@ class ClauseLoopCPSCodegenMixin:
                     def resume(child):
                         return self._emit_cps_iterative_resume(child, runner, function.args[0], environment)
 
-                    def pending(steps, routed):
+                    def pending(steps, routed, owned):
                         result = self._emit_cps_clause_stage(
                             steps,
                             runner,
@@ -437,16 +541,22 @@ class ClauseLoopCPSCodegenMixin:
                             layouts,
                             owns_request=owns_frame,
                             managed_names=stage_managed,
-                            owned_names=stage_owned,
+                            owned_names=stage_owned | frozenset(owned),
                             handler_environment=environment,
                             on_fallthrough=next_iteration,
+                            on_continue=next_iteration,
                             on_break=break_loop,
                             loop_keys=(request_key, environment_key),
                             precomputed_resume=routed,
                         )
                         self._builder.ret(result)
 
-                    self._emit_cps_iterative_conditional_steps(statement.children, condition, done, resume, pending)
+                    def suspend(steps, owned):
+                        pending(steps, None, owned)
+
+                    self._emit_cps_iterative_conditional_steps(
+                        statement.children, condition, done, resume, pending, suspend
+                    )
                 elif iterative:
                     for index, child in enumerate(statement.children):
                         if child.type == ASTType.ASSIGNMENT_EXPRESSION:
@@ -485,6 +595,7 @@ class ClauseLoopCPSCodegenMixin:
                             owned_names=stage_owned,
                             handler_environment=environment,
                             on_fallthrough=next_iteration,
+                            on_continue=next_iteration,
                             on_break=break_loop,
                             loop_keys=(request_key, environment_key),
                             precomputed_resume=routed,
@@ -505,6 +616,7 @@ class ClauseLoopCPSCodegenMixin:
                         owned_names=stage_owned,
                         handler_environment=environment,
                         on_fallthrough=next_iteration,
+                        on_continue=next_iteration,
                         on_break=break_loop,
                         loop_keys=(request_key, environment_key),
                     )
@@ -578,9 +690,9 @@ class ClauseLoopCPSCodegenMixin:
                     iterable_type == STRING
                     or isinstance(iterable_type, CollectionType)
                     and iterable_type.name.startswith(("list[", "set["))
-                    and iterable_type.element in {INT32, STRING}
+                    and iterable_type.element in {BOOL, INT32, INT64, STRING}
                     or isinstance(iterable_type, ArrayType)
-                    and iterable_type.element == INT32
+                    and iterable_type.element in {BOOL, INT32}
                     or isinstance(iterable_type, IteratorType)
                     and iterable_type.element == INT32
                 )
@@ -627,7 +739,7 @@ class ClauseLoopCPSCodegenMixin:
         array = isinstance(iterable_type, ArrayType)
         iterator_loop = isinstance(iterable_type, IteratorType)
         loop_body = statement.children[len(statement.value) + 1 :]
-        if element_type not in {INT32, CHAR, STRING}:
+        if element_type not in {BOOL, INT32, INT64, CHAR, STRING}:
             raise self._error("Continuation lowering requires a scalar iterator in a handler clause")
         integer = ir.IntType(64) if string or iterator_loop else ir.IntType(32)
         pointer = ir.IntType(8).as_pointer()
@@ -659,7 +771,7 @@ class ClauseLoopCPSCodegenMixin:
                 or nested_resume
                 and isinstance(iterable_type, RangeType)
                 or (collection or array or iterator_loop)
-                and element_type in {INT32, STRING}
+                and element_type in {BOOL, INT32, INT64, STRING}
                 or string
             )
             and (bool(resume_positions) or nested_resume)
@@ -826,6 +938,9 @@ class ClauseLoopCPSCodegenMixin:
                 if iterator_loop:
                     self._builder.store(self._builder.load(output), slot)
                 elif collection or array or string:
+                    output_slot = slot
+                    if array and element_type == BOOL:
+                        output_slot = self._entry_alloca(ir.IntType(8), "loop_bool_element")
                     get_name = (
                         "sigil_string_scalar_at" if string else "sigil_array_get" if array else f"sigil_{kind}_get"
                     )
@@ -836,10 +951,15 @@ class ClauseLoopCPSCodegenMixin:
                     )
                     index = cursor if string else self._builder.sext(cursor, ir.IntType(64))
                     found = self._builder.call(
-                        get, (collection_ptr, index, slot if string else self._builder.bitcast(slot, pointer))
+                        get,
+                        (collection_ptr, index, output_slot if string else self._builder.bitcast(output_slot, pointer)),
                     )
                     if array:
                         self._trap_on_runtime_failure(found, "array_get")
+                        if element_type == BOOL:
+                            self._builder.store(
+                                self._builder.trunc(self._builder.load(output_slot), ir.IntType(1)), slot
+                            )
                 else:
                     self._builder.store(cursor, slot)
                 self._locals[iterator] = slot
@@ -897,6 +1017,11 @@ class ClauseLoopCPSCodegenMixin:
                     self._builder.store(finished, result_slot)
                     self._builder.branch(merged)
                     self._builder.position_at_end(continuing)
+                    capture_names = {shadowed.get(capture, capture) for capture, _, _ in captures}
+                    for local in current_owned - capture_names:
+                        self._release_managed(
+                            self._builder.load(self._locals[local]), self._local_semantic_types[local]
+                        )
                     continued = self._builder.call(
                         borrowed,
                         (
@@ -987,7 +1112,7 @@ class ClauseLoopCPSCodegenMixin:
                     def resume(child):
                         return self._emit_cps_iterative_resume(child, runner, function.args[0], environment)
 
-                    def pending(steps, routed):
+                    def pending(steps, routed, owned):
                         result = self._emit_cps_clause_stage(
                             steps,
                             runner,
@@ -996,15 +1121,21 @@ class ClauseLoopCPSCodegenMixin:
                             owns_request=owns_frame,
                             handler_environment=environment,
                             managed_names=body_managed,
-                            owned_names=body_owned,
+                            owned_names=body_owned | frozenset(owned),
                             on_fallthrough=next_iteration,
+                            on_continue=next_iteration,
                             on_break=break_loop,
                             loop_keys=(request_key, environment_key),
                             precomputed_resume=routed,
                         )
                         self._builder.ret(result)
 
-                    self._emit_cps_iterative_conditional_steps(loop_body, advance_loop, break_cleanup, resume, pending)
+                    def suspend(steps, owned):
+                        pending(steps, None, owned)
+
+                    self._emit_cps_iterative_conditional_steps(
+                        loop_body, advance_loop, break_cleanup, resume, pending, suspend
+                    )
                     finish_iterative(advance_loop, break_cleanup)
                 elif iterative:
                     advance_loop = function.append_basic_block("loop_advance")
@@ -1046,6 +1177,7 @@ class ClauseLoopCPSCodegenMixin:
                             managed_names=body_managed,
                             owned_names=body_owned,
                             on_fallthrough=next_iteration,
+                            on_continue=next_iteration,
                             on_break=break_loop,
                             loop_keys=(request_key, environment_key),
                             precomputed_resume=routed,
@@ -1067,6 +1199,7 @@ class ClauseLoopCPSCodegenMixin:
                         managed_names=body_managed,
                         owned_names=body_owned,
                         on_fallthrough=next_iteration,
+                        on_continue=next_iteration,
                         on_break=break_loop,
                         loop_keys=(request_key, environment_key),
                     )

@@ -26,7 +26,10 @@ class ClausePerformCPSCodegenMixin:
             and bool(statement.children)
             and self._cps_supported_operation_result(self._node_semantic_type(statement))
             and self._node_semantic_type(statement.children[0]) == self._node_semantic_type(statement)
-            and self._handle_computation_is_pure(statement.children[0])
+            and (
+                self._cps_cleanup_expression_is_synchronous(statement.children[0])
+                or self._cps_pure_record_literal(statement.children[0])
+            )
         )
 
     def _emit_cps_clause_pure_binding(self, statement):
@@ -42,10 +45,61 @@ class ClausePerformCPSCodegenMixin:
         self._local_semantic_types[statement.value.name] = kind
         return kind
 
+    def _cps_clause_normalize_bound_resume(self, item, position):
+        if (
+            item.type not in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}
+            or not item.children
+            or item.children[0].type != ASTType.RESUME_EXPRESSION
+            or not item.children[0].children
+            or self._handle_computation_is_pure(item.children[0].children[0])
+        ):
+            return None
+        resume = item.children[0]
+        argument = resume.children[0]
+        kind = self._node_semantic_type(argument)
+        name = f".sigil.effect.clause.argument.{len(self.module.globals)}.{position}"
+        binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [argument], argument.token)
+        identifier = ASTNode(ASTType.IDENTIFIER, name, token=argument.token)
+        lowered = ASTNode(resume.type, resume.value, [identifier], resume.token, dict(resume.metadata))
+        declaration = ASTNode(item.type, item.value, [lowered], item.token, dict(item.metadata))
+        self._synthetic_node_types[id(binding)] = kind
+        self._synthetic_node_types[id(identifier)] = kind
+        self._synthetic_node_types[id(lowered)] = self._node_semantic_type(resume)
+        self._synthetic_node_types[id(declaration)] = self._node_semantic_type(item)
+        return [*self._cps_normalize_block([binding], str(position))[0], declaration]
+
+    def _cps_clause_normalize_terminal_binding(self, item):
+        if item.type not in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION} or not item.children:
+            return item
+
+        def normalize(expression):
+            children = [normalize(child) for child in expression.children]
+            if any(child is not original for child, original in zip(children, expression.children, strict=True)):
+                lowered = ASTNode(
+                    expression.type, expression.value, children, expression.token, dict(expression.metadata)
+                )
+                kind = self._node_semantic_type(expression)
+                self._synthetic_node_types[id(lowered)] = kind
+                self._analysis["node_types"][id(lowered)] = kind
+                expression = lowered
+            return self._emit_effectful_terminal_call(expression) or expression
+
+        terminal = normalize(item.children[0])
+        if terminal is item.children[0]:
+            return item
+        declaration = ASTNode(item.type, item.value, [terminal], item.token, dict(item.metadata))
+        self._synthetic_node_types[id(declaration)] = self._node_semantic_type(item)
+        return declaration
+
     def _cps_clause_statements(self, clause):
         if "cps_clause_statements" not in clause.metadata:
             statements = []
             for position, item in enumerate(clause.children):
+                item = self._cps_clause_normalize_terminal_binding(item)
+                resumed = self._cps_clause_normalize_bound_resume(item, position)
+                if resumed is not None:
+                    statements.extend(resumed)
+                    continue
                 if item.type == ASTType.TRY_STATEMENT and any(
                     child.type == ASTType.CATCH_CLAUSE for child in item.children
                 ):
@@ -218,6 +272,7 @@ class ClausePerformCPSCodegenMixin:
         owned_names,
         discard=False,
         on_fallthrough=None,
+        on_continue=None,
         on_break=None,
         loop_keys=None,
     ):
@@ -235,6 +290,7 @@ class ClausePerformCPSCodegenMixin:
                 owned_names=owned_names,
                 discard=discard,
                 on_fallthrough=on_fallthrough,
+                on_continue=on_continue,
                 on_break=on_break,
                 loop_keys=loop_keys,
             )
@@ -334,10 +390,16 @@ class ClausePerformCPSCodegenMixin:
                 restored_request,
                 layouts,
                 owns_request=False,
-                managed_names=frozenset(name for name, _, _ in captures if name in managed_names | owned_names),
+                # A new binding shadows the frame's borrowed capture of the same name.
+                managed_names=frozenset(
+                    name
+                    for name, _, _ in captures
+                    if name in managed_names | owned_names and (discard or name != statement.value.name)
+                ),
                 owned_names=retained,
                 handler_environment=restored_handler,
                 on_fallthrough=on_fallthrough,
+                on_continue=on_continue,
                 on_break=on_break,
                 loop_keys=loop_keys,
             )

@@ -9,6 +9,7 @@ from src.codegen.expressions.effects.cps import RuntimeCPSCodegenMixin
 from src.codegen.expressions.effects.cps.flow import LinearCPSCodegenMixin
 from src.codegen.expressions.effects.cps.managed import ManagedCPSCodegenMixin
 from src.codegen.expressions.effects.cps.none import NoneCPSCodegenMixin
+from src.codegen.expressions.effects.worklist import CLONE, RELEASE
 from src.parser.schema import ASTNode, ASTType
 
 
@@ -622,14 +623,13 @@ class EffectStepCodegenMixin(
             self._builder = ir.IRBuilder(retain_fn.append_basic_block("entry"))
             parent = self._builder.bitcast(retain_fn.args[0], payload_type.as_pointer())
             child_slot = self._builder.gep(parent, (zero, zero), inbounds=True)
-            child = self._builder.load(child_slot)
-            self._builder.store(self._builder.call(clone, (child,)), child_slot)
+            self._emit_cps_frame_actions([(self._builder.load(child_slot), child_slot, CLONE)])
             self._builder.ret_void()
 
             self._builder = ir.IRBuilder(release_fn.append_basic_block("entry"))
             parent = self._builder.bitcast(release_fn.args[0], payload_type.as_pointer())
             child_slot = self._builder.gep(parent, (zero, zero), inbounds=True)
-            self._builder.call(release, (self._builder.load(child_slot),))
+            self._emit_cps_frame_actions([(self._builder.load(child_slot), None, RELEASE)])
             self._builder.ret_void()
 
             self._builder = ir.IRBuilder(resume_fn.append_basic_block("entry"))

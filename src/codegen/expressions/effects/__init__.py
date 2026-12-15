@@ -21,10 +21,15 @@ from .control_flow import EffectConditionalCodegenMixin
 from .dispatch import EffectDispatchCodegenMixin
 from .direct import DirectEffectCodegenMixin
 from .frames import EffectAbort, EffectFrameCodegenMixin
+from .worklist import FrameWorklistCodegenMixin
 
 
 class EffectsCodegenMixin(
-    EffectConditionalCodegenMixin, EffectDispatchCodegenMixin, EffectFrameCodegenMixin, DirectEffectCodegenMixin
+    EffectConditionalCodegenMixin,
+    EffectDispatchCodegenMixin,
+    EffectFrameCodegenMixin,
+    FrameWorklistCodegenMixin,
+    DirectEffectCodegenMixin,
 ):
     def _compose_callable_suffix(self, source: ASTNode, suffix: ASTNode | None) -> ASTNode:
         if suffix is None:
@@ -935,6 +940,15 @@ class EffectsCodegenMixin(
         ) and (not isinstance(node.value, ASTNode) or self._handle_computation_is_pure(node.value))
 
     def _cps_cleanup_expression_is_synchronous(self, node: ASTNode) -> bool:
+        if (
+            node.type == ASTType.CALL_EXPRESSION
+            and node.value in {"reduce", "each"}
+            and node.children
+            and self._is_builtin_call(node.value, node)
+        ):
+            callback = self._node_semantic_type(node.children[-1])
+            if not isinstance(callback, FunctionType) or callback.effects - {"Blocking"}:
+                return False
         if self._handle_computation_is_pure(node):
             return True
         if node.type == ASTType.RECORD_LITERAL:

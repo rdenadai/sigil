@@ -4,6 +4,7 @@ from llvmlite import ir
 
 from src.analyzer.symbols import EffectSymbol
 from src.analyzer.types import BOOL, INT32, NONE, OptionType, PrimitiveType, can_assign
+from src.codegen.expressions.effects.worklist import CLONE, RELEASE
 from src.parser.schema import ASTNode, ASTType
 
 from .calls import ClauseCallCPSCodegenMixin
@@ -367,23 +368,39 @@ class ClauseFlowCPSCodegenMixin(ClauseLoopCPSCodegenMixin, ClauseCallCPSCodegenM
         try:
             self._builder = ir.IRBuilder(retain.append_basic_block("entry"))
             frame = self._builder.bitcast(retain.args[0], frame_type.as_pointer())
+            actions = []
+            held = []
             for index in owned_indices:
                 slot = self._builder.gep(frame, (zero, ir.Constant(integer, index)))
-                retain_action = hold if index in held_indices else clone
-                self._builder.store(self._builder.call(retain_action, (self._builder.load(slot),)), slot)
-            for index, semantic_type in (managed_indices or {}).items():
-                slot = self._builder.gep(frame, (zero, ir.Constant(integer, index)))
-                self._retain_managed(self._builder.load(slot), semantic_type)
+                value = self._builder.load(slot)
+                if index in held_indices:
+                    held.append((value, slot))
+                else:
+                    actions.append((value, slot, CLONE))
+
+            def retain_immediate():
+                for value, slot in held:
+                    self._builder.store(self._builder.call(hold, (value,)), slot)
+                for index, semantic_type in (managed_indices or {}).items():
+                    slot = self._builder.gep(frame, (zero, ir.Constant(integer, index)))
+                    self._retain_managed(self._builder.load(slot), semantic_type)
+
+            self._emit_cps_frame_actions(actions, retain_immediate)
             self._builder.ret_void()
 
             self._builder = ir.IRBuilder(drop.append_basic_block("entry"))
             frame = self._builder.bitcast(drop.args[0], frame_type.as_pointer())
-            for index in owned_indices:
-                slot = self._builder.gep(frame, (zero, ir.Constant(integer, index)))
-                self._builder.call(release, (self._builder.load(slot),))
-            for index, semantic_type in (managed_indices or {}).items():
-                slot = self._builder.gep(frame, (zero, ir.Constant(integer, index)))
-                self._release_managed(self._builder.load(slot), semantic_type)
+            actions = [
+                (self._builder.load(self._builder.gep(frame, (zero, ir.Constant(integer, index)))), None, RELEASE)
+                for index in owned_indices
+            ]
+
+            def release_immediate():
+                for index, semantic_type in (managed_indices or {}).items():
+                    slot = self._builder.gep(frame, (zero, ir.Constant(integer, index)))
+                    self._release_managed(self._builder.load(slot), semantic_type)
+
+            self._emit_cps_frame_actions(actions, release_immediate)
             self._builder.ret_void()
         finally:
             self._builder = saved_builder
@@ -615,6 +632,7 @@ class ClauseFlowCPSCodegenMixin(ClauseLoopCPSCodegenMixin, ClauseCallCPSCodegenM
         owned_names=frozenset(),
         handler_environment=None,
         on_fallthrough=None,
+        on_continue=None,
         on_break=None,
         loop_keys=None,
         precomputed_resume=None,
@@ -626,7 +644,7 @@ class ClauseFlowCPSCodegenMixin(ClauseLoopCPSCodegenMixin, ClauseCallCPSCodegenM
         zero = ir.Constant(integer, 0)
         for index, statement in enumerate(statements):
             if statement.type in {ASTType.BREAK_STATEMENT, ASTType.CONTINUE_STATEMENT}:
-                return self._cps_clause_loop_exit(statement, on_break, on_fallthrough, managed_names, owned_names)
+                return self._cps_clause_loop_exit(statement, on_break, on_continue, managed_names, owned_names)
             if self._cps_clause_pure_binding(statement):
                 kind = self._emit_cps_clause_pure_binding(statement)
                 if self._cps_owned_value_type(kind):
@@ -645,6 +663,7 @@ class ClauseFlowCPSCodegenMixin(ClauseLoopCPSCodegenMixin, ClauseCallCPSCodegenM
                     owned_names=owned_names,
                     discard=True,
                     on_fallthrough=on_fallthrough,
+                    on_continue=on_continue,
                     on_break=on_break,
                     loop_keys=loop_keys,
                 )
@@ -667,6 +686,7 @@ class ClauseFlowCPSCodegenMixin(ClauseLoopCPSCodegenMixin, ClauseCallCPSCodegenM
                     managed_names=managed_names,
                     owned_names=owned_names,
                     on_fallthrough=on_fallthrough,
+                    on_continue=on_continue,
                     on_break=on_break,
                     loop_keys=loop_keys,
                 )
@@ -682,6 +702,7 @@ class ClauseFlowCPSCodegenMixin(ClauseLoopCPSCodegenMixin, ClauseCallCPSCodegenM
                     managed_names=managed_names,
                     owned_names=owned_names,
                     on_fallthrough=on_fallthrough,
+                    on_continue=on_continue,
                     on_break=on_break,
                     loop_keys=loop_keys,
                 )
@@ -831,6 +852,7 @@ class ClauseFlowCPSCodegenMixin(ClauseLoopCPSCodegenMixin, ClauseCallCPSCodegenM
                             owned_names=owned,
                             handler_environment=restored_handler,
                             on_fallthrough=on_fallthrough,
+                            on_continue=on_continue,
                             on_break=on_break,
                             loop_keys=loop_keys,
                         )
@@ -847,6 +869,7 @@ class ClauseFlowCPSCodegenMixin(ClauseLoopCPSCodegenMixin, ClauseCallCPSCodegenM
                             ),
                             handler_environment=restored_handler,
                             on_fallthrough=on_fallthrough,
+                            on_continue=on_continue,
                             on_break=on_break,
                             loop_keys=loop_keys,
                         )
