@@ -12,6 +12,8 @@ from src.analyzer.types import (
     ArrayType,
     BYTE,
     COMPLEX,
+    FLOAT32,
+    FLOAT64,
     INT8,
     INT32,
     INT64,
@@ -33,6 +35,8 @@ from src.lexer.token import TokenKeyword, TokenOperator
 from src.parser.schema import ASTNode, ASTType
 from src.lexer.scanners import decode_char_literal
 
+_WIDENING_SCALARS = {BYTE, INT8, INT32, INT64, FLOAT32, FLOAT64}
+
 
 class CoreCodegenMixin:
     def _is_builtin_call(self, name: object, node: ASTNode | None = None) -> bool:
@@ -43,6 +47,20 @@ class CoreCodegenMixin:
 
     def _node_semantic_type(self, node: ASTNode):
         return self._synthetic_node_types.get(id(node), self._analysis["node_types"].get(id(node)))
+
+    def _widen_scalar(self, node: ASTNode, value: ir.Value, target_type: object | None) -> ir.Value:
+        """Widen a number whose own type is narrower than the type that receives it."""
+        source_type = self._node_semantic_type(node)
+        if source_type is not None and self._type_substitutions:
+            source_type = self._substitute_type(source_type, self._type_substitutions)
+        if (
+            source_type == target_type
+            or source_type not in _WIDENING_SCALARS
+            or target_type not in {*_WIDENING_SCALARS, COMPLEX}
+            or value.type != self._llvm_type(source_type)
+        ):
+            return value
+        return self._coerce_option_payload(value, target_type, source_type=source_type)
 
     def _emit_expression(self, node: ASTNode, expected_type: object | None = None) -> ir.Value:
         """Emit LLVM for an expression node."""

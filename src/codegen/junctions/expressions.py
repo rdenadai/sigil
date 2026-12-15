@@ -239,9 +239,11 @@ class JunctionCodegenMixin:
                 return super()._emit_expression(node, expected_type)
             return self._emit_junction_literal(node)
         if node.type == ASTType.INDEX_EXPRESSION:
-            return self._emit_junction_index(node)
+            return self._widen_scalar(node, self._emit_junction_index(node), expected_type)
         if node.type == ASTType.CLASS_MEMBER_ACCESS and node.metadata.get("scalar_temporary_receiver"):
-            return self._emit_scalar_temporary_member_access(node, expected_type)
+            return self._widen_scalar(
+                node, self._emit_scalar_temporary_member_access(node, expected_type), expected_type
+            )
         if node.type == ASTType.CLASS_MEMBER_ACCESS and node.metadata.get("junction_scalar_receiver_distributed"):
             return self._emit_scalar_receiver_distributed_method(node)
         if node.type == ASTType.CLASS_MEMBER_ACCESS and node.metadata.get("junction_member_plan"):
@@ -270,7 +272,8 @@ class JunctionCodegenMixin:
             right_type = self._node_semantic_type(node.children[1])
             if isinstance(left_type, JunctionType) or isinstance(right_type, JunctionType):
                 return self._emit_distributed_binary(node, left_type, right_type)
-        return super()._emit_expression(node, expected_type)
+        value = super()._emit_expression(node, expected_type)
+        return value if expected_type == COMPLEX else self._widen_scalar(node, value, expected_type)
 
     def _emit_indexed_junction_callable_call(self, node: ASTNode) -> ir.Value:
         source_node = node.metadata["junction_callable_receiver_expression"]

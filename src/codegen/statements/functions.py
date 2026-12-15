@@ -165,6 +165,7 @@ class FunctionsCodegenMixin:
                     )
                 retyped = False
                 if statement.children:
+                    value = self._widen_scalar(statement.children[0], value, current_return_type)
                     source_type = self._substitute_type(
                         self._node_semantic_type(statement.children[0]), self._type_substitutions
                     )
