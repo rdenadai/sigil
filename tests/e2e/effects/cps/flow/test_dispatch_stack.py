@@ -133,3 +133,65 @@ fn main() -> None:
 """.replace("ITERATIONS", str(iterations)),
         f"-{iterations}\n",
     )
+
+
+@pytest.mark.parametrize("action", ["abort", "return abort"])
+@pytest.mark.parametrize(
+    ("clause", "expected"),
+    [
+        pytest.param(
+            """if n == 2:
+                ABORT
+            let x: int32 = resume n
+            print(7)
+            return x""",
+            "99\n",
+            id="pending_suffix",
+        ),
+        pytest.param(
+            """if n == 2:
+                ABORT
+            else:
+                return resume n""",
+            "99\n",
+            id="else_resumes",
+        ),
+        pytest.param(
+            """print(n)
+            if n == 2:
+                ABORT
+            return resume n""",
+            "1\n2\n99\n",
+            id="pure_prefix",
+        ),
+        pytest.param(
+            """try:
+                ABORT
+            finally:
+                print(8)""",
+            "8\n99\n",
+            id="finally",
+        ),
+    ],
+)
+def test_return_abort_is_abort(tmp_path: Path, clause: str, action: str, expected: str) -> None:
+    # docs/examples/04-expert/20-effects.sl: abort ends the handle and discards pending resumes.
+    run_with_asan(
+        tmp_path,
+        """effect Ask:
+    fn ask(n: int32) -> int32:
+        ...
+
+fn go() -> int32 & {Ask}:
+    let first: int32 = perform Ask.ask(1)
+    let second: int32 = perform Ask.ask(2)
+    return first + second
+
+fn main() -> None:
+    let result: int32 = handle go():
+        effect Ask.ask(n):
+            CLAUSE
+    print(result)
+""".replace("CLAUSE", clause).replace("ABORT", f"{action} 99"),
+        expected,
+    )

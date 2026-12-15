@@ -69,9 +69,10 @@ fn main() -> None:
 short clause, `=> resume value` means `return resume value`. `abort value` is
 terminal: it exits the entire `handle` immediately and requires a value
 compatible with the handled computation's return type. It cannot be followed
-by another resume. `return` inside a handler clause exits that clause, not the
-surrounding function. A handler without a perform returns its computation's
-ordinary result. A `handle` used as a statement discards that result.
+by another resume. `return abort value` means the same as `abort value`.
+`return` inside a handler clause exits that clause, not the surrounding
+function. A handler without a perform returns its computation's ordinary
+result. A `handle` used as a statement discards that result.
 
 ## Semantics
 
