@@ -5,7 +5,7 @@ from dataclasses import fields, is_dataclass
 from llvmlite import ir
 
 from src.analyzer.symbols import EffectSymbol, FunctionSymbol
-from src.analyzer.types import BOOL, INT32, FunctionType, OptionType
+from src.analyzer.types import BOOL, INT32, FunctionType, OptionType, PrimitiveType
 from src.codegen.expressions.effects.worklist import CLONE, RELEASE
 from src.parser.schema import ASTNode, ASTType
 
@@ -64,6 +64,13 @@ class RuntimeCPSCodegenMixin(
                 child.type != ASTType.CALL_EXPRESSION or self._cps_dispatch_pure_direct_call(child, seen | {call.value})
             )
             for child in self._cps_dispatch_nodes(symbol.declaration)
+        )
+
+    def _cps_dispatch_implicit_call(self, node):
+        """Report expressions that may call an effectful default or ``to_string``."""
+        return node.type == ASTType.RECORD_LITERAL or (
+            node.type == ASTType.STRING_TEMPLATE
+            and not all(isinstance(self._node_semantic_type(piece), PrimitiveType) for piece in node.children)
         )
 
     def _cps_dispatch_clause_suffix(self, clause, result_type):
@@ -719,7 +726,7 @@ class RuntimeCPSCodegenMixin(
             and id(source) not in self._decorator_chains
             and all(
                 child.type not in {ASTType.TRY_STATEMENT, ASTType.HANDLE_EXPRESSION}
-                and not (propagate_unmatched and child.type == ASTType.RECORD_LITERAL)
+                and not (propagate_unmatched and self._cps_dispatch_implicit_call(child))
                 and (child.type != ASTType.CALL_EXPRESSION or self._cps_dispatch_pure_direct_call(child))
                 and (
                     child.type != ASTType.PERFORM_EXPRESSION

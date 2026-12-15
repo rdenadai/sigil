@@ -665,3 +665,41 @@ fn main() -> None:
 """,
         "50000\n50000\n7\n",
     )
+
+
+def test_effectful_rendering_returns_through_the_suspended_clause(tmp_path: Path) -> None:
+    # docs/examples/04-expert/20-effects.sl: an implicit to_string call can leave the handler.
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn pick() -> int32:
+        ...
+    fn other() -> int32:
+        ...
+
+class Tag:
+    fn to_string(self) -> string & {Choice}:
+        let value: int32 = perform Choice.other()
+        return `tag:{value}`
+
+fn choose(tag: Tag) -> int32 & {Choice}:
+    let first: int32 = perform Choice.pick()
+    let second: int32 = perform Choice.pick()
+    let text: string = `{tag}`
+    return first + second
+
+fn route() -> int32 & {Choice}:
+    let tag: Tag = Tag()
+    return handle choose(tag):
+        effect Choice.pick():
+            let value: int32 = resume 1
+            return value + 10
+
+fn main() -> None:
+    let result: int32 = handle route():
+        effect Choice.other() => resume 5
+        effect Choice.pick() => resume 100
+    print(result)
+""",
+        "22\n",
+    )
