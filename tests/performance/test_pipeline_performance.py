@@ -482,7 +482,8 @@ def test_nested_effectful_match_guard_ir_growth() -> None:
         analysis = SemanticAnalyzer(parse_tokens(lex_source(source))).analyze()
         return len(CodeGenerator(analysis).generate())
 
-    assert ir_size(6) < 8 * ir_size(3)
+    baseline = ir_size(0)
+    assert ir_size(9) - baseline < 4 * (ir_size(3) - baseline)
 
 
 @pytest.mark.performance
@@ -511,7 +512,8 @@ def test_effectful_match_statement_guard_ir_growth() -> None:
         analysis = SemanticAnalyzer(parse_tokens(lex_source(source))).analyze()
         return len(CodeGenerator(analysis).generate())
 
-    assert ir_size(6) < 8 * ir_size(3)
+    baseline = ir_size(0)
+    assert ir_size(9) - baseline < 4 * (ir_size(3) - baseline)
 
 
 @pytest.mark.performance
@@ -539,7 +541,8 @@ def test_effectful_match_guard_ir_growth() -> None:
         analysis = SemanticAnalyzer(parse_tokens(lex_source(source))).analyze()
         return len(CodeGenerator(analysis).generate())
 
-    assert ir_size(6) < 8 * ir_size(3)
+    baseline = ir_size(0)
+    assert ir_size(9) - baseline < 4 * (ir_size(3) - baseline)
 
 
 @pytest.mark.performance
