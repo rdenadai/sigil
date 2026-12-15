@@ -117,7 +117,7 @@ def test_final_tuple_rest_pattern_must_be_irrefutable(parse):
 """)
     with pytest.raises(ExceptionGroup) as error:
         SemanticAnalyzer(ast).analyze()
-    assert any("Final tuple rest pattern must be irrefutable" in str(item) for item in error.value.exceptions)
+    assert any("Final tuple pattern must be irrefutable" in str(item) for item in error.value.exceptions)
 
 
 @pytest.mark.parametrize("field, valid", [("x", True), ("x: 1", False)])
@@ -134,7 +134,7 @@ fn main() -> int32:
     else:
         with pytest.raises(ExceptionGroup) as error:
             SemanticAnalyzer(ast).analyze()
-        assert any("Final tuple rest pattern must be irrefutable" in str(item) for item in error.value.exceptions)
+        assert any("Final tuple pattern must be irrefutable" in str(item) for item in error.value.exceptions)
 
 
 @pytest.mark.parametrize("source", ["1", "(1, 2)", "{1, 2}"])

@@ -473,6 +473,38 @@ fn main() -> int32:
     assert not json.loads(capsys.readouterr().out)["diagnostics"]
 
 
+def test_junction_ternary_rhs_updates_destructured_signature(tmp_path, monkeypatch, capsys):
+    source = tmp_path / "main.sl"
+    source.write_text("""let size = 3
+let unused = false and (size++ == 3 ? any(true, false) : any(false, true))
+let (n,) = (size,)
+fn read(values: array[int32, n]) -> int32:
+    return 0
+fn main() -> int32:
+    return read(![1, 2, 3, 4])
+""")
+    monkeypatch.setattr(sys, "argv", ["sigilc", str(source), "--check", "--format=json"])
+    main_module.main()
+    assert not json.loads(capsys.readouterr().out)["diagnostics"]
+
+
+def test_match_guard_constant_updates_destructured_signature(tmp_path, monkeypatch, capsys):
+    source = tmp_path / "main.sl"
+    source.write_text("""let size: int32 = 0
+let result = match (1, 2):
+    (head, ...tail) if (size := 1) == 0 => 0
+    _ => 0
+let (n,) = (size,)
+fn read(values: array[int32, n]) -> int32:
+    return 0
+fn main() -> int32:
+    return read(![42])
+""")
+    monkeypatch.setattr(sys, "argv", ["sigilc", str(source), "--check", "--format=json"])
+    main_module.main()
+    assert not json.loads(capsys.readouterr().out)["diagnostics"]
+
+
 def test_scalar_call_with_junction_argument_short_circuits_module_signature(tmp_path, monkeypatch, capsys):
     source = tmp_path / "main.sl"
     source.write_text("""fn scalar(value: any[bool, bool], n: int32) -> bool:

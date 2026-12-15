@@ -32,30 +32,50 @@ class PatternAnalyzerMixin(AnalyzerBase):
         self._predeclare_destructuring_constants(wildcard, node.value)
         before = self._top_level_compile_time_values.copy()
         before_unknown = self._predeclare_unknown_names.copy()
+        fallthrough = before.copy()
+        fallthrough_unknown = before_unknown.copy()
         outcomes = []
         unknown = before_unknown.copy()
-        guard_changes = set()
         for arm in node.children:
             self._top_level_compile_time_values.clear()
-            self._top_level_compile_time_values.update(before)
-            self._predeclare_unknown_names = before_unknown.copy()
-            for index, child in enumerate(arm.children[1:]):
-                guard_before = self._top_level_compile_time_values.copy()
-                self._predeclare_destructuring_constants(wildcard, child)
-                if len(arm.children) == 3 and index == 0:
-                    guard_changes.update(
-                        name
-                        for name in guard_before.keys() | self._top_level_compile_time_values.keys()
-                        if guard_before.get(name) != self._top_level_compile_time_values.get(name)
+            self._top_level_compile_time_values.update(fallthrough)
+            self._predeclare_unknown_names = fallthrough_unknown.copy()
+            if len(arm.children) == 3:
+                self._predeclare_destructuring_constants(wildcard, arm.children[1])
+                guarded = self._top_level_compile_time_values.copy()
+                pattern = arm.children[0]
+                irrefutable = (
+                    pattern.type == ASTType.TUPLE_PATTERN
+                    and node.value.type == ASTType.TUPLE_LITERAL
+                    and all(
+                        child.type in {ASTType.IDENTIFIER_PATTERN, ASTType.WILDCARD_PATTERN, ASTType.REST_PATTERN}
+                        for child in pattern.children
                     )
+                    and (
+                        len(pattern.children) == len(node.value.children)
+                        if not pattern.children or pattern.children[-1].type != ASTType.REST_PATTERN
+                        else len(pattern.children) - 1 <= len(node.value.children)
+                    )
+                )
+                if irrefutable:
+                    fallthrough = guarded
+                    fallthrough_unknown = self._predeclare_unknown_names.copy()
+                else:
+                    changed = {
+                        name
+                        for name in fallthrough.keys() | guarded.keys()
+                        if fallthrough.get(name) != guarded.get(name)
+                    }
+                    fallthrough = {name: number for name, number in fallthrough.items() if guarded.get(name) == number}
+                    fallthrough_unknown.update(self._predeclare_unknown_names | changed)
+                self._predeclare_destructuring_constants(wildcard, arm.children[2])
+            else:
+                self._predeclare_destructuring_constants(wildcard, arm.children[1])
             outcomes.append(self._top_level_compile_time_values.copy())
             unknown.update(self._predeclare_unknown_names)
-        merged = {
-            name: number
-            for name, number in before.items()
-            if name not in guard_changes and all(outcome.get(name) == number for outcome in outcomes)
-        }
+        merged = {name: number for name, number in outcomes[0].items() if all(o.get(name) == number for o in outcomes)}
         unknown.update(before.keys() - merged.keys())
+        unknown.difference_update(merged)
         self._top_level_compile_time_values.clear()
         self._top_level_compile_time_values.update(merged)
         self._predeclare_unknown_names = unknown
@@ -74,11 +94,11 @@ class PatternAnalyzerMixin(AnalyzerBase):
         previous_irrefutable = False
         written = self._written_constant_symbols(node.children)  # type: ignore[attr-defined]
         before = [symbol.compile_time_integer for symbol in written]
+        fallthrough = before.copy()
         outcomes = []
-        guard_written: set[int] = set()
         for arm in node.children:
-            for symbol, original in zip(written, before, strict=True):
-                symbol.compile_time_integer = original
+            for symbol, value in zip(written, fallthrough, strict=True):
+                symbol.compile_time_integer = value
             previous_scope = self.current_scope
             self._enter_scope()
             pattern = arm.children[0]
@@ -92,11 +112,17 @@ class PatternAnalyzerMixin(AnalyzerBase):
                 )
             offset = 1
             if len(arm.children) == 3:
-                guard_symbols = self._written_constant_symbols([arm.children[1]])  # type: ignore[attr-defined]
-                guard_written.update(id(symbol) for symbol in guard_symbols)
                 guard = self._safe_visit(arm.children[1])
                 if not isinstance(self._node_type(guard), UnknownType) and self._node_type(guard) != BOOL:
                     self._raise_error("Match guard requires bool", arm.children[1], TypeMismatchError, code="E0300")
+                guarded = [symbol.compile_time_integer for symbol in written]
+                if self._is_irrefutable_pattern(pattern):
+                    fallthrough = guarded
+                else:
+                    fallthrough = [
+                        original if original == changed else None
+                        for original, changed in zip(fallthrough, guarded, strict=True)
+                    ]
                 offset = 2
             result = self._safe_visit(arm.children[offset])
             result_types.append(self._node_type(result))
@@ -105,17 +131,13 @@ class PatternAnalyzerMixin(AnalyzerBase):
             previous_irrefutable = len(arm.children) == 2 and self._is_irrefutable_pattern(pattern)
         for index, symbol in enumerate(written):
             values = [outcome[index] for outcome in outcomes]
-            symbol.compile_time_integer = (
-                values[0]
-                if id(symbol) not in guard_written and values and all(value == values[0] for value in values)
-                else None
-            )
+            symbol.compile_time_integer = values[0] if values and all(value == values[0] for value in values) else None
         if (
             node.children
             and node.children[-1].children[0].type != ASTType.WILDCARD_PATTERN
             and not previous_irrefutable
         ):
-            self._raise_error("Final tuple rest pattern must be irrefutable", node.children[-1].children[0])
+            self._raise_error("Final tuple pattern must be irrefutable", node.children[-1].children[0])
         if expression and result_types:
             result_type = result_types[0]
             for candidate in result_types[1:]:

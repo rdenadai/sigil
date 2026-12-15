@@ -338,6 +338,9 @@ class DestructuringAnalyzerMixin:
     def _predeclare_junction_result(self: SemanticAnalyzer, node: ASTNode, seen: set[str]) -> bool | None:  # type: ignore[misc]
         if node.type == ASTType.JUNCTION_LITERAL:
             return True
+        if node.type == ASTType.TERNARY_EXPRESSION:
+            branches = [self._predeclare_junction_result(child, seen.copy()) for child in node.children[1:]]
+            return branches[0] if branches[0] == branches[1] else None
         if node.type == ASTType.IDENTIFIER:
             return self._predeclare_junction_alias(node, seen)
         if node.type == ASTType.CALL_EXPRESSION:

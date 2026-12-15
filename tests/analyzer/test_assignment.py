@@ -67,6 +67,51 @@ def test_failed_match_guard_does_not_publish_stale_local_constant(parse):
         SemanticAnalyzer(ast).analyze()
 
 
+def test_failed_match_guard_invalidates_constants_in_next_arm(parse):
+    ast = parse("""fn main() -> None:
+    let size: int32 = 127
+    let small: int8 = 0
+    let result = match 1:
+        1 if size++ < 0 => 0
+        _ => (small := size)
+""")
+    with pytest.raises(ExceptionGroup):
+        SemanticAnalyzer(ast).analyze()
+
+
+def test_failed_guard_on_irrefutable_pattern_preserves_written_constant(parse):
+    ast = parse("""fn main() -> None:
+    let size: int32 = 0
+    let small: int8 = 0
+    let result = match (1, 2):
+        (head, ...tail) if (size := 1) == 0 => 0
+        _ => (small := size)
+""")
+    SemanticAnalyzer(ast).analyze()
+
+
+def test_match_preserves_constant_shared_by_all_outcomes(parse):
+    ast = parse("""fn main() -> None:
+    let size: int32 = 0
+    let result = match (1, 2):
+        (head, ...tail) if (size := 1) == 0 => 0
+        _ => 0
+    let (n,) = (size,)
+    let values: array[int32, n] = ![42]
+""")
+    SemanticAnalyzer(ast).analyze()
+
+
+def test_exact_tuple_record_pattern_can_be_final(parse):
+    ast = parse("""record Point:
+    x: int32
+fn main() -> None:
+    let result = match (Point { x: 1 },):
+        (Point { x },) => x
+""")
+    SemanticAnalyzer(ast).analyze()
+
+
 def test_destructured_callable_alias_rejects_stale_default(parse):
     ast = parse("""fn left(n: int32 = 1) -> int32:
     return n

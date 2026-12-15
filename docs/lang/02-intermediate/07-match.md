@@ -39,7 +39,7 @@ frozen state. The extension is implemented under
 See
 [`14-match.sl`](../../examples/02-intermediate/14-match.sl) and the SEP for
 binding scope and supported pattern forms. A final unguarded `_` arm is
-required unless the final arm is an irrefutable tuple rest pattern or an
+required unless the final arm is an irrefutable tuple pattern or an
 unguarded rest-only list pattern. `match`
 statements discard arm values, while `return match ...` returns the selected
 expression value.
