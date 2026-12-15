@@ -247,3 +247,113 @@ fn main() -> None:
 """,
         "6\n",
     )
+
+
+def test_effectful_record_keeps_local_and_global_captures_apart(tmp_path: Path) -> None:
+    # docs/examples/04-expert/20-effects.sl: a default reads its own scope, not the caller's.
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn pick() -> int32:
+        ...
+
+let value: int32 = 7
+
+record Pair:
+    explicit: int32
+    fallback: int32 = value
+    picked: int32 = perform Choice.pick()
+
+fn make(value: int32) -> Pair & {Choice}:
+    return Pair {explicit: value}
+
+fn main() -> None:
+    let pair: Pair = handle make(1):
+        effect Choice.pick():
+            let first: Pair = resume 3
+            let second: Pair = resume 4
+            print(first.picked)
+            return second
+    print(pair.explicit)
+    print(pair.fallback)
+    print(pair.picked)
+""",
+        "3\n1\n7\n4\n",
+    )
+
+
+def test_effectful_record_ignores_lambda_parameters(tmp_path: Path) -> None:
+    # docs/examples/04-expert/20-effects.sl: lambda parameters are not captures of the record.
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn pick() -> int32:
+        ...
+
+fn apply(callback: Callable[int32, int32], value: int32) -> int32:
+    return callback(value)
+
+record Pair:
+    applied: int32
+    picked: int32 = perform Choice.pick()
+
+fn make(offset: int32) -> Pair & {Choice}:
+    return Pair {applied: apply(lambda n: int32 -> int32 => n + offset, 4)}
+
+fn shadow(n: int32) -> Pair & {Choice}:
+    return Pair {applied: apply(lambda n: int32 -> int32 => n, 4) + n}
+
+fn main() -> None:
+    let captured: Pair = handle make(10):
+        effect Choice.pick() => resume 3
+    print(captured.applied)
+    print(captured.picked)
+    let shadowed: Pair = handle shadow(20):
+        effect Choice.pick() => resume 5
+    print(shadowed.applied)
+""",
+        "14\n3\n24\n",
+    )
+
+
+def test_effectful_record_types_captures_in_its_own_function(tmp_path: Path) -> None:
+    # docs/examples/04-expert/20-effects.sl: names of other functions do not type a capture.
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn pick() -> int32:
+        ...
+
+class Limits:
+    pub size: int32
+    fn new(size: int32):
+        self.size = size
+
+record Pair:
+    name: string
+    size: int32
+    picked: int32 = perform Choice.pick()
+
+fn unrelated(size: string) -> string:
+    let limits: string = size
+    return limits
+
+fn make(size: int32, name: string) -> Pair & {Choice}:
+    let limits: Limits = Limits(size)
+    return Pair {name: name, size: limits.size + size}
+
+fn main() -> None:
+    let name: string = unrelated(input())
+    let pair: Pair = handle make(1, name):
+        effect Choice.pick():
+            let first: Pair = resume 3
+            let second: Pair = resume 4
+            print(first.name)
+            return second
+    print(pair.name)
+    print(pair.size)
+    print(pair.picked)
+""",
+        "owned\nowned\n2\n4\n",
+        input_data="owned\n",
+    )

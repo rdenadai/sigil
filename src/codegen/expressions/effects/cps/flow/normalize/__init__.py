@@ -20,6 +20,43 @@ from .statements import StatementCPSCodegenMixin
 
 
 class NormalizeCPSCodegenMixin(StatementCPSCodegenMixin):
+    def _cps_free_bindings(self, node, bound=frozenset()):
+        """Yield nodes that read a local binding declared outside ``node``.
+
+        Module bindings keep their resolved symbol wherever they are lowered, so
+        they are not captures even when a local has the same name.
+        """
+        if node.type == ASTType.LAMBDA_EXPRESSION:
+            bound = bound | {parameter.name for parameter in node.value.params}
+        if node.type in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS, ASTType.CALL_EXPRESSION}:
+            symbol = node.metadata.get("resolved_symbol")
+            codegen_name = node.metadata.get("codegen_name") or getattr(symbol, "codegen_name", None)
+            if str(node.value) not in bound and (codegen_name is None or node.metadata.get("local_function")):
+                yield node
+        if node.type in {ASTType.MATCH_EXPRESSION, ASTType.MATCH_STATEMENT}:
+            yield from self._cps_free_bindings(node.value, bound)
+            for arm in node.children:
+                arm_bound = bound | set(self._pattern_binding_names(arm.children[0]))
+                for child in arm.children[1:]:
+                    yield from self._cps_free_bindings(child, arm_bound)
+            return
+        for child in node.children:
+            if node.type == ASTType.CLASS_MEMBER_ACCESS:
+                yield from self._cps_free_member_bindings(child, bound)
+            else:
+                yield from self._cps_free_bindings(child, bound)
+        for key in ("junction_receiver_expression", "expanded_expression"):
+            if isinstance(expression := node.metadata.get(key), ASTNode):
+                yield from self._cps_free_bindings(expression, bound)
+
+    def _cps_free_member_bindings(self, member, bound):
+        """Skip member names, which are not bindings, but visit call arguments."""
+        visit = (
+            self._cps_free_member_bindings if member.type == ASTType.CLASS_MEMBER_ACCESS else self._cps_free_bindings
+        )
+        for child in member.children:
+            yield from visit(child, bound)
+
     def _emit_effectful_terminal_call(self, terminal):
         if (
             terminal.type != ASTType.CALL_EXPRESSION
@@ -267,14 +304,10 @@ class NormalizeCPSCodegenMixin(StatementCPSCodegenMixin):
         capture_symbols = {}
         local_types = getattr(self, "_local_semantic_types", None) or {}
         for expression in expressions.values():
-            for node in self._nodes(expression):
-                if node.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS, ASTType.CALL_EXPRESSION}:
-                    continue
+            for node in self._cps_free_bindings(expression):
                 capture = str(node.value)
                 symbol = node.metadata.get("resolved_symbol")
-                kind = local_types.get(capture)
-                if kind is None and isinstance(symbol, VariableSymbol):
-                    kind = symbol.type
+                kind = symbol.type if isinstance(symbol, VariableSymbol) else local_types.get(capture)
                 if kind is not None:
                     capture_types[capture] = (
                         self._substitute_type(kind, self._type_substitutions) if self._type_substitutions else kind
@@ -523,31 +556,8 @@ class NormalizeCPSCodegenMixin(StatementCPSCodegenMixin):
             return None
         name = f".sigil.effect.default.{len(self.module.globals)}"
         referenced = set()
-
-        def collect_member(node, bound):
-            if node.type == ASTType.CALL_EXPRESSION:
-                for child in node.children:
-                    collect(child, bound)
-            elif node.type == ASTType.CLASS_MEMBER_ACCESS:
-                for child in node.children:
-                    collect_member(child, bound)
-
-        def collect(node, bound=frozenset()):
-            if node.type == ASTType.LAMBDA_EXPRESSION:
-                bound = bound | {parameter.name for parameter in node.value.params}
-            if node.type == ASTType.CLASS_MEMBER_ACCESS:
-                if str(node.value) not in bound:
-                    referenced.add(str(node.value))
-                for member in node.children:
-                    collect_member(member, bound)
-            else:
-                if node.type == ASTType.IDENTIFIER and str(node.value) not in bound:
-                    referenced.add(str(node.value))
-                for child in node.children:
-                    collect(child, bound)
-
         for index in source_indices:
-            collect(arguments[index])
+            referenced.update(str(node.value) for node in self._cps_free_bindings(arguments[index]))
         captures = [(name, kind) for name, kind in self._local_semantic_types.items() if name in referenced]
         bindings = []
         identifiers = [None] * len(arguments)
