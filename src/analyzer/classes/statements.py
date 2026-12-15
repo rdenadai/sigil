@@ -139,6 +139,7 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
                                         TypeMismatchError,
                                         code="E0300",
                                     )
+                                self._convert_storage(default, parameter_type)
                             else:
                                 default_effects.append(frozenset())
                             self.current_scope.define(
@@ -287,6 +288,8 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
                 code="E0300",
                 help=f"Provide a value of type {attr_type}",
             )
+        if value is not None and not synthetic_none:
+            self._convert_storage(value, attr_type)
         inherited = next(
             (
                 (class_symbol.base_symbols.get(base_name) or self.current_scope.lookup(base_name)).attributes[

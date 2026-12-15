@@ -1910,6 +1910,10 @@ class JunctionCodegenMixin:
             or isinstance(source_type, TupleType)
             and isinstance(target_type, TupleType)
             and source_type.variadic == target_type.variadic
+            or isinstance(source_type, GenericType)
+            and isinstance(target_type, GenericType)
+            and isinstance(source_type.base, RecordType)
+            and source_type.base == target_type.base
         ):
             previous_builder = self._builder
             self._builder = builder

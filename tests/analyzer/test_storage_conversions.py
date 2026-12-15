@@ -1,0 +1,62 @@
+"""Implicit conversions for docs/examples/02-intermediate/08d-collection-conversions.sl."""
+
+import pytest
+
+from conftest import find_all
+from src.analyzer import SemanticAnalyzer
+from src.analyzer.conversions import requires_storage_conversion
+from src.analyzer.types import (
+    INT32,
+    INT64,
+    STRING,
+    CollectionType,
+    MapType,
+    OptionType,
+    TupleType,
+)
+from src.lexer import Lexer
+from src.parser import ASTType, Parser
+
+
+def conversions(body: str) -> list[tuple[str, str]]:
+    source = "fn main() -> None:\n" + "\n".join(f"    {line}" for line in body.splitlines())
+    tree = Parser(Lexer("program.sl", source.splitlines()).tokenize()).parse()
+    types = SemanticAnalyzer(tree).analyze()["node_types"]
+    return [
+        (str(types[id(node.children[0])]), str(types[id(node)]))
+        for node in find_all(tree, ASTType.CAST_EXPRESSION)
+        if node.metadata.get("implicit_conversion")
+    ]
+
+
+@pytest.mark.parametrize(
+    ("target", "source", "expected"),
+    [
+        (CollectionType("list", INT64), CollectionType("list", INT32), True),
+        (CollectionType("list", INT32), CollectionType("list", INT32), False),
+        (OptionType(CollectionType("list", INT64)), CollectionType("list", INT32), True),
+        (OptionType(CollectionType("list", INT32)), CollectionType("list", INT32), False),
+        (MapType(STRING, INT64), MapType(STRING, INT32), True),
+        (TupleType((INT64, STRING)), TupleType((INT32, STRING)), False),
+        (TupleType((CollectionType("list", INT64),)), TupleType((CollectionType("list", INT32),)), True),
+        (INT64, INT32, False),
+    ],
+)
+def test_only_different_storage_requires_a_conversion(target, source, expected):
+    assert requires_storage_conversion(target, source) is expected
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        pytest.param(
+            "let a: list[int32] = [1]\nlet b: list[int64] = a", [("list[int32]", "list[int64]")], id="declaration"
+        ),
+        pytest.param("let a: list[int32] = [1]\nlet b: list[int32] = a", [], id="same-type"),
+        pytest.param("let a: int32 = 1\nlet b: int64 = a", [], id="scalar-binding"),
+        pytest.param("let a: int32 = 1\nlet b: list[int64] = [a, 2]", [("int32", "int64")], id="element"),
+        pytest.param("let a: int32 = 1\nlet b: list[int64] = []\nb.append(a)", [("int32", "int64")], id="append"),
+    ],
+)
+def test_conversion_is_inserted_once_and_only_where_needed(body, expected):
+    assert conversions(body) == expected

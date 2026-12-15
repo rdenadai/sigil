@@ -90,6 +90,7 @@ class DestructuringAnalyzerMixin:
                             symbol.compile_time_integer = None
                     if not self._is_assignable(kind, self._node_type(right), right):
                         self._raise_error("Fallback type of ?? must match Option payload", right, TypeMismatchError)
+                    self._convert_storage(right, kind)
                     self._record_type(current, kind)
                 except SemanticError as error:
                     if current is node:

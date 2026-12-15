@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Callable, NoReturn
+from typing import TYPE_CHECKING, Any, Callable, NoReturn
 
 from src.analyzer.result import AnalysisResult
 from src.analyzer.symbols import (
@@ -103,6 +103,12 @@ class NodeVisitor:
 
 class AnalyzerBase(NodeVisitor):
     """State shared by the analyzer's expression and statement mixins."""
+
+    if TYPE_CHECKING:
+
+        def _convert_storage(self, node: ASTNode, target: SemanticType, *, element: bool = False) -> None: ...
+
+        def _restore_converted_operand(self, node: ASTNode) -> None: ...
 
     def __init__(self, ast: dict[str, Any]) -> None:
         """Initialize shared semantic-analysis state."""

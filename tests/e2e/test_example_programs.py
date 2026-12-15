@@ -25,6 +25,7 @@ EXPECTED_EXIT_CODES = {
     "02-intermediate/08b-collection-iteration-and-control-flow.sl": 104,
     "02-intermediate/08a-collection-operations.sl": 42,
     "02-intermediate/08c-collection-lifetimes.sl": 42,
+    "02-intermediate/08d-collection-conversions.sl": 0,
     "02-intermediate/09-ranges.sl": 0,
     "02-intermediate/10-pipe-operator.sl": 0,
     "02-intermediate/11-classes.sl": 0,
@@ -55,6 +56,7 @@ EXPECTED_OUTPUTS = {
         "2\n2\n2\n2\n7\n7\n35\n1\n3\narray element evaluated\n1\n35\n42\n7\ntrue\n65\n2+3i\n"
     ),
     "02-intermediate/08a-collection-operations.sl": "7\n35\n7\n35\n40\ntrue\n20\n",
+    "02-intermediate/08d-collection-conversions.sl": "[3, 4]\n[3, 4, 5]\n12\n2\n[3, 4, 6]\n4\n",
     "02-intermediate/08-collections.sl": "[2, 3, 5, 7]\n[10, 20, 30]\n[10, 20]\n",
     "02-intermediate/09-ranges.sl": "0\n1\n2\n0\n1\n2\n3\n3\n2\n1\n0\n1\n2\n2\n3\n4\n10\n8\n6\n4\n2\n0\n10\n1\n20\n2\n30\n",
     "02-intermediate/11-classes.sl": "15\ndefault\n3.14\n",

@@ -75,6 +75,7 @@ class CollectionAnalyzerMixin(AnalyzerBase):
                     self._raise_error("List spread element type must match the result", child, TypeMismatchError)
         self._reject_complex_collection_element(element_type, node)
         self._record_type(node, CollectionType("list", element_type))
+        self._convert_storage(node, CollectionType("list", element_type))
         return node
 
     def _visit_ArrayLiteral(self, node: ASTNode) -> ASTNode:
@@ -85,6 +86,7 @@ class CollectionAnalyzerMixin(AnalyzerBase):
         element_type = self._common_elements(elements)
         self._reject_complex_collection_element(element_type, node)
         self._record_type(node, ArrayType(element_type, len(node.children)))
+        self._convert_storage(node, ArrayType(element_type, len(node.children)))
         return node
 
     def _visit_SetLiteral(self, node: ASTNode) -> ASTNode:
@@ -99,6 +101,7 @@ class CollectionAnalyzerMixin(AnalyzerBase):
         element_type = self._common_elements(elements)
         self._reject_complex_collection_element(element_type, node)
         self._record_type(node, CollectionType("set", element_type))
+        self._convert_storage(node, CollectionType("set", element_type))
         return node
 
     def _visit_TupleLiteral(self, node: ASTNode) -> ASTNode:
@@ -144,6 +147,7 @@ class CollectionAnalyzerMixin(AnalyzerBase):
         self._reject_complex_collection_element(value_type, node)
         self._validate_hashable_key(key_type, node)
         self._record_type(node, MapType(key_type, value_type))
+        self._convert_storage(node, MapType(key_type, value_type))
         return node
 
     def _common_elements(self, elements: tuple[SemanticType, ...]) -> SemanticType:

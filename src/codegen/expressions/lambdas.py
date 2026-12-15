@@ -432,7 +432,14 @@ class LambdasCodegenMixin:
             if not self._emit_lambda_cps_entry(node, function, signature):
                 raise self._error("Continuation lowering does not support this effectful lambda")
         else:
-            value = self._emit_expression(body)
+            literal = body.type in {
+                ASTType.LIST_LITERAL,
+                ASTType.SET_LITERAL,
+                ASTType.ARRAY_LITERAL,
+                ASTType.MAP_LITERAL,
+                ASTType.TUPLE_LITERAL,
+            }
+            value = self._emit_expression(body, signature.returns if literal else None)
             self._forget_expression_temporary(value)
             if (
                 not body.metadata.get("owned_typeops_result")

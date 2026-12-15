@@ -373,6 +373,7 @@ class CallableAnalyzerMixin:
                     TypeMismatchError,
                     code="E0307",
                 )
+            self._convert_storage(arguments[0], expected_payload)
         elif is_builtin_call and node.value == "Ok" and arguments:
             result_type = ResultType(self._node_type(arguments[0]), UnknownType("unknown Result error"))
         elif is_builtin_call and node.value == "Err" and arguments:
@@ -507,6 +508,7 @@ class CallableAnalyzerMixin:
             value = self._safe_visit(argument.children[0])
             if not can_assign(names[name], self._node_type(value)):
                 self._raise_error(f"Super argument '{name}' type mismatch", value, TypeMismatchError)
+            self._convert_storage(value, names[name])
             bound.append(value)
         missing = [name for name in required if name not in seen]
         if missing:

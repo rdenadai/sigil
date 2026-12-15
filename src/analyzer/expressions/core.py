@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 from copy import deepcopy
 from src.analyzer.base import LITERAL_TYPES, AnalyzerBase
+from src.analyzer.conversions import stores_elements
 from src.analyzer.expressions.numeric_literals import NumericLiteralAnalyzerMixin
 from src.lexer.scanners import decode_char_literal, decode_string_value
 from src.analyzer.expressions.members import MemberExpressionAnalyzerMixin
@@ -484,6 +485,7 @@ class ExpressionAnalyzerMixin(
                         code="E0300",
                     )
                 self._record_type(node, attribute_type)
+                self._convert_storage(right, attribute_type)
                 return node
             class_symbol = receiver if isinstance(receiver, ClassSymbol) else None
             if receiver is not None:
@@ -531,6 +533,7 @@ class ExpressionAnalyzerMixin(
                             TypeMismatchError,
                             code="E0300",
                         )
+                    self._convert_storage(right, attribute_type)
                     if self._constructor_initialized_fields is not None and str(left.value) == "self":
                         self._constructor_initialized_fields.add(field_name)
                         if self._constructor_assigned_fields is not None:
@@ -588,11 +591,15 @@ class ExpressionAnalyzerMixin(
             symbol.is_initialized = True
             symbol.compile_time_integer = self._constant_integer(right) if assignment_operator in {"=", ":="} else None
         self._record_type(node, symbol.type)
+        self._convert_storage(right, symbol.type)
         return node
 
     def _visit_CastExpression(self, node: ASTNode) -> ASTNode:
         from src.analyzer.types import can_cast
 
+        if node.metadata.get("implicit_conversion"):
+            self._restore_converted_operand(node)
+            return self._safe_visit(node)
         for child in node.children:
             self._safe_visit(child)
         operands = [self._node_type(child) for child in node.children]
@@ -732,6 +739,8 @@ class ExpressionAnalyzerMixin(
         self._function_return_types.pop()
         self._loop_depth = previous_loop_depth
         self._leave_scope(previous_scope)
+        if len(node.children) == 1:
+            self._convert_storage(node.children[0], return_type, element=True)
         self._record_type(
             node,
             FunctionType(
@@ -1017,6 +1026,8 @@ class ExpressionAnalyzerMixin(
                     note=f"Parameter '{names[index]}' is declared as {expected}",
                     help=f"Pass a value of type {expected}",
                 )
+            if supplied[index] and argument is not None:
+                self._convert_storage(argument, expected, element=stores_elements(signature.name))
         if require_named and any(argument.type != ASTType.NAMED_ARGUMENT for argument in arguments):
             self._raise_error("Multiple-inheritance super requires named arguments", node)
         node.metadata["bound_arguments"] = bound_arguments

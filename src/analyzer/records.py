@@ -128,6 +128,7 @@ class RecordAnalyzerMixin:
                             note=f"Record field '{declaration.name}' is declared as {field_type}",
                             help=f"Provide a value of type {field_type}",
                         )
+                    self._convert_storage(value, field_type)
                 record.fields[declaration.name] = VariableSymbol(
                     declaration.name,
                     field_type,
@@ -268,6 +269,7 @@ class RecordAnalyzerMixin:
                     note=f"Record field '{field.name}' is declared as {expected}",
                     help=f"Pass a value of type {expected}",
                 )
+            self._convert_storage(field_node.children[0], expected)
         node.metadata["resolved_type_arguments"] = resolved
         self._record_type(node, result)
         return node

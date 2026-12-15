@@ -218,6 +218,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
         self.current_scope.define(name, symbol)
         node.metadata["declared_symbol"] = symbol
         self._record_type(node, declared)
+        self._convert_storage(value, declared)
 
     def _validate_literal_range(
         self,
@@ -547,6 +548,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                         TypeMismatchError,
                         code="E0300",
                     )
+                self._convert_storage(default, parameter_type)
             else:
                 default_effects.append(frozenset())
             self.current_scope.define(
@@ -869,6 +871,8 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                 note=f"The function is declared to return {expected}",
                 help=f"Return a value of type {expected}",
             )
+        if node.children:
+            self._convert_storage(value, expected)
         if self._class_stack and self._current_function_name == "new":
             missing = {
                 name
