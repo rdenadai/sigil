@@ -4,27 +4,10 @@ from pathlib import Path
 
 import pytest
 
-from src.codegen.expressions.effects.cps import RuntimeCPSCodegenMixin
-from src.parser.schema import ASTFunctionDeclaration, ASTNode, ASTType, ASTTypeValue
 from tests.e2e.native_harness import E2E_SKIP, run_with_asan
 
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
-
-
-def test_dispatch_traverses_conditions_and_parameter_defaults() -> None:
-    condition = ASTNode(ASTType.PERFORM_EXPRESSION, ("Choice", "ready"))
-    default = ASTNode(ASTType.PERFORM_EXPRESSION, ("Choice", "pick"))
-    nested = ASTNode(ASTType.IF_STATEMENT, {"condition": [condition]})
-    declaration = ASTNode(
-        ASTType.FUNCTION_DECLARATION,
-        ASTFunctionDeclaration("choose", [ASTTypeValue("value", None, default=default)], None),
-        [nested],
-    )
-
-    nodes = list(RuntimeCPSCodegenMixin()._cps_dispatch_nodes(declaration))
-    assert condition in nodes
-    assert default in nodes
 
 
 def test_nonterminal_resume_with_unhandled_if_condition(tmp_path: Path) -> None:

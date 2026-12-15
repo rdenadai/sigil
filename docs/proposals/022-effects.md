@@ -275,16 +275,14 @@ Lowering still selects supported AST shapes rather than covering every valid
 synchronous computation. The synchronous effects gate covers types with a
 supported clone-safe native value ABI. Handler-clause loops whose body resumes
 synchronously run iteratively, so long loops do not exhaust the native stack.
-A handler inside an effectful function keeps its pending resumes on the heap, so
-a long loop there may use `finally`, forward operations, and suspend without
-exhausting the native stack. A handler in a function without effects does so
-only when the handled function makes no calls other than to pure functions,
-performs only operations covered by that handler, and has no `try` or nested
-handler. Otherwise each resume may keep a native frame: a loop with `finally`
-handled directly in `main` completes 50,000 iterations with the default 8 MiB
-stack but overflows at 200,000. Clause code under `finally` and long runs of
-iterations that do not perform also keep native frames. That work continues in
-the [stack-bounded dispatch plan](../plans/2026-12-15-effects-stack-bounded-dispatch.md).
+A handler keeps its pending resumes on the heap, so a long loop may use
+`finally`, call other functions, forward operations, and suspend without
+exhausting the native stack. Some forms still keep native frames: clause code
+under `finally`, clauses that choose their action with `match`, and long runs of
+iterations that do not perform complete 50,000 iterations with the default 8 MiB
+stack but overflow at 200,000. The
+[stack-bounded dispatch plan](../plans/2026-12-15-effects-stack-bounded-dispatch.md)
+lists them and continues that work.
 Calls through mutable callable bindings
 that may be reassigned currently require explicit arguments: the compiler
 conservatively rejects omitted defaults rather than using a stale target's

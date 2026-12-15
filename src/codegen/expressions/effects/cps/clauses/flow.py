@@ -340,7 +340,7 @@ class ClauseFlowCPSCodegenMixin(ClauseLoopCPSCodegenMixin, ClauseCallCPSCodegenM
                 continue
             elif self._cps_clause_perform_statement_supported(statement):
                 continue
-            elif self._cps_clause_assignment_supported(statement, bound):
+            elif self._cps_clause_assignment_supported(statement, bound) or self._cps_clause_pure_step(statement):
                 continue
             elif statement.type not in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION} or (
                 not statement.children or statement.children[0].type != ASTType.RESUME_EXPRESSION
@@ -744,8 +744,8 @@ class ClauseFlowCPSCodegenMixin(ClauseLoopCPSCodegenMixin, ClauseCallCPSCodegenM
                     self._builder.call(release, (request,))
                 result = self._builder.insert_value(ir.Constant(outcome_type, None), ir.Constant(ir.IntType(8), 2), 0)
                 return self._builder.insert_value(result, value, 1)
-            if statement.type == ASTType.ASSIGNMENT_EXPRESSION:
-                self._emit_assignment(statement)
+            if statement.type == ASTType.ASSIGNMENT_EXPRESSION or self._cps_clause_pure_step(statement):
+                self._cps_clause_step(statement, None)
                 continue
             if statement.type == ASTType.FOR_STATEMENT:
                 return self._emit_cps_clause_loop_stage(
@@ -771,10 +771,6 @@ class ClauseFlowCPSCodegenMixin(ClauseLoopCPSCodegenMixin, ClauseCallCPSCodegenM
                     managed_names=managed_names,
                     owned_names=owned_names,
                 )
-            if statement.type == ASTType.CALL_EXPRESSION:
-                value = self._emit_expression(statement)
-                self._release_managed(value, self._node_semantic_type(statement))
-                continue
             action = statement if statement.type == ASTType.RESUME_EXPRESSION else statement.children[0]
             if action.type == ASTType.RESUME_EXPRESSION:
                 deferred = precomputed_resume is None and self._cps_resume_request is not None
@@ -922,9 +918,12 @@ class ClauseFlowCPSCodegenMixin(ClauseLoopCPSCodegenMixin, ClauseCallCPSCodegenM
                 result_type = self._cps_clause_result_type
                 if self._type_substitutions:
                     result_type = self._substitute_type(result_type, self._type_substitutions)
-                value = self._emit_expression(action, result_type)
-                if value.type != self._llvm_type(result_type):
-                    value = self._coerce_option_payload(value, result_type, source_type=semantic_type)
+                if result_type == NONE:
+                    value = self._cps_resume_value(action, result_type)
+                else:
+                    value = self._emit_expression(action, result_type)
+                    if value.type != self._llvm_type(result_type):
+                        value = self._coerce_option_payload(value, result_type, source_type=semantic_type)
                 if (
                     self._cps_owned_value_type(result_type)
                     and self._effect_value_is_borrowed_as(action, result_type)

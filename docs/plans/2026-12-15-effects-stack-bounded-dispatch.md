@@ -140,7 +140,9 @@ clone still share that clone's handler environment.
 
 ## Implementation order
 
-Each step adds its failing test first and keeps the effects suite green.
+Each step adds its failing test first and keeps the effects suite green. Steps 1
+and 2 are implemented; the programs in the first four rows of the table now
+complete 200,000 iterations natively and 50,000 under ASan.
 
 1. **Handlers inside effectful functions.** Run a handler from the dispatch
    loop when every clause is staged or is one terminal action, for scalar and
@@ -149,14 +151,18 @@ Each step adds its failing test first and keeps the effects suite green.
    handler, clause suffixes, aborts, and managed results.
 2. **Handlers without an enclosing effect.** Use the same loop for a `handle`
    in `main` or another function without effects, then delete the whitelist
-   and its private release list. Tests: the same programs handled in `main`;
-   existing long-loop tests in `cps/flow/test_pure_calls_stack.py`.
-3. **Clause `finally`.** Reify the cleanup as a pending entry that also runs on
+   and its private release list. Tests: `cps/flow/test_dispatch_stack.py` and
+   the existing long-loop tests in `cps/flow/test_pure_calls_stack.py`.
+3. **Clause `match`.** Stage clauses that choose their action with a scalar
+   `match`, and the few one-action clauses whose value the staged lowering does
+   not accept (a resumed `Callable` or protocol value). They still use the
+   recursive runners, which can be deleted afterwards.
+4. **Clause `finally`.** Reify the cleanup as a pending entry that also runs on
    abort, so protected clauses can defer their resumes.
-4. **Synchronous clause loops.** Bound nesting when the computation itself
+5. **Synchronous clause loops.** Bound nesting when the computation itself
    loops under a clause that resumes inside a loop. The number of resumes is
    exponential unless branches exit early, so this has the lowest value.
-5. **Quiet body loops.** Make `<function>.effect.loop.N` branch back to its
+6. **Quiet body loops.** Make `<function>.effect.loop.N` branch back to its
    head when an iteration completes without suspending (cycle 4). This is
    independent of the handler work.
 

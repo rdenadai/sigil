@@ -1,4 +1,4 @@
-"""Allocation failure handling for CPS dispatch."""
+"""Pending resume allocation and recursion in CPS dispatch."""
 
 import re
 
@@ -10,8 +10,8 @@ from src.lexer import Lexer
 from src.parser import Parser
 
 
-def test_iterative_handler_aborts_when_pending_release_allocation_fails() -> None:
-    # docs/examples/04-expert/20-effects.sl: iterative handler dispatch allocates pending releases.
+def test_pending_resumes_use_the_aborting_frame_allocator() -> None:
+    # docs/examples/04-expert/20-effects.sl: handler dispatch allocates each pending resume.
     source = """effect Choice:
     fn pick() -> int32:
         ...
@@ -30,20 +30,14 @@ fn main() -> None:
     ast = Parser(Lexer("effects.sl", source.splitlines()).tokenize()).parse()
     module = binding.parse_assembly(CodeGenerator(SemanticAnalyzer(ast).analyze()).generate())
     module.verify()
-    runners = [str(function) for function in module.functions if ".sigil.effect.run." in function.name]
-    runner = next(function for function in runners if "call i8* @malloc" in function)
-    assert re.search(
-        r"(%\S+) = call i8\* @malloc\([^\n]+\)\n"
-        r"\s*(%\S+) = icmp eq i8\* \1, null\n"
-        r"\s*br i1 \2, label %([\w.]+), label %([\w.]+).*?"
-        r"^\3:(?:(?!^[\w.]+:).)*?\n\s*call void @abort\(\)\n\s*unreachable",
-        runner,
-        re.MULTILINE | re.DOTALL,
-    )
+    handlers = {function.name: str(function) for function in module.functions if ".effect.run." in function.name}
+    assert not any("@malloc" in body for body in handlers.values())
+    (request,) = (body for name, body in handlers.items() if name.endswith(".resume"))
+    assert "call i8* @sigil_effect_frame_new_owned(" in request or "call ptr @sigil_effect_frame_new_owned(" in request
 
 
-def test_iterative_handler_rejects_indirect_calls_inside_pure_function() -> None:
-    # docs/examples/04-expert/20-effects.sl: unknown call targets do not use iterative dispatch.
+def test_handler_never_reenters_itself_for_indirect_calls() -> None:
+    # docs/examples/04-expert/20-effects.sl: the computation's calls do not choose the dispatch.
     source = """effect Choice:
     fn pick() -> int32:
         ...
@@ -69,4 +63,5 @@ fn main() -> None:
     ast = Parser(Lexer("effects.sl", source.splitlines()).tokenize()).parse()
     llvm_ir = CodeGenerator(SemanticAnalyzer(ast).analyze()).generate()
     binding.parse_assembly(llvm_ir).verify()
-    assert "effect.pending.releases" not in llvm_ir
+    assert re.search(r"^define .*\.effect\.run\.\d+\.nested", llvm_ir, re.MULTILINE)
+    assert not re.search(r"call .*\.effect\.run\.\d+\.nested", llvm_ir)

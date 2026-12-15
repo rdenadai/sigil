@@ -1,0 +1,135 @@
+"""Long effectful loops handled where no outer handler exists."""
+
+from pathlib import Path
+
+import pytest
+
+from tests.e2e.native_harness import E2E_SKIP, run_with_asan
+
+
+pytestmark = [pytest.mark.e2e, E2E_SKIP]
+
+EFFECT = """effect Choice:
+    fn pick() -> int32:
+        ...
+
+"""
+
+
+@pytest.mark.parametrize("iterations", [3, 200000])
+def test_finally_runs_once_per_frame(tmp_path: Path, iterations: int) -> None:
+    # docs/examples/04-expert/20-effects.sl: each abandoned frame runs cleanup.
+    run_with_asan(
+        tmp_path,
+        EFFECT
+        + """fn choose() -> int32 & {Choice}:
+    try:
+        let total: int32 = 0
+        for item in 0..ITERATIONS:
+            let selected: int32 = perform Choice.pick()
+            total := total + selected
+        return total
+    finally:
+        print('cleanup')
+
+fn main() -> None:
+    let count: int32 = 0
+    let result: int32 = handle choose():
+        effect Choice.pick():
+            count := count + 1
+            return resume 1
+    print(count)
+    print(result)
+""".replace("ITERATIONS", str(iterations)),
+        "cleanup\n" * (iterations + 1) + f"{iterations}\n{iterations}\n",
+    )
+
+
+@pytest.mark.parametrize("iterations", [3, 100000])
+def test_clause_steps_around_resume_keep_their_order(tmp_path: Path, iterations: int) -> None:
+    # docs/examples/04-expert/20-effects.sl: code after a resume runs once per completion.
+    run_with_asan(
+        tmp_path,
+        EFFECT
+        + """fn choose() -> int32 & {Choice}:
+    let total: int32 = 0
+    for item in 0..ITERATIONS:
+        total := total + perform Choice.pick()
+    return total
+
+fn main() -> None:
+    let seen: list[int32] = []
+    let before: int32 = 0
+    let after: int32 = 0
+    let result: int32 = handle choose():
+        effect Choice.pick():
+            before := before + 1
+            assert before > after
+            seen.append(before)
+            let value: int32 = resume 1
+            after := after + 1
+            return value + 1
+    print(len(seen))
+    print(before - after)
+    print(result)
+""".replace("ITERATIONS", str(iterations)),
+        f"{iterations}\n0\n{2 * iterations}\n",
+    )
+
+
+@pytest.mark.parametrize("iterations", [3, 100000])
+def test_calls_in_the_computation_do_not_limit_depth(tmp_path: Path, iterations: int) -> None:
+    # docs/examples/04-expert/20-effects.sl: callable values and effectful helpers share the handler.
+    run_with_asan(
+        tmp_path,
+        EFFECT
+        + """fn identity(value: int32) -> int32:
+    return value
+
+fn apply(callback: Callable[int32, int32], value: int32) -> int32:
+    return callback(value)
+
+fn helper() -> int32 & {Choice}:
+    return perform Choice.pick() + 1
+
+fn choose() -> int32 & {Choice}:
+    let total: int32 = 0
+    for item in 0..ITERATIONS:
+        let selected: int32 = helper()
+        total := total + apply(identity, selected)
+    return total
+
+fn main() -> None:
+    let result: int32 = handle choose():
+        effect Choice.pick() => resume 1
+    print(result)
+""".replace("ITERATIONS", str(iterations)),
+        f"{2 * iterations}\n",
+    )
+
+
+@pytest.mark.parametrize("iterations", [4, 200000])
+def test_conditional_clause_resumes_or_aborts(tmp_path: Path, iterations: int) -> None:
+    # docs/examples/04-expert/20-effects.sl: abort discards every pending resume.
+    run_with_asan(
+        tmp_path,
+        EFFECT
+        + """fn choose() -> int32 & {Choice}:
+    let total: int32 = 0
+    for item in 0..ITERATIONS:
+        total := total + perform Choice.pick()
+    return total
+
+fn main() -> None:
+    let count: int32 = 0
+    let limit: int32 = ITERATIONS - 1
+    let result: int32 = handle choose():
+        effect Choice.pick():
+            count := count + 1
+            if count > limit:
+                abort 0 - count
+            return resume 1
+    print(result)
+""".replace("ITERATIONS", str(iterations)),
+        f"-{iterations}\n",
+    )

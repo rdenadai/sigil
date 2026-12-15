@@ -45,12 +45,12 @@ class DispatchCPSCodegenMixin(DispatchFrameCPSCodegenMixin):
         metadata = {**clause.metadata, "cps_clause_statements": [terminal]}
         return ASTNode(clause.type, clause.value, [terminal], clause.token, metadata)
 
-    def _cps_dispatch_clauses(self, node, signature, propagate_unmatched, *, forwards):
+    def _cps_dispatch_clauses(self, node, signature, *, forwards):
         """Return the clauses the loop can run, or ``None`` to keep native recursion."""
         clauses = []
         for clause in node.children[1:]:
-            if not (forwards and self._cps_clause_forwards_perform(clause)) and not self._cps_clause_requires_stage(
-                clause, signature, propagate_unmatched
+            if not (forwards and self._cps_clause_forwards_perform(clause)) and not self._cps_clause_flow_supported(
+                clause, signature
             ):
                 clause = self._cps_dispatch_terminal_clause(clause, signature)
                 if clause is None:
@@ -73,8 +73,16 @@ class DispatchCPSCodegenMixin(DispatchFrameCPSCodegenMixin):
             for operation, layout in self._effect_symbol(name).operations.items()
         }
 
-    def _emit_dispatched_handle(self, node, clauses, step, signature, handler, *, forwards, propagates):
-        """Run ``step`` under the handler; ``handler`` is its environment, layout and captures."""
+    def _emit_dispatched_handle(self, node, step, signature, handler, *, forwards, propagates, shared):
+        """Run ``step`` under the handler, or return ``None`` to keep native recursion.
+
+        ``handler`` holds its environment, layout and captures. The caller of a
+        ``shared`` handler owns that environment. A handler that ``propagates``
+        yields an outcome for its enclosing handler instead of a plain value.
+        """
+        clauses = self._cps_dispatch_clauses(node, signature, forwards=forwards)
+        if clauses is None:
+            return None
         environment, layout, captures = handler
         pointer = ir.IntType(8).as_pointer()
         flag = ir.IntType(1)
@@ -134,6 +142,10 @@ class DispatchCPSCodegenMixin(DispatchFrameCPSCodegenMixin):
             self._cps_shared_handler, self._cps_resume_request = saved_shared, saved_request
         root = ir.Constant(flag, 1)
         result = self._builder.call(loop, (step, environment if captures else null, null, ir.Constant(flag, 0), root))
+        if not shared:
+            self._cps_release_handler_environment(environment, layout, captures)
+        if not propagates:
+            return self._builder.extract_value(result, 1)
         return self._cps_dispatch_boundary(result, root)
 
     def _emit_cps_dispatch_clause(self, name, clause, runner, signature, layout, captures):

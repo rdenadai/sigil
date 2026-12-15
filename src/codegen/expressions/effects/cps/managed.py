@@ -333,22 +333,25 @@ class ManagedCPSCodegenMixin:
             environment, layout = self._cps_handler_environment(captures)
         else:
             environment, layout, _ = shared_environment
-        if propagate_unmatched or propagate_clause:
-            dispatched = self._cps_dispatch_clauses(node, signature, propagate_unmatched, forwards=False)
-            if dispatched is not None:
-                result = self._emit_dispatched_handle(
-                    node, dispatched, step, signature, (environment, layout, captures), forwards=False, propagates=True
-                )
-                if shared_environment is None:
-                    self._cps_release_handler_environment(environment, layout, captures)
-                return result
+        propagates = propagate_unmatched or propagate_clause
+        dispatched = self._emit_dispatched_handle(
+            node,
+            step,
+            signature,
+            (environment, layout, captures),
+            forwards=False,
+            propagates=propagates,
+            shared=shared_environment is not None,
+        )
+        if dispatched is not None:
+            return dispatched
         runner = ir.Function(
             self.module,
             ir.FunctionType(outcome_type, (outcome_type, pointer) if captures else (outcome_type,)),
             name=f".sigil.effect.run.managed.{len(self.module.globals)}",
         )
         runner.linkage = "private"
-        boundary = self._cps_handler_boundary(runner) if propagate_unmatched or propagate_clause else None
+        boundary = self._cps_handler_boundary(runner) if propagates else None
         saved_builder = self._builder
         saved_locals = self._locals
         saved_types = self._local_semantic_types
@@ -522,7 +525,7 @@ class ManagedCPSCodegenMixin:
                 if not self._builder.block.is_terminated:
                     raise self._error("Continuation lowering requires a terminal handler clause")
                 self._builder.position_at_end(next_clause)
-            if propagate_unmatched or propagate_clause:
+            if propagates:
                 wrapped = (
                     self._emit_heterogeneous_handler_bind(
                         boundary,

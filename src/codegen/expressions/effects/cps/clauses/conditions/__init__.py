@@ -30,21 +30,7 @@ class ClauseConditionCPSCodegenMixin:
         position = next(
             (i for i, statement in enumerate(statements) if statement.type == ASTType.CONDITIONAL_STATEMENT), None
         )
-        if (
-            position is None
-            or not any(self._cps_clause_perform_binding_supported(statement) for statement in statements[:position])
-            and not any(
-                self._cps_clause_pure_binding(statement)
-                and self._cps_owned_value_type(self._node_semantic_type(statement))
-                for statement in statements[:position]
-            )
-            and not any(
-                self._cps_clause_perform_binding_supported(child)
-                or self._cps_clause_return_perform_supported(child, signature.returns)
-                for arm in statements[position].children
-                for child in self._nodes(arm.children)
-            )
-        ):
+        if position is None:
             return super()._cps_clause_flow_supported(clause, signature)
         for name in signature.effects - {"Blocking"}:
             effect = self._effect_symbol(name)
@@ -57,8 +43,7 @@ class ClauseConditionCPSCodegenMixin:
         prefix = all(
             self._cps_clause_perform_binding_supported(statement)
             or self._cps_clause_pure_binding(statement)
-            or statement.type == ASTType.CALL_EXPRESSION
-            and self._handle_computation_is_pure(statement)
+            or self._cps_clause_pure_step(statement)
             for statement in statements[:position]
         )
         effect = self._effect_symbol(str(clause.metadata.get("resolved_effect", clause.value[0])))
