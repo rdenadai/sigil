@@ -350,6 +350,25 @@ class ExpressionAnalyzerMixin(
     def _visit_LogicalExpression(self, node: ASTNode) -> ASTNode:
         return self._visit_BinaryExpression(node)
 
+    def _assigned_attribute_type(self, target: ASTNode) -> SemanticType | None:
+        """Return the declared type of an assigned class field, when the target is one."""
+        if target.type != ASTType.CLASS_MEMBER_ACCESS or not target.children:
+            return None
+        receiver = self.current_scope.lookup(str(target.value))
+        if not isinstance(receiver, VariableSymbol):
+            return None
+        kind = receiver.type
+        base = kind.base if isinstance(kind, GenericType) else kind
+        if not isinstance(base, ClassType):
+            return None
+        owner = self.current_scope.lookup(base.name) or self._lookup_symbol_by_codegen_name(base.name)
+        if not isinstance(owner, ClassSymbol):
+            return None
+        attribute = self._find_attribute(owner, str(target.children[0].value))
+        if attribute is None:
+            return None
+        return self._substitute_type(attribute.type, self._class_type_bindings(kind, owner))
+
     def _visit_AssignmentExpression(self, node: ASTNode) -> ASTNode:
         """Analyze an assignment and validate its target and value types."""
         left = node.children[0]
@@ -359,7 +378,7 @@ class ExpressionAnalyzerMixin(
             if isinstance(target, VariableSymbol):
                 self._expected_expression_type = target.type
         try:
-            right = self._safe_visit(node.children[1])
+            right = self._visit_declared(node.children[1], self._assigned_attribute_type(left))
         finally:
             self._expected_expression_type = previous_expected
         right_type = self._node_type(right)

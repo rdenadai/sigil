@@ -11,6 +11,7 @@ from src.analyzer.types import (
     INT32,
     INT64,
     MapType,
+    OptionType,
     RangeType,
     SemanticType,
     TupleType,
@@ -29,7 +30,17 @@ class CollectionAnalyzerMixin(AnalyzerBase):
     """Collection and range visitors mixed into the analyzer facade."""
 
     def _element_types(self, nodes: list[ASTNode]) -> tuple[SemanticType, ...]:
-        return tuple(self._node_type(self._safe_visit(node)) for node in nodes)
+        expected = self._expected_expression_type
+        while isinstance(expected, OptionType):
+            expected = expected.inner
+        if isinstance(expected, TupleType) and not expected.variadic and len(expected.elements) == len(nodes):
+            kinds: tuple[SemanticType | None, ...] = expected.elements
+        elif isinstance(expected, TupleType) and expected.variadic:
+            kinds = expected.elements * len(nodes)
+        else:
+            element = expected.element if isinstance(expected, (CollectionType, ArrayType)) else None
+            kinds = (element,) * len(nodes)
+        return tuple(self._node_type(self._visit_declared(node, kind)) for node, kind in zip(nodes, kinds, strict=True))
 
     def _visit_ListLiteral(self, node: ASTNode) -> ASTNode:
         elements = self._element_types(node.children)
@@ -80,11 +91,14 @@ class CollectionAnalyzerMixin(AnalyzerBase):
         if not node.children and isinstance(self._expected_expression_type, MapType):
             self._record_type(node, self._expected_expression_type)
             return node
+        expected = self._expected_expression_type
+        while isinstance(expected, OptionType):
+            expected = expected.inner
         keys: list[SemanticType] = []
         values: list[SemanticType] = []
         for entry in node.children:
-            self._safe_visit(entry.children[0])
-            self._safe_visit(entry.children[1])
+            self._visit_declared(entry.children[0], expected.key if isinstance(expected, MapType) else None)
+            self._visit_declared(entry.children[1], expected.value if isinstance(expected, MapType) else None)
             keys.append(self._node_type(entry.children[0]))
             values.append(self._node_type(entry.children[1]))
         key_type = self._common_elements(tuple(keys))

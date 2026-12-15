@@ -89,7 +89,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             or isinstance(declared_hint, (ArrayType, CollectionType, MapType, TupleType))
             or self._nested_result_context(declared_hint) is not None
             or value_node.type == ASTType.TRY_EXPRESSION
-            or (isinstance(declared_hint, GenericType) and isinstance(declared_hint.base, RecordType))
+            or (isinstance(declared_hint, GenericType) and isinstance(declared_hint.base, (RecordType, ClassType)))
             else None
         )
         try:
@@ -496,7 +496,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                 self._inferred_effects.append(set())
                 self._collecting_default_effects = True
                 try:
-                    default = self._safe_visit(param.default)
+                    default = self._visit_declared(param.default, parameter_type)
                 finally:
                     self._collecting_default_effects = False
                     default_effects.append(frozenset(self._inferred_effects.pop()))

@@ -128,7 +128,7 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
                                 self._inferred_effects.append(set())
                                 self._collecting_default_effects = True
                                 try:
-                                    default = self._safe_visit(parameter.default)
+                                    default = self._visit_declared(parameter.default, parameter_type)
                                 finally:
                                     default_effects.append(frozenset(self._inferred_effects.pop()))
                                 if not self._is_assignable(parameter_type, self._node_type(default), parameter.default):

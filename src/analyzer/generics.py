@@ -226,21 +226,36 @@ class GenericAnalyzerMixin:
             else {}
         )
         parameters = signature.parameters[1:] if signature.parameter_names[:1] == ("self",) else signature.parameters
-        for argument in node.children:
-            value = argument.children[0] if argument.type == ASTType.NAMED_ARGUMENT else argument
-            if value.type != ASTType.JUNCTION_LITERAL or value.children:
-                self._safe_visit(value)
+        expected = self._expected_expression_type
+        while isinstance(expected, OptionType):
+            expected = expected.inner
+        selected: dict[str, SemanticType] = dict(bindings)
+        if not explicit_nodes and isinstance(expected, GenericType) and expected.base == symbol.type:
+            selected = dict(zip(type_parameters, expected.arguments, strict=True))
+        declared = {
+            id(value): self._substitute_type(parameter, selected)
+            for parameter, value in zip(
+                parameters, self._call_argument_nodes(node, parameters, signature.parameter_names), strict=True
+            )
+            if value is not None
+        }
+        previous_expected = self._expected_expression_type
+        self._expected_expression_type = None
+        try:
+            for argument in node.children:
+                value = argument.children[0] if argument.type == ASTType.NAMED_ARGUMENT else argument
+                if value.type != ASTType.JUNCTION_LITERAL or value.children:
+                    self._visit_declared(value, declared.get(id(value)))
+        finally:
+            self._expected_expression_type = previous_expected
         inferred: dict[str, SemanticType] = {}
         for parameter, argument in zip(
             parameters, self._call_argument_nodes(node, parameters, signature.parameter_names), strict=True
         ):
             if argument is not None and not (argument.type == ASTType.JUNCTION_LITERAL and not argument.children):
                 self._infer_type_arguments(parameter, self._node_type(argument), inferred, node)
-        if (
-            isinstance(self._expected_expression_type, GenericType)
-            and self._expected_expression_type.base == symbol.type
-        ):
-            inferred.update(dict(zip(type_parameters, self._expected_expression_type.arguments, strict=True)))
+        if not explicit_nodes:
+            inferred.update(selected)
         bindings.update({name: bindings.get(name, value) for name, value in inferred.items()})
         for name in type_parameters:
             if name not in bindings or isinstance(bindings[name], (TypeParameterType, UnknownType)):
