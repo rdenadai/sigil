@@ -96,6 +96,27 @@ class BuiltinMemberCodegenMixin:
             self._release_collection_operand(arguments[0], key, key_type)
             self._release_collection_operand(arguments[1], value, value_type)
             return ir.Constant(ir.IntType(1), 0)
+        if member.value == "len":
+            runtime = self._builtin_member_runtime("sigil_map_len", _LENGTH, _POINTER)
+            return self._builder.call(runtime, (receiver,), name="length")
+        if member.value == "clear":
+            self._emit_checked_member("map_clear", receiver)
+            return ir.Constant(ir.IntType(1), 0)
+        if member.value in {"keys", "values"}:
+            runtime = self._builtin_member_runtime(f"sigil_map_{member.value}", _POINTER, _POINTER)
+            return self._mark_owned_typeops_result(node, self._builder.call(runtime, (receiver,), name="column"))
+        if member.value == "contains":
+            runtime = self._builtin_member_runtime("sigil_map_contains", _FLAG, _POINTER, _POINTER)
+            key, key_slot = self._emit_member_operand(arguments[0], key_type, "map_contains_key")
+            found = self._builder.call(runtime, (receiver, key_slot))
+            self._release_collection_operand(arguments[0], key, key_type)
+            return self._builder.icmp_unsigned("!=", found, ir.Constant(_FLAG, 0), name="map_contains")
+        if member.value == "remove":
+            slot = self._entry_alloca(self._collection_element_llvm_type(value_type), "map_remove_value")
+            key, key_slot = self._emit_member_operand(arguments[0], key_type, "map_remove_key")
+            status = self._emit_checked_member("map_take", receiver, key_slot, self._void_pointer(slot))
+            self._release_collection_operand(arguments[0], key, key_type)
+            return self._emit_member_option(node, status, slot, value_type)
         if member.value != "get":
             raise self._error(f"Unknown map member '{member.value}'")
         runtime = self._builtin_member_runtime("sigil_map_get", _FLAG, _POINTER, _POINTER, _POINTER)

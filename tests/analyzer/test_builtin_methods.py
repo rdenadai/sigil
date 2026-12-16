@@ -23,6 +23,8 @@ fn main() -> None:
     let either = any(numbers, [3])
     let unique: set[int64] = {1}
     let either_set = any(unique, unique)
+    let counts: map[string, int32] = {'a': 1}
+    let either_map = any(counts, counts)
 """
 
 
@@ -81,6 +83,25 @@ def test_invalid_set_calls_are_rejected(body: str, message: str) -> None:
     assert message in errors(body)
 
 
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        ("counts.contains(1)", "int32"),
+        ("counts.remove(1)", "int32"),
+        ("counts.remove()", "expects 1 arguments, got 0"),
+        ("counts.keys(1)", "map.keys expects no arguments"),
+        ("counts.len(1)", "map.len expects no arguments"),
+        ("let x: int32 = counts.remove('a')", "Option"),
+        ("let x: list[string] = counts.values()", "list[int32]"),
+        ("counts.add('a')", "Unknown map member 'add'"),
+        ("either_map.remove('a')", "Cannot mutate frozen collection members of a junction"),
+        ("either_map.clear()", "Cannot mutate frozen collection members of a junction"),
+    ],
+)
+def test_invalid_map_calls_are_rejected(body: str, message: str) -> None:
+    assert message in errors(body)
+
+
 def test_set_keys_reject_conversions_that_merge_values() -> None:
     body = "let precise: set[float64] = {1.0}\nlet large: int64 = 1\n"
 
@@ -101,7 +122,7 @@ def test_junction_members_reject_mutation(call: str) -> None:
 
 
 def test_junction_members_accept_queries() -> None:
-    analyze("print(either.contains(1))")
+    analyze("print(either.contains(1))\nlet keys = either_map.keys()\nprint(either_map.len())")
 
 
 def test_list_arguments_widen_to_the_element_type() -> None:

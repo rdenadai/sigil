@@ -43,7 +43,15 @@ def builtin_methods(receiver: SemanticType) -> tuple[str, dict[str, FunctionType
     if isinstance(receiver, MapType):
         key, value = receiver.key, receiver.value
         return "map", _methods(
-            "map", get=({"key": key, "default": value}, value), set=({"key": key, "value": value}, NONE)
+            "map",
+            get=({"key": key, "default": value}, value),
+            set=({"key": key, "value": value}, NONE),
+            contains=({"key": key}, BOOL),
+            remove=({"key": key}, OptionType(value)),
+            keys=({}, CollectionType("list", key)),
+            values=({}, CollectionType("list", value)),
+            len=({}, INT64),
+            clear=({}, NONE),
         )
     if isinstance(receiver, ArrayType):
         element = receiver.element

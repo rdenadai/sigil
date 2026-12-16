@@ -229,14 +229,12 @@ let scores: map[string, int32] = {
 let empty: map[string, int32] = {}
 ```
 
-The current LLVM runtime also lowers homogeneous primitive maps:
-`map[int32, int32]`, `map[int64, int64]`, `map[float64, float64]`, and
-`map[bool, bool]`.
-
-The key and value types are independent. Key uniqueness, lookup behavior, and
-map ordering belong to later compiler stages. The runtime map API is
-documented under [Map operations](#map-operations). Lazy map iteration yields
-immutable `Entry[K, V]` values in insertion order under SEP 028.
+The key and value types are independent, and every storable value type is
+supported. Key types must be hashable. Each key occurs once; when a literal
+repeats a key, the last value is kept. A map keeps the order in which its keys
+were first added. The methods are documented under
+[Map operations](#map-operations). Lazy map iteration yields immutable
+`Entry[K, V]` values in insertion order under SEP 028.
 
 ### Iterator invalidation
 
@@ -296,25 +294,34 @@ print(values.len())          # 2
 
 ## Map operations
 
-Two map methods are lowered by the current codegen:
-
 | Method | Return | Notes |
 |---|---|---|
-| `get(key, fallback)` | `V` | returns the value for `key`, or `fallback` if absent |
-| `set(key, value)` | `None` | stores `value` under `key`, replacing any prior value |
+| `get(key, fallback)` | `V` | returns the value of `key`, or `fallback` when the key is absent |
+| `set(key, value)` | `None` | stores `value` under `key`; a present key keeps its position |
+| `contains(key)` | `bool` | reports whether the map has `key` |
+| `remove(key)` | `Option[V]` | removes `key` and returns its value; `None` when the key is absent |
+| `keys()` | `list[K]` | returns a new list with the keys, in insertion order |
+| `values()` | `list[V]` | returns a new list with the values, in insertion order |
+| `len()` | `int64` | returns the current entry count |
+| `clear()` | `None` | removes every entry |
 
-The codegen currently supports only `map[string, int32]` and
-`map[int32, int32]`. Other key/value combinations produce the codegen error
-`Only map[string, int32] and map[int32, int32] operations are lowered`
-(cite `src/codegen/expressions.py`). The runtime source is `src/runtime/maps.c`;
-`tests/codegen/test_maps.py` and `tests/codegen/test_numeric_maps.py` exercise
-both methods.
+`keys` and `values` copy the entries that exist when they run, so a later change
+of the map does not change the lists, and a loop over `keys()` can change the
+map. `remove` keeps the order of the other entries.
+
+The methods that change a map trap when the map is frozen. `set` with an equal
+value, `remove` of an absent key, and `clear` of an empty map keep
+[active iterators](#iterator-invalidation) valid. The runtime source is
+`src/runtime/maps.c`. See
+[`08g-map-methods.sl`](../examples/02-intermediate/08g-map-methods.sl).
 
 ```sigil
 let counts: map[string, int32] = {'ana': 1, 'bia': 2}
 counts.set('caio', 3)
-print(counts.get('caio', 0))   # 3
-print(counts.get('zzz', 0))     # 0 (fallback)
+print(counts.get('caio', 0))       # 3
+print(counts.get('zzz', 0))        # 0 (fallback)
+print(counts.remove('ana') ?? 0)   # 1
+print(counts.keys())               # [bia, caio]
 ```
 
 ## Implicit Conversion

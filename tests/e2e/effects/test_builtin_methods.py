@@ -84,6 +84,20 @@ def _clause(*lines: str) -> str:
         ),
         pytest.param(
             (
+                "scores.remove('x')",
+                "let score = scores.remove('k') ?? text(v)",
+                "scores.keys()",
+                "print(scores.keys())",
+                "scores.clear()",
+                "scores.set('k', score)",
+                "print(scores.values())",
+                "return resume v",
+            ),
+            "[]\n[t2]\n",
+            id="map_methods",
+        ),
+        pytest.param(
+            (
                 "if seen.contains(v) or v == 5:",
                 "    print(names.len())",
                 "print(maybe?.len() ?? 0)",

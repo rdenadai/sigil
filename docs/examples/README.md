@@ -41,6 +41,7 @@ docs/examples/
 | `02-intermediate/08d-collection-conversions.sl` | Collections converted by copying to a wider element type | passing |
 | `02-intermediate/08e-list-methods.sl` | List methods that replace, remove, search, and sort elements | passing |
 | `02-intermediate/08f-set-methods.sl` | Set methods that report whether they changed the set | passing |
+| `02-intermediate/08g-map-methods.sl` | Map methods that query and remove entries | passing |
 | `02-intermediate/08b-collection-iteration-and-control-flow.sl` | Collection iteration with `for`, `break`, `continue` | passing |
 | `02-intermediate/09-ranges.sl` | `..`, `..=`, indexed `for` | passing |
 | `02-intermediate/10-pipe-operator.sl` | `\|>`, `f`, `f(a)`, `_` | passing |
