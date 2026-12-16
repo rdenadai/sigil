@@ -7,6 +7,7 @@ from src.analyzer.symbols import ClassSymbol, ProtocolSymbol
 from src.analyzer.types import (
     AssociatedType,
     ArrayType,
+    ClassType,
     ClassValueType,
     CollectionType,
     FunctionType,
@@ -230,8 +231,8 @@ class GenericAnalyzerMixin:
         while isinstance(expected, OptionType):
             expected = expected.inner
         selected: dict[str, SemanticType] = dict(bindings)
-        if not explicit_nodes and isinstance(expected, GenericType) and expected.base == symbol.type:
-            selected = dict(zip(type_parameters, expected.arguments, strict=True))
+        if not explicit_nodes and isinstance(expected, GenericType) and isinstance(expected.base, ClassType):
+            selected = self._selected_class_arguments(symbol, expected)
         declared = {
             id(value): self._substitute_type(parameter, selected)
             for parameter, value in zip(
@@ -277,6 +278,21 @@ class GenericAnalyzerMixin:
         node.metadata["resolved_type_arguments"] = resolved
         node.metadata["specialized_signature"] = specialized
         return specialized
+
+    def _selected_class_arguments(self, symbol: ClassSymbol, expected: GenericType) -> dict[str, SemanticType]:
+        """Return the type arguments a class needs to build the expected class or one of its subclasses."""
+        if expected.base == symbol.type:
+            return dict(zip(symbol.type_parameters, expected.arguments, strict=True))
+        base = self.current_scope.lookup(expected.base.name) or self._lookup_symbol_by_codegen_name(expected.base.name)
+        if not isinstance(base, ClassSymbol) or base.name not in symbol.mro:
+            return {}
+        own = GenericType(symbol.type, tuple(TypeParameterType(name) for name in symbol.type_parameters))
+        inherited = self._base_type_bindings(symbol, base.name, own)
+        return {
+            argument.name: kind
+            for name, kind in zip(base.type_parameters, expected.arguments, strict=True)
+            if isinstance(argument := inherited.get(name), TypeParameterType)
+        }
 
     def _validate_specialized_generic_class(
         self, symbol: ClassSymbol, class_bindings: dict[str, SemanticType], node: ASTNode
@@ -333,12 +349,8 @@ class GenericAnalyzerMixin:
             value = argument.children[0] if argument.type == ASTType.NAMED_ARGUMENT else argument
             if argument.type != ASTType.NAMED_ARGUMENT:
                 position += 1
-            previous = self._expected_expression_type
-            self._expected_expression_type = (
-                parameters[index] if index is not None and index < len(parameters) else None
-            )
-            result.append(self._safe_visit(value))
-            self._expected_expression_type = previous
+            kind = parameters[index] if index is not None and index < len(parameters) else None
+            result.append(self._visit_expecting(value, kind))
         return result
 
     def _infer_type_arguments(

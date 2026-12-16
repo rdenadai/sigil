@@ -92,6 +92,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             or (isinstance(declared_hint, GenericType) and isinstance(declared_hint.base, (RecordType, ClassType)))
             else None
         )
+        self._declare_wide_literal(value_node, declared_hint)
         try:
             value = self._safe_visit(value_node)
         finally:
@@ -166,7 +167,8 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
         if declared in INTEGER_LIMITS and value_type in {INT8, INT32, INT64}:
             number = self._constant_integer(value)
             if number is not None:
-                constant_narrowing = True
+                self._validate_literal_range(declared, value, node)
+                constant_narrowing = self._fold_integer(value, declared)
         if not self._is_assignable(declared, value_type, node) and not constant_narrowing:
             self._raise_error(
                 f"Cannot assign {value_type} to {declared}",
@@ -239,6 +241,23 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
         if node.type in {ASTType.INTEGER_LITERAL, ASTType.FLOAT_LITERAL}:
             return str(node.value)
         return str(value)
+
+    def _fold_integer(self, value: ASTNode, declared: SemanticType) -> bool:
+        """Give a constant expression its value in another declared type, unless a variable could change it."""
+        if self._node_type(value) == declared:
+            return True
+        number = self._constant_integer(value)
+        if number is None or not self._is_fixed_integer(value):
+            return False
+        value.metadata["folded_integer"] = number
+        self._record_type(value, declared)
+        return True
+
+    def _is_fixed_integer(self, node: ASTNode) -> bool:
+        if node.type == ASTType.IDENTIFIER:
+            symbol = self.current_scope.lookup(str(node.value))
+            return not (isinstance(symbol, VariableSymbol) and symbol.is_mutable)
+        return all(self._is_fixed_integer(child) for child in node.children)
 
     def _constant_integer(self, node: ASTNode) -> int | None:
         if node.type == ASTType.INTEGER_LITERAL:
@@ -735,12 +754,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
         if self._class_stack and node.children == [] and expected == self._class_stack[-1].type:
             actual = expected
         if node.children:
-            previous_expected = self._expected_expression_type
-            self._expected_expression_type = expected
-            try:
-                value = self._safe_visit(node.children[0])
-            finally:
-                self._expected_expression_type = previous_expected
+            value = self._visit_expecting(node.children[0], expected)
             actual = self._node_type(value)
         if self._current_function_name == "main" and not self._main_returns_status:
             valid_return = actual == NONE

@@ -149,6 +149,9 @@ class ExpressionAnalyzerMixin(
         number = self._constant_integer(node)
         if number is None or -(2**31) <= number < 2**31:
             return self._record_type(node, INT32) and node
+        declared = node.metadata.get("declared_literal_type")
+        if declared is not None:
+            return self._record_type(node, declared) and node
         if not -(2**63) <= number < 2**63 and not node.metadata.get("signed_literal_operand"):
             self._raise_error(f"Value {number} out of range for {INT64}", node)
         return self._record_type(node, INT64) and node
@@ -383,15 +386,11 @@ class ExpressionAnalyzerMixin(
     def _visit_AssignmentExpression(self, node: ASTNode) -> ASTNode:
         """Analyze an assignment and validate its target and value types."""
         left = node.children[0]
-        previous_expected = self._expected_expression_type
-        if left.type == ASTType.IDENTIFIER:
-            target = self.current_scope.lookup(left.value)
-            if isinstance(target, VariableSymbol):
-                self._expected_expression_type = target.type
-        try:
+        target = self.current_scope.lookup(left.value) if left.type == ASTType.IDENTIFIER else None
+        if isinstance(target, VariableSymbol):
+            right = self._visit_expecting(node.children[1], target.type)
+        else:
             right = self._visit_declared(node.children[1], self._assigned_attribute_type(left))
-        finally:
-            self._expected_expression_type = previous_expected
         right_type = self._node_type(right)
         if isinstance(right_type, UnknownType):
             return self._record_type(node, right_type) and node
@@ -586,6 +585,8 @@ class ExpressionAnalyzerMixin(
             constant_narrowing = number is not None
             if constant_narrowing:
                 self._validate_literal_range(symbol.type, right, node)
+                if assignment_operator in {"=", ":="}:
+                    constant_narrowing = self._fold_integer(right, symbol.type)
         if not self._is_assignable(symbol.type, assigned_type, node) and not constant_narrowing:
             self._raise_error(f"Cannot assign {right_type} to {symbol.type}", node, TypeMismatchError, code="E0300")
         if isinstance(symbol, VariableSymbol):
@@ -885,18 +886,12 @@ class ExpressionAnalyzerMixin(
             index = parameter_indices.get(str(child.value)) if child.type == ASTType.NAMED_ARGUMENT else position
             if child.type != ASTType.NAMED_ARGUMENT:
                 position += 1
-            previous = self._expected_expression_type
-            self._expected_expression_type = (
-                parameters[index] if index is not None and index < len(parameters) else None
+            kind = parameters[index] if index is not None and index < len(parameters) else None
+            arguments.append(
+                child
+                if value.type == ASTType.CALL_EXPRESSION and "resolved_type_arguments" in value.metadata
+                else self._visit_expecting(child, kind)
             )
-            try:
-                arguments.append(
-                    child
-                    if value.type == ASTType.CALL_EXPRESSION and "resolved_type_arguments" in value.metadata
-                    else self._safe_visit(child)
-                )
-            finally:
-                self._expected_expression_type = previous
         bound_arguments: list[ASTNode | None] = [None] * len(parameters)
         supplied = [False] * len(parameters)
         source_indices: list[int] = []

@@ -122,7 +122,7 @@ class UnaryTernaryAnalyzerMixin:
         return self._record_type(node, result_type) and node
 
     def _visit_TernaryExpression(self, node: ASTNode) -> ASTNode:
-        condition = self._safe_visit(node.children[0])
+        condition = self._visit_expecting(node.children[0], None)
         if not isinstance(self._node_type(condition), UnknownType) and self._node_type(condition) != BOOL:
             self._raise_error("Ternary condition requires bool", node, TypeMismatchError, code="E0300")
         true_value = self._safe_visit(node.children[1])

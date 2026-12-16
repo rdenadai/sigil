@@ -77,6 +77,9 @@ class StatementParserMixin(DeclarationStatementParserMixin):
             value: ASTNode = self._expression()
             if attr_type is None:
                 attr_type = TYPE_PARSE.get(value.type, TokenAnnotationTypes.NONE)
+                if value.type == ASTType.INTEGER_LITERAL and int(str(value.value).replace("_", ""), 0) >= 2**31:
+                    # The analyzer infers the wider type, as it does for a signed literal.
+                    attr_type = TokenAnnotationTypes.NONE
         elif attr_type == TokenAnnotationTypes.NONE:
             value = ASTNode(type=ASTType.NONE_LITERAL, value=None, token=None)
         else:

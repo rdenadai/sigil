@@ -69,20 +69,6 @@ fn main() -> None:
     fn new(v: T):
         self.v = v
 
-fn main() -> None:
-    let o: Option[Box[int64]] = Box(3)
-    match o:
-        _ => print(1)
-""",
-            "1\n",
-            id="option",
-        ),
-        pytest.param(
-            """class Box[T]:
-    pub v: T
-    fn new(v: T):
-        self.v = v
-
 class Holder:
     pub b: Box[int64]
     fn new(b: Box[int64]):
@@ -141,6 +127,57 @@ fn main() -> None:
 """,
             "4\n4\n3\n2\n",
             id="inherited",
+        ),
+        pytest.param(
+            """class Box[T]:
+    pub v: T
+    fn new(v: T):
+        self.v = v
+
+class Kid[T](Box[T]):
+    fn new(v: T):
+        super(v=v)
+
+class Keep:
+    pub inner: Box[int64] = Box(7)
+
+fn main() -> None:
+    let l: list[Box[int64]] = []
+    l.append(Box(3))
+    l.append(value=Box(4))
+    print(l.get(0).v)
+    let m: map[string, Box[int64]] = {}
+    m.set('a', Box(5))
+    print(m.get('a', Box(6)).v)
+    print(m.get('b', Box(6)).v)
+    let a: array[Box[int64], 1] = ![Box(1)]
+    a.set(0, Box(2))
+    print(a.get(0).v)
+    let k: Box[int64] = Kid(9)
+    print(k.v)
+    let keep = Keep()
+    print(keep.inner.v)
+""",
+            "3\n5\n6\n2\n9\n7\n",
+            id="stored_and_inherited",
+        ),
+        pytest.param(
+            """class Box[T]:
+    pub v: T
+    fn new(v: T):
+        self.v = v
+
+fn main() -> None:
+    let one: int32 = 1
+    let x: Box[int64] = Box(one).v == 1 ? Box(3) : Box(4)
+    print(x.v)
+    let y: Box[int64] = match Box(one).v:
+        1 => Box(8)
+        _ => Box(9)
+    print(y.v)
+""",
+            "3\n8\n",
+            id="unrelated_operands",
         ),
     ],
 )

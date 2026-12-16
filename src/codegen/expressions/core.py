@@ -251,6 +251,8 @@ class CoreCodegenMixin:
             else self._node_semantic_type(node)
         )
         resolved_symbol = node.metadata.get("resolved_symbol")
+        if "folded_integer" in node.metadata and semantic_type in _WIDENING_SCALARS:
+            return ir.Constant(self._llvm_type(semantic_type), node.metadata["folded_integer"])
         codegen_name = node.metadata.get("codegen_name")
         source_binding = (
             node.type == ASTType.IDENTIFIER
@@ -319,7 +321,8 @@ class CoreCodegenMixin:
                 raise self._error("Only integer Union payloads are lowered")
             return ir.Constant(llvm_type, [ir.Constant(ir.IntType(8), tag), payload])
         if node.type in {ASTType.INTEGER_LITERAL, ASTType.BYTE_LITERAL}:
-            return ir.Constant(llvm_type, self._integer_literal_value(node))
+            number = self._integer_literal_value(node)
+            return ir.Constant(llvm_type, float(number) if semantic_type in {FLOAT32, FLOAT64} else number)
         if node.type == ASTType.CHAR_LITERAL:
             return ir.Constant(llvm_type, ord(decode_char_literal(str(node.value))))
         if node.type == ASTType.BOOLEAN_LITERAL:
