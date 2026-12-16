@@ -40,6 +40,7 @@ RUNTIME_SOURCES = (
     "effects.c",
     "arrays.c",
     "lists.c",
+    "sets.c",
     "tuples.c",
     "maps.c",
     "iterator.c",
