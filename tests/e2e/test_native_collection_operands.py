@@ -291,3 +291,21 @@ fn main() -> None:
     let box = Box {{ items: names }}
 {body}"""
     run_with_asan(tmp_path, source, expected)
+
+
+def test_operands_do_not_grow_the_stack_in_a_loop(tmp_path) -> None:
+    run_with_asan(
+        tmp_path,
+        """fn main() -> None:
+    let values: list[int32] = [0]
+    let fixed: array[int32, 1] = ![0]
+    let counts: map[int32, int32] = {1: 0}
+    let last: int32 = 0
+    for i in 0..1000000:
+        fixed.set(0, i)
+        counts.set(1, fixed.get(0))
+        last := counts.get(1, 0) + values.get(0)
+    print(last)
+""",
+        "999999\n",
+    )

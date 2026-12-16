@@ -48,7 +48,7 @@ class BuiltinMemberCodegenMixin:
             return self._builder.icmp_unsigned("!=", found, ir.Constant(_FLAG, 0), name=f"{owner}_contains")
         if member.value == "get":
             index = self._emit_member_index(arguments[0])
-            slot = self._builder.alloca(self._collection_element_llvm_type(element), name=f"{owner}_get_value")
+            slot = self._entry_alloca(self._collection_element_llvm_type(element), f"{owner}_get_value")
             runtime = self._builtin_member_runtime(f"sigil_{owner}_get", _FLAG, _POINTER, _LENGTH, _POINTER)
             found = self._builder.call(runtime, (receiver, index, self._void_pointer(slot)), name=f"{owner}_get_found")
             self._trap_on_runtime_failure(found, f"{owner}_get")
@@ -127,7 +127,7 @@ class BuiltinMemberCodegenMixin:
     def _store_member_operand(self: Any, value: ir.Value, kind: SemanticType, name: str) -> ir.Value:
         """Store a value with the layout that the collection runtime reads."""
         layout = self._collection_element_llvm_type(kind)
-        slot = self._builder.alloca(layout, name=name)
+        slot = self._entry_alloca(layout, name)
         self._builder.store(self._builder.zext(value, layout, name="bool_value") if kind == BOOL else value, slot)
         return slot
 
