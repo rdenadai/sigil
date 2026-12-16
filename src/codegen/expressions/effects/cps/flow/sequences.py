@@ -902,11 +902,7 @@ class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPS
                 ):
                     return False
                 continue
-            if statement.type == ASTType.CALL_EXPRESSION or (
-                statement.type == ASTType.CLASS_MEMBER_ACCESS
-                and statement.children
-                and statement.children[0].type == ASTType.CALL_EXPRESSION
-            ):
+            if self._member_access_returns_call(statement) or self._effect_builtin_statement_is_pure(statement, types):
                 if (
                     not self._handle_computation_is_pure(statement)
                     and not self._cps_sequence_pure_expression(statement, types)
@@ -2043,11 +2039,7 @@ class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPS
             if statement.type == ASTType.ASSERT_STATEMENT:
                 self._emit_assert(statement)
                 continue
-            if statement.type == ASTType.CALL_EXPRESSION or (
-                statement.type == ASTType.CLASS_MEMBER_ACCESS
-                and statement.children
-                and statement.children[0].type == ASTType.CALL_EXPRESSION
-            ):
+            if self._member_access_returns_call(statement) or self._effect_builtin_statement_is_pure(statement):
                 if self._cps_effectful_call(statement) is not None:
                     self._emit_cps_call_stage(
                         statement,

@@ -149,3 +149,34 @@ fn main() -> None:
 """,
         "t1\n2\n",
     )
+
+
+def test_effectful_function_changes_fields_and_optional_lists(tmp_path) -> None:
+    run_asan(
+        tmp_path,
+        f"""{PRELUDE}class Store:
+    items: list[string]
+
+    fn new(items: list[string]):
+        self.items = items
+
+fn work(store: Store, names: list[string]) -> int32 & {{Ask}}:
+    let maybe: Option[list[string]] = names
+    let first = perform Ask.ask(1)
+    store.items.append(text(first))
+    store.items.remove(0)
+    maybe?.append(text(first))
+    let second = perform Ask.ask(2)
+    maybe?.remove(0)
+    maybe?.pop()
+    print(store.items)
+    print(names)
+    return second
+
+fn main() -> None:
+    let result: int32 = handle work(Store([text(5)]), [text(6)]):
+        effect Ask.ask(v) => resume v
+    print(result)
+""",
+        "[t1]\n[]\n2\n",
+    )
