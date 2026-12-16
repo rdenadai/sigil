@@ -205,7 +205,7 @@ schema.py}`, `src/analyzer/{types.py,generics.py,analyzer.py}`,
 `src/parser/junctions/`, `src/analyzer/junctions/`, and `src/codegen/junctions/`
 mixins so oversized expression/typeops modules remain untouched. Add focused
 tests under `tests/{parser,analyzer,codegen}/`, native behavior under
-`tests/e2e/test_native_junctions.py`, and keep the reserved program tracked by
+`tests/e2e/junctions/`, and keep the reserved program tracked by
 `tests/test_examples.py` until each pipeline stage works. No file-splitting
 refactor is planned unless implementation proves one of these integration
 points cannot remain isolated.
