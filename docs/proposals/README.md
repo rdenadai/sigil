@@ -98,6 +98,7 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [039](039-package-manager.md) | Package Manager and Single-File Scripts | proposed | 2026-09-22 |  |  | |
 | [040](040-concurrent-executor-and-async-io.md) | Concurrent Executor and Async I/O | proposed | 2026-10-08 |  |  | |
 | [041](041-generators-and-yield.md) | Generators and Yield | proposed | 2026-10-08 |  |  | |
+| [042](042-standard-library-modules.md) | Standard Library Modules | proposed | 2026-12-16 |  |  | |
 
 ## Implementation order for effects and async
 
