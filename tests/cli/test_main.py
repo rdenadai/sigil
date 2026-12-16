@@ -524,3 +524,9 @@ def test_check_text_format_clean_program_is_quiet(
     captured = capsys.readouterr()
     assert captured.out == ""
     assert captured.err == ""
+
+
+def test_runtime_sources_list_every_runtime_file() -> None:
+    files = {path.name for path in (Path(main_module.__file__).parent / "runtime").glob("*.c")}
+
+    assert set(main_module.RUNTIME_SOURCES) == files

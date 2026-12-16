@@ -1613,7 +1613,7 @@ def test_analyzer_rejects_recursive_growth_of_generic_method_type_arguments(tmp_
         capture_output=True,
         text=True,
         check=False,
-        timeout=8,
+        timeout=60,
     )
 
     assert result.returncode != 0

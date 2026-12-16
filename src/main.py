@@ -33,6 +33,28 @@ from src.parser.schema import ParserError
 # Maximum accepted input file size (10 MiB)
 MAX_INPUT_BYTES = 10 * 1024 * 1024
 
+# C runtime files linked into every program
+RUNTIME_SOURCES = (
+    "ownership.c",
+    "junctions.c",
+    "effects.c",
+    "arrays.c",
+    "lists.c",
+    "tuples.c",
+    "maps.c",
+    "iterator.c",
+    "print.c",
+    "input.c",
+    "cast.c",
+    "strings.c",
+)
+
+
+def runtime_inputs() -> list[str]:
+    """Returns the runtime files to pass to the C compiler when linking."""
+    runtime_dir = Path(__file__).with_name("runtime")
+    return [str(runtime_dir / source) for source in RUNTIME_SOURCES]
+
 
 def c_compiler() -> str:
     """Returns the platform-appropriate C compiler command name."""
@@ -269,23 +291,7 @@ def main():
         output_ll = opt_ll_path
 
     run_command(["llc", str(output_ll), "-filetype=obj", "-o", str(obj_path)], timeout=60)
-    runtime_dir = Path(__file__).with_name("runtime")
-    link_command = [c_compiler(), str(obj_path)]
-    runtime_sources = (
-        "ownership.c",
-        "junctions.c",
-        "effects.c",
-        "arrays.c",
-        "lists.c",
-        "tuples.c",
-        "maps.c",
-        "iterator.c",
-        "print.c",
-        "input.c",
-        "cast.c",
-        "strings.c",
-    )
-    link_command.extend(str(runtime_dir / source) for source in runtime_sources)
+    link_command = [c_compiler(), str(obj_path), *runtime_inputs()]
     if sys.platform.startswith("linux"):
         link_command.append("-no-pie")
     link_command.extend(["-o", str(exec_path)])
