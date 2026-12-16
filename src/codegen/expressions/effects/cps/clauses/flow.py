@@ -319,25 +319,46 @@ class ClauseFlowCPSCodegenMixin(ClauseLoopCPSCodegenMixin, ClauseCallCPSCodegenM
             self._release_managed(value, self._node_semantic_type(statement))
 
     def _cps_clause_operation_layouts(self, signature, clause):
-        effects = set(signature.effects)
-        for node in self._nodes(clause.children):
-            if node.type == ASTType.PERFORM_EXPRESSION:
-                effects.add(str(node.metadata.get("resolved_effect", node.value[0])))
-            elif node.type == ASTType.SAFE_MEMBER_EXPRESSION:
-                access = node.metadata.get("safe_member_access")
-                if access is None or not access.children:
-                    continue
-                member = access.children[0]
-                owner = self._analysis["symbols"].get(member.metadata.get("resolved_method_owner"))
-                symbol = owner.methods.get(str(member.value)) if isinstance(owner, ClassSymbol) else None
-                method = member.metadata.get("specialized_signature") or getattr(symbol, "type", None)
-                if isinstance(method, FunctionType):
-                    effects.update(method.effects)
-        return {
+        """Describe every operation that can be pending when a clause resumes.
+
+        The clause's own operations belong to outer handlers, so the handled
+        computation's signature does not list them.
+        """
+        layouts = {
             (name, operation): (parameters, returned)
-            for name in effects - {"Blocking"}
+            for name in signature.effects - {"Blocking"}
             for operation, (parameters, returned) in self._effect_symbol(name).operations.items()
         }
+        for name in sorted(self._cps_clause_outward_effects(clause.children) - signature.effects - {"Blocking"}):
+            for operation, (parameters, returned) in self._effect_symbol(name).operations.items():
+                if all(self._cps_supported_operation_result(kind) for kind in (*parameters, returned)):
+                    layouts[name, operation] = (parameters, returned)
+        return layouts
+
+    def _cps_clause_outward_effects(self, statements):
+        effects = set()
+        pending = list(statements)
+        while pending:
+            node = pending.pop()
+            if node.type == ASTType.PERFORM_EXPRESSION:
+                effects.add(str(node.metadata.get("resolved_effect", node.value[0])))
+            elif node.type in {ASTType.CALL_EXPRESSION, ASTType.CLASS_MEMBER_ACCESS}:
+                called = self._cps_effectful_call(node)
+                if called is not None:
+                    effects |= called.effects
+            elif node.type == ASTType.SAFE_MEMBER_EXPRESSION:
+                access = node.metadata.get("safe_member_access")
+                if access is not None and access.children:
+                    effects |= self._cps_clause_safe_member_effects(access.children[0])
+            nested = node.value if isinstance(node.value, (list, tuple)) else (node.value,)
+            pending.extend(child for child in (*nested, *node.children) if isinstance(child, ASTNode))
+        return effects
+
+    def _cps_clause_safe_member_effects(self, member):
+        owner = self._analysis["symbols"].get(member.metadata.get("resolved_method_owner"))
+        symbol = owner.methods.get(str(member.value)) if isinstance(owner, ClassSymbol) else None
+        method = member.metadata.get("specialized_signature") or getattr(symbol, "type", None)
+        return method.effects if isinstance(method, FunctionType) else frozenset()
 
     def _cps_clause_flow_supported(self, clause, signature):
         statements = self._cps_clause_statements(clause)
