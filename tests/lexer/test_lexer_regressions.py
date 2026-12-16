@@ -15,6 +15,28 @@ from src.lexer import (
 )
 from src.lexer.scanners import decode_string_value
 
+
+def test_token_columns_point_to_source_characters() -> None:
+    line = "    let text = `prefix { value + 1 } suffix`"
+    tokens = Lexer(filename="template.sl", lines=[line]).tokenize()
+
+    assert [(token.value, token.column) for token in tokens[1:-1]] == [
+        ("let", 5),
+        ("text", 9),
+        ("=", 14),
+        ("`", 16),
+        ("prefix { value + 1 } suffix", 17),
+        ("prefix ", 17),
+        ("value", 26),
+        ("+", 32),
+        ("1", 34),
+        (" suffix", 37),
+        ("`", 44),
+        ("\n", 45),
+        ("", 1),
+    ]
+
+
 # ----- Operator matching -----
 
 
@@ -368,7 +390,7 @@ def test_unterminated_string_with_trailing_escape() -> None:
     assert "Unterminated string literal" in str(excinfo.value.exceptions[0])
 
 
-def test_unterminated_string_at_column_zero() -> None:
+def test_unterminated_string_at_start_of_line() -> None:
     """``'hello`` with no surrounding expression still reports exactly one error."""
     from src.lexer.lexer import Lexer
 

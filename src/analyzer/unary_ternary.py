@@ -21,6 +21,7 @@ from src.analyzer.types import (
     UnknownType,
     common_type,
 )
+from src.lexer.scanners import decode_integer_literal
 from src.lexer.token import TokenKeyword, TokenOperator
 from src.parser.schema import ASTNode, ASTType
 
@@ -31,7 +32,11 @@ NUMERIC_TYPES = {BYTE, INT8, INT32, INT64, FLOAT32, FLOAT64, COMPLEX}
 def signed_integer_literal(node: ASTNode) -> int | None:
     """Return the value of an integer literal behind any number of signs."""
     if node.type == ASTType.INTEGER_LITERAL:
-        return int(str(node.value).replace("_", ""), 0)
+        try:
+            return decode_integer_literal(str(node.value))
+        except ValueError:
+            # The integer visitor reports overflow when it visits this literal.
+            return None
     if node.type != ASTType.UNARY_EXPRESSION or node.value not in {TokenOperator.MINUS, TokenOperator.PLUS}:
         return None
     value = signed_integer_literal(node.children[0])

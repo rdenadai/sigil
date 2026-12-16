@@ -136,6 +136,7 @@ class AnalyzerBase(NodeVisitor):
         self._predeclared_imports: set[int] = set()
         self._type_parameters: list[dict[str, TypeParameterType]] = []
         self._expected_expression_type: SemanticType | None = None
+        self._option_inference_nodes: dict[int, set[int]] = {}
         self._protocol_self_type: SemanticType | None = None
         self._protocol_associated_types: tuple[str, ...] = ()
         self._top_level_compile_time_values: dict[str, int] = {}

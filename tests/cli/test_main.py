@@ -248,6 +248,57 @@ def test_check_json_includes_lexer_errors(
     assert any(d["stage"] == "lexer" for d in payload["diagnostics"])
 
 
+@pytest.mark.parametrize(
+    ("line", "marker", "message"),
+    [
+        ("\tprint(1)", "\t", "Tabs are not allowed"),
+        ("  print(1)", "print", "Unindent does not match"),
+        ("    let bad = 0b3", "0b3", "Invalid numeric literal"),
+        ("    let bad = `value { 0b3 }`", "0b3", "Invalid numeric literal"),
+        ("    let bad = `value { {1} }`", "{1", "Nested braces in interpolation"),
+        ("    let bad = 'text", "'text", "Unterminated string literal"),
+        ("    let bad = `value { 1 }", "`", "Unterminated string interpolation"),
+        ("    let bad = value.", ".", "Expected member name"),
+    ],
+)
+def test_check_json_reports_absolute_lexer_locations(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    line: str,
+    marker: str,
+    message: str,
+) -> None:
+    source = tmp_path / "bad.sl"
+    source.write_text(f"fn main() -> None:\n    print(1)\n{line}\n")
+
+    assert run_main(monkeypatch, str(source), "--check", "--format=json") == 0
+
+    payload = json.loads(capsys.readouterr().out)
+    diagnostic = next(item for item in payload["diagnostics"] if message in item["message"])
+    assert (diagnostic["stage"], diagnostic["file"], diagnostic["line"], diagnostic["column"]) == (
+        "lexer",
+        "bad.sl",
+        3,
+        line.index(marker) + 1,
+    )
+
+
+def test_check_text_names_imported_file_for_uncoded_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "library").mkdir()
+    (tmp_path / "library" / "bad.sl").write_text("let value = undefined_name\n")
+    source = tmp_path / "main.sl"
+    source.write_text("import library.bad\n")
+
+    assert run_main(monkeypatch, str(source), "--check") == 0
+
+    text = capsys.readouterr().err
+    assert "Undefined variable 'undefined_name'" in text
+    assert "library/bad.sl:1:13" in text
+
+
 def test_check_text_renders_stable_type_error_code(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -287,6 +338,27 @@ def test_check_json_reports_prefixed_complex_overflow_before_codegen(
         for item in payload["diagnostics"]
     )
     assert not build_dir.exists()
+
+
+@pytest.mark.parametrize(
+    ("indent", "literal"),
+    [("", "9" * 4401), ("    ", "-" + "9" * 4401), ("    ", "0x" + "f" * 4000)],
+    ids=["top-level-decimal", "signed-decimal", "prefixed"],
+)
+def test_check_json_reports_unrepresentable_integer_literals(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], indent: str, literal: str
+) -> None:
+    source = tmp_path / "bad-integer.sl"
+    header = "fn main() -> None:\n" if indent else ""
+    source.write_text(f"{header}{indent}let number = {literal}\n")
+
+    assert run_main(monkeypatch, str(source), "--check", "--format=json") == 0
+
+    payload = json.loads(capsys.readouterr().out)
+    assert any(
+        item["stage"] == "analyzer" and item["line"] == (2 if indent else 1) and "out of range" in item["message"]
+        for item in payload["diagnostics"]
+    )
 
 
 def test_check_json_rejects_unlowerable_junction_retype_without_build(

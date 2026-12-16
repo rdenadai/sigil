@@ -138,6 +138,80 @@ raise SystemExit(main())
     assert not (tmp_path / "build").exists()
 
 
+@pytest.mark.parametrize("paths", [["pkg", "pkg.child"], ["pkg.child", "pkg"]])
+def test_importing_package_and_child_is_order_independent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], paths: list[str]
+) -> None:
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / "pkg.sl").write_text("export let parent_value = 1\n")
+    (tmp_path / "pkg" / "child.sl").write_text("export let child_value = 2\n")
+    source = tmp_path / "main.sl"
+    imports = "".join(f"import {path}\n" for path in paths)
+    source.write_text(f"{imports}fn main() -> int32:\n    return pkg.parent_value + pkg.child.child_value\n")
+
+    assert check_program(monkeypatch, capsys, source, tmp_path / "build")["diagnostics"] == []
+
+
+@pytest.mark.parametrize(
+    ("imports", "expression", "message"),
+    [
+        ("import facade\nimport pkg", "pkg.child.child_value", "Unknown member 'child' on module 'pkg'"),
+        ("import pkg\nimport pkg.child\nfrom pkg import child", "0", "Unknown symbol 'child' in module 'pkg'"),
+        (
+            "import pkg\nimport pkg.child\nimport pkg as original",
+            "original.child.child_value",
+            "Unknown member 'child'",
+        ),
+        ("import pkg.child", "pkg.parent_value", "Unknown member 'parent_value' on module 'pkg'"),
+    ],
+)
+def test_importing_child_exposes_it_only_in_its_own_namespace(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    imports: str,
+    expression: str,
+    message: str,
+) -> None:
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / "pkg.sl").write_text("export let parent_value = 1\n")
+    (tmp_path / "pkg" / "child.sl").write_text("export let child_value = 2\n")
+    (tmp_path / "facade.sl").write_text("import pkg\nimport pkg.child\n")
+    source = tmp_path / "main.sl"
+    source.write_text(f"{imports}\nfn main() -> int32:\n    return {expression}\n")
+
+    payload = check_program(monkeypatch, capsys, source, tmp_path / "build")
+
+    assert any(message in item["message"] for item in payload["diagnostics"]), payload
+
+
+def test_package_can_explicitly_export_child_namespace(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / "pkg.sl").write_text("import pkg.child as child\nexport child\n")
+    (tmp_path / "pkg" / "child.sl").write_text("export let child_value = 2\n")
+    source = tmp_path / "main.sl"
+    source.write_text("from pkg import child\nfn main() -> int32:\n    return child.child_value\n")
+
+    assert check_program(monkeypatch, capsys, source, tmp_path / "build")["diagnostics"] == []
+
+
+def test_dotted_import_does_not_mutate_an_imported_intermediate_namespace(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "pkg" / "child").mkdir(parents=True)
+    (tmp_path / "pkg" / "child.sl").write_text("export let child_value = 1\n")
+    (tmp_path / "pkg" / "child" / "leaf.sl").write_text("export let leaf_value = 2\n")
+    (tmp_path / "facade.sl").write_text("import pkg.child\nimport pkg.child.leaf\n")
+    source = tmp_path / "main.sl"
+    source.write_text("import facade\nimport pkg.child\nfn main() -> int32:\n    return pkg.child.leaf.leaf_value\n")
+
+    payload = check_program(monkeypatch, capsys, source, tmp_path / "build")
+
+    assert any("Unknown member 'leaf'" in item["message"] for item in payload["diagnostics"]), payload
+
+
 def test_check_locates_recursive_method_specialization_in_imported_module(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -152,7 +226,7 @@ def test_check_locates_recursive_method_specialization_in_imported_module(
     payload = check_program(monkeypatch, capsys, source, build_dir)
 
     diagnostic = next(item for item in payload["diagnostics"] if "recursively expands" in item["message"])
-    assert (diagnostic["file"], diagnostic["line"], diagnostic["column"]) == ("box.sl", 3, 20)
+    assert (diagnostic["file"], diagnostic["line"], diagnostic["column"]) == ("box.sl", 3, 21)
     assert not build_dir.exists()
 
 

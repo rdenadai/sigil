@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from src.analyzer.classes import ClassStatementAnalyzerMixin
 from src.lexer.scanners import decode_integer_literal
 from src.analyzer.schema import TypeMismatchError
@@ -14,6 +16,7 @@ from src.analyzer.symbols import (
     VariableSymbol,
     qualified_codegen_name,
 )
+from src.analyzer.unary_ternary import signed_integer_literal
 from src.analyzer.types import (
     BOOL,
     ArrayType,
@@ -220,6 +223,11 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
         self.current_scope.define(name, symbol)
         node.metadata["declared_symbol"] = symbol
         self._record_type(node, declared)
+        if isinstance(declared, OptionType) and isinstance(declared.inner, UnknownType):
+            owned_nodes = {id(node)}
+            if value.type == ASTType.NONE_LITERAL:
+                owned_nodes.add(id(value))
+            self._option_inference_nodes[id(symbol)] = owned_nodes
         self._convert_storage(value, declared)
 
     def _validate_literal_range(
@@ -333,12 +341,15 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
         return result
 
     def _constant_float(self, node: ASTNode) -> float | None:
-        if node.type in {ASTType.INTEGER_LITERAL, ASTType.FLOAT_LITERAL}:
-            try:
-                return float(str(node.value).replace("_", ""))
-            except ValueError:
-                return None
-        return None
+        if node.type == ASTType.FLOAT_LITERAL:
+            return float(str(node.value).replace("_", ""))
+        integer = signed_integer_literal(node)
+        if integer is None:
+            return None
+        try:
+            return float(integer)
+        except OverflowError:
+            return float("-inf" if integer < 0 else "inf")
 
     def _visit_FunctionDeclaration(self, node: ASTNode) -> None:
         if self._function_return_types:
@@ -1136,37 +1147,34 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                 self.current_scope.define(alias, module)
                 return
             parts = module_name.split(".")
-            root_module: ModuleSymbol
+            root_name = parts[0]
+            existing_root = self.current_scope.lookup(root_name)
             if len(parts) == 1:
+                if existing_root is not None and existing_root is not module:
+                    self._raise_error(f"Import '{root_name}' conflicts with an existing name", node)
                 root_module = module
             else:
-                existing_root = self.current_scope.lookup(parts[0])
-                if existing_root is not None and not isinstance(existing_root, ModuleSymbol):
-                    self._raise_error(f"Import '{parts[0]}' conflicts with an existing name", node)
-                if existing_root is None:
-                    existing_root = ModuleSymbol(parts[0], ClassType(parts[0]))
-                    self.current_scope.define(parts[0], existing_root)
-                assert isinstance(existing_root, ModuleSymbol)
-                root_module = existing_root
+                root_module = self._copy_import_namespace(root_name, existing_root, node)
                 parent = root_module
-                prefix = parts[0]
+                prefix = root_name
                 for part in parts[1:-1]:
                     prefix = f"{prefix}.{part}"
-                    child = parent.members.get(part)
-                    if child is None:
-                        child = ModuleSymbol(part, ClassType(part))
-                        parent.members[part] = child
-                    elif not isinstance(child, ModuleSymbol):
-                        self._raise_error(f"Import '{prefix}' conflicts with an existing name", node)
-                    assert isinstance(child, ModuleSymbol)
+                    child = self._copy_import_namespace(prefix, parent.members.get(part), node)
+                    parent.members[part] = child
                     parent = child
                 existing_module = parent.members.get(parts[-1])
-                if existing_module is not None and existing_module is not module:
+                if existing_module is None:
+                    parent.members[parts[-1]] = module
+                elif not isinstance(existing_module, ModuleSymbol) or existing_module.name != module_name:
                     self._raise_error(f"Import '{module_name}' conflicts with an existing name", node)
-                parent.members[parts[-1]] = module
-            if self.current_scope.contains_local(parts[0]) and self.current_scope.lookup(parts[0]) is not root_module:
-                self._raise_error(f"Import '{parts[0]}' conflicts with an existing name", node)
-            self.current_scope.define(parts[0], root_module)
+            self.current_scope.define(root_name, root_module)
+
+    def _copy_import_namespace(self, path: str, existing: Symbol | None, node: ASTNode) -> ModuleSymbol:
+        if existing is None:
+            return ModuleSymbol(path, ClassType(f"module.{path}"))
+        if not isinstance(existing, ModuleSymbol) or existing.name != path:
+            self._raise_error(f"Import '{path}' conflicts with an existing name", node)
+        return replace(existing, members=existing.members.copy())
 
     def _visit_ModuleDeclaration(self, node: ASTNode) -> None:
         return None

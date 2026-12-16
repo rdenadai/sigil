@@ -82,12 +82,7 @@ class JunctionAnalyzerMixin:
 
         operator = node.value.value if isinstance(node.value, (TokenOperator, TokenKeyword)) else str(node.value)
         operator = operator.lower()
-        if (
-            operator in {"/", "//", "%"}
-            and right.type in {ASTType.INTEGER_LITERAL, ASTType.FLOAT_LITERAL}
-            and float(str(right.value).replace("_", "")) == 0
-        ):
-            self._raise_error("Division by zero", node, TypeMismatchError)
+        self._validate_literal_divisor(operator, right, node)  # type: ignore[attr-defined]
         result_type = self._distribute_binary_type(operator.lower(), left_type, right_type, node)
         if node.type == ASTType.LOGICAL_EXPRESSION:
             node.children = [left, right]
