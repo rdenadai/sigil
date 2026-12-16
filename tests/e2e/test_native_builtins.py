@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.e2e.native_harness import E2E_SKIP
+from tests.e2e.native_harness import E2E_SKIP, run_program
 
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
@@ -26,20 +26,7 @@ ROOT = Path(__file__).parents[2]
 
 
 def _run_and_capture(tmp_path: Path, source: str) -> subprocess.CompletedProcess[str]:
-    program = tmp_path / "program.sl"
-    build_dir = tmp_path / "build"
-    program.write_text(source)
-    completed = subprocess.run(
-        [sys.executable, "-m", "src.main", str(program), "--build-dir", str(build_dir)],
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if completed.returncode != 0:
-        return completed
-    binary = build_dir / "program"
-    return subprocess.run([str(binary)], cwd=ROOT, capture_output=True, text=True, check=False)
+    return run_program(tmp_path, source, capture_native_output=True)
 
 
 def test_print_i32(tmp_path: Path) -> None:
@@ -589,27 +576,7 @@ def test_print_runtime_is_linked(tmp_path: Path) -> None:
 
 def _run_with_stdin(tmp_path: Path, source: str, stdin_input: str) -> subprocess.CompletedProcess[str]:
     """Compile, then execute with the given stdin payload."""
-    program = tmp_path / "program.sl"
-    build_dir = tmp_path / "build"
-    program.write_text(source)
-    completed = subprocess.run(
-        [sys.executable, "-m", "src.main", str(program), "--build-dir", str(build_dir)],
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if completed.returncode != 0:
-        return completed
-    binary = build_dir / "program"
-    return subprocess.run(
-        [str(binary)],
-        cwd=ROOT,
-        input=stdin_input,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    return run_program(tmp_path, source, capture_native_output=True, input_data=stdin_input)
 
 
 def test_input_reads_line_from_stdin(tmp_path: Path) -> None:

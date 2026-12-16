@@ -1,31 +1,18 @@
 from __future__ import annotations
 
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
 
-from tests.e2e.native_harness import E2E_SKIP
+from tests.e2e.native_harness import E2E_SKIP, run_program
 
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
 
 def _run_and_capture(tmp_path: Path, source: str) -> subprocess.CompletedProcess[str]:
-    program = tmp_path / "program.sl"
-    build_dir = tmp_path / "build"
-    program.write_text(source)
-    compiled = subprocess.run(
-        [sys.executable, "-m", "src.main", str(program), "--build-dir", str(build_dir)],
-        cwd=Path(__file__).parents[2],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if compiled.returncode != 0:
-        return compiled
-    return subprocess.run([str(build_dir / "program")], capture_output=True, text=True, check=False)
+    return run_program(tmp_path, source, capture_native_output=True)
 
 
 def test_unary_and_postfix_operators(tmp_path: Path) -> None:

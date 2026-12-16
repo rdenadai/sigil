@@ -1,10 +1,22 @@
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import pytest
 
 from src.lexer import Lexer
 from src.parser import ASTNode, ASTType, Parser
+
+
+NATIVE_TESTS = Path(__file__).parent / "tests/e2e"
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    """Mark every native test as ``e2e``, so that none of them runs with the fast tests."""
+    for item in items:
+        if item.path.is_relative_to(NATIVE_TESTS):
+            item.add_marker(pytest.mark.e2e)
 
 
 @pytest.fixture

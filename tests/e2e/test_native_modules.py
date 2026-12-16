@@ -1,12 +1,11 @@
 from __future__ import annotations
 
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
 
-from tests.e2e.native_harness import E2E_SKIP, ROOT, run_program
+from tests.e2e.native_harness import E2E_SKIP, ROOT, compile_program, run_program
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
@@ -118,14 +117,7 @@ def test_entry_filename_does_not_collide_with_dotted_import_identity(tmp_path: P
     )
     build_dir = tmp_path / "build"
 
-    compile_result = subprocess.run(
-        [sys.executable, "-m", "src.main", str(entry), "--build-dir", str(build_dir)],
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=30,
-    )
+    compile_result = compile_program(entry, build_dir)
     assert compile_result.returncode == 0, compile_result.stderr
 
     result = subprocess.run(
@@ -134,7 +126,7 @@ def test_entry_filename_does_not_collide_with_dotted_import_identity(tmp_path: P
         capture_output=True,
         text=True,
         check=False,
-        timeout=10,
+        timeout=30,
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout == "10\n"

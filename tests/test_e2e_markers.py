@@ -1,16 +1,12 @@
-from importlib import import_module
+import subprocess
+import sys
+from pathlib import Path
 
-import pytest
 
+def test_every_native_test_has_the_e2e_marker() -> None:
+    command = [sys.executable, "-m", "pytest", "tests/e2e", "--collect-only", "-q", "-m", "not e2e"]
+    result = subprocess.run(
+        command, cwd=Path(__file__).parents[1], capture_output=True, text=True, check=False, timeout=120
+    )
 
-@pytest.mark.parametrize(
-    "module_name",
-    ("tests.e2e.test_native_junctions", "tests.e2e.test_native_junction_edge_cases"),
-)
-def test_junction_native_modules_have_e2e_marker(module_name: str) -> None:
-    module = import_module(module_name)
-    markers = getattr(module, "pytestmark", ())
-    if not isinstance(markers, (list, tuple)):
-        markers = (markers,)
-
-    assert any(getattr(marker, "name", None) == "e2e" for marker in markers)
+    assert result.returncode == 5, result.stdout  # pytest exits with 5 when it selects no test
