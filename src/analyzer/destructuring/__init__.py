@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from src.analyzer.conversions import COLLECTION_LITERALS, merges_keys
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, RecordSymbol, VariableSymbol, qualified_codegen_name
 from src.analyzer.types import (
     INT8,
@@ -269,6 +270,8 @@ class DestructuringAnalyzerMixin:
                 self._validate_literal_range(symbol.type, leaf, node, integer_snapshot=(constant,))
             if not self._is_assignable(symbol.type, value_type, leaf) and not narrowing:
                 self._raise_error(f"Cannot assign {value_type} to {symbol.type}", leaf)
+            if merges_keys(symbol.type, value_type):
+                self._reject_merged_keys(leaf, symbol.type, value_type)
             leaf.metadata["resolved_symbol"] = symbol
             targets.append((name, symbol))
         self._track_destructured_receivers(targets, pattern, value)
@@ -286,6 +289,10 @@ class DestructuringAnalyzerMixin:
             if isinstance(symbol, VariableSymbol) and isinstance(symbol.type, CollectionType):
                 if symbol.type.name.startswith("list["):
                     self._record_type(value, symbol.type)
+        elif pattern.type == ASTType.IDENTIFIER_PATTERN and value.type in COLLECTION_LITERALS:
+            symbol = self.current_scope.lookup(str(pattern.value))
+            if isinstance(symbol, VariableSymbol) and self._is_assignable(symbol.type, self._node_type(value), value):
+                self._convert_storage(value, symbol.type)
         elif pattern.type == ASTType.IDENTIFIER_PATTERN and (
             value.type == ASTType.INTEGER_LITERAL
             or value.type == ASTType.UNARY_EXPRESSION

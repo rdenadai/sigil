@@ -85,7 +85,7 @@ fn main() -> None:
     ("kind", "base", "source", "check"),
     [
         ("map[int32, float32]", "{1: 0.0}", "{1: 1}", "copy.values.get(1, 0.0) == 1.0"),
-        ("set[float32]", "{0.0}", "{1}", "copy.values.contains(1.0)"),
+        ("set[float64]", "{0.0}", "{1}", "copy.values.contains(1.0)"),
     ],
 )
 def test_record_spread_converts_map_and_set_override(tmp_path, kind, base, source, check):

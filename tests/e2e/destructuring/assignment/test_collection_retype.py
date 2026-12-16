@@ -78,7 +78,7 @@ def test_assignment_converts_list_element_layout_inside_tuple(tmp_path):
             "let target: map[int32, float32] = {1: 0.0}",
             "target.get(1, 0.0) == 1.0",
         ),
-        ("let source: set[int32] = {1}", "let target: set[float32] = {0.0}", "target.contains(1.0)"),
+        ("let source: set[int32] = {1}", "let target: set[float64] = {0.0}", "target.contains(1.0)"),
         ("let source: array[int32, 1] = ![1]", "let target: array[float32, 1] = ![0.0]", "target.get(0) == 1.0"),
     ],
 )

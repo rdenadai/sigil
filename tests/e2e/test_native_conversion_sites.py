@@ -245,6 +245,26 @@ fn main() -> None:
     )
 
 
+def test_destructuring_assignment_builds_literals_in_the_target_type(tmp_path) -> None:
+    run_with_asan(
+        tmp_path,
+        """fn main() -> None:
+    let unique: set[float32] = {0.5}
+    let named: map[int64, float64] = {}
+    let texts: list[Option[string]] = []
+    let last = 'x'
+    for i in 0..3:
+        (texts, last) := ([`q{i}`, None], `w{i}`)
+    (unique, (named,)) := ({1}, ({2: 3},))
+    print(unique.contains(1.0))
+    print(named.get(2, 0.0))
+    print(len(texts))
+    print(last)
+""",
+        "true\n3\n2\nw2\n",
+    )
+
+
 def test_module_variable_assignment_converts(tmp_path) -> None:
     (tmp_path / "state.sl").write_text(
         "export let shared: list[int64] = [1]\nexport fn size() -> int64:\n    return len(shared)\n", encoding="utf-8"

@@ -94,6 +94,10 @@ let floats: set[float64] = {}
         "empty.set(wide, 'a')",
         "print(empty.get(wide, 'a'))",
         "print(floats.contains(wide))",
+        "(floats,) := (numbers,)",
+        "let count = 1\nlet pair = (numbers, 2)\n(floats, count) := pair",
+        "let maybe: Option[set[float64]] = None\n(maybe,) := (numbers,)",
+        "let rest = (floats, 1)\nlet count = 1\n(count, ...rest) := (1, numbers, 1)",
     ],
 )
 def test_key_conversion_that_can_merge_keys_is_rejected(statement: str) -> None:
@@ -110,6 +114,7 @@ def test_key_conversion_that_can_merge_keys_is_rejected(statement: str) -> None:
         "let a: map[string, float64] = {'a': wide}",
         "let a: set[float64] = {float64(wide)}",
         "let a: list[int64] = [1]\nlet b: list[float64] = a",
+        "let count = 1\n(floats, empty, count) := ({1}, {2: 'a'}, 3)",
     ],
 )
 def test_conversion_that_keeps_keys_different_is_accepted(statement: str) -> None:
