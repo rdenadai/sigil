@@ -990,9 +990,7 @@ class CallsCodegenMixin:
 
     def _acquire_member_argument(self, node: ASTNode, value: ir.Value, expected_type: object) -> ir.Value:
         if (
-            node.type != ASTType.CLASS_MEMBER_ACCESS
-            or node.metadata.get("owned_typeops_result")
-            or self._junction_member_expression_owned(node)  # type: ignore[attr-defined]
+            node.type != ASTType.CLASS_MEMBER_ACCESS or not self._junction_expression_is_borrowed(node)  # type: ignore[attr-defined]
         ):
             return value
         semantic_type = self._substitute_type(  # type: ignore[attr-defined]

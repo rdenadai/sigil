@@ -280,3 +280,36 @@ fn main() -> None:
 )
 def test_loops_and_parsers_release_their_source(tmp_path, source: str, expected: str) -> None:
     run_with_asan(tmp_path, source, expected)
+
+
+def test_call_arguments_release_method_results(tmp_path) -> None:
+    run_with_asan(
+        tmp_path,
+        """class Box:
+    pub items: list[int32]
+    fn new(items: list[int32]):
+        self.items = items
+    pub fn first(self, items: list[int32]) -> int32:
+        return items.get(0)
+
+fn first(items: list[int32]) -> int32:
+    return items.get(0)
+
+fn optional(items: Option[list[int32]]) -> int32:
+    return len(items ?? [1, 2])
+
+fn same[T](value: T) -> T:
+    return value
+
+fn main() -> None:
+    let nested: list[list[int32]] = [[7]]
+    let read: Callable[list[int32], int32] = lambda items: list[int32] => items.get(0)
+    print(first(nested.get(0)))
+    print(first(items=nested.get(0)))
+    print(optional(nested.get(0)))
+    print(same(nested.get(0)))
+    print(read(nested.get(0)))
+    print(Box(nested.get(0)).first(nested.get(0)))
+""",
+        "7\n7\n1\n[7]\n7\n7\n",
+    )
