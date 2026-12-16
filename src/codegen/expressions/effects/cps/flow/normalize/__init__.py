@@ -49,6 +49,28 @@ class NormalizeCPSCodegenMixin(StatementCPSCodegenMixin):
             if isinstance(expression := node.metadata.get(key), ASTNode):
                 yield from self._cps_free_bindings(expression, bound)
 
+    def _cps_typed_captures(self, expressions):
+        """Type captures by the binding each use resolves to, not by name.
+
+        Sibling scopes can declare one name with different types.
+        """
+        local_types = getattr(self, "_local_semantic_types", None) or {}
+        types, symbols = {}, {}
+        for expression in expressions:
+            for node in self._cps_free_bindings(expression):
+                capture = str(node.value)
+                member = node.type == ASTType.CLASS_MEMBER_ACCESS
+                symbol = node.metadata.get("receiver_symbol" if member else "resolved_symbol")
+                kind = symbol.type if isinstance(symbol, VariableSymbol) else local_types.get(capture)
+                if kind is None:
+                    continue
+                types[capture] = (
+                    self._substitute_type(kind, self._type_substitutions) if self._type_substitutions else kind
+                )
+                if isinstance(symbol, VariableSymbol):
+                    symbols[capture] = symbol
+        return list(types.items()), symbols
+
     def _cps_free_member_bindings(self, member, bound):
         """Skip member names, which are not bindings, but visit call arguments."""
         visit = (
@@ -300,21 +322,7 @@ class NormalizeCPSCodegenMixin(StatementCPSCodegenMixin):
         ):
             return None
         name = f".sigil.effect.record.{len(self.module.globals)}"
-        capture_types = {}
-        capture_symbols = {}
-        local_types = getattr(self, "_local_semantic_types", None) or {}
-        for expression in expressions.values():
-            for node in self._cps_free_bindings(expression):
-                capture = str(node.value)
-                symbol = node.metadata.get("resolved_symbol")
-                kind = symbol.type if isinstance(symbol, VariableSymbol) else local_types.get(capture)
-                if kind is not None:
-                    capture_types[capture] = (
-                        self._substitute_type(kind, self._type_substitutions) if self._type_substitutions else kind
-                    )
-                    if isinstance(symbol, VariableSymbol):
-                        capture_symbols[capture] = symbol
-        captures = list(capture_types.items())
+        captures, capture_symbols = self._cps_typed_captures(expressions.values())
         bindings = []
         explicit = []
         effects = set()
@@ -555,10 +563,7 @@ class NormalizeCPSCodegenMixin(StatementCPSCodegenMixin):
         ):
             return None
         name = f".sigil.effect.default.{len(self.module.globals)}"
-        referenced = set()
-        for index in source_indices:
-            referenced.update(str(node.value) for node in self._cps_free_bindings(arguments[index]))
-        captures = [(name, kind) for name, kind in self._local_semantic_types.items() if name in referenced]
+        captures, _ = self._cps_typed_captures([arguments[index] for index in source_indices])
         bindings = []
         identifiers = [None] * len(arguments)
         order = [*source_indices, *[index for index, used in enumerate(omitted) if used]]

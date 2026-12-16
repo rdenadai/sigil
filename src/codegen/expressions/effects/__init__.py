@@ -126,12 +126,7 @@ class EffectsCodegenMixin(
             function = ir.Function(self.module, self._callable_function_type(signature), name=name)
         if function.blocks:
             return
-        previous_types = getattr(self, "_local_semantic_types", None)
-        self._local_semantic_types = self._cps_declared_types(node, signature)
-        try:
-            body = [self._rewrite_omitted_default_calls(statement) for statement in node.children]
-        finally:
-            self._local_semantic_types = previous_types
+        body = [self._rewrite_omitted_default_calls(statement) for statement in node.children]
         if any(rewritten is not original for rewritten, original in zip(body, node.children, strict=True)):
             source = ASTNode(ASTType.FUNCTION_DECLARATION, node.value, body, node.token)
             if self._emit_linear_cps_entry(source, function, signature):
@@ -145,21 +140,6 @@ class EffectsCodegenMixin(
         if self._emit_simple_effect_entry(node, function, signature):
             return
         raise self._error(f"Continuation lowering is required for effectful function '{node.value.name}'")
-
-    def _cps_declared_types(self, function: ASTNode, signature: FunctionType) -> dict[str, object]:
-        """Type a function's own names before emission creates their slots.
-
-        Normalization runs first, while the generator still holds the scope of
-        the previously emitted function.
-        """
-        declared: dict[str, object] = {}
-        for child in self._nodes(function.children):
-            if child.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}:
-                kind = self._node_semantic_type(child)
-                if kind is not None:
-                    declared.setdefault(child.value.name, kind)
-        declared.update(zip(signature.parameter_names, signature.parameters, strict=False))
-        return declared
 
     def _effect_source(self, call: ASTNode) -> ASTNode | None:
         if call.type != ASTType.CALL_EXPRESSION:
