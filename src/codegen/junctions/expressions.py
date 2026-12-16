@@ -824,11 +824,7 @@ class JunctionCodegenMixin:
             ),
             name="junction_unary_result",
         )
-        if operand_node.type not in {
-            ASTType.IDENTIFIER,
-            ASTType.CLASS_MEMBER_ACCESS,
-            ASTType.ASSIGNMENT_EXPRESSION,
-        } or self._junction_member_expression_owned(operand_node):
+        if not self._operand_is_borrowed(operand_node) or self._junction_member_expression_owned(operand_node):
             self._release_managed(operand, operand_type)
         return result
 
@@ -1859,12 +1855,7 @@ class JunctionCodegenMixin:
         )
         result = self._builder.call(runtime, (value, ir.Constant(ir.IntType(8), 1)), name="print_junction")
         if (
-            node.children[0].type
-            not in {
-                ASTType.IDENTIFIER,
-                ASTType.CLASS_MEMBER_ACCESS,
-                ASTType.ASSIGNMENT_EXPRESSION,
-            }
+            not self._operand_is_borrowed(node.children[0])
             or self._junction_member_expression_owned(node.children[0])
             or node.children[0].metadata.get("junction_member_write_result_owned")
         ):
