@@ -96,9 +96,12 @@ class FunctionsCodegenMixin:
             self._type_substitutions = previous_substitutions
             self._current_effect_signature = previous_effect_signature
         if not emitted_return:
-            if signature.returns != NONE or not signature.effects - {"Blocking"}:
+            if signature.returns != NONE:
                 raise self._error(f"Function '{declaration.name}' has no supported return")
             self._release_lists()
+            if not signature.effects - {"Blocking"}:
+                self._builder.ret_void()
+                return
             outcome_type = self._effect_outcome_type(NONE)
             outcome = self._builder.insert_value(ir.Constant(outcome_type, None), ir.Constant(ir.IntType(8), 0), 0)
             self._builder.ret(self._builder.insert_value(outcome, ir.Constant(ir.IntType(8), 0), 1))
