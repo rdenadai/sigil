@@ -110,13 +110,14 @@ fn main() -> int32:
     let holder: Holder = Holder { values: source }
     source.append(2)
     print(holder.values.len())
-    holder.values.append(3)
+    let alias: list[int32] = holder.values
+    alias.append(3)
     return 0
 """,
         capture_native_output=True,
     )
 
-    # The program is built and runs, and appending to the frozen field traps.
+    # The program is built and runs, and appending to the frozen list through an alias traps.
     assert result.returncode < 0, result.stderr
 
 

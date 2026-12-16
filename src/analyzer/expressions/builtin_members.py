@@ -129,8 +129,10 @@ class BuiltinMemberAnalyzerMixin:
                 member.metadata["deferred_element_check"] = signature.name, receiver_type.element
             else:
                 self._check_member_element(signature.name, receiver_type.element, member)
-        if signature.name == "array.set" and isinstance(receiver, VariableSymbol) and not receiver.is_mutable:
-            self._raise_error(f"Cannot mutate constant array '{node.value}'", node)
+        source = node.metadata.get("receiver_symbol", receiver)
+        if member.value in MUTATING_METHODS and isinstance(source, VariableSymbol) and source.is_const:
+            kind = str(receiver_type).partition("[")[0]
+            self._raise_error(f"Cannot mutate constant {kind} '{source.name}'", node)
         if signature.parameters or any(child.type == ASTType.SPREAD_EXPRESSION for child in member.children):
             self._check_call(member, signature, bound=False)
         elif member.children:
