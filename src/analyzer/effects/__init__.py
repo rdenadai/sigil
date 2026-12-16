@@ -1382,6 +1382,7 @@ class EffectsAnalyzerMixin:
             self._visit_declared(argument, expected)
             if not self._is_assignable(expected, self._node_type(argument), argument):
                 self._raise_error(f"Effect operation '{effect}.{operation}' argument type mismatch", argument)
+            self._convert_storage(argument, expected)
         covered = any(operation in handler.get(effect, ()) for handler in self._effect_handlers)
         if (
             not covered
@@ -1460,6 +1461,7 @@ class EffectsAnalyzerMixin:
         self._visit_expecting(node.children[0], parameter_type)
         if not self._is_assignable(parameter_type, self._node_type(node.children[0]), node.children[0]):
             self._raise_error("resume value does not match operation return type", node)
+        self._convert_storage(node.children[0], parameter_type)
         self._record_type(node, result_type)
         return node
 
@@ -1472,6 +1474,7 @@ class EffectsAnalyzerMixin:
         self._safe_visit(node.children[0])
         if not self._is_assignable(result_type, self._node_type(node.children[0]), node.children[0]):
             self._raise_error("abort value does not match handle result type", node)
+        self._convert_storage(node.children[0], result_type)
         self._record_type(node, result_type)
         return node
 

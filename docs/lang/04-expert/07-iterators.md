@@ -21,6 +21,9 @@ fn main() -> Result[None, PipelineError]:
     return Ok(None)
 ```
 
+An `Iterator[int32]` can be passed where an `Iterator[int64]` is expected. Each
+item is converted when it is requested, and both iterators share one position.
+
 Iterators are shared, single-pass cursors. Mutable collection changes invalidate
 their iterators with `PipelineError`; errors propagate through `next`, `for`,
 and pipeline terminals. Future `yield` functions will return this same

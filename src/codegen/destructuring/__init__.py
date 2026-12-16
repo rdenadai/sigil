@@ -14,9 +14,11 @@ from src.analyzer.types import (
     ClassType,
     CollectionType,
     GenericType,
+    IteratorType,
     JunctionType,
     MapType,
     OptionType,
+    RangeType,
     RecordType,
     ResultType,
     SemanticType,
@@ -488,6 +490,8 @@ class DestructuringCodegenMixin:
             and isinstance(target_type, MapType)
             or isinstance(source_type, ArrayType)
             and isinstance(target_type, ArrayType)
+            or isinstance(source_type, IteratorType)
+            and isinstance(target_type, IteratorType)
             or isinstance(source_type, CollectionType)
             and isinstance(target_type, CollectionType)
             and source_type.name.startswith("set[")
@@ -499,6 +503,15 @@ class DestructuringCodegenMixin:
             convert = self._emit_junction_member_retype_callback(source_type, target_type, preserve_frozen=True)
             self._builder.call(convert, (self._void_pointer(source_slot), self._void_pointer(target_slot)))
             return self._builder.load(target_slot)
+        if isinstance(source_type, RangeType) and isinstance(target_type, RangeType) and source_type != target_type:
+            source = self._builder.load(value, name="assignment_range_source")
+            bounds = [
+                self._prepare_destructuring_assignment_value(
+                    self._builder.extract_value(source, index), source_type.element, target_type.element
+                )
+                for index in range(3)
+            ]
+            return self._emit_range_value(*bounds, self._builder.extract_value(source, 3))
         target_llvm = self._llvm_type(target_type)
         if (
             isinstance(value.type, ir.IntType)

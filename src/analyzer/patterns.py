@@ -90,6 +90,8 @@ class PatternAnalyzerMixin(AnalyzerBase):
             for candidate in result_types[1:]:
                 result_type = common_type(result_type, candidate)
             self._record_type(node, result_type)
+            for arm in node.children:
+                self._convert_storage(arm.children[-1], result_type)
         else:
             self._record_type(node, subject_type)
         return node

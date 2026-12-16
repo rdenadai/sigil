@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Callable, NoReturn
+from typing import TYPE_CHECKING, Any, Callable, NoReturn
 
 from src.analyzer.result import AnalysisResult
 from src.analyzer.symbols import (
@@ -104,6 +104,12 @@ class NodeVisitor:
 
 class AnalyzerBase(NodeVisitor):
     """State shared by the analyzer's expression and statement mixins."""
+
+    if TYPE_CHECKING:
+
+        def _convert_storage(self, node: ASTNode, target: SemanticType, *, element: bool = False) -> None: ...
+
+        def _restore_converted_operand(self, node: ASTNode) -> None: ...
 
     def __init__(self, ast: dict[str, Any]) -> None:
         """Initialize shared semantic-analysis state."""
@@ -1258,30 +1264,6 @@ class AnalyzerBase(NodeVisitor):
         """Visit a value whose declared type may select the generic class it constructs."""
         self._declare_wide_literal(node, kind)
         return self._visit_expecting(node, kind) if self._selects_generic_class(kind) else self._safe_visit(node)
-
-    def _declare_wide_literal(self, node: ASTNode, kind: SemanticType | None) -> None:
-        """Let an integer literal take the floating type its value is declared with."""
-        while isinstance(kind, OptionType):
-            kind = kind.inner
-        if node.type == ASTType.NAMED_ARGUMENT:
-            self._declare_wide_literal(node.children[0], kind)
-        elif node.type == ASTType.TERNARY_EXPRESSION:
-            for branch in node.children[1:]:
-                self._declare_wide_literal(branch, kind)
-        elif node.type == ASTType.SPREAD_EXPRESSION:
-            self._declare_wide_literal(node.children[0], kind)
-        elif node.type == ASTType.TUPLE_LITERAL and isinstance(kind, TupleType):
-            for child, element in zip(node.children, kind.elements):
-                self._declare_wide_literal(child, element)
-        elif node.type == ASTType.JUNCTION_LITERAL and isinstance(kind, JunctionType):
-            members = kind.members * len(node.children) if len(kind.members) == 1 else kind.members
-            for child, member in zip(node.children, members):
-                self._declare_wide_literal(child, member)
-        elif kind in {FLOAT32, FLOAT64}:
-            while node.type == ASTType.UNARY_EXPRESSION:
-                node.metadata["declared_literal_type"] = kind
-                node = node.children[0]
-            node.metadata["declared_literal_type"] = kind
 
     def _visit_expecting(self, node: ASTNode, kind: SemanticType | None) -> Any:
         """Visit a value with its declared type as the expected one."""

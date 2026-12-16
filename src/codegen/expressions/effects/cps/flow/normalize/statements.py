@@ -432,7 +432,7 @@ class StatementCPSCodegenMixin:
             ASTType.CAST_EXPRESSION,
             children=[identifier],
             token=identifier.token,
-            metadata={"cps_argument_coercion": True},
+            metadata={"implicit_conversion": True},
         )
         binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(converted_name, None), [cast])
         reference = ASTNode(ASTType.IDENTIFIER, converted_name, token=identifier.token)

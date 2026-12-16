@@ -92,7 +92,8 @@ Static arrays support these operations:
 Arrays can also be iterated directly, with either `for value in values` or
 `for index, value in values`, and through `iter(values)`. Array length is fixed;
 `set` changes an element without changing the length. Array assignments,
-arguments, returns, and fields share the same handle and mutation version.
+arguments, returns, and fields of the same type share the same handle and
+mutation version; a wider element type [copies the array](#implicit-conversion).
 Lazy cursor values are defined by
 [SEP 028, Iterator Values and Consumption](028-iterator-values-and-consumption.md).
 
@@ -286,6 +287,52 @@ counts.set('caio', 3)
 print(counts.get('caio', 0))   # 3
 print(counts.get('zzz', 0))     # 0 (fallback)
 ```
+
+## Implicit Conversion
+
+A collection can be used where a collection of the same form with a wider
+element type is expected, such as a `list[int32]` value for a `list[int64]`
+parameter. The elements must be assignable to the new element type.
+
+Collections store their elements inline, so the two types have different
+storage. The compiler therefore builds a new collection and converts each
+element:
+
+```sigil
+fn main() -> None:
+    let small: list[int32] = [3, 4]
+    let wide: list[int64] = small
+    small.append(5)
+    print(wide)
+    print(small)
+```
+
+This prints `[3, 4]` and then `[3, 4, 5]`. After the conversion, a change to one
+collection is not visible through the other.
+
+- A value of the same type is not converted. The new name is an alias, and
+  changes are visible through both names.
+- The rule applies wherever a value meets a declared type: bindings,
+  assignments, arguments, results, fields, collection elements, `Option`,
+  `Result`, and union payloads, ternary and match results, and the values of
+  `perform`, `resume`, and `abort`.
+- A conversion that can merge map keys or set elements is an error. `float64`
+  cannot hold every `int64`, and `float32` cannot hold every `int32` or `int64`,
+  so a `set[int64]` is not accepted as a `set[float64]`, and an `int64` variable
+  is not accepted as a key of a `map[float64, V]`. Convert each key with an
+  explicit cast. Map values and list elements have no such limit.
+- A converted `Iterator` reads from the original one and converts each item when
+  it is requested. The two share one position, and nothing is copied in advance.
+- The rule is recursive. Nested collections, tuple elements, and the fields of
+  a generic record are converted too.
+- Class elements are not duplicated. A `list[Dog]` converted to `list[Animal]`
+  is a new list that holds the same objects.
+- A read-only collection stays read-only after the conversion.
+- Each conversion of a collection takes time and memory proportional to the number
+  of elements.
+- A collection literal is built directly in the declared type, without a copy.
+- A single number written to a collection is widened to the element type, in a
+  literal or through `append`, `set`, `get`, and `contains`.
 
 ## Nested Generics
 

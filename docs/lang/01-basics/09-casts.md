@@ -34,8 +34,10 @@ Floating-point to integer conversion truncates toward zero.
 
 A number is widened without a cast when a wider type is expected: in an
 assignment, an argument, a returned value, or a field. For example, an `int32`
-variable can be passed to an `int64` or `float64` parameter. Every other numeric
-conversion needs an explicit cast. Operators do not mix `int32` and `int64`
+variable can be passed to an `int64` or `float64` parameter. Collections follow
+the same rule and are [copied](../02-intermediate/01-collections.md#conversion).
+Every other numeric conversion needs an explicit cast, and so does a map key or a
+set element when the wider type cannot hold every value of the narrower one. Operators do not mix `int32` and `int64`
 operands, so cast one of them first.
 
 ## Text and Boolean Conversions

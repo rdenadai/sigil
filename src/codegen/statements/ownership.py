@@ -22,6 +22,7 @@ from src.analyzer.types import (
     UnionType,
     IteratorType,
 )
+from src.parser.schema import ASTNode
 
 
 class OwnershipCodegenMixin:
@@ -202,6 +203,21 @@ class OwnershipCodegenMixin:
         else:
             self._release_managed(value, semantic_type)
         self._forget_expression_temporary(value)
+
+    def _own_expression_result(self, node: ASTNode, value: ir.Value, semantic_type: SemanticType) -> ir.Value:
+        """Return an emitted value with a reference of its own, which the caller must release."""
+        self._forget_expression_temporary(value)
+        if node.metadata.get("owned_typeops_result"):
+            return value
+        if self._type_ops_contains_complex(semantic_type):
+            # A complex expression lives in this frame or in its operand.
+            owned = self._acquire_value(value, semantic_type)
+            if self._is_raw_typeops_literal(node):
+                self._release_raw_typeops_argument(node, value, semantic_type)
+            return owned
+        if self._junction_expression_is_borrowed(node):
+            self._retain_managed(value, semantic_type)
+        return value
 
     def _release_expression_temporaries(self, temporaries: list[tuple[ir.Value, SemanticType]]) -> None:
         for value, semantic_type in temporaries:

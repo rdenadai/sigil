@@ -81,23 +81,24 @@ class CastCodegenMixin:
 
     def _emit_cast_expression(self: CodeGenerator, node: ASTNode) -> ir.Value:  # type: ignore[misc]
         target_type: SemanticType | None = self._analysis["node_types"].get(id(node))
-        if node.metadata.get("cps_argument_coercion"):
+        if node.metadata.get("implicit_conversion"):
             source_type = self._node_semantic_type(node.children[0])
             if source_type is None or target_type is None:
                 raise self._error("argument coercion has no resolved type")
             if self._type_substitutions:
                 source_type = self._substitute_type(source_type, self._type_substitutions)
                 target_type = self._substitute_type(target_type, self._type_substitutions)
-            value = self._emit_expression(node.children[0])
-            value = self._prepare_destructuring_assignment_value(value, source_type, target_type)
-            if (
-                self._type_ops_contains_complex(target_type)
-                or self._managed_value_needs_traversal(target_type)
-                or self._managed_runtime(target_type, "retain")
-            ):
-                node.metadata["owned_typeops_result"] = True
-                self._track_expression_temporary(value, target_type)
-            return value
+            operand = node.children[0]
+            source = self._emit_expression(operand, source_type)
+            value = self._prepare_destructuring_assignment_value(source, source_type, target_type)
+            if not self._junction_expression_is_borrowed(operand) or self._member_access_returns_call(operand):
+                if self._is_raw_typeops_literal(operand):
+                    self._release_raw_typeops_argument(operand, source, source_type)
+                elif operand.metadata.get("owned_typeops_result"):
+                    self._release_expression_temporary(source, source_type)
+                else:
+                    self._release_managed(source, source_type)
+            return self._mark_owned_typeops_result(node, value)
         if target_type == COMPLEX:
             return self._cast_to_complex(node)
         operand = node.children[0]

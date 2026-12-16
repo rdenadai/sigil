@@ -1,0 +1,308 @@
+"""Implicit conversions that build new storage.
+
+Containers store their elements inline, so a ``list[int32]`` cannot be read as
+a ``list[int64]``. Where a value meets a wider declared type, the analyzer turns
+the expression into an explicit conversion and code generation copies it.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from itertools import cycle
+
+from src.analyzer.base import AnalyzerBase
+from src.analyzer.types import (
+    BYTE,
+    FLOAT32,
+    FLOAT64,
+    INT8,
+    INT32,
+    INT64,
+    COMPLEX,
+    ArrayType,
+    CollectionType,
+    FunctionType,
+    GenericType,
+    IteratorType,
+    JunctionType,
+    MapType,
+    OptionType,
+    RangeType,
+    RecordType,
+    ResultType,
+    SemanticType,
+    TupleType,
+    UnionType,
+    can_assign,
+)
+from src.analyzer.schema import TypeMismatchError
+from src.analyzer.unary_ternary import signed_integer_literal
+from src.parser.schema import ASTNode, ASTType
+
+
+_SCALARS = {BYTE, INT8, INT32, INT64, FLOAT32, FLOAT64}
+_NUMBER_LITERALS = {ASTType.INTEGER_LITERAL, ASTType.FLOAT_LITERAL}
+# Integers that the floating type cannot all represent, so two of them can become one value.
+_INEXACT = {FLOAT32: {INT32, INT64}, FLOAT64: {INT64}, COMPLEX: {INT64}}
+COLLECTION_LITERALS = {
+    ASTType.TUPLE_LITERAL,
+    ASTType.LIST_LITERAL,
+    ASTType.ARRAY_LITERAL,
+    ASTType.SET_LITERAL,
+    ASTType.MAP_LITERAL,
+    ASTType.JUNCTION_LITERAL,
+}
+_ELEMENT_OPERATIONS = {
+    "array.contains",
+    "array.set",
+    "list.append",
+    "map.get",
+    "map.set",
+    "set.contains",
+}
+
+
+def _literal_elements(node: ASTNode, kind: SemanticType | None) -> Iterator[tuple[ASTNode, SemanticType]]:
+    """Pair each value written in a collection literal with the type its slot declares."""
+    if node.type == ASTType.TUPLE_LITERAL and isinstance(kind, TupleType):
+        yield from zip(node.children, cycle(kind.elements) if kind.variadic else kind.elements)
+    elif node.type == ASTType.MAP_LITERAL and isinstance(kind, MapType):
+        for entry in node.children:
+            yield from zip(entry.children, (kind.key, kind.value))
+    elif node.type == ASTType.JUNCTION_LITERAL and isinstance(kind, JunctionType):
+        yield from zip(node.children, cycle(kind.members) if len(kind.members) == 1 else kind.members)
+    elif isinstance(kind, (CollectionType, ArrayType)):
+        # A spread contributes elements, so its source is declared with the whole type.
+        for child in node.children:
+            yield child, kind if child.type == ASTType.SPREAD_EXPRESSION else kind.element
+
+
+def stores_elements(operation: str) -> bool:
+    """Report whether a container operation reads its arguments from element slots."""
+    return operation in _ELEMENT_OPERATIONS
+
+
+def stores_key(operation: str, index: int) -> bool:
+    """Report whether a container operation compares an argument with its keys."""
+    return index == 0 and operation in {"map.get", "map.set", "set.contains"}
+
+
+def _widens_scalar(target: SemanticType, source: SemanticType) -> bool:
+    while isinstance(target, OptionType):
+        target = target.inner
+        source = source.inner if isinstance(source, OptionType) else source
+    return target != source and target in _SCALARS and source in _SCALARS and can_assign(target, source)
+
+
+def _components(kind: SemanticType) -> tuple[SemanticType, ...]:
+    """Return the types of the values that a value of this type holds."""
+    if isinstance(kind, OptionType):
+        return (kind.inner,)
+    if isinstance(kind, ResultType):
+        return (kind.success, kind.error)
+    if isinstance(kind, MapType):
+        return (kind.key, kind.value)
+    if isinstance(kind, (ArrayType, CollectionType, IteratorType, RangeType)):
+        return (kind.element,)
+    if isinstance(kind, TupleType):
+        return kind.elements
+    if isinstance(kind, GenericType) and isinstance(kind.base, RecordType):
+        return kind.arguments
+    return ()
+
+
+def _component_pairs(
+    target: SemanticType, source: SemanticType
+) -> tuple[tuple[SemanticType, SemanticType], ...] | None:
+    """Pair the components of two types with the same shape."""
+    if isinstance(target, TupleType) and isinstance(source, TupleType) and target.variadic and not source.variadic:
+        return tuple((target.elements[0], element) for element in source.elements)
+    expected, actual = _components(target), _components(source)
+    if not expected or type(target) is not type(source) or len(expected) != len(actual):
+        return None
+    if target.name.split("[", 1)[0] != source.name.split("[", 1)[0]:
+        return None
+    return tuple(zip(expected, actual, strict=True))
+
+
+def _same_storage(target: SemanticType, source: SemanticType) -> bool:
+    """Compare two types, ignoring names that a callable type may carry."""
+    if target == source or isinstance(target, FunctionType) and isinstance(source, FunctionType):
+        return True
+    if isinstance(target, TupleType) and isinstance(source, TupleType) and target.variadic != source.variadic:
+        return False
+    pairs = _component_pairs(target, source)
+    return pairs is not None and all(_same_storage(*pair) for pair in pairs)
+
+
+def _union_member(target: UnionType, source: SemanticType) -> SemanticType | None:
+    if source in target.members:
+        return source
+    return next((member for member in target.members if can_assign(member, source)), None)
+
+
+def requires_storage_conversion(target: SemanticType, source: SemanticType) -> bool:
+    """Report whether an assignable source must be copied into the target's storage."""
+    if _same_storage(target, source):
+        return False
+    if isinstance(target, OptionType):
+        return requires_storage_conversion(target.inner, source.inner if isinstance(source, OptionType) else source)
+    if isinstance(source, UnionType):
+        return any(requires_storage_conversion(target, member) for member in source.members)
+    if isinstance(target, UnionType):
+        member = _union_member(target, source)
+        return member is not None and requires_storage_conversion(member, source)
+    if isinstance(target, ResultType) and isinstance(source, ResultType):
+        return requires_storage_conversion(target.success, source.success) or requires_storage_conversion(
+            target.error, source.error
+        )
+    # Every other value stores its components inline, so any difference changes the layout.
+    return _component_pairs(target, source) is not None
+
+
+def _merges_values(target: SemanticType, source: SemanticType) -> bool:
+    """Report whether two different source values can become equal in the target type."""
+    if isinstance(target, OptionType) and not isinstance(source, OptionType):
+        return _merges_values(target.inner, source)
+    if source in _INEXACT.get(target, ()):
+        return True
+    return any(_merges_values(*pair) for pair in _component_pairs(target, source) or ())
+
+
+def merges_keys(target: SemanticType, source: SemanticType) -> bool:
+    """Report whether a conversion can merge map keys or set elements."""
+    if isinstance(source, UnionType):
+        return any(merges_keys(target, member) for member in source.members)
+    if isinstance(target, UnionType):
+        member = _union_member(target, source)
+        return member is not None and merges_keys(member, source)
+    if isinstance(target, OptionType) and not isinstance(source, OptionType):
+        return merges_keys(target.inner, source)
+    pairs = _component_pairs(target, source) or ()
+    has_keys = isinstance(target, MapType) or isinstance(target, CollectionType) and target.name.startswith("set[")
+    return bool(pairs) and has_keys and _merges_values(*pairs[0]) or any(merges_keys(*pair) for pair in pairs)
+
+
+class ConversionAnalyzerMixin(AnalyzerBase):
+    """Rewrites expressions whose storage does not match their declared type."""
+
+    def _declare_wide_literal(self, node: ASTNode, kind: SemanticType | None) -> None:
+        """Let an integer literal take the floating type its value is declared with."""
+        while isinstance(kind, OptionType):
+            kind = kind.inner
+        if node.type in {ASTType.NAMED_ARGUMENT, ASTType.SPREAD_EXPRESSION}:
+            self._declare_wide_literal(node.children[0], kind)
+        elif node.type == ASTType.TERNARY_EXPRESSION:
+            for branch in node.children[1:]:
+                self._declare_wide_literal(branch, kind)
+        elif node.type in COLLECTION_LITERALS:
+            for element, element_type in _literal_elements(node, kind):
+                self._declare_wide_literal(element, element_type)
+        elif kind in {FLOAT32, FLOAT64}:
+            while node.type == ASTType.UNARY_EXPRESSION:
+                node.metadata["declared_literal_type"] = kind
+                node = node.children[0]
+            node.metadata["declared_literal_type"] = kind
+
+    def _convert_storage(
+        self, node: ASTNode, target: SemanticType, *, element: bool = False, key: bool = False
+    ) -> None:
+        """Convert ``node`` in place, so that every reference to it sees the converted value.
+
+        ``element`` marks a value written to a container slot. Scalars are widened
+        there too, because no later stage does it. ``key`` marks a map key or a set
+        element, whose conversion must keep different values different.
+        """
+        literal_target = target
+        while isinstance(literal_target, (OptionType, UnionType)):
+            inner = (
+                literal_target.inner
+                if isinstance(literal_target, OptionType)
+                else _union_member(literal_target, self._node_type(node))
+            )
+            if inner is None:
+                break
+            literal_target = inner
+        slots = self._literal_slots(node, literal_target)
+        if slots is not None:
+            for child, kind, is_key in slots:
+                if child.type == ASTType.SPREAD_EXPRESSION:
+                    self._reject_merged_spread(child, kind)
+                else:
+                    self._convert_storage(child, kind, element=True, key=is_key or key)
+            if slots and not self._contains_unknown(literal_target):
+                # The literal is built in its declared type, so it never needs a copy.
+                self._record_type(node, literal_target)
+            return
+        source = self._node_type(node)
+        if source == target or self._contains_unknown(source) or self._contains_unknown(target):
+            return
+        if merges_keys(target, source) or (
+            key and signed_integer_literal(node) is None and _merges_values(target, source)
+        ):
+            self._reject_merged_keys(node, target, source)
+        if not requires_storage_conversion(target, source) and not (
+            element and _widens_scalar(target, source) and node.type not in _NUMBER_LITERALS
+        ):
+            return
+        if node.type == ASTType.MATCH_EXPRESSION:
+            # Arms may have different types, such as ``None`` and a list, so each one is converted.
+            for arm in node.children:
+                self._convert_storage(arm.children[-1], target, element=element, key=key)
+            self._record_type(node, target)
+            return
+        if not node.metadata.get("implicit_conversion"):
+            operand = ASTNode(node.type, node.value, node.children, node.token, node.metadata)
+            self._record_type(operand, source)
+            node.type = ASTType.CAST_EXPRESSION
+            node.value = None
+            node.children = [operand]
+            node.metadata = {"implicit_conversion": True}
+        self._record_type(node, target)
+
+    @staticmethod
+    def _literal_slots(node: ASTNode, target: SemanticType) -> list[tuple[ASTNode, SemanticType, bool]] | None:
+        """Return the written elements of a container literal with their declared types."""
+        if node.type in {ASTType.LIST_LITERAL, ASTType.SET_LITERAL, ASTType.ARRAY_LITERAL}:
+            if not isinstance(target, (CollectionType, ArrayType)):
+                return None
+            is_key = node.type == ASTType.SET_LITERAL
+            return [(child, target.element, is_key) for child in node.children]
+        if node.type == ASTType.MAP_LITERAL and isinstance(target, MapType):
+            return [
+                slot
+                for entry in node.children
+                for slot in ((entry.children[0], target.key, True), (entry.children[1], target.value, False))
+            ]
+        if (
+            node.type == ASTType.TUPLE_LITERAL
+            and isinstance(target, TupleType)
+            and all(child.type != ASTType.SPREAD_EXPRESSION for child in node.children)
+        ):
+            expected = target.elements[:1] * len(node.children) if target.variadic else target.elements
+            return [(child, kind, False) for child, kind in zip(node.children, expected, strict=False)]
+        return None
+
+    def _reject_merged_spread(self, node: ASTNode, element: SemanticType) -> None:
+        for kind in _components(self._node_type(node)):
+            if merges_keys(element, kind):
+                self._reject_merged_keys(node, element, kind)
+
+    def _reject_merged_keys(self, node: ASTNode, target: SemanticType, source: SemanticType) -> None:
+        self._raise_error(
+            f"Converting {source} to {target} can merge different keys",
+            node,
+            TypeMismatchError,
+            code="E0300",
+            note="The target cannot hold every source key exactly",
+            help="Convert each key with an explicit cast",
+        )
+
+    def _restore_converted_operand(self, node: ASTNode) -> None:
+        """Undo a conversion before the expression is analyzed again."""
+        operand = node.children[0]
+        node.type, node.value, node.children = operand.type, operand.value, operand.children
+        node.metadata = operand.metadata
+
+
+__all__ = ["ConversionAnalyzerMixin", "requires_storage_conversion", "stores_elements"]

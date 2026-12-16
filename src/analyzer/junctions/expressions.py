@@ -1525,6 +1525,8 @@ class JunctionAnalyzerMixin:
             self._raise_error("Ternary result cannot be none", node, TypeMismatchError)
         if isinstance(result_type, UnionType):
             self._raise_error("Union-valued ternaries require generic Union support", node, TypeMismatchError)
+        for branch in node.children[1:]:
+            self._convert_storage(branch, result_type)
         return self._record_type(node, result_type) and node
 
     @staticmethod
