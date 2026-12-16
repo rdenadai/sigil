@@ -43,7 +43,7 @@ src/
   diagnostics.py structured JSON envelope (schema sigilc.diagnostics/1)
 tests/
   lexer/  parser/  analyzer/  codegen/  cli/  e2e/  performance/
-  test_examples.py  parse-every-example gate; 15-25 are xfail strict
+  test_examples.py  example pipeline gate; known gaps are strict xfails
 docs/
   lang/        user-facing language guide; current and proposed language behavior
   proposals/   every SEP, including implemented and incomplete designs
@@ -75,9 +75,8 @@ filesystem.
 7. Codegen / runtime changes: keep `src/runtime/` C helpers
    self-contained; the linker pulls them in (`ownership.c`, `lists.c`,
    `maps.c`).
-8. Do not promote `docs/examples/15-25` out of xfail without parser
-   support to back it. The reservation table lives in
-   `tests/test_examples.py::RESERVED_FEATURES`.
+8. Promote reserved examples out of xfail only when their syntax parses.
+   The reservation table lives in `tests/test_examples.py::RESERVED_FEATURES`.
 9. File size and folder structure:
    - Hard ceiling: **800 lines per file**. Exceeding it is a code smell,
      not a style preference.
@@ -175,8 +174,10 @@ language documentation and may describe current and proposed behavior.
 `docs/examples/` is the compiler example corpus, not a promise that every
 feature is implemented. Keep `RESERVED_FEATURES`, `SEMANTIC_FAILURES`, and
 `CODEGEN_FAILURES` in `tests/test_examples.py`; each incomplete example must
-remain covered by an explicit `xfail(strict=True)` at the failing pipeline
-stage. Update or remove a failure classification when implementation advances.
+remain covered by a strict xfail for its expected error family at the failing
+pipeline stage. Update or remove a failure classification when implementation
+advances. Every runnable example needs an exit status or stdout expectation
+in `tests/e2e/test_example_programs.py`.
 
 `docs/lang/` is explanatory language documentation. It may describe implemented,
 partial, reserved, and proposed features, but each page must label availability
@@ -229,11 +230,14 @@ lines to the count.
 Run as a module (`-m src.main`), not as a script, so `import src` resolves:
 
 ```sh
-# Compile to native executable (artifacts under build/)
+# Compile to native executable (artifacts in build/ next to the source)
 uv run python -m src.main docs/examples/01-basics/02-variables.sl
 
 # Compile and execute
 uv run python -m src.main <file.sl> --run
+
+# Compile and print tokens, AST, semantic analysis, and LLVM IR
+uv run python -m src.main <file.sl> --verbose
 
 # Optimize at -O3 (experimental; emits *_opt.ll)
 uv run python -m src.main <file.sl> --optimize --run
@@ -246,10 +250,8 @@ uv run python -m src.main <file.sl> --check
 uv run python -m src.main <file.sl> --check --format=json
 ```
 
-`--run` may fail on examples whose statements are not yet supported by
-codegen (e.g. `ConstantDeclaration` in `02-variables.sl`). That is
-codegen debt, not a CLI bug; `--check` succeeds on every example whose
-parser accepts it.
+See `docs/examples/README.md` for example status. `--check` reports parser
+and semantic errors without compiling; it does not cover codegen or execution.
 
 ## Testing quick refs
 

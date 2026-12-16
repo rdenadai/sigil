@@ -99,15 +99,22 @@ The Sigil compiler is built with a modular architecture, following a classic mul
 ## How to Run
 
 Use the [`bin/sigilc`](bin/sigilc) wrapper, or `uv run python -m src.main`
-directly. Examples live in `docs/examples/`; build artifacts land in
-`build/`. Paths in the CLI are resolved relative to the repo root, so the
-same command works from any subdir.
+directly. The wrapper runs from the checkout root; direct invocation resolves
+relative source paths from the current directory. Build artifacts default to
+`build/` next to the source file. A relative `--build-dir` also resolves from
+the source file's directory.
+
+See the [example index](docs/examples/README.md) for runnable examples and
+examples that demonstrate reserved syntax.
 
 **Compile:**
 
 ```sh
 bin/sigilc docs/examples/01-basics/02-variables.sl
 ```
+
+Add `--verbose` when compiling to print tokens, AST, semantic analysis, and
+LLVM IR to stdout.
 
 **Compile and run:**
 
