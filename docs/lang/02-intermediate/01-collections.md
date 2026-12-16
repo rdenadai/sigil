@@ -72,10 +72,10 @@ number. Convert each key with an explicit cast, such as `float64(key)`.
 
 ## Printing and Iteration
 
-`print` supports homogeneous primitive collections for numeric, boolean, byte,
-character, and string values. Supported map forms include homogeneous numeric
-and boolean maps plus `map[string, int32]` and `map[int32, string]`. Heterogeneous
-aggregate formatting is still incomplete.
+`print` accepts arrays, lists, sets, maps and tuples, nested to any depth, when
+the innermost values are numbers, booleans, characters or strings. For example,
+`map[string, list[int32]]` prints as `{a: [1, 2]}`. A collection of records,
+classes, options or results does not compile in a `print`.
 
 Arrays, lists, and sets can be consumed by `for`; arrays also support
 `iter(array)`. Ranges and strings have their own iteration rules; maps support

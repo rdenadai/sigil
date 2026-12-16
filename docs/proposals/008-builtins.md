@@ -25,7 +25,7 @@ table and lower to runtime calls or LLVM intrinsics during code generation.
 
 | Builtin | Signature | Notes |
 |---|---|---|
-| `print(value)` | `(T) -> None` | Writes `value` followed by a newline to stdout. Dispatches per type: `i32`, `i64`, `f32`, `f64`, `bool`, `string`, `char`, `byte` (printed as i32), `complex` (formatted as `real+imagi`). |
+| `print(value)` | `(T) -> None` | Writes `value` followed by a newline to stdout. Dispatches per type: `i32`, `i64`, `f32`, `f64`, `bool`, `string`, `char`, `byte` (printed as i32), `complex` (formatted as `real+imagi`), and collections of these types at any depth. |
 | `input()` | `() -> string` | Reads one UTF-8 line. Malformed subsequences become `U+FFFD`; line terminators are stripped and embedded NUL is preserved. EOF returns the empty string. |
 | `len(value)` | `(string \| collection) -> int32` | Unicode scalar-value count for strings; element count for `list`, `set`, and `map`. |
 | `abs(value)` | `(numeric) -> numeric` | Integer uses `llvm.abs.iN`; float uses `llvm.fabs.fN`. Preserves the argument type. |

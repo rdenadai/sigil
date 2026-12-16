@@ -10,8 +10,8 @@ superseded-by:
 
 > **Status:** implemented. Arrays use reference-backed handles with shared
 > mutation versions, fixed tuples snapshot class elements deeply, and
-> `tuple[T, ...]` values use immutable runtime handles. Aggregate printing is
-> implemented for the supported primitive collection forms.
+> `tuple[T, ...]` values use immutable runtime handles. `print` accepts
+> collections of primitive values, nested to any depth.
 
 ## Overview
 

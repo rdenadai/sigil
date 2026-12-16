@@ -1,6 +1,8 @@
 from textwrap import dedent
 
-from tests.e2e.native_harness import E2E_SKIP, run_program
+import pytest
+
+from tests.e2e.native_harness import E2E_SKIP, run_program, run_with_asan
 
 
 @E2E_SKIP
@@ -221,3 +223,44 @@ def test_native_collection_printing_for_int64_sets(tmp_path) -> None:
 
     assert result.returncode == 0, result.stderr
     assert result.stdout == "{10000000000, 20000000000}\n"
+
+
+@E2E_SKIP
+@pytest.mark.parametrize(
+    ("declaration", "expected"),
+    [
+        ("let small: int8 = -3\n    let value: list[int8] = [small]", "[-3]"),
+        ("let value: list[list[int32]] = [[1], [2, 3]]", "[[1], [2, 3]]"),
+        ("let value: list[byte] = [byte(200)]", "[200]"),
+        ("let value: list[char] = [char('a'), char('\\n')]", r"['a', '\n']"),
+        ("let value: set[byte] = {byte(200)}", "{200}"),
+        ("let value: map[string, string] = {'key': 'text'}", "{key: text}"),
+        ("let value: map[int64, bool] = {1: true}", "{1: true}"),
+        ("let value: map[string, list[tuple[int32, string]]] = {'a': [(1, 'b')]}", "{a: [[1, b]]}"),
+        ("let value: array[list[string], 1] = ![['a', 'b']]", "[[a, b]]"),
+        ("let value: tuple[bool, float64, string] = (true, 1.5, 'a')", "[true, 1.5, a]"),
+    ],
+)
+def test_print_collection(tmp_path, declaration, expected):
+    run_with_asan(tmp_path, f"fn main() -> None:\n    {declaration}\n    print(value)\n", f"{expected}\n")
+
+
+@E2E_SKIP
+def test_print_releases_temporary_collections(tmp_path):
+    source = """fn rows(text: string) -> list[list[string]]:
+    return [[`{text}!`]]
+
+fn pair(text: string) -> tuple[string, string]:
+    return (`{text}!`, text)
+
+fn show[T](items: list[T]) -> int64:
+    print(items)
+    return items.len()
+
+fn main() -> None:
+    print(rows('a'))
+    print(pair('a'))
+    show(['b'])
+    show([1, 2])
+"""
+    run_with_asan(tmp_path, source, "[[a!]]\n[a!, a]\n[b]\n[1, 2]\n")
