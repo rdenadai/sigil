@@ -361,7 +361,18 @@ class CodegenBase:
                     moved = set(map(id, found))
                     block.instructions[:] = [item for item in block.instructions if id(item) not in moved]
             if slots:
-                function.entry_basic_block.instructions[:0] = slots
+                instructions = function.entry_basic_block.instructions
+                # The address sanitizer moves the store of an argument before the zero that the slot got first.
+                instructions[:] = [
+                    item
+                    for item, following in zip(instructions, [*instructions[1:], None])
+                    if not (
+                        isinstance(item, ir.StoreInstr)
+                        and isinstance(following, ir.StoreInstr)
+                        and item.operands[1] is following.operands[1]
+                    )
+                ]
+                instructions[:0] = slots
 
     def _declare_module_globals(self) -> None:
         for node in self._ast.get("body", []):
