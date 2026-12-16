@@ -21,6 +21,29 @@ def test_local_function_cannot_assign_to_captured_variable(parse, statement) -> 
     assert [item.message for item in error.value.exceptions] == ["Cannot assign to captured variable 'a'"]
 
 
+@pytest.mark.parametrize(
+    ("value", "statement"),
+    [
+        ("0", "(captured,) := (7,)"),
+        ("(0,)", "(...captured,) := (7,)"),
+        ("Box { value: 0 }", "Box { ...captured: Box } := Box { value: 7 }"),
+    ],
+)
+def test_local_function_cannot_destructure_into_write_only_capture(parse, value, statement) -> None:
+    ast = parse(f"""record Box:
+    value: int32
+fn main() -> None:
+    let captured = {value}
+    fn update() -> None:
+        {statement}
+        return None
+    update()
+""")
+    with pytest.raises(ExceptionGroup) as error:
+        SemanticAnalyzer(ast).analyze()
+    assert [item.message for item in error.value.exceptions] == ["Cannot assign to captured variable 'captured'"]
+
+
 def test_module_parameter_and_shadowing_bindings_stay_assignable(parse) -> None:
     ast = parse("""let total = 1
 let other = 2

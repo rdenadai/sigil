@@ -206,54 +206,6 @@ fn main() -> None:
     )
 
 
-def test_local_function_captures_write_only_destructuring_destination(tmp_path):
-    run_asan(
-        tmp_path,
-        """fn main() -> None:
-    let captured = 0
-    fn update() -> None:
-        (captured,) := (7,)
-        return None
-    update()
-    print(captured)
-""",
-        "0\n",
-    )
-
-
-def test_local_function_captures_write_only_tuple_rest(tmp_path):
-    run_asan(
-        tmp_path,
-        """fn main() -> None:
-    let captured = (0,)
-    fn update() -> None:
-        (...captured,) := (7,)
-        return None
-    update()
-    let (original,) = captured
-    print(original)
-""",
-        "0\n",
-    )
-
-
-def test_local_function_captures_write_only_record_rest(tmp_path):
-    run_asan(
-        tmp_path,
-        """record Box:
-    value: int32
-fn main() -> None:
-    let captured = Box { value: 0 }
-    fn update() -> None:
-        Box { ...captured: Box } := Box { value: 7 }
-        return None
-    update()
-    print(captured.value)
-""",
-        "0\n",
-    )
-
-
 def test_spread_fixed_tuple_to_optional_variadic_parameter(tmp_path):
     run_asan(
         tmp_path,
