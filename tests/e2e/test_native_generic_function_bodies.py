@@ -1,0 +1,64 @@
+"""Native coverage for docs/examples/03-advanced/20-generics.sl."""
+
+from __future__ import annotations
+
+import pytest
+
+from tests.e2e.native_harness import E2E_SKIP, run_with_asan
+
+
+pytestmark = [pytest.mark.e2e, E2E_SKIP]
+
+
+@pytest.mark.parametrize("parameter", ["value: int32", "value: T"])
+def test_none_function_may_omit_its_return(tmp_path, parameter):
+    generic = "[T]" if parameter.endswith("T") else ""
+    source = f"""fn show{generic}({parameter}, quiet: bool) -> None:
+    let names: list[string] = [`name {{1}}`]
+    if quiet:
+        return
+    print(value)
+
+fn main() -> None:
+    show(1, false)
+    show(2, true)
+"""
+    run_with_asan(tmp_path, source, "1\n")
+
+
+def test_generic_function_iterates_over_its_collections(tmp_path):
+    source = """fn last[T](values: list[T], start: T) -> T:
+    let found: T = start
+    for value in values:
+        found := value
+    return found
+
+fn show[T](unique: set[T], fixed: array[T, 2]) -> None:
+    for index, value in unique:
+        print(index)
+        print(value)
+    for value in fixed:
+        print(value)
+
+fn main() -> None:
+    let numbers: list[int32] = [1, 2]
+    let names: list[string] = ['a', `b{1}`]
+    print(last(numbers, 0))
+    print(last(names, ''))
+    show({1}, ![2, 3])
+    show({'x'}, !['y', 'z'])
+"""
+    run_with_asan(tmp_path, source, "2\nb1\n0\n1\n2\n3\n0\nx\ny\nz\n")
+
+
+def test_generic_function_filters_its_iterator(tmp_path):
+    source = """fn copy[T](values: list[T]) -> Result[list[T], PipelineError]:
+    return iter(values) |> filter(lambda value: T -> bool => true) |> to_list()
+
+fn main() -> None:
+    let names: list[string] = ['a', 'b']
+    match copy(names):
+        Ok(values) => print(values)
+        _ => print('failed')
+"""
+    run_with_asan(tmp_path, source, "[a, b]\n")

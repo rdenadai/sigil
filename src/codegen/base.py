@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import MutableMapping
+
 from llvmlite import binding, ir
 
 from src.analyzer.result import AnalysisResult
@@ -45,6 +47,31 @@ class CodegenError(Exception):
     """Raised when LLVM IR generation fails."""
 
 
+class _SpecializedNodeTypes(MutableMapping):
+    """Read node types with the type parameters of the function being emitted replaced."""
+
+    def __init__(self, generator: CodegenBase, node_types: dict):
+        self._generator = generator
+        self._node_types = node_types
+
+    def __getitem__(self, key):
+        semantic_type = self._node_types[key]
+        substitutions = self._generator._type_substitutions
+        return self._generator._substitute_type(semantic_type, substitutions) if substitutions else semantic_type
+
+    def __setitem__(self, key, semantic_type) -> None:
+        self._node_types[key] = semantic_type
+
+    def __delitem__(self, key) -> None:
+        del self._node_types[key]
+
+    def __iter__(self):
+        return iter(self._node_types)
+
+    def __len__(self) -> int:
+        return len(self._node_types)
+
+
 class CodegenBase:
     """Own shared generator state and lifecycle operations."""
 
@@ -60,7 +87,10 @@ class CodegenBase:
             raise CodegenError("Codegen requires an AnalysisResult from semantic analysis")
         if analysis.get("diagnostics"):
             raise CodegenError("Cannot generate LLVM IR from a failed semantic analysis")
-        self._analysis = analysis
+        self._analysis = dict(analysis)
+        node_types = analysis.get("node_types")
+        if isinstance(node_types, dict):
+            self._analysis["node_types"] = _SpecializedNodeTypes(self, node_types)
         self._ast = dict(analysis)
         self._decorator_chains: dict[int, tuple[ASTNode, ...]] = {}
         self._decorator_declaration_indices: dict[int, int] = {}
@@ -745,7 +775,7 @@ class CodegenBase:
 
     def _validate_types(self) -> None:
         node_types = self._analysis.get("node_types")
-        if not isinstance(node_types, dict):
+        if not isinstance(node_types, MutableMapping):
             raise CodegenError("AnalysisResult is missing node type metadata")
         if any(self._has_unknown(semantic_type) for semantic_type in node_types.values()):
             raise CodegenError("Unknown semantic type in analysis metadata")
