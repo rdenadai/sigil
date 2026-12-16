@@ -178,6 +178,19 @@ def test_comparison_expression_shape(parse: Callable[[str], dict[str, Any]]) -> 
     assert logical.value == "<="
 
 
+@pytest.mark.parametrize(("operator", "first_token"), [("not in", TokenKeyword.NOT), ("is not", TokenKeyword.IS)])
+def test_two_token_comparisons_keep_operator_and_position(
+    parse: Callable[[str], dict[str, Any]], operator: str, first_token: TokenKeyword
+) -> None:
+    ast = parse(f"let result = a {operator} b\n")
+    comparison = find_first(ast, ASTType.LOGICAL_EXPRESSION)
+
+    assert comparison is not None
+    assert comparison.value == operator
+    assert comparison.token.type is first_token
+    assert comparison.token.value == operator.split()[0]
+
+
 def test_ordered_comparison_chain_has_dedicated_ast_node(parse: Callable[[str], dict[str, Any]]) -> None:
     ast = parse("fn main() -> None:\n    let c: bool = 0 < value <= 10\n")
     chain = find_first(ast, ASTType.CHAINED_COMPARISON_EXPRESSION)
@@ -390,6 +403,7 @@ def test_ordered_comparison_chain_keeps_flat_operand_order(parse: Callable[[str]
         "1 in values in other",
         "1 not in values not in other",
         "1 is 2 is 3",
+        "1 < 2 is not 3",
     ],
 )
 def test_non_ordered_comparison_cannot_join_a_chain(parse: Callable[[str], dict[str, Any]], expression: str) -> None:
