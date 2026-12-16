@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import signal
+import subprocess
+import sys
 from pathlib import Path
 from textwrap import dedent
 
 import pytest
 
-from tests.e2e.native_harness import E2E_SKIP, run_program
+from tests.e2e.native_harness import E2E_SKIP, compile_program, run_program
 
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
@@ -876,51 +879,37 @@ fn main() -> Result[None, PipelineError]:
     assert result.stdout == "1\n"
 
 
-def test_native_compiler_dynamic_zero_range_step_errors_on_next(tmp_path: Path) -> None:
-    result = run_program(
-        tmp_path,
-        """fn main() -> Result[None, PipelineError]:
-    let step: int32 = 0
-    let cursor: Iterator[int32] = iter(range(1, 4, step))
-    let value: Option[int32] = try next(cursor)
-    print(value)
-    return Ok(None)
-""",
-    )
-
-    assert result.returncode != 0
-    assert "pipeline error [source_mutated]" not in result.stderr
-
-
-def test_native_compiler_dynamic_zero_range_step_errors_in_for_loop(tmp_path: Path) -> None:
-    result = run_program(
-        tmp_path,
-        """fn main() -> Result[None, PipelineError]:
-    let step: int32 = 0
-    for value in iter(range(1, 4, step)):
-        print(value)
-    return Ok(None)
-""",
-    )
-
-    assert result.returncode != 0
-
-
-def test_native_compiler_dynamic_zero_range_step_errors_in_each(tmp_path: Path) -> None:
-    result = run_program(
-        tmp_path,
-        """fn observe(value: int32) -> None:
+@pytest.mark.skipif(sys.platform != "linux", reason="checks Linux trap signal")
+@pytest.mark.parametrize("arguments", ["1, 4, step", "...(1, 4, step)"], ids=["direct", "spread"])
+@pytest.mark.parametrize(
+    "statement",
+    [
+        pytest.param("let values = RANGE", id="value"),
+        pytest.param("let cursor = iter(RANGE)", id="iter"),
+        pytest.param("let value = next(iter(RANGE))", id="next"),
+        pytest.param("for value in iter(RANGE):\n        print(value)", id="for-iterator"),
+        pytest.param("for value in RANGE:\n        print(value)", id="for-range"),
+        pytest.param("let done = each(iter(RANGE), observe)", id="each"),
+    ],
+)
+def test_native_compiler_dynamic_zero_range_step_traps(tmp_path: Path, arguments: str, statement: str) -> None:
+    source = tmp_path / "program.sl"
+    source.write_text(f"""fn observe(value: int32) -> None:
     print(value)
     return None
 
-fn main() -> Result[None, PipelineError]:
-    let step: int32 = 0
-    let done: Result[None, PipelineError] = each(iter(range(1, 4, step)), observe)
-    return done
-""",
-    )
+fn run(step: int32) -> Result[None, PipelineError]:
+    {statement.replace("RANGE", f"range({arguments})")}
+    return Ok(None)
 
-    assert result.returncode != 0
+fn main() -> None:
+    run(0)
+""")
+    build = tmp_path / "build"
+    compiled = compile_program(source, build)
+    assert compiled.returncode == 0, compiled.stderr
+    result = subprocess.run([build / "program"], capture_output=True, check=False, timeout=5)
+    assert result.returncode == -signal.SIGILL, result.stderr
 
 
 def test_native_compiler_pipeline_retains_captured_lambda(tmp_path: Path) -> None:

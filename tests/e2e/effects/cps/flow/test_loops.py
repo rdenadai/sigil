@@ -100,14 +100,15 @@ fn main() -> None:
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="checks Linux trap signal")
-def test_suspending_range_with_zero_step_traps(tmp_path: Path) -> None:
+@pytest.mark.parametrize("arguments", ["3, 0, step", "...(3, 0, step)"], ids=["direct", "spread"])
+def test_suspending_range_with_zero_step_traps(tmp_path: Path, arguments: str) -> None:
     source = tmp_path / "program.sl"
     source.write_text(
         """effect Choice:
     fn pick() -> int32:
         ...
 fn choose(step: int32) -> int32 & {Choice}:
-    let values = range(3, 0, step)
+    let values = range(ARGUMENTS)
     for value in values:
         perform Choice.pick()
     return 0
@@ -115,7 +116,7 @@ fn main() -> None:
     let result: int32 = handle choose(0):
         effect Choice.pick() => resume 7
     print(result)
-"""
+""".replace("ARGUMENTS", arguments)
     )
     build = tmp_path / "build"
     compiled = subprocess.run(
