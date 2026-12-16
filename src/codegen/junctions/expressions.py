@@ -2041,7 +2041,10 @@ class JunctionCodegenMixin:
     def _emit_builtin_print(self, node: ASTNode) -> ir.Value:
         spread_arguments = node.metadata.get("builtin_spread_arguments")
         if spread_arguments is not None:
-            argument_type = self._node_semantic_type(spread_arguments[0])  # type: ignore[attr-defined]
+            argument_type = self._substitute_type(  # type: ignore[attr-defined]
+                self._node_semantic_type(spread_arguments[0]),  # type: ignore[attr-defined]
+                self._type_substitutions,  # type: ignore[attr-defined]
+            )
             temporaries = []
             values = []
             position = 0
@@ -2076,7 +2079,7 @@ class JunctionCodegenMixin:
             return result
         if len(node.children) != 1:
             raise self._error("print requires exactly one argument")
-        semantic_type = self._node_semantic_type(node.children[0])
+        semantic_type = self._substitute_type(self._node_semantic_type(node.children[0]), self._type_substitutions)  # type: ignore[attr-defined]
         if not isinstance(semantic_type, JunctionType):
             return super()._emit_builtin_print(node)
         if not self._junction_print_supported(semantic_type):
