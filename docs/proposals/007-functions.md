@@ -63,7 +63,8 @@ are not yet available.
 
 Top-level functions may appear before or after `main`. A named function inside
 another function or block is visible from its declaration to the end of that
-block and may capture external values by value:
+block and may capture external values by value. A captured variable cannot be
+assigned inside the function, because the assignment would change only its copy:
 
 ```sigil
 fn main() -> int32:

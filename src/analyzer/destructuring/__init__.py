@@ -257,6 +257,7 @@ class DestructuringAnalyzerMixin:
             if id(symbol) in seen:
                 self._raise_error(f"Assignment target '{name}' refers to the same binding twice", leaf)
             seen.add(id(symbol))
+            self._reject_captured_assignment(name, leaf)
             if not symbol.is_mutable:
                 self._raise_error(f"Cannot assign to constant variable '{name}'", leaf)
             if not symbol.is_initialized:

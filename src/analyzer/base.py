@@ -1258,6 +1258,11 @@ class AnalyzerBase(NodeVisitor):
         self.scopes.append(self.current_scope)
         return self.current_scope
 
+    def _reject_captured_assignment(self, name: str, node: ASTNode) -> None:
+        """A function captures by value, so an assignment would change only its copy."""
+        if self.current_scope.captures(name):
+            self._raise_error(f"Cannot assign to captured variable '{name}'", node)
+
     def _leave_scope(self, previous_scope: SymbolTable) -> None:
         self.current_scope = previous_scope
 

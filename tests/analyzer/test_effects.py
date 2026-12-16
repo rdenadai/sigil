@@ -805,8 +805,8 @@ fn outer() -> int32:
 """)
 
 
-def test_later_captured_reassignment_rejects_outer_defaults() -> None:
-    # docs/examples/04-expert/20-effects.sl: writes through captures invalidate defaults.
+def test_captured_callable_cannot_be_reassigned() -> None:
+    # docs/examples/04-expert/20-effects.sl: a capture is a copy, so defaults stay those of the outer binding.
     with pytest.raises(ExceptionGroup) as error:
         analyze("""fn left(n: int32 = 1) -> int32:
     return n
@@ -819,7 +819,7 @@ fn outer() -> int32:
         f := right
     return value
 """)
-    assert any("mutable callable" in str(item).lower() for item in error.value.exceptions)
+    assert [item.message for item in error.value.exceptions] == ["Cannot assign to captured variable 'f'"]
 
 
 def test_callable_reassignment_in_other_function_does_not_hide_defaults() -> None:

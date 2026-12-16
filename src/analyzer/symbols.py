@@ -116,6 +116,7 @@ class SymbolTable:
     def __init__(self, enclosing_scope: SymbolTable | None = None) -> None:
         self._symbols: dict[str, Symbol] = {}
         self.enclosing_scope = enclosing_scope
+        self.is_function = False
 
     @property
     def symbols(self) -> dict[str, Symbol]:
@@ -134,6 +135,15 @@ class SymbolTable:
         if self.enclosing_scope is not None:
             return self.enclosing_scope.lookup(name)
         return None
+
+    def captures(self, name: str) -> bool:
+        """Report whether ``name`` is a local of a function that encloses this one."""
+        scope: SymbolTable | None = self
+        crossed = False
+        while scope is not None and name not in scope._symbols:
+            crossed = crossed or scope.is_function
+            scope = scope.enclosing_scope
+        return crossed and scope is not None and scope.enclosing_scope is not None
 
     def child(self) -> SymbolTable:
         return SymbolTable(enclosing_scope=self)

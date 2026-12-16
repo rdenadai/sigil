@@ -457,7 +457,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
         self._loop_depth = 0
         class_parameters = tuple(self._class_stack[-1].type_parameters) if self._class_stack else ()
         type_parameters = self._type_parameter_names(node.value.type_parameters, node)
-        self._enter_scope()
+        self._enter_scope().is_function = True
         self._push_type_parameters(class_parameters + type_parameters)
         for name in class_parameters + type_parameters:
             parameter = self._lookup_type_parameter(name)

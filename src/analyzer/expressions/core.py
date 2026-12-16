@@ -547,6 +547,7 @@ class ExpressionAnalyzerMixin(
             self._raise_error(f"Cannot assign to constant variable '{left.value}'", left)
         if isinstance(symbol, VariableSymbol):
             symbol.reassigned = True
+        self._reject_captured_assignment(str(left.value), left)
         if getattr(symbol, "codegen_name", None) is not None:
             left.metadata["codegen_name"] = symbol.codegen_name
         assignment_operator = node.token.value if node.token is not None else "="
@@ -700,7 +701,7 @@ class ExpressionAnalyzerMixin(
             return_type = self._annotation_type(declaration.return_type, declaration.return_type_name)
         previous_scope = self.current_scope
         previous_loop_depth = self._loop_depth
-        self._enter_scope()
+        self._enter_scope().is_function = True
         for param, parameter_type in zip(declaration.params, parameters, strict=True):
             self.current_scope.define(
                 param.name, VariableSymbol(param.name, parameter_type, is_mutable=True, is_initialized=True)

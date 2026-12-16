@@ -509,23 +509,6 @@ fn main() -> None:
     )
 
 
-def test_assignment_updates_captured_bindings(tmp_path):
-    run_asan(
-        tmp_path,
-        """fn main() -> None:
-    let a = `first {1}`
-    let b = `second {2}`
-    fn swap() -> None:
-        (a, b) := (b, a)
-        print(a)
-        print(b)
-        return None
-    swap()
-""",
-        "second 2\nfirst 1\n",
-    )
-
-
 def test_assignment_keeps_owned_nested_record_values(tmp_path):
     run_asan(
         tmp_path,
