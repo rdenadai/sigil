@@ -633,7 +633,7 @@ fn main() -> None:
 )
 def test_call_spread_converts_collection_layout(tmp_path, kind, value, check):
     source_type = "map[int32, int32]" if kind == "map" else "set[int32]"
-    target_type = "map[int32, float32]" if kind == "map" else "set[float32]"
+    target_type = "map[int32, float32]" if kind == "map" else "set[float64]"
     run_asan(
         tmp_path,
         f"""fn check(value: {target_type}) -> bool:
