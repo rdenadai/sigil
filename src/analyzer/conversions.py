@@ -15,6 +15,7 @@ from src.analyzer.types import (
     INT8,
     INT32,
     INT64,
+    COMPLEX,
     ArrayType,
     CollectionType,
     FunctionType,
@@ -30,11 +31,15 @@ from src.analyzer.types import (
     UnionType,
     can_assign,
 )
+from src.analyzer.schema import TypeMismatchError
+from src.analyzer.unary_ternary import signed_integer_literal
 from src.parser.schema import ASTNode, ASTType
 
 
 _SCALARS = {BYTE, INT8, INT32, INT64, FLOAT32, FLOAT64}
 _NUMBER_LITERALS = {ASTType.INTEGER_LITERAL, ASTType.FLOAT_LITERAL}
+# Integers that the floating type cannot all represent, so two of them can become one value.
+_INEXACT = {FLOAT32: {INT32, INT64}, FLOAT64: {INT64}, COMPLEX: {INT64}}
 _ELEMENT_OPERATIONS = {
     "array.contains",
     "array.set",
@@ -48,6 +53,11 @@ _ELEMENT_OPERATIONS = {
 def stores_elements(operation: str) -> bool:
     """Report whether a container operation reads its arguments from element slots."""
     return operation in _ELEMENT_OPERATIONS
+
+
+def stores_key(operation: str, index: int) -> bool:
+    """Report whether a container operation compares an argument with its keys."""
+    return index == 0 and operation in {"map.get", "map.set", "set.contains"}
 
 
 def _widens_scalar(target: SemanticType, source: SemanticType) -> bool:
@@ -123,14 +133,40 @@ def requires_storage_conversion(target: SemanticType, source: SemanticType) -> b
     return _component_pairs(target, source) is not None
 
 
+def _merges_values(target: SemanticType, source: SemanticType) -> bool:
+    """Report whether two different source values can become equal in the target type."""
+    if isinstance(target, OptionType) and not isinstance(source, OptionType):
+        return _merges_values(target.inner, source)
+    if source in _INEXACT.get(target, ()):
+        return True
+    return any(_merges_values(*pair) for pair in _component_pairs(target, source) or ())
+
+
+def merges_keys(target: SemanticType, source: SemanticType) -> bool:
+    """Report whether a conversion can merge map keys or set elements."""
+    if isinstance(source, UnionType):
+        return any(merges_keys(target, member) for member in source.members)
+    if isinstance(target, UnionType):
+        member = _union_member(target, source)
+        return member is not None and merges_keys(member, source)
+    if isinstance(target, OptionType) and not isinstance(source, OptionType):
+        return merges_keys(target.inner, source)
+    pairs = _component_pairs(target, source) or ()
+    has_keys = isinstance(target, MapType) or isinstance(target, CollectionType) and target.name.startswith("set[")
+    return bool(pairs) and has_keys and _merges_values(*pairs[0]) or any(merges_keys(*pair) for pair in pairs)
+
+
 class ConversionAnalyzerMixin(AnalyzerBase):
     """Rewrites expressions whose storage does not match their declared type."""
 
-    def _convert_storage(self, node: ASTNode, target: SemanticType, *, element: bool = False) -> None:
+    def _convert_storage(
+        self, node: ASTNode, target: SemanticType, *, element: bool = False, key: bool = False
+    ) -> None:
         """Convert ``node`` in place, so that every reference to it sees the converted value.
 
         ``element`` marks a value written to a container slot. Scalars are widened
-        there too, because no later stage does it.
+        there too, because no later stage does it. ``key`` marks a map key or a set
+        element, whose conversion must keep different values different.
         """
         literal_target = target
         while isinstance(literal_target, (OptionType, UnionType)):
@@ -144,9 +180,11 @@ class ConversionAnalyzerMixin(AnalyzerBase):
             literal_target = inner
         slots = self._literal_slots(node, literal_target)
         if slots is not None:
-            for child, kind in slots:
-                if child.type != ASTType.SPREAD_EXPRESSION:
-                    self._convert_storage(child, kind, element=True)
+            for child, kind, is_key in slots:
+                if child.type == ASTType.SPREAD_EXPRESSION:
+                    self._reject_merged_spread(child, kind)
+                else:
+                    self._convert_storage(child, kind, element=True, key=is_key or key)
             if slots and not self._contains_unknown(literal_target):
                 # The literal is built in its declared type, so it never needs a copy.
                 self._record_type(node, literal_target)
@@ -154,6 +192,10 @@ class ConversionAnalyzerMixin(AnalyzerBase):
         source = self._node_type(node)
         if source == target or self._contains_unknown(source) or self._contains_unknown(target):
             return
+        if merges_keys(target, source) or (
+            key and signed_integer_literal(node) is None and _merges_values(target, source)
+        ):
+            self._reject_merged_keys(node, target, source)
         if not requires_storage_conversion(target, source) and not (
             element and _widens_scalar(target, source) and node.type not in _NUMBER_LITERALS
         ):
@@ -161,7 +203,7 @@ class ConversionAnalyzerMixin(AnalyzerBase):
         if node.type == ASTType.MATCH_EXPRESSION:
             # Arms may have different types, such as ``None`` and a list, so each one is converted.
             for arm in node.children:
-                self._convert_storage(arm.children[-1], target, element=element)
+                self._convert_storage(arm.children[-1], target, element=element, key=key)
             self._record_type(node, target)
             return
         if not node.metadata.get("implicit_conversion"):
@@ -174,17 +216,18 @@ class ConversionAnalyzerMixin(AnalyzerBase):
         self._record_type(node, target)
 
     @staticmethod
-    def _literal_slots(node: ASTNode, target: SemanticType) -> list[tuple[ASTNode, SemanticType]] | None:
+    def _literal_slots(node: ASTNode, target: SemanticType) -> list[tuple[ASTNode, SemanticType, bool]] | None:
         """Return the written elements of a container literal with their declared types."""
         if node.type in {ASTType.LIST_LITERAL, ASTType.SET_LITERAL, ASTType.ARRAY_LITERAL}:
             if not isinstance(target, (CollectionType, ArrayType)):
                 return None
-            return [(child, target.element) for child in node.children]
+            is_key = node.type == ASTType.SET_LITERAL
+            return [(child, target.element, is_key) for child in node.children]
         if node.type == ASTType.MAP_LITERAL and isinstance(target, MapType):
             return [
                 slot
                 for entry in node.children
-                for slot in ((entry.children[0], target.key), (entry.children[1], target.value))
+                for slot in ((entry.children[0], target.key, True), (entry.children[1], target.value, False))
             ]
         if (
             node.type == ASTType.TUPLE_LITERAL
@@ -192,8 +235,23 @@ class ConversionAnalyzerMixin(AnalyzerBase):
             and all(child.type != ASTType.SPREAD_EXPRESSION for child in node.children)
         ):
             expected = target.elements[:1] * len(node.children) if target.variadic else target.elements
-            return list(zip(node.children, expected, strict=False))
+            return [(child, kind, False) for child, kind in zip(node.children, expected, strict=False)]
         return None
+
+    def _reject_merged_spread(self, node: ASTNode, element: SemanticType) -> None:
+        for kind in _components(self._node_type(node)):
+            if merges_keys(element, kind):
+                self._reject_merged_keys(node, element, kind)
+
+    def _reject_merged_keys(self, node: ASTNode, target: SemanticType, source: SemanticType) -> None:
+        self._raise_error(
+            f"Converting {source} to {target} can merge different keys",
+            node,
+            TypeMismatchError,
+            code="E0300",
+            note="The target cannot hold every source key exactly",
+            help="Convert each key with an explicit cast",
+        )
 
     def _restore_converted_operand(self, node: ASTNode) -> None:
         """Undo a conversion before the expression is analyzed again."""

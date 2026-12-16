@@ -316,6 +316,11 @@ collection is not visible through the other.
   assignments, arguments, results, fields, collection elements, `Option`,
   `Result`, and union payloads, ternary and match results, and the values of
   `perform`, `resume`, and `abort`.
+- A conversion that can merge map keys or set elements is an error. `float64`
+  cannot hold every `int64`, and `float32` cannot hold every `int32` or `int64`,
+  so a `set[int64]` is not accepted as a `set[float64]`, and an `int64` variable
+  is not accepted as a key of a `map[float64, V]`. Convert each key with an
+  explicit cast. Map values and list elements have no such limit.
 - An `Iterator` is not converted, because it keeps its position in the source
   that it reads. Convert the collection before the call to `iter`.
 - The rule is recursive. Nested collections, tuple elements, and the fields of

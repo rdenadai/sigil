@@ -71,6 +71,51 @@ def test_conversion_is_inserted_once_and_only_where_needed(body, expected):
     assert conversions(body) == expected
 
 
+KEYS = """let wide: int64 = 1
+let numbers: set[int64] = {1, 2}
+let names: map[int64, string] = {1: 'a'}
+let empty: map[float64, string] = {}
+let floats: set[float64] = {}
+"""
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "let a: set[float64] = numbers",
+        "let a: map[float64, string] = names",
+        "let a: list[set[float64]] = [numbers]",
+        "let a: Option[set[float64]] = numbers",
+        "let a: set[float64] = {wide}",
+        "let a = [numbers]\nlet b: list[set[float64]] = [...a]",
+        "let a: map[float64, string] = {wide: 'a'}",
+        "let a: set[tuple[float64, string]] = {(wide, 'a')}",
+        "let narrow: int32 = 1\nlet a: set[float32] = {narrow}",
+        "empty.set(wide, 'a')",
+        "print(empty.get(wide, 'a'))",
+        "print(floats.contains(wide))",
+    ],
+)
+def test_key_conversion_that_can_merge_keys_is_rejected(statement: str) -> None:
+    with pytest.raises(ExceptionGroup) as error:
+        conversions(KEYS + statement)
+    assert any("can merge different keys" in str(item) for item in error.value.exceptions)
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "let a: set[float64] = {1, -2, 3.5}",
+        "let narrow: set[int32] = {1}\nlet a: set[float64] = narrow\nlet b: set[int64] = narrow",
+        "let a: map[string, float64] = {'a': wide}",
+        "let a: set[float64] = {float64(wide)}",
+        "let a: list[int64] = [1]\nlet b: list[float64] = a",
+    ],
+)
+def test_conversion_that_keeps_keys_different_is_accepted(statement: str) -> None:
+    conversions(KEYS + statement)
+
+
 def test_iterator_of_another_element_type_is_rejected() -> None:
     with pytest.raises(ExceptionGroup) as error:
         conversions("let a: list[int32] = [1]\nlet b: Iterator[int64] = iter(a)")

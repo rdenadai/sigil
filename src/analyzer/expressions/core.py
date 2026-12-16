@@ -5,7 +5,7 @@ from __future__ import annotations
 import ast
 from copy import deepcopy
 from src.analyzer.base import LITERAL_TYPES, AnalyzerBase
-from src.analyzer.conversions import stores_elements
+from src.analyzer.conversions import stores_elements, stores_key
 from src.analyzer.expressions.numeric_literals import NumericLiteralAnalyzerMixin
 from src.lexer.scanners import decode_char_literal, decode_string_value
 from src.analyzer.expressions.members import MemberExpressionAnalyzerMixin
@@ -1056,7 +1056,12 @@ class ExpressionAnalyzerMixin(
                     help=f"Pass a value of type {expected}",
                 )
             if supplied[index] and argument is not None:
-                self._convert_storage(argument, expected, element=stores_elements(signature.name))
+                self._convert_storage(
+                    argument,
+                    expected,
+                    element=stores_elements(signature.name),
+                    key=stores_key(signature.name, index),
+                )
         if require_named and any(argument.type != ASTType.NAMED_ARGUMENT for argument in arguments):
             self._raise_error("Multiple-inheritance super requires named arguments", node)
         node.metadata["bound_arguments"] = bound_arguments
