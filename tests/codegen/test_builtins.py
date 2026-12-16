@@ -10,7 +10,6 @@ import pytest
 
 from src.analyzer import SemanticAnalyzer
 from src.codegen import CodeGenerator
-from src.codegen.base import CodegenError
 from src.lexer import Lexer
 from src.parser import Parser
 
@@ -114,8 +113,10 @@ def test_codegen_prints_specialized_collection_and_tuple_arguments() -> None:
 
 
 @pytest.mark.parametrize("argument", ["value", "...(value,)", "...(), ...(value,)"])
-def test_codegen_rejects_print_of_unsupported_specialization(argument: str) -> None:
-    with pytest.raises(CodegenError, match="print does not support argument type"):
+def test_unprintable_specialization_is_rejected_before_codegen(argument: str) -> None:
+    from src.analyzer.schema import SemanticExceptionGroup
+
+    with pytest.raises(SemanticExceptionGroup) as error:
         _generate(
             f"""
             fn show[T](value: T) -> None:
@@ -126,6 +127,7 @@ def test_codegen_rejects_print_of_unsupported_specialization(argument: str) -> N
                 show(iter(range(1, 3)))
             """
         )
+    assert str(error.value.exceptions[0]).startswith("TypeMismatchError: print does not support argument type")
 
 
 def test_codegen_lowers_len_string_via_scalar_length() -> None:
