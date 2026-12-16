@@ -14,7 +14,7 @@ from src.parser.schema import ASTNode, ASTType
 class JunctionStorageCodegenMixin:
     if TYPE_CHECKING:
         _builder: ir.IRBuilder
-        _local_semantic_types: dict[str, object]
+        _local_semantic_types: dict[str, SemanticType]
         _option_locals: list[tuple[ir.AllocaInstr, object]]
 
         # Member writes and operator callbacks dispatch through the composed mixin.

@@ -23,6 +23,7 @@ from src.analyzer.types import (
     RangeType,
     RecordType,
     ResultType,
+    SemanticType,
     TupleType,
     UnionType,
 )
@@ -37,7 +38,7 @@ class ClauseLoopSupportCPSCodegenMixin:
         # The generator supplies these fields to both loop emitters and their helpers.
         _builder: ir.IRBuilder
         _locals: dict[str, ir.Value]
-        _local_semantic_types: dict[str, object]
+        _local_semantic_types: dict[str, SemanticType]
 
     def _cps_clause_simple_destructuring(self, statement):
         if (
