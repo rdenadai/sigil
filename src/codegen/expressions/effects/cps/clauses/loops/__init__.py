@@ -235,58 +235,10 @@ class ClauseLoopCPSCodegenMixin:
 
     def _emit_cps_iterative_conditional_steps(self, statements, advance, done, resume, pending, suspend):
         function = self._builder.function
-        renamed_count = 0
-
-        def rename_scope(statements, name, renamed):
-            nonlocal renamed_count
-            result = []
-            for statement in statements:
-                if statement.type == ASTType.CONDITIONAL_STATEMENT:
-                    arms = []
-                    for arm in statement.children:
-                        condition = (
-                            self._rename_parent_parameter(arm.value, {name: renamed})
-                            if isinstance(arm.value, ASTNode)
-                            else arm.value
-                        )
-                        children = rename_scope(arm.children, name, renamed)
-                        arms.append(ASTNode(arm.type, condition, children, arm.token, dict(arm.metadata)))
-                    result.append(
-                        ASTNode(statement.type, statement.value, arms, statement.token, dict(statement.metadata))
-                    )
-                else:
-                    rewritten = self._rename_parent_parameter(statement, {name: renamed})
-                    if (
-                        statement.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}
-                        and statement.value.name == name
-                    ):
-                        renamed_count += 1
-                        renamed = f".sigil.loop.branch.{len(self.module.globals)}.{renamed_count}.{name}"
-                        rewritten = ASTNode(
-                            rewritten.type,
-                            replace(rewritten.value, name=renamed),
-                            rewritten.children,
-                            rewritten.token,
-                            dict(rewritten.metadata),
-                        )
-                        self._synthetic_node_types[id(rewritten)] = self._node_semantic_type(statement)
-                    result.append(rewritten)
-            return result
 
         def release_owned(owned):
             for name in reversed(owned):
                 self._release_managed(self._builder.load(self._locals[name]), self._local_semantic_types[name])
-
-        def preserve_scope(steps):
-            names = {
-                node.value.name
-                for node in self._nodes(steps)
-                if node.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}
-                and node.value.name in self._locals
-            }
-            for name in sorted(names):
-                steps = rename_scope(steps, name, name)
-            return steps
 
         def emit_steps(steps, target, suffix, owned=(), scope_start=0):
             if not steps:
@@ -311,7 +263,7 @@ class ClauseLoopCPSCodegenMixin:
                 self._builder.branch(done if child.type == ASTType.BREAK_STATEMENT else advance)
                 return
             if self._cps_clause_perform_statement_supported(child):
-                suspend([child, *preserve_scope(remaining), *suffix], owned)
+                suspend([child, *self._cps_rename_shadowed(remaining), *suffix], owned)
                 return
             if self._cps_clause_perform_binding_supported(child):
                 name = child.value.name
@@ -325,7 +277,7 @@ class ClauseLoopCPSCodegenMixin:
                         dict(child.metadata),
                     )
                     self._synthetic_node_types[id(binding)] = self._node_semantic_type(child)
-                    remaining = rename_scope(remaining, name, renamed)
+                    remaining = self._cps_rename_scope(remaining, name, renamed)
                     child, name = binding, renamed
                 kind = self._node_semantic_type(child)
                 if (kind in {BOOL, INT32, INT64} or self._cps_owned_value_type(kind)) and (
@@ -343,7 +295,7 @@ class ClauseLoopCPSCodegenMixin:
                     emit_steps(remaining, target, suffix, child_owned, scope_start)
                     self._locals, self._local_semantic_types = saved_locals, saved_types
                     return
-                suspend([child, *preserve_scope(remaining), *suffix], owned)
+                suspend([child, *self._cps_rename_shadowed(remaining), *suffix], owned)
                 return
             if child.type == ASTType.ASSIGNMENT_EXPRESSION:
                 self._emit_assignment(child)
@@ -361,7 +313,7 @@ class ClauseLoopCPSCodegenMixin:
                     suspended,
                 )
                 self._builder.position_at_end(suspended)
-                pending([child, *preserve_scope(remaining), *suffix], routed, owned)
+                pending([child, *self._cps_rename_shadowed(remaining), *suffix], routed, owned)
                 self._builder.position_at_end(completed)
                 self._release_managed(self._builder.extract_value(routed, 1), self._cps_clause_result_type)
             emit_steps(remaining, target, suffix, owned, scope_start)

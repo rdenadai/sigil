@@ -1,5 +1,7 @@
 """Preserve handler clause branches after an outer operation resumes."""
 
+from dataclasses import replace
+
 from llvmlite import ir
 
 from src.analyzer.symbols import EffectSymbol
@@ -139,20 +141,16 @@ class ClauseConditionCPSCodegenMixin:
             return self._emit_cps_clause_stage(
                 statements[1:], runner, request, layouts, owns_request=owns_request, **options
             )
-        # An arm can hide a capture that the suffix or an enclosing loop still needs.
-        shadowed = any(
-            child.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}
-            and child.value.name in self._locals
+        # An arm can hide a local that the suffix or an enclosing loop still needs.
+        arms = [
+            ASTNode(arm.type, arm.value, self._cps_rename_shadowed(arm.children), arm.token, dict(arm.metadata))
             for arm in arms
-            for child in self._nodes(arm.children)
-        )
-        exits = any(options.get(key) is not None for key in ("on_fallthrough", "on_continue", "on_break"))
-        if shadowed and (statements[1:] or exits):
-            return self._emit_cps_clause_shadowed_condition(
+        ]
+        repeated = not any(self._cps_clause_block_terminates(arm.children) for arm in arms)
+        if statements[1:] and (repeated or not owns_request and options.get("loop_keys") is not None):
+            return self._emit_cps_clause_condition_join(
                 statements, arms, runner, request, layouts, owns_request, options
             )
-        if not owns_request and options.get("loop_keys") is not None and statements[1:] and not shadowed:
-            return self._emit_cps_clause_condition_join(statements, arms, runner, request, layouts, options)
         outcome = runner.function_type.return_type
         result_slot = self._entry_alloca(outcome, "clause.condition.result")
         taken = self._builder.function.append_basic_block("clause_condition_taken")
@@ -173,141 +171,88 @@ class ClauseConditionCPSCodegenMixin:
         self._builder.position_at_end(merge)
         return self._builder.load(result_slot)
 
-    def _emit_cps_clause_shadowed_condition(self, statements, arms, runner, request, layouts, owns_request, options):
-        pointer = ir.IntType(8).as_pointer()
-        saved_locals, saved_types = self._locals, self._local_semantic_types
-        self._locals, self._local_semantic_types = dict(saved_locals), dict(saved_types)
-        shadowed = {
-            child.value.name
-            for arm in arms
-            for child in self._nodes(arm.children)
-            if child.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}
-            and child.value.name in saved_locals
+    def _cps_clause_block_terminates(self, statements):
+        if not statements:
+            return False
+        last = statements[-1]
+        if last.type == ASTType.CONDITIONAL_STATEMENT:
+            arms = self._cps_conditional_arms(last)
+            return arms is not None and all(self._cps_clause_block_terminates(arm.children) for arm in arms)
+        return last.type in {
+            ASTType.RETURN_STATEMENT,
+            ASTType.ABORT_EXPRESSION,
+            ASTType.BREAK_STATEMENT,
+            ASTType.CONTINUE_STATEMENT,
         }
-        prefix = f".sigil.effect.clause.scope.{len(self.module.globals)}"
-        aliases = {name: f"{prefix}.{index}" for index, name in enumerate(sorted(shadowed))}
-        restored_names = {alias: name for name, alias in aliases.items()}
-        saved_shared = getattr(self, "_cps_shared_handler", None)
-        shared_names = self._cps_shared_capture_names()
-        self._cps_alias_shared_captures({name: alias for name, alias in aliases.items() if name in shared_names})
-        managed = options.get("managed_names", frozenset()) | options.get("owned_names", frozenset())
-        for name, alias in aliases.items():
-            self._locals[alias] = self._locals[name]
-            self._local_semantic_types[alias] = self._local_semantic_types[name]
-            if name in managed:
-                managed = (managed - {name}) | {alias}
+
+    def _cps_rename_shadowed(self, statements):
+        """Give every declaration that hides a visible local its own name."""
+        shadowed = {
+            node.value.name
+            for node in self._nodes(statements)
+            if node.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}
+            and node.value.name in self._locals
+        }
+        for name in sorted(shadowed):
+            statements = self._cps_rename_scope(statements, name, name)
+        return statements
+
+    def _cps_rename_scope(self, statements, name, renamed):
+        result = []
+        for statement in statements:
+            if statement.type == ASTType.CONDITIONAL_STATEMENT:
+                arms = []
+                for arm in statement.children:
+                    condition = (
+                        self._rename_parent_parameter(arm.value, {name: renamed})
+                        if isinstance(arm.value, ASTNode)
+                        else arm.value
+                    )
+                    children = self._cps_rename_scope(arm.children, name, renamed)
+                    arms.append(ASTNode(arm.type, condition, children, arm.token, dict(arm.metadata)))
+                result.append(ASTNode(statement.type, statement.value, arms, statement.token, dict(statement.metadata)))
+                continue
+            rewritten = self._rename_parent_parameter(statement, {name: renamed})
+            if (
+                statement.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}
+                and statement.value.name == name
+            ):
+                self._cps_renamed_scopes = getattr(self, "_cps_renamed_scopes", 0) + 1
+                renamed = f".sigil.scope.{self._cps_renamed_scopes}.{name}"
+                rewritten = ASTNode(
+                    rewritten.type,
+                    replace(rewritten.value, name=renamed),
+                    rewritten.children,
+                    rewritten.token,
+                    dict(rewritten.metadata),
+                )
+                semantic_type = self._node_semantic_type(statement)
+                self._synthetic_node_types[id(rewritten)] = semantic_type
+                self._analysis["node_types"][id(rewritten)] = semantic_type
+            result.append(rewritten)
+        return result
+
+    def _emit_cps_clause_condition_join(self, statements, arms, runner, request, layouts, owns_request, options):
+        """Emit the statements after a conditional once, in a function both arms call."""
+        pointer = ir.IntType(8).as_pointer()
+        outer_locals, outer_types = self._locals, self._local_semantic_types
         keys = options.get("loop_keys")
         if keys is None:
+            prefix = f".sigil.effect.clause.scope.{len(self.module.globals)}"
             keys = (f"{prefix}.request", f"{prefix}.environment")
+            self._locals, self._local_semantic_types = dict(outer_locals), dict(outer_types)
             for key, value in zip(keys, (request, options.get("handler_environment")), strict=True):
                 slot = self._entry_alloca(pointer, key)
                 self._builder.store(value if value is not None else ir.Constant(pointer, None), slot)
                 self._locals[key] = slot
                 self._local_semantic_types[key] = NONE
-        scoped_locals, scoped_types = self._locals, self._local_semantic_types
-
-        def scoped_exit(callback):
-            if callback is None:
-                return None
-
-            def exit_branch(current_managed, current_owned):
-                current_locals, current_types = self._locals, self._local_semantic_types
-                current_shared = getattr(self, "_cps_shared_handler", None)
-                self._cps_alias_shared_captures(restored_names)
-                for name in current_owned:
-                    self._release_managed(self._builder.load(current_locals[name]), current_types[name])
-                self._locals = {name: current_locals[aliases.get(name, name)] for name in saved_locals}
-                self._local_semantic_types = {name: current_types[aliases.get(name, name)] for name in saved_locals}
-                for key in keys:
-                    self._locals[key] = current_locals[key]
-                    self._local_semantic_types[key] = current_types[key]
-                restored = frozenset(name for name in saved_locals if aliases.get(name, name) in current_managed)
-                try:
-                    return callback(restored, frozenset())
-                finally:
-                    self._locals, self._local_semantic_types = current_locals, current_types
-                    self._cps_shared_handler = current_shared
-
-            return exit_branch
-
-        def fallthrough(current_managed, current_owned):
-            current_locals, current_types = self._locals, self._local_semantic_types
-            current_shared = getattr(self, "_cps_shared_handler", None)
-            self._cps_alias_shared_captures(restored_names)
-            for name in current_owned:
-                self._release_managed(self._builder.load(current_locals[name]), current_types[name])
-            self._locals = {name: current_locals[aliases.get(name, name)] for name in saved_locals}
-            self._local_semantic_types = {name: current_types[aliases.get(name, name)] for name in saved_locals}
-            for key in keys:
-                self._locals[key] = current_locals[key]
-                self._local_semantic_types[key] = current_types[key]
-            restored_managed = frozenset(name for name in saved_locals if aliases.get(name, name) in current_managed)
-            try:
-                return self._emit_cps_clause_stage(
-                    statements[1:],
-                    runner,
-                    self._builder.load(current_locals[keys[0]]),
-                    layouts,
-                    owns_request=False,
-                    **{
-                        **options,
-                        "handler_environment": (
-                            self._builder.load(current_locals[keys[1]])
-                            if options.get("handler_environment") is not None
-                            else None
-                        ),
-                        "managed_names": restored_managed,
-                        "owned_names": frozenset(),
-                        "loop_keys": keys,
-                    },
-                )
-            finally:
-                self._locals, self._local_semantic_types = current_locals, current_types
-                self._cps_shared_handler = current_shared
-
-        outcome = runner.function_type.return_type
-        result_slot = self._entry_alloca(outcome, "clause.scope.result")
-        taken = self._builder.function.append_basic_block("clause_scope_taken")
-        skipped = self._builder.function.append_basic_block("clause_scope_skipped")
-        merge = self._builder.function.append_basic_block("clause_scope_merge")
-        self._builder.cbranch(self._emit_expression(arms[0].value), taken, skipped)
-        for arm, block in zip(arms, (taken, skipped), strict=True):
-            self._builder.position_at_end(block)
-            self._locals, self._local_semantic_types = dict(scoped_locals), dict(scoped_types)
-            result = self._emit_cps_clause_stage(
-                arm.children,
-                runner,
-                request,
-                layouts,
-                owns_request=False,
-                **{
-                    **options,
-                    "managed_names": managed,
-                    "owned_names": frozenset(),
-                    "loop_keys": keys,
-                    "on_fallthrough": fallthrough,
-                    "on_continue": scoped_exit(options.get("on_continue")),
-                    "on_break": scoped_exit(options.get("on_break")),
-                },
-            )
-            self._builder.store(result, result_slot)
-            self._builder.branch(merge)
-        self._locals, self._local_semantic_types = saved_locals, saved_types
-        self._cps_shared_handler = saved_shared
-        self._builder.position_at_end(merge)
-        for name in options.get("owned_names", frozenset()):
-            self._release_managed(self._builder.load(self._locals[name]), self._local_semantic_types[name])
-        if owns_request:
-            self._builder.call(self._cps_clause_runtime()[1], (request,))
-        return self._builder.load(result_slot)
-
-    def _emit_cps_clause_condition_join(self, statements, arms, runner, request, layouts, options):
-        pointer = ir.IntType(8).as_pointer()
+            options = {**options, "loop_keys": keys}
         captures = [(name, slot.type.pointee, self._local_semantic_types[name]) for name, slot in self._locals.items()]
         shared_names = self._cps_shared_capture_names()
         environment = options.get("handler_environment")
-        # The join borrows captures; its caller releases any values it owns after the call.
         managed = options.get("managed_names", frozenset()) | options.get("owned_names", frozenset())
+        # A loop iteration borrows its captures. Elsewhere the suffix can assign them, so it takes ownership.
+        borrows = options.get("on_continue") is not None
         function = ir.Function(
             self.module,
             ir.FunctionType(runner.function_type.return_type, (pointer, pointer, *(kind for _, kind, _ in captures))),
@@ -326,7 +271,7 @@ class ClauseConditionCPSCodegenMixin:
                 self._local_semantic_types[name] = semantic_type
             restored_handler = function.args[1] if environment is not None else None
             self._cps_rebind_shared_captures(restored_handler, shared_names)
-            request_key, environment_key = options["loop_keys"]
+            request_key, environment_key = keys
             self._builder.store(function.args[0], self._locals[request_key])
             self._builder.store(function.args[1], self._locals[environment_key])
             result = self._emit_cps_clause_stage(
@@ -338,8 +283,8 @@ class ClauseConditionCPSCodegenMixin:
                 **{
                     **options,
                     "handler_environment": restored_handler,
-                    "managed_names": managed,
-                    "owned_names": frozenset(),
+                    "managed_names": managed if borrows else frozenset(),
+                    "owned_names": frozenset() if borrows else managed,
                 },
             )
             self._builder.ret(result)
@@ -348,7 +293,10 @@ class ClauseConditionCPSCodegenMixin:
             self._cps_shared_handler = saved_shared
 
         def join(current_managed, current_owned):
-            request_key, environment_key = options["loop_keys"]
+            request_key, environment_key = keys
+            if not borrows:
+                for name in managed & current_managed:
+                    self._retain_managed(self._builder.load(self._locals[name]), self._local_semantic_types[name])
             result = self._builder.call(
                 function,
                 (
@@ -357,7 +305,7 @@ class ClauseConditionCPSCodegenMixin:
                     *(self._builder.load(self._locals[name]) for name, _, _ in captures),
                 ),
             )
-            for name in current_owned:
+            for name in current_owned if borrows else current_owned - managed:
                 self._release_managed(self._builder.load(self._locals[name]), self._local_semantic_types[name])
             return result
 
@@ -380,6 +328,8 @@ class ClauseConditionCPSCodegenMixin:
             )
             self._builder.store(result, result_slot)
             self._builder.branch(merge)
-        self._locals, self._local_semantic_types = saved_locals, saved_types
+        self._locals, self._local_semantic_types = outer_locals, outer_types
         self._builder.position_at_end(merge)
+        if owns_request:
+            self._builder.call(self._cps_clause_runtime()[1], (request,))
         return self._builder.load(result_slot)

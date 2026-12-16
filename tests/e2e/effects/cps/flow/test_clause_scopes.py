@@ -301,3 +301,85 @@ fn main() -> None:
 """.replace("EXIT", exit_statement),
         expected,
     )
+
+
+SUSPENDED_ARM = """effect Choice:
+    fn first() -> int32:
+        ...
+    fn second() -> int32:
+        ...
+
+fn choose() -> int32 & {Choice}:
+    return perform Choice.first()
+
+fn route(flag: bool, text: string) -> int32 & {Choice}:
+    return handle choose():
+        effect Choice.first():
+BODY
+
+fn main() -> None:
+    let text: string = input()
+    let result: int32 = handle route(FLAG, text):
+        effect Choice.first() => resume 0
+        effect Choice.second() => resume 1
+    print(result)
+"""
+
+
+def _suspended_arm(body: str, flag: str) -> str:
+    clause = "\n".join(f"            {line}" for line in body.splitlines())
+    return SUSPENDED_ARM.replace("BODY", clause).replace("FLAG", flag)
+
+
+@pytest.mark.parametrize(("flag", "expected"), [("true", "1\n43\n9\n"), ("false", "42\n9\n")])
+def test_assignment_before_shadow_reaches_the_suffix(tmp_path: Path, flag: str, expected: str) -> None:
+    # docs/examples/04-expert/20-effects.sl: an assignment after a suspension is kept.
+    body = """let value: int32 = 42
+if flag:
+    perform Choice.second()
+    value := value + 1
+    let value: int32 = perform Choice.second()
+    print(value)
+print(value)
+return 9"""
+    run_with_asan(tmp_path, _suspended_arm(body, flag), expected, input_data="abc\n")
+
+
+@pytest.mark.parametrize(("flag", "expected"), [("true", "inner:abc\nchanged:abc\n9\n"), ("false", "outer:abc\n9\n")])
+def test_string_assignment_before_shadow_is_owned_once(tmp_path: Path, flag: str, expected: str) -> None:
+    body = """let label: string = `outer:{text}`
+if flag:
+    perform Choice.second()
+    label := `changed:{text}`
+    let label: string = `inner:{text}`
+    print(label)
+print(label)
+return 9"""
+    run_with_asan(tmp_path, _suspended_arm(body, flag), expected, input_data="abc\n")
+
+
+@pytest.mark.parametrize(("flag", "expected"), [("true", "0:abc\n1:1:abc\n9\n"), ("false", "0:abc\n1:0:abc\n9\n")])
+def test_suffix_assigns_a_string_after_both_arms(tmp_path: Path, flag: str, expected: str) -> None:
+    body = """let label: string = `0:{text}`
+print(label)
+if flag:
+    let first: int32 = perform Choice.second()
+    label := `{first}:{text}`
+let second: int32 = perform Choice.second()
+label := `{second}:{label}`
+print(label)
+return 9"""
+    run_with_asan(tmp_path, _suspended_arm(body, flag), expected, input_data="abc\n")
+
+
+def test_shadow_of_a_captured_string_is_released_when_both_arms_return(tmp_path: Path) -> None:
+    body = """let label: string = `outer:{text}`
+let first: int32 = perform Choice.second()
+if flag:
+    let label: string = `inner:{text}`
+    let second: int32 = perform Choice.second()
+    print(label)
+    return first + second
+else:
+    return len(label)"""
+    run_with_asan(tmp_path, _suspended_arm(body, "true"), "inner:abc\n2\n", input_data="abc\n")
