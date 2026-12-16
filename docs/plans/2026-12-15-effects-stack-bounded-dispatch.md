@@ -125,23 +125,24 @@ clone still share that clone's handler environment.
   releases the original request. Cleanup therefore keeps its LIFO order and its
   count: once per clone and once per abandoned original.
 - Copies are released when a suspension leaves the handler, newest first, as
-  native unwinding did. The walk stops at copies already released, so it costs
-  one visit per resume.
+  native unwinding did. A pending resume without a continuation leaves the
+  stack at that point and releases its original request, so the `finally` of an
+  abandoned original runs before the outer handler's clause. The walk stops at
+  entries settled by an earlier suspension, so it costs one visit per resume.
 - A suspended frame forwards its cleanup contexts with
   `sigil_effect_frame_transfer_cleanup_context`.
 - `abort` discards every pending resume, including those that crossed a
   suspension. Before this plan, an abort after a suspension ended only the
   innermost level and ran the pending clause suffixes with the aborted value.
-- Clause code that needs the outcome itself does not defer its resumes: code
-  under a clause `finally`, and clause loops that resume synchronously. It
-  enters the loop through a nested native call.
+- A clause loop that resumes synchronously needs the outcome itself, so it does
+  not defer its resumes. It enters the loop through a nested native call.
 - Clone and release use the existing worklist. Frame callbacks report children
   and never visit them.
 
 ## Implementation order
 
 Each step adds its failing test first and keeps the effects suite green. Steps 1
-and 2 are implemented; the programs in the first four rows of the table now
+to 4 are implemented; the programs in the first four rows of the table now
 complete 200,000 iterations natively and 50,000 under ASan.
 
 1. **Handlers inside effectful functions.** Run a handler from the dispatch
@@ -153,12 +154,18 @@ complete 200,000 iterations natively and 50,000 under ASan.
    in `main` or another function without effects, then delete the whitelist
    and its private release list. Tests: `cps/flow/test_dispatch_stack.py` and
    the existing long-loop tests in `cps/flow/test_pure_calls_stack.py`.
-3. **Clause `match`.** Stage clauses that choose their action with a scalar
-   `match`, and the few one-action clauses whose value the staged lowering does
-   not accept (a resumed `Callable` or protocol value). They still use the
-   recursive runners, which can be deleted afterwards.
-4. **Clause `finally`.** Reify the cleanup as a pending entry that also runs on
-   abort, so protected clauses can defer their resumes.
+3. **Every other clause shape.** Lower a clause `match` on literals to
+   branches, run loops without effects in place, accept every pure value in a
+   one-action clause, and delete the recursive runners. They also lost the code
+   after a `resume` when a later operation suspended. A clause that the loop
+   cannot run is now a codegen error. Tests:
+   `cps/flow/clauses/test_dispatch_shapes.py`.
+4. **Clause `finally`.** Attach the cleanup to the pending entry, so it runs
+   when the entry is released: after its continuation, on abort, or with an
+   abandoned stack. A continuation that resumes or suspends again passes the
+   cleanup on. A protected resume always has a continuation, which keeps its
+   entry in the stack when the handler suspends. Tests:
+   `cps/flow/clauses/try_finally/test_dispatched_finally.py`.
 5. **Synchronous clause loops.** Bound nesting when the computation itself
    loops under a clause that resumes inside a loop. The number of resumes is
    exponential unless branches exit early, so this has the lowest value.
@@ -169,10 +176,11 @@ complete 200,000 iterations natively and 50,000 under ASan.
 ## Cost of forwarding
 
 Every resume by an outer handler clones the suspended frame, including its
-pending stack. A loop that forwards an operation on every iteration therefore
-does quadratic work, before and after this plan: 1,000 iterations take about
-two seconds on the development machine and 4,000 exceed 40 seconds. Depth is no
-longer the limit there, time is. Sharing the stack between clones and copying
+pending stack. Clauses that return their `resume` leave nothing in that stack.
+When the clause has code after the `resume`, a loop that forwards an operation
+on every iteration does quadratic work, before and after this plan: 1,000
+iterations take about two seconds on the development machine and 4,000 exceed
+40 seconds. Depth is no longer the limit there, time is. Sharing the stack between clones and copying
 an entry only when it is popped would fix it, but clause environments would
 first have to take the handler environment from the loop instead of owning a
 reference to it. That change is not part of this plan.

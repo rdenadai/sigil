@@ -88,7 +88,7 @@ class DispatchCPSCodegenMixin(DispatchFrameCPSCodegenMixin):
         loop = ir.Function(
             self.module, ir.FunctionType(outcome_type, (outcome_type, pointer, pointer, flag, flag)), name=name
         )
-        # Protected and looping clause code still enters the handler natively.
+        # A clause loop that resumes still enters the handler natively.
         runner = ir.Function(
             self.module,
             ir.FunctionType(outcome_type, (outcome_type, pointer) if captures else (outcome_type,)),
@@ -290,6 +290,7 @@ class DispatchCPSCodegenMixin(DispatchFrameCPSCodegenMixin):
                 self._builder.extract_value(current, 1),
             ),
         )
+        self._cps_transfer_cleanup_context(popped, continued)
         self._builder.store(continued, current_slot)
         self._builder.call(release, (popped,))
         self._builder.branch(settle)

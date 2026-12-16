@@ -278,10 +278,10 @@ supported clone-safe native value ABI. Handler-clause loops whose body resumes
 synchronously run iteratively, so long loops do not exhaust the native stack.
 A handler keeps its pending resumes on the heap, so a long loop may use
 `finally`, call other functions, forward operations, and suspend without
-exhausting the native stack. Three forms still keep native frames: clause code
-under `finally`, a clause loop that resumes while the computation itself loops,
-and long runs of iterations that do not perform. The last one completes 50,000
-iterations with the default 8 MiB stack but overflows at 200,000. The
+exhausting the native stack. Two forms still keep native frames: a clause loop
+that resumes while the computation itself loops, and long runs of iterations
+that do not perform. The last one completes 50,000 iterations with the default
+8 MiB stack but overflows at 200,000. The
 [stack-bounded dispatch plan](../plans/2026-12-15-effects-stack-bounded-dispatch.md)
 continues that work. A request that the clause has finished with, because it
 returned a `resume`, runs its `finally` when its resume completes or when the

@@ -633,7 +633,11 @@ class ClauseFlowCPSCodegenMixin(ClauseLoopCPSCodegenMixin, ClauseCallCPSCodegenM
                         self._builder.bitcast(callback, callback_type.as_pointer()), (copied, argument)
                     )
                     if deferred:
-                        if statement.type == ASTType.RETURN_STATEMENT and not owned_names:
+                        if (
+                            statement.type == ASTType.RETURN_STATEMENT
+                            and not owned_names
+                            and not self._cps_resume_protected
+                        ):
                             held = (
                                 request if owns_request else self._builder.call(self._cps_dispatch_hold(), (request,))
                             )
