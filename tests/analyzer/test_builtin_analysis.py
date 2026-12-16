@@ -161,7 +161,7 @@ def test_string_iteration_binds_single_value_as_char() -> None:
         """
         fn main() -> None:
             for value in 'abc':
-            let scalar: char = value
+                let scalar: char = value
         """
     )
 

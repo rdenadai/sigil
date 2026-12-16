@@ -87,7 +87,7 @@ def test_codegen_nested_lambda_captures_outer_capture() -> None:
     source = dedent(
         """
         fn make(offset: int32) -> Callable[int32, Callable[int32, int32]]:
-        return lambda value: int32 => (lambda item: int32 -> int32 => item + value + offset)
+            return lambda value: int32 => (lambda item: int32 -> int32 => item + value + offset)
         """
     )
     tokens = Lexer("nested_captured_lambda.sl", source.splitlines()).tokenize()
