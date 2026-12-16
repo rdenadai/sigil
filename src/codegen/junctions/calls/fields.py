@@ -6,47 +6,11 @@ from llvmlite import ir
 
 from src.analyzer.symbols import ProtocolSymbol
 from src.analyzer.types import ClassType, EntryType, GenericType, JunctionType, ProtocolType, RecordType, SemanticType
+from src.codegen.junctions.calls.shared import JunctionCallSupportCodegenMixin
 from src.parser.schema import ASTNode, ASTType
 
 
-class JunctionFieldCallsCodegenMixin:
-    def _emit_nested_junction_field_callback(self, member_type, plan, node, output_type) -> ir.Function:
-        pointer = ir.IntType(8).as_pointer()
-        index = getattr(self, "_junction_nested_field_callback_index", 0)
-        self._junction_nested_field_callback_index = index + 1
-        callback = ir.Function(
-            self.module,
-            ir.FunctionType(ir.VoidType(), (pointer.as_pointer(), pointer)),
-            name=f".sigil.junction.nested.field.{index}",
-        )
-        receiver_name = f"__nested_junction_field_{index}"
-        synthetic = ASTNode(
-            type=ASTType.CLASS_MEMBER_ACCESS,
-            value=receiver_name,
-            children=node.children,
-            metadata={"junction_member_plan": plan},
-        )
-        previous_builder = self._builder
-        previous_locals = self._locals
-        previous_types = self._local_semantic_types
-        self._analysis["node_types"][id(synthetic)] = output_type
-        try:
-            self._builder = ir.IRBuilder(callback.append_basic_block("entry"))
-            address = self._builder.load(callback.args[0])
-            self._locals = {receiver_name: self._builder.bitcast(address, self._llvm_type(member_type).as_pointer())}
-            self._local_semantic_types = {receiver_name: member_type}
-            value = self._emit_junction_member_call(synthetic)
-            self._builder.store(
-                value, self._builder.bitcast(callback.args[1], self._llvm_type(output_type).as_pointer())
-            )
-            self._builder.ret_void()
-        finally:
-            self._analysis["node_types"].pop(id(synthetic), None)
-            self._builder = previous_builder
-            self._locals = previous_locals
-            self._local_semantic_types = previous_types
-        return callback
-
+class JunctionFieldCallsCodegenMixin(JunctionCallSupportCodegenMixin):
     def _emit_junction_field_callback(
         self, receiver_type: SemanticType, member: ASTNode, result_type: SemanticType
     ) -> ir.Function:

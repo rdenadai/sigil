@@ -6,10 +6,11 @@ from llvmlite import ir
 
 from src.analyzer.symbols import ClassSymbol, VariableSymbol
 from src.analyzer.types import FunctionType, JunctionType, NONE, SemanticType
+from src.codegen.junctions.calls.shared import JunctionCallSupportCodegenMixin
 from src.parser.schema import ASTNode, ASTType
 
 
-class JunctionFunctionCallsCodegenMixin:
+class JunctionFunctionCallsCodegenMixin(JunctionCallSupportCodegenMixin):
     def _emit_distributed_call(self, node: ASTNode) -> ir.Value:
         symbol = node.metadata.get("resolved_symbol") or self._analysis["symbols"].get(str(node.value))
         result_type = self._node_semantic_type(node)

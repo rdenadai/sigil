@@ -5,10 +5,11 @@ from __future__ import annotations
 from llvmlite import ir
 
 from src.analyzer.types import FunctionType, JunctionType, NONE, SemanticType
+from src.codegen.junctions.calls.shared import JunctionCallSupportCodegenMixin
 from src.parser.schema import ASTNode, ASTType
 
 
-class JunctionClosureCallsCodegenMixin:
+class JunctionClosureCallsCodegenMixin(JunctionCallSupportCodegenMixin):
     def _emit_junction_callable_call(self, node: ASTNode) -> ir.Value:
         pointer = ir.IntType(8).as_pointer()
         symbol = node.metadata["resolved_symbol"]

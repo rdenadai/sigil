@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from llvmlite import ir
 
 from src.analyzer.types import (
@@ -29,6 +31,11 @@ from src.parser.schema import ASTNode, ASTType
 
 
 class JunctionCallSupportCodegenMixin:
+    if TYPE_CHECKING:
+        _builder: ir.IRBuilder
+        _locals: dict[str, ir.Value]
+        _local_semantic_types: dict[str, SemanticType]
+
     def _junction_receiver_slot(self, name: str, node: ASTNode | None = None) -> ir.Value | None:
         resolved = node.metadata.get("resolved_receiver_symbol") if node is not None else None
         if resolved is not None:
