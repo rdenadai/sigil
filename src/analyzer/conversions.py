@@ -7,6 +7,9 @@ the expression into an explicit conversion and code generation copies it.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from itertools import cycle
+
 from src.analyzer.base import AnalyzerBase
 from src.analyzer.types import (
     BYTE,
@@ -40,6 +43,13 @@ _SCALARS = {BYTE, INT8, INT32, INT64, FLOAT32, FLOAT64}
 _NUMBER_LITERALS = {ASTType.INTEGER_LITERAL, ASTType.FLOAT_LITERAL}
 # Integers that the floating type cannot all represent, so two of them can become one value.
 _INEXACT = {FLOAT32: {INT32, INT64}, FLOAT64: {INT64}, COMPLEX: {INT64}}
+_COLLECTION_LITERALS = {
+    ASTType.TUPLE_LITERAL,
+    ASTType.LIST_LITERAL,
+    ASTType.ARRAY_LITERAL,
+    ASTType.SET_LITERAL,
+    ASTType.MAP_LITERAL,
+}
 _ELEMENT_OPERATIONS = {
     "array.contains",
     "array.set",
@@ -48,6 +58,19 @@ _ELEMENT_OPERATIONS = {
     "map.set",
     "set.contains",
 }
+
+
+def _literal_elements(node: ASTNode, kind: SemanticType | None) -> Iterator[tuple[ASTNode, SemanticType]]:
+    """Pair each value written in a collection literal with the type its slot declares."""
+    if node.type == ASTType.TUPLE_LITERAL and isinstance(kind, TupleType):
+        yield from zip(node.children, cycle(kind.elements) if kind.variadic else kind.elements)
+    elif node.type == ASTType.MAP_LITERAL and isinstance(kind, MapType):
+        for entry in node.children:
+            yield from zip(entry.children, (kind.key, kind.value))
+    elif isinstance(kind, (CollectionType, ArrayType)):
+        # A spread contributes elements, so its source is declared with the whole type.
+        for child in node.children:
+            yield child, kind if child.type == ASTType.SPREAD_EXPRESSION else kind.element
 
 
 def stores_elements(operation: str) -> bool:
@@ -158,6 +181,24 @@ def merges_keys(target: SemanticType, source: SemanticType) -> bool:
 
 class ConversionAnalyzerMixin(AnalyzerBase):
     """Rewrites expressions whose storage does not match their declared type."""
+
+    def _declare_wide_literal(self, node: ASTNode, kind: SemanticType | None) -> None:
+        """Let an integer literal take the floating type its value is declared with."""
+        while isinstance(kind, OptionType):
+            kind = kind.inner
+        if node.type in {ASTType.NAMED_ARGUMENT, ASTType.SPREAD_EXPRESSION}:
+            self._declare_wide_literal(node.children[0], kind)
+        elif node.type == ASTType.TERNARY_EXPRESSION:
+            for branch in node.children[1:]:
+                self._declare_wide_literal(branch, kind)
+        elif node.type in _COLLECTION_LITERALS:
+            for element, element_type in _literal_elements(node, kind):
+                self._declare_wide_literal(element, element_type)
+        elif kind in {FLOAT32, FLOAT64}:
+            while node.type == ASTType.UNARY_EXPRESSION:
+                node.metadata["declared_literal_type"] = kind
+                node = node.children[0]
+            node.metadata["declared_literal_type"] = kind
 
     def _convert_storage(
         self, node: ASTNode, target: SemanticType, *, element: bool = False, key: bool = False

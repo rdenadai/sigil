@@ -76,6 +76,7 @@ class DestructuringAnalyzerMixin:
                 setattr(self, "_expected_expression_type", left_type.inner)
                 current = fallback
             else:
+                self._declare_wide_literal(current, getattr(self, "_expected_expression_type"))
                 right = self._safe_visit(current)
             for current, kind, before, fields in reversed(frames):
                 setattr(self, "_expected_expression_type", kind)

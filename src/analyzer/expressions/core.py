@@ -949,6 +949,7 @@ class ExpressionAnalyzerMixin(
                         else None
                     )
                     self._expected_expression_type = spread_expected  # type: ignore[assignment]
+                    self._declare_wide_literal(child, self._expected_expression_type)
                     try:
                         self._safe_visit(child)
                     finally:

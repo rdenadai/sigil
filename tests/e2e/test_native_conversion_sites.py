@@ -219,6 +219,32 @@ def test_every_position_converts_to_the_declared_type(tmp_path, source: str, exp
     run_with_asan(tmp_path, source, expected)
 
 
+def test_wide_literal_takes_the_floating_type_inside_collections(tmp_path) -> None:
+    run_with_asan(
+        tmp_path,
+        """fn first(values: list[float64]) -> float64:
+    return values.get(0)
+
+fn sum(left: float64, right: float64) -> float64:
+    return left + right
+
+fn main() -> None:
+    let missing: Option[float64] = None
+    let nested: list[list[float64]] = [[9223372036854775808]]
+    let named: map[string, list[float64]] = {'a': [9223372036854775808, 1]}
+    let spread: list[float64] = [...[9223372036854775808], 1]
+    print(first([9223372036854775808]))
+    print(first(...([9223372036854775808],)))
+    print(sum(9223372036854775808, ...(-9223372036854775809,)))
+    print(missing ?? 9223372036854775808)
+    print(first(nested.get(0)))
+    print(first(named.get('a', [0.0])))
+    print(spread)
+""",
+        "9.22337e+18\n9.22337e+18\n0\n9.22337e+18\n9.22337e+18\n9.22337e+18\n[9.22337e+18, 1]\n",
+    )
+
+
 def test_module_variable_assignment_converts(tmp_path) -> None:
     (tmp_path / "state.sl").write_text(
         "export let shared: list[int64] = [1]\nexport fn size() -> int64:\n    return len(shared)\n", encoding="utf-8"

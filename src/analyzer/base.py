@@ -1265,21 +1265,6 @@ class AnalyzerBase(NodeVisitor):
         self._declare_wide_literal(node, kind)
         return self._visit_expecting(node, kind) if self._selects_generic_class(kind) else self._safe_visit(node)
 
-    def _declare_wide_literal(self, node: ASTNode, kind: SemanticType | None) -> None:
-        """Let an integer literal take the floating type its value is declared with."""
-        while isinstance(kind, OptionType):
-            kind = kind.inner
-        if node.type == ASTType.NAMED_ARGUMENT:
-            self._declare_wide_literal(node.children[0], kind)
-        elif node.type == ASTType.TERNARY_EXPRESSION:
-            for branch in node.children[1:]:
-                self._declare_wide_literal(branch, kind)
-        elif kind in {FLOAT32, FLOAT64}:
-            while node.type == ASTType.UNARY_EXPRESSION:
-                node.metadata["declared_literal_type"] = kind
-                node = node.children[0]
-            node.metadata["declared_literal_type"] = kind
-
     def _visit_expecting(self, node: ASTNode, kind: SemanticType | None) -> Any:
         """Visit a value with its declared type as the expected one."""
         self._declare_wide_literal(node, kind)
