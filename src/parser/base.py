@@ -184,14 +184,25 @@ class ParserBase:
                 depth -= 1
 
     def _synchronize_nested_block(self, target_depth: int) -> None:
-        """Skip a malformed nested block, leaving the cursor on the next NEWLINE.
+        """Skip the indented body of a malformed nested statement, if present.
 
-        Tracks INDENT/DEDENT so we don't accidentally exit the enclosing
-        block. Stops once depth is back at or below ``target_depth``, then
-        advances one more token if it's a NEWLINE so the caller can resume
-        parsing siblings without re-triggering the malformed block.
+        When recovery starts in the header, look for the body's INDENT
+        after the line break. Without one, leave the line break for the
+        caller so a sibling statement or enclosing DEDENT stays untouched.
         """
         depth = self._indentation_depth()
+        if depth <= target_depth:
+            if getattr(self._previous_token(), "type", None) == TokenIndentation.DEDENT:
+                return
+            self._synchronize()
+            header_end = self.pos
+            while self._accept({TokenIndentation.NEWLINE}):
+                pass
+            if not self._accept({TokenIndentation.INDENT}):
+                self.pos = header_end
+                return
+            depth += 1
+
         while (token := self._current_token()) is not None:
             if token.type == TokenIndentation.EOF:
                 return

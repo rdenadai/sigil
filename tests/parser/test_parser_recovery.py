@@ -8,6 +8,8 @@ inside function bodies are skipped past their own statement boundary;
 the surrounding function is preserved so siblings stay in scope.
 """
 
+import pytest
+
 from conftest import find_all
 from src.lexer import Lexer
 from src.parser import ASTType, Parser
@@ -136,3 +138,38 @@ def test_valid_nested_block_keeps_siblings() -> None:
     main_body_names = [getattr(c.value, "name", "") for c in mains[0].children]
     # The conditional statement has no ``name`` attribute; the sibling ``ok`` does.
     assert main_body_names.count("ok") == 1
+
+
+def test_function_without_indented_body_keeps_next_function() -> None:
+    parser, group = _parse("fn broken():\n    # Missing body\n\nfn sibling():\n    return\n")
+
+    assert group is not None
+    assert len(group.exceptions) == 1
+    assert "INDENT" in str(group.exceptions[0])
+    assert [node.value.name for node in parser.ast["body"]] == ["sibling"]
+
+
+@pytest.mark.parametrize(
+    "header",
+    ["if true:", "loop:", "for item in items:", "try:", "if true:\n        return\n    else:", "fn nested():"],
+)
+def test_nested_block_without_indent_keeps_sibling_statements(header: str) -> None:
+    parser, group = _parse(f"fn main():\n    {header}\n    call()\n    let kept = 1\nfn sibling():\n    return\n")
+
+    assert group is not None
+    assert len(group.exceptions) == 1
+    assert "INDENT" in str(group.exceptions[0])
+    main, sibling = parser.ast["body"]
+    assert sibling.value.name == "sibling"
+    assert [node.type for node in main.children] == [ASTType.CALL_EXPRESSION, ASTType.VARIABLE_DECLARATION]
+
+
+def test_nested_block_without_indent_preserves_enclosing_dedent() -> None:
+    parser, group = _parse("fn main():\n    if true:\nfn sibling():\n    return\n")
+
+    assert group is not None
+    assert len(group.exceptions) == 1
+    assert "INDENT" in str(group.exceptions[0])
+    main, sibling = parser.ast["body"]
+    assert main.children == []
+    assert sibling.value.name == "sibling"
