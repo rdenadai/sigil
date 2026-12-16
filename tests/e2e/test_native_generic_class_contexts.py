@@ -53,6 +53,9 @@ fn main() -> None:
     let l: list[Box[int64]] = [Box(3)]
     for b in l:
         print(b.v)
+    let joined: list[Box[int64]] = [...[Box(7)], Box(8)]
+    for b in joined:
+        print(b.v)
     let k = 'k'
     let m: map[string, Box[int64]] = {k: Box(4)}
     print(len(m))
@@ -60,7 +63,7 @@ fn main() -> None:
     let a: array[Box[int64], 1] = ![Box(6)]
     print(a.get(0).v)
 """,
-            "3\n1\n6\n",
+            "3\n7\n8\n1\n6\n",
             id="collections",
         ),
         pytest.param(
