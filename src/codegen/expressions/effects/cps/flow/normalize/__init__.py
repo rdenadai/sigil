@@ -758,7 +758,9 @@ class NormalizeCPSCodegenMixin(StatementCPSCodegenMixin):
         if expression.type == ASTType.RECORD_LITERAL and self._cps_supported_operation_result(result_type):
             if not any(child.type == ASTType.SPREAD_EXPRESSION for child in expression.children):
                 supplied = {str(child.value) for child in expression.children}
-                if supplied != set(self._record_field_types[self._record_layout_name(result_type)]):
+                # A generic template has no layout of its own; its specializations are checked when emitted.
+                fields = self._record_field_types.get(self._record_layout_name(result_type))
+                if fields is not None and supplied != set(fields):
                     return None
             children = [
                 child.children[0]

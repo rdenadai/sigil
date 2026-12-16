@@ -14,6 +14,7 @@ from src.analyzer.types import (
     UnionType,
     can_assign,
 )
+from src.codegen.expressions.effects.worklist import CLONE, RELEASE
 from src.parser.schema import ASTNode, ASTType
 
 from .calls import ClauseCallCPSCodegenMixin
@@ -35,45 +36,6 @@ class ClauseFlowCPSCodegenMixin(ClauseLoopCPSCodegenMixin, ClauseCallCPSCodegenM
             and argument.type == ASTType.TUPLE_LITERAL
             and can_assign(expected_type, argument_type)
         )
-
-    def _cps_finish_scalar_handler(self, action, resume_with, result_type, outcome_type, request, release, owned=()):
-        result = (
-            resume_with(action.children[0])
-            if action.type == ASTType.RESUME_EXPRESSION
-            else self._cps_resume_value(action.children[0], result_type)
-            if action.type == ASTType.ABORT_EXPRESSION
-            else self._cps_resume_value(action, result_type)
-            if self._type_ops_contains_complex(result_type)
-            else self._emit_none_clause_result(action)
-        )
-        returned = action.children[0] if action.type == ASTType.ABORT_EXPRESSION else action
-        if action.type != ASTType.RESUME_EXPRESSION and result.type != self._llvm_type(result_type):
-            result = self._coerce_option_payload(result, result_type, source_type=self._node_semantic_type(returned))
-        if (
-            action.type != ASTType.RESUME_EXPRESSION
-            and not self._type_ops_contains_complex(result_type)
-            and self._cps_owned_value_type(result_type)
-            and self._effect_value_is_borrowed_as(returned, result_type)
-        ):
-            self._retain_managed(result, result_type)
-        for slot, kind in reversed(owned):
-            self._release_expression_temporary(self._builder.load(slot), kind)
-        self._builder.call(release, (request,))
-        outcome = ir.Constant(outcome_type, None)
-        if action.type == ASTType.ABORT_EXPRESSION:
-            outcome = self._builder.insert_value(outcome, ir.Constant(ir.IntType(8), 2), 0)
-        self._builder.ret(self._builder.insert_value(outcome, result, 1))
-
-    def _cps_clause_bind_owned_destructuring(self, statement, owned):
-        tracking = self._save_managed_tracking()
-        try:
-            self._emit_destructuring(statement)
-            for name in self._pattern_binding_names(statement.children[1]):
-                kind = self._local_semantic_types[name]
-                if self._cps_frame_has_managed_values((kind,)):
-                    owned.append((self._locals[name], kind))
-        finally:
-            self._restore_managed_tracking(tracking)
 
     def _cps_clause_conditional_arms(self, statement, remainder=()):
         arms = self._cps_conditional_arms(statement)
@@ -111,51 +73,6 @@ class ClauseFlowCPSCodegenMixin(ClauseLoopCPSCodegenMixin, ClauseCallCPSCodegenM
                 return False
         return True
 
-    def _cps_clause_emit_conditional(
-        self, statement, runner, resume_with, result_type, outcome_type, request, release, remainder=(), owned=()
-    ):
-        arms = self._cps_clause_conditional_arms(statement, remainder)
-        taken = runner.append_basic_block("clause_taken")
-        skipped = runner.append_basic_block("clause_skipped")
-        self._builder.cbranch(self._emit_expression(arms[0].value), taken, skipped)
-        for arm, block in zip(arms, (taken, skipped), strict=True):
-            self._builder.position_at_end(block)
-            saved_locals, saved_types = self._locals, self._local_semantic_types
-            owned_count = len(owned)
-            self._locals, self._local_semantic_types = dict(saved_locals), dict(saved_types)
-            try:
-                for declaration in arm.children[:-1]:
-                    if declaration.type == ASTType.DESTRUCTURING_DECLARATION:
-                        self._cps_clause_bind_owned_destructuring(declaration, owned)
-                        continue
-                    if declaration.type not in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}:
-                        self._cps_clause_step(declaration, resume_with)
-                        continue
-                    initial = declaration.children[0]
-                    value = (
-                        resume_with(initial.children[0])
-                        if initial.type == ASTType.RESUME_EXPRESSION
-                        else self._emit_expression(initial)
-                    )
-                    local = self._entry_alloca(value.type, declaration.value.name)
-                    self._builder.store(value, local)
-                    self._locals[declaration.value.name] = local
-                    self._local_semantic_types[declaration.value.name] = result_type
-                    if self._type_ops_contains_complex(result_type):
-                        owned.append((local, result_type))
-                terminal = arm.children[-1]
-                if terminal.type == ASTType.CONDITIONAL_STATEMENT:
-                    self._cps_clause_emit_conditional(
-                        terminal, runner, resume_with, result_type, outcome_type, request, release, owned=owned
-                    )
-                    continue
-                action = terminal.children[0] if terminal.type == ASTType.RETURN_STATEMENT else terminal
-                self._cps_finish_scalar_handler(action, resume_with, result_type, outcome_type, request, release, owned)
-            finally:
-                if len(owned) > owned_count:
-                    del owned[owned_count:]
-                self._locals, self._local_semantic_types = saved_locals, saved_types
-
     def _cps_clause_branch_step_supported(self, statement, result_type, operation_type):
         if statement.type == ASTType.DESTRUCTURING_DECLARATION:
             return (
@@ -183,97 +100,12 @@ class ClauseFlowCPSCodegenMixin(ClauseLoopCPSCodegenMixin, ClauseCallCPSCodegenM
             and self._handle_computation_is_pure(statement)
         )
 
-    def _cps_clause_scalar_match(self, statement, result_type, operation_type):
-        if statement.type == ASTType.RETURN_STATEMENT and statement.children:
-            statement = statement.children[0]
-        return (
-            statement.type in {ASTType.MATCH_STATEMENT, ASTType.MATCH_EXPRESSION}
-            and self._cps_scalar_type(result_type)
-            and self._cps_scalar_type(self._node_semantic_type(statement.value))
-            and self._handle_computation_is_pure(statement.value)
-            and bool(statement.children)
-            and all(
-                arm.children[0].type in {ASTType.BOOLEAN_LITERAL, ASTType.INTEGER_LITERAL, ASTType.WILDCARD_PATTERN}
-                and (
-                    len(arm.children) == 2
-                    or len(arm.children) == 3
-                    and self._handle_computation_is_pure(arm.children[1])
-                )
-                and (
-                    arm.children[-1].type == ASTType.RESUME_EXPRESSION
-                    and self._cps_clause_value_supported(arm.children[-1].children[0], operation_type)
-                    or arm.children[-1].type == ASTType.ABORT_EXPRESSION
-                    and self._node_semantic_type(arm.children[-1].children[0]) == result_type
-                    and self._handle_computation_is_pure(arm.children[-1].children[0])
-                    or self._handle_computation_is_pure(arm.children[-1])
-                    and (
-                        self._node_semantic_type(arm.children[-1]) == NONE
-                        or self._cps_scalar_type(self._node_semantic_type(arm.children[-1]))
-                        or statement.type == ASTType.MATCH_STATEMENT
-                        and arm.children[-1].type == ASTType.CALL_EXPRESSION
-                        and self._cps_supported_operation_result(self._node_semantic_type(arm.children[-1]))
-                    )
-                )
-                for arm in statement.children
-            )
-        )
-
     def _cps_clause_return_match(self, statement):
         return (
             statement.type == ASTType.RETURN_STATEMENT
             and bool(statement.children)
             and statement.children[0].type == ASTType.MATCH_EXPRESSION
         )
-
-    def _cps_clause_emit_match(self, statement, runner, resume_with, request, release):
-        return_result = self._cps_clause_return_match(statement)
-        if return_result:
-            statement = statement.children[0]
-        subject = self._emit_expression(statement.value)
-        done = runner.append_basic_block("clause_match_done") if not return_result else None
-        has_fallthrough = False
-        subject_type = self._node_semantic_type(statement.value)
-        for arm in statement.children:
-            matched = runner.append_basic_block("clause_match_arm")
-            skipped = runner.append_basic_block("clause_match_next")
-            self._builder.cbranch(self._emit_match_pattern(arm.children[0], subject, subject_type), matched, skipped)
-            self._builder.position_at_end(matched)
-            if len(arm.children) == 3:
-                passed = runner.append_basic_block("clause_match_guard")
-                self._builder.cbranch(self._emit_expression(arm.children[1]), passed, skipped)
-                self._builder.position_at_end(passed)
-            action = arm.children[-1]
-            if action.type == ASTType.ABORT_EXPRESSION:
-                self._cps_finish_scalar_handler(
-                    action,
-                    resume_with,
-                    self._node_semantic_type(action.children[0]),
-                    runner.function_type.return_type,
-                    request,
-                    release,
-                )
-                self._builder.position_at_end(skipped)
-                continue
-            elif action.type == ASTType.RESUME_EXPRESSION:
-                value = resume_with(action.children[0])
-            else:
-                value = self._emit_expression(action)
-            if return_result:
-                self._builder.call(release, (request,))
-                self._builder.ret(
-                    self._builder.insert_value(ir.Constant(runner.function_type.return_type, None), value, 1)
-                )
-            elif not self._builder.block.is_terminated:
-                if action.type == ASTType.CALL_EXPRESSION:
-                    self._release_managed(value, self._node_semantic_type(action))
-                self._builder.branch(done)
-                has_fallthrough = True
-            self._builder.position_at_end(skipped)
-        self._builder.unreachable()
-        if done is not None:
-            self._builder.position_at_end(done)
-            if not has_fallthrough:
-                self._builder.unreachable()
 
     def _cps_clause_binding_supported(self, statement, result_type, operation_type):
         initial = statement.children[0]
@@ -290,30 +122,18 @@ class ClauseFlowCPSCodegenMixin(ClauseLoopCPSCodegenMixin, ClauseCallCPSCodegenM
             and self._handle_computation_is_pure(initial)
         )
 
-    def _cps_clause_emit_loop(self, statement, runner, resume_with):
-        previous_resume = getattr(self, "_active_cps_resume", None)
-        self._active_cps_resume = resume_with
-        try:
-            self._emit_for(statement, runner.name)
-        finally:
-            self._active_cps_resume = previous_resume
-
-    def _cps_clause_step_before_end(self, statement, clause):
-        return statement is not clause.children[-1] and (
-            statement.type in {ASTType.CALL_EXPRESSION, ASTType.RESUME_EXPRESSION}
-            or self._effect_list_append_is_pure(statement)
-            or self._cps_clause_scalar_assignment(statement)
-            or self._cps_clause_pure_assert(statement)
-        )
-
     def _cps_clause_step(self, statement, resume_with):
         if statement.type == ASTType.RESUME_EXPRESSION:
             value = resume_with(statement.children[0])
-            self._release_managed(value, self._node_semantic_type(statement))
+            self._cps_clause_release(value, self._node_semantic_type(statement))
         elif statement.type == ASTType.ASSIGNMENT_EXPRESSION:
             self._emit_assignment(statement)
         elif statement.type == ASTType.ASSERT_STATEMENT:
             self._emit_assert(statement)
+        elif statement.type == ASTType.FOR_STATEMENT:
+            self._emit_for(statement, self._builder.function.name)
+        elif statement.type == ASTType.LOOP_STATEMENT:
+            self._emit_loop(statement, self._builder.function.name)
         else:
             value = self._emit_expression(statement)
             self._release_managed(value, self._node_semantic_type(statement))
@@ -380,10 +200,14 @@ class ClauseFlowCPSCodegenMixin(ClauseLoopCPSCodegenMixin, ClauseCallCPSCodegenM
                 if not self._cps_clause_call_statement_supported(statement):
                     return False
             elif statement.type == ASTType.FOR_STATEMENT:
-                if not self._cps_clause_loop_flow_supported(statement, clause, bound):
+                if not self._cps_clause_native_loop(statement) and not self._cps_clause_loop_flow_supported(
+                    statement, clause, bound
+                ):
                     return False
             elif statement.type == ASTType.LOOP_STATEMENT:
-                if not self._cps_clause_condition_loop_supported(statement, clause, bound):
+                if not self._cps_clause_native_loop(statement) and not self._cps_clause_condition_loop_supported(
+                    statement, clause, bound
+                ):
                     return False
             elif statement.type == ASTType.RESUME_EXPRESSION:
                 if not statement.children or not self._handle_computation_is_pure(statement.children[0]):
@@ -400,7 +224,7 @@ class ClauseFlowCPSCodegenMixin(ClauseLoopCPSCodegenMixin, ClauseCallCPSCodegenM
                 continue
             elif self._cps_clause_perform_statement_supported(statement):
                 continue
-            elif self._cps_clause_assignment_supported(statement, bound):
+            elif self._cps_clause_assignment_supported(statement, bound) or self._cps_clause_pure_step(statement):
                 continue
             elif statement.type not in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION} or (
                 not statement.children or statement.children[0].type != ASTType.RESUME_EXPRESSION
@@ -455,31 +279,47 @@ class ClauseFlowCPSCodegenMixin(ClauseLoopCPSCodegenMixin, ClauseCallCPSCodegenM
         try:
             self._builder = ir.IRBuilder(retain.append_basic_block("entry"))
             frame = self._builder.bitcast(retain.args[0], frame_type.as_pointer())
+            actions = []
+            held = []
             for index in owned_indices:
                 slot = self._builder.gep(frame, (zero, ir.Constant(integer, index)))
-                retain_action = hold if index in held_indices else clone
-                self._builder.store(self._builder.call(retain_action, (self._builder.load(slot),)), slot)
-            for index, semantic_type in (managed_indices or {}).items():
-                slot = self._builder.gep(frame, (zero, ir.Constant(integer, index)))
                 value = self._builder.load(slot)
-                if deep_copy_complex and self._type_ops_contains_complex(semantic_type):
-                    self._builder.store(self._acquire_value(value, semantic_type), slot)
+                if index in held_indices:
+                    held.append((value, slot))
                 else:
-                    self._retain_managed(value, semantic_type)
+                    actions.append((value, slot, CLONE))
+
+            def retain_immediate():
+                for value, slot in held:
+                    self._builder.store(self._builder.call(hold, (value,)), slot)
+                for index, semantic_type in (managed_indices or {}).items():
+                    slot = self._builder.gep(frame, (zero, ir.Constant(integer, index)))
+                    value = self._builder.load(slot)
+                    if deep_copy_complex and self._type_ops_contains_complex(semantic_type):
+                        self._builder.store(self._acquire_value(value, semantic_type), slot)
+                    else:
+                        self._retain_managed(value, semantic_type)
+
+            self._emit_cps_frame_actions(actions, retain_immediate)
             self._builder.ret_void()
 
             self._builder = ir.IRBuilder(drop.append_basic_block("entry"))
             frame = self._builder.bitcast(drop.args[0], frame_type.as_pointer())
-            for index in owned_indices:
-                slot = self._builder.gep(frame, (zero, ir.Constant(integer, index)))
-                self._builder.call(release, (self._builder.load(slot),))
-            for index, semantic_type in (managed_indices or {}).items():
-                slot = self._builder.gep(frame, (zero, ir.Constant(integer, index)))
-                value = self._builder.load(slot)
-                if deep_copy_complex and self._type_ops_contains_complex(semantic_type):
-                    self._release_typeops_value(value, semantic_type)
-                else:
-                    self._release_managed(value, semantic_type)
+            actions = [
+                (self._builder.load(self._builder.gep(frame, (zero, ir.Constant(integer, index)))), None, RELEASE)
+                for index in owned_indices
+            ]
+
+            def release_immediate():
+                for index, semantic_type in (managed_indices or {}).items():
+                    slot = self._builder.gep(frame, (zero, ir.Constant(integer, index)))
+                    value = self._builder.load(slot)
+                    if deep_copy_complex and self._type_ops_contains_complex(semantic_type):
+                        self._release_typeops_value(value, semantic_type)
+                    else:
+                        self._release_managed(value, semantic_type)
+
+            self._emit_cps_frame_actions(actions, release_immediate)
             self._builder.ret_void()
         finally:
             self._builder = saved_builder
@@ -726,6 +566,7 @@ class ClauseFlowCPSCodegenMixin(ClauseLoopCPSCodegenMixin, ClauseCallCPSCodegenM
         owned_names=frozenset(),
         handler_environment=None,
         on_fallthrough=None,
+        on_continue=None,
         on_break=None,
         loop_keys=None,
         precomputed_resume=None,
@@ -755,6 +596,7 @@ class ClauseFlowCPSCodegenMixin(ClauseLoopCPSCodegenMixin, ClauseCallCPSCodegenM
                     owned_names=owned_names,
                     handler_environment=handler_environment,
                     on_fallthrough=on_fallthrough,
+                    on_continue=on_continue,
                     on_break=on_break,
                     loop_keys=loop_keys,
                     precomputed_resume=precomputed_resume,
@@ -816,10 +658,7 @@ class ClauseFlowCPSCodegenMixin(ClauseLoopCPSCodegenMixin, ClauseCallCPSCodegenM
                 if destructuring:
                     owned_names = self._cps_release_destructuring_source(statement, owned_names)
                 owned = owned_names | {
-                    name
-                    for name in names
-                    if self._cps_owned_value_type(self._local_semantic_types[name])
-                    or self._type_ops_contains_complex(self._local_semantic_types[name])
+                    name for name in names if self._cps_clause_owns(self._local_semantic_types[name])
                 }
                 scope_exit = ASTNode(ASTType.RETURN_STATEMENT, metadata={"cps_match_scope_exit": (names, aliases)})
                 remaining = list(statements[index + 1 :])
@@ -872,14 +711,17 @@ class ClauseFlowCPSCodegenMixin(ClauseLoopCPSCodegenMixin, ClauseCallCPSCodegenM
                     on_fallthrough=(
                         (lambda managed, owned: exit_loop(on_fallthrough, managed, owned)) if on_fallthrough else None
                     ),
+                    on_continue=(
+                        (lambda managed, owned: exit_loop(on_continue, managed, owned)) if on_continue else None
+                    ),
                     on_break=(lambda managed, owned: exit_loop(on_break, managed, owned)) if on_break else None,
                     loop_keys=loop_keys,
                 )
             if statement.type in {ASTType.BREAK_STATEMENT, ASTType.CONTINUE_STATEMENT}:
-                return self._cps_clause_loop_exit(statement, on_break, on_fallthrough, managed_names, owned_names)
+                return self._cps_clause_loop_exit(statement, on_break, on_continue, managed_names, owned_names)
             if self._cps_clause_pure_binding(statement):
                 kind = self._emit_cps_clause_pure_binding(statement)
-                if self._cps_owned_value_type(kind):
+                if self._cps_clause_owns(kind):
                     owned_names = owned_names | {statement.value.name}
                 continue
             if self._cps_clause_perform_statement_supported(statement):
@@ -895,6 +737,7 @@ class ClauseFlowCPSCodegenMixin(ClauseLoopCPSCodegenMixin, ClauseCallCPSCodegenM
                     owned_names=owned_names,
                     discard=True,
                     on_fallthrough=on_fallthrough,
+                    on_continue=on_continue,
                     on_break=on_break,
                     loop_keys=loop_keys,
                 )
@@ -917,6 +760,7 @@ class ClauseFlowCPSCodegenMixin(ClauseLoopCPSCodegenMixin, ClauseCallCPSCodegenM
                     managed_names=managed_names,
                     owned_names=owned_names,
                     on_fallthrough=on_fallthrough,
+                    on_continue=on_continue,
                     on_break=on_break,
                     loop_keys=loop_keys,
                 )
@@ -959,29 +803,28 @@ class ClauseFlowCPSCodegenMixin(ClauseLoopCPSCodegenMixin, ClauseCallCPSCodegenM
                     managed_names=managed_names,
                     owned_names=owned_names,
                     on_fallthrough=on_fallthrough,
+                    on_continue=on_continue,
                     on_break=on_break,
                     loop_keys=loop_keys,
                 )
             if statement.type == ASTType.ABORT_EXPRESSION:
                 result_type = self._cps_clause_result_type
                 value = self._cps_resume_value(statement.children[0], result_type)
-                if self._cps_owned_value_type(result_type) and self._effect_value_is_borrowed_as(
-                    statement.children[0], result_type
+                if (
+                    self._cps_owned_value_type(result_type)
+                    and not self._type_ops_contains_complex(result_type)
+                    and self._effect_value_is_borrowed_as(statement.children[0], result_type)
                 ):
                     self._retain_managed(value, result_type)
                 for name in owned_names:
                     kind = self._local_semantic_types[name]
-                    value_to_release = self._builder.load(self._locals[name])
-                    if self._type_ops_contains_complex(kind):
-                        self._release_typeops_value(value_to_release, kind)
-                    else:
-                        self._release_managed(value_to_release, kind)
+                    self._cps_clause_release(self._builder.load(self._locals[name]), kind)
                 if owns_request:
                     self._builder.call(release, (request,))
                 result = self._builder.insert_value(ir.Constant(outcome_type, None), ir.Constant(ir.IntType(8), 2), 0)
                 return self._builder.insert_value(result, value, 1)
-            if statement.type == ASTType.ASSIGNMENT_EXPRESSION:
-                self._emit_assignment(statement)
+            if statement.type == ASTType.ASSIGNMENT_EXPRESSION or self._cps_clause_pure_step(statement):
+                self._cps_clause_step(statement, None)
                 continue
             if statement.type == ASTType.TRY_STATEMENT:
                 return self._emit_cps_clause_stage(
@@ -994,6 +837,7 @@ class ClauseFlowCPSCodegenMixin(ClauseLoopCPSCodegenMixin, ClauseCallCPSCodegenM
                     owned_names=owned_names,
                     handler_environment=handler_environment,
                     on_fallthrough=on_fallthrough,
+                    on_continue=on_continue,
                     on_break=on_break,
                     loop_keys=loop_keys,
                 )
@@ -1021,12 +865,9 @@ class ClauseFlowCPSCodegenMixin(ClauseLoopCPSCodegenMixin, ClauseCallCPSCodegenM
                     managed_names=managed_names,
                     owned_names=owned_names,
                 )
-            if statement.type == ASTType.CALL_EXPRESSION:
-                value = self._emit_expression(statement)
-                self._release_managed(value, self._node_semantic_type(statement))
-                continue
             action = statement if statement.type == ASTType.RESUME_EXPRESSION else statement.children[0]
             if action.type == ASTType.RESUME_EXPRESSION:
+                deferred = precomputed_resume is None and self._cps_resume_request is not None
                 if precomputed_resume is None:
                     operation_type = self._cps_clause_operation_type
                     argument = self._cps_resume_value(action.children[0], operation_type)
@@ -1038,25 +879,34 @@ class ClauseFlowCPSCodegenMixin(ClauseLoopCPSCodegenMixin, ClauseCallCPSCodegenM
                     resumed = self._builder.call(
                         self._builder.bitcast(callback, callback_type.as_pointer()), (copied, argument)
                     )
-                    routed = self._builder.call(
-                        runner, (resumed, handler_environment) if handler_environment is not None else (resumed,)
-                    )
-                    self._builder.call(release, (copied,))
+                    if deferred:
+                        if (
+                            statement.type == ASTType.RETURN_STATEMENT
+                            and not owned_names
+                            and not self._cps_resume_protected
+                        ):
+                            held = (
+                                request if owns_request else self._builder.call(self._cps_dispatch_hold(), (request,))
+                            )
+                            return self._cps_request_resume(resumed, copied, request=held)
+                    else:
+                        routed = self._builder.call(
+                            runner, (resumed, handler_environment) if handler_environment is not None else (resumed,)
+                        )
+                        self._builder.call(release, (copied,))
                 else:
                     routed = precomputed_resume
-                captures = [(name, self._builder.load(slot)) for name, slot in self._locals.items()]
+                captures = [
+                    (name, self._builder.load(slot), self._local_semantic_types.get(name))
+                    for name, slot in self._locals.items()
+                ]
                 shared_names = self._cps_shared_capture_names()
-                managed_captures = {
-                    offset: self._local_semantic_types[name]
-                    for offset, (name, _) in enumerate(captures, start=1)
-                    if name in managed_names | owned_names
-                    and self._cps_owned_value_type(self._local_semantic_types[name])
-                }
+                captured, managed_captures = self._cps_clause_frame_captures(captures, managed_names, owned_names, 1)
                 hold = self.module.globals.get("sigil_effect_frame_hold") or ir.Function(
                     self.module, ir.FunctionType(pointer, (pointer,)), name="sigil_effect_frame_hold"
                 )
                 held = request if owns_request else self._builder.call(hold, (request,))
-                values = (held, *(value for _, value in captures))
+                values = (held, *captured)
                 if handler_environment is not None:
                     retain_environment = hold if getattr(self, "_cps_shared_handler", None) else clone
                     values += (self._builder.call(retain_environment, (handler_environment,)),)
@@ -1066,10 +916,8 @@ class ClauseFlowCPSCodegenMixin(ClauseLoopCPSCodegenMixin, ClauseCallCPSCodegenM
                     f"{runner.name}.clause.env.{len(self.module.globals)}",
                     held_indices=(0,),
                     managed_indices=managed_captures,
+                    deep_copy_complex=True,
                 )
-                for name, value in captures:
-                    if name in managed_names:
-                        self._retain_managed(value, self._local_semantic_types[name])
                 continuation = ir.Function(
                     self.module,
                     ir.FunctionType(outcome_type, (pointer, outcome_type.elements[1])),
@@ -1088,7 +936,7 @@ class ClauseFlowCPSCodegenMixin(ClauseLoopCPSCodegenMixin, ClauseCallCPSCodegenM
                         if handler_environment is not None
                         else None
                     )
-                    for offset, (name, _) in enumerate(captures, start=1):
+                    for offset, (name, _, _) in enumerate(captures, start=1):
                         self._locals[name] = self._builder.gep(env, (zero, ir.Constant(integer, offset)))
                         self._local_semantic_types[name] = saved_types[name]
                     self._cps_rebind_shared_captures(restored_handler, shared_names)
@@ -1112,7 +960,7 @@ class ClauseFlowCPSCodegenMixin(ClauseLoopCPSCodegenMixin, ClauseCallCPSCodegenM
                         remaining = statements[index + 1 :]
                         owned = (
                             frozenset({statement.value.name})
-                            if self._cps_owned_value_type(self._node_semantic_type(statement))
+                            if self._cps_clause_owns(destination_type)
                             else frozenset()
                         )
                         result = self._emit_cps_clause_stage(
@@ -1122,16 +970,17 @@ class ClauseFlowCPSCodegenMixin(ClauseLoopCPSCodegenMixin, ClauseCallCPSCodegenM
                             layouts,
                             owns_request=False,
                             managed_names=frozenset(
-                                name for name, _ in captures if name in managed_names | owned_names
+                                name for name, _, _ in captures if name in managed_names | owned_names
                             ),
                             owned_names=owned,
                             handler_environment=restored_handler,
                             on_fallthrough=on_fallthrough,
+                            on_continue=on_continue,
                             on_break=on_break,
                             loop_keys=loop_keys,
                         )
                     elif statement.type == ASTType.RESUME_EXPRESSION:
-                        self._release_managed(continuation.args[1], self._node_semantic_type(statement))
+                        self._cps_clause_release(continuation.args[1], self._cps_clause_result_type)
                         result = self._emit_cps_clause_stage(
                             statements[index + 1 :],
                             runner,
@@ -1139,10 +988,11 @@ class ClauseFlowCPSCodegenMixin(ClauseLoopCPSCodegenMixin, ClauseCallCPSCodegenM
                             layouts,
                             owns_request=False,
                             managed_names=frozenset(
-                                name for name, _ in captures if name in managed_names | owned_names
+                                name for name, _, _ in captures if name in managed_names | owned_names
                             ),
                             handler_environment=restored_handler,
                             on_fallthrough=on_fallthrough,
+                            on_continue=on_continue,
                             on_break=on_break,
                             loop_keys=loop_keys,
                         )
@@ -1152,6 +1002,8 @@ class ClauseFlowCPSCodegenMixin(ClauseLoopCPSCodegenMixin, ClauseCallCPSCodegenM
                 finally:
                     self._builder, self._locals, self._local_semantic_types = saved_builder, saved_locals, saved_types
                     self._cps_shared_handler = saved_shared_handler
+                if deferred:
+                    return self._cps_request_resume(resumed, copied, environment=environment, continuation=continuation)
                 return self._emit_cps_clause_select(routed, environment, continuation, layouts)
             if statement.type == ASTType.RETURN_STATEMENT:
                 semantic_type = self._node_semantic_type(action)
@@ -1160,23 +1012,24 @@ class ClauseFlowCPSCodegenMixin(ClauseLoopCPSCodegenMixin, ClauseCallCPSCodegenM
                 result_type = self._cps_clause_result_type
                 if self._type_substitutions:
                     result_type = self._substitute_type(result_type, self._type_substitutions)
-                value = self._emit_expression(action, result_type)
-                if value.type != self._llvm_type(result_type):
-                    value = self._coerce_option_payload(value, result_type, source_type=semantic_type)
+                copied = self._type_ops_contains_complex(result_type)
+                if result_type == NONE or copied:
+                    value = self._cps_resume_value(action, result_type)
+                else:
+                    value = self._emit_expression(action, result_type)
+                    if value.type != self._llvm_type(result_type):
+                        value = self._coerce_option_payload(value, result_type, source_type=semantic_type)
                 if (
                     self._cps_owned_value_type(result_type)
+                    and not copied
                     and self._effect_value_is_borrowed_as(action, result_type)
                     and (action.type != ASTType.IDENTIFIER or action.value not in owned_names)
                 ):
                     self._retain_managed(value, result_type)
                 for name in owned_names:
-                    if action.type != ASTType.IDENTIFIER or action.value != name:
+                    if copied or action.type != ASTType.IDENTIFIER or action.value != name:
                         kind = self._local_semantic_types[name]
-                        value_to_release = self._builder.load(self._locals[name])
-                        if self._type_ops_contains_complex(kind):
-                            self._release_typeops_value(value_to_release, kind)
-                        else:
-                            self._release_managed(value_to_release, kind)
+                        self._cps_clause_release(self._builder.load(self._locals[name]), kind)
                 if owns_request:
                     self._builder.call(release, (request,))
                 return self._builder.insert_value(ir.Constant(outcome_type, None), value, 1)

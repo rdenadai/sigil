@@ -614,6 +614,8 @@ class StatementParserMixin(DeclarationStatementParserMixin):
         expr: ASTNode | None = None
         if self._has_expression_ahead():
             expr = self._expression()
+            if expr.type == ASTType.ABORT_EXPRESSION:
+                return expr  # `abort` is already terminal, so `return` adds nothing.
         return ASTNode(
             type=ASTType.RETURN_STATEMENT,
             value=TokenKeyword.RETURN,

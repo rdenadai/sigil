@@ -7,6 +7,7 @@ from src.parser.schema import ASTDeclaration, ASTNode, ASTType
 
 class ClauseCallCPSCodegenMixin:
     def _cps_clause_normalize_nested_assignments(self, statement, position):
+        statement = self._cps_clause_normalize_terminal_binding(statement)
         if statement.type == ASTType.CONDITIONAL_STATEMENT:
             arms = []
             for index, arm in enumerate(statement.children):
@@ -33,7 +34,11 @@ class ClauseCallCPSCodegenMixin:
                     dict(statement.metadata),
                 )
             ]
-        return self._cps_clause_normalize_assignment(statement, position) or [statement]
+        return (
+            self._cps_clause_normalize_bound_resume(statement, position)
+            or self._cps_clause_normalize_assignment(statement, position)
+            or [statement]
+        )
 
     def _cps_clause_normalize_assignment(self, statement, position):
         if statement.type != ASTType.ASSIGNMENT_EXPRESSION or statement.children[0].type not in {
@@ -96,6 +101,7 @@ class ClauseCallCPSCodegenMixin:
         owned_names,
         discard=False,
         on_fallthrough=None,
+        on_continue=None,
         on_break=None,
         loop_keys=None,
         precomputed_step=None,
@@ -116,27 +122,16 @@ class ClauseCallCPSCodegenMixin:
         hold = self.module.globals.get("sigil_effect_frame_hold") or ir.Function(
             self.module, ir.FunctionType(pointer, (pointer,)), name="sigil_effect_frame_hold"
         )
+        captured, managed = self._cps_clause_frame_captures(captures, managed_names, owned_names, 1)
         values = [
             request if owns_request else self._builder.call(hold, (request,)),
-            *(value for _, value, _ in captures),
+            *captured,
         ]
         handler_index = None
         if handler_environment is not None:
             handler_index = len(values)
             retain_environment = hold if getattr(self, "_cps_shared_handler", None) else self._cps_clause_runtime()[0]
             values.append(self._builder.call(retain_environment, (handler_environment,)))
-        managed = {
-            index + 1: type_
-            for index, (name, _, type_) in enumerate(captures)
-            if name in managed_names | owned_names
-            and (self._cps_owned_value_type(type_) or self._type_ops_contains_complex(type_))
-        }
-        for index, type_ in managed.items():
-            if captures[index - 1][0] in managed_names:
-                if self._type_ops_contains_complex(type_):
-                    values[index] = self._acquire_value(values[index], type_)
-                else:
-                    self._retain_managed(values[index], type_)
         name = f".sigil.effect.clause.call.{len(self.module.globals)}"
         owned_indices = (0, handler_index) if handler_index is not None else (0,)
         environment, layout = self._cps_clause_frame(
@@ -201,9 +196,7 @@ class ClauseCallCPSCodegenMixin:
                 self._locals[statement.value.name] = slot
                 self._local_semantic_types[statement.value.name] = destination
             owned = (
-                frozenset({statement.value.name})
-                if not discard and self._cps_owned_value_type(destination)
-                else frozenset()
+                frozenset({statement.value.name}) if not discard and self._cps_clause_owns(destination) else frozenset()
             )
             result = self._emit_cps_clause_stage(
                 remaining,
@@ -211,15 +204,21 @@ class ClauseCallCPSCodegenMixin:
                 restored_request,
                 layouts,
                 owns_request=False,
-                managed_names=frozenset(name for name, _, _ in captures if name in managed_names | owned_names),
+                # A new binding shadows the frame's borrowed capture of the same name.
+                managed_names=frozenset(
+                    name
+                    for name, _, _ in captures
+                    if name in managed_names | owned_names and (discard or name != statement.value.name)
+                ),
                 owned_names=owned,
                 handler_environment=restored_handler,
                 on_fallthrough=on_fallthrough,
+                on_continue=on_continue,
                 on_break=on_break,
                 loop_keys=loop_keys,
             )
             if discard:
-                self._release_managed(continuation.args[1], kind)
+                self._cps_clause_release(continuation.args[1], kind)
             self._cps_transfer_cleanup_context(continuation.args[0], result)
             self._builder.ret(result)
         finally:
