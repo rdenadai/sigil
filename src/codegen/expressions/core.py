@@ -33,10 +33,13 @@ from src.analyzer.types import (
     TupleType,
     UnionType,
 )
+from src.analyzer.unary_ternary import signed_integer_literal
 from src.lexer.token import TokenKeyword, TokenOperator
 from src.parser.schema import ASTNode, ASTType
 from src.lexer.scanners import decode_char_literal, decode_integer_literal
 from src.codegen.union_typeops import union_member_for_value
+
+_WIDENING_SCALARS = {BYTE, INT8, INT32, INT64, FLOAT32, FLOAT64}
 
 
 class CoreCodegenMixin:
@@ -48,6 +51,20 @@ class CoreCodegenMixin:
 
     def _node_semantic_type(self, node: ASTNode):
         return self._synthetic_node_types.get(id(node), self._analysis["node_types"].get(id(node)))
+
+    def _widen_scalar(self, node: ASTNode, value: ir.Value, target_type: object | None) -> ir.Value:
+        """Widen a number whose own type is narrower than the type that receives it."""
+        source_type = self._node_semantic_type(node)
+        if source_type is not None and self._type_substitutions:
+            source_type = self._substitute_type(source_type, self._type_substitutions)
+        if (
+            source_type == target_type
+            or source_type not in _WIDENING_SCALARS
+            or target_type not in {*_WIDENING_SCALARS, COMPLEX}
+            or value.type != self._llvm_type(source_type)
+        ):
+            return value
+        return self._coerce_option_payload(value, target_type, source_type=source_type)
 
     def _emit_expression(self, node: ASTNode, expected_type: object | None = None) -> ir.Value:
         """Emit LLVM for an expression node."""
@@ -232,6 +249,7 @@ class CoreCodegenMixin:
         semantic_type = (
             expected_type
             if expected_type is not None
+            and not (expected_type == COMPLEX and self._node_semantic_type(node) in _WIDENING_SCALARS)
             and (
                 node.type
                 in {
@@ -256,6 +274,8 @@ class CoreCodegenMixin:
             )
             else self._node_semantic_type(node)
         )
+        if "folded_integer" in node.metadata and semantic_type in _WIDENING_SCALARS:
+            return ir.Constant(self._llvm_type(semantic_type), node.metadata["folded_integer"])
         resolved_symbol = node.metadata.get("resolved_symbol")
         codegen_name = node.metadata.get("codegen_name")
         source_binding = (
@@ -392,7 +412,8 @@ class CoreCodegenMixin:
                 self._track_expression_temporary(boxed, semantic_type)  # type: ignore[attr-defined]
             return boxed
         if node.type in {ASTType.INTEGER_LITERAL, ASTType.BYTE_LITERAL}:
-            return ir.Constant(llvm_type, self._integer_literal_value(node))
+            number = self._integer_literal_value(node)
+            return ir.Constant(llvm_type, float(number) if semantic_type in {FLOAT32, FLOAT64} else number)
         if node.type == ASTType.CHAR_LITERAL:
             return ir.Constant(llvm_type, ord(decode_char_literal(str(node.value))))
         if node.type == ASTType.BOOLEAN_LITERAL:
@@ -400,7 +421,7 @@ class CoreCodegenMixin:
         if node.type == ASTType.FLOAT_LITERAL:
             return ir.Constant(llvm_type, float(str(node.value).replace("_", "")))
         if node.type == ASTType.COMPLEX_LITERAL:
-            slot = self._builder.alloca(self._complex_type, name="complex_literal")
+            slot = self._entry_alloca(self._complex_type, "complex_literal")
             value = ir.Constant(self._complex_type, None)
             value = self._builder.insert_value(value, ir.Constant(ir.DoubleType(), 0.0), 0, name="complex_real")
             imaginary_literal = str(node.value)[:-1].replace("_", "")
@@ -514,11 +535,7 @@ class CoreCodegenMixin:
                         self._release_expression_temporary(source, child_type)  # type: ignore[attr-defined]
                     elif self._is_raw_typeops_literal(child):  # type: ignore[attr-defined]
                         self._release_raw_typeops_argument(child, source, child_type)  # type: ignore[attr-defined]
-                    elif self._member_access_returns_call(child) or child.type not in {  # type: ignore[attr-defined]
-                        ASTType.IDENTIFIER,
-                        ASTType.CLASS_MEMBER_ACCESS,
-                        ASTType.ASSIGNMENT_EXPRESSION,
-                    }:
+                    elif not self._junction_expression_is_borrowed(child):
                         self._release_managed(source, child_type)
                     self._track_expression_temporary(element, child_type)  # type: ignore[attr-defined]
                     owned_elements.append((child, element, child_type))
@@ -936,6 +953,9 @@ class CoreCodegenMixin:
         if node.type == ASTType.LAMBDA_EXPRESSION:
             return self._emit_lambda(node)
         if node.type == ASTType.UNARY_EXPRESSION:
+            number = None if node.metadata.get("negate_custom_payload") else signed_integer_literal(node)
+            if number is not None and semantic_type in _WIDENING_SCALARS:
+                return ir.Constant(llvm_type, float(number) if semantic_type in {FLOAT32, FLOAT64} else number)
             return self._emit_unary_expression(node, semantic_type)
         if node.type == ASTType.TERNARY_EXPRESSION:
             return self._emit_ternary_expression(node, semantic_type)
@@ -1262,7 +1282,7 @@ class CoreCodegenMixin:
                 one = ir.Constant(
                     self._complex_type, [ir.Constant(ir.DoubleType(), 1.0), ir.Constant(ir.DoubleType(), 0.0)]
                 )
-                one_slot = self._builder.alloca(self._complex_type, name="postfix_one")
+                one_slot = self._entry_alloca(self._complex_type, "postfix_one")
                 self._builder.store(one, one_slot)
                 new_value = self._emit_complex_binary(
                     "+" if node.value == TokenOperator.INCREMENT else "-", old_value, one_slot
@@ -1295,7 +1315,7 @@ class CoreCodegenMixin:
             zero = ir.Constant(
                 self._complex_type, [ir.Constant(ir.DoubleType(), 0.0), ir.Constant(ir.DoubleType(), 0.0)]
             )
-            zero_slot = self._builder.alloca(self._complex_type, name="complex_zero")
+            zero_slot = self._entry_alloca(self._complex_type, "complex_zero")
             self._builder.store(zero, zero_slot)
             return self._emit_complex_binary("-", zero_slot, operand)
         if node.value == TokenOperator.TILDE:
@@ -1322,7 +1342,7 @@ class CoreCodegenMixin:
         true_node = node.children[1]
         true_value = self._emit_expression(true_node, branch_type)
         true_value = self._coerce_ternary_value(true_value, true_node, semantic_type)
-        if true_node.type in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS, ASTType.ASSIGNMENT_EXPRESSION}:
+        if self._operand_is_borrowed(true_node):
             self._retain_managed(true_value, semantic_type)
         true_exit = self._builder.block
         self._builder.branch(merge_block)
@@ -1331,7 +1351,7 @@ class CoreCodegenMixin:
         false_node = node.children[2]
         false_value = self._emit_expression(false_node, branch_type)
         false_value = self._coerce_ternary_value(false_value, false_node, semantic_type)
-        if false_node.type in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS, ASTType.ASSIGNMENT_EXPRESSION}:
+        if self._operand_is_borrowed(false_node):
             self._retain_managed(false_value, semantic_type)
         false_exit = self._builder.block
         self._builder.branch(merge_block)
@@ -1421,7 +1441,7 @@ class CoreCodegenMixin:
             complex_value = self._builder.insert_value(
                 complex_value, ir.Constant(ir.DoubleType(), 0.0), 1, name="option_complex_imaginary"
             )
-            slot = self._builder.alloca(self._complex_type, name="option_complex_payload")
+            slot = self._entry_alloca(self._complex_type, "option_complex_payload")
             self._builder.store(complex_value, slot)
             return slot
         if isinstance(value.type, ir.PointerType) and isinstance(target_llvm, ir.PointerType):
@@ -1477,7 +1497,7 @@ class CoreCodegenMixin:
         result = ir.Constant(complex_type, None)
         result = self._builder.insert_value(result, component, 0, name="complex_real")
         result = self._builder.insert_value(result, ir.Constant(ir.DoubleType(), 0.0), 1, name="complex_imag")
-        slot = self._builder.alloca(complex_type, name="complex_promoted")
+        slot = self._entry_alloca(complex_type, "complex_promoted")
         self._builder.store(result, slot)
         return slot
 

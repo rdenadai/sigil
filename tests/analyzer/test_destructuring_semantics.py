@@ -646,7 +646,7 @@ def test_grouped_none_is_not_an_unrepresentable_value(parse):
         SemanticAnalyzer(ast).analyze()
 
 
-@pytest.mark.parametrize("value", ["2147483648", "3.5e39"])
+@pytest.mark.parametrize("value", ["9223372036854775808", "3.5e39"])
 def test_grouped_numeric_literals_reject_out_of_range_values(parse, value):
     ast = parse(f"fn main() -> None:\n    let (value) = {value}\n")
     with pytest.raises(ExceptionGroup) as exc:
@@ -655,7 +655,7 @@ def test_grouped_numeric_literals_reject_out_of_range_values(parse, value):
 
 
 @pytest.mark.parametrize(
-    "binding", ["(value,) = (2147483648,)", "(...value,) = (2147483648,)", "((value,),) = ((3.5e39,),)"]
+    "binding", ["(value,) = (9223372036854775808,)", "(...value,) = (9223372036854775808,)", "((value,),) = ((3.5e39,),)"]
 )
 def test_tuple_numeric_literals_reject_out_of_range_values(parse, binding):
     ast = parse(f"fn main() -> None:\n    let {binding}\n")

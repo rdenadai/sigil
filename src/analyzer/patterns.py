@@ -35,7 +35,7 @@ class PatternAnalyzerMixin(AnalyzerBase):
         return node
 
     def _analyze_match(self, node: ASTNode, *, expression: bool) -> ASTNode:
-        subject = self._safe_visit(node.value)
+        subject = self._visit_expecting(node.value, None)
         subject_type = self._node_type(subject)
         result_types: list[SemanticType] = []
         previous_irrefutable = False
@@ -59,7 +59,7 @@ class PatternAnalyzerMixin(AnalyzerBase):
                 )
             offset = 1
             if len(arm.children) == 3:
-                guard = self._safe_visit(arm.children[1])
+                guard = self._visit_expecting(arm.children[1], None)
                 if not isinstance(self._node_type(guard), UnknownType) and self._node_type(guard) != BOOL:
                     self._raise_error("Match guard requires bool", arm.children[1], TypeMismatchError, code="E0300")
                 guarded = [symbol.compile_time_integer for symbol in written]

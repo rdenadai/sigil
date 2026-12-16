@@ -9,9 +9,9 @@ from src.parser import Parser
 
 def test_grouped_scalar_assignment_matches_bare_assignment(parse):
     ast = parse("""fn main() -> None:
-    let tiny: int8 = 0
-    let wide: int32 = 7
-    (tiny) := wide
+    let wide: int64 = 0
+    let narrow: int32 = 7
+    (wide) := narrow
 """)
     SemanticAnalyzer(ast).analyze()
 
@@ -79,7 +79,7 @@ def test_failed_match_guard_invalidates_constants_in_next_arm(parse):
         SemanticAnalyzer(ast).analyze()
 
 
-def test_failed_guard_on_irrefutable_pattern_preserves_written_constant(parse):
+def test_known_variable_value_does_not_narrow_an_assignment(parse):
     ast = parse("""fn main() -> None:
     let size: int32 = 0
     let small: int8 = 0
@@ -87,7 +87,9 @@ def test_failed_guard_on_irrefutable_pattern_preserves_written_constant(parse):
         (head, ...tail) if (size := 1) == 0 => 0
         _ => (small := size)
 """)
-    SemanticAnalyzer(ast).analyze()
+    with pytest.raises(ExceptionGroup) as error:
+        SemanticAnalyzer(ast).analyze()
+    assert any("Cannot assign int32 to int8" in str(item) for item in error.value.exceptions)
 
 
 def test_match_preserves_constant_shared_by_all_outcomes(parse):

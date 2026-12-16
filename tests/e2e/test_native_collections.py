@@ -154,11 +154,12 @@ def test_native_compiler_retains_aliased_i32_set(tmp_path: Path) -> None:
         tmp_path,
         """fn main() -> int32:
     let values: set[int32] = {42}
-    return values.length()
+    let alias: set[int32] = values
+    return int32(values.len() + alias.len())
 """,
     )
 
-    assert result.returncode == 1, result.stderr
+    assert result.returncode == 2, result.stderr
 
 
 def test_native_compiler_links_all_set_retain_variants(tmp_path: Path) -> None:

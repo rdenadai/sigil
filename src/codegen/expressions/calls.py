@@ -475,6 +475,7 @@ class CallsCodegenMixin:
                     self.module, ir.FunctionType(return_type, argument_types), name=runtime_name
                 )
                 result = self._builder.call(runtime, (receiver, self._void_pointer(value_slot)))
+                self._release_collection_operand(call_arguments[0], needle, receiver_type.element)
                 return self._builder.icmp_unsigned("!=", result, ir.Constant(ir.IntType(8), 0), name="array_contains")
             if member.value == "len":
                 if call_arguments:
@@ -527,8 +528,7 @@ class CallsCodegenMixin:
                 )
                 success = self._builder.call(runtime, (receiver, index, self._void_pointer(value_slot)))
                 self._trap_on_runtime_failure(success, "array_set")
-                if call_arguments[1].type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
-                    self._release_expression_temporary(value, receiver_type.element)  # type: ignore[attr-defined]
+                self._release_collection_operand(call_arguments[1], value, receiver_type.element)
                 return ir.Constant(ir.IntType(1), 0)
         if isinstance(receiver_type, CollectionType) and member.type == ASTType.CALL_EXPRESSION:
             call_arguments = member.metadata.get("bound_arguments", member.children)
@@ -545,12 +545,7 @@ class CallsCodegenMixin:
                 self._builder.store(value, value_slot)
                 success = self._builder.call(runtime, (receiver, self._void_pointer(value_slot)))
                 self._trap_on_runtime_failure(success, "list_append")
-                if call_arguments[0].type not in {
-                    ASTType.IDENTIFIER,
-                    ASTType.CLASS_MEMBER_ACCESS,
-                    ASTType.ASSIGNMENT_EXPRESSION,
-                }:
-                    self._release_expression_temporary(value, receiver_type.element)  # type: ignore[attr-defined]
+                self._release_collection_operand(call_arguments[0], value, receiver_type.element)
                 return ir.Constant(ir.IntType(1), 0)
             if receiver_type.name.startswith("list[") and member.value == "len":
                 runtime_type = ir.FunctionType(ir.IntType(64), (ir.IntType(8).as_pointer(),))
@@ -607,10 +602,7 @@ class CallsCodegenMixin:
                 value_slot = self._builder.alloca(element_type, name="set_contains_value")
                 self._builder.store(stored, value_slot)
                 result = self._builder.call(runtime, (receiver, self._void_pointer(value_slot)))
-                if argument.metadata.get("owned_typeops_result"):
-                    self._release_expression_temporary(value, kind)  # type: ignore[attr-defined]
-                elif not self._junction_expression_is_borrowed(argument) or self._member_access_returns_call(argument):  # type: ignore[attr-defined]
-                    self._release_raw_typeops_argument(argument, value, kind)
+                self._release_collection_operand(argument, value, kind)
                 return self._builder.icmp_unsigned("!=", result, ir.Constant(ir.IntType(8), 0), name="set_contains")
         if isinstance(receiver_type, MapType) and member.type == ASTType.CALL_EXPRESSION:
             call_arguments = member.metadata.get("bound_arguments", member.children)
@@ -650,16 +642,13 @@ class CallsCodegenMixin:
                 key_slot = self._builder.alloca(key_llvm_type, name="map_get_key")
                 value_slot = self._builder.alloca(value_llvm_type, name="map_get_value")
                 self._builder.store(key, key_slot)
-                if not convert_result and call_arguments[1].type in {
-                    ASTType.IDENTIFIER,
-                    ASTType.CLASS_MEMBER_ACCESS,
-                    ASTType.ASSIGNMENT_EXPRESSION,
-                }:
+                if not convert_result and self._collection_operand_is_borrowed(call_arguments[1]):
                     self._retain_managed(fallback, value_type)
                 elif call_arguments[1].metadata.get("owned_typeops_result"):
                     self._forget_expression_temporary(fallback)  # type: ignore[attr-defined]
                 self._builder.store(fallback, value_slot)
                 self._builder.call(runtime, (receiver, self._void_pointer(key_slot), self._void_pointer(value_slot)))
+                self._release_collection_operand(call_arguments[0], key, key_type)
                 value = self._builder.load(value_slot, name="map_value")
                 if self._managed_runtime(value_type, "release") is not None or self._managed_value_needs_traversal(  # type: ignore[attr-defined]
                     value_type
@@ -692,18 +681,8 @@ class CallsCodegenMixin:
                     runtime, (receiver, self._void_pointer(key_slot), self._void_pointer(value_slot))
                 )
                 self._trap_on_runtime_failure(success, "map_set")
-                if call_arguments[0].type not in {
-                    ASTType.IDENTIFIER,
-                    ASTType.CLASS_MEMBER_ACCESS,
-                    ASTType.ASSIGNMENT_EXPRESSION,
-                }:
-                    self._release_expression_temporary(key, key_type)  # type: ignore[attr-defined]
-                if call_arguments[1].type not in {
-                    ASTType.IDENTIFIER,
-                    ASTType.CLASS_MEMBER_ACCESS,
-                    ASTType.ASSIGNMENT_EXPRESSION,
-                }:
-                    self._release_expression_temporary(value, value_type)  # type: ignore[attr-defined]
+                self._release_collection_operand(call_arguments[0], key, key_type)
+                self._release_collection_operand(call_arguments[1], value, value_type)
                 return ir.Constant(ir.IntType(1), 0)
             raise self._error(f"Unknown map member '{member.value}'")
 
@@ -1029,6 +1008,16 @@ class CallsCodegenMixin:
             self._track_expression_temporary(value, semantic_type)  # type: ignore[attr-defined]
             node.metadata["owned_typeops_result"] = True
         return value
+
+    def _collection_operand_is_borrowed(self, node: ASTNode) -> bool:
+        return self._junction_expression_is_borrowed(node)
+
+    def _release_collection_operand(self, node: ASTNode, value: ir.Value, semantic_type: SemanticType) -> None:
+        """Release a temporary operand once the collection runtime has read or copied it."""
+        if node.metadata.get("owned_typeops_result"):
+            self._release_expression_temporary(value, semantic_type)
+        elif not self._collection_operand_is_borrowed(node):
+            self._release_raw_typeops_argument(node, value, semantic_type)
 
     def _emit_call_arguments(
         self,

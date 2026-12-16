@@ -319,11 +319,7 @@ class RecordCodegenMixin:
                 if copied_collection:
                     if field_node.metadata.get("owned_typeops_result"):
                         self._release_expression_temporary(source_value, field_types[field_name])  # type: ignore[attr-defined]
-                    elif self._member_access_returns_call(field_node) or field_node.type not in {  # type: ignore[attr-defined]
-                        ASTType.IDENTIFIER,
-                        ASTType.CLASS_MEMBER_ACCESS,
-                        ASTType.ASSIGNMENT_EXPRESSION,
-                    }:
+                    elif not self._junction_expression_is_borrowed(field_node):
                         self._release_raw_typeops_argument(field_node, source_value, field_types[field_name])  # type: ignore[attr-defined]
                     self._track_expression_temporary(field_value, field_types[field_name])  # type: ignore[attr-defined]
                     owned_fields.append((field_node, field_value, field_types[field_name]))

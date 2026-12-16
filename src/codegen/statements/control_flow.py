@@ -105,7 +105,7 @@ class ControlFlowCodegenMixin:
         iterator_type = self._analysis["node_types"][id(iterable_node)]
         iterator = self._emit_expression(iterable_node, iterator_type)
         self._forget_expression_temporary(iterator)  # type: ignore[attr-defined]
-        if iterable_node.type in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
+        if self._junction_expression_is_borrowed(iterable_node):
             self._retain_managed(iterator, iterator_type)
         element_type = iterator_type.element
         element_llvm = self._llvm_type(element_type)
@@ -370,11 +370,11 @@ class ControlFlowCodegenMixin:
         if not element_type.name.startswith(("list[", "set[")):
             raise self._error("Collection iteration requires list or set")
         collection_ptr = self._emit_expression(iterable_node, element_type)
-        if iterable_node.metadata.get("owned_typeops_result"):
-            self._forget_expression_temporary(collection_ptr)  # type: ignore[attr-defined]
-        elif iterable_node.type in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS, ASTType.ASSIGNMENT_EXPRESSION}:
+        # The loop owns its collection: it may be a temporary, or a variable that the body reassigns.
+        self._forget_expression_temporary(collection_ptr)  # type: ignore[attr-defined]
+        if self._junction_expression_is_borrowed(iterable_node):
             self._retain_managed(collection_ptr, element_type)  # type: ignore[attr-defined]
-        collection_slot = self._entry_alloca(self._llvm_type(element_type), "for_collection_source")  # type: ignore[attr-defined]
+        collection_slot = self._entry_alloca(self._llvm_type(element_type), "for_collection")  # type: ignore[attr-defined]
         self._builder.store(collection_ptr, collection_slot)  # type: ignore[attr-defined]
         self._track_managed_local(collection_slot, element_type)  # type: ignore[attr-defined]
         self._drain_expression_temporaries()  # type: ignore[attr-defined]
@@ -453,7 +453,7 @@ class ControlFlowCodegenMixin:
         self._forget_expression_temporary(array_value)  # type: ignore[attr-defined]
         array_slot = self._builder.alloca(ir.IntType(8).as_pointer(), name="for_array")
         self._builder.store(array_value, array_slot)
-        if iterable_node.type in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
+        if self._operand_is_borrowed(iterable_node):
             self._retain_managed(array_value, array_type)
         self._track_managed_local(array_slot, array_type)
         self._drain_expression_temporaries()  # type: ignore[attr-defined]
@@ -523,7 +523,7 @@ class ControlFlowCodegenMixin:
     def _emit_for_string(self, iterators, iterable_node, node, iterable_index) -> bool:
         string_value = self._emit_expression(iterable_node, self._analysis["node_types"].get(id(iterable_node)))
         self._forget_expression_temporary(string_value)  # type: ignore[attr-defined]
-        if iterable_node.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
+        if not self._junction_expression_is_borrowed(iterable_node):
             string_slot = self._builder.alloca(ir.IntType(8).as_pointer(), name="for_string_source")
             self._builder.store(string_value, string_slot)
             self._track_managed_local(string_slot, STRING)

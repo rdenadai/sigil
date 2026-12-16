@@ -112,12 +112,11 @@ class FunctionsCodegenMixin:
         active_handler = getattr(self, "_active_try_handler", None)
         if active_handler is None or active_handler.get("terminal_exits") is None:
             self._release_superseded_finally_values(loop_depth=target_index)  # type: ignore[attr-defined]
+            # The enclosing block drops the tracking: the paths that go on still own these values.
             self._release_tracked_since(cleanup_snapshot)
-            self._discard_tracked_since(cleanup_snapshot)
             self._builder.branch(target)
             return
         resources = self._tracked_resources_since(cleanup_snapshot)
-        self._discard_tracked_since(cleanup_snapshot)
         terminal_block = self._builder.function.append_basic_block(f"try_{kind}_finally")
         enclosing = active_handler.get("enclosing")
         eligible = []
@@ -204,6 +203,7 @@ class FunctionsCodegenMixin:
                     )
                 retyped = False
                 if statement.children:
+                    value = self._widen_scalar(statement.children[0], value, current_return_type)
                     source_type = self._substitute_type(
                         self._node_semantic_type(statement.children[0]), self._type_substitutions
                     )

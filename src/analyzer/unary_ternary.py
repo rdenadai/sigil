@@ -28,6 +28,16 @@ from src.parser.schema import ASTNode, ASTType
 NUMERIC_TYPES = {BYTE, INT8, INT32, INT64, FLOAT32, FLOAT64, COMPLEX}
 
 
+def signed_integer_literal(node: ASTNode) -> int | None:
+    """Return the value of an integer literal behind any number of signs."""
+    if node.type == ASTType.INTEGER_LITERAL:
+        return int(str(node.value).replace("_", ""), 0)
+    if node.type != ASTType.UNARY_EXPRESSION or node.value not in {TokenOperator.MINUS, TokenOperator.PLUS}:
+        return None
+    value = signed_integer_literal(node.children[0])
+    return -value if value is not None and node.value == TokenOperator.MINUS else value
+
+
 class UnaryTernaryAnalyzerMixin:
     @staticmethod
     def _run_nodes(nodes, *, lambdas=False):
@@ -74,6 +84,11 @@ class UnaryTernaryAnalyzerMixin:
             value = self._safe_visit(operand)
             return self._record_type(node, self._node_type(value)) and node
 
+        if signed_integer_literal(node) is not None:
+            # The magnitude of the smallest int64 only fits once it is negated.
+            node.children[0].metadata["signed_literal_operand"] = True
+            self._safe_visit(node.children[0])
+            return self._record_integer_constant(node)
         operand = self._safe_visit(node.children[0])
         operand_type = self._node_type(operand) if isinstance(operand, ASTNode) else UnknownType()
         if isinstance(operand_type, UnknownType):
@@ -165,7 +180,7 @@ class UnaryTernaryAnalyzerMixin:
         return true_value, false_value
 
     def _visit_TernaryExpression(self, node: ASTNode) -> ASTNode:
-        condition = self._safe_visit(node.children[0])
+        condition = self._visit_expecting(node.children[0], None)
         if not isinstance(self._node_type(condition), UnknownType) and self._node_type(condition) != BOOL:
             self._raise_error("Ternary condition requires bool", node, TypeMismatchError, code="E0300")
         true_value, false_value = self._visit_ternary_branches(node, condition)

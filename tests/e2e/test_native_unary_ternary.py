@@ -366,7 +366,9 @@ fn main() -> None:
 def test_postfix_overflow_traps(tmp_path: Path, source: str) -> None:
     result = _run_and_capture(tmp_path, source)
 
-    assert result.returncode != 0, f"{result.returncode=}, {result.stdout=}, {result.stderr=}"
+    # The compiler exits with a positive status; only the trapped program dies by a signal.
+    assert (tmp_path / "build/program").is_file(), result.stderr
+    assert result.returncode < 0, f"{result.returncode=}, {result.stdout=}, {result.stderr=}"
 
 
 def test_minimum_int32_literal_is_valid(tmp_path: Path) -> None:

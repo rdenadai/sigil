@@ -278,6 +278,15 @@ def promote_numeric(left: SemanticType, right: SemanticType) -> SemanticType:
     return _NUMERIC_ORDER[max(_NUMERIC_INDEX[left], _NUMERIC_INDEX[right])]
 
 
+def same_type_argument(target: SemanticType, value: SemanticType) -> bool:
+    """Return whether two type arguments select the same generic class.
+
+    Generic classes are invariant: each specialization has its own layout, and a
+    shared object cannot be copied into another one without losing its identity.
+    """
+    return target == value or (can_assign(target, value) and can_assign(value, target))
+
+
 def can_assign(target: SemanticType, value: SemanticType) -> bool:
     """Return whether ``value`` can be assigned to ``target``."""
     if isinstance(target, UnknownType) or isinstance(value, UnknownType):
@@ -329,7 +338,10 @@ def can_assign(target: SemanticType, value: SemanticType) -> bool:
             target.base == value.base
             and len(target.arguments) == len(value.arguments)
             and all(
-                can_assign(expected, actual) for expected, actual in zip(target.arguments, value.arguments, strict=True)
+                same_type_argument(expected, actual)
+                if isinstance(target.base, ClassType)
+                else can_assign(expected, actual)
+                for expected, actual in zip(target.arguments, value.arguments, strict=True)
             )
         )
     if isinstance(target, OptionType) and isinstance(value, OptionType):

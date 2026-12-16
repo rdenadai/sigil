@@ -26,13 +26,7 @@ from src.parser.schema import ASTType
 
 class AssignmentsCodegenMixin:
     def _declaration_value_is_borrowed(self, value, declared_type):
-        if (
-            value.type == ASTType.CLASS_MEMBER_ACCESS
-            and value.children
-            and value.children[0].type == ASTType.CALL_EXPRESSION
-        ):
-            return False
-        if value.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS, ASTType.ASSIGNMENT_EXPRESSION}:
+        if not self._operand_is_borrowed(value):
             return False
         source_type = self._node_semantic_type(value)
         if source_type is not None and self._type_substitutions:
@@ -385,7 +379,7 @@ class AssignmentsCodegenMixin:
                 write_type = ir.FunctionType(ir.VoidType(), (ir.IntType(8).as_pointer(), self._llvm_type(field_type)))
                 write_callee = self._builder.bitcast(self._builder.load(write_pointer), write_type.as_pointer())
                 self._builder.call(write_callee, (data, value), name="protocol_field_write")
-                if retyped or node.children[1].type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
+                if retyped or not self._junction_expression_is_borrowed(node.children[1]):
                     if node.children[1].metadata.get("owned_typeops_result"):
                         if discard:
                             self._release_expression_temporary(value, field_type)  # type: ignore[attr-defined]
@@ -449,7 +443,7 @@ class AssignmentsCodegenMixin:
             if (
                 not self._type_ops_contains_complex(field_type)
                 and not retyped
-                and node.children[1].type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}
+                and not self._operand_is_borrowed(node.children[1])
             ):
                 if node.children[1].metadata.get("owned_typeops_result"):
                     self._release_expression_temporary(value, field_type)

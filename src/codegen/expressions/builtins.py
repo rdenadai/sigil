@@ -163,7 +163,7 @@ class BuiltinsCodegenMixin(NumericBuiltinsCodegenMixin, PipelineTerminalsCodegen
                 ),
                 name="map_iterator",
             )
-            if source_node.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
+            if not self._junction_expression_is_borrowed(source_node):
                 self._release_expression_temporary(source_value, source_type)  # type: ignore[attr-defined]
             return iterator
         tuple_value = source_value
@@ -187,7 +187,7 @@ class BuiltinsCodegenMixin(NumericBuiltinsCodegenMixin, PipelineTerminalsCodegen
             (tuple_value, self._void_pointer(self._type_ops_descriptor(element_type))),
             name="tuple_iterator",
         )
-        if node.children[0].type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
+        if not self._junction_expression_is_borrowed(node.children[0]):
             self._release_expression_temporary(tuple_value, source_type)  # type: ignore[attr-defined]
         return iterator
 
@@ -248,7 +248,7 @@ class BuiltinsCodegenMixin(NumericBuiltinsCodegenMixin, PipelineTerminalsCodegen
         result.add_incoming(ok, value_end)
         result.add_incoming(empty_result, empty_end)
         result.add_incoming(error_result, error_end)
-        if node.children[0].type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
+        if not self._junction_expression_is_borrowed(node.children[0]):
             self._release_expression_temporary(iterator, iterator_type)  # type: ignore[attr-defined]
         return result
 
@@ -419,14 +419,7 @@ class BuiltinsCodegenMixin(NumericBuiltinsCodegenMixin, PipelineTerminalsCodegen
                 ),
                 name="transform_iterator",
             )
-        if spread_arguments is None and (
-            node.children[1].metadata.get("owned_typeops_result")
-            or node.children[1].type
-            not in {
-                ASTType.IDENTIFIER,
-                ASTType.CLASS_MEMBER_ACCESS,
-            }
-        ):
+        if spread_arguments is None and not self._junction_expression_is_borrowed(node.children[1]):
             self._release_expression_temporary(callback, callback_type)  # type: ignore[attr-defined]
         if owns_source:
             self._release_expression_temporary(source, iterator_type)  # type: ignore[attr-defined]
@@ -539,11 +532,7 @@ class BuiltinsCodegenMixin(NumericBuiltinsCodegenMixin, PipelineTerminalsCodegen
                 name=f"sigil_print_{suffix}_list",
             )
             result = self._builder.call(runtime, (value,), name="print_list")
-            if node.children[0].type not in {
-                ASTType.IDENTIFIER,
-                ASTType.CLASS_MEMBER_ACCESS,
-                ASTType.ASSIGNMENT_EXPRESSION,
-            }:
+            if not self._junction_expression_is_borrowed(node.children[0]):
                 self._release_expression_temporary(value, semantic_type)  # type: ignore[attr-defined]
             return result
         if (
@@ -565,11 +554,7 @@ class BuiltinsCodegenMixin(NumericBuiltinsCodegenMixin, PipelineTerminalsCodegen
                 name=f"sigil_print_{suffix}_set",
             )
             result = self._builder.call(runtime, (value,), name="print_set")
-            if node.children[0].type not in {
-                ASTType.IDENTIFIER,
-                ASTType.CLASS_MEMBER_ACCESS,
-                ASTType.ASSIGNMENT_EXPRESSION,
-            }:
+            if not self._junction_expression_is_borrowed(node.children[0]):
                 self._release_expression_temporary(value, semantic_type)  # type: ignore[attr-defined]
             return result
         if isinstance(semantic_type, MapType) and semantic_type.key == STRING and semantic_type.value == INT32:
@@ -580,11 +565,7 @@ class BuiltinsCodegenMixin(NumericBuiltinsCodegenMixin, PipelineTerminalsCodegen
                 name="sigil_print_string_i32_map",
             )
             result = self._builder.call(runtime, (value,), name="print_map")
-            if node.children[0].type not in {
-                ASTType.IDENTIFIER,
-                ASTType.CLASS_MEMBER_ACCESS,
-                ASTType.ASSIGNMENT_EXPRESSION,
-            }:
+            if not self._junction_expression_is_borrowed(node.children[0]):
                 self._release_expression_temporary(value, semantic_type)  # type: ignore[attr-defined]
             return result
         if isinstance(semantic_type, MapType) and semantic_type.key == INT32 and semantic_type.value == STRING:
@@ -595,11 +576,7 @@ class BuiltinsCodegenMixin(NumericBuiltinsCodegenMixin, PipelineTerminalsCodegen
                 name="sigil_print_i32_string_map",
             )
             result = self._builder.call(runtime, (value,), name="print_map")
-            if node.children[0].type not in {
-                ASTType.IDENTIFIER,
-                ASTType.CLASS_MEMBER_ACCESS,
-                ASTType.ASSIGNMENT_EXPRESSION,
-            }:
+            if not self._junction_expression_is_borrowed(node.children[0]):
                 self._release_expression_temporary(value, semantic_type)  # type: ignore[attr-defined]
             return result
         if (
@@ -615,11 +592,7 @@ class BuiltinsCodegenMixin(NumericBuiltinsCodegenMixin, PipelineTerminalsCodegen
                 name=f"sigil_print_{suffix}_map",
             )
             result = self._builder.call(runtime, (value,), name="print_map")
-            if node.children[0].type not in {
-                ASTType.IDENTIFIER,
-                ASTType.CLASS_MEMBER_ACCESS,
-                ASTType.ASSIGNMENT_EXPRESSION,
-            }:
+            if not self._junction_expression_is_borrowed(node.children[0]):
                 self._release_expression_temporary(value, semantic_type)  # type: ignore[attr-defined]
             return result
         if isinstance(semantic_type, ArrayType) and semantic_type.element in primitive_prints:
@@ -631,11 +604,7 @@ class BuiltinsCodegenMixin(NumericBuiltinsCodegenMixin, PipelineTerminalsCodegen
                 name=f"sigil_print_{suffix}_array",
             )
             result = self._builder.call(runtime, (value,), name="print_array")
-            if node.children[0].type not in {
-                ASTType.IDENTIFIER,
-                ASTType.CLASS_MEMBER_ACCESS,
-                ASTType.ASSIGNMENT_EXPRESSION,
-            }:
+            if not self._junction_expression_is_borrowed(node.children[0]):
                 self._release_expression_temporary(value, semantic_type)  # type: ignore[attr-defined]
             return result
         if (
@@ -763,11 +732,7 @@ class BuiltinsCodegenMixin(NumericBuiltinsCodegenMixin, PipelineTerminalsCodegen
         raise self._error(f"len does not support argument type {value.type}")
 
     def _release_len_argument(self, argument: ASTNode, value: ir.Value, semantic_type: object) -> None:
-        if argument.metadata.get("owned_typeops_result") or argument.type not in {
-            ASTType.IDENTIFIER,
-            ASTType.CLASS_MEMBER_ACCESS,
-            ASTType.ASSIGNMENT_EXPRESSION,
-        }:
+        if not self._junction_expression_is_borrowed(argument):
             self._release_expression_temporary(value, semantic_type)  # type: ignore[attr-defined]
         self._release_junction_write_argument(argument, value)
 

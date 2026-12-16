@@ -1484,7 +1484,7 @@ class JunctionAnalyzerMixin:
             )
 
     def _visit_TernaryExpression(self, node: ASTNode) -> ASTNode:
-        condition = self._safe_visit(node.children[0])
+        condition = self._visit_expecting(node.children[0], None)
         condition_type = self._node_type(condition)
         if not isinstance(condition_type, UnknownType) and not (
             condition_type == BOOL or self._junction_contains_only_bools(condition_type)
