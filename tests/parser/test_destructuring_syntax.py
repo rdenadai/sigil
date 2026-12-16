@@ -147,3 +147,11 @@ def test_record_rest_rejects_missing_type_or_nonfinal_rest(parse, pattern):
 def test_destructuring_assignment_rejects_expression_and_compound_forms(parse, source):
     with pytest.raises(ExceptionGroup):
         parse(source)
+
+
+@pytest.mark.parametrize(("target", "column"), [("f(a) + 1", 9), ("(a, 1)", 4)])
+def test_invalid_assignment_target_reports_its_position(parse, target, column):
+    with pytest.raises(ExceptionGroup) as error:
+        parse(f"fn main() -> None:\n    {target} := (1, 2)\n")
+    (item,) = error.value.exceptions
+    assert (item.message, item.line, item.column) == ("Invalid assignment target", 2, column)

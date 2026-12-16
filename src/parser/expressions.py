@@ -815,7 +815,8 @@ class ExpressionParserMixin(CallableParserMixin, NumericLiteralParserMixin):
         if token := self._accept({TokenOperator.EQUAL, TokenOperator.WALRUS} | COMPOUND_ASSIGNMENT_OPERATORS):
             value = self._expression()
             if node.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
-                raise ParserError("Invalid assignment target", node.type, node.value)
+                position = node.token or token
+                raise ParserError("Invalid assignment target", node.type, node.value, position.line, position.column)
             return ASTNode(type=ASTType.ASSIGNMENT_EXPRESSION, children=[node, value], token=token)
 
         return node
