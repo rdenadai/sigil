@@ -8,118 +8,417 @@ superseded-by:
 ---
 # Standard Library Modules
 
-> **Status:** proposed. The compiler cannot import any `std` module today.
+> **Status:** proposed. The compiler cannot find any `std` module on its own
+> today.
 
 ## Motivation
 
-Sigil has builtin functions and builtin types, but no place for code that
-every program may need and only some programs use. Square roots and `PI` are
-the first examples. Making each one a global builtin would fill the prelude
-with names, and every addition would change the analyzer and the codegen.
+A Sigil function can live in two places today: the compiler, as a builtin, or
+a `.sl` file next to the program. Some code fits neither. Square roots need
+LLVM, so a user cannot write them well, but a global builtin for each math
+function would take names such as `log` and `floor` from every program. Each
+new builtin also changes the analyzer and the codegen.
 
-This SEP defines how the compiler finds the modules it ships, and specifies
-the first one, `std.math`. It also provides the import rule that `std.io` and
-`std.net` need in [SEP-040](040-concurrent-executor-and-async-io.md).
+[SEP-040](040-concurrent-executor-and-async-io.md) has the same need. It
+specifies `std.io` and `std.net` in detail, but not how the compiler finds a
+module that the user did not write.
 
-## Where a feature belongs
+This SEP defines:
+
+1. how the compiler finds and compiles the modules it ships;
+2. how such a module offers functions that cannot be written in Sigil;
+3. the first module, `std.math`.
+
+It does not define a package manager ([SEP-039](039-package-manager.md)),
+calls to external C code ([SEP-038](038-ffi.md)), or the content of `std.io`
+and `std.net` (SEP-040).
+
+## What belongs in `std`
 
 | Place | Use it for | Examples |
 |---|---|---|
 | Builtin function or type method | Features that need the internal layout of a type, or that almost every program uses | `print`, `len`, `list.append` |
-| Native `std` function | Features that need LLVM or the operating system | `math.sqrt`, `io.sleep` |
-| Sigil code in `std` | Everything else | `math.clamp` |
+| Native function of a `std` module | Features that need LLVM or the operating system | `math.sqrt`, `io.sleep` |
+| Sigil code in a `std` module | Everything else | `math.clamp` |
 
-Prefer the last row. Code written in Sigil keeps the compiler small and is
-readable by the people who use it.
+Prefer the last row. Code written in Sigil keeps the compiler small, and its
+users can read it.
 
-A module enters `std` together with its specification, code, and tests. Empty
-modules are not added to reserve a name.
+A new module needs an accepted SEP, code, and tests, and lands with all three.
+Empty modules are not added to reserve a name.
 
-## Syntax
+## Using a module
 
 The grammar does not change. `std` modules use the imports of
-[SEP-013](013-modules.md):
+[SEP-013](013-modules.md), including aliases and re-exports:
 
 ```sigil
 import std.math as math
 from std.math import sqrt, PI
 
 fn main() -> None:
-    print(math.floor(2.7))
-    print(sqrt(16.0) * PI)
+    print(math.floor(2.7))          # 2
+    print(sqrt(16) * PI)            # 12.5664
+    print(math.clamp(x=7, low=0, high=5))   # 5
 ```
 
-## Semantics
+| Form | Result |
+|---|---|
+| `import std.math` | binds `std.math` |
+| `import std.math as math` | binds `math` |
+| `from std.math import sqrt as root` | binds `root` |
+| `import std` | error: `std` is not a module |
+| `from std import math` | error: `std` is not a module; `from` imports names, not modules |
+| `import math` | loads the local `math.sl`, as today |
 
-### Resolution
+## Finding a module
 
-- `std` is a reserved module root. `std.math` always means the module shipped
-  with the compiler.
-- A `std.sl` file or `std` folder in the entry directory is never searched.
-  Such a folder works today, so programs that have one must rename it. When an
-  import names an unknown `std` module, the error lists the available ones.
-- Only the root is reserved. `import math` still loads the local `math.sl`.
-- Every `std` module needs an explicit import. Nothing is added to the prelude.
-- A `std` module can import other `std` modules, but not local modules.
-- `std` modules count toward the limits on files and source size in SEP-013.
-- `--check` reads the shipped files and writes nothing.
+### The reserved root
 
-### Source and compilation
+`std` is a reserved module root. A module path whose first part is `std` is
+looked up only among the modules shipped with the compiler. Every other path
+is looked up only in the directory of the entry file. The compiler never tries
+one place after the other, so adding a `std` module cannot change the meaning
+of an existing import.
 
-The source files live in `src/std/` and are part of the compiler package. The
-module loader reads them with the same validation as local files. Only modules
-that the program imports are compiled, so an unused module costs nothing.
+A `std` folder in the entry directory works today. After this change its
+modules cannot be imported, and the program must rename the folder. When an
+import fails and the local file exists, the error says so:
 
-Diagnostics show these files as `std/math.sl`, not as an installation path.
+```text
+Error: SemanticError: unknown standard module 'std.tools'; local 'std/tools.sl'
+is not searched because 'std' is reserved
+```
+
+For any other unknown name, the error lists the modules that exist:
+
+```text
+Error: SemanticError: unknown standard module 'std.maths'; available: std.math
+```
+
+`std` is reserved only as the first part of a module path. `app.std.tools`,
+a variable named `std`, and an entry file named `std.sl` stay valid. A module
+that binds the name `std` twice, with `import std.math` and `let std = 1`,
+gets the conflict error that exists today.
+
+### Rules
+
+- Every module needs an explicit import. Nothing is added to the prelude.
+- A `std` module may import other `std` modules. It cannot import local ones.
+- `std` modules cannot declare `main`.
+- Their files count toward the limits of SEP-013: 256 files and 100 MiB in
+  total, 10 MiB each.
+- Cycles among `std` modules are errors, like any other cycle.
+- The module set is fixed for each compiler version. There is no search path,
+  environment variable, or option that changes it.
+
+## Anatomy of a module
+
+### Source files
+
+Each module is one file under `src/std/`, shipped with the compiler:
+
+```text
+src/std/
+  math.sl        std.math
+  io.sl          std.io     (SEP-040)
+  net.sl         std.net    (SEP-040)
+```
+
+Every module has a `.sl` file, even when most of its functions are native.
+The file declares its identity with `module std.math` and exports names with
+`export`. Declarations without `export` are private, as in any module.
+
+The files are ordinary Sigil. They get no extra syntax and no special rights,
+except that the native functions of their own module are in scope.
 
 ### Native functions
 
-A native function has no Sigil body. The compiler keeps a table of the native
-functions of each `std` module, with their signatures and lowering. The module
-exports them next to the declarations in its `.sl` file. A name cannot appear
-in both places.
+A native function has no Sigil body. The compiler describes it in a table,
+keyed by module and name:
 
-User code cannot declare native functions. Calling external C code belongs to
-[SEP-038](038-ffi.md).
+| Field | Meaning | `math.atan2` |
+|---|---|---|
+| module, name | identity | `std.math`, `atan2` |
+| parameters | names and types, in order | `y: float64, x: float64` |
+| return type | a Sigil type | `float64` |
+| effects | as in a function signature | none |
+| lowering | LLVM intrinsic, or C symbol | C symbol `atan2` |
+
+The rules are:
+
+- A native function is an export of its module, next to the exports of the
+  `.sl` file. A name in both places is an error in the compiler, caught by a
+  test.
+- It behaves like any other function. It accepts named arguments, can be
+  passed as a `Callable`, works in `transform` and after `|>`, and can be
+  re-exported.
+- To pass one as a value, the compiler emits a small function that uses the
+  normal calling convention. A direct call uses the lowering itself.
+- Its result is not a compile-time constant, so it cannot be an array length.
+- A native function cannot have default values or type parameters.
+- The C symbol is never visible to the program. A user function named `atan2`
+  must not collide with it when the program links.
+
+User code cannot add entries to the table or declare native functions.
+
+### Types
+
+A module exports records, classes, and protocols with normal Sigil
+declarations. `IoError` in `std.io` is a plain record in `io.sl`. Types that
+hold a system resource, such as `TcpStream`, need a compiler-owned type;
+SEP-040 defines those.
+
+## Compiling and linking
+
+1. **Loading.** The module graph has two roots: the entry directory and
+   `src/std/`. Each file is validated against its own root, with the checks
+   that exist today for symlinks, regular files, and changes while reading.
+2. **Analysis.** A `std` module is analyzed like a local one. Its native
+   functions are added to its scope and its exports first.
+3. **Code generation.** Each module produces its own LLVM module, and the
+   linker step joins them, as today. Only modules that the program imports are
+   loaded, so a program without `std` imports compiles to the same output as
+   before.
+4. **Initialization.** Exported values are initialized once, in dependency
+   order, before `main`.
+5. **Linking.** Some native functions call the C math library. On Linux the
+   link command gains `-lm`. macOS and Windows have these functions in their
+   default C library.
+
+`--check` reads the files in `src/std/` and writes nothing, so the editor can
+use it on every keystroke.
+
+### Diagnostics
+
+An error inside a shipped file shows `<std>/math.sl` as its file name. The
+name cannot be confused with a local `std/math.sl`, and it does not reveal the
+installation folder. Such an error is a compiler bug.
+
+Errors in the user's call point at the call, with the Sigil signature:
+
+```text
+error[E0300]: Cannot assign float64 to float32
+  --> main.sl:4:8
+```
+
+### Compatibility
+
+- Adding a name to a module does not break programs, because every imported
+  name is written in the source.
+- Removing a name, changing a signature, or changing a documented result needs
+  a new SEP.
 
 ## `std.math`
 
-All values are `float64`. The usual widening rules accept `float32` and integer
-arguments. An `int64` beyond 2^53 can lose precision, as in any other call.
+All parameters and numeric results are `float64`.
 
-| Export | Kind | Notes |
+### Numeric types
+
+Arguments follow the normal widening rules of a call:
+
+```sigil
+let i: int32 = 9
+let f: float32 = 0.1
+let root: float64 = math.sqrt(i)                 # int32 widens
+let narrow: float32 = float32(math.sqrt(f))      # the result needs a cast
+```
+
+- Literals are exact: `0.1` is read as `float64`.
+- A `float32` variable keeps the rounding it already has.
+- An `int64` beyond 2^53 can lose precision.
+- `string`, `bool`, and `complex` arguments are analyzer errors.
+
+### Constants
+
+Written in Sigil. Each is the `float64` nearest to the real value.
+
+| Name | Value |
+|---|---|
+| `PI` | `3.141592653589793` |
+| `TAU` | `6.283185307179586` |
+| `E` | `2.718281828459045` |
+
+### Roots and powers
+
+| Function | Lowering | Notes |
 |---|---|---|
-| `PI`, `TAU`, `E` | Sigil | nearest `float64` value |
-| `sqrt(x)` | native | correctly rounded |
-| `floor(x)`, `ceil(x)`, `trunc(x)` | native | return `float64` |
-| `round(x)` | native | ties go to the even integer |
-| `exp(x)`, `log(x)`, `log2(x)`, `log10(x)` | native | `log` is the natural logarithm |
-| `sin(x)`, `cos(x)`, `tan(x)` | native | radians |
-| `asin(x)`, `acos(x)`, `atan(x)`, `atan2(y, x)` | native | radians |
-| `is_nan(x)`, `is_finite(x)` | Sigil | return `bool` |
-| `clamp(x, low, high)` | Sigil | asserts that `low` does not exceed `high` |
-| `radians(x)`, `degrees(x)` | Sigil | convert between degrees and radians |
+| `sqrt(x)` | `llvm.sqrt.f64` | correctly rounded |
+| `cbrt(x)` | C `cbrt` | accepts negative values |
+| `hypot(x, y)` | C `hypot` | `sqrt(x*x + y*y)` without overflow in between |
+| `pow(x, y)` | `llvm.pow.f64` | see below |
 
-Invalid arguments follow IEEE 754 and do not trap: `sqrt(-1.0)` is NaN and
-`log(0.0)` is negative infinity.
+The `**` operator does not compile for floating-point values today. `pow`
+does not depend on that; a later fix of `**` should use the same lowering.
 
-The exponential, logarithmic, and trigonometric functions come from the C math
-library of the platform. Their last digits can differ between platforms.
+### Rounding
 
-`abs`, `min`, `max`, and the `**` operator stay where they are.
+| Function | Lowering | `2.5` | `-2.5` |
+|---|---|---|---|
+| `floor(x)` | `llvm.floor.f64` | `2` | `-3` |
+| `ceil(x)` | `llvm.ceil.f64` | `3` | `-2` |
+| `trunc(x)` | `llvm.trunc.f64` | `2` | `-2` |
+| `round(x)` | `llvm.rint.f64` | `2` | `-2` |
+
+`round` sends ties to the even integer, so `round(0.5)` is `0` and
+`round(1.5)` is `2`. It uses `rint` because `roundeven` is missing from some C
+libraries. `rint` gives the same result in the default rounding mode, which
+Sigil never changes.
+
+The result is `float64`. Use a cast to get an integer: `int32(math.floor(x))`.
+
+### Exponentials and logarithms
+
+| Function | Lowering |
+|---|---|
+| `exp(x)` | `llvm.exp.f64` |
+| `log(x)`, natural logarithm | `llvm.log.f64` |
+| `log2(x)` | `llvm.log2.f64` |
+| `log10(x)` | `llvm.log10.f64` |
+
+### Trigonometry
+
+Angles are in radians.
+
+| Function | Lowering | Result range |
+|---|---|---|
+| `sin(x)`, `cos(x)` | `llvm.sin.f64`, `llvm.cos.f64` | -1 to 1 |
+| `tan(x)` | C `tan` | any |
+| `asin(x)` | C `asin` | -PI/2 to PI/2 |
+| `acos(x)` | C `acos` | 0 to PI |
+| `atan(x)` | C `atan` | -PI/2 to PI/2 |
+| `atan2(y, x)` | C `atan2` | -PI to PI, using the signs of both arguments |
+
+### Helpers
+
+Written in Sigil:
+
+| Function | Result |
+|---|---|
+| `is_nan(x)` | `true` only for NaN |
+| `is_finite(x)` | `false` for NaN and both infinities |
+| `clamp(x, low, high)` | `x` limited to the range |
+| `radians(x)` | degrees to radians |
+| `degrees(x)` | radians to degrees |
+
+`clamp` asserts that `low <= high`, so it aborts when the bounds are reversed
+or NaN. When `x` is NaN, the result is NaN.
+
+### Special values
+
+Invalid arguments follow IEEE 754. They never abort the program.
+
+| Call | Result |
+|---|---|
+| any one-argument native function, with NaN | NaN |
+| `sqrt(-1)`, `log(-1)`, `asin(2)`, `acos(2)` | NaN |
+| `log(0)`, `log2(0)`, `log10(0)` | negative infinity |
+| `exp(1000)` | infinity |
+| `sin`, `cos`, or `tan` of an infinity | NaN |
+| `floor`, `ceil`, `trunc`, or `round` of an infinity | the same infinity |
+| `sqrt` of `-0.0`, and rounding to zero from below | `-0.0` |
+| `pow(x, 0)`, including NaN as `x` | `1` |
+| `pow` of a negative number to a fraction | NaN |
+| `atan2(0, 0)` | `0` |
+
+### Precision
+
+`sqrt`, `floor`, `ceil`, `trunc`, and `round` give the same result on every
+platform. The other native functions come from the C library of the platform,
+and their last digits can differ. Tests must compare those with a tolerance.
+
+### Source of the Sigil part
+
+This is the whole `src/std/math.sl`. It compiles with the current compiler
+when it is placed in a local folder:
+
+```sigil
+module std.math
+
+export const PI: float64 = 3.141592653589793
+export const TAU: float64 = 6.283185307179586
+export const E: float64 = 2.718281828459045
+
+export fn is_nan(x: float64) -> bool:
+    return not (x == x)
+
+export fn is_finite(x: float64) -> bool:
+    return (x - x) == float64(0)
+
+export fn clamp(x: float64, low: float64, high: float64) -> float64:
+    assert(low <= high)
+    if x < low:
+        return low
+    if x > high:
+        return high
+    return x
+
+export fn radians(x: float64) -> float64:
+    return x * (PI / float64(180))
+
+export fn degrees(x: float64) -> float64:
+    return x * (float64(180) / PI)
+```
+
+### Not included
+
+`abs`, `min`, and `max` stay builtins. Random numbers, integer math such as
+`gcd`, hyperbolic functions, complex functions, and statistics are left for
+later proposals.
+
+## `std.io` and `std.net`
+
+SEP-040 owns these modules. This SEP gives them:
+
+- the reserved root and the lookup rule;
+- a `.sl` file each, with the plain records `IoError` and `NetError`;
+- native functions whose table entries return `Task` values and carry effects.
+
+They also need SEP-023 tasks and the native executor. `std.math` needs neither,
+so it can land first and test the import mechanism on its own.
+
+## Implementation plan
+
+Each step is one pull request with its tests.
+
+1. **Lookup.** Add the second root, the reserved name, the error messages, and
+   the `<std>/` file names. Ship `math.sl` with the Sigil part only.
+   Tests: every row of the import table, a local `std` folder, `import math`
+   beside `std.math`, a local re-export, `--check` without file writes, and
+   the file and size limits.
+2. **Native functions.** Add the table and `sqrt`, `floor`, `ceil`, `trunc`,
+   and `round`. Tests: direct calls, named arguments, use as a `Callable`, in
+   `transform`, after `|>`, inside effect clauses, and through re-exports.
+3. **C library functions.** Add `-lm` on Linux and the remaining functions.
+   Tests: one known value and every special value for each function, plus a
+   user function named like a C symbol.
+4. **Documentation.** Add a guide page under `docs/lang/` and a runnable
+   program under `docs/examples/`. Update SEP-013 and set this SEP to
+   `implemented`.
+
+It is complete when the import table and every `std.math` table above have
+native tests, and programs without `std` imports still produce the same LLVM
+IR as before step 1.
 
 ## Alternatives considered
 
-- **Global builtins for math:** takes common names such as `log` and `floor`
-  from user programs.
-- **Methods on numbers, such as `x.sqrt()`:** gives no place for `PI` or
+- **Global builtins for math:** takes common names from user programs, and
+  the prelude grows with every addition.
+- **Methods on numbers, such as `x.sqrt()`:** leaves no place for `PI` or
   `atan2`, and does not help `std.io`.
-- **Searching an installation folder for any import:** a new `std` module
-  could silently replace or hide a local one.
-- **Separate `float32` versions:** they would avoid a cast of the result, but
-  double the module. They can be added later without breaking programs.
+- **Local files first, then `std`:** a local `std` folder could silently
+  replace a shipped module.
+- **`std` without a prefix, as `import math`:** every new module could hide or
+  break a local file with the same name.
+- **A `native fn` declaration in the `.sl` file:** makes the signature visible
+  in the source, but adds syntax that only the compiler may use. SEP-038 can
+  offer a general form later, and the table can then move into the files.
+- **Modules written in Python inside the compiler:** hides the code from the
+  language's users and does not test Sigil itself.
+- **Separate `float32` versions:** avoid a cast of the result, but double the
+  module. They can be added later without breaking programs.
 - **Integer results from `floor`, `ceil`, `trunc`, and `round`:** a large
-  `float64` does not fit in an integer. Callers that need one use a cast.
+  `float64` does not fit in an integer.
 - **One module per builtin type, such as `std.list`:** duplicates methods that
   the compiler already provides.
 
