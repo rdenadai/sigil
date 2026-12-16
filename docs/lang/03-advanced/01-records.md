@@ -1,5 +1,42 @@
 # Records
 
+**Status: implemented.** See [SEP-016](../../proposals/016-records.md).
+
+Use a record to group related data under named fields. A person or a sensor
+reading is a useful record when the program needs its data as a value, without
+the methods, inheritance, or separate identity of a class.
+
+## Name Fields and Supply Defaults
+
+```sigil
+record Person:
+    name: string
+    age: int32 = 0
+    active: bool = true
+
+let p: Person = Person { name: 'Ana', age: 30 }
+let q: Person = Person { name: 'Bia' }
+```
+
+`p.age` is `30`; `q.age` is `0` because `q` omits that field. Both records use
+the default `true` for `active`. Records are immutable and compare by their
+field values. `q` therefore compares equal to
+`Person { name: 'Bia', age: 0, active: true }`.
+
+Run [`15-records.sl`](../../examples/03-advanced/15-records.sl) to see both
+constructions and the equality check:
+
+```text
+Ana: 30
+Bia: 0
+true
+```
+
+The [temperature monitor](../temperature-monitor.md#3-validate-each-sensor-reading)
+uses a record to keep each reading's sensor name and temperature together.
+
+## Spread and Destructure Records
+
 Named record literals support spread from the same specialized nominal type:
 `Config { ...base, port: 443 }`. Contributions are evaluated once from left to
 right; the last contribution to each field wins. A spread supplies all fields,
@@ -14,27 +51,12 @@ This is implemented for declarations, assignment, and `match`; see
 [SEP-033](../../proposals/033-surface-ergonomics.md) and
 [`18-destructuring.sl`](../../examples/02-intermediate/18-destructuring.sl).
 
-**Status: implemented.** See [SEP-016](../../proposals/016-records.md).
+## Records in Collections and Protocols
 
-Records are named structural values made from fields. They are useful when a
-class does not need identity, methods, or inheritance. Generic records can be
-used as protocol values; records can also be hashable when their fields are
-hashable.
-
-```sigil
-record Point:
-    x: int32
-    y: int32
-
-fn main() -> int32:
-    let point = Point { x: 2, y: 3 }
-    return point.x + point.y
-```
-
-Fields are initialized by name with `field: value`. Fields with defaults may be
-omitted. Records compare structurally, and collection fields follow the record
-immutability rules rather than becoming mutable aliases by accident. See the runnable record
-programs [`15-records.sl`](../../examples/03-advanced/15-records.sl) through
-[`15d-record-collection-immutability.sl`](../../examples/03-advanced/15d-record-collection-immutability.sl).
+Generic records can be [protocol values](../../examples/03-advanced/15b-generic-records-as-protocol-values.sl).
+Records with hashable fields can be [map keys or set elements](../../examples/03-advanced/15c-hashable-record-keys.sl).
+Collection fields are [copied and frozen](../../examples/03-advanced/15d-record-collection-immutability.sl)
+on construction, so mutating the original collection does not change the
+record.
 
 [Advanced](README.md) | Next: [Protocols](02-protocols.md)

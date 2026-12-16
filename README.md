@@ -16,7 +16,9 @@
 ## Language Documentation
 
 The user-facing reference is organized by feature complexity in
-[`docs/lang/`](docs/lang/README.md). Runnable examples live in
+the [language guide](docs/lang/README.md). To see how the features fit
+together, [build a temperature monitor](docs/lang/temperature-monitor.md)
+in three runnable stages. More standalone examples live in
 [`docs/examples/`](docs/examples/README.md); future, partial, reserved, and
 rejected features live in [`docs/proposals/`](docs/proposals/README.md),
 indexed in the [proposal index](docs/proposals/README.md#sep-index).

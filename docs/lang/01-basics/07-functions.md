@@ -2,27 +2,59 @@
 
 **Status: implemented.** See [SEP-007](../../proposals/007-functions.md).
 
-Declare functions with `fn`, an optional parameter list, and a return type.
-Parameters and returns can be typed. Functions support recursion, named and
-default arguments, local definitions, captures, and lambda expressions.
+Use a function to name a calculation and call it with different inputs. `fn`
+introduces the function; `-> int32` below says that callers receive an integer.
+
+## Defaults and Named Arguments
+
+Defaults keep the common call short. Names make it clear which setting a
+caller wants to change:
 
 ```sigil
-fn add(left: int32, right: int32 = 1) -> int32:
-    return left + right
+fn scale(value: int32, factor: int32 = 2, offset: int32 = 0) -> int32:
+    return value * factor + offset
 
-fn main() -> int32:
-    let increment = lambda value: int32 -> int32 => value + 1
-    return increment(add(40, right=1))
+let d = scale(10)
+let e = scale(10, offset=100)
+let f = scale(10, factor=3)
 ```
 
-The compact lambda syntax varies by context; see the runnable programs
-[`07-functions.sl`](../../examples/01-basics/07-functions.sl),
-[`07b-named-and-default-arguments.sl`](../../examples/01-basics/07b-named-and-default-arguments.sl),
-and [`07c-local-functions-captures-and-generics.sl`](../../examples/01-basics/07c-local-functions-captures-and-generics.sl).
+| Call | Result | Why |
+|---|---|---|
+| `scale(10)` | `20` | Both defaults apply: `10 * 2 + 0`. |
+| `scale(10, offset=100)` | `120` | `factor` still defaults to `2`; only `offset` changes. |
+| `scale(10, factor=3)` | `30` | `offset` still defaults to `0`. |
 
-Named functions use an indented block. Lambdas are expression-bodied and use
-`lambda ... => expression`; they can capture values from their surrounding
-scope. `Callable[A, B]` describes a callable accepting `A` and returning `B`.
+Positional arguments come before named ones. A default expression runs when
+its argument is omitted, and it may use an earlier parameter. The full program,
+[`07b-named-and-default-arguments.sl`](../../examples/01-basics/07b-named-and-default-arguments.sl),
+prints the three values first, followed by its aggregate and method examples.
+
+## Pass a Function as a Value
+
+Use a `Callable` parameter when the caller should choose the operation.
+`Callable[int32, int32]` describes a function that takes one `int32` and
+returns an `int32`.
+
+```sigil
+fn apply(operation: Callable[int32, int32]) -> int32:
+    return operation(41)
+
+let offset: int32 = 1
+let captured: Callable[int32, int32] = lambda value: int32 -> int32 => value + offset
+let captured_result: int32 = apply(captured)
+```
+
+The lambda has one expression as its body. It captures `offset` from its
+surrounding scope, so `apply(captured)` evaluates `41 + 1` and returns `42`.
+See [`07-functions.sl`](../../examples/01-basics/07-functions.sl) for named,
+inline, and returned callables, and
+[`07c-local-functions-captures-and-generics.sl`](../../examples/01-basics/07c-local-functions-captures-and-generics.sl)
+for local and recursive functions.
+
+The [temperature monitor](../temperature-monitor.md#1-check-one-reading)
+uses a named function to keep a comparison separate from the message it
+triggers.
 
 ## Fixed tuple spread
 
@@ -31,7 +63,7 @@ Use `...` to pass the elements of a fixed tuple as positional arguments:
 
 ```sigil
 let arguments = (40, 2)
-let result = add(...arguments)
+let result = scale(...arguments)
 ```
 
 Arguments and spread operands evaluate once, from left to right. Fixed tuple
