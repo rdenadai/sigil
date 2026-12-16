@@ -102,10 +102,6 @@ class EffectsParserMixin:
                 body = [action]
             else:
                 self._match({TokenDelimiter.COLON})
-                self._match({TokenIndentation.NEWLINE})
-                while self._current_token() and self._current_token().type == TokenIndentation.NEWLINE:
-                    self._advance()
-                self._match({TokenIndentation.INDENT})
                 body = self._get_wrapped_block()
             clauses.append(
                 ASTNode(

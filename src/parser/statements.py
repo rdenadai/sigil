@@ -111,41 +111,25 @@ class StatementParserMixin(DeclarationStatementParserMixin):
         """
         body: list[ASTNode] = []
 
-        # Blank/comment-only lines may precede the first indented statement.
-        while self._current_token() is not None and self._current_token().type == TokenIndentation.NEWLINE:
-            self._advance()
-        # Consume leading INDENT but do not emit it.
-        self._accept({TokenIndentation.INDENT})
+        # Leave the header's newline available for recovery if no body follows.
+        header_end = self.pos
+        self._match({TokenIndentation.NEWLINE})
+        while self._accept({TokenIndentation.NEWLINE}):
+            pass
+        try:
+            self._match({TokenIndentation.INDENT})
+        except ParserError:
+            self.pos = header_end
+            raise
         block_depth = self._indentation_depth()
-        checked_pos = self.pos
-        current_depth = block_depth
-
-        def depth_after(token_index: int) -> int:
-            """Indentation depth if we were to consume up to ``token_index``."""
-            depth = 0
-            for token in self.tokens[:token_index]:
-                if token.type == TokenIndentation.INDENT:
-                    depth += 1
-                elif token.type == TokenIndentation.DEDENT:
-                    depth = max(0, depth - 1)
-            return depth
-
-        while True:
-            for consumed in self.tokens[checked_pos : self.pos]:
-                if consumed.type == TokenIndentation.INDENT:
-                    current_depth += 1
-                elif consumed.type == TokenIndentation.DEDENT:
-                    current_depth = max(0, current_depth - 1)
-            checked_pos = self.pos
-            if current_depth < block_depth:
-                break
+        while self._indentation_depth() >= block_depth:
             token = self._current_token()
             if token is None or token.type == TokenIndentation.EOF:
                 break
             # A DEDENT whose *post-consume* depth falls below our block
             # closes the block. Inner DEDENTs (closing nested blocks) keep
             # us parsing siblings.
-            if token.type == TokenIndentation.DEDENT and depth_after(self.pos + 1) < block_depth:
+            if token.type == TokenIndentation.DEDENT and self._indentation_depth(self.pos + 1) < block_depth:
                 break
             # Layout tokens between statements are silently consumed.
             if token.type in {TokenIndentation.DEDENT, TokenIndentation.NEWLINE}:
@@ -231,7 +215,6 @@ class StatementParserMixin(DeclarationStatementParserMixin):
                 self._match({TokenKeyword.IF})
                 condition = self._expression()
                 self._match({TokenDelimiter.COLON})
-                self._match({TokenIndentation.NEWLINE})
                 body = self._get_wrapped_block()
             except ParserError:
                 self._synchronize_nested_block(outer_depth)
@@ -245,7 +228,6 @@ class StatementParserMixin(DeclarationStatementParserMixin):
                     self._advance()
                     else_if_condition = self._expression()
                     self._match({TokenDelimiter.COLON})
-                    self._match({TokenIndentation.NEWLINE})
                     body = self._get_wrapped_block()
                     else_if_node = ASTNode(
                         type=ASTType.ELSE_IF_STATEMENT, value=else_if_condition, children=body, token=token_k
@@ -253,7 +235,6 @@ class StatementParserMixin(DeclarationStatementParserMixin):
                     nodes.append(else_if_node)
                 else:
                     self._match({TokenDelimiter.COLON})
-                    self._match({TokenIndentation.NEWLINE})
                     body = self._get_wrapped_block()
                     nodes.append(ASTNode(type=ASTType.ELSE_STATEMENT, children=body, token=token_m))
                     break
@@ -270,7 +251,6 @@ class StatementParserMixin(DeclarationStatementParserMixin):
                 if self._current_token() and self._current_token().type != TokenDelimiter.COLON:
                     condition = self._expression()
                 self._match({TokenDelimiter.COLON})
-                self._match({TokenIndentation.NEWLINE})
                 body = self._get_wrapped_block()
             except ParserError:
                 self._synchronize_nested_block(outer_depth)
@@ -289,7 +269,6 @@ class StatementParserMixin(DeclarationStatementParserMixin):
                 self._match({TokenKeyword.IN})
                 iterable = self._expression()
                 self._match({TokenDelimiter.COLON})
-                self._match({TokenIndentation.NEWLINE})
                 body = self._get_wrapped_block()
             except ParserError:
                 self._synchronize_nested_block(outer_depth)
@@ -309,7 +288,6 @@ class StatementParserMixin(DeclarationStatementParserMixin):
         token = self._match({TokenKeyword.TRY})
         try:
             self._match({TokenDelimiter.COLON})
-            self._match({TokenIndentation.NEWLINE})
             body = self._get_wrapped_block()
             clauses: list[ASTNode] = []
             while (current := self._current_token()) and current.type == TokenKeyword.CATCH:
@@ -330,7 +308,6 @@ class StatementParserMixin(DeclarationStatementParserMixin):
                             token=identifier,
                         )
                 self._match({TokenDelimiter.COLON})
-                self._match({TokenIndentation.NEWLINE})
                 clauses.append(
                     ASTNode(
                         type=ASTType.CATCH_CLAUSE,
@@ -342,7 +319,6 @@ class StatementParserMixin(DeclarationStatementParserMixin):
             if (current := self._current_token()) and current.type == TokenKeyword.FINALLY:
                 finally_token = self._advance()
                 self._match({TokenDelimiter.COLON})
-                self._match({TokenIndentation.NEWLINE})
                 clauses.append(
                     ASTNode(
                         type=ASTType.FINALLY_CLAUSE,
@@ -590,9 +566,6 @@ class StatementParserMixin(DeclarationStatementParserMixin):
 
         effects = self._effect_clause()
         self._match({TokenDelimiter.COLON})
-        token_m = self._match({TokenIndentation.NEWLINE})
-        # Consume leading NEWLINE but do not emit it.
-        _ = token_m
         body = self._get_wrapped_block()
 
         return ASTNode(

@@ -33,6 +33,15 @@ class ParserBase:
         self.pos = 0
         self._ast: dict[str, Any] = {"type": ASTType.PROGRAM, "body": []}
         self._errors: list[ParserError] = []
+        # Depth before each token (and at end of input), even after a cursor jump.
+        self._indentation_depths = [0]
+        depth = 0
+        for token in tokens:
+            if token.type == TokenIndentation.INDENT:
+                depth += 1
+            elif token.type == TokenIndentation.DEDENT:
+                depth = max(0, depth - 1)
+            self._indentation_depths.append(depth)
 
         # _ast_type_annotations stays per-instance: a module-level equivalent
         # would duplicate the enum iteration, and the one-pass set
@@ -136,15 +145,9 @@ class ParserBase:
             self._advance()
         return []
 
-    def _indentation_depth(self) -> int:
-        """Number of ``INDENT`` tokens minus ``DEDENT`` tokens before cursor."""
-        depth = 0
-        for token in self.tokens[: self.pos]:
-            if token.type == TokenIndentation.INDENT:
-                depth += 1
-            elif token.type == TokenIndentation.DEDENT:
-                depth = max(0, depth - 1)
-        return depth
+    def _indentation_depth(self, position: int | None = None) -> int:
+        """Indentation depth before the given token position or current cursor."""
+        return self._indentation_depths[self.pos if position is None else position]
 
     def _synchronize_to_depth(self, target_depth: int) -> None:
         """Stop at the next sibling statement boundary.
@@ -155,12 +158,12 @@ class ParserBase:
         being a statement-starting keyword (the lexical cues parsed by
         ``_statement``) or a NEWLINE that terminates the current line.
         """
-        depth = self._indentation_depth()
         while (token := self._current_token()) is not None:
             if token.type == TokenIndentation.EOF:
                 return
             if token.type == TokenIndentation.NEWLINE:
                 return
+            depth = self._indentation_depth()
             if token.type == TokenIndentation.DEDENT and depth <= target_depth:
                 return
             # Sibling statement at our depth — stop now and let the outer
@@ -178,32 +181,33 @@ class ParserBase:
             }:
                 return
             self._advance()
-            if token.type == TokenIndentation.INDENT:
-                depth += 1
-            elif token.type == TokenIndentation.DEDENT:
-                depth -= 1
 
     def _synchronize_nested_block(self, target_depth: int) -> None:
-        """Skip a malformed nested block, leaving the cursor on the next NEWLINE.
+        """Skip the indented body of a malformed nested statement, if present.
 
-        Tracks INDENT/DEDENT so we don't accidentally exit the enclosing
-        block. Stops once depth is back at or below ``target_depth``, then
-        advances one more token if it's a NEWLINE so the caller can resume
-        parsing siblings without re-triggering the malformed block.
+        When recovery starts in the header, look for the body's INDENT
+        after the line break. Without one, leave the line break for the
+        caller so a sibling statement or enclosing DEDENT stays untouched.
         """
-        depth = self._indentation_depth()
+        if self._indentation_depth() <= target_depth:
+            if getattr(self._previous_token(), "type", None) == TokenIndentation.DEDENT:
+                return
+            self._synchronize()
+            header_end = self.pos
+            while self._accept({TokenIndentation.NEWLINE}):
+                pass
+            if not self._accept({TokenIndentation.INDENT}):
+                self.pos = header_end
+                return
+
         while (token := self._current_token()) is not None:
             if token.type == TokenIndentation.EOF:
                 return
             self._advance()
-            if token.type == TokenIndentation.INDENT:
-                depth += 1
-            elif token.type == TokenIndentation.DEDENT:
-                depth -= 1
-                if depth <= target_depth:
-                    if (next_t := self._current_token()) and next_t.type == TokenIndentation.NEWLINE:
-                        self._advance()
-                    return
+            if token.type == TokenIndentation.DEDENT and self._indentation_depth() <= target_depth:
+                if (next_t := self._current_token()) and next_t.type == TokenIndentation.NEWLINE:
+                    self._advance()
+                return
 
     def _synchronize(self) -> None:
         """Skip tokens to the next statement boundary after a parse error.
