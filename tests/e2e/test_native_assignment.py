@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.e2e.native_harness import E2E_SKIP, run_program
+from tests.e2e.native_harness import E2E_SKIP, run_asan, run_program
 
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
@@ -176,3 +176,21 @@ def test_native_compiler_returns_option_compound_expression(tmp_path: Path) -> N
     )
 
     assert result.returncode == 42, result.stderr
+
+
+def test_union_reassignment_releases_the_replaced_value(tmp_path) -> None:
+    run_asan(
+        tmp_path,
+        """fn main() -> None:
+    let value: Union[string, list[int32], int32] = `first {1}`
+    for i in 0..3:
+        value := [i]
+        value := `text {i}`
+    let copy: Union[string, list[int32], int32] = value
+    value := copy
+    value := value
+    value := 3
+    print('done')
+""",
+        "done\n",
+    )

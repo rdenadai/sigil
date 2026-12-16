@@ -19,6 +19,7 @@ from src.analyzer.types import (
     ResultType,
     STRING,
     TupleType,
+    UnionType,
 )
 from src.parser.schema import ASTType
 
@@ -567,7 +568,7 @@ class AssignmentsCodegenMixin:
             or (isinstance(target_type, OptionType) and self._managed_value_needs_traversal(target_type.inner))
             or (isinstance(target_type, ResultType) and self._managed_value_needs_traversal(target_type))
             or (isinstance(target_type, TupleType) and self._managed_value_needs_traversal(target_type))
-            or isinstance(target_type, ArrayType)
+            or isinstance(target_type, (ArrayType, UnionType))
             or (
                 isinstance(target_type, (RecordType, GenericType))
                 and (isinstance(target_type, RecordType) or isinstance(target_type.base, RecordType))
