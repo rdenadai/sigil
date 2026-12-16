@@ -502,13 +502,22 @@ class ExpressionParserMixin(CallableParserMixin, NumericLiteralParserMixin):
             return ASTNode(type=ASTType.UNARY_EXPRESSION, value=token.type, children=[node], token=token)
         return node
 
-    def _term(self) -> ASTNode:
-        """Parses multiplication, division, and other higher-precedence operators."""
+    def _power_expression(self) -> ASTNode:
+        """Parses left-associated exponentiation."""
         node = self._unary()
+        while token := self._accept({TokenOperator.POWER}):
+            node = ASTNode(
+                type=ASTType.BINARY_EXPRESSION, value=token.type, children=[node, self._unary()], token=token
+            )
+        return node
+
+    def _term(self) -> ASTNode:
+        """Parses multiplication, division, and remainder."""
+        node = self._power_expression()
 
         while (token := self._current_token()) and token.type in TERM_OPERATORS:
             self._advance()
-            right = self._unary()
+            right = self._power_expression()
             node = ASTNode(
                 type=ASTType.BINARY_EXPRESSION,
                 value=token.type,
