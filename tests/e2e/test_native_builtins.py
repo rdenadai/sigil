@@ -575,6 +575,28 @@ def test_print_runtime_is_linked(tmp_path: Path) -> None:
     assert "sigil_print_string" in symbols.stdout
 
 
+@pytest.mark.parametrize("options", [[], ["--verbose"]], ids=["quiet", "verbose"])
+def test_cli_runs_deep_coalesce(tmp_path: Path, options: list[str]) -> None:
+    program = tmp_path / "program.sl"
+    chain = "value ?? " * 1200 + "7"
+    program.write_text(f"fn main() -> None:\n    let value: Option[int32] = None\n    print({chain})\n")
+
+    result = subprocess.run(
+        [sys.executable, "-u", "-m", "src.main", str(program), "--run", *options],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "7" in result.stdout.splitlines()
+    assert "ASTNode(" in (tmp_path / "build/program_ast.txt").read_text()
+    if options:
+        assert "AST:" in result.stdout
+        assert "Semantic Analysis:" in result.stdout
+
+
 def _run_with_stdin(tmp_path: Path, source: str, stdin_input: str) -> subprocess.CompletedProcess[str]:
     """Compile, then execute with the given stdin payload."""
     return run_program(tmp_path, source, capture_native_output=True, input_data=stdin_input)

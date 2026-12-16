@@ -248,6 +248,19 @@ class JunctionAnalyzerMixin:
         return None
 
     def _is_junction_expression(self, node: ASTNode) -> bool:
+        pending = [node]
+        while pending:
+            current = pending.pop()
+            if self._is_junction_node(current):
+                return True
+            if current.type != ASTType.IDENTIFIER:
+                pending.extend(reversed(current.children))
+            receiver = current.metadata.get("junction_receiver_expression")
+            if receiver is not None:
+                pending.append(receiver)
+        return False
+
+    def _is_junction_node(self, node: ASTNode) -> bool:
         if node.type == ASTType.JUNCTION_LITERAL:
             return True
         if node.type == ASTType.SPREAD_EXPRESSION and node.children:
@@ -292,9 +305,6 @@ class JunctionAnalyzerMixin:
                 isinstance(element, JunctionType) for element in source_type.elements
             ):
                 return True
-        receiver_expression = node.metadata.get("junction_receiver_expression")
-        if receiver_expression is not None and self._is_junction_expression(receiver_expression):
-            return True
         if node.type == ASTType.CLASS_MEMBER_ACCESS:
             symbol = self.current_scope.lookup(str(node.value))
             if isinstance(getattr(symbol, "type", None), JunctionType):
@@ -306,7 +316,7 @@ class JunctionAnalyzerMixin:
             symbol = node.metadata.get("resolved_symbol") or self.current_scope.lookup(str(node.value))
             if isinstance(symbol, FunctionSymbol) and isinstance(symbol.type.returns, JunctionType):
                 return True
-        return any(self._is_junction_expression(child) for child in node.children)
+        return False
 
     def _distribute_unary_type(self, operator, operand_type: SemanticType, node: ASTNode) -> SemanticType:
         if isinstance(operand_type, JunctionType):

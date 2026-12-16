@@ -18,8 +18,10 @@ Two non-codegen modes are also supported:
 import subprocess
 import sys
 from argparse import ArgumentParser
+from dataclasses import fields, is_dataclass
 from pathlib import Path
-from pprint import pprint
+from pprint import pformat, pprint
+from reprlib import Repr
 
 from src import diagnostics
 from src.analyzer.schema import SemanticError, TypeMismatchError
@@ -91,6 +93,30 @@ def run_command(command: list[str], capture_output: bool = True, timeout: int = 
             print(exc.stderr, file=sys.stderr)
         raise SystemExit(exc.returncode) from exc
     return result
+
+
+class _BoundedDump(Repr):
+    def repr1(self, value: object, level: int) -> str:
+        if isinstance(value, dict):
+            # AnalysisResult is a dict subclass.
+            return self.repr_dict(value, level)
+        if is_dataclass(value) and not isinstance(value, type):
+            if level <= 0:
+                return self.fillvalue
+            contents = ", ".join(
+                f"{field.name}={self.repr1(getattr(value, field.name), level - 1)}"
+                for field in fields(value)
+                if field.repr
+            )
+            return f"{type(value).__name__}({contents})"
+        return super().repr1(value, level)
+
+
+def _dump(value: object, *, pretty: bool = False) -> str:
+    try:
+        return pformat(value) if pretty else repr(value)
+    except RecursionError:
+        return _BoundedDump(maxlevel=16).repr(value)
 
 
 def main():
@@ -230,8 +256,8 @@ def main():
         if args.verbose:
             print("\nAST:")
             print("-" * 20)
-            pprint(ast)
-        ast_path.write_text(repr(ast))
+            print(_dump(ast, pretty=True))
+        ast_path.write_text(_dump(ast))
 
     module_graph = None
     if not errors and ast is not None:
@@ -254,7 +280,7 @@ def main():
         if args.verbose:
             print("\nSemantic Analysis:")
             print("-" * 20)
-            pprint(analysis)
+            print(_dump(analysis, pretty=True))
 
     if args.check:
         if args.format == "json":

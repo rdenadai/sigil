@@ -113,6 +113,10 @@ def test_verbose_prints_stage_dumps(
     assert "Tokens:" in captured.out
     assert "AST:" in captured.out
     assert "LLVM IR:" in captured.out
+    lexer = main_module.Lexer(filename=source.name, lines=source.read_text().splitlines())
+    parser = main_module.Parser(lexer.tokenize())
+    parser.parse()
+    assert (tmp_path / "build/main_ast.txt").read_text() == repr(parser.ast)
 
 
 def test_optimize_flag_runs_opt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
