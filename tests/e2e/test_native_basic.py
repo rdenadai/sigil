@@ -700,7 +700,9 @@ fn main() -> Result[None, PipelineError]:
         capture_native_output=True,
     )
 
-    assert result.returncode != 0
+    assert (tmp_path / "build/program").is_file(), result.stderr
+    assert result.returncode == 1, result.stderr
+    assert "pipeline error [source_mutated]: source mutated during iteration" in result.stderr
 
 
 def test_native_compiler_invalidates_map_iterator_after_nested_class_value_change(tmp_path: Path) -> None:
@@ -726,7 +728,9 @@ fn main() -> Result[None, PipelineError]:
         capture_native_output=True,
     )
 
-    assert result.returncode != 0
+    assert (tmp_path / "build/program").is_file(), result.stderr
+    assert result.returncode == 1, result.stderr
+    assert "pipeline error [source_mutated]: source mutated during iteration" in result.stderr
 
 
 def test_native_compiler_transform_handles_different_element_sizes(tmp_path: Path) -> None:
