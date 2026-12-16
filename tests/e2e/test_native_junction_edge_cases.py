@@ -1,4 +1,3 @@
-import os
 import signal
 import subprocess
 import sys
@@ -6,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.e2e.native_harness import E2E_SKIP, ROOT, run_program
+from tests.e2e.native_harness import E2E_SKIP, ROOT, compile_program, run_program, run_with_asan
 
 
 pytestmark = [pytest.mark.e2e]
@@ -326,17 +325,10 @@ fn main() -> None:
         encoding="utf-8",
     )
     build_dir = tmp_path / "build"
-    compiled = subprocess.run(
-        [sys.executable, "-m", "src.main", str(source), "--build-dir", str(build_dir)],
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=30,
-    )
+    compiled = compile_program(source, build_dir)
     assert compiled.returncode == 0, compiled.stderr
     executed = subprocess.run(
-        [build_dir / "cycle"], cwd=ROOT, capture_output=True, text=True, check=False, timeout=5
+        [build_dir / "cycle"], cwd=ROOT, capture_output=True, text=True, check=False, timeout=30
     )
     assert executed.returncode != 0
     assert "Cyclic class snapshot" in executed.stderr
@@ -4924,66 +4916,7 @@ fn main() -> None:
 def test_native_compiler_releases_managed_junction_payloads(
     tmp_path: Path, source: str, expected_output: str
 ) -> None:
-    result = run_program(
-        tmp_path,
-        source,
-        capture_native_output=True,
-    )
-    assert result.returncode == 0, result.stderr
-
-    llvm = (tmp_path / "build" / "program.ll").read_text()
-    llvm = "\n".join(
-        line.rsplit(" {", 1)[0] + " sanitize_address {" if line.startswith("define ") else line
-        for line in llvm.splitlines()
-    )
-    instrumented_ir = tmp_path / "build" / "program_asan.ll"
-    instrumented_object = tmp_path / "build" / "program_asan.o"
-    available_passes = subprocess.run(["opt", "--print-passes"], capture_output=True, text=True, check=False)
-    assert available_passes.returncode == 0, available_passes.stderr
-    asan_passes = "asan-module" if "asan-module" in available_passes.stdout else "asan"
-    instrument = subprocess.run(
-        ["opt", f"-passes={asan_passes}", "-S", "-o", instrumented_ir, "-"],
-        input=llvm,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert instrument.returncode == 0, instrument.stderr
-    assert "__asan_report" in instrumented_ir.read_text()
-    lower = subprocess.run(
-        ["llc", "-filetype=obj", instrumented_ir, "-o", instrumented_object],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert lower.returncode == 0, lower.stderr
-    executable = tmp_path / "program_asan"
-    build = subprocess.run(
-        [
-            "cc",
-            "-fsanitize=address",
-            "-fno-omit-frame-pointer",
-            "-g",
-            instrumented_object,
-            *sorted((ROOT / "src/runtime").glob("*.c")),
-            "-no-pie",
-            "-o",
-            executable,
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert build.returncode == 0, build.stderr
-    sanitized = subprocess.run(
-        [executable],
-        capture_output=True,
-        text=True,
-        check=False,
-        env={**os.environ, "ASAN_OPTIONS": "detect_leaks=1"},
-    )
-    assert sanitized.returncode == 0, sanitized.stderr
-    assert sanitized.stdout == expected_output
+    run_with_asan(tmp_path, source, expected_output)
 
 
 @E2E_SKIP

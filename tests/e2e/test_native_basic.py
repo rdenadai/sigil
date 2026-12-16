@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import subprocess
-import sys
 from pathlib import Path
 from textwrap import dedent
 
@@ -1109,9 +1107,6 @@ def test_native_compiler_executes_captured_lambda_and_callable(tmp_path: Path) -
 
 
 def test_native_compiler_executes_float32_arithmetic(tmp_path: Path) -> None:
-    from tests.e2e.native_harness import ROOT
-
-    build_dir = tmp_path / "build"
     source = dedent(
         """
         fn main() -> int32:
@@ -1122,37 +1117,11 @@ def test_native_compiler_executes_float32_arithmetic(tmp_path: Path) -> None:
             return score
         """
     )
-    program = tmp_path / "program.sl"
-    program.write_text(source)
-    compile_result = subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "src.main",
-            str(program),
-            "--build-dir",
-            str(build_dir),
-        ],
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert compile_result.returncode == 0, compile_result.stderr
-    run_result = subprocess.run(
-        [str(build_dir / "program")],
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    run_result = run_program(tmp_path, source, capture_native_output=True)
     assert run_result.returncode == 19, f"{run_result.stdout}{run_result.stderr}"
 
 
 def test_native_compiler_executes_float64_arithmetic(tmp_path: Path) -> None:
-    from tests.e2e.native_harness import ROOT
-
-    build_dir = tmp_path / "build"
     source = dedent(
         """
         fn main() -> int32:
@@ -1163,30 +1132,7 @@ def test_native_compiler_executes_float64_arithmetic(tmp_path: Path) -> None:
             return score
         """
     )
-    program = tmp_path / "program.sl"
-    program.write_text(source)
-    compile_result = subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "src.main",
-            str(program),
-            "--build-dir",
-            str(build_dir),
-        ],
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert compile_result.returncode == 0, compile_result.stderr
-    run_result = subprocess.run(
-        [str(build_dir / "program")],
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    run_result = run_program(tmp_path, source, capture_native_output=True)
     assert run_result.returncode == 14, f"{run_result.stdout}{run_result.stderr}"
 
 
