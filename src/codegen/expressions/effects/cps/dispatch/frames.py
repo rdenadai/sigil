@@ -103,37 +103,51 @@ class DispatchFrameCPSCodegenMixin:
             ),
         )
 
-    def _emit_cps_dispatch_release_copies(self, pending, outcome_type):
-        """Drop resumed copies, newest first, when the handler suspends.
+    def _emit_cps_dispatch_settle_pending(self, pending, outcome_type):
+        """Drop what the pending resumes no longer need and return the new stack.
 
-        Older entries already dropped theirs in an earlier suspension, so the
-        walk stops at the first empty slot and costs one visit per resume.
+        Every resumed copy goes, newest first. A resume with no code after it
+        goes whole, so its abandoned original is cleaned up now and later
+        clones of the stack do not repeat it. Older entries were settled by an
+        earlier suspension: the walk stops there and costs one visit per resume.
         """
         pointer = ir.IntType(8).as_pointer()
         null = ir.Constant(pointer, None)
         release = self._cps_clause_runtime()[1]
         function = self._builder.function
-        cursor = self._entry_alloca(pointer, "effect.pending.cursor")
-        self._builder.store(pending, cursor)
-        check = function.append_basic_block("copies_check")
-        visit = function.append_basic_block("copies_visit")
-        drop = function.append_basic_block("copies_drop")
-        done = function.append_basic_block("copies_done")
+        head = self._entry_alloca(pointer, "effect.pending.head")
+        link = self._entry_alloca(pointer.as_pointer(), "effect.pending.link")
+        self._builder.store(pending, head)
+        self._builder.store(head, link)
+        check, visit, drop, unlink, keep, done = (
+            function.append_basic_block(f"pending_{label}")
+            for label in ("check", "visit", "drop", "unlink", "keep", "done")
+        )
         self._builder.branch(check)
         self._builder.position_at_end(check)
-        current = self._builder.load(cursor)
+        slot = self._builder.load(link)
+        current = self._builder.load(slot)
         self._builder.cbranch(self._builder.icmp_unsigned("==", current, null), done, visit)
         self._builder.position_at_end(visit)
         frame = self._builder.bitcast(current, self._cps_dispatch_pending_type(outcome_type).as_pointer())
-        slot = self._cps_dispatch_field(frame, COPIED)
-        copied = self._builder.load(slot)
+        copied_slot, next_slot = self._cps_dispatch_field(frame, COPIED), self._cps_dispatch_field(frame, NEXT)
+        copied = self._builder.load(copied_slot)
         self._builder.cbranch(self._builder.icmp_unsigned("==", copied, null), done, drop)
         self._builder.position_at_end(drop)
-        self._builder.store(null, slot)
+        self._builder.store(null, copied_slot)
         self._builder.call(release, (copied,))
-        self._builder.store(self._builder.load(self._cps_dispatch_field(frame, NEXT)), cursor)
+        continuation = self._builder.load(self._cps_dispatch_field(frame, CONTINUATION))
+        self._builder.cbranch(self._builder.icmp_unsigned("==", continuation, null), unlink, keep)
+        self._builder.position_at_end(unlink)
+        self._builder.store(self._builder.load(next_slot), slot)
+        self._builder.store(null, next_slot)
+        self._builder.call(release, (current,))
+        self._builder.branch(check)
+        self._builder.position_at_end(keep)
+        self._builder.store(next_slot, link)
         self._builder.branch(check)
         self._builder.position_at_end(done)
+        return self._builder.load(head)
 
     def _emit_cps_dispatch_suspend(self, name, loop, layouts):
         """Emit the frame that leaves the handler with its whole pending stack.
@@ -161,10 +175,12 @@ class DispatchFrameCPSCodegenMixin:
         self._builder = ir.IRBuilder(suspend.append_basic_block("entry"))
         try:
             child, operation, _, pending, _, _ = suspend.args
-            self._emit_cps_dispatch_release_copies(pending, outcome_type)
+            pending = self._emit_cps_dispatch_settle_pending(pending, outcome_type)
             for position, (layout, operations) in enumerate(groups.items()):
                 if len(groups) == 1:
-                    self._builder.ret(self._emit_cps_suspended_frame(f"{name}.{position}", suspend, loop, *layout))
+                    self._builder.ret(
+                        self._emit_cps_suspended_frame(f"{name}.{position}", suspend, pending, loop, *layout)
+                    )
                     return suspend
                 selected = suspend.append_basic_block("layout_selected")
                 for effect, method in operations:
@@ -176,17 +192,17 @@ class DispatchFrameCPSCodegenMixin:
                     self._builder.cbranch(matches, selected, following)
                     self._builder.position_at_end(following)
                 self._builder.position_at_end(selected)
-                self._builder.ret(self._emit_cps_suspended_frame(f"{name}.{position}", suspend, loop, *layout))
+                self._builder.ret(self._emit_cps_suspended_frame(f"{name}.{position}", suspend, pending, loop, *layout))
                 self._builder.position_at_end(following)
             self._emit_cps_dispatch_trap()
         finally:
             self._builder = saved_builder
         return suspend
 
-    def _emit_cps_suspended_frame(self, name, suspend, loop, argument_types, result_type):
+    def _emit_cps_suspended_frame(self, name, suspend, pending, loop, argument_types, result_type):
         pointer = ir.IntType(8).as_pointer()
         outcome_type = loop.function_type.return_type
-        child, operation, environment, pending, settled, root = suspend.args
+        child, operation, environment, _, settled, root = suspend.args
         prefix = self._builder.bitcast(child, ir.LiteralStructType((pointer, pointer, *argument_types)).as_pointer())
         arguments = [
             self._builder.load(self._cps_dispatch_field(prefix, 2 + index)) for index in range(len(argument_types))

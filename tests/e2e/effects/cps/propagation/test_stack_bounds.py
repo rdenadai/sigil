@@ -91,8 +91,8 @@ fn main() -> None:
         effect Choice.stop() => resume 1
     print(result)
 """.replace("ITERATIONS", str(iterations)),
-        # Both branches share the abandoned originals, which the last release discards.
-        f"cleanup\n{iterations}\n" * 2 + "cleanup\n" * (iterations + 1) + f"{2 * iterations + 5}\n",
+        # The abandoned originals go when the handler suspends, and the last one when its operation is settled.
+        "cleanup\n" * iterations + f"cleanup\n{iterations}\n" * 2 + f"cleanup\n{2 * iterations + 5}\n",
     )
 
 
