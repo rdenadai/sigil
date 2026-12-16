@@ -14,6 +14,7 @@ from src.analyzer.types import (
     ClassType,
     CollectionType,
     GenericType,
+    IteratorType,
     JunctionType,
     MapType,
     OptionType,
@@ -489,6 +490,8 @@ class DestructuringCodegenMixin:
             and isinstance(target_type, MapType)
             or isinstance(source_type, ArrayType)
             and isinstance(target_type, ArrayType)
+            or isinstance(source_type, IteratorType)
+            and isinstance(target_type, IteratorType)
             or isinstance(source_type, CollectionType)
             and isinstance(target_type, CollectionType)
             and source_type.name.startswith("set[")

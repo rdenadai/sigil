@@ -283,3 +283,68 @@ fn main() -> None:
 """,
         "2\n7\n8\n",
     )
+
+
+def test_iterator_converts_each_item_and_shares_the_position(tmp_path) -> None:
+    run_with_asan(
+        tmp_path,
+        """effect Source:
+    fn items() -> Iterator[int64]:
+        ...
+
+class Animal:
+    pub fn legs(self) -> int32:
+        return 0
+
+class Dog(Animal):
+    override pub fn legs(self) -> int32:
+        return 4
+
+fn double(value: int64) -> int64:
+    return value * int64(2)
+
+fn first(items: Iterator[float64]) -> Result[float64, PipelineError]:
+    for item in items:
+        return Ok(item)
+    return Ok(0.0)
+
+fn legs(items: Iterator[Animal]) -> Result[int32, PipelineError]:
+    for item in items:
+        return Ok(item.legs())
+    return Ok(0)
+
+fn made() -> Iterator[int64]:
+    let values: list[int32] = [-5]
+    return iter(values)
+
+fn perform_items() -> Iterator[int64] & {Source}:
+    return perform Source.items()
+
+fn main() -> Result[None, PipelineError]:
+    let values: list[int32] = [-1, -2, -3, -4]
+    let narrow: Iterator[int32] = iter(values)
+    let wide: Iterator[int64] = narrow
+    let one: Result[Option[int64], PipelineError] = Ok(int64(-1))
+    let two: Result[float64, PipelineError] = Ok(-2.0)
+    let three: Result[Option[int32], PipelineError] = Ok(int32(-3))
+    print(next(wide) == one)
+    print(first(narrow) == two)
+    print(next(narrow) == three)
+    let rest: list[int64] = try wide |> transform(double) |> to_list()
+    print(rest)
+    let returned: list[int64] = try to_list(made())
+    print(returned)
+    let resumed: Iterator[int64] = handle perform_items():
+        effect Source.items() => resume iter(values)
+    print(next(resumed) == one)
+    let nested: list[list[int32]] = [[-6]]
+    let inner: Iterator[list[int64]] = iter(nested)
+    for item in inner:
+        print(item)
+    let four: Result[int32, PipelineError] = Ok(4)
+    let dogs: list[Dog] = [Dog()]
+    print(legs(iter(dogs)) == four)
+    return Ok(None)
+""",
+        "true\ntrue\ntrue\n[-8]\n[-5]\ntrue\n[-6]\ntrue\n",
+    )

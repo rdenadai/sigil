@@ -321,14 +321,15 @@ collection is not visible through the other.
   so a `set[int64]` is not accepted as a `set[float64]`, and an `int64` variable
   is not accepted as a key of a `map[float64, V]`. Convert each key with an
   explicit cast. Map values and list elements have no such limit.
-- An `Iterator` is not converted, because it keeps its position in the source
-  that it reads. Convert the collection before the call to `iter`.
+- A converted `Iterator` reads from the original one and converts each item when
+  it is requested. The two share one position, and nothing is copied in advance.
 - The rule is recursive. Nested collections, tuple elements, and the fields of
   a generic record are converted too.
 - Class elements are not duplicated. A `list[Dog]` converted to `list[Animal]`
   is a new list that holds the same objects.
 - A read-only collection stays read-only after the conversion.
-- Each conversion takes time and memory proportional to the number of elements.
+- Each conversion of a collection takes time and memory proportional to the number
+  of elements.
 - A collection literal is built directly in the declared type, without a copy.
 - A single number written to a collection is widened to the element type, in a
   literal or through `append`, `set`, `get`, and `contains`.

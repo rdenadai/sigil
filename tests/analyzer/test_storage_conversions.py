@@ -121,7 +121,8 @@ def test_conversion_that_keeps_keys_different_is_accepted(statement: str) -> Non
     conversions(KEYS + statement)
 
 
-def test_iterator_of_another_element_type_is_rejected() -> None:
+def test_iterator_converts_only_to_a_wider_element_type() -> None:
+    conversions("let a: list[int32] = [1]\nlet b: Iterator[int64] = iter(a)")
     with pytest.raises(ExceptionGroup) as error:
-        conversions("let a: list[int32] = [1]\nlet b: Iterator[int64] = iter(a)")
-    assert any("Iterator[int32]" in str(item) for item in error.value.exceptions)
+        conversions("let a: list[int64] = [1]\nlet b: Iterator[int32] = iter(a)")
+    assert any("Iterator[int64]" in str(item) for item in error.value.exceptions)
