@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.e2e.native_harness import E2E_SKIP, run_program, run_with_asan
+from tests.e2e.native_harness import E2E_SKIP, run_asan, run_program, run_with_asan
 
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
@@ -308,3 +308,37 @@ fn main() -> int32:
     )
 
     assert result.returncode == 21, result.stderr
+
+
+def test_record_fields_run_in_source_order(tmp_path) -> None:
+    run_asan(
+        tmp_path,
+        """effect Source:
+    fn next(n: int32) -> int32:
+        ...
+record Item:
+    first: int32
+    second: string
+    third: int32 = number(9)
+fn number(n: int32) -> int32:
+    print(n)
+    return n
+fn text(n: int32) -> string:
+    print(n)
+    return `t{n}`
+fn effectful() -> Item & {Source}:
+    return Item { second: text(3), first: perform Source.next(4) }
+fn show(item: Item) -> None:
+    print(`{item.first} {item.second} {item.third}`)
+    return None
+fn main() -> None:
+    let plain = Item { second: text(1), first: number(2) }
+    show(plain)
+    let handled: Item = handle effectful():
+        effect Source.next(n):
+            print(n)
+            return resume n
+    show(handled)
+""",
+        "1\n2\n9\n2 t1 9\n3\n4\n9\n4 t3 9\n",
+    )

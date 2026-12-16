@@ -279,7 +279,9 @@ class RecordCodegenMixin:
         temporary_start = len(getattr(self, "_expression_temporaries", ()))
         owned_fields = []
         try:
-            for field_name, index in fields.items():
+            # Written fields run in source order, as calls and spreads do; defaults follow.
+            for field_name in dict.fromkeys((*supplied, *fields)):
+                index = fields[field_name]
                 field_node = supplied.get(field_name, self._record_defaults[layout_name].get(field_name))
                 if field_node is None:
                     raise self._error(f"Record '{layout_name}' has required field '{field_name}'")

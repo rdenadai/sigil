@@ -32,8 +32,9 @@ generic record declarations such as `record Box[T]:`.
 
 ## Semantics
 
-Fields without defaults are required. Defaults are evaluated when a field is
-omitted. Construction is named-only, and generic arguments can be inferred from
+Fields without defaults are required. Supplied fields are evaluated in the order
+in which they are written; defaults of omitted fields follow, in declaration
+order. Construction is named-only, and generic arguments can be inferred from
 field values or an expected record type. Records do not inherit from classes or
 implement methods in their body. A record can satisfy a field-only protocol,
 including generic field requirements, when used as a protocol value. Equality

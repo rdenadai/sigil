@@ -300,7 +300,10 @@ class NormalizeCPSCodegenMixin(StatementCPSCodegenMixin):
         layout = self._record_layout_name(record_type)
         supplied = {str(field.value): field.children[0] for field in record.children}
         fields = self._record_field_types[layout]
-        expressions = {name: supplied.get(name, self._record_defaults[layout].get(name)) for name in fields}
+        expressions = {
+            name: supplied.get(name, self._record_defaults[layout].get(name))
+            for name in dict.fromkeys((*supplied, *fields))
+        }
         if any(expression is None for expression in expressions.values()):
             return None
         for field_name, field_type in fields.items():
@@ -339,8 +342,8 @@ class NormalizeCPSCodegenMixin(StatementCPSCodegenMixin):
         bindings = []
         explicit = []
         effects = set()
-        for index, (field_name, field_type) in enumerate(fields.items()):
-            expression = expressions[field_name]
+        for index, (field_name, expression) in enumerate(expressions.items()):
+            field_type = fields[field_name]
             if self._node_semantic_type(expression) is None:
                 self._synthetic_node_types[id(expression)] = field_type
                 self._analysis["node_types"][id(expression)] = field_type
