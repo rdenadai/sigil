@@ -1,14 +1,18 @@
 from __future__ import annotations
 
+import atexit
 import os
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from functools import lru_cache
 from pathlib import Path
 
 import pytest
+
+from src.main import RUNTIME_SOURCES, runtime_inputs
 
 
 ROOT = Path(__file__).parents[2]
@@ -21,6 +25,7 @@ E2E_SKIP = pytest.mark.skipif(
 
 
 ASAN_LOG_ENV = "SIGIL_ASAN_LOG"
+ASAN_FLAGS = ("-fsanitize=address", "-fno-omit-frame-pointer")
 
 
 def _record_asan_run() -> None:
@@ -37,24 +42,40 @@ def _record_asan_run() -> None:
         handle.write(f"{node_id}\n")
 
 
+@lru_cache
+def _runtime_objects(*flags: str) -> Path:
+    """Compile the C runtime once per test process.
+
+    Nothing is kept between sessions, so an object never outlives its source.
+    """
+    directory = Path(tempfile.mkdtemp(prefix="sigil-runtime-"))
+    atexit.register(shutil.rmtree, directory, ignore_errors=True)
+    subprocess.run(["cc", *flags, "-c", *runtime_inputs()], cwd=directory, check=True, timeout=120)
+    return directory
+
+
+def compile_program(program: Path, build_dir: Path, *options: str, **arguments) -> subprocess.CompletedProcess[str]:
+    """Compile a Sigil file in its own process, linking the shared runtime objects."""
+    command = [sys.executable, "-m", "tests.e2e.prebuilt_compiler", str(_runtime_objects()), str(program)]
+    return subprocess.run(
+        [*command, "--build-dir", str(build_dir), *options],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+        **arguments,
+    )
+
+
 def run_program(
     tmp_path: Path, source: str, *, capture_native_output: bool = False, input_data: str | None = None
 ) -> subprocess.CompletedProcess[str]:
     program = tmp_path / "program.sl"
     build_dir = tmp_path / "build"
     program.write_text(source)
-    command = [sys.executable, "-m", "src.main", str(program), "--build-dir", str(build_dir)]
-    if not capture_native_output:
-        command.append("--run")
-    result = subprocess.run(
-        command,
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-        input=input_data if input_data is not None else "",
-        check=False,
-        timeout=60,
-    )
+    options = () if capture_native_output else ("--run",)
+    result = compile_program(program, build_dir, *options, input=input_data if input_data is not None else "")
     if capture_native_output and result.returncode == 0:
         return subprocess.run(
             [str(build_dir / "program")],
@@ -66,6 +87,12 @@ def run_program(
             timeout=30,
         )
     return result
+
+
+@lru_cache(maxsize=1)
+def _asan_is_available() -> bool:
+    asan = subprocess.run(["cc", "-print-file-name=libasan.so"], capture_output=True, text=True, check=True)
+    return Path(asan.stdout.strip()).is_file()
 
 
 @lru_cache(maxsize=1)
@@ -107,8 +134,7 @@ def instrument_asan_ir(source: Path, tmp_path: Path) -> Path:
 def run_with_asan(tmp_path: Path, source: str, expected: str, *, input_data: str | None = None) -> None:
     if sys.platform != "linux":
         pytest.skip("AddressSanitizer link flags are Linux-specific")
-    asan = subprocess.run(["cc", "-print-file-name=libasan.so"], capture_output=True, text=True, check=True)
-    if not Path(asan.stdout.strip()).is_file():
+    if not _asan_is_available():
         pytest.skip("AddressSanitizer runtime is unavailable")
     if shutil.which("opt") is None:
         pytest.skip("LLVM opt is required for AddressSanitizer instrumentation")
@@ -120,14 +146,13 @@ def run_with_asan(tmp_path: Path, source: str, expected: str, *, input_data: str
 
     output = tmp_path / "effect-asan"
     instrumented_object = instrument_asan_ir(tmp_path / "build/program.ll", tmp_path)
-    runtime = sorted((ROOT / "src/runtime").glob("*.c"))
+    runtime = _runtime_objects(*ASAN_FLAGS)
     linked = subprocess.run(
         [
             "cc",
-            "-fsanitize=address",
-            "-fno-omit-frame-pointer",
+            *ASAN_FLAGS,
             str(instrumented_object),
-            *(str(path) for path in runtime),
+            *(str((runtime / source).with_suffix(".o")) for source in RUNTIME_SOURCES),
             "-no-pie",
             "-o",
             str(output),

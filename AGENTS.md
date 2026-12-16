@@ -51,8 +51,9 @@ docs/
   proposals/README.md global index of all SEPs
 conftest.py    shared fixtures: lex, parse, find_first, find_all
 pyproject.toml requires-python >=3.13; deps: llvmlite
-               dev: ruff, mypy, pytest, pytest-cov
+               dev: ruff, mypy, pytest, pytest-cov, pytest-xdist
 .forgejo/workflows/python-tests.yml  CI: ruff format-check + lint + pytest
+                                     (fast, then native in parallel, then performance)
 ```
 
 CLI: `uv run python -m src.main <file.sl>` with `--run --optimize --check
@@ -66,7 +67,7 @@ filesystem.
 2. Surgical edits only. Do not refactor or "improve" code outside the
    touched area. Match existing style.
 3. No new third-party dependencies without justification. Stack stays
-   `llvmlite` + stdlib + dev tools (ruff, mypy, pytest).
+   `llvmlite` + stdlib + dev tools (ruff, mypy, pytest and its plugins).
 4. Ruff is canonical. `line-length = 120`; `ruff format` is enforced in CI.
 5. Never hand-edit `build/*` artifacts. Recompile from source.
 6. Parser changes: consult `src/parser/sigil.ebnf` first. Update it if the
@@ -257,9 +258,17 @@ uv run pytest tests -q                                       # all
 uv run pytest tests/lexer -q                                 # one stage
 uv run pytest tests/analyzer/test_assignment.py -q           # one file
 uv run pytest tests -q -m "not e2e and not performance"      # fast loop
+uv run pytest tests -q -m e2e -n auto                        # native tests, in parallel
+uv run pytest tests -q -m performance                        # alone: they have time limits
 uv run pytest tests/test_examples.py -q                      # examples parse gate
 uv run pytest tests --cov=src                                # full + coverage
 ```
+
+Every test under `tests/e2e` gets the `e2e` marker from `conftest.py`. Compile
+programs there with `run_program`, `compile_program` or `run_with_asan` from
+`tests/e2e/native_harness.py`: they share one prebuilt copy of the C runtime,
+which otherwise takes most of each test. `test_example_programs.py` keeps the
+shipped `python -m src.main` path covered.
 
 The example parse gate (`tests/test_examples.py`) is the canonical
 "did parser or grammar regress?" smoke test. Run it after any change to

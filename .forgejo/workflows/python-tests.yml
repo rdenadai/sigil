@@ -16,6 +16,8 @@ defaults:
 jobs:
   test:
     runs-on: ubuntu
+    # A hung native test must not hold the only runner.
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -89,9 +91,21 @@ jobs:
           printf 'native ASan toolchain: opt=%s llc=%s major=%s asan=%s\n' \
             "$(command -v opt)" "$(command -v llc)" "$opt_major" "$(cc -print-file-name=libasan.so)"
 
-      - name: Run tests with pytest
+      # These three selections add up to the whole suite.
+      - name: Run fast tests
         run: |
-          SIGIL_ASAN_LOG=asan-runs.log uv run pytest tests --junitxml=effects.xml
+          uv run pytest tests -m "not e2e and not performance"
+
+      - name: Run native tests
+        run: |
+          echo "CPUs: $(nproc)"
+          SIGIL_ASAN_LOG=asan-runs.log uv run pytest tests -m e2e -n auto --maxprocesses=8 \
+            --durations=20 --junitxml=effects.xml
+
+      # Time limits fail when other tests compete for the CPU, so these run alone.
+      - name: Run performance tests
+        run: |
+          uv run pytest tests -m "performance and not e2e"
 
       - name: Verify effects test execution
         run: |
