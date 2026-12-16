@@ -26,9 +26,9 @@ from src.analyzer.types import (
     TupleType,
     TypeParameterType,
     UnknownType,
+    substitute_type,
 )
 from src.parser.schema import ASTNode, ASTType
-from src.specialization.types import substitute_type
 
 
 class GenericAnalyzerMixin:

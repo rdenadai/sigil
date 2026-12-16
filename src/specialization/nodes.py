@@ -2,8 +2,8 @@
 
 from typing import Any
 
+from src.analyzer.types import substitute_type
 from src.parser import ASTNode, ASTType
-from src.specialization.types import substitute_type
 
 
 def walk_nodes(value: object):

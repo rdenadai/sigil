@@ -15,9 +15,9 @@ from src.analyzer.types import (
     OptionType,
     SemanticType,
     TypeParameterType,
+    substitute_type,
 )
 from src.parser.schema import ASTNode, ASTType
-from src.specialization.types import substitute_type
 
 
 class ClassCodegenMixin:
@@ -113,7 +113,7 @@ class ClassCodegenMixin:
                                 )
                                 if any(isinstance(argument, TypeParameterType) for argument in concrete_arguments):
                                     continue
-                                self._register_generic_specialization(
+                                self._register_generic_specialization(  # type: ignore[attr-defined]
                                     str(nested_call.value),
                                     concrete_arguments,
                                     self._substitute_type(nested_signature, method_substitutions),
@@ -504,7 +504,7 @@ class ClassCodegenMixin:
                         if any(isinstance(argument, TypeParameterType) for argument in concrete_arguments):
                             continue
                         concrete_signature = self._substitute_type(nested_signature, method_substitutions)
-                        self._register_generic_specialization(
+                        self._register_generic_specialization(  # type: ignore[attr-defined]
                             str(nested_call.value), concrete_arguments, concrete_signature
                         )
                     self._emit_class_method(

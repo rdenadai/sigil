@@ -116,6 +116,7 @@ class BlockLLVM:
             raise AssertionError(f'--check imported {fullname}')
 
 sys.meta_path.insert(0, BlockLLVM())
+import src.specialization.types
 from src.main import main
 raise SystemExit(main())
 """,

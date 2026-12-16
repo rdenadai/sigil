@@ -20,12 +20,13 @@ from src.analyzer.types import (
     TupleType,
     TypeParameterType,
     UnionType,
+    substitute_type,
 )
 from src.module_graph import ModuleGraph, attach_filename
 from src.parser import ASTNode, ASTType
 from src.specialization.discovery import SpecializationDiscovery
 from src.specialization.nodes import _walk_ast_nodes, _walk_default_nodes
-from src.specialization.types import _contains_type_parameter, _generic_specialization_too_deep, substitute_type
+from src.specialization.types import _contains_type_parameter, _generic_specialization_too_deep
 
 
 def _generic_class_types(semantic_type: SemanticType):
@@ -80,11 +81,11 @@ def propagate_module_specializations(graph: ModuleGraph, analyses: dict[str, Any
                     record_owners[symbol.codegen_name] = (module_name, symbol)
 
     record_metadata = {}
-    for codegen_name, (module_name, symbol) in record_owners.items():
+    for codegen_name, (module_name, record_symbol) in record_owners.items():
         provider_types = analyses[module_name]["node_types"]
         record_metadata[codegen_name] = {
             id(node): provider_types[id(node)]
-            for node in _walk_ast_nodes({"body": [symbol.declaration]})
+            for node in _walk_ast_nodes({"body": [record_symbol.declaration]})
             if id(node) in provider_types
         }
     method_slot_specializations: dict[str, dict[str, dict[tuple[Any, ...], str]]] = {}

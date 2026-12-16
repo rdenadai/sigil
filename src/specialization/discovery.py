@@ -14,10 +14,10 @@ from src.analyzer.types import (
     SemanticType,
     TypeParameterType,
     UnknownType,
+    substitute_type,
 )
 from src.parser.schema import ASTNode, ASTType
 from src.specialization.nodes import walk_nodes
-from src.specialization.types import substitute_type
 
 
 def iter_class_symbols(analysis: AnalysisResult):
