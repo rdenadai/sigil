@@ -1020,17 +1020,23 @@ class ClassCodegenMixin:
                 self._substitute_type(parameter, owner_substitutions) for parameter in constructor.type.parameters
             )
         )
+        parameter_locals = self._locals
+        parameter_slots = []
         for parameter, parameter_type in zip(parameters, parameter_types, strict=True):
-            value = values.get((owner_name, parameter.name)) or values.get(parameter.name) or parameter.default
-            if value is None:
-                value = self._class_defaults.get(owner_name, {}).get(parameter.name)
+            value = values.get((owner_name, parameter.name)) or values.get(parameter.name)
+            # A supplied argument belongs to the caller, whose names the parameters must not hide.
+            self._locals = parameter_locals if value is None else previous_locals
+            value = value or parameter.default or self._class_defaults.get(owner_name, {}).get(parameter.name)
             if value is None:
                 value = ASTNode(type=ASTType.NONE_LITERAL, value=None, token=None)
-            argument = self._emit_expression(value, parameter_type)
+            argument = self._widen_scalar(value, self._emit_expression(value, parameter_type), parameter_type)
+            argument = self._own_expression_result(value, argument, parameter_type)
             slot = self._builder.alloca(argument.type, name=parameter.name)
             self._builder.store(argument, slot)
-            self._locals[parameter.name] = slot
+            parameter_slots.append((slot, parameter_type))
+            parameter_locals[parameter.name] = slot
             self._local_semantic_types[parameter.name] = parameter_type
+        self._locals = parameter_locals
         previous_substitutions = self._type_substitutions
         self._type_substitutions = owner_substitutions
         try:
@@ -1040,6 +1046,8 @@ class ClassCodegenMixin:
         if not emitted_return and self._builder.block.terminator is None:
             self._builder.branch(self._constructor_inline_exit)
         self._builder.position_at_end(self._constructor_inline_exit)
+        for slot, parameter_type in parameter_slots:
+            self._release_expression_temporary(self._builder.load(slot), parameter_type)
         self._locals = previous_locals
         self._local_semantic_types = previous_types
         self._current_class = previous_class

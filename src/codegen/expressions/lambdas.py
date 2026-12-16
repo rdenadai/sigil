@@ -448,16 +448,7 @@ class LambdasCodegenMixin:
                 result = ir.Constant(self._llvm_type(signature.returns), None)
                 result = self._builder.insert_value(result, ir.Constant(ir.IntType(8), 1), 0)
                 value = self._builder.insert_value(result, value, 1)
-            if self._type_ops_contains_complex(signature.returns):
-                if not body.metadata.get("owned_typeops_result"):
-                    # A complex expression lives in this frame or in its operand, and the caller frees the result.
-                    source = value
-                    value = self._acquire_value(source, signature.returns)
-                    if self._is_raw_typeops_literal(body):
-                        self._release_raw_typeops_argument(body, source, signature.returns)
-            elif self._junction_expression_is_borrowed(body):
-                body_type = self._substitute_type(self._analysis["node_types"].get(id(body)), self._type_substitutions)
-                self._retain_managed(value, body_type)
+            value = self._own_expression_result(body, value, signature.returns)
             self._drain_expression_temporaries()
             for slot, parameter_type in managed_parameters:
                 parameter = self._builder.load(slot, name="lambda_parameter_to_release")
