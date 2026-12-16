@@ -1263,6 +1263,10 @@ class AnalyzerBase(NodeVisitor):
         elif node.type == ASTType.TERNARY_EXPRESSION:
             for branch in node.children[1:]:
                 self._declare_wide_literal(branch, kind)
+        elif node.type == ASTType.JUNCTION_LITERAL and isinstance(kind, JunctionType):
+            members = kind.members * len(node.children) if len(kind.members) == 1 else kind.members
+            for child, member in zip(node.children, members):
+                self._declare_wide_literal(child, member)
         elif kind in {FLOAT32, FLOAT64}:
             while node.type == ASTType.UNARY_EXPRESSION:
                 node.metadata["declared_literal_type"] = kind
