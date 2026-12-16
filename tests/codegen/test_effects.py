@@ -5,6 +5,7 @@ docs/examples/04-expert/20b-effects-result-catch.sl.
 """
 
 import re
+from types import SimpleNamespace
 
 import pytest
 from llvmlite import binding
@@ -14,8 +15,70 @@ from src.analyzer.types import INT32, FunctionType
 from src.codegen import CodeGenerator
 from src.codegen.base import CodegenError
 from src.codegen.classes import ClassCodegenMixin
+from src.codegen.expressions.effects.cps.clauses.flow import ClauseFlowCPSCodegenMixin
 from src.lexer import Lexer
 from src.parser import ASTNode, ASTType, Parser
+
+
+def test_handler_loop_continue_uses_continue_callback_not_fallthrough() -> None:
+    class Flow(ClauseFlowCPSCodegenMixin):
+        def _cps_clause_runtime(self):
+            return None, None, None
+
+    flow = Flow()
+    runner = SimpleNamespace(function_type=SimpleNamespace(return_type=None))
+    options = {
+        "owns_request": False,
+        "on_fallthrough": lambda *_: "fallthrough",
+        "on_continue": lambda *_: "continue",
+    }
+    assert flow._emit_cps_clause_stage([], runner, None, {}, **options) == "fallthrough"
+    assert (
+        flow._emit_cps_clause_stage([ASTNode(ASTType.CONTINUE_STATEMENT)], runner, None, {}, **options) == "continue"
+    )
+
+
+def test_handler_loop_consecutive_suspensions_do_not_expand_exponentially() -> None:
+    # docs/examples/04-expert/20-effects.sl: sequential branches share continuations.
+    source = """effect Choice:
+    fn first() -> int32:
+        ...
+    fn second() -> int32:
+        ...
+
+fn choose() -> int32 & {Choice}:
+    return perform Choice.first()
+
+fn route(flags: list[bool]) -> int32 & {Choice}:
+    return handle choose():
+        effect Choice.first():
+            for flag in flags:
+BODY
+            return 9
+
+fn main() -> None:
+    let flags: list[bool] = [true]
+    let result: int32 = handle route(flags):
+        effect Choice.first() => resume 0
+        effect Choice.second() => resume 1
+    print(result)
+"""
+
+    def generate(count: int) -> str:
+        body = "\n".join(
+            f"                if flag:\n"
+            f"                    let value{index}: int32 = perform Choice.second()\n"
+            f"                    resume value{index}"
+            for index in range(count)
+        )
+        ast = Parser(Lexer("effects.sl", source.replace("BODY", body).splitlines()).tokenize()).parse()
+        return CodeGenerator(SemanticAnalyzer(ast).analyze()).generate()
+
+    small = generate(2)
+    large = generate(5)
+    binding.parse_assembly(large).verify()
+    assert ".sigil.effect.clause.join." in large
+    assert len(large) < 5 * len(small)
 
 
 def test_handler_loop_allocates_template_scratch_in_entry() -> None:

@@ -1,0 +1,1 @@
+"""Boolean collection effects tests."""

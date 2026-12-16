@@ -4,8 +4,15 @@ from llvmlite import ir
 
 from src.analyzer.symbols import ClassSymbol, EffectSymbol, FunctionSymbol
 from src.analyzer.types import BOOL, NONE, FunctionType
-from src.lexer.token import TokenKeyword
+from src.lexer.token import TokenKeyword, TokenOperator
 from src.parser.schema import ASTDeclaration, ASTFunctionDeclaration, ASTNode, ASTType, ASTTypeValue
+
+LITERAL_PATTERNS = {
+    ASTType.INTEGER_LITERAL,
+    ASTType.BOOLEAN_LITERAL,
+    ASTType.STRING_LITERAL,
+    ASTType.WILDCARD_PATTERN,
+}
 
 
 class ClauseMatchCPSCodegenMixin:
@@ -53,10 +60,7 @@ class ClauseMatchCPSCodegenMixin:
         for name in options.get("owned_names", frozenset()):
             kind = self._local_semantic_types[name]
             value = self._builder.load(self._locals[name])
-            if self._type_ops_contains_complex(kind):
-                self._release_typeops_value(value, kind)
-            else:
-                self._release_managed(value, kind)
+            self._cps_clause_release(value, kind)
         if owns_request:
             self._builder.call(self._cps_clause_runtime()[1], (request,))
         return result
@@ -206,6 +210,69 @@ class ClauseMatchCPSCodegenMixin:
                 ],
             )
         ]
+
+    def _cps_clause_lower_matches(self, statements):
+        """Turn literal matches into branches, so both share one lowering.
+
+        A guard that performs keeps its match: the subject must outlive the
+        suspension.
+        """
+        lowered = []
+        for statement in statements:
+            if statement.type == ASTType.CONDITIONAL_STATEMENT:
+                arms = [
+                    ASTNode(arm.type, arm.value, self._cps_clause_lower_matches(arm.children), arm.token, arm.metadata)
+                    for arm in statement.children
+                ]
+                statement = ASTNode(statement.type, statement.value, arms, statement.token, statement.metadata)
+            returned = self._cps_clause_return_match(statement)
+            matched = statement.children[0] if returned else statement
+            if matched.type not in {ASTType.MATCH_STATEMENT, ASTType.MATCH_EXPRESSION} or not all(
+                arm.children[0].type in LITERAL_PATTERNS
+                and (len(arm.children) == 2 or self._handle_computation_is_pure(arm.children[1]))
+                for arm in matched.children
+            ):
+                lowered.append(statement)
+                continue
+            subject = matched.value
+            if subject.type != ASTType.IDENTIFIER:
+                kind = self._node_semantic_type(subject)
+                name = f".sigil.effect.clause.subject.{len(self._synthetic_node_types)}"
+                binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [subject], subject.token)
+                subject = ASTNode(ASTType.IDENTIFIER, name, token=subject.token)
+                self._synthetic_node_types[id(binding)] = self._synthetic_node_types[id(subject)] = kind
+                self._analysis["node_types"][id(subject)] = kind
+                lowered.append(binding)
+            lowered.extend(self._cps_clause_match_branches(subject, matched.children, returned))
+        return lowered
+
+    def _cps_clause_match_branches(self, subject, arms, returned):
+        pattern, action = arms[0].children[0], arms[0].children[-1]
+        guard = arms[0].children[1] if len(arms[0].children) == 3 else None
+        if returned and action.type != ASTType.ABORT_EXPRESSION:
+            action = ASTNode(ASTType.RETURN_STATEMENT, children=[action], token=action.token)
+        if pattern.type == ASTType.WILDCARD_PATTERN:
+            if guard is None:
+                return [action]
+            condition = guard
+        else:
+            self._synthetic_node_types[id(pattern)] = self._node_semantic_type(subject)
+            equality = ASTNode(ASTType.LOGICAL_EXPRESSION, TokenOperator.EQUAL_EQUAL, [subject, pattern], pattern.token)
+            condition = self._cps_clause_boolean(equality)
+            if guard is not None:
+                # The logical operators evaluate both sides; a guard runs only after its pattern matched.
+                missed = self._cps_clause_boolean(ASTNode(ASTType.BOOLEAN_LITERAL, False, token=guard.token))
+                condition = self._cps_clause_boolean(
+                    ASTNode(ASTType.TERNARY_EXPRESSION, children=[condition, guard, missed], token=guard.token)
+                )
+        later = self._cps_clause_match_branches(subject, arms[1:], returned)
+        taken = ASTNode(ASTType.IF_STATEMENT, condition, [action], arms[0].token)
+        skipped = ASTNode(ASTType.ELSE_STATEMENT, children=later)
+        return [ASTNode(ASTType.CONDITIONAL_STATEMENT, children=[taken, skipped], token=arms[0].token)]
+
+    def _cps_clause_boolean(self, node):
+        self._synthetic_node_types[id(node)] = self._analysis["node_types"][id(node)] = BOOL
+        return node
 
     def _cps_clause_flow_supported(self, clause, signature):
         statements = self._cps_clause_statements(clause)
@@ -436,7 +503,7 @@ class ClauseMatchCPSCodegenMixin:
                     self._builder.position_at_end(rejected)
                     for name in names:
                         kind = self._local_semantic_types[name]
-                        if self._cps_owned_value_type(kind) or self._type_ops_contains_complex(kind):
+                        if self._cps_clause_owns(kind):
                             self._release_typeops_value(self._builder.load(self._locals[name]), kind)
                     self._builder.branch(skipped)
                     self._builder.position_at_end(guarded)

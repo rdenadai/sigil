@@ -3,11 +3,14 @@
 from llvmlite import ir
 
 from src.analyzer.types import NONE, ResultType
+from src.codegen.expressions.effects.cps.dispatch.frames import RESUMING, SUSPENDED
 from src.codegen.expressions.effects.cps.flow.results import result_catch_parts
 from src.parser.schema import ASTDeclaration, ASTNode, ASTType
 
 
 class ClauseTryCPSCodegenMixin:
+    _cps_resume_protected = False
+
     def _cps_clause_catch_branch_supported(self, clause, signature, caught):
         if not caught.children:
             return False
@@ -136,7 +139,7 @@ class ClauseTryCPSCodegenMixin:
         for statement in protected.value[:try_index]:
             if self._cps_clause_pure_binding(statement):
                 kind = self._emit_cps_clause_pure_binding(statement)
-                if self._cps_owned_value_type(kind):
+                if self._cps_clause_owns(kind):
                     owned.add(statement.value.name)
             else:
                 value = self._emit_expression(statement)
@@ -181,9 +184,9 @@ class ClauseTryCPSCodegenMixin:
         self._builder.store(item, local)
         self._locals[binding.value.name] = local
         self._local_semantic_types[binding.value.name] = source_type.success
-        owns_item = self._cps_owned_value_type(source_type.success)
+        owns_item = self._cps_clause_owns(source_type.success)
         if owns_item and self._effect_value_is_borrowed(source):
-            self._retain_managed(item, source_type.success)
+            self._builder.store(self._cps_clause_acquire(item, source_type.success), local)
         completed = self._emit_cps_clause_stage(
             [*following, *suffix],
             runner,
@@ -234,7 +237,7 @@ class ClauseTryCPSCodegenMixin:
             if self._effect_value_is_borrowed(source):
                 self._retain_managed(error, source_type.error)
             for name in options.get("owned_names", frozenset()):
-                self._release_managed(self._builder.load(self._locals[name]), self._local_semantic_types[name])
+                self._cps_clause_release(self._builder.load(self._locals[name]), self._local_semantic_types[name])
             payload = ir.Constant(outcome_type.elements[1], None)
             payload = self._builder.insert_value(payload, error, 2)
             propagated = self._builder.insert_value(ir.Constant(outcome_type, None), payload, 1)
@@ -304,12 +307,14 @@ class ClauseTryCPSCodegenMixin:
             managed = {}
             for index, (_, slot, kind) in enumerate(local_captures, start=1):
                 value = self._builder.load(slot)
-                if self._cps_owned_value_type(kind):
-                    self._retain_managed(value, kind)
+                if self._cps_clause_owns(kind):
+                    value = self._cps_clause_acquire(value, kind)
                     managed[index] = kind
                 values.append(value)
             name = f".sigil.effect.cleanup.shared.{len(self.module.globals)}"
-            context, layout = self._cps_clause_frame(values, (0,), name, managed_indices=managed)
+            context, layout = self._cps_clause_frame(
+                values, (0,), name, managed_indices=managed, deep_copy_complex=True
+            )
         callback = ir.Function(
             self.module,
             ir.FunctionType(ir.VoidType(), (pointer,)),
@@ -343,15 +348,18 @@ class ClauseTryCPSCodegenMixin:
             self._builder, self._locals, self._local_semantic_types = saved_builder, saved_locals, saved_types
         return callback, context
 
+    def _cps_outcome_holds_frame(self, outcome):
+        """Report whether an outcome is a suspended operation or a resume request."""
+        tag = self._builder.extract_value(outcome, 0)
+        return self._builder.or_(
+            self._builder.icmp_unsigned("==", tag, SUSPENDED), self._builder.icmp_unsigned("==", tag, RESUMING)
+        )
+
     def _cps_transfer_cleanup_context(self, source, result):
         pending = self._builder.function.append_basic_block("clause_cleanup_transfer")
         done = self._builder.function.append_basic_block("clause_cleanup_unchanged")
         merge = self._builder.function.append_basic_block("clause_cleanup_transfer_done")
-        self._builder.cbranch(
-            self._builder.icmp_unsigned("==", self._builder.extract_value(result, 0), ir.Constant(ir.IntType(8), 1)),
-            pending,
-            done,
-        )
+        self._builder.cbranch(self._cps_outcome_holds_frame(result), pending, done)
         self._builder.position_at_end(pending)
         pointer = ir.IntType(8).as_pointer()
         transfer = self.module.globals.get("sigil_effect_frame_transfer_cleanup_context") or ir.Function(
@@ -549,7 +557,7 @@ class ClauseTryCPSCodegenMixin:
                 ):
                     break
                 kind = self._emit_cps_clause_pure_binding(statement)
-                if self._cps_owned_value_type(kind):
+                if self._cps_clause_owns(kind):
                     options["owned_names"] = options.get("owned_names", frozenset()) | {statement.value.name}
             elif statement.type == ASTType.CALL_EXPRESSION and self._handle_computation_is_pure(statement):
                 value = self._emit_expression(statement)
@@ -682,6 +690,8 @@ class ClauseTryCPSCodegenMixin:
         cleanup_locals = dict(self._locals)
         cleanup_types = dict(self._local_semantic_types)
         cleanup, context = self._cps_clause_cleanup_context(finally_clause.children, options.get("handler_environment"))
+        # A deferred resume carries the cleanup in its frame, so it needs a continuation to outlive a suspension.
+        saved_protected, self._cps_resume_protected = self._cps_resume_protected, True
         if catches and any(child.type == ASTType.TRY_EXPRESSION for child in self._nodes(protected.value)):
             result = self._emit_cps_clause_result_catch(
                 protected, statements[1:], runner, request, layouts, owns_request=False, **options
@@ -690,13 +700,13 @@ class ClauseTryCPSCodegenMixin:
             result = self._emit_cps_clause_stage(
                 [*protected.value, *statements[1:]], runner, request, layouts, owns_request=False, **options
             )
+        self._cps_resume_protected = saved_protected
         pointer = ir.IntType(8).as_pointer()
         action = ir.FunctionType(ir.VoidType(), (pointer,)).as_pointer()
         pending = self._builder.function.append_basic_block("clause_finally_pending")
         finished = self._builder.function.append_basic_block("clause_finally_finished")
         merge = self._builder.function.append_basic_block("clause_finally_merge")
-        tag = self._builder.extract_value(result, 0)
-        self._builder.cbranch(self._builder.icmp_unsigned("==", tag, ir.Constant(ir.IntType(8), 1)), pending, finished)
+        self._builder.cbranch(self._cps_outcome_holds_frame(result), pending, finished)
         self._builder.position_at_end(pending)
         setter = self.module.globals.get("sigil_effect_frame_set_cleanup_context") or ir.Function(
             self.module,
