@@ -193,13 +193,23 @@ let tags: set[string] = {'sigil', 'language', 'parser'}
 let empty: set[string] = {}
 ```
 
-The current LLVM runtime also lowers `set[int32]`, `set[float64]`, and
-`set[bool]`.
+Element types must be hashable. A set keeps one copy of each value, in the order
+in which the values were first added; a repeated value in a literal has no
+effect. Direct and lazy iteration use this order, so refactoring a loop does not
+silently change observable output.
 
-Set literals contain values only. Duplicate handling, membership operations,
-ordering, and mutation semantics are not defined by the parser. The proposed
-iterator contract uses insertion order for both direct and lazy iteration so
-refactoring a loop does not silently change observable output.
+| Method | Return | Notes |
+|---|---|---|
+| `len()` | `int64` | returns the current element count |
+| `contains(value)` | `bool` | reports whether the set has `value` |
+| `add(value)` | `bool` | adds `value` at the end; `true` when it was not in the set |
+| `remove(value)` | `bool` | removes `value`; `true` when it was in the set |
+| `clear()` | `None` | removes every element |
+
+`remove` keeps the order of the other elements. The methods that change a set
+trap when the set is frozen. `add` of a present value, `remove` of an absent one,
+and `clear` of an empty set keep [active iterators](#iterator-invalidation)
+valid. See [`08f-set-methods.sl`](../examples/02-intermediate/08f-set-methods.sl).
 
 ## Maps
 

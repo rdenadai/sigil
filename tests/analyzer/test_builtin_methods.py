@@ -21,6 +21,8 @@ fn main() -> None:
     let entries: list[Entry] = [Entry { count: 1 }]
     let nested: list[list[int32]] = [[1]]
     let either = any(numbers, [3])
+    let unique: set[int64] = {1}
+    let either_set = any(unique, unique)
 """
 
 
@@ -59,6 +61,31 @@ def errors(body: str, generic: str = "values.len()") -> str:
 )
 def test_invalid_list_calls_are_rejected(body: str, message: str) -> None:
     assert message in errors(body)
+
+
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        ("unique.add('a')", "string"),
+        ("unique.add()", "expects 1 arguments, got 0"),
+        ("unique.remove(1.5)", "float"),
+        ("unique.clear(1)", "set.clear expects no arguments"),
+        ("let x: int32 = unique.add(1)", "bool"),
+        ("unique.append(1)", "Unknown collection member 'append'"),
+        ("unique.pop()", "Unknown collection member 'pop'"),
+        ("either_set.add(1)", "Cannot mutate frozen collection members of a junction"),
+        ("either_set.remove(1)", "Cannot mutate frozen collection members of a junction"),
+    ],
+)
+def test_invalid_set_calls_are_rejected(body: str, message: str) -> None:
+    assert message in errors(body)
+
+
+def test_set_keys_reject_conversions_that_merge_values() -> None:
+    body = "let precise: set[float64] = {1.0}\nlet large: int64 = 1\n"
+
+    assert "int64" in errors(body + "precise.add(large)")
+    assert "int64" in errors(body + "precise.remove(large)")
 
 
 def test_generic_lists_cannot_be_sorted() -> None:

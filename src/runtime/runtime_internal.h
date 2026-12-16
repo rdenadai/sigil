@@ -295,6 +295,9 @@ uint8_t sigil_set_contains(const sigil_set *set, const void *value);
 uint8_t sigil_set_remove(sigil_set *set, const void *value, void *destination);
 uint8_t sigil_set_insert(sigil_set *set, const void *value);
 uint8_t sigil_set_freeze(sigil_set *set);
+uint8_t sigil_set_add(sigil_set *set, const void *value);
+uint8_t sigil_set_discard(sigil_set *set, const void *value);
+uint8_t sigil_set_clear(sigil_set *set);
 
 sigil_map *sigil_map_new(const sigil_type_ops *key_ops, const sigil_type_ops *value_ops, const void *keys,
                          const void *values, uint64_t length);

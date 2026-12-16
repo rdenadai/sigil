@@ -61,7 +61,9 @@ _ELEMENT_OPERATIONS = {
     "list.set",
     "map.get",
     "map.set",
+    "set.add",
     "set.contains",
+    "set.remove",
 }
 
 
@@ -87,7 +89,7 @@ def stores_elements(operation: str) -> bool:
 
 def stores_key(operation: str, index: int) -> bool:
     """Report whether a container operation compares an argument with its keys."""
-    return index == 0 and operation in {"map.get", "map.set", "set.contains"}
+    return index == 0 and operation.startswith(("map.", "set."))
 
 
 def _widens_scalar(target: SemanticType, source: SemanticType) -> bool:

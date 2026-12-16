@@ -78,6 +78,11 @@ def _clause(*lines: str) -> str:
             id="list_methods",
         ),
         pytest.param(
+            ("print(seen.add(v))", "seen.remove(v)", "seen.clear()", "seen.add(4)", "return resume v"),
+            "FIRST\n",
+            id="set_methods",
+        ),
+        pytest.param(
             (
                 "if seen.contains(v) or v == 5:",
                 "    print(names.len())",
@@ -91,7 +96,12 @@ def _clause(*lines: str) -> str:
 )
 def test_clause_calls_builtin_methods(tmp_path, work: str, result: str, lines, printed: str) -> None:
     values = (4, 5) if work == "twice" else (4,)
-    expected = "".join(printed.replace("V", str(value)) for value in values) + f"{result}\n"
+    expected = (
+        "".join(
+            printed.replace("V", str(value)).replace("FIRST", "false" if value == 4 else "true") for value in values
+        )
+        + f"{result}\n"
+    )
     run_asan(tmp_path, _clause(*lines).replace("WORK", work), expected)
 
 

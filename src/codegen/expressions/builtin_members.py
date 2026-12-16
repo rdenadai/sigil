@@ -48,6 +48,12 @@ class BuiltinMemberCodegenMixin:
             found = self._builder.call(runtime, (receiver, slot))
             self._release_collection_operand(arguments[0], value, element)
             return self._builder.icmp_unsigned("!=", found, ir.Constant(_FLAG, 0), name=f"{owner}_contains")
+        if owner == "set" and member.value in {"add", "remove"}:
+            name = "set_discard" if member.value == "remove" else "set_add"
+            value, slot = self._emit_member_operand(arguments[0], element, f"{name}_value")
+            status = self._emit_checked_member(name, receiver, slot)
+            self._release_collection_operand(arguments[0], value, element)
+            return self._builder.icmp_unsigned("==", status, ir.Constant(_FLAG, 1), name=f"{name}_changed")
         if member.value in {"get", "remove"}:
             name = "list_pop" if member.value == "remove" else f"{owner}_get"
             slot = self._entry_alloca(self._collection_element_llvm_type(element), f"{name}_value")

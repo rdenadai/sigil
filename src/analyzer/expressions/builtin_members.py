@@ -28,7 +28,7 @@ from src.parser.schema import ASTNode, ASTType
 
 # Element types that `list.sort` orders, at the positions that src/runtime/lists.c gives them.
 SORTABLE_ELEMENTS = (BYTE, INT8, INT32, INT64, FLOAT32, FLOAT64, CHAR, STRING)
-MUTATING_METHODS = {"append", "clear", "insert", "pop", "remove", "reverse", "set", "sort"}
+MUTATING_METHODS = {"add", "append", "clear", "insert", "pop", "remove", "reverse", "set", "sort"}
 
 
 def _methods(owner: str, **signatures: tuple[dict[str, SemanticType], SemanticType]) -> dict[str, FunctionType]:
@@ -58,7 +58,13 @@ def builtin_methods(receiver: SemanticType) -> tuple[str, dict[str, FunctionType
         element = receiver.element
         length = _methods("collection", len=({}, INT64))
         if receiver.name.startswith("set["):
-            return "collection", length | _methods("set", contains=({"value": element}, BOOL))
+            return "collection", length | _methods(
+                "set",
+                contains=({"value": element}, BOOL),
+                add=({"value": element}, BOOL),
+                remove=({"value": element}, BOOL),
+                clear=({}, NONE),
+            )
         return "collection", length | _methods(
             "list",
             append=({"value": element}, NONE),
