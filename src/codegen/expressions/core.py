@@ -32,6 +32,7 @@ from src.analyzer.types import (
     OptionType,
     RangeType,
     ResultType,
+    SemanticType,
     STRING,
     TupleType,
     UnionType,
@@ -49,6 +50,10 @@ _WIDENING_SCALARS = {BYTE, INT8, INT32, INT64, FLOAT32, FLOAT64}
 
 
 class CoreCodegenMixin:
+    _default_values: dict[str, ir.Value]
+    _expression_temporaries: list[tuple[ir.Value, SemanticType]]
+    _type_substitutions: dict[str, SemanticType]
+
     def _is_builtin_call(self, name: object, node: ASTNode | None = None) -> bool:
         if node is not None and "is_builtin_call" in node.metadata:
             return bool(node.metadata["is_builtin_call"])
@@ -1488,7 +1493,7 @@ class CoreCodegenMixin:
         return slot
 
     def _emit_empty_class_instance(
-        self, class_name: str, llvm_type: ir.Type, substitutions: dict[str, object] | None = None
+        self, class_name: str, llvm_type: ir.Type, substitutions: dict[str, SemanticType] | None = None
     ) -> ir.Value:
         """Allocate and initialize an empty class instance."""
         malloc_type = ir.FunctionType(ir.IntType(8).as_pointer(), (ir.IntType(64),))

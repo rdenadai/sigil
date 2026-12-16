@@ -1,6 +1,7 @@
 """Primary expressions and collection literals."""
 
 from src.lexer import (
+    Token,
     TokenAnnotationTypes,
     TokenDelimiter,
     TokenIdentifier,
@@ -9,13 +10,14 @@ from src.lexer import (
     TokenLiteral,
     TokenOperator,
 )
+from src.parser.base import ParserBase
 from src.parser.callables import CallableParserMixin
 from src.parser.constants import TYPE_ANNOTATIONS
 from src.parser.numeric_literals import NumericLiteralParserMixin
 from src.parser.schema import ASTNode, ASTType, ParserError
 
 
-class PrimaryExpressionParserMixin(CallableParserMixin, NumericLiteralParserMixin):
+class PrimaryExpressionParserMixin(CallableParserMixin, NumericLiteralParserMixin, ParserBase):
     """Parse factors and their literal forms."""
 
     def _factor(self) -> ASTNode:
@@ -69,11 +71,9 @@ class PrimaryExpressionParserMixin(CallableParserMixin, NumericLiteralParserMixi
             return ASTNode(type=ASTType.ELLIPSIS_LITERAL, value=token.value, token=token)
 
         # Complex has constructor semantics in addition to ordinary casts.
-        if (
-            token.type == TokenAnnotationTypes.COMPLEX
-            and self._next_token()
-            and self._next_token().type == TokenDelimiter.LPAREN
-        ):
+        next_token = self._next_token()
+        followed_by_parenthesis = next_token is not None and next_token.type == TokenDelimiter.LPAREN
+        if token.type == TokenAnnotationTypes.COMPLEX and followed_by_parenthesis:
             return self._complex_constructor(token)
 
         # Explicit numeric cast. The target is a type token, not a callable.
@@ -88,7 +88,7 @@ class PrimaryExpressionParserMixin(CallableParserMixin, NumericLiteralParserMixi
             TokenAnnotationTypes.CHAR,
             TokenAnnotationTypes.BOOL,
         }
-        if token.type in cast_types and self._next_token() and self._next_token().type == TokenDelimiter.LPAREN:
+        if token.type in cast_types and followed_by_parenthesis:
             self._advance()
             self._match({TokenDelimiter.LPAREN})
             operand = self._expression()
@@ -156,14 +156,15 @@ class PrimaryExpressionParserMixin(CallableParserMixin, NumericLiteralParserMixi
             explicit_application = self._looks_like_direct_type_application()
             self._advance()
             node = ASTNode(type=ASTType.IDENTIFIER, value=token.value, token=token)
-            if self._current_token() and self._current_token().type == TokenDelimiter.LBRACKET:
+            if (current := self._current_token()) and current.type == TokenDelimiter.LBRACKET:
                 argument = self._next_token()
                 argument_is_call = (
                     self.pos + 2 < len(self.tokens) and self.tokens[self.pos + 2].type == TokenDelimiter.LPAREN
                 )
                 if self._looks_like_type_arguments() and (
                     explicit_application
-                    or argument.type != TokenIdentifier.IDENTIFIER
+                    or argument is not None
+                    and argument.type != TokenIdentifier.IDENTIFIER
                     and not argument_is_call
                     or self._looks_like_multiple_type_arguments()
                 ):
@@ -172,13 +173,14 @@ class PrimaryExpressionParserMixin(CallableParserMixin, NumericLiteralParserMixi
             nodes = []
             while _ := self._accept({TokenDelimiter.DOT}):
                 member = self._match({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER} | TYPE_ANNOTATIONS)
-                type_arguments = []
-                if self._current_token() and self._current_token().type == TokenDelimiter.LBRACKET:
+                type_arguments: tuple[ASTNode, ...] = ()
+                if (current := self._current_token()) and current.type == TokenDelimiter.LBRACKET:
+                    type_argument = self._next_token()
                     if self._looks_like_valid_type_application() or (
                         not self._looks_like_explicit_application()
                         and self._looks_like_type_arguments()
                         and (
-                            self._next_token().type != TokenIdentifier.IDENTIFIER
+                            (type_argument is not None and type_argument.type != TokenIdentifier.IDENTIFIER)
                             or self._looks_like_multiple_type_arguments()
                         )
                     ):
@@ -202,7 +204,7 @@ class PrimaryExpressionParserMixin(CallableParserMixin, NumericLiteralParserMixi
                     if type_arguments:
                         call.metadata["type_arguments"] = tuple(type_arguments)
                     nodes.append(call)
-                    if self._current_token() and self._current_token().type == TokenDelimiter.DOT:
+                    if (current := self._current_token()) and current.type == TokenDelimiter.DOT:
                         break
                 else:
                     access = ASTNode(type=ASTType.CLASS_MEMBER_ACCESS, value=member.value, token=member)
@@ -285,7 +287,7 @@ class PrimaryExpressionParserMixin(CallableParserMixin, NumericLiteralParserMixi
 
         raise ParserError("Unexpected token in expression", token.type, token.value, token.line, token.column)
 
-    def _complex_constructor(self, token: object) -> ASTNode:
+    def _complex_constructor(self, token: Token) -> ASTNode:
         """Parse complex components and normalize them to real then imag."""
         self._advance()
         self._match({TokenDelimiter.LPAREN})
@@ -345,14 +347,15 @@ class PrimaryExpressionParserMixin(CallableParserMixin, NumericLiteralParserMixi
     def _record_literal(self) -> ASTNode:
         """Parse ``Name[T] { field: value }``."""
         name = self._match({TokenIdentifier.IDENTIFIER})
-        type_arguments = ()
-        if self._current_token() and self._current_token().type == TokenDelimiter.LBRACKET:
+        type_arguments: tuple[ASTNode, ...] = ()
+        if (current := self._current_token()) and current.type == TokenDelimiter.LBRACKET:
             type_arguments = self._parse_type_arguments()
         self._match({TokenDelimiter.LBRACE})
         fields: list[ASTNode] = []
-        if self._current_token() and self._current_token().type != TokenDelimiter.RBRACE:
-            while True:
-                if self._current_token().type == TokenLiteral.ELLIPSIS:
+        current = self._current_token()
+        if current is not None and current.type != TokenDelimiter.RBRACE:
+            while current is not None:
+                if current.type == TokenLiteral.ELLIPSIS:
                     fields.append(self._list_literal_element())  # type: ignore[attr-defined]
                 else:
                     field = self._match({TokenIdentifier.IDENTIFIER})
@@ -364,6 +367,7 @@ class PrimaryExpressionParserMixin(CallableParserMixin, NumericLiteralParserMixi
                     )
                 if not self._accept({TokenDelimiter.COMMA}):
                     break
+                current = self._current_token()
         self._match({TokenDelimiter.RBRACE})
         node = ASTNode(type=ASTType.RECORD_LITERAL, value=name.value, children=fields, token=name)
         if type_arguments:

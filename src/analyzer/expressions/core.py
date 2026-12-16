@@ -600,7 +600,7 @@ class ExpressionAnalyzerMixin(
             number = self._constant_integer(right)
             constant_narrowing = number is not None
             if constant_narrowing:
-                self._validate_literal_range(symbol.type, right, node)
+                self._validate_literal_range(symbol.type, right, node)  # type: ignore[attr-defined]
                 if assignment_operator in {"=", ":="}:
                     constant_narrowing = self._fold_integer(right, symbol.type)
         if not self._is_assignable(symbol.type, assigned_type, node) and not constant_narrowing:

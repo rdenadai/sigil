@@ -6,17 +6,18 @@ from llvmlite import ir
 
 from src.analyzer.types import ArrayType, BOOL, BYTE, CHAR, ClassType, CollectionType, INT32, INT64
 from src.analyzer.types import IteratorType, JunctionType, RangeType, ResultType, STRING
+from src.codegen.statements.ownership import OwnershipCodegenMixin
 from src.parser.schema import ASTType
 
 
-class ControlFlowCodegenMixin:
+class ControlFlowCodegenMixin(OwnershipCodegenMixin):
     def _emit_for(self, node, function_name: str, is_main: bool = False) -> bool:
         iterators = node.value if isinstance(node.value, list) else []
         iterable_index = len(iterators)
         iterable_node = node.children[iterable_index]
         iterable_type = self._analysis["node_types"].get(id(iterable_node))
         snapshot = self._cleanup_snapshot()
-        self._push_for_scope_snapshot(snapshot)  # type: ignore[attr-defined]
+        self._push_for_scope_snapshot(snapshot)
         previous_locals, previous_semantic_types = self._locals.copy(), self._local_semantic_types.copy()
         if isinstance(iterable_type, RangeType):
             terminated = self._emit_for_range(iterators, iterable_node, node, iterable_index, function_name, is_main)
@@ -38,7 +39,7 @@ class ControlFlowCodegenMixin:
         self._discard_tracked_since(snapshot)
         self._locals = previous_locals
         self._local_semantic_types = previous_semantic_types
-        self._for_scope_snapshots.pop()  # type: ignore[attr-defined]
+        self._for_scope_snapshots.pop()
         return terminated
 
     def _emit_for_junction(self, iterators, iterable_node, node, iterable_index, function_name, is_main) -> bool:
@@ -535,13 +536,13 @@ class ControlFlowCodegenMixin:
         self._forget_expression_temporary(string_value)  # type: ignore[attr-defined]
         if self._junction_expression_is_borrowed(iterable_node):
             self._retain_managed(string_value, STRING)  # type: ignore[attr-defined]
-        string_slot = self._entry_alloca(string_value.type, "for_string_source")  # type: ignore[attr-defined]
+        string_slot = self._entry_alloca(string_value.type, "for_string_source")
         self._builder.store(string_value, string_slot)
         self._track_managed_local(string_slot, STRING)
         self._drain_expression_temporaries()  # type: ignore[attr-defined]
         index_slot = self._entry_alloca(ir.IntType(64), "for_index")
         self._builder.store(ir.Constant(ir.IntType(64), 0), index_slot)
-        byte_offset = self._entry_alloca(ir.IntType(64), "for_string_byte_offset")  # type: ignore[attr-defined]
+        byte_offset = self._entry_alloca(ir.IntType(64), "for_string_byte_offset")
         self._builder.store(ir.Constant(ir.IntType(64), 0), byte_offset)
         cond_block = self._builder.function.append_basic_block("for_cond")
         body_block = self._builder.function.append_basic_block("for_body")

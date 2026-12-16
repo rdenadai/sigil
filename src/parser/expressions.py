@@ -64,7 +64,7 @@ class ExpressionParserMixin(PrimaryExpressionParserMixin):
             return node
         node = self._factor()
         while True:
-            if self._current_token() and self._current_token().type == TokenOperator.SAFE_DOT:
+            if (current := self._current_token()) and current.type == TokenOperator.SAFE_DOT:
                 node = self._safe_member_expression(node)  # type: ignore[attr-defined]
                 continue
             last_member = node
@@ -77,7 +77,7 @@ class ExpressionParserMixin(PrimaryExpressionParserMixin):
                 continue
             if node.type == ASTType.INDEX_EXPRESSION and (token := self._accept({TokenDelimiter.LPAREN})):
                 arguments = []
-                if self._current_token() and self._current_token().type != TokenDelimiter.RPAREN:
+                if (current := self._current_token()) and current.type != TokenDelimiter.RPAREN:
                     arguments.append(self._call_argument())
                     while self._accept({TokenDelimiter.COMMA}):
                         arguments.append(self._call_argument())
@@ -91,8 +91,8 @@ class ExpressionParserMixin(PrimaryExpressionParserMixin):
                 )
                 continue
             if (
-                self._current_token()
-                and self._current_token().type == TokenDelimiter.DOT
+                (current := self._current_token())
+                and current.type == TokenDelimiter.DOT
                 and (
                     node.type
                     in {
@@ -107,13 +107,13 @@ class ExpressionParserMixin(PrimaryExpressionParserMixin):
             ):
                 self._match({TokenDelimiter.DOT})
                 member = self._match({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER} | TYPE_ANNOTATIONS)
-                type_arguments = ()
-                if self._current_token() and self._current_token().type == TokenDelimiter.LBRACKET:
+                type_arguments: tuple[ASTNode, ...] = ()
+                if (current := self._current_token()) and current.type == TokenDelimiter.LBRACKET:
                     if self._looks_like_valid_type_application():
                         type_arguments = self._parse_type_arguments()
                 if self._accept({TokenDelimiter.LPAREN}):
                     arguments = []
-                    if self._current_token() and self._current_token().type != TokenDelimiter.RPAREN:
+                    if (current := self._current_token()) and current.type != TokenDelimiter.RPAREN:
                         arguments.append(self._call_argument())
                         while self._accept({TokenDelimiter.COMMA}):
                             arguments.append(self._call_argument())
@@ -236,8 +236,8 @@ class ExpressionParserMixin(PrimaryExpressionParserMixin):
             if (
                 token
                 and token.type == TokenKeyword.IS
-                and self._next_token()
-                and self._next_token().type == TokenKeyword.NOT
+                and (next_token := self._next_token())
+                and next_token.type == TokenKeyword.NOT
             ):
                 self._advance()
                 self._match({TokenKeyword.NOT})
@@ -245,8 +245,8 @@ class ExpressionParserMixin(PrimaryExpressionParserMixin):
             elif (
                 token
                 and token.type == TokenKeyword.NOT
-                and self._next_token()
-                and self._next_token().type == TokenKeyword.IN
+                and (next_token := self._next_token())
+                and next_token.type == TokenKeyword.IN
             ):
                 self._advance()
                 self._match({TokenKeyword.IN})
@@ -399,8 +399,8 @@ class ExpressionParserMixin(PrimaryExpressionParserMixin):
         # so we must look ahead one token to disambiguate.
         if (
             current.type == TokenIdentifier.IDENTIFIER
-            and self._next_token() is not None
-            and self._next_token().type == TokenDelimiter.LPAREN
+            and (next_token := self._next_token()) is not None
+            and next_token.type == TokenDelimiter.LPAREN
         ):
             return self._factor()  # CALL_EXPRESSION path handles `f(...)`
 
