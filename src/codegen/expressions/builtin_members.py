@@ -11,7 +11,9 @@ from src.analyzer.types import (
     BOOL,
     BYTE,
     INT64,
+    STRING,
     ArrayType,
+    CollectionType,
     MapType,
     OptionType,
     ResultType,
@@ -29,8 +31,10 @@ class BuiltinMemberCodegenMixin:
     def _emit_builtin_member(
         self: Any, node: ASTNode, member: ASTNode, receiver: ir.Value, receiver_type: SemanticType
     ) -> ir.Value:
-        """Call the runtime for a method of an array, list, set, or map."""
+        """Call the runtime for a method of an array, list, set, map, or string."""
         arguments = member.metadata.get("bound_arguments", member.children)
+        if receiver_type == STRING:
+            return self._emit_string_member(node, member, receiver, arguments)
         if isinstance(receiver_type, ArrayType):
             owner = "array"
         elif isinstance(receiver_type, MapType):
@@ -79,6 +83,32 @@ class BuiltinMemberCodegenMixin:
         else:
             raise self._error(f"Unknown {owner} member '{member.value}'")
         return ir.Constant(ir.IntType(1), 0)
+
+    def _emit_string_member(
+        self: Any, node: ASTNode, member: ASTNode, receiver: ir.Value, arguments: list[ASTNode]
+    ) -> ir.Value:
+        method = str(member.value)
+        kind = CollectionType("list", STRING) if method == "join" else STRING
+        values = [self._emit_expression(argument, kind) for argument in arguments]
+        operands = [receiver, *values]
+        if method == "split":
+            operands.append(self._void_pointer(self._type_ops_descriptor(STRING)))
+        predicate = method in {"contains", "starts_with", "ends_with"}
+        returns = _FLAG if predicate else _LENGTH if method == "find" else _POINTER
+        runtime = self._builtin_member_runtime(f"sigil_string_{method}", returns, *(value.type for value in operands))
+        result = self._builder.call(runtime, operands, name=f"string_{method}")
+        if method in {"split", "replace"}:
+            self._trap_on_runtime_failure(self._builder.ptrtoint(result, _LENGTH), f"string_{method}")
+        for argument, value in zip(arguments, values, strict=True):
+            self._release_collection_operand(argument, value, kind)
+        if predicate:
+            return self._builder.icmp_unsigned("!=", result, ir.Constant(_FLAG, 0), name=method)
+        if method != "find":
+            return result
+        found = self._builder.icmp_signed(">=", result, ir.Constant(_LENGTH, 0), name="found")
+        position = self._builder.select(found, result, ir.Constant(_LENGTH, 0), name="position")
+        option = self._builder.insert_value(ir.Constant(self._llvm_type(OptionType(INT64)), None), found, 0)
+        return self._builder.insert_value(option, position, 1)
 
     def _emit_map_member(
         self: Any,

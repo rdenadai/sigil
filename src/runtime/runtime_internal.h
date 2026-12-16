@@ -250,6 +250,15 @@ uint8_t sigil_list_sort(sigil_list *list, uint8_t element);
 uint8_t sigil_list_reverse(sigil_list *list);
 uint8_t sigil_list_clear(sigil_list *list);
 
+uint8_t sigil_string_contains(const sigil_string *value, const sigil_string *text);
+uint8_t sigil_string_starts_with(const sigil_string *value, const sigil_string *text);
+uint8_t sigil_string_ends_with(const sigil_string *value, const sigil_string *text);
+int64_t sigil_string_find(const sigil_string *value, const sigil_string *text);
+sigil_list *sigil_string_split(const sigil_string *value, const sigil_string *separator, const sigil_type_ops *ops);
+sigil_string *sigil_string_replace(const sigil_string *value, const sigil_string *old, const sigil_string *replacement);
+sigil_string *sigil_string_trim(const sigil_string *value);
+sigil_string *sigil_string_join(const sigil_string *separator, const sigil_list *parts);
+
 sigil_tuple *sigil_tuple_new(const sigil_type_ops *ops, const void *values, uint64_t length);
 sigil_tuple *sigil_tuple_tail(const sigil_tuple *tuple);
 sigil_tuple *sigil_tuple_copy_frozen(const sigil_tuple *tuple);

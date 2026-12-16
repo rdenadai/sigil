@@ -98,6 +98,21 @@ def _clause(*lines: str) -> str:
         ),
         pytest.param(
             (
+                "let padded = ` {text(v)},{v} `",
+                "let parts = padded.trim().split(',')",
+                "padded.trim()",
+                "padded.split(',')",
+                "if padded.contains(text(v)) and padded.starts_with(' '):",
+                "    print(padded.join(parts))",
+                "print(padded.replace(text(v), 'x').trim())",
+                "print(padded.find(',') ?? -1)",
+                "return resume v",
+            ),
+            "tV tV,V V\nx,V\n3\n",
+            id="string_methods",
+        ),
+        pytest.param(
+            (
                 "if seen.contains(v) or v == 5:",
                 "    print(names.len())",
                 "print(maybe?.len() ?? 0)",

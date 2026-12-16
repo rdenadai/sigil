@@ -17,6 +17,7 @@ EXPECTED_EXIT_CODES = {
     "01-basics/02-variables.sl": 0,
     "01-basics/03-primitive-types.sl": 0,
     "01-basics/04-operators.sl": 0,
+    "01-basics/05b-string-methods.sl": 0,
     "01-basics/06-control-flow.sl": 0,
     "01-basics/07-functions.sl": 42,
     "01-basics/07b-named-and-default-arguments.sl": 52,
@@ -53,6 +54,10 @@ EXPECTED_EXIT_CODES = {
 
 EXPECTED_OUTPUTS = {
     "01-basics/05-strings-and-interpolation.sl": "Hello, Ana!\ncount=3, doubled=6\n🙂\n3\né\n",
+    "01-basics/05b-string-methods.sl": (
+        "[São Paulo, Recife, Olinda]\ntrue\nfalse\ntrue\n4\n-1\n"
+        "Olinda > Recife > São Paulo\nSão Paulo/Recife/Olinda\n"
+    ),
     "01-basics/07-functions.sl": "42\n",
     "01-basics/07b-named-and-default-arguments.sl": "308\nHello\n",
     "01-basics/08-builtins-and-casts.sl": (

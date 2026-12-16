@@ -29,6 +29,7 @@ docs/examples/
 | `01-basics/03-primitive-types.sl` | int, float, byte, bool, string, complex | passing |
 | `01-basics/04-operators.sl` | Compound assignment, walrus, bitwise, postfix | passing |
 | `01-basics/05-strings-and-interpolation.sl` | Strings and backtick templates | passing |
+| `01-basics/05b-string-methods.sl` | String methods that search, split, replace, trim, and join | passing |
 | `01-basics/06-control-flow.sl` | `if`, `loop`, `break`, `continue`, ternary | passing |
 | `01-basics/07-functions.sl` | `fn`, `function`, lambdas | passing |
 | `01-basics/07b-named-and-default-arguments.sl` | Named and default parameters | passing |

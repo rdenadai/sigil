@@ -38,8 +38,28 @@ def _methods(owner: str, **signatures: tuple[dict[str, SemanticType], SemanticTy
     }
 
 
+_STRING_METHODS = _methods(
+    "string",
+    contains=({"text": STRING}, BOOL),
+    starts_with=({"text": STRING}, BOOL),
+    ends_with=({"text": STRING}, BOOL),
+    find=({"text": STRING}, OptionType(INT64)),
+    split=({"separator": STRING}, CollectionType("list", STRING)),
+    replace=({"old": STRING, "new": STRING}, STRING),
+    trim=({}, STRING),
+    join=({"parts": CollectionType("list", STRING)}, STRING),
+)
+
+
+def has_builtin_methods(receiver: object) -> bool:
+    """Report whether the compiler provides the methods of a type."""
+    return receiver == STRING or isinstance(receiver, (ArrayType, CollectionType, MapType))
+
+
 def builtin_methods(receiver: SemanticType) -> tuple[str, dict[str, FunctionType]] | None:
     """Return what to call a builtin receiver in errors and the signatures of its methods."""
+    if receiver == STRING:
+        return "string", _STRING_METHODS
     if isinstance(receiver, MapType):
         key, value = receiver.key, receiver.value
         return "map", _methods(
@@ -90,7 +110,7 @@ def builtin_methods(receiver: SemanticType) -> tuple[str, dict[str, FunctionType
 
 
 class BuiltinMemberAnalyzerMixin:
-    """Resolve the methods of arrays, lists, sets, and maps."""
+    """Resolve the methods of arrays, lists, sets, maps, and strings."""
 
     def _visit_builtin_member(self, node: ASTNode, receiver: object, receiver_type: SemanticType) -> ASTNode | None:
         """Analyze a method call on a builtin type, or return None for any other receiver."""

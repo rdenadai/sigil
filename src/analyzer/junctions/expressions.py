@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 
-from src.analyzer.expressions.builtin_members import MUTATING_METHODS
+from src.analyzer.expressions.builtin_members import MUTATING_METHODS, has_builtin_methods
 from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ProtocolSymbol, RecordSymbol, VariableSymbol
 from src.analyzer.types import (
@@ -894,11 +894,7 @@ class JunctionAnalyzerMixin:
             member_type = member_plan[1]
             class_type = member_type.base if isinstance(member_type, GenericType) else member_type
             if not isinstance(class_type, (ClassType, RecordType, ProtocolType, EntryType, JunctionType)):
-                if (
-                    member is not None
-                    and member.type == ASTType.CALL_EXPRESSION
-                    and isinstance(class_type, (ArrayType, CollectionType, MapType))
-                ):
+                if member is not None and member.type == ASTType.CALL_EXPRESSION and has_builtin_methods(class_type):
                     continue
                 self._raise_error(
                     f"Junction member access is not supported for '{member_type}'",
@@ -1185,7 +1181,7 @@ class JunctionAnalyzerMixin:
 
         if node.children and node.children[0].type == ASTType.CALL_EXPRESSION:
             method = str(node.children[0].value)
-            if isinstance(receiver_type, (ArrayType, CollectionType, MapType)) and method in MUTATING_METHODS:
+            if has_builtin_methods(receiver_type) and method in MUTATING_METHODS:
                 self._raise_error("Cannot mutate frozen collection members of a junction", node, TypeMismatchError)
         member_node = deepcopy(node)
         member_node.metadata["receiver_type"] = receiver_type

@@ -25,6 +25,7 @@ fn main() -> None:
     let either_set = any(unique, unique)
     let counts: map[string, int32] = {'a': 1}
     let either_map = any(counts, counts)
+    let name: string = 'a'
 """
 
 
@@ -99,6 +100,25 @@ def test_invalid_set_calls_are_rejected(body: str, message: str) -> None:
     ],
 )
 def test_invalid_map_calls_are_rejected(body: str, message: str) -> None:
+    assert message in errors(body)
+
+
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        ("name.contains(1)", "int32"),
+        ("name.contains(c'a')", "char"),
+        ("name.replace('a')", "expects 2 arguments, got 1"),
+        ("name.trim('a')", "string.trim expects no arguments"),
+        ("name.join(numbers)", "list[int32]"),
+        ("name.join('abc')", "expects list[string]"),
+        ("let x: int64 = name.find('a')", "Option"),
+        ("let x: string = name.split('a')", "list[string]"),
+        ("name.upper()", "Unknown string member 'upper'"),
+        ("name.size", "Unknown string member 'size'"),
+    ],
+)
+def test_invalid_string_calls_are_rejected(body: str, message: str) -> None:
     assert message in errors(body)
 
 
