@@ -58,6 +58,7 @@ def _generic_class_types(semantic_type: SemanticType):
 def propagate_module_specializations(graph: ModuleGraph, analyses: dict[str, Any], source_dir: Path) -> None:
     owners: dict[str, tuple[str, str, FunctionSymbol | ClassSymbol]] = {}
     record_owners: dict[str, tuple[str, RecordSymbol]] = {}
+    functions: dict[tuple[str, str], ASTNode] = {}
     for module_name, unit in graph.modules.items():
         analysis = analyses[module_name]
         for node in unit.ast.get("body", []):
@@ -65,6 +66,7 @@ def propagate_module_specializations(graph: ModuleGraph, analyses: dict[str, Any
             while declaration.type == ASTType.DECORATOR:
                 declaration = declaration.children[0]
             if declaration.type == ASTType.FUNCTION_DECLARATION:
+                functions[module_name, declaration.value.name] = node
                 symbol = analysis["symbols"].get(declaration.value.name)
                 if getattr(symbol, "codegen_name", None):
                     owners[symbol.codegen_name] = (module_name, declaration.value.name, symbol)
@@ -76,6 +78,15 @@ def propagate_module_specializations(graph: ModuleGraph, analyses: dict[str, Any
                 symbol = analysis["symbols"].get(declaration.value)
                 if isinstance(symbol, RecordSymbol) and symbol.codegen_name is not None:
                     record_owners[symbol.codegen_name] = (module_name, symbol)
+
+    record_metadata = {}
+    for codegen_name, (module_name, symbol) in record_owners.items():
+        provider_types = analyses[module_name]["node_types"]
+        record_metadata[codegen_name] = {
+            id(node): provider_types[id(node)]
+            for node in _walk_ast_nodes({"body": [symbol.declaration]})
+            if id(node) in provider_types
+        }
     method_slot_specializations: dict[str, dict[str, dict[tuple[Any, ...], str]]] = {}
 
     def record_class_specialization(
@@ -444,13 +455,10 @@ def propagate_module_specializations(graph: ModuleGraph, analyses: dict[str, Any
                 continue
             seen.add(id(symbol))
             if isinstance(symbol, RecordSymbol):
-                record_target = record_owners.get(symbol.codegen_name or "")
+                codegen_name = symbol.codegen_name or ""
+                record_target = record_owners.get(codegen_name)
                 if record_target is not None and record_target[0] != caller_name:
-                    provider_analysis = analyses[record_target[0]]
-                    for node in _walk_ast_nodes({"body": [symbol.declaration]}):
-                        semantic_type = provider_analysis["node_types"].get(id(node))
-                        if semantic_type is not None:
-                            caller_analysis["node_types"][id(node)] = semantic_type
+                    caller_analysis["node_types"].update(record_metadata[codegen_name])
             elif isinstance(symbol, ModuleSymbol):
                 pending.extend(symbol.members.values())
 
@@ -496,18 +504,11 @@ def propagate_module_specializations(graph: ModuleGraph, analyses: dict[str, Any
             elif isinstance(symbol, ModuleSymbol):
                 pending.extend(symbol.members.values())
 
-    record_type_metadata = [
-        (analysis["node_types"], symbol.declaration)
-        for analysis in analyses.values()
-        for symbol in analysis["symbols"].values()
-        if isinstance(symbol, RecordSymbol) and symbol.declaration is not None
-    ]
+    all_record_metadata = {}
+    for metadata in record_metadata.values():
+        all_record_metadata.update(metadata)
     for analysis in analyses.values():
-        for provider_types, declaration in record_type_metadata:
-            for node in _walk_ast_nodes({"body": [declaration]}):
-                semantic_type = provider_types.get(id(node))
-                if semantic_type is not None:
-                    analysis["node_types"][id(node)] = semantic_type
+        analysis["node_types"].update(all_record_metadata)
 
     for module_name, unit in graph.modules.items():
         analysis = analyses[module_name]
@@ -521,6 +522,7 @@ def propagate_module_specializations(graph: ModuleGraph, analyses: dict[str, Any
             },
             {name: set(arguments) for name, arguments in analysis.get("module_class_specializations", {}).items()},
         )
+        function_specializations = None
         for node in unit.ast.get("body", []):
             declaration = node
             while declaration.type == ASTType.DECORATOR:
@@ -535,7 +537,9 @@ def propagate_module_specializations(graph: ModuleGraph, analyses: dict[str, Any
             if declaration.type != ASTType.FUNCTION_DECLARATION or not declaration.value.type_parameters:
                 continue
             name = declaration.value.name
-            found = discovery.collect_generic_function_specializations().get(name)
+            if function_specializations is None:
+                function_specializations = discovery.collect_generic_function_specializations()
+            found = function_specializations.get(name)
             if found:
                 analyses[module_name].setdefault("module_generic_specializations", {}).setdefault(name, {}).update(
                     found
@@ -556,23 +560,12 @@ def propagate_module_specializations(graph: ModuleGraph, analyses: dict[str, Any
             if key in processed:
                 continue
             processed.add(key)
-            wrapped_declaration: ASTNode | None = None
-            target_declaration: ASTNode | None = None
-            for node in graph.modules[module_name].ast.get("body", []):
-                target_declaration = node
-                while target_declaration.type == ASTType.DECORATOR:
-                    target_declaration = target_declaration.children[0]
-                if (
-                    target_declaration.type == ASTType.FUNCTION_DECLARATION
-                    and target_declaration.value.name == function_name
-                ):
-                    wrapped_declaration = node
-                    break
+            declaration = functions.get((module_name, function_name))
             symbol = analyses[module_name]["symbols"].get(function_name)
-            if wrapped_declaration is None or target_declaration is None or not isinstance(symbol, FunctionSymbol):
+            if declaration is None or not isinstance(symbol, FunctionSymbol):
                 continue
             substitutions = dict(zip(symbol.type_parameters, arguments, strict=True))
-            declaration_nodes = list(_walk_ast_nodes({"body": [wrapped_declaration]}))
+            declaration_nodes = list(_walk_ast_nodes({"body": [declaration]}))
             for call in declaration_nodes:
                 record_specialized_method_calls(module_name, call, substitutions)
             for call in declaration_nodes:

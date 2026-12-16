@@ -117,6 +117,7 @@ class CodegenBase:
             name: dict(specializations)
             for name, specializations in analysis.get("module_generic_specializations", {}).items()
         }
+        self._generic_specialization_index: dict[str, dict[tuple[object, ...], FunctionType]] | None = None
         self._extra_class_specializations: dict[str, set[tuple[SemanticType, ...]]] = {
             name: set(specializations)
             for name, specializations in analysis.get("module_class_specializations", {}).items()
@@ -164,6 +165,7 @@ class CodegenBase:
                 self._decorator_declaration_indices[id(declaration)] = len(self._decorator_declaration_indices)
             body.append(declaration)
         self._ast["body"] = body
+        self._generic_specialization_index = None
         self._effect_function_sources = {
             node.value.name: node for node in body if node.type == ASTType.FUNCTION_DECLARATION
         }
@@ -440,7 +442,15 @@ class CodegenBase:
         return self._all_generic_function_specializations().get(function_name, {})
 
     def _all_generic_function_specializations(self) -> dict[str, dict[tuple[object, ...], FunctionType]]:
-        return self._specializations.collect_generic_function_specializations()
+        if self._generic_specialization_index is None:
+            self._generic_specialization_index = self._specializations.collect_generic_function_specializations()
+        return self._generic_specialization_index
+
+    def _register_generic_specialization(
+        self, name: str, arguments: tuple[object, ...], signature: FunctionType
+    ) -> None:
+        self._extra_generic_specializations.setdefault(name, {})[arguments] = signature
+        self._generic_specialization_index = None
 
     @staticmethod
     def _specialized_function_name(function_name: str, type_arguments: tuple[object, ...]) -> str:

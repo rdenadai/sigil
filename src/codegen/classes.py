@@ -113,9 +113,11 @@ class ClassCodegenMixin:
                                 )
                                 if any(isinstance(argument, TypeParameterType) for argument in concrete_arguments):
                                     continue
-                                self._extra_generic_specializations.setdefault(str(nested_call.value), {})[
-                                    concrete_arguments
-                                ] = self._substitute_type(nested_signature, method_substitutions)
+                                self._register_generic_specialization(
+                                    str(nested_call.value),
+                                    concrete_arguments,
+                                    self._substitute_type(nested_signature, method_substitutions),
+                                )
 
     def _declare_class_layout(
         self, node: ASTNode, type_arguments: tuple[SemanticType, ...] = ()
@@ -502,9 +504,9 @@ class ClassCodegenMixin:
                         if any(isinstance(argument, TypeParameterType) for argument in concrete_arguments):
                             continue
                         concrete_signature = self._substitute_type(nested_signature, method_substitutions)
-                        self._extra_generic_specializations.setdefault(str(nested_call.value), {})[
-                            concrete_arguments
-                        ] = concrete_signature
+                        self._register_generic_specialization(
+                            str(nested_call.value), concrete_arguments, concrete_signature
+                        )
                     self._emit_class_method(
                         owner_name,
                         member,
