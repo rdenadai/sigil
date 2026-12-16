@@ -92,7 +92,8 @@ Static arrays support these operations:
 Arrays can also be iterated directly, with either `for value in values` or
 `for index, value in values`, and through `iter(values)`. Array length is fixed;
 `set` changes an element without changing the length. Array assignments,
-arguments, returns, and fields share the same handle and mutation version.
+arguments, returns, and fields of the same type share the same handle and
+mutation version; a wider element type [copies the array](#implicit-conversion).
 Lazy cursor values are defined by
 [SEP 028, Iterator Values and Consumption](028-iterator-values-and-consumption.md).
 
@@ -315,12 +316,15 @@ collection is not visible through the other.
   assignments, arguments, results, fields, collection elements, `Option`,
   `Result`, and union payloads, ternary and match results, and the values of
   `perform`, `resume`, and `abort`.
+- An `Iterator` is not converted, because it keeps its position in the source
+  that it reads. Convert the collection before the call to `iter`.
 - The rule is recursive. Nested collections, tuple elements, and the fields of
   a generic record are converted too.
 - Class elements are not duplicated. A `list[Dog]` converted to `list[Animal]`
   is a new list that holds the same objects.
 - A read-only collection stays read-only after the conversion.
 - Each conversion takes time and memory proportional to the number of elements.
+- A collection literal is built directly in the declared type, without a copy.
 - A single number written to a collection is widened to the element type, in a
   literal or through `append`, `set`, `get`, and `contains`.
 

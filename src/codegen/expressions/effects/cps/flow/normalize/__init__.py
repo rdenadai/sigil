@@ -700,6 +700,10 @@ class NormalizeCPSCodegenMixin(StatementCPSCodegenMixin):
             and not self._handle_computation_is_pure(receiver)
         ):
             return [], receiver, []
+        if expression.metadata.get("implicit_conversion") and not self._handle_computation_is_pure(
+            expression.children[0]
+        ):
+            return [], expression.children[0], []
         if (
             expression.type == ASTType.CALL_EXPRESSION
             and expression.value in {"Ok", "Err"}

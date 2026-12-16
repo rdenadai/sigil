@@ -134,6 +134,42 @@ fn main() -> None:
             "3\n4\n0\n",
             id="abort_value",
         ),
+        pytest.param(
+            f"""{SHOW}effect E:
+    fn get() -> list[int32]:
+        ...
+
+fn read() -> list[int32] & {{E}}:
+    return perform E.get()
+
+fn bound() -> int32 & {{E}}:
+    let xs: list[int64] = perform E.get()
+    return show(xs)
+
+fn called() -> int32 & {{E}}:
+    let xs: list[int64] = read()
+    return show(xs)
+
+fn argument() -> int32 & {{E}}:
+    return show(perform E.get())
+
+fn returned() -> list[int64] & {{E}}:
+    return perform E.get()
+
+fn main() -> None:
+    let a = handle bound():
+        effect E.get() => resume [3]
+    let b = handle called():
+        effect E.get() => resume [4]
+    let c = handle argument():
+        effect E.get() => resume [5]
+    let d = handle returned():
+        effect E.get() => resume [6]
+    print(show(d))
+""",
+            "3\n4\n5\n6\n0\n",
+            id="performed_value",
+        ),
     ],
 )
 def test_converted_containers_cross_effect_boundaries(tmp_path, source, expected):

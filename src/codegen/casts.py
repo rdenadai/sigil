@@ -89,7 +89,7 @@ class CastCodegenMixin:
                 source_type = self._substitute_type(source_type, self._type_substitutions)
                 target_type = self._substitute_type(target_type, self._type_substitutions)
             operand = node.children[0]
-            source = self._emit_expression(operand)
+            source = self._emit_expression(operand, source_type)
             value = self._prepare_destructuring_assignment_value(source, source_type, target_type)
             if not self._junction_expression_is_borrowed(operand) or self._member_access_returns_call(operand):
                 if self._is_raw_typeops_literal(operand):

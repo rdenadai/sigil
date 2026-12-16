@@ -453,6 +453,7 @@ class ExpressionAnalyzerMixin(
                         help=f"Provide a value of type {symbol.type}",
                     )
                 self._record_type(node, symbol.type)
+                self._convert_storage(right, symbol.type)
                 return node
             receiver = self.current_scope.lookup(str(left.value))
             receiver_type = receiver.type if receiver is not None else None
@@ -679,6 +680,7 @@ class ExpressionAnalyzerMixin(
                     TypeMismatchError,
                     code="E0300",
                 )
+            self._convert_storage(node.children[0], ResultType(value_type.success, expected.error))
             return self._record_type(node, value_type.success) and node
         self._raise_error("try expression requires Result value", node, TypeMismatchError, code="E0300")
 
@@ -871,6 +873,10 @@ class ExpressionAnalyzerMixin(
         return result
 
     def _copy_pipe_analysis(self, analyzed: ASTNode, original: ASTNode) -> None:
+        if analyzed.metadata.get("implicit_conversion") and not original.metadata.get("implicit_conversion"):
+            operand = ASTNode(original.type, original.value, original.children, original.token, original.metadata)
+            original.type, original.value, original.children = analyzed.type, None, [operand]
+            original.metadata = {"implicit_conversion": True}
         if original.type == ASTType.IDENTIFIER and original.value == "_":
             semantic_type = self.node_types.get(id(analyzed))
             if semantic_type is not None:

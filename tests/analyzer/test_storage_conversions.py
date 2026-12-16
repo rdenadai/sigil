@@ -12,6 +12,7 @@ from src.analyzer.types import (
     CollectionType,
     MapType,
     OptionType,
+    RangeType,
     TupleType,
 )
 from src.lexer import Lexer
@@ -37,7 +38,9 @@ def conversions(body: str) -> list[tuple[str, str]]:
         (OptionType(CollectionType("list", INT64)), CollectionType("list", INT32), True),
         (OptionType(CollectionType("list", INT32)), CollectionType("list", INT32), False),
         (MapType(STRING, INT64), MapType(STRING, INT32), True),
-        (TupleType((INT64, STRING)), TupleType((INT32, STRING)), False),
+        (TupleType((INT64, STRING)), TupleType((INT32, STRING)), True),
+        (TupleType((INT64, STRING)), TupleType((INT64, STRING)), False),
+        (RangeType(INT64), RangeType(INT32), True),
         (TupleType((CollectionType("list", INT64),)), TupleType((CollectionType("list", INT32),)), True),
         (INT64, INT32, False),
     ],
@@ -54,9 +57,21 @@ def test_only_different_storage_requires_a_conversion(target, source, expected):
         ),
         pytest.param("let a: list[int32] = [1]\nlet b: list[int32] = a", [], id="same-type"),
         pytest.param("let a: int32 = 1\nlet b: int64 = a", [], id="scalar-binding"),
+        pytest.param(
+            "let f = lambda n: int32 -> int32 => n\nlet a = [f]\nlet b: list[list[Callable[int32, int32]]] = [a]",
+            [],
+            id="callable-names",
+        ),
+        pytest.param("let b: list[int64] = [3, 4]", [], id="literal"),
         pytest.param("let a: int32 = 1\nlet b: list[int64] = [a, 2]", [("int32", "int64")], id="element"),
         pytest.param("let a: int32 = 1\nlet b: list[int64] = []\nb.append(a)", [("int32", "int64")], id="append"),
     ],
 )
 def test_conversion_is_inserted_once_and_only_where_needed(body, expected):
     assert conversions(body) == expected
+
+
+def test_iterator_of_another_element_type_is_rejected() -> None:
+    with pytest.raises(ExceptionGroup) as error:
+        conversions("let a: list[int32] = [1]\nlet b: Iterator[int64] = iter(a)")
+    assert any("Iterator[int32]" in str(item) for item in error.value.exceptions)

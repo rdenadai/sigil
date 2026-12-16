@@ -1,0 +1,239 @@
+"""Where collections convert, for docs/examples/02-intermediate/08d-collection-conversions.sl."""
+
+import pytest
+
+from tests.e2e.native_harness import E2E_SKIP, run_with_asan
+
+pytestmark = [pytest.mark.e2e, E2E_SKIP]
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        pytest.param(
+            """fn numbers() -> list[int64]:
+    return [3, 4]
+
+fn values(i: int32) -> list[int64]:
+    return [i, 4]
+
+fn option(i: int32) -> Option[list[int64]]:
+    return [i]
+
+fn texts() -> list[Option[string]]:
+    return ['a', None]
+
+fn pairs(i: int32) -> map[string, int64]:
+    return {'k': i}
+
+fn unique(i: int32) -> set[int64]:
+    return {i, 7}
+
+fn fixed(i: int32) -> array[int64, 2]:
+    return ![i, 7]
+
+fn both(i: int32) -> tuple[int64, string]:
+    return (i, 'x')
+
+fn main() -> None:
+    print(numbers())
+    print(values(3))
+    print(option(3) ?? [9])
+    print(len(texts()))
+    print(pairs(3).get('k', 0))
+    print(unique(3).contains(3))
+    print(fixed(3).get(0))
+    let (number, text) = both(5)
+    print(number)
+    print(text)
+""",
+            "[3, 4]\n[3, 4]\n[3]\n2\n3\ntrue\n3\n5\nx\n",
+            id="returned_literals",
+        ),
+        pytest.param(
+            """fn main() -> None:
+    let i: int32 = 3
+    let wide: list[int64] = [5000000000]
+    let missing: Option[list[int64]] = None
+    print(missing ?? [i])
+    print(i == 3 ? [1, 2] : wide)
+    print(i == 3 ? [1, 2] : [5000000000])
+    let groups: list[list[int64]] = [wide]
+    for group in [...groups, [i]]:
+        print(group)
+""",
+            "[3]\n[1, 2]\n[1, 2]\n[5000000000]\n[3]\n",
+            id="literals_beside_wider_values",
+        ),
+        pytest.param(
+            """fn pick(n: int32, values: list[int32]) -> Option[list[int64]]:
+    return match n:
+        0 => None
+        _ => values
+
+fn main() -> None:
+    print(pick(1, [4]) ?? [0])
+    print(pick(0, [4]) ?? [0])
+    let n = 1
+    let option: Option[list[int64]] = match n:
+        0 => None
+        _ => [n]
+    print(option ?? [0])
+""",
+            "[4]\n[0]\n[1]\n",
+            id="match_with_a_none_arm",
+        ),
+        pytest.param(
+            """fn first(pair: tuple[int64, string]) -> int64:
+    let (number, text) = pair
+    return number
+
+fn main() -> None:
+    let i: int32 = 5
+    let pair = (i, 'a')
+    let wide: tuple[int64, string] = pair
+    let (number, text) = wide
+    print(number)
+    print(first(pair))
+    let inner = ((i, 2), 'z')
+    let nested: tuple[tuple[float64, int32], string] = inner
+    let ((x, y), z) = nested
+    print(x)
+    print(z)
+""",
+            "5\n5\n5\nz\n",
+            id="tuples_of_numbers",
+        ),
+        pytest.param(
+            """fn sum(values: Range[int64]) -> int64:
+    let total: int64 = 0
+    for value in values:
+        total := total + value
+    return total
+
+fn main() -> None:
+    let start: int32 = 1
+    let values = start..4
+    print(sum(values))
+    print(sum(1..=4))
+""",
+            "6\n10\n",
+            id="ranges",
+        ),
+        pytest.param(
+            """fn load(fails: bool) -> Result[string, list[int32]]:
+    if fails:
+        return Err([1])
+    return Ok('a')
+
+fn forward(fails: bool) -> Result[string, list[int64]]:
+    let value = try load(fails)
+    return Ok(value)
+
+fn main() -> None:
+    let error = match forward(true):
+        Err(e) => e.get(0)
+        _ => 99
+    print(error)
+    let value = match forward(false):
+        Ok(v) => v
+        _ => 'none'
+    print(value)
+""",
+            "1\na\n",
+            id="try_error",
+        ),
+        pytest.param(
+            """fn single(values: list[int64]) -> bool:
+    return len(values) == 1
+
+fn main() -> None:
+    let a: list[int32] = [1]
+    let b: list[int32] = [2, 3]
+    if single(any(a, b)):
+        print('any')
+    if single(all(a, b)):
+        print('all')
+""",
+            "any\n",
+            id="junction_argument",
+        ),
+        pytest.param(
+            """fn add(number: int64, values: list[int64]) -> int64:
+    return number + values.get(0)
+
+fn main() -> None:
+    let values: list[int32] = [1]
+    let number: int64 = 5
+    let total = number |> _ + add(_, values)
+    print(total)
+""",
+            "11\n",
+            id="placeholder_pipe",
+        ),
+        pytest.param(
+            """protocol Holder:
+    values: list[int64]
+
+class Store:
+    pub values: list[int64]
+    fn new(values: list[int64]):
+        self.values = values
+
+fn fill(target: Holder, values: list[int32]) -> None:
+    target.values := values
+    return None
+
+fn main() -> None:
+    let store = Store([])
+    let values: list[int32] = [1, 2]
+    fill(store, values)
+    print(store.values)
+    let wide: list[int64] = []
+    let number = 0
+    (wide, number) := (values, 4)
+    print(wide)
+    let either: Union[list[int64], string] = [3, 4]
+    either := values
+    print(number)
+""",
+            "[1, 2]\n[1, 2]\n4\n",
+            id="protocol_field_and_destructuring",
+        ),
+        pytest.param(
+            """fn increment(value: int32) -> int32:
+    return value + 1
+
+fn main() -> None:
+    let functions = [increment]
+    let same: list[Callable[int32, int32]] = functions
+    same.append(increment)
+    print(len(functions))
+""",
+            "2\n",
+            id="callable_names_keep_the_alias",
+        ),
+    ],
+)
+def test_every_position_converts_to_the_declared_type(tmp_path, source: str, expected: str) -> None:
+    run_with_asan(tmp_path, source, expected)
+
+
+def test_module_variable_assignment_converts(tmp_path) -> None:
+    (tmp_path / "state.sl").write_text(
+        "export let shared: list[int64] = [1]\nexport fn size() -> int64:\n    return len(shared)\n", encoding="utf-8"
+    )
+    run_with_asan(
+        tmp_path,
+        """import state
+
+fn main() -> None:
+    let values: list[int32] = [7, 8]
+    state.shared := values
+    values.append(9)
+    print(state.size())
+    for value in state.shared:
+        print(value)
+""",
+        "2\n7\n8\n",
+    )

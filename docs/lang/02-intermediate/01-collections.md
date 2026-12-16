@@ -66,6 +66,8 @@ to the same collection. In a loop, convert a large collection once and reuse the
 result, because each conversion copies every element. See
 [`08d-collection-conversions.sl`](../../examples/02-intermediate/08d-collection-conversions.sl).
 
+## Printing and Iteration
+
 `print` supports homogeneous primitive collections for numeric, boolean, byte,
 character, and string values. Supported map forms include homogeneous numeric
 and boolean maps plus `map[string, int32]` and `map[int32, string]`. Heterogeneous

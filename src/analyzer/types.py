@@ -349,7 +349,8 @@ def can_assign(target: SemanticType, value: SemanticType) -> bool:
     if isinstance(target, ResultType) and isinstance(value, ResultType):
         return can_assign(target.success, value.success) and can_assign(target.error, value.error)
     if isinstance(target, IteratorType) and isinstance(value, IteratorType):
-        return can_assign(target.element, value.element)
+        # An iterator writes into storage of its own element type and cannot be copied.
+        return same_type_argument(target.element, value.element)
     if isinstance(target, CollectionType) and isinstance(value, CollectionType):
         target_kind = target.name.split("[", 1)[0]
         value_kind = value.name.split("[", 1)[0]
