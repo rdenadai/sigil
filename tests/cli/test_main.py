@@ -171,6 +171,22 @@ def test_check_does_not_invoke_toolchain(tmp_path: Path, monkeypatch: pytest.Mon
     assert not (tmp_path / "build" / "main.ll").exists()
 
 
+def test_check_rejects_unprintable_value(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = tmp_path / "unprintable.sl"
+    source.write_text("fn main() -> None:\n    let value: Option[int32] = None\n    print(...(value,))\n")
+    build_dir = tmp_path / "build"
+
+    run_main(monkeypatch, str(source), "--build-dir", str(build_dir), "--check", "--format=json")
+    payload = json.loads(capsys.readouterr().out)
+    assert any(
+        item["stage"] == "analyzer" and "print does not support argument type 'Option[int32]'" in item["message"]
+        for item in payload["diagnostics"]
+    )
+    assert not build_dir.exists()
+
+
 def test_check_json_returns_envelope_for_clean_program(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

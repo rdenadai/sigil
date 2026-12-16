@@ -97,31 +97,29 @@ def test_codegen_lowers_print_bool() -> None:
     assert "sigil_print_bool" in ir_text
 
 
-@pytest.mark.parametrize(
-    "argument",
-    ["source", "...(source,)", "...(), ...(source,)", "values", "...(values,)", "nested", "span", "fixed"],
-)
-def test_codegen_rejects_print_of_unsupported_types(argument: str) -> None:
+def test_codegen_prints_specialized_collection_and_tuple_arguments() -> None:
+    ir_text = _generate(
+        """
+        fn show[T](values: list[T], pair: tuple[T, T]) -> None:
+            print(values)
+            print(...(pair,))
+            return None
+
+        fn main() -> None:
+            show([1, 2], (3, 4))
+        """
+    )
+    assert 'call void @"sigil_print_i32_list"' in ir_text
+    assert 'call void @"sigil_print_i32_values"' in ir_text
+
+
+@pytest.mark.parametrize("argument", ["value", "...(value,)", "...(), ...(value,)"])
+def test_codegen_rejects_print_of_unsupported_specialization(argument: str) -> None:
     with pytest.raises(CodegenError, match="print does not support argument type"):
         _generate(
             f"""
-            fn main() -> None:
-                let source = iter(range(1, 3))
-                let values = [[1]]
-                let nested: tuple[int32, ...] = (1, 2)
-                let span = range(1, 3)
-                let fixed = (1, 'word')
-                print({argument})
-            """
-        )
-
-
-def test_codegen_rejects_print_of_unsupported_specialization() -> None:
-    with pytest.raises(CodegenError, match="print does not support argument type"):
-        _generate(
-            """
             fn show[T](value: T) -> None:
-                print(value)
+                print({argument})
                 return None
 
             fn main() -> None:

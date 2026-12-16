@@ -43,6 +43,7 @@ from src.analyzer.types import (
     AssociatedType,
     CHAR,
     ClassType,
+    JunctionType,
     MapType,
     OptionType,
     ProtocolType,
@@ -52,6 +53,7 @@ from src.analyzer.types import (
     TupleType,
     TypeParameterType,
     UnknownType,
+    builtin_print_suffix,
     can_assign,
     promote_numeric,
 )
@@ -791,6 +793,19 @@ class ExpressionAnalyzerMixin(
         types = [self._node_type(argument) for argument in arguments]
 
         if name == "print":
+            argument_type = types[0]
+            if (
+                not isinstance(argument_type, (JunctionType, UnknownType))
+                and builtin_print_suffix(argument_type) is None
+                and not self._contains_type_parameter(argument_type)
+                and self._unbound_associated_type(argument_type) is None
+            ):
+                self._raise_error(
+                    f"print does not support argument type '{argument_type}'",
+                    arguments[0],
+                    TypeMismatchError,
+                    code="E0307",
+                )
             return
         if name == "len":
             if types and not isinstance(types[0], (ArrayType, CollectionType, MapType)) and types[0] != STRING:

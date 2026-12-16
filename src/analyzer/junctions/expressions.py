@@ -1332,6 +1332,7 @@ class JunctionAnalyzerMixin:
             )
             self._safe_visit(argument)
             argument_type = self._node_type(argument)
+            self._validate_builtin_arguments(node, (argument,))  # type: ignore[attr-defined]
             if isinstance(argument_type, JunctionType) and not self._junction_printable(argument_type):
                 self._raise_error(
                     f"print does not support junction member type in '{argument_type}'",
