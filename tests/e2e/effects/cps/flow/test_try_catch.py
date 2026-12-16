@@ -10,6 +10,29 @@ from tests.e2e.native_harness import E2E_SKIP, run_with_asan
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
 
+@pytest.mark.parametrize(("handler", "expected"), [("resume 3", "first\nfirst\n3\n"), ("abort 7", "first\n7\n")])
+def test_finally_captures_destructuring_before_effect(tmp_path: Path, handler: str, expected: str) -> None:
+    # docs/examples/02-intermediate/18-destructuring.sl: earlier bindings survive cleanup.
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn pick() -> int32:
+        ...
+fn choose() -> int32 & {Choice}:
+    try:
+        let (first, second) = ('first', 'second')
+        return perform Choice.pick()
+    finally:
+        print(first)
+fn main() -> None:
+    let result: int32 = handle choose():
+        effect Choice.pick() => HANDLER
+    print(result)
+""".replace("HANDLER", handler),
+        expected,
+    )
+
+
 @pytest.mark.parametrize("pattern", ["", " Err(error)"])
 def test_effectful_function_supports_catch_forms(tmp_path: Path, pattern: str) -> None:
     # docs/examples/04-expert/20b-effects-result-catch.sl: Result recovery.
@@ -891,6 +914,42 @@ fn main() -> None:
         _ => print('unexpected')
 """,
         "cleanup\ncleanup\ncleanup\ncleanup\n4\n",
+    )
+
+
+@pytest.mark.parametrize(
+    ("handler", "expected"),
+    [
+        ("return resume 2", "cleanup\n2\n"),
+        (
+            "let first = resume 2\n            let second = resume 3\n            return first + second",
+            "cleanup\ncleanup\n5\n",
+        ),
+        ("abort 7", "7\n"),
+    ],
+)
+def test_effectful_named_range_with_return_in_finally_scope(tmp_path: Path, handler: str, expected: str) -> None:
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn next() -> int32:
+        ...
+fn calculate() -> int32 & {Choice}:
+    let picked = perform Choice.next()
+    let values = 0..2
+    for value in values:
+        try:
+            return picked
+        finally:
+            print('cleanup')
+    return 0
+fn main() -> None:
+    let result: int32 = handle calculate():
+        effect Choice.next():
+            HANDLER
+    print(result)
+""".replace("HANDLER", handler),
+        expected,
     )
 
 

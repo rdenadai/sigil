@@ -47,6 +47,16 @@ class LambdasCodegenMixin:
             if access.type == ASTType.CLASS_MEMBER_ACCESS
             and (access.value in self._local_semantic_types or access.value in self._active_captures)
         )
+        captures.update(
+            leaf.value
+            for assignment in body_nodes
+            if assignment.type == ASTType.DESTRUCTURING_ASSIGNMENT
+            for leaf in self._nodes(assignment.children[1])  # type: ignore[attr-defined]
+            if leaf.type in {ASTType.IDENTIFIER_PATTERN, ASTType.REST_PATTERN}
+            and "resolved_symbol" in leaf.metadata
+            and leaf.value not in parameter_names
+            and (leaf.value in self._local_semantic_types or leaf.value in self._active_captures)  # type: ignore[has-type]
+        )
         name = function_name or f"local.{self._lambda_counter}"
         self._lambda_counter += 1
         capture_names = sorted(captures)
@@ -94,7 +104,10 @@ class LambdasCodegenMixin:
                 capture_type = self._local_semantic_types.get(capture_name)
                 if capture_type is None:
                     capture_type = self._active_captures[capture_name][1]
-                self._retain_managed(capture, capture_type)
+                if self._type_ops_contains_complex(capture_type):  # type: ignore[attr-defined]
+                    capture = self._acquire_value(capture, capture_type)  # type: ignore[attr-defined]
+                else:
+                    self._retain_managed(capture, capture_type)
                 self._builder.store(capture, field_pointer)
         function = ir.Function(self.module, self._callable_function_type(signature), name=name)
         if (
@@ -122,6 +135,9 @@ class LambdasCodegenMixin:
             getattr(self, "_recursive_functions", {}),
             getattr(self, "_expression_temporaries", []),
         )
+        saved_handler = getattr(self, "_active_try_handler", None)
+        saved_pending_finally = getattr(self, "_pending_finally_values", [])
+        saved_guard_snapshot = getattr(self, "_active_match_guard_snapshot", None)
         self._builder = ir.IRBuilder(function.append_basic_block("entry"))
         self._locals = {}
         self._local_semantic_types = {}
@@ -130,6 +146,9 @@ class LambdasCodegenMixin:
         self._class_locals, self._option_locals, self._closure_locals = [], [], {}
         self._generic_local_slots = {}
         self._expression_temporaries = []
+        setattr(self, "_active_try_handler", None)
+        setattr(self, "_pending_finally_values", [])
+        setattr(self, "_active_match_guard_snapshot", None)
         self._current_return_type = signature.returns
         self._current_effect_signature = signature if signature.effects - {"Blocking"} else None
         if capture_names:
@@ -150,9 +169,14 @@ class LambdasCodegenMixin:
             declaration.params, function.args[offset:], signature.parameters, strict=True
         ):
             slot = self._builder.alloca(argument.type, name=parameter.name)
+            if self._type_ops_contains_complex(parameter_type):  # type: ignore[attr-defined]
+                argument = self._acquire_value(argument, parameter_type)  # type: ignore[attr-defined]
+            else:
+                self._retain_managed(argument, parameter_type)  # type: ignore[attr-defined]
             self._builder.store(argument, slot)
             self._locals[parameter.name] = slot
             self._local_semantic_types[parameter.name] = parameter_type
+            self._track_managed_local(slot, parameter_type)  # type: ignore[attr-defined]
         emitted = False
         if (
             signature.effects - {"Blocking"}
@@ -172,6 +196,7 @@ class LambdasCodegenMixin:
             emitted = self._emit_function_block(node.children, name)
         if not emitted:
             if signature.returns == NONE:
+                self._release_lists()
                 if signature.effects - {"Blocking"}:
                     outcome_type = self._effect_outcome_type(NONE)
                     outcome = self._builder.insert_value(
@@ -199,6 +224,9 @@ class LambdasCodegenMixin:
             self._recursive_functions,
             self._expression_temporaries,
         ) = saved
+        setattr(self, "_active_try_handler", saved_handler)
+        setattr(self, "_pending_finally_values", saved_pending_finally)
+        setattr(self, "_active_match_guard_snapshot", saved_guard_snapshot)
         closure_type = self._callable_value_type(signature)
         closure = self._builder.insert_value(ir.Constant(closure_type, None), function, 0, name="local_function")
         environment_value = (
@@ -287,7 +315,10 @@ class LambdasCodegenMixin:
                         inbounds=True,
                     )
                     capture = self._builder.load(active_field, name=capture_name)
-                self._retain_managed(capture, capture_type)
+                if self._type_ops_contains_complex(capture_type):  # type: ignore[attr-defined]
+                    capture = self._acquire_value(capture, capture_type)  # type: ignore[attr-defined]
+                else:
+                    self._retain_managed(capture, capture_type)
                 self._builder.store(capture, field_pointer)
         outer_environment = environment
         function_type = self._callable_function_type(signature)
@@ -307,6 +338,9 @@ class LambdasCodegenMixin:
         saved_closure_locals = self._closure_locals
         saved_current_return_type = getattr(self, "_current_return_type", None)
         saved_lambda_parameters = getattr(self, "_active_lambda_parameters", [])
+        saved_handler = getattr(self, "_active_try_handler", None)
+        saved_guard_snapshot = getattr(self, "_active_match_guard_snapshot", None)
+        saved_pending_finally = getattr(self, "_pending_finally_values", [])
         saved_expression_temporaries = getattr(self, "_expression_temporaries", [])
         self._builder = ir.IRBuilder(function.append_basic_block("entry"))
         self._locals = {}
@@ -316,6 +350,9 @@ class LambdasCodegenMixin:
         self._class_locals, self._option_locals, self._closure_locals = [], [], {}
         self._current_return_type = signature.returns
         self._active_lambda_parameters = []
+        setattr(self, "_active_try_handler", None)
+        setattr(self, "_active_match_guard_snapshot", None)
+        setattr(self, "_pending_finally_values", [])
         self._expression_temporaries = []
         environment_argument = function.args[0]
         argument_offset = 1
@@ -330,6 +367,8 @@ class LambdasCodegenMixin:
             declaration.params, function.args[argument_offset:], signature.parameters, strict=True
         ):
             slot = self._builder.alloca(argument.type, name=parameter.name)
+            if self._type_ops_contains_complex(parameter_type):  # type: ignore[attr-defined]
+                argument = self._acquire_value(argument, parameter_type)  # type: ignore[attr-defined]
             self._builder.store(argument, slot)
             self._locals[parameter.name] = slot
             self._local_semantic_types[parameter.name] = parameter_type
@@ -337,9 +376,11 @@ class LambdasCodegenMixin:
             (self._locals[parameter.name], parameter_type)
             for parameter, parameter_type in zip(declaration.params, signature.parameters, strict=True)
             if self._managed_runtime(parameter_type, "release") is not None
+            or self._type_ops_contains_complex(parameter_type)  # type: ignore[attr-defined]
         ]
         for slot, parameter_type in managed_parameters:
-            self._retain_managed(self._builder.load(slot, name="lambda_parameter"), parameter_type)
+            if not self._type_ops_contains_complex(parameter_type):  # type: ignore[attr-defined]
+                self._retain_managed(self._builder.load(slot, name="lambda_parameter"), parameter_type)
             self._active_lambda_parameters.append((slot, parameter_type))
         if len(node.children) != 1:
             raise self._error("Only expression-bodied lambdas are lowered")
@@ -391,7 +432,9 @@ class LambdasCodegenMixin:
             if not self._emit_lambda_cps_entry(node, function, signature):
                 raise self._error("Continuation lowering does not support this effectful lambda")
         else:
-            value = self._widen_scalar(body, self._emit_expression(body), signature.returns)
+            value = self._emit_expression(body)
+            self._forget_expression_temporary(value)
+            value = self._widen_scalar(body, value, signature.returns)
             if body.type == ASTType.TRY_EXPRESSION and isinstance(signature.returns, ResultType):
                 source_type = self._analysis["node_types"].get(id(body))
                 value = self._coerce_option_payload(value, signature.returns.success, source_type=source_type)
@@ -399,18 +442,22 @@ class LambdasCodegenMixin:
                 result = self._builder.insert_value(result, ir.Constant(ir.IntType(8), 1), 0)
                 value = self._builder.insert_value(result, value, 1)
             if self._type_ops_contains_complex(signature.returns):
-                if body.metadata.get("owned_typeops_result"):
-                    self._forget_expression_temporary(value)
-                else:
+                if not body.metadata.get("owned_typeops_result"):
                     # A complex expression lives in this frame or in its operand, and the caller frees the result.
                     source = value
-                    value = self._copy_typeops_value(value, signature.returns)
+                    value = self._acquire_value(source, signature.returns)
                     if self._is_raw_typeops_literal(body):
                         self._release_raw_typeops_argument(body, source, signature.returns)
-            elif self._operand_is_borrowed(body):
-                self._retain_managed(value, self._analysis["node_types"].get(id(body)))
+            elif self._junction_expression_is_borrowed(body):
+                body_type = self._substitute_type(self._analysis["node_types"].get(id(body)), self._type_substitutions)
+                self._retain_managed(value, body_type)
+            self._drain_expression_temporaries()
             for slot, parameter_type in managed_parameters:
-                self._release_managed(self._builder.load(slot, name="lambda_parameter_to_release"), parameter_type)
+                parameter = self._builder.load(slot, name="lambda_parameter_to_release")
+                if self._type_ops_contains_complex(parameter_type):
+                    self._release_typeops_value(parameter, parameter_type)
+                else:
+                    self._release_managed(parameter, parameter_type)
             if signature.effects - {"Blocking"}:
                 outcome_type = self._effect_outcome_type(signature.returns)
                 if value.type != outcome_type:
@@ -431,6 +478,9 @@ class LambdasCodegenMixin:
         self._closure_locals = saved_closure_locals
         self._current_return_type = saved_current_return_type
         self._active_lambda_parameters = saved_lambda_parameters
+        setattr(self, "_active_try_handler", saved_handler)
+        setattr(self, "_active_match_guard_snapshot", saved_guard_snapshot)
+        setattr(self, "_pending_finally_values", saved_pending_finally)
         self._expression_temporaries = saved_expression_temporaries
         closure_type = self._callable_value_type(signature)
         closure = self._builder.insert_value(ir.Constant(closure_type, None), function, 0, name="closure_function")
@@ -454,7 +504,11 @@ class LambdasCodegenMixin:
             field_pointer = self._builder.gep(
                 environment, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), index)], inbounds=True
             )
-            self._release_managed(self._builder.load(field_pointer), capture_type)
+            capture = self._builder.load(field_pointer)
+            if self._type_ops_contains_complex(capture_type):  # type: ignore[attr-defined]
+                self._release_typeops_value(capture, capture_type)  # type: ignore[attr-defined]
+            else:
+                self._release_managed(capture, capture_type)
         self._builder.ret_void()
         self._builder = saved_builder
         return function

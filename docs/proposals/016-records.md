@@ -32,8 +32,9 @@ generic record declarations such as `record Box[T]:`.
 
 ## Semantics
 
-Fields without defaults are required. Defaults are evaluated when a field is
-omitted. Construction is named-only, and generic arguments can be inferred from
+Fields without defaults are required. Supplied fields are evaluated in the order
+in which they are written; defaults of omitted fields follow, in declaration
+order. Construction is named-only, and generic arguments can be inferred from
 field values or an expected record type. Records do not inherit from classes or
 implement methods in their body. A record can satisfy a field-only protocol,
 including generic field requirements, when used as a protocol value. Equality
@@ -45,10 +46,13 @@ supplied field skips that default, including inferred `Blocking`. Constructing
 a record with a blocking omitted default is invalid in async code.
 
 Records accept primitives, strings, records, tuples, options, arrays,
-and collections when all nested values are record-storable. Result and union
-fields remain unsupported until their value ABIs are complete. Classes, protocol
-values, functions, closures, and recursive record values are rejected. Record
-construction deep-copies and freezes supported nested values.
+results, and collections when all nested values are record-storable. Union
+fields support boolean, byte, character, numeric, string, list, set, and map
+members, subject to the same nested storage rules. Other union payload layouts
+are unsupported. Classes, protocol values, functions, closures, and recursive
+record values are rejected. Record construction deep-copies and freezes
+supported nested values, including the active payload of a union. See
+[SEP-033](033-surface-ergonomics.md) for the narrower synchronous effect coverage.
 
 Open row types are a separate proposed type notation defined by
 [SEP-030](030-row-polymorphism.md). For example:

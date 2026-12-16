@@ -75,14 +75,14 @@ def run_program(
     build_dir = tmp_path / "build"
     program.write_text(source)
     options = () if capture_native_output else ("--run",)
-    result = compile_program(program, build_dir, *options, input=input_data)
+    result = compile_program(program, build_dir, *options, input=input_data if input_data is not None else "")
     if capture_native_output and result.returncode == 0:
         return subprocess.run(
             [str(build_dir / "program")],
             cwd=ROOT,
             capture_output=True,
             text=True,
-            input=input_data,
+            input=input_data if input_data is not None else "",
             check=False,
             timeout=30,
         )
@@ -169,7 +169,7 @@ def run_with_asan(tmp_path: Path, source: str, expected: str, *, input_data: str
         [str(output)],
         cwd=ROOT,
         env={**os.environ, "ASAN_OPTIONS": "detect_leaks=1:halt_on_error=1"},
-        input=input_data,
+        input=input_data if input_data is not None else "",
         capture_output=True,
         text=True,
         check=False,
@@ -178,3 +178,7 @@ def run_with_asan(tmp_path: Path, source: str, expected: str, *, input_data: str
     assert checked.returncode == 0, checked.stderr
     assert checked.stdout == expected, (checked.stdout, expected)
     _record_asan_run()
+
+
+def run_asan(tmp_path: Path, source: str, expected: str) -> None:
+    run_with_asan(tmp_path, source, expected)

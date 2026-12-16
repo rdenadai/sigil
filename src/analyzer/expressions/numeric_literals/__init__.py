@@ -42,7 +42,7 @@ class NumericLiteralAnalyzerMixin(AnalyzerBase):
                 previous_errors = self._error_nodes
                 previous_scopes_length = len(self.scopes)
                 expansion_stack: list[int] = getattr(self, "_literal_expansion_stack", [])
-                known_node_types = set(self.node_types)
+                known_node_types = self.node_types.copy()
                 self.current_scope = SymbolTable(enclosing_scope=literal.origin_scope)
                 setattr(self, "numeric_literals", literal.origin_literals)
                 self._expected_expression_type = literal.type
@@ -73,8 +73,8 @@ class NumericLiteralAnalyzerMixin(AnalyzerBase):
                     self.diagnostics = previous_diagnostics
                     self._error_nodes = previous_errors
                     del self.scopes[previous_scopes_length:]
-                    for node_id in set(self.node_types) - known_node_types:
-                        self.node_types.pop(node_id, None)
+                    self.node_types.clear()
+                    self.node_types.update(known_node_types)
                 if not diagnostics:
                     valid_variant = True
                 variant_errors.extend(diagnostics)

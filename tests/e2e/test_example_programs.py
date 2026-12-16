@@ -35,6 +35,7 @@ EXPECTED_EXIT_CODES = {
     "02-intermediate/15-constructors-and-c3.sl": 111,
     "02-intermediate/16-implicit-self-and-positional-super.sl": 8,
     "02-intermediate/17-managed-fields-and-main-status.sl": 2,
+    "02-intermediate/18-destructuring.sl": 121,
     "03-advanced/15-records.sl": 0,
     "03-advanced/15b-generic-records-as-protocol-values.sl": 20,
     "03-advanced/15c-hashable-record-keys.sl": 22,

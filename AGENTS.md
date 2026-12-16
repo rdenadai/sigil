@@ -15,8 +15,16 @@ uv run mypy src 2>&1 | tail -40
 
 Notes on the block:
 
-- `pytest` excludes `e2e` and `performance` markers in the fast loop; run
-  them with the explicit opt-in form below when relevant.
+- During iteration, run Ruff on touched files and focused tests for the
+  affected behavior. For ownership, `resume`, or abort changes, include
+  relevant ASan tests.
+- Run this block when finishing a batch of changes. It excludes `e2e` and
+  `performance`; run relevant native or performance tests separately.
+- Run the full suite (`uv run pytest tests -q`) on the final diff before
+  opening a PR, including `e2e` and `performance`. Do not run it after each
+  change unless needed to investigate a failure.
+- Run performance tests when changes may affect compilation cost or LLVM IR
+  size.
 - `mypy` is currently best-effort: it reports 816+ pre-existing errors
   across `src/`. It always exits non-zero, so it sits **last** in the
   block. After running, check whether any new error mentions a file you

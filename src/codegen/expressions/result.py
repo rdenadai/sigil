@@ -12,6 +12,7 @@ class ResultCodegenMixin:
     def _emit_try_expression(self, node: ASTNode, semantic_type: object) -> ir.Value:
         source_node = node.children[0]
         source_type = self._analysis["node_types"].get(id(source_node))
+        source_type = self._substitute_type(source_type, self._type_substitutions)  # type: ignore[attr-defined]
         if not isinstance(source_type, ResultType):
             raise self._error("try expression requires a Result value")
         return_type = getattr(self, "_current_return_type", None)
@@ -20,6 +21,9 @@ class ResultCodegenMixin:
             raise self._error("try expression requires a Result return type")
 
         result = self._emit_expression(source_node)
+        source_temporaries = list(getattr(self, "_expression_temporaries", []))
+        source_tracked = any(value is result for value, _ in source_temporaries)
+        raw_source = self._is_raw_typeops_literal(source_node)  # type: ignore[attr-defined]
         tag = self._builder.extract_value(result, 0, name="try_tag")
         is_ok = self._builder.icmp_unsigned("==", tag, ir.Constant(ir.IntType(8), 1), name="try_is_ok")
         success_block = self._builder.function.append_basic_block("try_success")
@@ -30,28 +34,45 @@ class ResultCodegenMixin:
         self._builder.position_at_end(success_block)
         success_value = self._builder.extract_value(result, 1, name="try_success_value")
         success_value = self._coerce_option_payload(success_value, semantic_type, source_type=source_type.success)
-        if self._operand_is_borrowed(source_node):
+        owned_success = self._type_ops_contains_complex(semantic_type)  # type: ignore[attr-defined]
+        transfer_success = owned_success and source_tracked and source_type.success == semantic_type
+        if owned_success:
+            if not transfer_success:
+                success_value = self._acquire_value(success_value, semantic_type)  # type: ignore[attr-defined]
+            if raw_source:
+                self._release_raw_typeops_argument(source_node, result, source_type)  # type: ignore[attr-defined]
+        elif source_tracked or self._junction_expression_is_borrowed(source_node):  # type: ignore[attr-defined]
             self._retain_managed(success_value, semantic_type)
         success_end = self._builder.block
         self._builder.branch(merge_block)
 
         self._builder.position_at_end(error_block)
         error_value = self._builder.extract_value(result, 2, name="try_error_value")
+        borrowed_source = self._junction_expression_is_borrowed(source_node)  # type: ignore[attr-defined]
+        handler = getattr(self, "_active_try_handler", None)
+        error_target = (
+            handler["error_type"] if handler is not None and handler.get("dispatch") is not None else return_type.error
+        )
+        transfer_error = source_tracked and source_type.error == error_target
+        if transfer_error:
+            self._forget_expression_temporary(result)  # type: ignore[attr-defined]
+        elif source_tracked or borrowed_source or raw_source:
+            if self._type_ops_contains_complex(source_type.error):  # type: ignore[attr-defined]
+                error_value = self._acquire_value(error_value, source_type.error)  # type: ignore[attr-defined]
+            else:
+                self._retain_managed(error_value, source_type.error)  # type: ignore[attr-defined]
+        if raw_source:
+            self._release_raw_typeops_argument(source_node, result, source_type)  # type: ignore[attr-defined]
         self._drain_expression_temporaries()
         self._release_active_lambda_parameters()
+        self._release_superseded_finally_values(handler)  # type: ignore[attr-defined]
         if handler is not None and handler.get("dispatch") is not None:
             error_value = self._coerce_option_payload(error_value, handler["error_type"], source_type=source_type.error)
-            if self._operand_is_borrowed(source_node):
-                self._retain_managed(error_value, source_type.error)
-            catch_snapshot = handler.get("catch_snapshot")
-            if catch_snapshot is not None:
-                self._release_tracked_since(catch_snapshot)
+            self._unwind_to_handler(handler)  # type: ignore[attr-defined]
             self._builder.store(error_value, handler["error_slot"])
             self._builder.branch(handler["dispatch"])
         else:
             error_value = self._coerce_option_payload(error_value, return_type.error, source_type=source_type.error)
-            if self._operand_is_borrowed(source_node):
-                self._retain_managed(error_value, source_type.error)
             propagated = ir.Constant(self._llvm_type(return_type), None)
             propagated = self._builder.insert_value(propagated, ir.Constant(ir.IntType(8), 0), 0)
             propagated = self._builder.insert_value(propagated, error_value, 2)
@@ -65,8 +86,24 @@ class ResultCodegenMixin:
                 self._builder.ret(propagated)
 
         self._builder.position_at_end(merge_block)
+        if transfer_success:
+            source_temporaries = [(value, kind) for value, kind in source_temporaries if value is not result]
+        setattr(self, "_expression_temporaries", source_temporaries)
         result_value = self._builder.phi(self._llvm_type(semantic_type), name="try_value")
         result_value.add_incoming(success_value, success_end)
+        tracked_success = (
+            owned_success
+            or source_tracked
+            and (
+                self._managed_runtime(semantic_type, "release") is not None  # type: ignore[attr-defined]
+                or self._managed_value_needs_traversal(semantic_type)  # type: ignore[attr-defined]
+            )
+        )
+        if tracked_success:
+            node.metadata["owned_typeops_result"] = True
+            self._track_expression_temporary(result_value, semantic_type)  # type: ignore[attr-defined]
+        else:
+            node.metadata.pop("owned_typeops_result", None)
         return result_value
 
     def _coerce_result_value(self, value: ir.Value, source_type: ResultType, target_type: ResultType) -> ir.Value:

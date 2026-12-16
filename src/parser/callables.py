@@ -9,6 +9,7 @@ from src.lexer import (
     TokenIndentation,
     TokenKeyword,
     TokenKeywordSpecial,
+    TokenLiteral,
     TokenOperator,
 )
 from src.parser.schema import ASTFunctionDeclaration, ASTNode, ASTType, ParserError
@@ -54,6 +55,28 @@ class CallableParserMixin:
         """Parse a positional or named call argument."""
         token = self._current_token()
         next_token = self._next_token()
+        if (
+            token is not None
+            and token.type == TokenLiteral.ELLIPSIS
+            and next_token is not None
+            and next_token.type
+            not in {
+                TokenDelimiter.COMMA,
+                TokenDelimiter.RPAREN,
+                TokenOperator.EQUAL_EQUAL,
+                TokenOperator.NOT_EQUAL,
+                TokenOperator.LESS,
+                TokenOperator.LESS_EQUAL,
+                TokenOperator.GREATER,
+                TokenOperator.GREATER_EQUAL,
+                TokenOperator.PIPE,
+                TokenKeyword.IS,
+                TokenKeyword.IN,
+                TokenKeyword.NOT,
+            }
+        ):
+            self._advance()  # type: ignore[attr-defined]
+            return ASTNode(type=ASTType.SPREAD_EXPRESSION, children=[self._expression()], token=token)  # type: ignore[attr-defined]
         if (
             token is not None
             and token.type in {TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER}

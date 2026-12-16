@@ -10,6 +10,286 @@ from tests.e2e.native_harness import E2E_SKIP, run_with_asan
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
 
+@pytest.mark.parametrize(
+    ("span", "action", "control", "expected"),
+    [
+        ("0..2", "return resume 2", "", "1\n1\n1\n1\n1\n7\n"),
+        ("0..0", "return resume 2", "", "1\n1\n1\n7\n"),
+        ("2147483647..=2147483647", "return resume 2", "", "1\n1\n1\n1\n7\n"),
+        ("0..2", "abort 9", "", "1\n9\n"),
+        ("0..2", "return resume 2", "                break\n", "1\n1\n1\n1\n7\n"),
+        ("0..2", "return resume 2", "                continue\n", "1\n1\n1\n1\n1\n7\n"),
+    ],
+)
+def test_sequential_handler_suspending_loops(tmp_path: Path, span: str, action: str, control: str, expected: str) -> None:
+    # docs/examples/04-expert/20-effects.sl: sequential loops share their continuation.
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn first() -> int32:
+        ...
+    fn next() -> int32:
+        ...
+fn choose() -> int32 & {Choice}:
+    return perform Choice.first()
+fn route(callback: Callable[int32] & {Choice}) -> int32 & {Choice}:
+    return handle callback():
+        effect Choice.first():
+            let base: int32 = 7
+            for first in SPAN:
+                let one = perform Choice.next()
+CONTROL            for second in 0..3:
+                let two = perform Choice.next()
+            return resume base
+fn main() -> None:
+    let result: int32 = handle route(choose):
+        effect Choice.first() => resume 0
+        effect Choice.next():
+            print(1)
+            ACTION
+    print(result)
+""".replace("ACTION", action).replace("SPAN", span).replace("CONTROL", control),
+        expected,
+    )
+
+
+@pytest.mark.parametrize(
+    ("action", "expected"),
+    [("return resume 2", "ITEM\n2\nITEM\n2\n99\nITEM\n2\nITEM\n2\n99\n8\n"), ("abort 9", "ITEM\n9\n")],
+)
+@pytest.mark.parametrize("capture", ["string", "list"])
+@pytest.mark.parametrize("named", [False, True])
+def test_sequential_handler_suspending_loops_retain_capture(
+    tmp_path: Path, action: str, expected: str, capture: str, named: bool
+) -> None:
+    # docs/examples/04-expert/20-effects.sl: forwarded resumes retain handler locals.
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn first() -> int32:
+        ...
+    fn next(text: CAPTURE_TYPE) -> int32:
+        ...
+fn choose() -> int32 & {Choice}:
+    return perform Choice.first()
+fn route(callback: Callable[int32] & {Choice}) -> int32 & {Choice}:
+    return handle callback():
+        effect Choice.first():
+            let label: CAPTURE_TYPE = CAPTURE_VALUE
+            let total: int32 = 0
+            SETUPfor first in FIRST_SPAN:
+                let one = perform Choice.next(label)
+                print(one)
+                total := total + one
+            print(99)
+            let first_total = total
+            for second in SECOND_SPAN:
+                let two = perform Choice.next(label)
+                print(two)
+                total := total + two
+            print(99)
+            return resume first_total + (total - first_total)
+fn main() -> None:
+    let result: int32 = handle route(choose):
+        effect Choice.first() => resume 0
+        effect Choice.next(text):
+            print(PRINT_VALUE)
+            ACTION
+    print(result)
+""".replace("ACTION", action)
+        .replace("CAPTURE_TYPE", "string" if capture == "string" else "list[int32]")
+        .replace("CAPTURE_VALUE", "'value'" if capture == "string" else "[1]")
+        .replace("PRINT_VALUE", "text" if capture == "string" else "1")
+        .replace("SETUP", "let left = 0..2\n            let right = 0..2\n            " if named else "")
+        .replace("FIRST_SPAN", "left" if named else "0..2")
+        .replace("SECOND_SPAN", "right" if named else "0..2"),
+        expected.replace("ITEM", "value" if capture == "string" else "1"),
+    )
+
+
+@pytest.mark.parametrize(
+    ("span", "expected"),
+    [
+        ("1..=3", "1\n2\n3\n1\n"),
+        ("3..=1", "3\n2\n1\n1\n"),
+    ],
+)
+def test_handler_named_inclusive_range_with_resume(tmp_path: Path, span: str, expected: str) -> None:
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn first() -> int32:
+        ...
+fn choose() -> int32 & {Choice}:
+    return perform Choice.first()
+fn make() -> range[int32]:
+    return SPAN
+fn route(callback: Callable[int32] & {Choice}, values: range[int32]) -> int32 & {Choice}:
+    return handle callback():
+        effect Choice.first():
+            for value in values:
+                print(value)
+                resume 1
+            return resume 1
+fn main() -> None:
+    let result: int32 = handle route(choose, make()):
+        effect Choice.first() => resume 0
+    print(result)
+""".replace("SPAN", span),
+        expected,
+    )
+
+
+@pytest.mark.parametrize("suspend", [False, True])
+def test_handler_int64_range_after_suspending_guard(tmp_path: Path, suspend: bool) -> None:
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn first() -> int32:
+        ...
+    fn guard() -> bool:
+        ...
+    fn next() -> int32:
+        ...
+fn choose() -> int32 & {Choice}:
+    return perform Choice.first()
+fn route(callback: Callable[int32] & {Choice}) -> int32 & {Choice}:
+    return handle callback():
+        effect Choice.first():
+            match 1:
+                value if perform Choice.guard() => print(value)
+                _ => print(0)
+            for index in int64(2147483647)..=int64(2147483648):
+                SUSPENDprint(index)
+            return resume 1
+fn main() -> None:
+    let result: int32 = handle route(choose):
+        effect Choice.first() => resume 0
+        effect Choice.guard() => resume true
+        effect Choice.next() => resume 2
+    print(result)
+""".replace("int64(2147483648)", "(int64(2147483647) + int64(1))").replace(
+            "SUSPEND", "let value = perform Choice.next()\n                " if suspend else ""
+        ),
+        "1\n2147483647\n2147483648\n1\n",
+    )
+
+
+@pytest.mark.parametrize(
+    ("span", "expected"),
+    [("int8(126)..=int8(127)", "126\n127\n1\n"), ("byte(126)..=byte(129)", "126\n127\n128\n129\n1\n")],
+)
+@pytest.mark.parametrize("named", [False, True])
+def test_handler_narrow_range_across_suspension(tmp_path: Path, span: str, expected: str, named: bool) -> None:
+    definition = f"let values = {span}\n            " if named else ""
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn first() -> int32:
+        ...
+    fn next() -> int32:
+        ...
+fn choose() -> int32 & {Choice}:
+    return perform Choice.first()
+fn route(callback: Callable[int32] & {Choice}) -> int32 & {Choice}:
+    return handle callback():
+        effect Choice.first():
+            DEFINITIONfor index in SPAN:
+                let value = perform Choice.next()
+                print(index)
+            return resume 1
+fn main() -> None:
+    let result: int32 = handle route(choose):
+        effect Choice.first() => resume 0
+        effect Choice.next() => resume 2
+    print(result)
+""".replace("DEFINITION", definition).replace("SPAN", "values" if named else span),
+        expected,
+    )
+
+
+@pytest.mark.parametrize("span", ["0..50000", "range(0, 50000)"])
+def test_handler_named_range_resume_is_stack_bounded(tmp_path: Path, span: str) -> None:
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn first() -> int32:
+        ...
+fn choose() -> int32 & {Choice}:
+    return perform Choice.first()
+fn route(callback: Callable[int32] & {Choice}) -> int32 & {Choice}:
+    return handle callback():
+        effect Choice.first():
+            let values = SPAN
+            for value in values:
+                resume 1
+            return resume 1
+fn main() -> None:
+    let result: int32 = handle route(choose):
+        effect Choice.first() => resume 0
+    print(result)
+""".replace("SPAN", span),
+        "1\n",
+    )
+
+
+@pytest.mark.parametrize(("active", "count", "expected"), [("false", 50000, "1\n"), ("true", 50000, "1\n")])
+def test_handler_resume_loop_with_effectful_call(tmp_path: Path, active: str, count: int, expected: str) -> None:
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn first() -> int32:
+        ...
+    fn next() -> int32:
+        ...
+fn choose() -> int32 & {Choice}:
+    return perform Choice.first()
+fn next_value(active: bool) -> int32 & {Choice}:
+    if active:
+        return perform Choice.next()
+    return 2
+fn route(callback: Callable[int32] & {Choice}) -> int32 & {Choice}:
+    return handle callback():
+        effect Choice.first():
+            for value in 0..COUNT:
+                resume 1
+                let next = next_value(ACTIVE)
+            return resume 1
+fn main() -> None:
+    let result: int32 = handle route(choose):
+        effect Choice.first() => resume 0
+        effect Choice.next() => resume 2
+    print(result)
+""".replace("COUNT", str(count)).replace("ACTIVE", active),
+        expected,
+    )
+
+
+def test_handler_range_resume_stops_on_step_overflow(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn first() -> int32:
+        ...
+fn choose() -> int32 & {Choice}:
+    return perform Choice.first()
+fn route(callback: Callable[int32] & {Choice}) -> int32 & {Choice}:
+    return handle callback():
+        effect Choice.first():
+            let values = range(2147483646, 2147483647, 2)
+            for value in values:
+                print(value)
+                resume 1
+            return resume 1
+fn main() -> None:
+    let result: int32 = handle route(choose):
+        effect Choice.first() => resume 0
+    print(result)
+""",
+        "2147483646\n1\n",
+    )
+
+
 @pytest.mark.parametrize(("limit", "expected"), [(0, "9\n"), (1, "owned\n9\n")])
 def test_clause_condition_loop_releases_owned_preloop_local(tmp_path: Path, limit: int, expected: str) -> None:
     # docs/examples/04-expert/20-effects.sl: loop exits release clause-owned locals.

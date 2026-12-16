@@ -10,6 +10,42 @@ from tests.e2e.native_harness import E2E_SKIP, run_with_asan
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
 
+@pytest.mark.parametrize(
+    ("handler", "expected"),
+    [("resume true", "hello\ncleanup\ncleanup\n1\n"), ("abort 7", "cleanup\n7\n")],
+)
+def test_clause_finally_after_effectful_match_guard(tmp_path: Path, handler: str, expected: str) -> None:
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn first() -> int32:
+        ...
+    fn guard() -> bool:
+        ...
+fn choose() -> int32 & {Choice}:
+    return perform Choice.first()
+fn route(callback: Callable[int32] & {Choice}, items: list[string]) -> int32 & {Choice}:
+    return handle callback():
+        effect Choice.first():
+            try:
+                match items:
+                    [head, ...tail] if perform Choice.guard() => print(head)
+                    _ => print('fallback')
+                return resume 1
+            finally:
+                print('cleanup')
+fn main() -> None:
+    let items: list[string] = [input()]
+    let result: int32 = handle route(choose, items):
+        effect Choice.first() => resume 0
+        effect Choice.guard() => HANDLER
+    print(result)
+""".replace("HANDLER", handler),
+        expected,
+        input_data="hello\n",
+    )
+
+
 def test_clause_finally_runs_after_completed_resume(tmp_path: Path) -> None:
     run_with_asan(
         tmp_path,

@@ -428,9 +428,7 @@ def test_analyzer_preserves_nested_lowercase_generic_type_arguments() -> None:
             let callback = identity[widget[gadget]]
         """
     )
-    declaration = next(
-        node for node in find_all(result, ASTType.VARIABLE_DECLARATION) if node.value.name == "callback"
-    )
+    declaration = next(node for node in find_all(result, ASTType.VARIABLE_DECLARATION) if node.value.name == "callback")
 
     assert str(declaration.children[0].metadata["resolved_type_arguments"][0]) == "widget[gadget]"
 
@@ -613,6 +611,28 @@ def test_analyzer_allows_empty_junction_when_another_argument_binds_type() -> No
     call = next(node for node in find_all(result, ASTType.CALL_EXPRESSION) if node.value == "accept")
 
     assert call.metadata["resolved_type_arguments"] == (INT32,)
+
+
+def test_empty_junction_gets_parameter_context_inside_call_spread() -> None:
+    analyze("""
+        fn consume(value: any[int32]) -> None:
+            return None
+        fn main() -> None:
+            consume(...(any(),))
+    """)
+
+
+@pytest.mark.parametrize("receiver", ["box", "optional"])
+def test_empty_junction_spread_gets_method_parameter_context(receiver: str) -> None:
+    access = "?." if receiver == "optional" else "."
+    analyze(f"""class Box:
+    pub fn consume(self, value: any[int32]) -> int32:
+        return 7
+fn main() -> None:
+    let box = Box()
+    let optional: Option[Box] = box
+    let result = {receiver}{access}consume(...(any(),))
+""")
 
 
 def test_analyzer_infers_generic_class_before_visiting_empty_junction_argument() -> None:
@@ -1065,10 +1085,7 @@ def test_analyzer_rejects_mutating_collection_junction_members(declaration: str,
     with pytest.raises(ExceptionGroup) as error:
         analyze(f"fn main() -> None:\n    {declaration}\n    {mutation}\n")
 
-    assert any(
-        "Cannot mutate frozen collection members of a junction" in str(item)
-        for item in error.value.exceptions
-    )
+    assert any("Cannot mutate frozen collection members of a junction" in str(item) for item in error.value.exceptions)
 
 
 def test_analyzer_rejects_postfix_on_constant_junction() -> None:

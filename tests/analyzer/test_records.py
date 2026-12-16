@@ -307,6 +307,51 @@ def test_record_rejects_union_with_forbidden_value() -> None:
     )
 
 
+def test_record_accepts_supported_union_fields() -> None:
+    result = analyze(
+        """
+        record Valid:
+            value: union[int32, complex]
+        """
+    )
+
+    assert result["diagnostics"] == []
+
+
+def test_record_accepts_float_union_payload() -> None:
+    result = analyze(
+        """
+        record Valid:
+            value: union[int32, float64]
+        """
+    )
+
+    assert result["diagnostics"] == []
+
+
+def test_record_rejects_union_with_unsupported_result_payload() -> None:
+    rejects(
+        """
+        record Invalid:
+            value: union[int32, Result[int32, int32]]
+        """,
+        "Record field cannot store unsupported value ABI",
+    )
+
+
+def test_generic_record_rejects_unsupported_union_inside_result() -> None:
+    rejects(
+        """
+        record Box[T]:
+            value: Result[union[int32, T], int32]
+
+        fn take(value: Box[Result[int32, int32]]) -> None:
+            return
+        """,
+        "Record field cannot store unsupported value ABI",
+    )
+
+
 def test_record_accepts_result_field() -> None:
     result = analyze(
         """

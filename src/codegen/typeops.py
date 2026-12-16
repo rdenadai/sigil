@@ -29,12 +29,14 @@ from src.analyzer.types import (
     ResultType,
     SemanticType,
     TupleType,
+    UnionType,
     IteratorType,
 )
 from src.parser.schema import ASTNode
+from src.codegen.union_typeops import UnionTypeOpsCodegenMixin
 
 
-class TypeOpsCodegenMixin:
+class TypeOpsCodegenMixin(UnionTypeOpsCodegenMixin):
     """Emit immutable descriptors for concrete scalar values."""
 
     def _type_ops_descriptor(self, semantic_type: SemanticType, *, allow_complex: bool = False) -> ir.GlobalVariable:
@@ -78,6 +80,14 @@ class TypeOpsCodegenMixin:
             or (
                 isinstance(semantic_type, TupleType)
                 and all(self._type_ops_supported(element, seen) for element in semantic_type.elements)
+            )
+            or (
+                isinstance(semantic_type, UnionType)
+                and all(
+                    member in {BOOL, BYTE, CHAR, INT8, INT32, INT64, FLOAT32, FLOAT64}
+                    or self._union_member_managed_handle(member)
+                    for member in semantic_type.members
+                )
             )
             or isinstance(semantic_type, (IteratorType, RangeType))
             or isinstance(semantic_type, FunctionType)
@@ -130,6 +140,8 @@ class TypeOpsCodegenMixin:
             return self._type_ops_copy_owns(semantic_type.success) or self._type_ops_copy_owns(semantic_type.error)
         if isinstance(semantic_type, TupleType):
             return any(self._type_ops_copy_owns(element) for element in semantic_type.elements)
+        if isinstance(semantic_type, UnionType):
+            return any(self._type_ops_copy_owns(member) for member in semantic_type.members)
         return semantic_type == STRING
 
     def _emit_type_ops_callbacks(self, semantic_type: SemanticType) -> tuple[ir.Function, ...]:
@@ -174,6 +186,8 @@ class TypeOpsCodegenMixin:
                 if semantic_type.variadic
                 else self._emit_tuple_type_ops(semantic_type)
             )
+        elif isinstance(semantic_type, UnionType):
+            callbacks = self._emit_union_type_ops(semantic_type)
         elif isinstance(semantic_type, (IteratorType, RangeType)):
             callbacks = self._emit_handle_type_ops(semantic_type)
         elif isinstance(semantic_type, FunctionType):
@@ -468,6 +482,8 @@ class TypeOpsCodegenMixin:
 
         copy = self._new_type_ops_function(f".sigil.typeops.{suffix}.copy", ir.VoidType(), (pointer, pointer))
         builder = ir.IRBuilder(copy.append_basic_block("entry"))
+        if not fields and isinstance(value_type, ir.LiteralStructType) and value_type.elements == (ir.IntType(8),):
+            builder.store(ir.Constant(ir.IntType(8), 0), copy.args[0])
         for callbacks, index in fields:
             destination = self._field_pointer(builder, copy.args[0], value_type, index)
             source = self._field_pointer(builder, copy.args[1], value_type, index)
@@ -1309,6 +1325,15 @@ class TypeOpsCodegenMixin:
         source = builder.bitcast(copy.args[1], value_type.as_pointer())
         destination = builder.bitcast(copy.args[0], value_type.as_pointer())
         source_value = builder.load(source)
+        empty_block = copy.append_basic_block("empty")
+        allocate_block = copy.append_basic_block("allocate")
+        builder.cbranch(
+            builder.icmp_unsigned("==", source_value, ir.Constant(value_type, None)), empty_block, allocate_block
+        )
+        builder.position_at_end(empty_block)
+        builder.store(ir.Constant(value_type, None), destination)
+        builder.ret_void()
+        builder.position_at_end(allocate_block)
         malloc = self.module.globals.get("malloc") or ir.Function(
             self.module, ir.FunctionType(pointer, (ir.IntType(64),)), name="malloc"
         )
@@ -1369,29 +1394,30 @@ class TypeOpsCodegenMixin:
         builder.ret(builder.xor(hash_value, imag_bits))
         return copy, retain, release, freeze, equal, hash_function
 
-    @staticmethod
-    def _type_ops_contains_complex(semantic_type: SemanticType) -> bool:
+    def _type_ops_contains_complex(self, semantic_type: SemanticType) -> bool:
         if semantic_type == COMPLEX:
             return True
         if isinstance(semantic_type, OptionType):
-            return TypeOpsCodegenMixin._type_ops_contains_complex(semantic_type.inner)
+            return self._type_ops_contains_complex(semantic_type.inner)
         if isinstance(semantic_type, ResultType):
-            return TypeOpsCodegenMixin._type_ops_contains_complex(
-                semantic_type.success
-            ) or TypeOpsCodegenMixin._type_ops_contains_complex(semantic_type.error)
+            return self._type_ops_contains_complex(semantic_type.success) or self._type_ops_contains_complex(
+                semantic_type.error
+            )
         if isinstance(semantic_type, TupleType):
-            return any(TypeOpsCodegenMixin._type_ops_contains_complex(item) for item in semantic_type.elements)
+            return any(self._type_ops_contains_complex(item) for item in semantic_type.elements)
+        if isinstance(semantic_type, UnionType):
+            return any(self._type_ops_contains_complex(item) for item in semantic_type.members)
+        if isinstance(semantic_type, RecordType) or (
+            isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, RecordType)
+        ):
+            layout = self._record_layout_name(semantic_type)  # type: ignore[attr-defined]
+            return any(
+                self._type_ops_contains_complex(field)
+                for field in self._record_field_types[layout].values()  # type: ignore[attr-defined]
+            )
         return False
 
-    def _copy_typeops_value(
-        self,
-        value: ir.Value,
-        semantic_type: SemanticType,
-        builder: ir.IRBuilder | None = None,
-        *,
-        track: bool = False,
-    ) -> ir.Value:
-        builder = builder or self._builder
+    def _snapshot_typeops_value(self, value: ir.Value, semantic_type: SemanticType, builder: ir.IRBuilder) -> ir.Value:
         pointer = ir.IntType(8).as_pointer()
         value_type = self._llvm_type(semantic_type)
         source = (
@@ -1407,10 +1433,7 @@ class TypeOpsCodegenMixin:
         builder.store(value, source)
         callbacks = self._emit_type_ops_callbacks(semantic_type)
         builder.call(callbacks[0], (builder.bitcast(destination, pointer), builder.bitcast(source, pointer)))
-        result = builder.load(destination)
-        if track:
-            self._track_expression_temporary(result, semantic_type)
-        return result
+        return builder.load(destination)
 
     def _release_typeops_value(
         self, value: ir.Value, semantic_type: SemanticType, builder: ir.IRBuilder | None = None
@@ -1428,7 +1451,7 @@ class TypeOpsCodegenMixin:
 
     def _mark_owned_typeops_result(self, node: ASTNode, value: ir.Value) -> ir.Value:
         semantic_type = self._substitute_type(self._node_semantic_type(node), self._type_substitutions)
-        if self._type_ops_contains_complex(semantic_type):
+        if self._type_ops_contains_complex(semantic_type) and value.type == self._llvm_type(semantic_type):
             node.metadata["owned_typeops_result"] = True
             self._track_expression_temporary(value, semantic_type)
         else:
@@ -1436,7 +1459,7 @@ class TypeOpsCodegenMixin:
         return value
 
     def _copy_complex_value(self, value: ir.Value, builder: ir.IRBuilder | None = None) -> ir.Value:
-        return self._copy_typeops_value(value, COMPLEX, builder)
+        return self._snapshot_typeops_value(value, COMPLEX, builder or self._builder)  # type: ignore[attr-defined]
 
     def _release_complex_value(self, value: ir.Value, builder: ir.IRBuilder | None = None) -> None:
         self._release_typeops_value(value, COMPLEX, builder)
@@ -1465,6 +1488,8 @@ class TypeOpsCodegenMixin:
         return ir.Function(self.module, ir.FunctionType(return_type, arguments), name=name)
 
     def _type_ops_size(self, semantic_type: SemanticType) -> int:
+        if isinstance(semantic_type, UnionType):
+            return 16
         if self._protocol_value_type(semantic_type):
             return 16
         if isinstance(semantic_type, FunctionType):
@@ -1481,11 +1506,13 @@ class TypeOpsCodegenMixin:
                 offset = self._round_up(offset, self._type_ops_alignment(variant)) + self._type_ops_size(variant)
             return self._round_up(offset, self._type_ops_alignment(semantic_type))
         if isinstance(semantic_type, TupleType):
+            if semantic_type.variadic:
+                return 8
             offset = 0
             for element in semantic_type.elements:
                 alignment = self._type_ops_alignment(element)
                 offset = self._round_up(offset, alignment) + self._type_ops_size(element)
-            return self._round_up(offset, self._type_ops_alignment(semantic_type))
+            return max(1, self._round_up(offset, self._type_ops_alignment(semantic_type)))
         if isinstance(semantic_type, RecordType) or (
             isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, RecordType)
         ):
@@ -1513,6 +1540,8 @@ class TypeOpsCodegenMixin:
         if isinstance(semantic_type, ResultType):
             return max(self._type_ops_alignment(semantic_type.success), self._type_ops_alignment(semantic_type.error))
         if isinstance(semantic_type, TupleType):
+            if semantic_type.variadic:
+                return 8
             return max((self._type_ops_alignment(element) for element in semantic_type.elements), default=1)
         if isinstance(semantic_type, RecordType) or (
             isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, RecordType)
@@ -1537,6 +1566,8 @@ class TypeOpsCodegenMixin:
         return (value + alignment - 1) // alignment * alignment
 
     def _type_ops_llvm_type(self, semantic_type: SemanticType) -> ir.Type:
+        if isinstance(semantic_type, UnionType):
+            return self._llvm_type(semantic_type)
         if self._protocol_value_type(semantic_type):
             return self._llvm_type(semantic_type)
         if isinstance(semantic_type, FunctionType):
@@ -1568,7 +1599,9 @@ class TypeOpsCodegenMixin:
         if isinstance(semantic_type, TupleType):
             if semantic_type.variadic:
                 return ir.IntType(8).as_pointer()
-            return ir.LiteralStructType([self._type_ops_llvm_type(element) for element in semantic_type.elements])
+            return ir.LiteralStructType(
+                [self._type_ops_llvm_type(element) for element in semantic_type.elements] or [ir.IntType(8)]
+            )
         if isinstance(semantic_type, (CollectionType, MapType, ClassType, IteratorType)) or (
             isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, ClassType)
         ):

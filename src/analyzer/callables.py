@@ -79,8 +79,6 @@ class CallableAnalyzerMixin:
                 signature = self._specialize_class_call(node, constructor.type, symbol)
                 self._bind_call_arguments(node, signature, bound=True)
                 self._check_effects(signature.effects, node)
-            elif node.children:
-                self._raise_error(f"Constructor '{node.value}' expects 0 arguments, got {len(node.children)}", node)
             elif any(
                 field.value is None and not isinstance(field.type, OptionType) for field in symbol.attributes.values()
             ):
@@ -88,11 +86,13 @@ class CallableAnalyzerMixin:
             elif symbol.type_parameters:
                 signature = self._specialize_class_call(node, FunctionType("new"), symbol)
                 self._bind_call_arguments(node, signature, bound=True)
+            else:
+                self._bind_call_arguments(node, FunctionType("new"), bound=True)
             self._check_effects(self._class_initializer_effects(symbol), node)
             if constructor is None:
                 self._check_effects(self._implicit_super_effects(symbol), node)
-            arguments = tuple(node.metadata.get("resolved_type_arguments", ()))
-            self._record_type(node, GenericType(symbol.type, arguments) if arguments else symbol.type)
+            type_arguments = tuple(node.metadata.get("resolved_type_arguments", ()))
+            self._record_type(node, GenericType(symbol.type, type_arguments) if type_arguments else symbol.type)
             return node
         if symbol is None or not isinstance(symbol, (FunctionSymbol, VariableSymbol)):
             self._raise_error(f"Unknown callable '{node.value}'", node)
@@ -108,16 +108,89 @@ class CallableAnalyzerMixin:
         if not isinstance(signature, FunctionType):
             self._raise_error(f"'{node.value}' is not callable", node)
         expected_result = self._nested_result_context(self._expected_expression_type)
+        builtin_integer_snapshots = {}
         if isinstance(symbol, FunctionSymbol) and symbol.is_builtin:
+            spreads = [argument for argument in node.children if argument.type == ASTType.SPREAD_EXPRESSION]
+            multi_spread = bool(
+                spreads
+                and (
+                    node.value
+                    in {"input", "min", "max", "range", "take", "skip", "transform", "filter", "each", "reduce"}
+                    or node.value in {"print", "len", "abs", "iter", "next", "to_list", "Ok", "Err"}
+                    and len(node.children) > 1
+                )
+            )
+            if spreads and (
+                not multi_spread
+                and (
+                    node.value not in {"print", "len", "abs", "iter", "next", "to_list", "Ok", "Err"}
+                    or len(node.children) != 1
+                )
+            ):
+                self._raise_error("Call spread on builtins is not yet supported", node)
             argument_nodes = [
                 argument.children[0] if argument.type == ASTType.NAMED_ARGUMENT else argument
                 for argument in node.children
             ]
             if is_builtin_call and node.value in {"Ok", "Err"} and isinstance(expected_result, ResultType):
                 expected_payload = expected_result.success if node.value == "Ok" else expected_result.error
-                arguments = [self._visit_expecting(argument, expected_payload) for argument in argument_nodes]
+                for spread in spreads:
+                    self._declare_wide_literal(spread, TupleType((expected_payload,)))
+                arguments = [
+                    self._visit_expecting(argument, expected_payload)
+                    if self._call_argument_needs_visit(argument, expected_payload)  # type: ignore[attr-defined]
+                    else argument
+                    for argument in argument_nodes
+                ]
             else:
-                arguments = [self._safe_visit(argument) for argument in argument_nodes]
+                arguments = []
+                for argument in argument_nodes:
+                    visited = self._safe_visit(argument)
+                    arguments.append(visited)
+                    if multi_spread and node.value in {"range", "take", "skip"}:
+                        builtin_integer_snapshots[id(visited)] = self._constant_integer(visited)
+            if any(spread.metadata.get("invalid_spread") for spread in spreads):
+                # The number of arguments is unknown, and the spread is already reported.
+                self._error_nodes.add(id(node))
+                self._record_type(node, UnknownType())
+                return node
+            if node.value in {"print", "abs", "min", "max"}:
+                for spread in spreads:
+                    self._validate_destructuring_literals(spread.children[0], spread)  # type: ignore[attr-defined]
+            if node.value in {"Ok", "Err"} and expected_result is not None:
+                payload = expected_result.success if node.value == "Ok" else expected_result.error
+                position = 0
+                for argument in arguments:
+                    if argument.type == ASTType.SPREAD_EXPRESSION:
+                        self._contextualize_spread_literals(argument, (payload,), position)  # type: ignore[attr-defined]
+                        position += len(self._call_spread_items(argument))  # type: ignore[attr-defined]
+                    else:
+                        wrapper = ASTNode(type=ASTType.TUPLE_LITERAL, children=[argument], token=argument.token)
+                        spread = ASTNode(type=ASTType.SPREAD_EXPRESSION, children=[wrapper], token=argument.token)
+                        self._contextualize_spread_literals(spread, (payload,), position)  # type: ignore[attr-defined]
+                        position += 1
+            if multi_spread:
+                arguments = [
+                    item
+                    for argument in arguments
+                    for item in (
+                        self._call_spread_items(argument)  # type: ignore[attr-defined]
+                        if argument.type == ASTType.SPREAD_EXPRESSION
+                        else [argument]
+                    )
+                ]
+                node.metadata["builtin_spread_arguments"] = arguments
+                if node.value == "input" and arguments:
+                    self._raise_error("input expects 0 arguments", node, code="E0306")
+            elif spreads:
+                spread = spreads[0]
+                spread_type = self._node_type(spread)  # type: ignore[attr-defined]
+                if not isinstance(spread_type, TupleType) or len(spread_type.elements) != 1:
+                    self._raise_error(f"{node.value} spread requires a one-element tuple", spread, TypeMismatchError)  # type: ignore[attr-defined]
+                spread.metadata["builtin_spread_type"] = spread_type
+                if node.value in {"Ok", "Err"}:
+                    spread.metadata["result_spread_payload"] = True
+                self._record_type(spread, spread_type.elements[0])
         else:
             arguments = self._visit_call_arguments(node, self._explicit_signature(node, signature, symbol))
         if is_builtin_call and node.value in {"Ok", "Err"} and len(arguments) != 1:
@@ -169,8 +242,10 @@ class CallableAnalyzerMixin:
                     code="E0306",
                     help="Provide one, two, or three arguments",
                 )
-            if node.value == "range" and len(arguments) == 3 and self._constant_integer(arguments[2]) == 0:
-                self._raise_error("range step cannot be zero", arguments[2], TypeMismatchError)
+            if node.value == "range" and len(arguments) == 3:
+                step = arguments[2]
+                if builtin_integer_snapshots.get(id(step), self._constant_integer(step)) == 0:
+                    self._raise_error("range step cannot be zero", step, TypeMismatchError)
             if node.value == "iter":
                 source_type = self._node_type(arguments[0])
                 valid_tuple = isinstance(source_type, TupleType) and source_type.variadic and source_type.elements
@@ -209,7 +284,7 @@ class CallableAnalyzerMixin:
                     self._raise_error(
                         f"{node.value} expects an integer count", arguments[1], TypeMismatchError, code="E0307"
                     )
-                literal = self._constant_integer(arguments[1])
+                literal = builtin_integer_snapshots.get(id(arguments[1]), self._constant_integer(arguments[1]))
                 if literal is not None and literal < 0:
                     self._raise_error(f"{node.value} count cannot be negative", arguments[1], TypeMismatchError)
             if is_callback_builtin:

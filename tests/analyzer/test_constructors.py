@@ -541,6 +541,30 @@ def test_constructor_rejects_required_field_left_uninitialized() -> None:
     assert any("initialize" in str(item).lower() for item in error.value.exceptions)
 
 
+@pytest.mark.parametrize(
+    "expression",
+    [
+        "present ?? (self.value = value)",
+        "receiver?.accept(self.value = value)",
+    ],
+)
+def test_constructor_rejects_field_initialized_only_in_optional_branch(expression: str) -> None:
+    # docs/examples/02-intermediate/18-destructuring.sl: optional branches may be skipped.
+    with pytest.raises(ExceptionGroup) as error:
+        analyze(
+            f"""
+            class Receiver:
+                fn accept(self, value: int32) -> int32:
+                    return value
+            class Counter:
+                value: int32
+                fn new(value: int32, present: Option[int32], receiver: Option[Receiver]):
+                    let ignored = {expression}
+            """
+        )
+    assert any("initialize" in str(item).lower() for item in error.value.exceptions)
+
+
 def test_constructor_rejects_field_read_before_assignment() -> None:
     with pytest.raises(ExceptionGroup) as error:
         analyze(
@@ -708,3 +732,68 @@ def test_constructor_does_not_require_parameter_for_initialized_field() -> None:
     )
 
     assert result["symbols"]["Counter"].methods["new"]
+
+
+@pytest.mark.parametrize("initialized", [False, True])
+@pytest.mark.parametrize("pattern", ["let Box { value: before } = self", "let (Box { value: before },) = (self,)"])
+def test_constructor_class_pattern_requires_initialized_field(initialized: bool, pattern: str) -> None:
+    # docs/examples/02-intermediate/18-destructuring.sl: class fields must already be initialized.
+    assignment = "self.value = value" if initialized else ""
+    source = f"""class Box:
+    pub value: int32
+    fn new(value: int32):
+        {assignment if initialized else pattern}
+        {pattern if initialized else "self.value = value"}
+"""
+    if initialized:
+        analyze(source)
+    else:
+        with pytest.raises(ExceptionGroup) as error:
+            analyze(source)
+        assert any("read before constructor initialization" in str(item) for item in error.value.exceptions)
+
+
+@pytest.mark.parametrize("receiver", ["alias", "(true ? self : self)"])
+def test_constructor_class_pattern_rejects_indirect_uninitialized_receiver(receiver: str) -> None:
+    source = f"""class Box:
+    pub value: int32
+    fn new(value: int32):
+        const alias = self
+        let Box {{ value: before }} = {receiver}
+        self.value = value
+"""
+    with pytest.raises(ExceptionGroup) as error:
+        analyze(source)
+    assert any("read before constructor initialization" in str(item) for item in error.value.exceptions)
+
+
+@pytest.mark.parametrize(
+    ("setup", "receiver"),
+    [
+        ("let receiver = self\n        receiver := other", "receiver"),
+        ("let receiver = self\n        receiver := other\n        print(value)", "receiver"),
+        ("let receiver = self\n        receiver := other\n        const initial = value", "receiver"),
+        ("const receiver = other", "(true ? receiver : self)"),
+    ],
+)
+def test_constructor_class_pattern_accepts_other_receiver(setup: str, receiver: str) -> None:
+    analyze(f"""class Box:
+    pub value: int32
+    fn new(value: int32, other: Box):
+        {setup}
+        let Box {{ value: before }} = {receiver}
+        self.value = value
+""")
+
+
+def test_constructor_class_pattern_rejects_reassigned_self_receiver() -> None:
+    with pytest.raises(ExceptionGroup) as error:
+        analyze("""class Box:
+    pub value: int32
+    fn new(value: int32, other: Box):
+        let receiver = other
+        receiver := self
+        let Box { value: before } = receiver
+        self.value = value
+""")
+    assert any("read before constructor initialization" in str(item) for item in error.value.exceptions)

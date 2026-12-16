@@ -388,11 +388,16 @@ class ExpressionParserMixin(CallableParserMixin, NumericLiteralParserMixin):
         fields: list[ASTNode] = []
         if self._current_token() and self._current_token().type != TokenDelimiter.RBRACE:
             while True:
-                field = self._match({TokenIdentifier.IDENTIFIER})
-                self._match({TokenDelimiter.COLON})
-                fields.append(
-                    ASTNode(type=ASTType.NAMED_ARGUMENT, value=field.value, children=[self._expression()], token=field)
-                )
+                if self._current_token().type == TokenLiteral.ELLIPSIS:
+                    fields.append(self._list_literal_element())  # type: ignore[attr-defined]
+                else:
+                    field = self._match({TokenIdentifier.IDENTIFIER})
+                    self._match({TokenDelimiter.COLON})
+                    fields.append(
+                        ASTNode(
+                            type=ASTType.NAMED_ARGUMENT, value=field.value, children=[self._expression()], token=field
+                        )
+                    )
                 if not self._accept({TokenDelimiter.COMMA}):
                     break
         self._match({TokenDelimiter.RBRACE})
@@ -425,6 +430,9 @@ class ExpressionParserMixin(CallableParserMixin, NumericLiteralParserMixin):
             return node
         node = self._factor()
         while True:
+            if self._current_token() and self._current_token().type == TokenOperator.SAFE_DOT:
+                node = self._safe_member_expression(node)  # type: ignore[attr-defined]
+                continue
             last_member = node
             while last_member.type == ASTType.CLASS_MEMBER_ACCESS and last_member.children:
                 last_member = last_member.children[0]
@@ -452,7 +460,13 @@ class ExpressionParserMixin(CallableParserMixin, NumericLiteralParserMixin):
                 self._current_token()
                 and self._current_token().type == TokenDelimiter.DOT
                 and (
-                    node.type in {ASTType.JUNCTION_LITERAL, ASTType.INDEX_EXPRESSION, ASTType.CALL_EXPRESSION}
+                    node.type
+                    in {
+                        ASTType.JUNCTION_LITERAL,
+                        ASTType.INDEX_EXPRESSION,
+                        ASTType.CALL_EXPRESSION,
+                        ASTType.COALESCE_EXPRESSION,
+                    }
                     or last_member.type == ASTType.CALL_EXPRESSION
                     or node.metadata.get("junction_receiver_expression")
                 )
@@ -640,10 +654,10 @@ class ExpressionParserMixin(CallableParserMixin, NumericLiteralParserMixin):
 
     def _logical_and_expression(self) -> ASTNode:
         """Parses logical AND."""
-        node = self._comparison_expression()
+        node = self._coalesce_expression()  # type: ignore[attr-defined]
         while (token := self._current_token()) and token.type == TokenKeyword.AND:
             self._advance()
-            right = self._comparison_expression()
+            right = self._coalesce_expression()  # type: ignore[attr-defined]
             node = ASTNode(
                 type=ASTType.LOGICAL_EXPRESSION,
                 value=TokenKeyword.AND,
@@ -801,7 +815,8 @@ class ExpressionParserMixin(CallableParserMixin, NumericLiteralParserMixin):
         if token := self._accept({TokenOperator.EQUAL, TokenOperator.WALRUS} | COMPOUND_ASSIGNMENT_OPERATORS):
             value = self._expression()
             if node.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
-                raise ParserError("Invalid assignment target", node.type, node.value)
+                position = node.token or token
+                raise ParserError("Invalid assignment target", node.type, node.value, position.line, position.column)
             return ASTNode(type=ASTType.ASSIGNMENT_EXPRESSION, children=[node, value], token=token)
 
         return node
@@ -872,6 +887,8 @@ class ExpressionParserMixin(CallableParserMixin, NumericLiteralParserMixin):
         first. Used from ``_factor`` to disambiguate ``(a, b)`` (tuple) from
         ``(a + b)`` (grouped expression).
         """
+        if self._next_token() and self._next_token().type == TokenDelimiter.RPAREN:  # type: ignore[attr-defined]
+            return True
         depth = 0
         for token in self.tokens[self.pos :]:
             if token.type == TokenDelimiter.LPAREN:
@@ -889,11 +906,11 @@ class ExpressionParserMixin(CallableParserMixin, NumericLiteralParserMixin):
         token = self._match({TokenDelimiter.LBRACKET})
         elements: list[ASTNode] = []
         if (cur := self._current_token()) and cur.type != TokenDelimiter.RBRACKET:
-            elements.append(self._expression())
+            elements.append(self._list_literal_element())  # type: ignore[attr-defined]
             while self._accept({TokenDelimiter.COMMA}):
                 if (cur := self._current_token()) and cur.type == TokenDelimiter.RBRACKET:
                     break
-                elements.append(self._expression())
+                elements.append(self._list_literal_element())  # type: ignore[attr-defined]
         self._match({TokenDelimiter.RBRACKET})
         return ASTNode(type=ASTType.LIST_LITERAL, children=elements, token=token)
 
@@ -918,6 +935,8 @@ class ExpressionParserMixin(CallableParserMixin, NumericLiteralParserMixin):
         top level inside the current paren group).
         """
         token = self._match({TokenDelimiter.LPAREN})
+        if self._accept({TokenDelimiter.RPAREN}):  # type: ignore[attr-defined]
+            return ASTNode(type=ASTType.TUPLE_LITERAL, children=[], token=token)
         elements = [self._expression()]
         while self._accept({TokenDelimiter.COMMA}):
             if (cur := self._current_token()) and cur.type == TokenDelimiter.RPAREN:

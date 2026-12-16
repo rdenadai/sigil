@@ -15,12 +15,14 @@ from src.analyzer.types import (
     RangeType,
     SemanticType,
     TupleType,
+    UnionType,
     UnknownType,
+    can_assign,
     common_type,
 )
 from src.analyzer.schema import TypeMismatchError
 from src.lexer.token import TokenOperator
-from src.parser.schema import ASTNode
+from src.parser.schema import ASTNode, ASTType
 
 
 INTEGER_TYPES = {BYTE, INT8, INT32, INT64}
@@ -28,6 +30,20 @@ INTEGER_TYPES = {BYTE, INT8, INT32, INT64}
 
 class CollectionAnalyzerMixin(AnalyzerBase):
     """Collection and range visitors mixed into the analyzer facade."""
+
+    def _visit_SpreadExpression(self, node: ASTNode) -> ASTNode:
+        if node.metadata.get("invalid_spread"):
+            # Callers ask again for the items of a spread that they could not type.
+            return node
+        source = self._node_type(self._safe_visit(node.children[0]))
+        if not isinstance(source, TupleType) or source.variadic:
+            node.metadata["invalid_spread"] = True
+            self._record_type(node, UnknownType())
+            if not isinstance(source, UnknownType):
+                self._raise_error("Call spread requires a fixed tuple", node, TypeMismatchError)
+            return node
+        self._record_type(node, source)
+        return node
 
     def _element_types(self, nodes: list[ASTNode]) -> tuple[SemanticType, ...]:
         expected = self._expected_expression_type
@@ -43,12 +59,36 @@ class CollectionAnalyzerMixin(AnalyzerBase):
         return tuple(self._node_type(self._visit_declared(node, kind)) for node, kind in zip(nodes, kinds, strict=True))
 
     def _visit_ListLiteral(self, node: ASTNode) -> ASTNode:
-        elements = self._element_types(node.children)
+        elements = []
+        expected = self._expected_expression_type
+        while isinstance(expected, OptionType):
+            expected = expected.inner
+        declared = expected if isinstance(expected, CollectionType) and expected.name.startswith("list[") else None
+        for child in node.children:
+            if child.type == ASTType.SPREAD_EXPRESSION:
+                source = self._node_type(self._visit_declared(child.children[0], declared))
+                if not isinstance(source, CollectionType) or not source.name.startswith("list["):
+                    self._raise_error("List spread requires a list source", child, TypeMismatchError)
+                    source = CollectionType("list", UnknownType())
+                self._record_type(child, source)
+                elements.append(source.element)
+            else:
+                element = declared.element if declared is not None else None
+                elements.append(self._node_type(self._visit_declared(child, element)))
         if not elements and isinstance(self._expected_expression_type, CollectionType):
-            if self._expected_expression_type.name == "list":
+            if self._expected_expression_type.name.startswith("list["):
                 self._record_type(node, self._expected_expression_type)
                 return node
-        element_type = self._common_elements(elements)
+        element_type = self._common_elements(tuple(elements))
+        for child in node.children:
+            if child.type == ASTType.SPREAD_EXPRESSION:
+                spread_type = self._node_type(child)
+                if (
+                    isinstance(spread_type, CollectionType)
+                    and spread_type.element != element_type
+                    and (isinstance(element_type, UnionType) or not can_assign(element_type, spread_type.element))
+                ):
+                    self._raise_error("List spread element type must match the result", child, TypeMismatchError)
         self._reject_complex_collection_element(element_type, node)
         self._record_type(node, CollectionType("list", element_type))
         return node
@@ -78,8 +118,24 @@ class CollectionAnalyzerMixin(AnalyzerBase):
         return node
 
     def _visit_TupleLiteral(self, node: ASTNode) -> ASTNode:
-        elements = self._element_types(node.children)
-        self._record_type(node, TupleType(elements))
+        elements = []
+        expected = self._expected_expression_type
+        for index, child in enumerate(node.children):
+            if isinstance(expected, TupleType):
+                self._expected_expression_type = (
+                    expected.elements[0]
+                    if expected.variadic and expected.elements
+                    else expected.elements[index]
+                    if index < len(expected.elements)
+                    else None
+                )
+            try:
+                visited = self._safe_visit(child)
+            finally:
+                self._expected_expression_type = expected
+            elements.append(self._node_type(visited))
+            child.metadata["destructuring_integer"] = self._constant_integer(visited)  # type: ignore[attr-defined]
+        self._record_type(node, TupleType(tuple(elements)))
         return node
 
     def _visit_MapEntry(self, node: ASTNode) -> ASTNode:

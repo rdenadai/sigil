@@ -9,6 +9,39 @@ import pytest
 import src.main as main_module
 
 
+def test_match_branch_does_not_publish_unexecuted_assignment(tmp_path, monkeypatch, capsys):
+    source = tmp_path / "main.sl"
+    source.write_text("""let size = 3
+let unused = match (1, 2):
+    (0, ...rest) => size++
+    _ => 0
+let (n,) = (size,)
+fn check(values: array[int32, n]) -> int32:
+    return 0
+""")
+    monkeypatch.setattr(sys, "argv", ["sigilc", str(source), "--check", "--format=json"])
+    main_module.main()
+    diagnostics = json.loads(capsys.readouterr().out)["diagnostics"]
+    assert any("compile-time integer" in item["message"] for item in diagnostics)
+
+
+def test_match_failed_guard_does_not_publish_stale_signature(tmp_path, monkeypatch, capsys):
+    source = tmp_path / "main.sl"
+    source.write_text("""let size = 3
+let unused = match 1:
+    1 if size++ < 0 => size--
+    _ => 0
+let (n,) = (size,)
+fn check(values: array[int32, n]) -> int32:
+    return 0
+fn main() -> int32:
+    return check(![1, 1, 1])
+""")
+    monkeypatch.setattr(sys, "argv", ["sigilc", str(source), "--check", "--format=json"])
+    main_module.main()
+    assert json.loads(capsys.readouterr().out)["diagnostics"]
+
+
 def check_program(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], source: Path, build_dir: Path
 ) -> dict[str, object]:
@@ -62,9 +95,7 @@ def test_check_locates_recursive_method_specialization_in_imported_module(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     (tmp_path / "box.sl").write_text(
-        "export class Box:\n"
-        "    pub fn grow[T](self, value: T) -> int32:\n"
-        "        return self.grow[list[T]]([value])\n",
+        "export class Box:\n    pub fn grow[T](self, value: T) -> int32:\n        return self.grow[list[T]]([value])\n",
         encoding="utf-8",
     )
     source = tmp_path / "main.sl"

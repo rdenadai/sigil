@@ -13,6 +13,7 @@ from src.lexer import (
     TokenIdentifier,
     TokenIndentation,
     TokenKeyword,
+    TokenLiteral,
     TokenOperator,
 )
 from src.parser.constants import (
@@ -39,6 +40,8 @@ class StatementParserMixin(DeclarationStatementParserMixin):
         """Parses variable declarations and assignments."""
         token_c = self._match({TokenKeyword.LET, TokenKeyword.CONST})
         is_const = token_c.type == TokenKeyword.CONST if token_c else False
+        if self._starts_destructuring():  # type: ignore[attr-defined]
+            return self._destructuring_declaration(is_const=is_const)  # type: ignore[attr-defined]
         identifier_token = self._match({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER})
 
         attr_type = None
@@ -366,28 +369,11 @@ class StatementParserMixin(DeclarationStatementParserMixin):
             self._advance()
             return ASTNode(type=ASTType.WILDCARD_PATTERN, token=token)
 
+        if token.type == TokenDelimiter.LBRACKET:
+            return self._list_match_pattern()  # type: ignore[attr-defined]
+
         if token.type == TokenDelimiter.LPAREN:
-            self._advance()
-            patterns = [self._match_pattern()]
-            if self._accept({TokenDelimiter.COMMA}):
-                while True:
-                    if (peek := self._current_token()) and peek.type == TokenDelimiter.RPAREN:
-                        break
-                    patterns.append(self._match_pattern())
-                    if not self._accept({TokenDelimiter.COMMA}):
-                        break
-                self._match({TokenDelimiter.RPAREN})
-                return ASTNode(type=ASTType.TUPLE_PATTERN, children=patterns, token=token)
-            self._match({TokenDelimiter.RPAREN})
-            if patterns[0].type == ASTType.WILDCARD_PATTERN:
-                raise ParserError(
-                    "Match wildcard '_' must appear bare; group '_' inside parens is rejected",
-                    token.type,
-                    token.value,
-                    token.line,
-                    token.column,
-                )
-            return patterns[0]
+            return self._tuple_match_pattern()  # type: ignore[attr-defined]
 
         if token.type in {TokenIdentifier.IDENTIFIER, TokenKeyword.SELF}:
             self._advance()
@@ -398,6 +384,10 @@ class StatementParserMixin(DeclarationStatementParserMixin):
             if self._accept({TokenDelimiter.LBRACE}):
                 fields: list[ASTNode] = []
                 while (field := self._current_token()) and field.type != TokenDelimiter.RBRACE:
+                    if field.type == TokenLiteral.ELLIPSIS:
+                        fields.append(self._record_rest_pattern())  # type: ignore[attr-defined]
+                        self._accept({TokenDelimiter.COMMA})
+                        break
                     name = self._match({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER})
                     if self._accept({TokenDelimiter.COLON}):
                         value = self._match_pattern()
@@ -449,6 +439,12 @@ class StatementParserMixin(DeclarationStatementParserMixin):
     def _match_pattern_has_wildcard(self, pattern: ASTNode) -> bool:
         if pattern.type == ASTType.WILDCARD_PATTERN:
             return True
+        if pattern.type == ASTType.LIST_PATTERN:
+            return False
+        if pattern.type == ASTType.TUPLE_PATTERN and any(
+            child.type == ASTType.REST_PATTERN for child in pattern.children
+        ):
+            return False
         return any(isinstance(child, ASTNode) and self._match_pattern_has_wildcard(child) for child in pattern.children)
 
     def _parse_match(self, expression: bool) -> ASTNode:
@@ -484,7 +480,16 @@ class StatementParserMixin(DeclarationStatementParserMixin):
                 )
             final_arm = arms[-1]
             final_pattern = final_arm.children[0]
-            if final_pattern.type != ASTType.WILDCARD_PATTERN:
+            rest_pattern = final_pattern
+            while rest_pattern.type == ASTType.BINDING_PATTERN:
+                rest_pattern = rest_pattern.children[0]
+            tuple_pattern = rest_pattern.type == ASTType.TUPLE_PATTERN
+            list_rest = (
+                rest_pattern.type == ASTType.LIST_PATTERN
+                and len(rest_pattern.children) == 1
+                and rest_pattern.children[0].type == ASTType.REST_PATTERN
+            )
+            if final_pattern.type != ASTType.WILDCARD_PATTERN and not tuple_pattern and not list_rest:
                 raise ParserError(
                     "Match block must end with a bare '_' wildcard arm",
                     token.type,
@@ -727,6 +732,7 @@ class StatementParserMixin(DeclarationStatementParserMixin):
             ASTType.RECORD_DECLARATION,
             ASTType.PROTOCOL_DECLARATION,
             ASTType.VARIABLE_DECLARATION,
+            ASTType.DESTRUCTURING_DECLARATION,
             ASTType.CONSTANT_DECLARATION,
             ASTType.LITERAL_DECLARATION,
         }
@@ -807,7 +813,7 @@ class StatementParserMixin(DeclarationStatementParserMixin):
             self._advance()
             return None
 
-        return self._expression()
+        return self._try_destructuring_assignment() or self._expression()  # type: ignore[attr-defined]
 
 
 __all__ = ["StatementParserMixin"]

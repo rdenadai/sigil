@@ -5,7 +5,7 @@ from __future__ import annotations
 from copy import deepcopy
 
 from src.analyzer.schema import SemanticError, TypeMismatchError
-from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ProtocolSymbol, VariableSymbol
+from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ProtocolSymbol, RecordSymbol, VariableSymbol
 from src.analyzer.types import (
     ArrayType,
     BOOL,
@@ -52,14 +52,31 @@ class JunctionAnalyzerMixin:
     def _visit_BinaryExpression(self, node: ASTNode) -> ASTNode:
         left = self._safe_visit(node.children[0])
         left_type = self._node_type(left)
+        left_integer = self._constant_integer(left)  # type: ignore[attr-defined]
         previous_expected = self._expected_expression_type
         if isinstance(left_type, ResultType):
             self._expected_expression_type = left_type
+        logical = node.type == ASTType.LOGICAL_EXPRESSION
+        symbols = self._written_constant_symbols([node.children[1]]) if logical else []  # type: ignore[attr-defined]
+        before = [symbol.compile_time_integer for symbol in symbols]
         try:
             right = self._safe_visit(node.children[1])
         finally:
             self._expected_expression_type = previous_expected
         right_type = self._node_type(right)
+        right_integer = self._constant_integer(right)  # type: ignore[attr-defined]
+        if logical and left_type == BOOL and right_type == BOOL:
+            literal = str(left.value).lower() if left.type == ASTType.BOOLEAN_LITERAL else None
+            operator = node.value.value if isinstance(node.value, (TokenOperator, TokenKeyword)) else str(node.value)
+            if operator.lower() in {"and", "or"}:
+                skipped = (operator.lower() == "and" and literal == "false") or (
+                    operator.lower() == "or" and literal == "true"
+                )
+                for symbol, original in zip(symbols, before, strict=True):
+                    if skipped:
+                        symbol.compile_time_integer = original
+                    elif literal is None and symbol.compile_time_integer != original:
+                        symbol.compile_time_integer = None
         if isinstance(left_type, UnknownType) or isinstance(right_type, UnknownType):
             return self._record_type(node, UnknownType("junction operation operand")) and node
 
@@ -84,7 +101,9 @@ class JunctionAnalyzerMixin:
             ],
             token=node.token,
             children=node.children,
+            metadata={"operand_integers": (left_integer, right_integer)},
         )
+        node.metadata["operand_integers"] = (left_integer, right_integer)
         self._record_type(node, result_type)
         self._record_type(result, result_type)
         return result
@@ -231,6 +250,48 @@ class JunctionAnalyzerMixin:
     def _is_junction_expression(self, node: ASTNode) -> bool:
         if node.type == ASTType.JUNCTION_LITERAL:
             return True
+        if node.type == ASTType.SPREAD_EXPRESSION and node.children:
+            source = node.children[0]
+            if source.type in {ASTType.IDENTIFIER, ASTType.CALL_EXPRESSION}:
+                symbol = self.current_scope.lookup(str(source.value))  # type: ignore[attr-defined]
+                source_type = getattr(symbol, "type", None)
+                if isinstance(source_type, FunctionType):
+                    source_type = source_type.returns
+            elif source.type == ASTType.CLASS_MEMBER_ACCESS:
+                symbol = self.current_scope.lookup(str(source.value))
+                source_type = getattr(symbol, "type", None)
+                member = source.children[0] if source.children else None
+                while member is not None:
+                    base = source_type.base if isinstance(source_type, GenericType) else source_type
+                    owner = self.current_scope.lookup(base.name) if isinstance(base, (RecordType, ClassType)) else None  # type: ignore[attr-defined]
+                    if isinstance(owner, ClassSymbol):
+                        field = self._find_attribute(owner, str(member.value))  # type: ignore[attr-defined]
+                        if field is None:
+                            source_type = None
+                            break
+                        source_type = self._member_type(owner, source_type, str(member.value))  # type: ignore[attr-defined]
+                        member = member.children[0] if member.children else None
+                        continue
+                    if not isinstance(owner, RecordSymbol):
+                        source_type = None
+                        break
+                    field = owner.fields.get(str(member.value))
+                    if field is None:
+                        source_type = None
+                        break
+                    bindings = (
+                        dict(zip(owner.type_parameters, source_type.arguments, strict=True))
+                        if isinstance(source_type, GenericType)
+                        else {}
+                    )
+                    source_type = self._substitute_type(field.type, bindings)
+                    member = member.children[0] if member.children else None
+            else:
+                source_type = None
+            if isinstance(source_type, TupleType) and any(
+                isinstance(element, JunctionType) for element in source_type.elements
+            ):
+                return True
         receiver_expression = node.metadata.get("junction_receiver_expression")
         if receiver_expression is not None and self._is_junction_expression(receiver_expression):
             return True
@@ -585,10 +646,10 @@ class JunctionAnalyzerMixin:
             receiver_expression = self._safe_visit(receiver_expression)
             receiver_type = self._node_type(receiver_expression)
             node.metadata["junction_receiver_type"] = receiver_type
+            receiver = None
             if not isinstance(receiver_type, JunctionType):
                 node.metadata["receiver_type"] = receiver_type
                 node.metadata["scalar_temporary_receiver"] = True
-                return super()._visit_ClassMemberAccess(node)
         else:
             receiver = self.current_scope.lookup(str(node.value))
             receiver_type = node.metadata.get("receiver_type")
@@ -596,27 +657,61 @@ class JunctionAnalyzerMixin:
                 receiver_type = receiver.type
         if not isinstance(receiver_type, JunctionType):
             member = node.children[0] if node.children else None
+            nested_member = member
+            while (
+                nested_member is not None
+                and nested_member.type == ASTType.CLASS_MEMBER_ACCESS
+                and nested_member.children
+            ):
+                nested_member = nested_member.children[0]
+            if (
+                receiver_expression is None
+                and member is not nested_member
+                and nested_member is not None
+                and nested_member.type == ASTType.CALL_EXPRESSION
+                and self._is_junction_expression(nested_member)
+            ):
+                receiver_node = deepcopy(node)
+                field = receiver_node
+                while field.children and field.children[0].type == ASTType.CLASS_MEMBER_ACCESS:
+                    field = field.children[0]
+                field.children = []
+                node.value = f"__junction_receiver_{id(node)}"
+                node.children = [nested_member]
+                node.metadata["junction_receiver_expression"] = receiver_node
+                return self._visit_ClassMemberAccess(node)
             class_type = receiver_type.base if isinstance(receiver_type, GenericType) else receiver_type
             scalar_instance_method = (
-                not getattr(self, "_junction_call_binding", False)
-                and isinstance(receiver, VariableSymbol)
+                (
+                    isinstance(receiver, VariableSymbol)
+                    or node.value == "$safe_receiver"
+                    or receiver_expression is not None
+                )
                 and isinstance(class_type, (ClassType, ProtocolType))
                 and member is not None
                 and member.type == ASTType.CALL_EXPRESSION
             )
             if not scalar_instance_method:
                 return super()._visit_ClassMemberAccess(node)
+            assert member is not None
             previous_binding = getattr(self, "_junction_call_binding", False)
             self._junction_call_binding = True
             try:
                 visited = super()._visit_ClassMemberAccess(node)
             finally:
                 self._junction_call_binding = previous_binding
+            if "bound_argument_source_indices" not in member.metadata:
+                return visited
             bound_types = member.metadata.get("bound_argument_types", ())
             bound_arguments = member.metadata.get("bound_arguments", ())
             source_indices = member.metadata.get("bound_argument_source_indices", ())
             distributed = []
-            for source_index, source_argument in enumerate(member.children):
+            source_arguments = [
+                argument
+                for child in member.children
+                for argument in (child.metadata["spread_items"] if child.type == ASTType.SPREAD_EXPRESSION else [child])
+            ]
+            for source_index, source_argument in enumerate(source_arguments):
                 argument = (
                     source_argument.children[0] if source_argument.type == ASTType.NAMED_ARGUMENT else source_argument
                 )
@@ -762,7 +857,12 @@ class JunctionAnalyzerMixin:
             distributed = []
             source_indices = first_call.metadata.get("bound_argument_source_indices", ())
             parameter_types = first_call.metadata.get("bound_argument_types", ())
-            for source_index, source_argument in enumerate(node.children[0].children):
+            source_arguments = [
+                argument
+                for child in node.children[0].children
+                for argument in (child.metadata["spread_items"] if child.type == ASTType.SPREAD_EXPRESSION else [child])
+            ]
+            for source_index, source_argument in enumerate(source_arguments):
                 argument = (
                     source_argument.children[0] if source_argument.type == ASTType.NAMED_ARGUMENT else source_argument
                 )
@@ -1212,6 +1312,7 @@ class JunctionAnalyzerMixin:
             and symbol.is_builtin
             and node.value == "print"
             and len(node.children) == 1
+            and node.children[0].type != ASTType.SPREAD_EXPRESSION
             and self._is_junction_expression(
                 node.children[0].children[0] if node.children[0].type == ASTType.NAMED_ARGUMENT else node.children[0]
             )
@@ -1238,22 +1339,36 @@ class JunctionAnalyzerMixin:
         finally:
             self._junction_call_binding = previous_binding
 
-        distributed: list[tuple[int, JunctionType]] = []
+        if isinstance(symbol, FunctionSymbol) and symbol.is_builtin and node.value == "print":
+            arguments = node.metadata.get("builtin_spread_arguments", ())
+            if not arguments and len(node.children) == 1 and node.children[0].type == ASTType.SPREAD_EXPRESSION:
+                arguments = node.children
+            if len(arguments) == 1:
+                argument_type = self._node_type(arguments[0])  # type: ignore[attr-defined]
+                if isinstance(argument_type, JunctionType) and not self._junction_printable(argument_type):
+                    self._raise_error(  # type: ignore[attr-defined]
+                        f"print does not support junction member type in '{argument_type}'", node, TypeMismatchError
+                    )
+
+        distributed = []
         bound_types = node.metadata.get("bound_argument_types", ())
         bound_arguments = node.metadata.get("bound_arguments", ())
         names = node.metadata.get("bound_argument_names", ())
-        source_position = 0
-        for source_argument in node.children:
-            if source_argument.type == ASTType.NAMED_ARGUMENT:
-                try:
-                    parameter_index = names.index(str(source_argument.value))
-                except ValueError:
-                    continue
-                argument = source_argument.children[0]
-            else:
-                parameter_index = source_position
-                source_position += 1
-                argument = source_argument
+        if not bound_types:
+            return visited
+        source_indices = node.metadata.get("bound_argument_source_indices", ())
+        source_arguments = [
+            argument
+            for child in node.children
+            for argument in (child.metadata["spread_items"] if child.type == ASTType.SPREAD_EXPRESSION else [child])
+        ]
+        for source_position, source_argument in enumerate(source_arguments):
+            if source_position >= len(source_indices):
+                continue
+            parameter_index = source_indices[source_position]
+            argument = (
+                source_argument.children[0] if source_argument.type == ASTType.NAMED_ARGUMENT else source_argument
+            )
             if parameter_index >= len(bound_types) or parameter_index >= len(bound_arguments):
                 continue
             argument_type = self._node_type(argument)
@@ -1333,7 +1448,15 @@ class JunctionAnalyzerMixin:
             condition_type == BOOL or self._junction_contains_only_bools(condition_type)
         ):
             self._raise_error("If condition requires bool", node, TypeMismatchError, code="E0300")
+        symbols = self._written_constant_symbols(node.children)  # type: ignore[attr-defined]
+        before = [symbol.compile_time_integer for symbol in symbols]
         self._visit_scoped_children(node.children)
+        literal = str(node.value.value).lower() if node.value.type == ASTType.BOOLEAN_LITERAL else None
+        for symbol, original in zip(symbols, before, strict=True):
+            if literal == "false":
+                symbol.compile_time_integer = original
+            elif literal != "true" and symbol.compile_time_integer != original:
+                symbol.compile_time_integer = None
 
     _visit_ElseIfStatement = _visit_IfStatement
 
@@ -1371,8 +1494,7 @@ class JunctionAnalyzerMixin:
         previous_expected = self._expected_expression_type
         self._expected_expression_type = expected
         try:
-            true_value = self._safe_visit(node.children[1])
-            false_value = self._safe_visit(node.children[2])
+            true_value, false_value = self._visit_ternary_branches(node, condition)  # type: ignore[attr-defined]
         finally:
             self._expected_expression_type = previous_expected
         true_type = self._node_type(true_value)

@@ -709,6 +709,26 @@ fn main() -> None:
     assert any("mutable callable" in str(item).lower() for item in error.value.exceptions)
 
 
+@pytest.mark.parametrize("argument", ["", "3"])
+def test_destructuring_reassigned_callable_requires_explicit_argument(argument: str) -> None:
+    # docs/examples/04-expert/20-effects.sl: destructuring invalidates callable defaults.
+    source = f"""fn left(n: int32 = 1) -> int32:
+    return n
+fn right(n: int32 = 2) -> int32:
+    return n
+fn main() -> None:
+    let f: Callable[int32, int32] = left
+    (f,) := (right,)
+    print(f({argument}))
+"""
+    if argument:
+        analyze(source)
+    else:
+        with pytest.raises(ExceptionGroup) as error:
+            analyze(source)
+        assert any("mutable callable" in str(item).lower() for item in error.value.exceptions)
+
+
 def test_mutable_callable_with_explicit_argument_remains_valid() -> None:
     analyze("""fn left(n: int32 = 1) -> int32:
     return n
@@ -785,8 +805,8 @@ fn outer() -> int32:
 """)
 
 
-def test_later_captured_reassignment_rejects_outer_defaults() -> None:
-    # docs/examples/04-expert/20-effects.sl: writes through captures invalidate defaults.
+def test_captured_callable_cannot_be_reassigned() -> None:
+    # docs/examples/04-expert/20-effects.sl: a capture is a copy, so defaults stay those of the outer binding.
     with pytest.raises(ExceptionGroup) as error:
         analyze("""fn left(n: int32 = 1) -> int32:
     return n
@@ -799,7 +819,7 @@ fn outer() -> int32:
         f := right
     return value
 """)
-    assert any("mutable callable" in str(item).lower() for item in error.value.exceptions)
+    assert [item.message for item in error.value.exceptions] == ["Cannot assign to captured variable 'f'"]
 
 
 def test_callable_reassignment_in_other_function_does_not_hide_defaults() -> None:

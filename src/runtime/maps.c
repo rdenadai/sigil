@@ -1,6 +1,7 @@
 #include "runtime_internal.h"
 
 #include <inttypes.h>
+#include <stdbool.h>
 #include <stdio.h>
 
 struct sigil_map {
@@ -173,9 +174,9 @@ sigil_map *sigil_map_copy_frozen(const sigil_map *source) {
     return NULL;
 }
 
-sigil_map *sigil_map_retype(const sigil_map *source, const sigil_type_ops *key_ops, const sigil_type_ops *value_ops,
-                            void (*convert_key)(const void *source, void *target),
-                            void (*convert_value)(const void *source, void *target)) {
+static sigil_map *sigil_map_retype_impl(const sigil_map *source, const sigil_type_ops *key_ops, const sigil_type_ops *value_ops,
+                                       void (*convert_key)(const void *source, void *target),
+                                       void (*convert_value)(const void *source, void *target), bool preserve_frozen) {
     if (source == NULL || key_ops == NULL || value_ops == NULL) abort();
     sigil_map *result = sigil_map_new(key_ops, value_ops, NULL, NULL, 0);
     if (result == NULL) sigil_abort_oom();
@@ -207,8 +208,18 @@ sigil_map *sigil_map_retype(const sigil_map *source, const sigil_type_ops *key_o
         }
     }
     free(key_buffer); free(value_buffer);
-    if (!sigil_map_freeze(result)) { sigil_map_release(result); abort(); }
+    if ((!preserve_frozen || source->frozen) && !sigil_map_freeze(result)) { sigil_map_release(result); abort(); }
     return result;
+}
+
+sigil_map *sigil_map_retype(const sigil_map *source, const sigil_type_ops *key_ops, const sigil_type_ops *value_ops,
+                            void (*convert_key)(const void *, void *), void (*convert_value)(const void *, void *)) {
+    return sigil_map_retype_impl(source, key_ops, value_ops, convert_key, convert_value, false);
+}
+
+sigil_map *sigil_map_retype_preserving(const sigil_map *source, const sigil_type_ops *key_ops, const sigil_type_ops *value_ops,
+                                       void (*convert_key)(const void *, void *), void (*convert_value)(const void *, void *)) {
+    return sigil_map_retype_impl(source, key_ops, value_ops, convert_key, convert_value, true);
 }
 
 void sigil_map_retain(sigil_map *map) { if (map != NULL) ++map->refcount; }

@@ -4,8 +4,8 @@
 the accepted design. Synchronous handlers run natively with multi-shot and
 ownership coverage; lowering still rejects some valid compositions. Async Task
 integration is specified in [SEP-023](../../proposals/023-async-await.md).
-`complex` operation values are not yet clone-safe; they are rejected during
-codegen, including when nested in an `Option`, `Result`, or tuple.
+Selected `complex` and union operation values are clone-safe, including some
+nested forms; see the [SEP-033 coverage notes](../../proposals/033-surface-ergonomics.md#partial-effect-integration).
 
 Effects declare operations a computation may perform without hard-coding the
 implementation. A handler intercepts operations and can resume the computation
@@ -22,6 +22,18 @@ Loops over `Iterator[T]` are also rejected in `finally` because they can fail
 with `PipelineError`. Loops over collections, ranges, and strings remain valid.
 Any `try` expression in `finally` must be covered by an exhaustive catch inside
 cleanup.
+
+## Surface ergonomics
+
+Integration with [SEP-033](../../proposals/033-surface-ergonomics.md) is
+partial. Supported destructuring evaluates the initializer before publishing
+bindings or writing destinations; each resumed branch applies the pattern to
+its own result. Tests cover aborts and selected list, record, and call spreads
+across effects. Optional method arguments can include multiple operations and
+selected nested expressions. Effectful optional access and fallback support
+selected scalar and managed values, but not all operand types or expression
+shapes; see the SEP-033 coverage notes and
+[operators](../01-basics/05-operators.md).
 
 ```sigil
 # Design shape:

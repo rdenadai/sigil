@@ -2,7 +2,7 @@
 
 from llvmlite import ir
 
-from src.analyzer.types import NONE, STRING, FunctionType
+from src.analyzer.types import COMPLEX, NONE, STRING, FunctionType
 from src.parser.schema import ASTFunctionDeclaration, ASTNode, ASTType, ASTTypeValue
 
 
@@ -12,6 +12,16 @@ class EffectAbort(Exception):
 
 
 class EffectFrameCodegenMixin:
+    def _effect_frame_type(self, fields) -> ir.Type:
+        """Name a frame layout, because LLVM text repeats a literal struct at every field access."""
+        names = self.__dict__.setdefault("_effect_frame_types", {})
+        key = tuple(fields)
+        frame = names.get(key)
+        if frame is None:
+            frame = names[key] = self.module.context.get_identified_type(f"sigil.frame.{len(names)}")
+            frame.set_body(*key)
+        return frame
+
     def _effect_outcome_type(self, return_type):
         return ir.LiteralStructType(
             (ir.IntType(8), self._result_payload_llvm_type(return_type), ir.IntType(8).as_pointer())
@@ -48,7 +58,23 @@ class EffectFrameCodegenMixin:
                     payload, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), index)], inbounds=True
                 )
                 value = self._builder.load(slot)
-                if retain:
+                if self._type_ops_contains_complex(semantic_type):
+                    if retain:
+                        if semantic_type == COMPLEX:
+                            present = self._builder.function.append_basic_block("complex_frame_copy")
+                            done = self._builder.function.append_basic_block("complex_frame_copy_done")
+                            self._builder.cbranch(
+                                self._builder.icmp_unsigned("!=", value, ir.Constant(value.type, None)), present, done
+                            )
+                            self._builder.position_at_end(present)
+                            self._builder.store(self._acquire_value(value, semantic_type), slot)
+                            self._builder.branch(done)
+                            self._builder.position_at_end(done)
+                        else:
+                            self._builder.store(self._acquire_value(value, semantic_type), slot)
+                    else:
+                        self._release_typeops_value(value, semantic_type)
+                elif retain:
                     self._retain_managed(value, semantic_type)
                 else:
                     self._release_managed(value, semantic_type)
@@ -61,7 +87,7 @@ class EffectFrameCodegenMixin:
         if not frame:
             return None
         fields = tuple(frame.values())
-        frame_type = ir.LiteralStructType([value.type for value, _ in fields])
+        frame_type = self._effect_frame_type(value.type for value, _ in fields)
         source = self._entry_alloca(frame_type, "effect.frame.source")
         for index, (value, _) in enumerate(fields):
             slot = self._builder.gep(
@@ -74,6 +100,7 @@ class EffectFrameCodegenMixin:
         if any(
             self._managed_runtime(semantic_type, "retain") is not None
             or self._managed_value_needs_traversal(semantic_type)
+            or self._type_ops_contains_complex(semantic_type)
             for _, semantic_type in fields
         ):
             name = f".sigil.effect.frame.{len(self.module.globals)}"

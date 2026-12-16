@@ -1,6 +1,9 @@
 """Native CPS loop continuation coverage."""
 
 from pathlib import Path
+import signal
+import subprocess
+import sys
 
 import pytest
 
@@ -8,6 +11,123 @@ from tests.e2e.native_harness import E2E_SKIP, run_with_asan
 
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
+
+
+@pytest.mark.parametrize(
+    ("return_type", "range_value", "expected"),
+    [
+        ("int32", "1..=3", "1\n2\n3\n0\n"),
+        ("int32", "3..=1", "3\n2\n1\n0\n"),
+        ("int64", "int64(2147483647)..=(int64(2147483647) + int64(2))", "2147483647\n2147483648\n2147483649\n0\n"),
+    ],
+)
+def test_named_inclusive_range_preserves_bounds_across_suspension(
+    tmp_path: Path, return_type: str, range_value: str, expected: str
+) -> None:
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn pick() -> int32:
+        ...
+fn make() -> range[TYPE]:
+    return RANGE
+fn choose() -> int32 & {Choice}:
+    let values: range[TYPE] = make()
+    for value in values:
+        perform Choice.pick()
+        print(value)
+    return 0
+fn main() -> None:
+    let result: int32 = handle choose():
+        effect Choice.pick() => resume 7
+    print(result)
+""".replace("TYPE", return_type).replace("RANGE", range_value),
+        expected,
+    )
+
+
+@pytest.mark.parametrize(
+    ("kind", "span", "expected"),
+    [
+        ("int64", "int64(1)..=int64(3)", "1\n2\n3\n0\n"),
+        ("int8", "int8(126)..=int8(127)", "126\n127\n0\n"),
+        ("byte", "byte(126)..=byte(129)", "126\n127\n128\n129\n0\n"),
+    ],
+)
+@pytest.mark.parametrize("named", [False, True])
+def test_suspending_range_preserves_integer_width(
+    tmp_path: Path, kind: str, span: str, expected: str, named: bool
+) -> None:
+    definition = f"let values: range[{kind}] = {span}\n    " if named else ""
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn pick() -> int32:
+        ...
+fn choose() -> int32 & {Choice}:
+    DEFINITIONfor value in SPAN:
+        perform Choice.pick()
+        print(value)
+    return 0
+fn main() -> None:
+    let result: int32 = handle choose():
+        effect Choice.pick() => resume 7
+    print(result)
+""".replace("DEFINITION", definition).replace("SPAN", "values" if named else span),
+        expected,
+    )
+
+
+def test_suspending_range_iteration_stops_on_step_overflow(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn pick() -> int32:
+        ...
+fn choose() -> int32 & {Choice}:
+    let values = range(2147483646, 2147483647, 2)
+    for value in values:
+        perform Choice.pick()
+        print(value)
+    return 0
+fn main() -> None:
+    let result: int32 = handle choose():
+        effect Choice.pick() => resume 7
+    print(result)
+""",
+        "2147483646\n0\n",
+    )
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="checks Linux trap signal")
+def test_suspending_range_with_zero_step_traps(tmp_path: Path) -> None:
+    source = tmp_path / "program.sl"
+    source.write_text(
+        """effect Choice:
+    fn pick() -> int32:
+        ...
+fn choose(step: int32) -> int32 & {Choice}:
+    let values = range(3, 0, step)
+    for value in values:
+        perform Choice.pick()
+    return 0
+fn main() -> None:
+    let result: int32 = handle choose(0):
+        effect Choice.pick() => resume 7
+    print(result)
+"""
+    )
+    build = tmp_path / "build"
+    compiled = subprocess.run(
+        [sys.executable, "-m", "src.main", str(source), "--build-dir", str(build)],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+    assert compiled.returncode == 0, compiled.stderr
+    result = subprocess.run([str(build / "program")], capture_output=True, timeout=2, check=False)
+    assert result.returncode == -signal.SIGILL
 
 
 @pytest.mark.parametrize(("action", "iterations"), [("continue", 2), ("break", 1)])
@@ -252,6 +372,7 @@ fn main() -> None:
     "loop",
     [
         "for item in 0..50000:\n        total := total + 1",
+        "let values = 0..50000\n    for item in values:\n        total := total + 1",
         "loop total < 50000:\n        total := total + 1",
     ],
 )
@@ -278,7 +399,8 @@ fn main() -> None:
     )
 
 
-def test_long_effectful_loop_does_not_overflow_stack(tmp_path: Path) -> None:
+@pytest.mark.parametrize("setup", ["", "let values = 0..50000\n    "])
+def test_long_effectful_loop_does_not_overflow_stack(tmp_path: Path, setup: str) -> None:
     # docs/examples/04-expert/20-effects.sl: repeated synchronous handling is stack bounded.
     run_with_asan(
         tmp_path,
@@ -288,7 +410,7 @@ def test_long_effectful_loop_does_not_overflow_stack(tmp_path: Path) -> None:
 
 fn choose() -> int32 & {Choice}:
     let total: int32 = 0
-    for item in 0..50000:
+    SETUPfor item in SPAN:
         let selected: int32 = perform Choice.pick()
         total := total + selected
     return total
@@ -297,8 +419,82 @@ fn main() -> None:
     let result: int32 = handle choose():
         effect Choice.pick() => resume 1
     print(result)
-""",
+""".replace("SETUP", setup).replace("SPAN", "values" if setup else "0..50000"),
         "50000\n",
+    )
+
+
+@pytest.mark.parametrize("setup", ["", "let values = 0..50000\n    "])
+@pytest.mark.parametrize(
+    ("active", "handler", "expected"),
+    [
+        ("false", "resume 1", "done\n50000\n"),
+        ("item < 100", "resume 1", "done\n50000\n"),
+        ("item == 100", "abort 9", "9\n"),
+    ],
+)
+def test_long_range_with_sometimes_inactive_effect_does_not_overflow_stack(
+    tmp_path: Path, setup: str, active: str, handler: str, expected: str
+) -> None:
+    # docs/examples/04-expert/20-effects.sl: synchronous iterations must not grow the native stack.
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn pick() -> int32:
+        ...
+
+fn select(active: bool) -> int32 & {Choice}:
+    if active:
+        return perform Choice.pick()
+    return 1
+
+fn choose() -> int32 & {Choice}:
+    let total: int32 = 0
+    let label: string = 'done'
+    SETUPfor item in SPAN:
+        let selected: int32 = select(ACTIVE)
+        total := total + selected
+    print(label)
+    return total
+
+fn main() -> None:
+    let result: int32 = handle choose():
+        effect Choice.pick() => HANDLER
+    print(result)
+""".replace("SETUP", setup)
+        .replace("SPAN", "values" if setup else "0..50000")
+        .replace("ACTIVE", active)
+        .replace("HANDLER", handler),
+        expected,
+    )
+
+
+@pytest.mark.parametrize("declaration", ["let label = `label {item}`", "let (label, _) = (`label {item}`, 0)"])
+def test_long_range_releases_managed_local_each_iteration(tmp_path: Path, declaration: str) -> None:
+    # docs/examples/04-expert/20-effects.sl: synchronous loop iterations drop their locals.
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn pick() -> int32:
+        ...
+fn select(active: bool) -> int32 & {Choice}:
+    if active:
+        return perform Choice.pick()
+    return 1
+fn choose() -> int32 & {Choice}:
+    let total: int32 = 0
+    let values = 0..50000
+    for item in values:
+        DECLARATION
+        let selected: int32 = select(item == 100)
+        total := total + selected + len(label) - len(label)
+    return total
+fn main() -> None:
+    let result: int32 = handle choose():
+        effect Choice.pick() => resume 2
+    print(result)
+""".replace("DECLARATION", declaration),
+        "50001\n",
     )
 
 

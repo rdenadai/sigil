@@ -185,6 +185,8 @@ class TokenOperator(TokenType):
     CARET = "^"
     EXCLAMATION = "!"
     QUESTION = "?"
+    COALESCE = "??"
+    SAFE_DOT = "?."
     TILDE = "~"
     SHIFT_LEFT = "<<"
     SHIFT_RIGHT = ">>"

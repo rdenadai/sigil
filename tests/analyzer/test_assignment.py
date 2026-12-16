@@ -6,6 +6,130 @@ from src.analyzer import SemanticAnalyzer
 from src.lexer import Lexer, TokenAnnotationTypes
 from src.parser import Parser
 
+
+def test_grouped_scalar_assignment_matches_bare_assignment(parse):
+    ast = parse("""fn main() -> None:
+    let wide: int64 = 0
+    let narrow: int32 = 7
+    (wide) := narrow
+""")
+    SemanticAnalyzer(ast).analyze()
+
+
+def test_record_union_map_key_rejects_unhashable_member(parse):
+    ast = parse("""record Key:
+    field: Union[bool, list[int32]]
+fn main() -> None:
+    let values: map[Key, int32] = {}
+""")
+    with pytest.raises(ExceptionGroup) as error:
+        SemanticAnalyzer(ast).analyze()
+    assert any("not hashable" in str(item) for item in error.value.exceptions)
+
+
+def test_record_result_map_key_rejects_unhashable_member(parse):
+    ast = parse("""record Key:
+    field: Result[bool, list[int32]]
+fn main() -> None:
+    let values: map[Key, int32] = {}
+""")
+    with pytest.raises(ExceptionGroup) as error:
+        SemanticAnalyzer(ast).analyze()
+    assert any("not hashable" in str(item) for item in error.value.exceptions)
+
+
+def test_destructured_tuple_variable_rejects_stale_callable_default(parse):
+    ast = parse("""fn left(n: int32 = 1) -> int32:
+    return n
+fn right(n: int32 = 2) -> int32:
+    return n
+fn main() -> None:
+    let f: Callable[int32, int32] = left
+    f := right
+    let pair = (f,)
+    const (snapshot,) = pair
+    print(snapshot())
+""")
+    with pytest.raises(ExceptionGroup):
+        SemanticAnalyzer(ast).analyze()
+
+
+def test_failed_match_guard_does_not_publish_stale_local_constant(parse):
+    ast = parse("""fn main() -> None:
+    let size = 3
+    let unused = match 1:
+        1 if size++ < 0 => size--
+        _ => 0
+    let (n,) = (size,)
+    let values: array[int32, n] = ![1, 1, 1]
+""")
+    with pytest.raises(ExceptionGroup):
+        SemanticAnalyzer(ast).analyze()
+
+
+def test_failed_match_guard_invalidates_constants_in_next_arm(parse):
+    ast = parse("""fn main() -> None:
+    let size: int32 = 127
+    let small: int8 = 0
+    let result = match 1:
+        1 if size++ < 0 => 0
+        _ => (small := size)
+""")
+    with pytest.raises(ExceptionGroup):
+        SemanticAnalyzer(ast).analyze()
+
+
+def test_known_variable_value_does_not_narrow_an_assignment(parse):
+    ast = parse("""fn main() -> None:
+    let size: int32 = 0
+    let small: int8 = 0
+    let result = match (1, 2):
+        (head, ...tail) if (size := 1) == 0 => 0
+        _ => (small := size)
+""")
+    with pytest.raises(ExceptionGroup) as error:
+        SemanticAnalyzer(ast).analyze()
+    assert any("Cannot assign int32 to int8" in str(item) for item in error.value.exceptions)
+
+
+def test_match_preserves_constant_shared_by_all_outcomes(parse):
+    ast = parse("""fn main() -> None:
+    let size: int32 = 0
+    let result = match (1, 2):
+        (head, ...tail) if (size := 1) == 0 => 0
+        _ => 0
+    let (n,) = (size,)
+    let values: array[int32, n] = ![42]
+""")
+    SemanticAnalyzer(ast).analyze()
+
+
+def test_exact_tuple_record_pattern_can_be_final(parse):
+    ast = parse("""record Point:
+    x: int32
+fn main() -> None:
+    let result = match (Point { x: 1 },):
+        (Point { x },) => x
+""")
+    SemanticAnalyzer(ast).analyze()
+
+
+def test_destructured_callable_alias_rejects_stale_default(parse):
+    ast = parse("""fn left(n: int32 = 1) -> int32:
+    return n
+fn right(n: int32 = 2) -> int32:
+    return n
+fn main() -> None:
+    let f: Callable[int32, int32] = left
+    f := right
+    const (snapshot,) = (f,)
+    print(snapshot())
+""")
+    with pytest.raises(ExceptionGroup) as error:
+        SemanticAnalyzer(ast).analyze()
+    assert any("expects 1 arguments" in str(item) for item in error.value.exceptions)
+
+
 # def test_simple_analyzer_var_declaration():
 #     code = dedent(
 #         """\

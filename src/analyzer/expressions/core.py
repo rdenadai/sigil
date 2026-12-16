@@ -42,6 +42,7 @@ from src.analyzer.types import (
     RecordType,
     ResultType,
     SemanticType,
+    TupleType,
     TypeParameterType,
     UnknownType,
     can_assign,
@@ -261,7 +262,29 @@ class ExpressionAnalyzerMixin(
         previous_expected = self._expected_expression_type
         setattr(self, "_expected_expression_type", None)
         try:
-            operand_types = [self._node_type(self._safe_visit(operand)) for operand in node.children]
+            variables = self._written_constant_symbols(node.children)
+            operand_types = []
+            previous = None
+            continuation: bool | None = True
+            for index, operand in enumerate(node.children):
+                before = [symbol.compile_time_integer for symbol in variables] if continuation is not True else None
+                visited = self._safe_visit(operand)
+                operand_types.append(self._node_type(visited))
+                current = self._constant_integer(visited)  # type: ignore[attr-defined]
+                if before is not None:
+                    for symbol, original in zip(variables, before, strict=True):
+                        if continuation is False or symbol.compile_time_integer != original:
+                            symbol.compile_time_integer = original if continuation is False else None
+                if index:
+                    comparison = self._known_ordered_comparison(previous, current, node.value[index - 1])  # type: ignore[attr-defined]
+                    continuation = (
+                        False
+                        if continuation is False or comparison is False
+                        else None
+                        if continuation is None or comparison is None
+                        else True
+                    )
+                previous = current
         finally:
             self._expected_expression_type = previous_expected
         operator_tokens = node.metadata["operator_tokens"]
@@ -553,6 +576,7 @@ class ExpressionAnalyzerMixin(
             self._raise_error(f"Cannot assign to constant variable '{left.value}'", left)
         if isinstance(symbol, VariableSymbol):
             symbol.reassigned = True
+        self._reject_captured_assignment(str(left.value), left)
         if getattr(symbol, "codegen_name", None) is not None:
             left.metadata["codegen_name"] = symbol.codegen_name
         assignment_operator = node.token.value if node.token is not None else "="
@@ -560,6 +584,8 @@ class ExpressionAnalyzerMixin(
             self._raise_error("Cannot initialize an initialized variable with '='", node)
         if assignment_operator == ":=" and not symbol.is_initialized:
             self._raise_error("Cannot reassign an uninitialized variable with ':='", node)
+        if isinstance(symbol, VariableSymbol):
+            self._track_receiver_aliases([(symbol, right)])
         right_type = self._node_type(right)
         if (
             isinstance(symbol, VariableSymbol)
@@ -627,6 +653,10 @@ class ExpressionAnalyzerMixin(
             self._expected_expression_type = previous_expected
         value_type = self._node_type(value)
         if isinstance(value_type, ResultType):
+            failure_frames = getattr(self, "_try_failure_frames", ())
+            if failure_frames:
+                symbols, failures = failure_frames[-1]
+                failures.append([symbol.compile_time_integer for symbol in symbols])
             if not self._function_return_types or not isinstance(self._function_return_types[-1], ResultType):
                 self._raise_error(
                     "try expression requires enclosing function to return Result",
@@ -702,7 +732,7 @@ class ExpressionAnalyzerMixin(
             return_type = self._annotation_type(declaration.return_type, declaration.return_type_name)
         previous_scope = self.current_scope
         previous_loop_depth = self._loop_depth
-        self._enter_scope()
+        self._enter_scope().is_function = True
         for param, parameter_type in zip(declaration.params, parameters, strict=True):
             self.current_scope.define(
                 param.name, VariableSymbol(param.name, parameter_type, is_mutable=True, is_initialized=True)
@@ -863,6 +893,18 @@ class ExpressionAnalyzerMixin(
         """Validate a call against its function signature."""
         self._bind_call_arguments(node, signature, bound=bound, require_named=require_named)
 
+    def _call_argument_needs_visit(self, node: ASTNode, expected: SemanticType | None) -> bool:
+        if node.type == ASTType.JUNCTION_LITERAL or id(node) not in self.node_types:
+            return True
+        if node.type != ASTType.CALL_EXPRESSION or node.value not in {"Ok", "Err"}:
+            return False
+        symbol = node.metadata.get("resolved_symbol")
+        if not isinstance(symbol, FunctionSymbol) or not symbol.is_builtin:
+            return False
+        # Result constructors need the expected type of the inactive variant, too.
+        result_context = self._nested_result_context(expected)
+        return result_context is not None and self._node_type(node) != result_context
+
     def _bind_call_arguments(
         self,
         node: ASTNode,
@@ -882,16 +924,48 @@ class ExpressionAnalyzerMixin(
         arguments = []
         position = 0
         for child in node.children:
+            if child.type == ASTType.SPREAD_EXPRESSION:
+                if not isinstance(self._node_type(child), TupleType):
+                    source = child.children[0]
+                    previous = self._expected_expression_type
+                    spread_expected: SemanticType | None = (
+                        TupleType(tuple(parameters[position : position + len(source.children)]))
+                        if source.type == ASTType.TUPLE_LITERAL
+                        else None
+                    )
+                    self._expected_expression_type = spread_expected  # type: ignore[assignment]
+                    self._declare_wide_literal(child, spread_expected)
+                    try:
+                        self._safe_visit(child)
+                    finally:
+                        self._expected_expression_type = previous
+                self._contextualize_spread_literals(child, parameters, position)  # type: ignore[attr-defined]
+                arguments.extend(self._call_spread_items(child))  # type: ignore[attr-defined]
+                position += len(self._call_spread_items(child))  # type: ignore[attr-defined]
+                continue
             value = child.children[0] if child.type == ASTType.NAMED_ARGUMENT else child
             index = parameter_indices.get(str(child.value)) if child.type == ASTType.NAMED_ARGUMENT else position
             if child.type != ASTType.NAMED_ARGUMENT:
                 position += 1
             kind = parameters[index] if index is not None and index < len(parameters) else None
             arguments.append(
-                child
-                if value.type == ASTType.CALL_EXPRESSION and "resolved_type_arguments" in value.metadata
-                else self._visit_expecting(child, kind)
+                self._visit_expecting(child, kind) if self._call_argument_needs_visit(value, kind) else child
             )
+            if index is not None and index < len(parameters):
+                if value.type in {
+                    ASTType.TUPLE_LITERAL,
+                    ASTType.LIST_LITERAL,
+                    ASTType.ARRAY_LITERAL,
+                    ASTType.MAP_LITERAL,
+                }:
+                    wrapper = ASTNode(type=ASTType.TUPLE_LITERAL, children=[value], token=value.token)
+                    spread = ASTNode(type=ASTType.SPREAD_EXPRESSION, children=[wrapper], token=value.token)
+                    self._contextualize_spread_literals(spread, (parameters[index],), 0)  # type: ignore[attr-defined]
+                else:
+                    self._contextualize_integer_literal(value, parameters[index])  # type: ignore[attr-defined]
+        if any(child.metadata.get("invalid_spread") for child in node.children):
+            # The number of arguments is unknown, and the spread is already reported.
+            return arguments
         bound_arguments: list[ASTNode | None] = [None] * len(parameters)
         supplied = [False] * len(parameters)
         source_indices: list[int] = []

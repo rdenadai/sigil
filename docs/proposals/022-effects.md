@@ -291,13 +291,11 @@ Calls through mutable callable bindings
 that may be reassigned currently require explicit arguments: the compiler
 conservatively rejects omitted defaults rather than using a stale target's
 defaults. The same rule applies to qualified writes on imported callable
-members and to immutable aliases of a reassigned binding. Operations returning `complex`, including
-`Option`, `Result`, or tuple payloads containing it, require a by-value CPS
-representation; the ordinary backend uses a pointer and cannot safely clone
-it. They produce a codegen error until that representation is available.
-`union` operation results, including unions nested in `Option`, `Result`, or
-tuples, produce a codegen error, not a runtime trap, until managed union ownership and function annotations are
-complete ([SEP-016](016-records.md)). A failing iterator inside a handler clause
+members and to immutable aliases of a reassigned binding. Selected operations
+and returns support `complex` and unions, including selected nested `Option`,
+`Result`, tuple, and record payloads, using clone-safe CPS representations.
+Other combinations remain unsupported; see the coverage limits in
+[SEP-033](033-surface-ergonomics.md#partial-effect-integration). A failing iterator inside a handler clause
 releases the values owned by that clause before the error propagates. Async Task integration belongs to SEP-023.
 Keep this SEP partial until the remaining synchronous shapes have native
 coverage.

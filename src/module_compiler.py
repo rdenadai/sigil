@@ -578,7 +578,7 @@ def _propagate_module_specializations(graph: ModuleGraph, analyses: dict[str, An
                     if isinstance(receiver_symbol, ClassSymbol):
                         method_owner_symbol = (
                             receiver_symbol
-                            if method_owner_name == receiver_symbol.name
+                            if method_owner_name in {None, receiver_symbol.name, receiver_symbol.codegen_name}
                             else receiver_symbol.base_symbols.get(method_owner_name)
                         )
                         if method_owner_symbol is not None:

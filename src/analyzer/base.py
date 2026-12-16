@@ -120,6 +120,7 @@ class AnalyzerBase(NodeVisitor):
         self._constructor_initialized_fields: set[str] | None = None
         self._constructor_assigned_fields: set[str] | None = None
         self._constructor_explicit_fields: set[str] | None = None
+        self._receiver_aliases: dict[int, VariableSymbol] = {}
         self._checking_assignment_target = False
         self._loop_depth = 0
         self._class_stack: list[Any] = []
@@ -131,6 +132,7 @@ class AnalyzerBase(NodeVisitor):
         self._protocol_self_type: SemanticType | None = None
         self._protocol_associated_types: tuple[str, ...] = ()
         self._top_level_compile_time_values: dict[str, int] = {}
+        self._signature_constants: dict[str, int] | None = None
         self._deferred_generic_collection_checks: list[tuple[ASTNode, dict[str, SemanticType], ASTNode]] = []
         self._deferred_generic_class_checks: list[tuple[ClassSymbol, dict[str, SemanticType], ASTNode]] = []
         self._effect_operations: dict[str, dict[str, tuple[tuple[SemanticType, ...], SemanticType]]] = {}
@@ -618,8 +620,6 @@ class AnalyzerBase(NodeVisitor):
                 return TupleType((args[0],), variadic=True)
             if any(argument == ELLIPSIS for argument in args):
                 self._raise_error("Tuple ellipsis must be the final type argument", node)
-            if not args:
-                self._raise_error("Tuple type expects at least one element type", node)
             return TupleType(args, variadic=False)
         if name == "option" and len(args) == 1:
             return OptionType(args[0])
@@ -849,7 +849,9 @@ class AnalyzerBase(NodeVisitor):
                 element = target.elements[0]
                 if value.variadic:
                     return self._is_assignable(element, value.elements[0], node)
-                return all(self._is_assignable(element, actual, node) for actual in value.elements)
+                return bool(value.elements) and all(
+                    self._is_assignable(element, actual, node) for actual in value.elements
+                )
             return (
                 not value.variadic
                 and len(target.elements) == len(value.elements)
@@ -882,7 +884,7 @@ class AnalyzerBase(NodeVisitor):
         return can_assign(target, value)
 
     def _validate_hashable_key(self, semantic_type: SemanticType, node: ASTNode | None = None) -> None:
-        if isinstance(semantic_type, JunctionType):
+        if isinstance(semantic_type, (JunctionType, UnionType)):
             for member in semantic_type.members:
                 self._validate_hashable_key(member, node)
             return
@@ -892,6 +894,9 @@ class AnalyzerBase(NodeVisitor):
             self._validate_hashable_key(semantic_type.element, node)
         elif isinstance(semantic_type, OptionType):
             self._validate_hashable_key(semantic_type.inner, node)
+        elif isinstance(semantic_type, ResultType):
+            self._validate_hashable_key(semantic_type.success, node)
+            self._validate_hashable_key(semantic_type.error, node)
         elif isinstance(semantic_type, TupleType):
             for element in semantic_type.elements:
                 self._validate_hashable_key(element, node)
@@ -1263,6 +1268,11 @@ class AnalyzerBase(NodeVisitor):
         elif node.type == ASTType.TERNARY_EXPRESSION:
             for branch in node.children[1:]:
                 self._declare_wide_literal(branch, kind)
+        elif node.type == ASTType.SPREAD_EXPRESSION:
+            self._declare_wide_literal(node.children[0], kind)
+        elif node.type == ASTType.TUPLE_LITERAL and isinstance(kind, TupleType):
+            for child, element in zip(node.children, kind.elements):
+                self._declare_wide_literal(child, element)
         elif node.type == ASTType.JUNCTION_LITERAL and isinstance(kind, JunctionType):
             members = kind.members * len(node.children) if len(kind.members) == 1 else kind.members
             for child, member in zip(node.children, members):
@@ -1287,15 +1297,23 @@ class AnalyzerBase(NodeVisitor):
         try:
             return self.visit(node)
         except SemanticError as error:
-            self.diagnostics.append(error)
-            self._error_nodes.add(id(node))
-            self._record_type(node, UnknownType(error.message))
+            self._record_semantic_error(node, error)
             return node
+
+    def _record_semantic_error(self, node: ASTNode, error: SemanticError) -> None:
+        self.diagnostics.append(error)
+        self._error_nodes.add(id(node))
+        self._record_type(node, UnknownType(error.message))
 
     def _enter_scope(self) -> SymbolTable:
         self.current_scope = self.current_scope.child()
         self.scopes.append(self.current_scope)
         return self.current_scope
+
+    def _reject_captured_assignment(self, name: str, node: ASTNode) -> None:
+        """A function captures by value, so an assignment would change only its copy."""
+        if self.current_scope.captures(name):
+            self._raise_error(f"Cannot assign to captured variable '{name}'", node)
 
     def _leave_scope(self, previous_scope: SymbolTable) -> None:
         self.current_scope = previous_scope

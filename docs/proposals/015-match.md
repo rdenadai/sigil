@@ -38,13 +38,15 @@ block.
 ## Edge cases
 
 - The wildcard `_` must be the final arm; non-final `_` is rejected.
+- The final arm must be an unguarded `_`, an irrefutable tuple pattern,
+  or a rest-only list pattern. See [SEP-033](033-surface-ergonomics.md).
 - Identifier patterns bind the matched value into the arm body and
   any guard on the same arm.
 - OR-pattern alternatives must define the same bindings with the same types.
 - A pattern name cannot be bound more than once in one arm.
 - Range endpoints must be integer constants matching the subject type, and
   the start cannot exceed the end.
-- Struct fields must be unique and must exist on the matched class; omitted
+- Struct fields must be unique and must exist on the matched class or nominal record; omitted
   fields are allowed.
 - An unguarded irrefutable pattern makes all following arms unreachable.
 - `match` statements discard arm results. Use `return match value:` when a

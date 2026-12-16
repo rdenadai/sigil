@@ -58,14 +58,7 @@ class DispatchCPSCodegenMixin(DispatchFrameCPSCodegenMixin):
         return clauses or None
 
     def _cps_dispatch_layouts(self, node, signature):
-        effects = set(signature.effects)
-        for child in self._nodes(node.children[1:]):
-            if child.type == ASTType.PERFORM_EXPRESSION:
-                effects.add(str(child.metadata.get("resolved_effect", child.value[0])))
-            elif child.type in {ASTType.CALL_EXPRESSION, ASTType.CLASS_MEMBER_ACCESS}:
-                called = self._cps_effectful_call(child)
-                if called is not None:
-                    effects |= called.effects
+        effects = signature.effects | self._cps_clause_outward_effects(node.children[1:])
         return {
             (name, operation): layout
             for name in sorted(effects - {"Blocking"})

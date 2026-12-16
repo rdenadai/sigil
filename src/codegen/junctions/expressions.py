@@ -24,6 +24,7 @@ from src.analyzer.types import (
     NONE,
     OptionType,
     ProtocolType,
+    RecordType,
     ResultType,
     JunctionType,
     SemanticType,
@@ -36,6 +37,8 @@ from src.parser.schema import ASTNode, ASTType
 
 
 class JunctionCodegenMixin:
+    _junction_retype_callbacks: dict[tuple[SemanticType, SemanticType, bool], ir.Function]
+
     @staticmethod
     def _member_access_returns_call(node: ASTNode) -> bool:
         member = node
@@ -58,7 +61,7 @@ class JunctionCodegenMixin:
             or self._junction_member_write_result_owned(node)
         )
 
-    def _emit_assignment(self, node: ASTNode) -> ir.Value:
+    def _emit_assignment(self, node: ASTNode, *, discard: bool = False) -> ir.Value:
         if node.metadata.get("junction_member_write_plan"):
             target = node.children[0]
             source_node = target.metadata.get("junction_receiver_expression")
@@ -85,7 +88,7 @@ class JunctionCodegenMixin:
                         self._local_semantic_types[name] = old_type
                     self._release_managed(source, source_type)
             return self._emit_junction_member_write(node)
-        return super()._emit_assignment(node)
+        return super()._emit_assignment(node, discard=discard)
 
     def _llvm_type(self, semantic_type: object, *, length: int | None = None) -> ir.Type:
         if isinstance(semantic_type, JunctionType):
@@ -240,7 +243,11 @@ class JunctionCodegenMixin:
             if node.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS, ASTType.ASSIGNMENT_EXPRESSION} or (
                 self._junction_member_expression_owned(node)
             ):
-                self._release_managed(value, semantic_type)
+                if node.metadata.get("owned_typeops_result"):
+                    self._release_expression_temporary(value, semantic_type)  # type: ignore[attr-defined]
+                    node.metadata.pop("owned_typeops_result", None)
+                else:
+                    self._release_managed(value, semantic_type)
             return self._builder.trunc(result, ir.IntType(1), name="junction_condition")
         if node.type == ASTType.JUNCTION_LITERAL:
             if isinstance(expected_type, OptionType):
@@ -323,8 +330,17 @@ class JunctionCodegenMixin:
         self._builder.store(source, slot)
         self._locals[name] = slot
         self._local_semantic_types[name] = source_type
+        if node.metadata.get("junction_scalar_receiver_distributed") and not self._junction_expression_is_borrowed(
+            source_node
+        ):
+            if not any(value is source for value, _ in getattr(self, "_expression_temporaries", ())):
+                self._track_expression_temporary(source, source_type)
         try:
-            result = super()._emit_expression(node, expected_type)
+            result = (
+                self._emit_scalar_receiver_distributed_method(node)
+                if node.metadata.get("junction_scalar_receiver_distributed")
+                else super()._emit_expression(node, expected_type)
+            )
         finally:
             if previous_slot is None:
                 self._locals.pop(name, None)
@@ -415,10 +431,13 @@ class JunctionCodegenMixin:
         value = ir.Constant(ir.IntType(8), 0) if value_type == NONE else self._emit_expression(value_node, value_type)
         if self._type_ops_contains_complex(value_type):
             source_value = value
-            value = self._copy_typeops_value(value, value_type, track=True)
+            value = self._acquire_value(value, value_type, track=True)  # type: ignore[attr-defined]
             node.metadata["owned_typeops_result"] = True
             if value_node.metadata.get("owned_typeops_result"):
                 self._release_expression_temporary(source_value, value_type)
+            elif self._is_raw_typeops_literal(value_node):  # type: ignore[attr-defined]
+                self._release_raw_typeops_argument(value_node, source_value, value_type)  # type: ignore[attr-defined]
+                getattr(self, "_pending_tuple_owners", {}).pop(id(value_node), None)
         source_slot = self._entry_alloca(
             ir.IntType(8) if value_type == NONE else self._llvm_type(value_type), "junction_write_value"
         )
@@ -654,7 +673,7 @@ class JunctionCodegenMixin:
             finally:
                 self._builder = previous_builder
         if self._type_ops_contains_complex(field_type):
-            value = self._copy_typeops_value(value, field_type, builder)
+            value = self._acquire_value(value, field_type, builder)  # type: ignore[attr-defined]
         if value.type != target_llvm_type:
             if isinstance(value.type, ir.IntType) and isinstance(target_llvm_type, ir.IntType):
                 value = (
@@ -947,7 +966,7 @@ class JunctionCodegenMixin:
             else:
                 value = self._emit_expression(operation, result_type)
             if self._type_ops_contains_complex(result_type):
-                value = self._copy_typeops_value(value, result_type, self._builder)
+                value = self._acquire_value(value, result_type)  # type: ignore[attr-defined]
             destination = self._builder.bitcast(function.args[1], self._llvm_type(result_type).as_pointer())
             self._builder.store(value, destination)
             self._builder.ret_void()
@@ -985,7 +1004,11 @@ class JunctionCodegenMixin:
         true_value = self._coerce_ternary_value(true_value, true_node, semantic_type)
         if self._type_ops_contains_complex(semantic_type):
             if not true_owned:
-                true_value = self._copy_typeops_value(true_value, semantic_type)
+                original = true_value
+                true_value = self._acquire_value(true_value, semantic_type)  # type: ignore[attr-defined]
+                if self._is_raw_typeops_literal(true_node):  # type: ignore[attr-defined]
+                    self._release_raw_typeops_argument(true_node, original, semantic_type)  # type: ignore[attr-defined]
+                    getattr(self, "_pending_tuple_owners", {}).pop(id(true_node), None)
         elif not true_retyped and self._junction_expression_is_borrowed(true_node):
             self._retain_managed(true_value, semantic_type)
         for temporary, temporary_type in reversed(getattr(self, "_expression_temporaries", ())[previous_temporaries:]):
@@ -1003,7 +1026,11 @@ class JunctionCodegenMixin:
         false_value = self._coerce_ternary_value(false_value, false_node, semantic_type)
         if self._type_ops_contains_complex(semantic_type):
             if not false_owned:
-                false_value = self._copy_typeops_value(false_value, semantic_type)
+                original = false_value
+                false_value = self._acquire_value(false_value, semantic_type)  # type: ignore[attr-defined]
+                if self._is_raw_typeops_literal(false_node):  # type: ignore[attr-defined]
+                    self._release_raw_typeops_argument(false_node, original, semantic_type)  # type: ignore[attr-defined]
+                    getattr(self, "_pending_tuple_owners", {}).pop(id(false_node), None)
         elif not false_retyped and self._junction_expression_is_borrowed(false_node):
             self._retain_managed(false_value, semantic_type)
         for temporary, temporary_type in reversed(getattr(self, "_expression_temporaries", ())[previous_temporaries:]):
@@ -1018,6 +1045,8 @@ class JunctionCodegenMixin:
         if self._type_ops_contains_complex(semantic_type):
             node.metadata["owned_typeops_result"] = True
             self._track_expression_temporary(result, semantic_type)
+        else:
+            node.metadata.pop("owned_typeops_result", None)
         return result
 
     def _emit_distributed_binary(self, node: ASTNode, left_type, right_type) -> ir.Value:
@@ -1182,7 +1211,7 @@ class JunctionCodegenMixin:
             else:
                 value = self._emit_expression(operation, result_type)
             if self._type_ops_contains_complex(result_type):
-                value = self._copy_typeops_value(value, result_type, self._builder)
+                value = self._acquire_value(value, result_type)  # type: ignore[attr-defined]
             destination = self._builder.bitcast(function.args[2], self._llvm_type(result_type).as_pointer())
             self._builder.store(value, destination)
             self._builder.ret_void()
@@ -1570,8 +1599,11 @@ class JunctionCodegenMixin:
         return witness
 
     def _emit_junction_member_retype_callback(
-        self, source_type: SemanticType, target_type: SemanticType
+        self, source_type: SemanticType, target_type: SemanticType, *, preserve_frozen: bool = False
     ) -> ir.Function:
+        key = (source_type, target_type, preserve_frozen)
+        if key in self._junction_retype_callbacks:
+            return self._junction_retype_callbacks[key]
         pointer = ir.IntType(8).as_pointer()
         index = getattr(self, "_junction_retype_callback_index", 0)
         self._junction_retype_callback_index = index + 1
@@ -1580,11 +1612,20 @@ class JunctionCodegenMixin:
             ir.FunctionType(ir.VoidType(), (pointer, pointer)),
             name=f".sigil.junction.retype.{index}",
         )
+        self._junction_retype_callbacks[key] = callback
         builder = ir.IRBuilder(callback.append_basic_block("entry"))
+        if source_type == target_type:
+            copy = self._emit_type_ops_callbacks(target_type)[0]
+            builder.call(copy, (callback.args[1], callback.args[0]))
+            builder.ret_void()
+            return callback
         source = builder.load(builder.bitcast(callback.args[0], self._llvm_type(source_type).as_pointer()))
         protocol_type = target_type
         while isinstance(protocol_type, OptionType):
             protocol_type = protocol_type.inner
+        record_type = source_type
+        while isinstance(record_type, OptionType):
+            record_type = record_type.inner
         success_type = source_type.success if isinstance(source_type, ResultType) else None
         while isinstance(success_type, OptionType):
             success_type = success_type.inner
@@ -1592,6 +1633,7 @@ class JunctionCodegenMixin:
         while isinstance(protocol_success, OptionType):
             protocol_success = protocol_success.inner
         owns_protocol_snapshot = False
+        owns_tuple_conversion = False
         if isinstance(source_type, IteratorType) and isinstance(target_type, IteratorType):
             element_convert = self._emit_junction_member_retype_callback(source_type.element, target_type.element)
             trampoline = ir.Function(
@@ -1618,19 +1660,24 @@ class JunctionCodegenMixin:
             )
         elif isinstance(source_type, MapType) and isinstance(target_type, MapType):
             key_convert = (
-                self._emit_junction_member_retype_callback(source_type.key, target_type.key).bitcast(pointer)
+                self._emit_junction_member_retype_callback(
+                    source_type.key, target_type.key, preserve_frozen=preserve_frozen
+                ).bitcast(pointer)
                 if source_type.key != target_type.key
                 else ir.Constant(pointer, None)
             )
             value_convert = (
-                self._emit_junction_member_retype_callback(source_type.value, target_type.value).bitcast(pointer)
+                self._emit_junction_member_retype_callback(
+                    source_type.value, target_type.value, preserve_frozen=preserve_frozen
+                ).bitcast(pointer)
                 if source_type.value != target_type.value
                 else ir.Constant(pointer, None)
             )
-            runtime = self.module.globals.get("sigil_map_retype") or ir.Function(
+            runtime_name = "sigil_map_retype_preserving" if preserve_frozen else "sigil_map_retype"
+            runtime = self.module.globals.get(runtime_name) or ir.Function(
                 self.module,
                 ir.FunctionType(pointer, (pointer, pointer, pointer, pointer, pointer)),
-                name="sigil_map_retype",
+                name=runtime_name,
             )
             converted = builder.call(
                 runtime,
@@ -1643,17 +1690,24 @@ class JunctionCodegenMixin:
                 ),
             )
         elif isinstance(source_type, ArrayType) and isinstance(target_type, ArrayType):
-            convert = self._emit_junction_member_retype_callback(source_type.element, target_type.element)
-            runtime = self.module.globals.get("sigil_array_retype") or ir.Function(
-                self.module, ir.FunctionType(pointer, (pointer, pointer, pointer)), name="sigil_array_retype"
+            convert = self._emit_junction_member_retype_callback(
+                source_type.element, target_type.element, preserve_frozen=preserve_frozen
+            )
+            runtime_name = "sigil_array_retype_preserving" if preserve_frozen else "sigil_array_retype"
+            runtime = self.module.globals.get(runtime_name) or ir.Function(
+                self.module, ir.FunctionType(pointer, (pointer, pointer, pointer)), name=runtime_name
             )
             converted = builder.call(
                 runtime,
                 (source, self._type_ops_descriptor(target_type.element).bitcast(pointer), convert.bitcast(pointer)),
             )
         elif isinstance(source_type, CollectionType) and isinstance(target_type, CollectionType):
-            convert = self._emit_junction_member_retype_callback(source_type.element, target_type.element)
+            convert = self._emit_junction_member_retype_callback(
+                source_type.element, target_type.element, preserve_frozen=preserve_frozen
+            )
             runtime_name = "sigil_set_retype" if source_type.name.startswith("set[") else "sigil_list_retype"
+            if preserve_frozen:
+                runtime_name += "_preserving"
             runtime = self.module.globals.get(runtime_name) or ir.Function(
                 self.module, ir.FunctionType(pointer, (pointer, pointer, pointer)), name=runtime_name
             )
@@ -1665,6 +1719,55 @@ class JunctionCodegenMixin:
                     convert.bitcast(pointer),
                 ),
             )
+        elif (
+            isinstance(source_type, ResultType)
+            and isinstance(target_type, ResultType)
+            and (
+                self._protocol_value_type(protocol_success)  # type: ignore[attr-defined]
+                and (
+                    isinstance(success_type, RecordType)
+                    or isinstance(success_type, GenericType)
+                    and isinstance(success_type.base, RecordType)
+                )
+                or self._protocol_value_type(target_type.error)  # type: ignore[attr-defined]
+                and (
+                    isinstance(source_type.error, RecordType)
+                    or isinstance(source_type.error, GenericType)
+                    and isinstance(source_type.error.base, RecordType)
+                )
+            )
+        ):
+            success_callback = self._emit_junction_member_retype_callback(
+                source_type.success, target_type.success, preserve_frozen=preserve_frozen
+            )
+            error_callback = self._emit_junction_member_retype_callback(
+                source_type.error, target_type.error, preserve_frozen=preserve_frozen
+            )
+            tag = builder.extract_value(source, 0)
+            success_block = callback.append_basic_block("record_result_success")
+            error_block = callback.append_basic_block("record_result_error")
+            merge_block = callback.append_basic_block("record_result_merge")
+            builder.cbranch(builder.icmp_unsigned("==", tag, ir.Constant(tag.type, 1)), success_block, error_block)
+            incoming = []
+            for block, index, source_kind, target_kind, convert in (
+                (success_block, 1, source_type.success, target_type.success, success_callback),
+                (error_block, 2, source_type.error, target_type.error, error_callback),
+            ):
+                builder.position_at_end(block)
+                source_slot = builder.alloca(self._llvm_type(source_kind))
+                target_slot = builder.alloca(self._llvm_type(target_kind))
+                builder.store(builder.extract_value(source, index), source_slot)
+                builder.call(convert, (builder.bitcast(source_slot, pointer), builder.bitcast(target_slot, pointer)))
+                result = ir.Constant(self._llvm_type(target_type), None)
+                result = builder.insert_value(result, tag, 0)
+                result = builder.insert_value(result, builder.load(target_slot), index)
+                incoming.append((result, builder.block))
+                builder.branch(merge_block)
+            builder.position_at_end(merge_block)
+            converted = builder.phi(self._llvm_type(target_type))
+            for result, block in incoming:
+                converted.add_incoming(result, block)
+            owns_tuple_conversion = True
         elif (
             isinstance(source_type, ResultType)
             and isinstance(target_type, ResultType)
@@ -1715,10 +1818,63 @@ class JunctionCodegenMixin:
             converted = builder.phi(self._llvm_type(target_type))
             converted.add_incoming(success, success_block)
             converted.add_incoming(failure, error_block)
+        elif (
+            isinstance(source_type, OptionType)
+            and isinstance(target_type, OptionType)
+            and (
+                isinstance(record_type, RecordType)
+                or isinstance(record_type, GenericType)
+                and isinstance(record_type.base, RecordType)
+            )
+            and self._protocol_value_type(protocol_type)  # type: ignore[attr-defined]
+        ):
+            convert = self._emit_junction_member_retype_callback(
+                source_type.inner, target_type.inner, preserve_frozen=preserve_frozen
+            )
+            source_slot = builder.alloca(self._llvm_type(source_type.inner))
+            target_slot = builder.alloca(self._llvm_type(target_type.inner))
+            some = callback.append_basic_block("record_option_some")
+            none = callback.append_basic_block("record_option_none")
+            merge = callback.append_basic_block("record_option_merge")
+            present = builder.extract_value(source, 0)
+            builder.cbranch(present, some, none)
+            builder.position_at_end(some)
+            builder.store(builder.extract_value(source, 1), source_slot)
+            builder.call(convert, (builder.bitcast(source_slot, pointer), builder.bitcast(target_slot, pointer)))
+            option = ir.Constant(self._llvm_type(target_type), None)
+            option = builder.insert_value(option, present, 0)
+            option = builder.insert_value(option, builder.load(target_slot), 1)
+            some_end = builder.block
+            builder.branch(merge)
+            builder.position_at_end(none)
+            none_end = builder.block
+            builder.branch(merge)
+            builder.position_at_end(merge)
+            converted = builder.phi(self._llvm_type(target_type))
+            converted.add_incoming(option, some_end)
+            converted.add_incoming(ir.Constant(self._llvm_type(target_type), None), none_end)
+            owns_tuple_conversion = True
+        elif self._protocol_value_type(protocol_type) and (  # type: ignore[attr-defined]
+            isinstance(source_type, RecordType)
+            or isinstance(source_type, GenericType)
+            and isinstance(source_type.base, RecordType)
+        ):
+            node = ASTNode(type=ASTType.IDENTIFIER, value="$record_retype")
+            self._analysis["node_types"][id(node)] = source_type  # type: ignore[attr-defined]
+            previous_builder, previous_defaults = self._builder, self._default_values  # type: ignore[has-type]
+            self._builder = builder
+            self._default_values = {**previous_defaults, str(node.value): source}
+            try:
+                converted = self._emit_protocol_value(node, protocol_type)  # type: ignore[attr-defined]
+                builder = self._builder
+                owns_protocol_snapshot = True
+            finally:
+                self._builder, self._default_values = previous_builder, previous_defaults
+                self._analysis["node_types"].pop(id(node), None)  # type: ignore[attr-defined]
         elif self._protocol_value_type(protocol_type):
             class_type = source_type
             payload = source
-            option_layers: list[tuple[OptionType, ir.Value]] = []
+            option_layers = []
             option_type = target_type
             while isinstance(option_type, OptionType) and isinstance(class_type, OptionType):
                 option_layers.append((option_type, builder.extract_value(payload, 0)))
@@ -1726,7 +1882,7 @@ class JunctionCodegenMixin:
                 option_type = option_type.inner
                 class_type = class_type.inner
             if not option_layers and isinstance(class_type, (ClassType, GenericType)):
-                payload = self._copy_typeops_value(payload, class_type, builder)
+                payload = self._snapshot_typeops_value(payload, class_type, builder)  # type: ignore[attr-defined]
                 thaw = self.module.globals.get("sigil_class_thaw_owned_snapshot") or ir.Function(
                     self.module, ir.FunctionType(ir.VoidType(), (pointer,)), name="sigil_class_thaw_owned_snapshot"
                 )
@@ -1740,16 +1896,57 @@ class JunctionCodegenMixin:
                 option = ir.Constant(self._llvm_type(layer_type), None)
                 option = builder.insert_value(option, present, 0)
                 converted = builder.insert_value(option, converted, 1)
+        elif (
+            isinstance(source_type, TupleType)
+            and isinstance(target_type, TupleType)
+            and not source_type.variadic
+            and target_type.variadic
+        ):
+            previous_builder = self._builder
+            self._builder = builder
+            try:
+                converted = self._fixed_to_variadic_tuple(source, source_type, target_type)  # type: ignore[attr-defined]
+                builder = self._builder
+                owns_tuple_conversion = True
+            finally:
+                self._builder = previous_builder
+        elif source_type != target_type and (
+            isinstance(target_type, OptionType)
+            or isinstance(source_type, ResultType)
+            and isinstance(target_type, ResultType)
+            or isinstance(source_type, TupleType)
+            and isinstance(target_type, TupleType)
+            and source_type.variadic == target_type.variadic
+        ):
+            previous_builder = self._builder
+            self._builder = builder
+            try:
+                converted = self._prepare_destructuring_assignment_value(source, source_type, target_type)  # type: ignore[attr-defined]
+                builder = self._builder
+                owns_tuple_conversion = True
+            finally:
+                self._builder = previous_builder
+        elif isinstance(source_type, JunctionType) and isinstance(target_type, JunctionType):
+            previous_builder = self._builder
+            self._builder = builder
+            try:
+                converted = self._emit_junction_retype(source, source_type, target_type)
+            finally:
+                self._builder = previous_builder
         else:
             converted = self._coerce_junction_argument(builder, source, source_type, target_type)
-        if isinstance(target_type, OptionType) and self._type_ops_copy_owns(target_type):
-            converted = self._copy_typeops_value(converted, target_type, builder)
-        if isinstance(target_type, ResultType) and (
-            self._type_ops_copy_owns(target_type) or STRING in {target_type.success, target_type.error}
+        if target_type == STRING:
+            converted = self._snapshot_typeops_value(converted, target_type, builder)  # type: ignore[attr-defined]
+        if isinstance(target_type, OptionType) and self._type_ops_copy_owns(target_type) and not owns_tuple_conversion:
+            converted = self._snapshot_typeops_value(converted, target_type, builder)  # type: ignore[attr-defined]
+        if (
+            isinstance(target_type, ResultType)
+            and not owns_tuple_conversion
+            and (self._type_ops_copy_owns(target_type) or STRING in {target_type.success, target_type.error})
         ):
-            converted = self._copy_typeops_value(converted, target_type, builder)
-        if isinstance(target_type, TupleType):
-            converted = self._copy_typeops_value(converted, target_type, builder)
+            converted = self._snapshot_typeops_value(converted, target_type, builder)  # type: ignore[attr-defined]
+        if isinstance(target_type, TupleType) and not owns_tuple_conversion:
+            converted = self._snapshot_typeops_value(converted, target_type, builder)  # type: ignore[attr-defined]
         if (
             (
                 isinstance(source_type, ClassType)
@@ -1831,15 +2028,48 @@ class JunctionCodegenMixin:
         junction = self._builder.call(runtime, (mode_value, item_pointer, ir.Constant(ir.IntType(64), len(members))))
         for value, member_type, release in members:
             if release:
-                if self._type_ops_contains_complex(member_type) and any(
-                    tracked_value is value for tracked_value, _ in getattr(self, "_expression_temporaries", ())
-                ):
+                if any(tracked_value is value for tracked_value, _ in getattr(self, "_expression_temporaries", ())):
                     self._release_expression_temporary(value, member_type)
                 else:
                     self._release_managed(value, member_type)
         return junction
 
     def _emit_builtin_print(self, node: ASTNode) -> ir.Value:
+        spread_arguments = node.metadata.get("builtin_spread_arguments")
+        if spread_arguments is not None:
+            argument_type = self._node_semantic_type(spread_arguments[0])  # type: ignore[attr-defined]
+            temporaries = []
+            values = []
+            position = 0
+            for source in node.children:
+                length = len(source.metadata["spread_items"]) if source.type == ASTType.SPREAD_EXPRESSION else 1
+                group = spread_arguments[position : position + length]
+                emitted, owned = self._emit_call_arguments(  # type: ignore[attr-defined]
+                    [source],
+                    group,
+                    argument_types=tuple(self._node_semantic_type(item) for item in group),  # type: ignore[attr-defined]
+                    source_indices=list(range(length)),
+                )
+                temporaries.extend(owned)
+                for value in emitted:
+                    if not any(tracked is value for tracked, _ in owned):
+                        value = self._acquire_value(value, argument_type)  # type: ignore[attr-defined]
+                        temporary = (value, argument_type)
+                        temporaries.append(temporary)
+                        self._track_expression_temporary(*temporary)  # type: ignore[attr-defined]
+                    values.append(value)
+                position += length
+            argument = ASTNode(type=ASTType.IDENTIFIER, value="$spread_print_value", token=node.token)
+            self._analysis["node_types"][id(argument)] = argument_type  # type: ignore[attr-defined]
+            previous_defaults = self._default_values  # type: ignore[has-type]
+            self._default_values = {**previous_defaults, str(argument.value): values[0]}
+            try:
+                result = self._emit_builtin_print(ASTNode(type=node.type, value=node.value, children=[argument]))
+            finally:
+                self._default_values = previous_defaults
+                self._analysis["node_types"].pop(id(argument), None)  # type: ignore[attr-defined]
+            self._release_call_temporaries(temporaries)  # type: ignore[attr-defined]
+            return result
         if len(node.children) != 1:
             raise self._error("print requires exactly one argument")
         semantic_type = self._node_semantic_type(node.children[0])
@@ -1859,7 +2089,12 @@ class JunctionCodegenMixin:
             or self._junction_member_expression_owned(node.children[0])
             or node.children[0].metadata.get("junction_member_write_result_owned")
         ):
-            self._release_managed(value, semantic_type)
+            if node.children[0].metadata.get("owned_typeops_result") or any(
+                tracked is value for tracked, _ in getattr(self, "_expression_temporaries", ())
+            ):
+                self._release_expression_temporary(value, semantic_type)  # type: ignore[attr-defined]
+            else:
+                self._release_managed(value, semantic_type)
         return result
 
     def _managed_runtime(self, semantic_type, operation: str):

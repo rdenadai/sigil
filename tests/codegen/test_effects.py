@@ -377,9 +377,10 @@ fn main() -> None:
         "Result[int32, union[int32, string]]",
         "tuple[int32, union[int32, string]]",
         "Option[tuple[int32, complex]]",
+        "union[int32, complex]",
     ],
 )
-def test_unsupported_effect_operation_result_is_reported_before_runtime_trap(result_type: str) -> None:
+def test_effect_operation_result_support_is_checked_before_runtime(result_type: str) -> None:
     source = """effect Choice:
     fn pick() -> RESULT_TYPE:
         ...
@@ -394,7 +395,25 @@ fn main() -> None:
     ast = Parser(Lexer("effects.sl", source.splitlines()).tokenize()).parse()
     analysis = SemanticAnalyzer(ast).analyze()
 
-    with pytest.raises(CodegenError, match="Continuation lowering is required for effectful function 'unused'"):
+    binding.parse_assembly(CodeGenerator(analysis).generate()).verify()
+
+
+def test_effect_operation_union_with_callable_member_is_gated() -> None:
+    # docs/examples/04-expert/20-effects.sl: an operation layout without value operations is rejected.
+    source = """effect Choice:
+    fn pick() -> Union[int32, Callable[int32, int32]]:
+        ...
+
+fn unused() -> int32 & {Choice}:
+    perform Choice.pick()
+    return 1
+
+fn main() -> None:
+    print('safe')
+"""
+    ast = Parser(Lexer("effects.sl", source.splitlines()).tokenize()).parse()
+    analysis = SemanticAnalyzer(ast).analyze()
+    with pytest.raises(CodegenError, match="Continuation lowering is required"):
         CodeGenerator(analysis).generate()
 
 
@@ -417,7 +436,7 @@ fn main() -> None:
     binding.parse_assembly(CodeGenerator(analysis).generate()).verify()
 
 
-def test_generic_effectful_function_rejects_unsupported_specialization() -> None:
+def test_generic_effectful_function_supports_complex_specialization() -> None:
     source = """effect Choice:
     fn pick() -> int32:
         ...
@@ -433,12 +452,11 @@ fn main() -> None:
 """
     ast = Parser(Lexer("effects.sl", source.splitlines()).tokenize()).parse()
     analysis = SemanticAnalyzer(ast).analyze()
-    with pytest.raises(CodegenError, match="Continuation lowering"):
-        CodeGenerator(analysis).generate()
+    binding.parse_assembly(CodeGenerator(analysis).generate()).verify()
 
 
 @pytest.mark.parametrize("value_type", ["complex", "Option[complex]"])
-def test_generic_effectful_capture_rejects_complex_specialization(value_type: str) -> None:
+def test_generic_effectful_capture_complex_specialization(value_type: str) -> None:
     source = """effect Choice:
     fn pick() -> int32:
         ...
@@ -456,13 +474,12 @@ fn main() -> None:
 """.replace("VALUE_TYPE", value_type)
     ast = Parser(Lexer("effects.sl", source.splitlines()).tokenize()).parse()
     analysis = SemanticAnalyzer(ast).analyze()
-    with pytest.raises(CodegenError, match="Continuation lowering"):
-        CodeGenerator(analysis).generate()
+    binding.parse_assembly(CodeGenerator(analysis).generate()).verify()
 
 
 @pytest.mark.parametrize("field_type", ["complex", "Option[complex]"])
 @pytest.mark.parametrize("payload", ["Box", "Option[Box]"])
-def test_effectful_record_containing_complex_is_rejected(field_type: str, payload: str) -> None:
+def test_effectful_record_containing_complex_specialization(field_type: str, payload: str) -> None:
     # docs/examples/04-expert/20-effects.sl: captured aggregate ABIs must be clone-safe.
     source = """effect Choice:
     fn pick() -> int32:
@@ -482,15 +499,14 @@ fn main() -> None:
 """.replace("FIELD", field_type).replace("PAYLOAD", payload)
     ast = Parser(Lexer("effects.sl", source.splitlines()).tokenize()).parse()
     analysis = SemanticAnalyzer(ast).analyze()
-    with pytest.raises(CodegenError, match="Continuation lowering"):
-        CodeGenerator(analysis).generate()
+    binding.parse_assembly(CodeGenerator(analysis).generate()).verify()
 
 
 @pytest.mark.parametrize(
     "result_type,answer", [("complex", "complex(1.0, 2.0)"), ("Option[complex]", "complex(1.0, 2.0)")]
 )
-def test_direct_handle_rejects_unsupported_operation_result(result_type: str, answer: str) -> None:
-    # docs/examples/04-expert/20-effects.sl: direct handles enforce the same operation ABI boundary.
+def test_direct_handle_complex_operation_result(result_type: str, answer: str) -> None:
+    # docs/examples/04-expert/20-effects.sl: unsupported aggregate ABIs remain gated.
     source = """effect Choice:
     fn pick() -> RESULT:
         ...
@@ -501,8 +517,7 @@ fn main() -> None:
 """.replace("RESULT", result_type).replace("ANSWER", answer)
     ast = Parser(Lexer("effects.sl", source.splitlines()).tokenize()).parse()
     analysis = SemanticAnalyzer(ast).analyze()
-    with pytest.raises(CodegenError, match="Continuation lowering"):
-        CodeGenerator(analysis).generate()
+    binding.parse_assembly(CodeGenerator(analysis).generate()).verify()
 
 
 def test_none_tail_perform_uses_declared_operation_argument_abi() -> None:
@@ -517,11 +532,12 @@ fn choose(text: string) -> None & {Choice}:
     ast = Parser(Lexer("effects.sl", source.splitlines()).tokenize()).parse()
     ir_text = CodeGenerator(SemanticAnalyzer(ast).analyze()).generate()
     binding.parse_assembly(ir_text).verify()
-    assert "insertvalue {i8*, i8*, {i1, i8*}}" in ir_text
+    (request,) = re.findall(r"alloca (%\"sigil\.frame\.\d+\")\n", ir_text)
+    assert f"{request} = type {{i8*, i8*, {{i1, i8*}}}}" in ir_text
 
 
-def test_effect_operation_record_containing_complex_is_rejected() -> None:
-    # docs/examples/04-expert/20-effects.sl: operation records cannot hide unsafe payloads.
+def test_effect_operation_record_containing_complex() -> None:
+    # docs/examples/04-expert/20-effects.sl: operation records preserve their payload ABI.
     source = """record Box:
     value: complex
 
@@ -539,12 +555,11 @@ fn main() -> None:
 """
     ast = Parser(Lexer("effects.sl", source.splitlines()).tokenize()).parse()
     analysis = SemanticAnalyzer(ast).analyze()
-    with pytest.raises(CodegenError, match="Continuation lowering"):
-        CodeGenerator(analysis).generate()
+    binding.parse_assembly(CodeGenerator(analysis).generate()).verify()
 
 
-def test_effectful_generic_record_containing_complex_is_rejected() -> None:
-    # docs/examples/04-expert/20-effects.sl: generic record fields must be clone-safe after specialization.
+def test_effectful_generic_record_containing_complex_compiles() -> None:
+    # docs/examples/04-expert/20-effects.sl: generic record fields are specialized before lowering.
     source = """record Box[T]:
     value: T
 
@@ -563,12 +578,11 @@ fn main() -> None:
 """
     ast = Parser(Lexer("effects.sl", source.splitlines()).tokenize()).parse()
     analysis = SemanticAnalyzer(ast).analyze()
-    with pytest.raises(CodegenError, match="Continuation lowering"):
-        CodeGenerator(analysis).generate()
+    binding.parse_assembly(CodeGenerator(analysis).generate()).verify()
 
 
-def test_effectful_local_complex_capture_is_rejected() -> None:
-    # docs/examples/04-expert/20-effects.sl: unsupported captured ABIs fail during codegen.
+def test_effectful_local_complex_capture_has_clone_callbacks() -> None:
+    # docs/examples/04-expert/20-effects.sl: local complex captures are copied into frames.
     source = """effect Choice:
     fn pick() -> int32:
         ...
@@ -586,13 +600,14 @@ fn main() -> None:
 """
     ast = Parser(Lexer("effects.sl", source.splitlines()).tokenize()).parse()
     analysis = SemanticAnalyzer(ast).analyze()
-    with pytest.raises(CodegenError, match="Continuation lowering"):
-        CodeGenerator(analysis).generate()
+    ir_text = CodeGenerator(analysis).generate()
+    binding.parse_assembly(ir_text).verify()
+    assert "complex_frame_copy" in ir_text
 
 
 @pytest.mark.parametrize("value_type", ["union[int32, string]", "Option[union[int32, string]]"])
-def test_generic_effectful_capture_rejects_union_specialization(value_type: str) -> None:
-    # docs/examples/04-expert/20-effects.sl: non-clone-safe captures never reach executable IR.
+def test_generic_effectful_capture_checks_union_specialization(value_type: str) -> None:
+    # docs/examples/04-expert/20-effects.sl: only supported captures reach executable IR.
     source = """effect Choice:
     fn pick() -> int32:
         ...
@@ -610,8 +625,7 @@ fn main() -> None:
 """.replace("VALUE_TYPE", value_type)
     ast = Parser(Lexer("effects.sl", source.splitlines()).tokenize()).parse()
     analysis = SemanticAnalyzer(ast).analyze()
-    with pytest.raises(CodegenError, match="Continuation lowering"):
-        CodeGenerator(analysis).generate()
+    binding.parse_assembly(CodeGenerator(analysis).generate()).verify()
 
 
 def test_generic_effectful_optional_specialization_compiles() -> None:

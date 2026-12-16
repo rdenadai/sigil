@@ -70,6 +70,7 @@ void *sigil_effect_frame_hold(void *payload);
 void sigil_effect_frame_set_ancestor(void *payload, void *ancestor);
 void sigil_effect_frame_set_cleanup(void *payload, sigil_effect_frame_action cleanup);
 void sigil_effect_frame_set_cleanup_context(void *payload, sigil_effect_frame_action cleanup, void *context);
+void sigil_effect_frame_discard_cleanup_context(void *payload, sigil_effect_frame_action cleanup);
 void sigil_effect_frame_transfer_cleanup_context(void *source, void *destination);
 void sigil_effect_frame_clear_cleanup(void *payload);
 void sigil_effect_frame_release(void *payload);
@@ -220,8 +221,11 @@ typedef struct sigil_array sigil_array;
 
 sigil_list *sigil_list_new(const sigil_type_ops *ops, const void *values, uint64_t length);
 sigil_list *sigil_list_copy_frozen(const sigil_list *source);
+sigil_list *sigil_list_tail(const sigil_list *source, uint64_t start);
 sigil_list *sigil_list_retype(const sigil_list *source, const sigil_type_ops *target_ops,
                               void (*convert)(const void *source, void *target));
+sigil_list *sigil_list_retype_preserving(const sigil_list *source, const sigil_type_ops *target_ops,
+                                         void (*convert)(const void *source, void *target));
 uint8_t sigil_list_equals(const sigil_list *left, const sigil_list *right);
 uint8_t sigil_list_content_equals(const sigil_list *left, const sigil_list *right);
 uint64_t sigil_list_hash(const sigil_list *list);
@@ -232,9 +236,11 @@ uint64_t sigil_list_version(const sigil_list *list);
 uint8_t sigil_list_get(const sigil_list *list, uint64_t index, void *destination);
 uint8_t sigil_list_pop(sigil_list *list, uint64_t index, void *destination);
 uint8_t sigil_list_append(sigil_list *list, const void *value);
+uint8_t sigil_list_extend(sigil_list *list, const sigil_list *source);
 uint8_t sigil_list_freeze(sigil_list *list);
 
 sigil_tuple *sigil_tuple_new(const sigil_type_ops *ops, const void *values, uint64_t length);
+sigil_tuple *sigil_tuple_tail(const sigil_tuple *tuple);
 sigil_tuple *sigil_tuple_copy_frozen(const sigil_tuple *tuple);
 uint8_t sigil_tuple_equals(const sigil_tuple *left, const sigil_tuple *right);
 uint8_t sigil_tuple_content_equals(const sigil_tuple *left, const sigil_tuple *right);
@@ -264,6 +270,8 @@ sigil_set *sigil_set_new(const sigil_type_ops *ops, const void *values, uint64_t
 sigil_set *sigil_set_copy_frozen(const sigil_set *source);
 sigil_set *sigil_set_retype(const sigil_set *source, const sigil_type_ops *target_ops,
                             void (*convert)(const void *source, void *target));
+sigil_set *sigil_set_retype_preserving(const sigil_set *source, const sigil_type_ops *target_ops,
+                                       void (*convert)(const void *source, void *target));
 uint8_t sigil_set_equals(const sigil_set *left, const sigil_set *right);
 uint8_t sigil_set_content_equals(const sigil_set *left, const sigil_set *right);
 uint64_t sigil_set_hash(const sigil_set *set);
@@ -283,6 +291,9 @@ sigil_map *sigil_map_copy_frozen(const sigil_map *source);
 sigil_map *sigil_map_retype(const sigil_map *source, const sigil_type_ops *key_ops, const sigil_type_ops *value_ops,
                             void (*convert_key)(const void *source, void *target),
                             void (*convert_value)(const void *source, void *target));
+sigil_map *sigil_map_retype_preserving(const sigil_map *source, const sigil_type_ops *key_ops, const sigil_type_ops *value_ops,
+                                       void (*convert_key)(const void *source, void *target),
+                                       void (*convert_value)(const void *source, void *target));
 uint8_t sigil_map_equals(const sigil_map *left, const sigil_map *right);
 uint8_t sigil_map_content_equals(const sigil_map *left, const sigil_map *right);
 uint64_t sigil_map_hash(const sigil_map *map);
@@ -298,6 +309,8 @@ sigil_array *sigil_array_new(const sigil_type_ops *ops, const void *values, uint
 sigil_array *sigil_array_copy_frozen(const sigil_array *source);
 sigil_array *sigil_array_retype(const sigil_array *source, const sigil_type_ops *target_ops,
                                 void (*convert)(const void *source, void *target));
+sigil_array *sigil_array_retype_preserving(const sigil_array *source, const sigil_type_ops *target_ops,
+                                           void (*convert)(const void *source, void *target));
 void sigil_array_retain(sigil_array *array);
 void sigil_array_release(sigil_array *array);
 uint64_t sigil_array_len(const sigil_array *array);

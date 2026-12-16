@@ -47,9 +47,14 @@ class StringTemplateCodegenMixin:
             name="string_template",
         )
         for child, piece in zip(node.children, pieces, strict=True):
-            child_type = self._analysis["node_types"].get(id(child))
-            if child_type != STRING or not self._operand_is_borrowed(child):
-                self._release_managed(piece, STRING)
+            if self._analysis["node_types"].get(id(child)) != STRING or child.type not in {  # type: ignore[attr-defined]
+                ASTType.IDENTIFIER,
+                ASTType.CLASS_MEMBER_ACCESS,
+            }:
+                if child.metadata.get("owned_typeops_result") and self._analysis["node_types"].get(id(child)) == STRING:  # type: ignore[attr-defined]
+                    self._release_expression_temporary(piece, STRING)  # type: ignore[attr-defined]
+                else:
+                    self._release_managed(piece, STRING)
         return result
 
     def _format_string_value(self, value: ir.Value, node: ASTNode, semantic_type: object) -> ir.Value:

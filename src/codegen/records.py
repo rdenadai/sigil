@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any, cast
+
 from llvmlite import ir
 
 from src.analyzer.symbols import RecordSymbol
@@ -17,6 +19,7 @@ from src.analyzer.types import (
     SemanticType,
     TupleType,
     TypeParameterType,
+    UnionType,
 )
 from src.parser.schema import ASTNode, ASTType
 
@@ -58,6 +61,46 @@ class RecordCodegenMixin:
                     self._collect_record_layouts(method.type, {}, layouts, pending)
             elif hasattr(symbol, "type"):
                 self._collect_record_layouts(symbol.type, {}, layouts, pending)
+        for alias, symbol in self._analysis_class_symbols():  # type: ignore[attr-defined]
+            specializations = self._class_specializations(alias) if symbol.type_parameters else {()}  # type: ignore[attr-defined]
+            for arguments in specializations:
+                substitutions = dict(zip(symbol.type_parameters, arguments, strict=True))
+                for field in symbol.attributes.values():
+                    self._collect_record_layouts(field.type, substitutions, layouts, pending)
+                for method in symbol.methods.values():
+                    self._collect_record_layouts(method.type, substitutions, layouts, pending)
+                    if symbol.type_parameters and not method.type_parameters and method.declaration is not None:
+                        for child in self._nodes(method.declaration):  # type: ignore[attr-defined]
+                            child_type = self._analysis["node_types"].get(id(child))  # type: ignore[attr-defined]
+                            if isinstance(child_type, SemanticType):
+                                self._collect_record_layouts(child_type, substitutions, layouts, pending)
+                    method_specializations = self._analysis.get("module_class_method_specializations", {})  # type: ignore[attr-defined]
+                    for method_arguments in method_specializations.get(alias, {}).get(method.name, ()):
+                        method_bindings = {
+                            **substitutions,
+                            **dict(zip(method.type_parameters, method_arguments, strict=True)),
+                        }
+                        self._collect_record_layouts(method.type, method_bindings, layouts, pending)
+                        if method.declaration is not None:
+                            for child in self._nodes(method.declaration):  # type: ignore[attr-defined]
+                                child_type = self._analysis["node_types"].get(id(child))  # type: ignore[attr-defined]
+                                if isinstance(child_type, SemanticType):
+                                    self._collect_record_layouts(child_type, method_bindings, layouts, pending)
+        for semantic_type in self._analysis["node_types"].values():  # type: ignore[attr-defined]
+            if isinstance(semantic_type, SemanticType):
+                self._collect_record_layouts(semantic_type, {}, layouts, pending)
+        generic_specializations = None
+        for node in self._ast.get("body", []):  # type: ignore[attr-defined]
+            if node.type != ASTType.FUNCTION_DECLARATION or not node.value.type_parameters:
+                continue
+            if generic_specializations is None:
+                generic_specializations = self._all_generic_function_specializations()  # type: ignore[attr-defined]
+            for arguments in generic_specializations.get(node.value.name, {}):
+                substitutions = dict(zip(node.value.type_parameters, arguments, strict=True))
+                for child in self._nodes(node):  # type: ignore[attr-defined]
+                    semantic_type = self._analysis["node_types"].get(id(child))  # type: ignore[attr-defined]
+                    if isinstance(semantic_type, SemanticType):
+                        self._collect_record_layouts(semantic_type, substitutions, layouts, pending)
         for node in self._nodes(self._ast):  # type: ignore[attr-defined]
             if node.type == ASTType.CUSTOM_NUMERIC_LITERAL:
                 semantic_type = self._analysis["node_types"].get(id(node))  # type: ignore[attr-defined]
@@ -65,9 +108,9 @@ class RecordCodegenMixin:
                     self._collect_record_layouts(semantic_type, {}, layouts, pending)
         while pending:
             node, arguments = pending.pop()
-            symbol = self._analysis["symbols"].get(node.value)
+            symbol = self._symbol_by_codegen_name(node.metadata.get("codegen_name", ""))  # type: ignore[attr-defined]
             if not isinstance(symbol, RecordSymbol):
-                symbol = self._symbol_by_codegen_name(node.metadata.get("codegen_name", ""))
+                symbol = self._analysis["symbols"].get(node.value)
             substitutions = dict(zip(getattr(symbol, "type_parameters", ()), arguments, strict=True))
             for field in symbol.fields.values() if isinstance(symbol, RecordSymbol) else ():
                 self._collect_record_layouts(field.type, substitutions, layouts, pending)
@@ -87,16 +130,20 @@ class RecordCodegenMixin:
         if isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, RecordType):
             if self._has_type_parameter(semantic_type.arguments):
                 return
-            record_node = self._record_declaration_node(semantic_type.base.name)
             name = self._specialized_record_name(semantic_type.base.name, tuple(semantic_type.arguments))
             if name not in layouts:
+                record_node = self._record_declaration_node(semantic_type.base.name)
                 layouts[name] = (record_node, tuple(semantic_type.arguments))
                 pending.append((record_node, tuple(semantic_type.arguments)))
         elif isinstance(semantic_type, RecordType):
+            if semantic_type.name in layouts:
+                return
+            symbol = self._symbol_by_codegen_name(semantic_type.name)  # type: ignore[attr-defined]
+            if isinstance(symbol, RecordSymbol) and symbol.type_parameters:
+                return
             record_node = self._record_declaration_node(semantic_type.name)
-            if semantic_type.name not in layouts:
-                layouts[semantic_type.name] = (record_node, ())
-                pending.append((record_node, ()))
+            layouts[semantic_type.name] = (record_node, ())
+            pending.append((record_node, ()))
         for attribute in ("inner", "success", "error", "element", "key", "value", "returns"):
             nested = getattr(semantic_type, attribute, None)
             if isinstance(nested, SemanticType):
@@ -212,6 +259,8 @@ class RecordCodegenMixin:
         return layout
 
     def _emit_record_literal(self, node: ASTNode, semantic_type: object) -> ir.Value:
+        if any(field.type == ASTType.SPREAD_EXPRESSION for field in node.children):
+            return self._emit_record_spread(node, semantic_type)
         layout_name = self._record_layout_name(semantic_type)
         fields = self._record_fields[layout_name]
         field_types = self._record_field_types[layout_name]
@@ -227,26 +276,147 @@ class RecordCodegenMixin:
             substitutions = dict(zip(symbol.type_parameters, semantic_type.arguments, strict=True))
         previous = self._type_substitutions
         self._type_substitutions = substitutions
+        temporary_start = len(getattr(self, "_expression_temporaries", ()))
+        owned_fields = []
         try:
-            for field_name, index in fields.items():
+            # Written fields run in source order, as calls and spreads do; defaults follow.
+            for field_name in dict.fromkeys((*supplied, *fields)):
+                index = fields[field_name]
                 field_node = supplied.get(field_name, self._record_defaults[layout_name].get(field_name))
                 if field_node is None:
                     raise self._error(f"Record '{layout_name}' has required field '{field_name}'")
+                field_node.metadata.pop("tuple_transferred", None)
                 field_value = self._emit_expression(field_node, field_types[field_name])
                 field_value, retyped = self._retype_junction_value(field_node, field_value, field_types[field_name])
                 source_value = field_value
-                field_value = self._copy_frozen_record_field(field_value, field_types[field_name])
+                field_value = self._copy_frozen_record_field(
+                    field_value,
+                    field_types[field_name],
+                    retain_borrowed=self._record_field_requires_copy(field_types[field_name]),
+                )
                 copied_collection = self._record_field_requires_copy(field_types[field_name])
-                if self._operand_is_borrowed(field_node) and not copied_collection and not retyped:
+                nested_owners = getattr(self, "_pending_tuple_owners", {}).pop(id(field_node), [])
+                if not copied_collection:
+                    for owner_node, owner_value, owner_type in nested_owners:
+                        self._track_expression_temporary(owner_value, owner_type)  # type: ignore[attr-defined]
+                        owned_fields.append((owner_node, owner_value, owner_type))
+                if copied_collection and self._type_ops_contains_complex(field_types[field_name]):  # type: ignore[attr-defined]
+                    snapshot = field_value
+                    field_value = self._acquire_value(snapshot, field_types[field_name])  # type: ignore[attr-defined]
+                    self._release_managed(snapshot, field_types[field_name])
+                if (
+                    field_node.type
+                    in {
+                        ASTType.IDENTIFIER,
+                        ASTType.CLASS_MEMBER_ACCESS,
+                        ASTType.ASSIGNMENT_EXPRESSION,
+                    }
+                    and not copied_collection
+                    and not retyped
+                    and not field_node.metadata.get("owned_typeops_result")
+                ):
                     self._retain_managed(field_value, field_types[field_name])
-                if copied_collection and not self._operand_is_borrowed(field_node):
-                    self._release_managed(source_value, field_types[field_name])
+                if copied_collection:
+                    if field_node.metadata.get("owned_typeops_result"):
+                        self._release_expression_temporary(source_value, field_types[field_name])  # type: ignore[attr-defined]
+                    elif not self._junction_expression_is_borrowed(field_node):
+                        self._release_raw_typeops_argument(field_node, source_value, field_types[field_name])  # type: ignore[attr-defined]
+                    self._track_expression_temporary(field_value, field_types[field_name])  # type: ignore[attr-defined]
+                    owned_fields.append((field_node, field_value, field_types[field_name]))
+                elif field_node.metadata.get("owned_typeops_result"):
+                    owned_fields.append((field_node, source_value, field_types[field_name]))
+                elif (
+                    not nested_owners
+                    and not self._type_ops_contains_complex(field_types[field_name])  # type: ignore[attr-defined]
+                    and (
+                        self._managed_runtime(field_types[field_name], "release") is not None  # type: ignore[attr-defined]
+                        or self._managed_value_needs_traversal(field_types[field_name])  # type: ignore[attr-defined]
+                    )
+                ):
+                    self._track_expression_temporary(field_value, field_types[field_name])  # type: ignore[attr-defined]
+                    owned_fields.append((field_node, field_value, field_types[field_name]))
                 value = self._builder.insert_value(value, field_value, index, name=f"record_{field_name}")
+            self._handoff_aggregate_owners(node, owned_fields, start=temporary_start)  # type: ignore[attr-defined]
         finally:
             self._type_substitutions = previous
         return value
 
-    def _copy_frozen_record_field(self, value: ir.Value, semantic_type: SemanticType) -> ir.Value:
+    def _emit_record_spread(self: Any, node: ASTNode, semantic_type: object) -> ir.Value:
+        layout = self._record_layout_name(semantic_type)
+        fields = self._record_fields[layout]
+        kinds = cast(dict[str, SemanticType], self._record_field_types[layout])
+        owned: dict[str, ir.Value] = {}
+        temporary_start = len(getattr(self, "_expression_temporaries", ()))
+        for contribution in node.children:
+            spread = contribution.type == ASTType.SPREAD_EXPRESSION
+            source = contribution.children[0]
+            name = str(contribution.value)
+            kind = cast(SemanticType, semantic_type) if spread else kinds[name]
+            source_type = self._substitute_type(self._node_semantic_type(source), self._type_substitutions)
+            convert = not spread and self._value_conversion_allocates(source_type, kind)
+            if convert:
+                kind = source_type
+            raw = self._emit_expression(source, kind)
+            contributions = fields if spread else {name: fields[name]}
+            for field_name, index in contributions.items():
+                field_type = kinds[field_name]
+                field_value = self._builder.extract_value(raw, index) if spread else raw
+                converted_owner = None
+                if not spread:
+                    if convert:
+                        field_value = self._prepare_destructuring_assignment_value(field_value, source_type, field_type)
+                        converted_owner = field_value
+                    else:
+                        field_value = self._coerce_junction_argument(
+                            self._builder, field_value, source_type, field_type
+                        )
+                if not spread and self._record_field_requires_copy(field_type):
+                    field_value = self._copy_frozen_record_field(field_value, field_type, retain_borrowed=True)
+                    if self._type_ops_contains_complex(field_type):  # type: ignore[attr-defined]
+                        snapshot = field_value
+                        field_value = self._acquire_value(snapshot, field_type)  # type: ignore[attr-defined]
+                        self._release_managed(snapshot, field_type)  # type: ignore[attr-defined]
+                else:
+                    field_value = self._acquire_value(field_value, field_type)  # type: ignore[attr-defined]
+                if converted_owner is not None:
+                    self._release_expression_temporary(converted_owner, field_type)  # type: ignore[attr-defined]
+                if field_name in owned:
+                    self._release_expression_temporary(owned[field_name], field_type)  # type: ignore[attr-defined]
+                owned[field_name] = field_value
+                self._track_expression_temporary(field_value, field_type)  # type: ignore[attr-defined]
+            if source.metadata.get("owned_typeops_result"):
+                self._release_expression_temporary(raw, kind)  # type: ignore[attr-defined]
+            elif source.type not in {
+                ASTType.IDENTIFIER,
+                ASTType.CLASS_MEMBER_ACCESS,
+                ASTType.ASSIGNMENT_EXPRESSION,
+            } or self._member_access_returns_call(source):
+                if self._is_raw_typeops_literal(source):  # type: ignore[attr-defined]
+                    self._release_raw_typeops_argument(source, raw, kind)  # type: ignore[attr-defined]
+                else:
+                    self._release_managed(raw, kind)  # type: ignore[attr-defined]
+        result = ir.Constant(self._record_types[layout], None)
+        for name, index in fields.items():
+            result = self._builder.insert_value(result, owned[name], index)
+        self._handoff_aggregate_owners(  # type: ignore[attr-defined]
+            node, [(node, owned[name], kinds[name]) for name in fields], start=temporary_start
+        )
+        return result
+
+    def _copy_frozen_record_field(
+        self, value: ir.Value, semantic_type: SemanticType, *, retain_borrowed: bool = False
+    ) -> ir.Value:
+        if isinstance(semantic_type, UnionType) and self._record_field_requires_copy(semantic_type):
+            return self._map_union_value(  # type: ignore[attr-defined]
+                value,
+                semantic_type,
+                semantic_type,
+                lambda payload, member: self._box_union_value(  # type: ignore[attr-defined]
+                    self._copy_frozen_record_field(payload, member, retain_borrowed=retain_borrowed),
+                    member,
+                    semantic_type,
+                ),
+            )
         if isinstance(semantic_type, CollectionType):
             kind = semantic_type.name.split("[", 1)[0]
             if kind not in {"list", "set"}:
@@ -264,13 +434,24 @@ class RecordCodegenMixin:
             )
             return self._builder.call(runtime, (value,), name="array_field_copy")
         elif isinstance(semantic_type, TupleType):
+            if semantic_type.variadic:
+                runtime = self.module.globals.get("sigil_tuple_copy_frozen") or ir.Function(  # type: ignore[attr-defined]
+                    self.module,  # type: ignore[attr-defined]
+                    ir.FunctionType(ir.IntType(8).as_pointer(), (ir.IntType(8).as_pointer(),)),
+                    name="sigil_tuple_copy_frozen",
+                )
+                return self._builder.call(runtime, (value,), name="tuple_field_copy")  # type: ignore[attr-defined]
             result = ir.Constant(self._llvm_type(semantic_type), None)
             for index, child_type in enumerate(semantic_type.elements):
                 child = self._builder.extract_value(value, index)
-                result = self._builder.insert_value(result, self._copy_frozen_record_field(child, child_type), index)
+                result = self._builder.insert_value(
+                    result, self._copy_frozen_record_field(child, child_type, retain_borrowed=retain_borrowed), index
+                )
             return result
         elif isinstance(semantic_type, OptionType):
             if not self._record_field_requires_copy(semantic_type.inner):
+                if retain_borrowed:
+                    self._retain_managed(value, semantic_type)  # type: ignore[attr-defined]
                 return value
             result_slot = self._builder.alloca(self._llvm_type(semantic_type), name="record_option_copy")
             self._builder.store(value, result_slot)
@@ -280,7 +461,9 @@ class RecordCodegenMixin:
             self._builder.cbranch(present, copy_block, continue_block)
             self._builder.position_at_end(copy_block)
             payload = self._builder.extract_value(value, 1)
-            copied_payload = self._copy_frozen_record_field(payload, semantic_type.inner)
+            copied_payload = self._copy_frozen_record_field(
+                payload, semantic_type.inner, retain_borrowed=retain_borrowed
+            )
             copied = self._builder.insert_value(ir.Constant(self._llvm_type(semantic_type), None), copied_payload, 1)
             copied = self._builder.insert_value(copied, present, 0)
             self._builder.store(copied, result_slot)
@@ -289,6 +472,8 @@ class RecordCodegenMixin:
             return self._builder.load(result_slot, name="record_option_copy_result")
         elif isinstance(semantic_type, ResultType):
             if not self._record_field_requires_copy(semantic_type):
+                if retain_borrowed:
+                    self._retain_managed(value, semantic_type)  # type: ignore[attr-defined]
                 return value
             result_slot = self._builder.alloca(self._llvm_type(semantic_type), name="record_result_copy")
             self._builder.store(value, result_slot)
@@ -301,7 +486,7 @@ class RecordCodegenMixin:
             )
             self._builder.position_at_end(success_block)
             success_payload = self._copy_frozen_record_field(
-                self._builder.extract_value(value, 1), semantic_type.success
+                self._builder.extract_value(value, 1), semantic_type.success, retain_borrowed=retain_borrowed
             )
             success_result = ir.Constant(self._llvm_type(semantic_type), None)
             success_result = self._builder.insert_value(success_result, ir.Constant(ir.IntType(8), 1), 0)
@@ -309,7 +494,9 @@ class RecordCodegenMixin:
             self._builder.store(success_result, result_slot)
             self._builder.branch(continue_block)
             self._builder.position_at_end(error_block)
-            error_payload = self._copy_frozen_record_field(self._builder.extract_value(value, 2), semantic_type.error)
+            error_payload = self._copy_frozen_record_field(
+                self._builder.extract_value(value, 2), semantic_type.error, retain_borrowed=retain_borrowed
+            )
             error_result = ir.Constant(self._llvm_type(semantic_type), None)
             error_result = self._builder.insert_value(error_result, ir.Constant(ir.IntType(8), 0), 0)
             error_result = self._builder.insert_value(error_result, error_payload, 2)
@@ -342,11 +529,13 @@ class RecordCodegenMixin:
                 child = self._builder.extract_value(value, self._record_fields[layout_name][field_name])
                 result = self._builder.insert_value(
                     result,
-                    self._copy_frozen_record_field(child, field_type),
+                    self._copy_frozen_record_field(child, field_type, retain_borrowed=retain_borrowed),
                     self._record_fields[layout_name][field_name],
                 )
             return result
         else:
+            if retain_borrowed:
+                self._retain_managed(value, semantic_type)  # type: ignore[attr-defined]
             return value
         runtime = self.module.globals.get(name) or ir.Function(self.module, function_type, name=name)
         pointer = (
@@ -360,6 +549,8 @@ class RecordCodegenMixin:
         return copied
 
     def _record_field_requires_copy(self, semantic_type: SemanticType) -> bool:
+        if isinstance(semantic_type, UnionType):
+            return any(self._record_field_requires_copy(member) for member in semantic_type.members)
         if isinstance(semantic_type, (CollectionType, MapType)):
             return True
         if isinstance(semantic_type, ArrayType):
@@ -371,7 +562,9 @@ class RecordCodegenMixin:
                 semantic_type.error
             )
         if isinstance(semantic_type, TupleType):
-            return any(self._record_field_requires_copy(element) for element in semantic_type.elements)
+            return semantic_type.variadic or any(
+                self._record_field_requires_copy(element) for element in semantic_type.elements
+            )
         if isinstance(semantic_type, RecordType) or (
             isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, RecordType)
         ):

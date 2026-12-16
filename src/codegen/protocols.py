@@ -457,7 +457,7 @@ class ProtocolCodegenMixin:
         parameter_types = tuple(
             self._protocol_llvm_type(protocol.type)
             if isinstance(parameter, TypeParameterType)
-            else self._llvm_type(parameter)
+            else self._result_payload_llvm_type(parameter)
             for parameter in signature.parameters[1:]
         )
         return_type = self._protocol_return_llvm_type(signature.returns, protocol.type)
@@ -566,6 +566,8 @@ class ProtocolCodegenMixin:
         if isinstance(semantic_type, TypeParameterType):
             return self._protocol_llvm_type(protocol_type)
         if isinstance(semantic_type, OptionType):
+            if semantic_type.inner == NONE:
+                return self._llvm_type(semantic_type)
             return ir.LiteralStructType(
                 [ir.IntType(1), self._protocol_return_llvm_type(semantic_type.inner, protocol_type)]
             )
@@ -635,7 +637,7 @@ class ProtocolCodegenMixin:
                     builder.xor(frozen, ir.Constant(ir.IntType(8), 1)), "protocol_field_write"
                 )
                 if self._type_ops_contains_complex(field_type):
-                    value = self._copy_typeops_value(adapter.args[1], field_type, builder)
+                    value = self._acquire_value(adapter.args[1], field_type)
                     self._release_typeops_value(
                         builder.load(pointer, name="protocol_field_to_release"), field_type, builder
                     )

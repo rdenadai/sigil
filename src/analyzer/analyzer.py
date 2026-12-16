@@ -22,6 +22,7 @@ from src.analyzer.symbols import (
     NumericLiteralSymbol,
     ProtocolSymbol,
     RecordSymbol,
+    VariableSymbol,
     qualified_codegen_name,
 )
 from src.analyzer.types import (
@@ -48,9 +49,26 @@ from src.analyzer.types import (
     UnionType,
 )
 from src.parser.schema import ASTNode, ASTType
+from src.analyzer.destructuring import DestructuringAnalyzerMixin
+
+DEFINITIONS = {
+    ASTType.FUNCTION_DECLARATION,
+    ASTType.MAIN_DECLARATION,
+    ASTType.CLASS_DECLARATION,
+    ASTType.RECORD_DECLARATION,
+    ASTType.PROTOCOL_DECLARATION,
+    ASTType.EFFECT_DECLARATION,
+}
+CALLS = {
+    ASTType.CALL_EXPRESSION,
+    ASTType.CLASS_MEMBER_ACCESS,
+    ASTType.SAFE_MEMBER_EXPRESSION,
+    ASTType.PIPE_EXPRESSION,
+}
 
 
 class SemanticAnalyzer(
+    DestructuringAnalyzerMixin,
     JunctionAnalyzerMixin,
     EffectsAnalyzerMixin,
     DecoratorAnalyzerMixin,
@@ -170,6 +188,10 @@ class SemanticAnalyzer(
             node = self._decorated_declaration(node)
             if node.type not in {ASTType.FUNCTION_DECLARATION, ASTType.MAIN_DECLARATION}:
                 continue
+            self._signature_constants = {
+                **self._top_level_compile_time_values,
+                **self._signature_compile_time_values[id(node)],
+            }
             name = node.value.name
             self._validate_effect_names(node)
             if self.current_scope.contains_local(name):
@@ -190,6 +212,7 @@ class SemanticAnalyzer(
                 else self._annotation_type(node.value.return_type, node.value.return_type_name)
             )
             self._pop_type_parameters()
+            self._signature_constants = None
             if node.type == ASTType.MAIN_DECLARATION:
                 returns = INT32
             function_symbol = FunctionSymbol(
@@ -217,6 +240,40 @@ class SemanticAnalyzer(
                 symbol = self.current_scope.lookup(node.value.name)
                 assert isinstance(symbol, FunctionSymbol)
                 self._validate_type_parameter_bound_names(symbol, node)
+
+    @staticmethod
+    def _destructuring_sources(pattern, value):
+        if pattern.type == ASTType.IDENTIFIER_PATTERN:
+            return {str(pattern.value): value}
+        if pattern.type == ASTType.TUPLE_PATTERN and value.type == ASTType.TUPLE_LITERAL:
+            return {
+                name: source
+                for child, item in zip(pattern.children, value.children)
+                for name, source in SemanticAnalyzer._destructuring_sources(child, item).items()
+            }
+        return {}
+
+    def _destructuring_expected_type(self, target, value=None):
+        if target.type == ASTType.IDENTIFIER_PATTERN:
+            symbol = self.current_scope.lookup(str(target.value))
+            return symbol.type if isinstance(symbol, VariableSymbol) else None
+        if target.type == ASTType.TUPLE_PATTERN:
+            elements = []
+            for index, child in enumerate(target.children):
+                if child.type == ASTType.REST_PATTERN:
+                    symbol = self.current_scope.lookup(str(child.value))
+                    if isinstance(symbol, VariableSymbol) and isinstance(symbol.type, TupleType):
+                        elements.extend(symbol.type.elements)
+                    break
+                item = (
+                    value.children[index]
+                    if value is not None and value.type == ASTType.TUPLE_LITERAL and index < len(value.children)
+                    else None
+                )
+                elements.append(self._destructuring_expected_type(child, item))
+            if any(element is not None for element in elements):
+                return TupleType(tuple(element if element is not None else UnknownType() for element in elements))
+        return None
 
     def _predeclare_classes(self) -> None:
         for node in self._ast.get("body", []):
@@ -465,6 +522,10 @@ class SemanticAnalyzer(
                 self.diagnostics.append(error)
         for node in self._ast.get("body", []):
             if node.metadata.get("is_exported"):
+                if node.type == ASTType.DESTRUCTURING_DECLARATION:
+                    for name in node.metadata["destructuring_names"]:
+                        self.exported_symbols[name] = self.current_scope.lookup(name)
+                    continue
                 if node.type == ASTType.LITERAL_DECLARATION:
                     literal = self.numeric_literals.get(str(node.value))
                     if literal is not None:
@@ -847,13 +908,62 @@ class SemanticAnalyzer(
                 )
 
     def _predeclare_compile_time_values(self) -> None:
-        """Snapshot top-level integer bindings before function signatures resolve."""
-        for node in self._ast.get("body", []):
-            if node.type not in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION} or not node.children:
+        """Snapshot top-level integer bindings before function signatures resolve.
+
+        A binding stays known until an earlier statement may write to it, directly or through a call.
+        """
+        body = self._ast.get("body", [])
+        constants = self._top_level_compile_time_values
+        symbols = self.current_scope.symbols
+        for name, symbol in symbols.items():
+            if isinstance(symbol, VariableSymbol) and symbol.compile_time_integer is not None:
+                constants.setdefault(name, symbol.compile_time_integer)
+        called_writes = self._called_function_writes(body)
+        self._signature_compile_time_values: dict[int, dict[str, int]] = {}
+        self._signature_constants = constants
+        for node in body:
+            declaration = self._decorated_declaration(node)
+            if declaration.type in {ASTType.FUNCTION_DECLARATION, ASTType.MAIN_DECLARATION}:
+                annotations = [parameter.declared_type for parameter in declaration.value.params]
+                annotations.append(declaration.value.return_type_node)
+                self._signature_compile_time_values[id(declaration)] = {
+                    name: constants[name]
+                    for name in (
+                        str(item.value) for item in self._run_nodes([item for item in annotations if item is not None])
+                    )
+                    if name in constants
+                }
+            if declaration.type in DEFINITIONS:
                 continue
-            value = self._constant_integer(node.children[0])
-            if value is not None:
-                self._top_level_compile_time_values[node.value.name] = value
+            written = self._written_names([node])
+            if any(item.type in CALLS for item in self._run_nodes([node])):
+                written |= called_writes
+            for name in written:
+                symbol = symbols.get(name)
+                for alias in [alias for alias, other in symbols.items() if other is symbol] if symbol else [name]:
+                    constants.pop(alias, None)
+            if node.type == ASTType.DESTRUCTURING_DECLARATION:
+                constants.update(self._destructuring_constant_values(node.children[1], node.children[0]))
+            elif node.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION} and node.children:
+                value = self._constant_integer(node.children[0])
+                if value is not None:
+                    constants[node.value.name] = value
+        self._signature_constants = None
+
+    def _called_function_writes(self, body: list[ASTNode]) -> set[str]:
+        """Collect the outer names that some function of this module writes."""
+        names = set()
+        for node in self._run_nodes(body, lambdas=True):
+            if node.type in {ASTType.FUNCTION_DECLARATION, ASTType.CLASS_METHOD, ASTType.LAMBDA_EXPRESSION}:
+                function = node.value.fn if node.type == ASTType.CLASS_METHOD else node.value
+                declared = {parameter.name for parameter in function.params}
+                declared.update(
+                    item.value.name
+                    for item in self._run_nodes(node.children, lambdas=True)
+                    if item.type == ASTType.VARIABLE_DECLARATION
+                )
+                names |= self._written_names(node.children, lambdas=True) - declared
+        return names
 
 
 __all__ = ["SemanticAnalyzer"]

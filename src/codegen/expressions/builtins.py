@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from typing import Any
 
 from llvmlite import ir
 
@@ -28,10 +29,11 @@ from src.analyzer.types import (
     STRING,
 )
 from src.parser.schema import ASTNode, ASTType
+from src.codegen.expressions.numeric import NumericBuiltinsCodegenMixin
 from src.codegen.expressions.pipelines import PipelineTerminalsCodegenMixin
 
 
-class BuiltinsCodegenMixin(PipelineTerminalsCodegenMixin):
+class BuiltinsCodegenMixin(NumericBuiltinsCodegenMixin, PipelineTerminalsCodegenMixin):
     def _emit_builtin_iter(self, node: ASTNode) -> ir.Value:
         source_type = self._analysis["node_types"].get(id(node.children[0]))
         valid_array = isinstance(source_type, ArrayType)
@@ -134,7 +136,7 @@ class BuiltinsCodegenMixin(PipelineTerminalsCodegenMixin):
                 ASTType.CLASS_MEMBER_ACCESS,
                 ASTType.ASSIGNMENT_EXPRESSION,
             }:
-                self._release_managed(source_value, source_type)
+                self._release_expression_temporary(source_value, source_type)  # type: ignore[attr-defined]
             return result
         if valid_map:
             key_size = self._type_ops_size(source_type.key)
@@ -161,8 +163,8 @@ class BuiltinsCodegenMixin(PipelineTerminalsCodegenMixin):
                 ),
                 name="map_iterator",
             )
-            if not self._operand_is_borrowed(source_node):
-                self._release_managed(source_value, source_type)
+            if not self._junction_expression_is_borrowed(source_node):
+                self._release_expression_temporary(source_value, source_type)  # type: ignore[attr-defined]
             return iterator
         tuple_value = source_value
         if valid_tuple:
@@ -185,8 +187,8 @@ class BuiltinsCodegenMixin(PipelineTerminalsCodegenMixin):
             (tuple_value, self._void_pointer(self._type_ops_descriptor(element_type))),
             name="tuple_iterator",
         )
-        if not self._operand_is_borrowed(node.children[0]):
-            self._release_managed(tuple_value, source_type)
+        if not self._junction_expression_is_borrowed(node.children[0]):
+            self._release_expression_temporary(tuple_value, source_type)  # type: ignore[attr-defined]
         return iterator
 
     def _emit_builtin_next(self, node: ASTNode) -> ir.Value:
@@ -246,13 +248,62 @@ class BuiltinsCodegenMixin(PipelineTerminalsCodegenMixin):
         result.add_incoming(ok, value_end)
         result.add_incoming(empty_result, empty_end)
         result.add_incoming(error_result, error_end)
-        if not self._operand_is_borrowed(node.children[0]):
-            self._release_managed(iterator, iterator_type)
+        if not self._junction_expression_is_borrowed(node.children[0]):
+            self._release_expression_temporary(iterator, iterator_type)  # type: ignore[attr-defined]
         return result
 
+    def _emit_spread_adapter_arguments(self: Any, node: ASTNode):
+        spread_arguments = node.metadata["builtin_spread_arguments"]
+        temporaries = []
+        trailing = []
+        position = 0
+        for argument in node.children:
+            length = len(argument.metadata["spread_items"]) if argument.type == ASTType.SPREAD_EXPRESSION else 1
+            group = spread_arguments[position : position + length]
+            values, owned = self._emit_call_arguments(  # type: ignore[attr-defined]
+                [argument],
+                group,
+                argument_types=tuple(self._node_semantic_type(item) for item in group),
+                source_indices=list(range(length)),
+            )
+            temporaries.extend(owned)
+            for value in values:
+                if position == 0:
+                    source_node = ASTNode(type=ASTType.IDENTIFIER, value="$spread_adapter_source", token=node.token)
+                    self._analysis["node_types"][id(source_node)] = self._node_semantic_type(spread_arguments[0])
+                    previous_defaults = self._default_values
+                    self._default_values = {**previous_defaults, str(source_node.value): value}
+                    try:
+                        source, iterator_type, owns_source = self._emit_adapter_source(source_node)
+                    finally:
+                        self._default_values = previous_defaults
+                        self._analysis["node_types"].pop(id(source_node), None)
+                    if not owns_source and not any(tracked is source for tracked, _ in owned):
+                        source = self._acquire_value(source, iterator_type)
+                        owns_source = True
+                    if owns_source and not any(
+                        tracked is source for tracked, _ in getattr(self, "_expression_temporaries", ())
+                    ):
+                        self._track_expression_temporary(source, iterator_type)
+                else:
+                    if not any(tracked is value for tracked, _ in owned):
+                        value_type = self._node_semantic_type(spread_arguments[position])
+                        value = self._acquire_value(value, value_type)
+                        temporary = (value, value_type)
+                        temporaries.append(temporary)
+                        self._track_expression_temporary(*temporary)
+                    trailing.append(value)
+                position += 1
+        return source, iterator_type, owns_source, trailing, temporaries
+
     def _emit_builtin_adapter(self, node: ASTNode, *, skip: bool) -> ir.Value:
-        source, iterator_type, owns_source = self._emit_adapter_source(node.children[0])
-        count = self._emit_expression(node.children[1], INT32)
+        temporaries = []
+        if node.metadata.get("builtin_spread_arguments") is not None:
+            source, iterator_type, owns_source, trailing, temporaries = self._emit_spread_adapter_arguments(node)
+            count = trailing[0]
+        else:
+            source, iterator_type, owns_source = self._emit_adapter_source(node.children[0])
+            count = self._emit_expression(node.children[1], INT32)
         if count.type != ir.IntType(64):
             count = self._builder.sext(count, ir.IntType(64), name="adapter_count")
         runtime_name = "sigil_skip_iterator_new" if skip else "sigil_take_iterator_new"
@@ -269,15 +320,24 @@ class BuiltinsCodegenMixin(PipelineTerminalsCodegenMixin):
             name=runtime_name.removeprefix("sigil_"),
         )
         if owns_source:
-            self._release_managed(source, iterator_type)
+            self._release_expression_temporary(source, iterator_type)  # type: ignore[attr-defined]
+        self._release_call_temporaries(temporaries)
         return result
 
     def _emit_callback_adapter(self, node: ASTNode, *, filter_values: bool) -> ir.Value:
-        source, iterator_type, owns_source = self._emit_adapter_source(node.children[0])
-        callback_type = self._analysis["node_types"].get(id(node.children[1]))
+        spread_arguments = node.metadata.get("builtin_spread_arguments")
+        temporaries = []
+        if spread_arguments is not None:
+            source, iterator_type, owns_source, trailing, temporaries = self._emit_spread_adapter_arguments(node)
+            callback = trailing[0]
+            callback_type = self._node_semantic_type(spread_arguments[1])  # type: ignore[attr-defined]
+        else:
+            source, iterator_type, owns_source = self._emit_adapter_source(node.children[0])
+            callback_type = self._analysis["node_types"].get(id(node.children[1]))
         if not isinstance(iterator_type, IteratorType) or not isinstance(callback_type, FunctionType):
             raise self._error("pipeline callback requires Iterator and Callable")
-        callback = self._emit_expression(node.children[1], callback_type)
+        if spread_arguments is None:
+            callback = self._emit_expression(node.children[1], callback_type)
         callback_function = self._builder.extract_value(callback, 0, name="pipeline_callback_function")
         callback_environment = self._builder.extract_value(callback, 1, name="pipeline_callback_environment")
         input_type = self._llvm_type(iterator_type.element)
@@ -359,16 +419,22 @@ class BuiltinsCodegenMixin(PipelineTerminalsCodegenMixin):
                 ),
                 name="transform_iterator",
             )
-        if not self._operand_is_borrowed(node.children[1]):
-            self._release_managed(callback, callback_type)
+        if spread_arguments is None and not self._junction_expression_is_borrowed(node.children[1]):
+            self._release_expression_temporary(callback, callback_type)  # type: ignore[attr-defined]
         if owns_source:
-            self._release_managed(source, iterator_type)
+            self._release_expression_temporary(source, iterator_type)  # type: ignore[attr-defined]
+        self._release_call_temporaries(temporaries)
         return result
 
     def _emit_adapter_source(self, source_node: ASTNode) -> tuple[ir.Value, IteratorType, bool]:
         source_type = self._analysis["node_types"].get(id(source_node))
         if isinstance(source_type, IteratorType):
-            return self._emit_expression(source_node, source_type), source_type, False
+            owns_source = source_node.type not in {
+                ASTType.IDENTIFIER,
+                ASTType.CLASS_MEMBER_ACCESS,
+                ASTType.ASSIGNMENT_EXPRESSION,
+            }
+            return self._emit_expression(source_node, source_type), source_type, owns_source
         if isinstance(source_type, TupleType):
             element_type = source_type.elements[0]
         elif isinstance(source_type, ArrayType):
@@ -397,7 +463,21 @@ class BuiltinsCodegenMixin(PipelineTerminalsCodegenMixin):
         int32 = ir.IntType(32)
         zero = ir.Constant(int32, 0)
         one = ir.Constant(int32, 1)
-        if len(node.children) == 1:
+        spread_arguments = node.metadata.get("builtin_spread_arguments")
+        if spread_arguments is not None:
+            values, temporaries = self._emit_call_arguments(  # type: ignore[attr-defined]
+                node.children,
+                spread_arguments,
+                argument_types=tuple(INT32 for _ in spread_arguments),
+                source_indices=list(range(len(spread_arguments))),
+            )
+            self._release_call_temporaries(temporaries)
+            start, stop, step = (
+                (zero, values[0], one)
+                if len(values) == 1
+                else (values[0], values[1], one if len(values) == 2 else values[2])
+            )
+        elif len(node.children) == 1:
             start = zero
             stop = self._emit_expression(node.children[0], INT32)
             step = one
@@ -452,8 +532,8 @@ class BuiltinsCodegenMixin(PipelineTerminalsCodegenMixin):
                 name=f"sigil_print_{suffix}_list",
             )
             result = self._builder.call(runtime, (value,), name="print_list")
-            if not self._operand_is_borrowed(node.children[0]):
-                self._release_managed(value, semantic_type)
+            if not self._junction_expression_is_borrowed(node.children[0]):
+                self._release_expression_temporary(value, semantic_type)  # type: ignore[attr-defined]
             return result
         if (
             isinstance(semantic_type, CollectionType)
@@ -474,8 +554,8 @@ class BuiltinsCodegenMixin(PipelineTerminalsCodegenMixin):
                 name=f"sigil_print_{suffix}_set",
             )
             result = self._builder.call(runtime, (value,), name="print_set")
-            if not self._operand_is_borrowed(node.children[0]):
-                self._release_managed(value, semantic_type)
+            if not self._junction_expression_is_borrowed(node.children[0]):
+                self._release_expression_temporary(value, semantic_type)  # type: ignore[attr-defined]
             return result
         if isinstance(semantic_type, MapType) and semantic_type.key == STRING and semantic_type.value == INT32:
             value = self._emit_expression(node.children[0], semantic_type)
@@ -485,8 +565,8 @@ class BuiltinsCodegenMixin(PipelineTerminalsCodegenMixin):
                 name="sigil_print_string_i32_map",
             )
             result = self._builder.call(runtime, (value,), name="print_map")
-            if not self._operand_is_borrowed(node.children[0]):
-                self._release_managed(value, semantic_type)
+            if not self._junction_expression_is_borrowed(node.children[0]):
+                self._release_expression_temporary(value, semantic_type)  # type: ignore[attr-defined]
             return result
         if isinstance(semantic_type, MapType) and semantic_type.key == INT32 and semantic_type.value == STRING:
             value = self._emit_expression(node.children[0], semantic_type)
@@ -496,8 +576,8 @@ class BuiltinsCodegenMixin(PipelineTerminalsCodegenMixin):
                 name="sigil_print_i32_string_map",
             )
             result = self._builder.call(runtime, (value,), name="print_map")
-            if not self._operand_is_borrowed(node.children[0]):
-                self._release_managed(value, semantic_type)
+            if not self._junction_expression_is_borrowed(node.children[0]):
+                self._release_expression_temporary(value, semantic_type)  # type: ignore[attr-defined]
             return result
         if (
             isinstance(semantic_type, MapType)
@@ -512,8 +592,8 @@ class BuiltinsCodegenMixin(PipelineTerminalsCodegenMixin):
                 name=f"sigil_print_{suffix}_map",
             )
             result = self._builder.call(runtime, (value,), name="print_map")
-            if not self._operand_is_borrowed(node.children[0]):
-                self._release_managed(value, semantic_type)
+            if not self._junction_expression_is_borrowed(node.children[0]):
+                self._release_expression_temporary(value, semantic_type)  # type: ignore[attr-defined]
             return result
         if isinstance(semantic_type, ArrayType) and semantic_type.element in primitive_prints:
             suffix = primitive_prints[semantic_type.element]
@@ -524,8 +604,8 @@ class BuiltinsCodegenMixin(PipelineTerminalsCodegenMixin):
                 name=f"sigil_print_{suffix}_array",
             )
             result = self._builder.call(runtime, (value,), name="print_array")
-            if not self._operand_is_borrowed(node.children[0]):
-                self._release_managed(value, semantic_type)
+            if not self._junction_expression_is_borrowed(node.children[0]):
+                self._release_expression_temporary(value, semantic_type)  # type: ignore[attr-defined]
             return result
         if (
             isinstance(semantic_type, TupleType)
@@ -588,12 +668,18 @@ class BuiltinsCodegenMixin(PipelineTerminalsCodegenMixin):
             real = self._builder.extract_value(loaded, 0, name="print_complex_real")
             imag = self._builder.extract_value(loaded, 1, name="print_complex_imag")
             result = self._builder.call(runtime, (real, imag), name="print_complex_call")
+            if node.children[0].metadata.get("owned_typeops_result"):
+                self._release_expression_temporary(value, semantic_type)
             self._release_call_temporaries([])
             return result
         else:
             raise self._error(f"print does not support argument type {llvm_type}")
         result = self._builder.call(runtime, (value,), name="print_call")
         argument = node.children[0]
+        if semantic_type == STRING and (
+            argument.metadata.get("owned_typeops_result") or not self._effect_value_is_borrowed(argument)
+        ):
+            self._release_expression_temporary(value, STRING)  # type: ignore[attr-defined]
         if (
             argument.type == ASTType.ASSIGNMENT_EXPRESSION
             and argument.metadata.get("junction_member_write_plan")
@@ -601,9 +687,6 @@ class BuiltinsCodegenMixin(PipelineTerminalsCodegenMixin):
             not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS, ASTType.ASSIGNMENT_EXPRESSION}
         ):
             self._release_managed(value, self._analysis["node_types"].get(id(argument.children[1])))
-        if semantic_type == STRING:
-            if not self._effect_value_is_borrowed(node.children[0]):
-                self._release_managed(value, STRING)
         self._release_call_temporaries([])
         return result
 
@@ -649,8 +732,8 @@ class BuiltinsCodegenMixin(PipelineTerminalsCodegenMixin):
         raise self._error(f"len does not support argument type {value.type}")
 
     def _release_len_argument(self, argument: ASTNode, value: ir.Value, semantic_type: object) -> None:
-        if not self._operand_is_borrowed(argument):
-            self._release_managed(value, semantic_type)
+        if not self._junction_expression_is_borrowed(argument):
+            self._release_expression_temporary(value, semantic_type)  # type: ignore[attr-defined]
         self._release_junction_write_argument(argument, value)
 
     def _release_junction_write_argument(self, argument: ASTNode, value: ir.Value) -> None:
@@ -659,71 +742,3 @@ class BuiltinsCodegenMixin(PipelineTerminalsCodegenMixin):
         source = argument.children[1]
         source_type = self._node_semantic_type(source)
         self._release_managed(value, source_type)
-
-    def _emit_builtin_abs(self, node: ASTNode) -> ir.Value:
-        if len(node.children) != 1:
-            raise self._error("abs requires exactly one argument")
-        value = self._emit_expression(node.children[0])
-        llvm_type = value.type
-        if isinstance(llvm_type, ir.IntType):
-            width = llvm_type.width
-            if width not in {8, 32, 64}:
-                raise self._error(f"abs does not support integer width {width}")
-            minimum = ir.Constant(llvm_type, -(2 ** (width - 1)))
-            is_minimum = self._builder.icmp_signed("==", value, minimum, name="abs_int_minimum")
-            trap_block = self._builder.function.append_basic_block("trap_abs_minimum")
-            continue_block = self._builder.function.append_basic_block("after_abs_minimum")
-            self._builder.cbranch(is_minimum, trap_block, continue_block)
-            trap_builder = ir.IRBuilder(trap_block)
-            trap = self.module.globals.get("llvm.trap") or ir.Function(
-                self.module, ir.FunctionType(ir.VoidType(), ()), name="llvm.trap"
-            )
-            trap_builder.call(trap, ())
-            trap_builder.unreachable()
-            self._builder.position_at_end(continue_block)
-            intrinsic_name = f"llvm.abs.i{width}"
-            intrinsic = self.module.globals.get(intrinsic_name) or ir.Function(
-                self.module,
-                ir.FunctionType(llvm_type, [llvm_type, ir.IntType(1)]),
-                name=intrinsic_name,
-            )
-            return self._builder.call(intrinsic, (value, ir.Constant(ir.IntType(1), 0)), name="abs")
-        if isinstance(llvm_type, ir.FloatType):
-            intrinsic_name = "llvm.fabs.f32"
-            intrinsic = self.module.globals.get(intrinsic_name) or ir.Function(
-                self.module, ir.FunctionType(llvm_type, [llvm_type]), name=intrinsic_name
-            )
-            return self._builder.call(intrinsic, (value,), name="abs")
-        if isinstance(llvm_type, ir.DoubleType):
-            intrinsic_name = "llvm.fabs.f64"
-            intrinsic = self.module.globals.get(intrinsic_name) or ir.Function(
-                self.module, ir.FunctionType(llvm_type, [llvm_type]), name=intrinsic_name
-            )
-            return self._builder.call(intrinsic, (value,), name="abs")
-        raise self._error(f"abs does not support argument type {llvm_type}")
-
-    def _emit_builtin_minmax(self, node: ASTNode, *, take_min: bool) -> ir.Value:
-        if len(node.children) != 2:
-            raise self._error("min/max require exactly two arguments")
-        left = self._emit_expression(node.children[0])
-        right = self._emit_expression(node.children[1])
-        if left.type != right.type:
-            raise self._error("min/max arguments must share a type")
-        llvm_type = left.type
-        predicate = "<" if take_min else ">"
-        if isinstance(llvm_type, ir.IntType):
-            cmp = self._builder.icmp_signed(predicate, left, right, name="cmp")
-            return self._builder.select(cmp, left, right, name="minmax")
-        if isinstance(llvm_type, ir.FloatType):
-            intrinsic_name = ("llvm.minnum" if take_min else "llvm.maxnum") + ".f32"
-            intrinsic = self.module.globals.get(intrinsic_name) or ir.Function(
-                self.module, ir.FunctionType(llvm_type, [llvm_type, llvm_type]), name=intrinsic_name
-            )
-            return self._builder.call(intrinsic, (left, right), name="minmax")
-        if isinstance(llvm_type, ir.DoubleType):
-            intrinsic_name = ("llvm.minnum" if take_min else "llvm.maxnum") + ".f64"
-            intrinsic = self.module.globals.get(intrinsic_name) or ir.Function(
-                self.module, ir.FunctionType(llvm_type, [llvm_type, llvm_type]), name=intrinsic_name
-            )
-            return self._builder.call(intrinsic, (left, right), name="minmax")
-        raise self._error(f"min/max do not support argument type {llvm_type}")

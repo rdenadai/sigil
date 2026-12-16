@@ -64,7 +64,7 @@ class HandlerSignatureCPSCodegenMixin:
             return None, None
         integer = ir.IntType(32)
         pointer = ir.IntType(8).as_pointer()
-        layout = ir.LiteralStructType(tuple(slot.type.pointee for _, slot, _ in captures))
+        layout = self._effect_frame_type(slot.type.pointee for _, slot, _ in captures)
         storage = self._entry_alloca(layout, "handler.captures")
         for index, (_, slot, _) in enumerate(captures):
             field = self._builder.gep(storage, (ir.Constant(integer, 0), ir.Constant(integer, index)))

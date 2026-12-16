@@ -10,6 +10,292 @@ from tests.e2e.native_harness import E2E_SKIP, run_with_asan
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
 
+@pytest.mark.parametrize(
+    ("handler", "expected"),
+    [
+        ("return resume true", "1\n3\n2\n5\n1\n"),
+        (
+            "let a = resume true\n            let b = resume false\n            return a + b",
+            "1\n3\n2\n5\n0\n5\n0\n3\n2\n5\n0\n5\n4\n",
+        ),
+        ("abort 9", "9\n"),
+    ],
+)
+def test_handler_for_destructuring_after_effectful_match_guard(tmp_path: Path, handler: str, expected: str) -> None:
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn first() -> int32:
+        ...
+    fn guard() -> bool:
+        ...
+fn choose() -> int32 & {Choice}:
+    return perform Choice.first()
+fn route(callback: Callable[int32] & {Choice}) -> int32 & {Choice}:
+    return handle callback():
+        effect Choice.first():
+            for value in 1..3:
+                match value:
+                    number if perform Choice.guard() => print(number)
+                    _ => print(0)
+                let (left, right) = (value, value + 1)
+                print(left + right)
+            return resume 1
+fn main() -> None:
+    let result: int32 = handle route(choose):
+        effect Choice.first() => resume 0
+        effect Choice.guard():
+            HANDLER
+    print(result)
+""".replace("HANDLER", handler),
+        expected,
+    )
+
+
+def test_handler_for_destructured_values_survive_later_effect(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn first() -> int32:
+        ...
+    fn guard() -> bool:
+        ...
+    fn next() -> int32:
+        ...
+fn choose() -> int32 & {Choice}:
+    return perform Choice.first()
+fn route(callback: Callable[int32] & {Choice}) -> int32 & {Choice}:
+    return handle callback():
+        effect Choice.first():
+            for value in 1..3:
+                match value:
+                    number if perform Choice.guard() => print(number)
+                    _ => print(0)
+                let (left, right) = (value, value + 1)
+                perform Choice.next()
+                print(left + right)
+            return resume 1
+fn main() -> None:
+    let result: int32 = handle route(choose):
+        effect Choice.first() => resume 0
+        effect Choice.guard() => resume true
+        effect Choice.next() => resume 0
+    print(result)
+""",
+        "1\n3\n2\n5\n1\n",
+    )
+
+
+@pytest.mark.parametrize(
+    ("handler", "next_handler", "expected"),
+    [
+        ("return resume true", "resume 0", "1\nhello\n2\nhello\n1\n"),
+        (
+            "let a = resume true\n            let b = resume false\n            return a + b",
+            "resume 0",
+            "1\nhello\n2\nhello\n0\nhello\n0\nhello\n2\nhello\n0\nhello\n4\n",
+        ),
+        ("abort 9", "resume 0", "9\n"),
+        ("return resume true", "abort 8", "1\n8\n"),
+    ],
+)
+def test_handler_for_managed_destructuring_after_guard(
+    tmp_path: Path, handler: str, next_handler: str, expected: str
+) -> None:
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn first() -> int32:
+        ...
+    fn guard() -> bool:
+        ...
+    fn next() -> int32:
+        ...
+fn choose() -> int32 & {Choice}:
+    return perform Choice.first()
+fn route(callback: Callable[int32] & {Choice}, text: string) -> int32 & {Choice}:
+    return handle callback():
+        effect Choice.first():
+            for value in 1..3:
+                match value:
+                    number if perform Choice.guard() => print(number)
+                    _ => print(0)
+                let (label, count) = (text, value)
+                perform Choice.next()
+                print(label)
+            return resume 1
+fn main() -> None:
+    let text: string = input()
+    let result: int32 = handle route(choose, text):
+        effect Choice.first() => resume 0
+        effect Choice.guard():
+            HANDLER
+        effect Choice.next() => NEXT_HANDLER
+    print(result)
+""".replace("NEXT_HANDLER", next_handler).replace("HANDLER", handler),
+        expected,
+        input_data="hello\n",
+    )
+
+
+@pytest.mark.parametrize(
+    ("control", "expected"), [("break", "\nhello\nouter\n1\n"), ("continue", "\nhello\n\nhello\nouter\n1\n")]
+)
+def test_handler_for_managed_destructuring_loop_exit(tmp_path: Path, control: str, expected: str) -> None:
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn first() -> int32:
+        ...
+    fn guard() -> bool:
+        ...
+fn choose() -> int32 & {Choice}:
+    return perform Choice.first()
+fn route(callback: Callable[int32] & {Choice}, text: string) -> int32 & {Choice}:
+    return handle callback():
+        effect Choice.first():
+            let label: string = 'outer'
+            for value in 1..3:
+                match value:
+                    number if perform Choice.guard() => print('')
+                    _ => print('')
+                let (label, count) = (text, value)
+                print(label)
+                CONTROL
+            print(label)
+            return resume 1
+fn main() -> None:
+    let text: string = input()
+    let result: int32 = handle route(choose, text):
+        effect Choice.first() => resume 0
+        effect Choice.guard() => resume true
+    print(result)
+""".replace("CONTROL", control),
+        expected,
+        input_data="hello\n",
+    )
+
+
+def test_handler_for_managed_destructuring_stays_stack_bounded(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn first() -> int32:
+        ...
+    fn guard() -> bool:
+        ...
+fn choose() -> int32 & {Choice}:
+    return perform Choice.first()
+fn noop() -> None:
+    return None
+fn route(callback: Callable[int32] & {Choice}, text: string) -> int32 & {Choice}:
+    return handle callback():
+        effect Choice.first():
+            for value in 0..50000:
+                match value:
+                    number if perform Choice.guard() => noop()
+                    _ => noop()
+                let (label, count) = (text, value)
+            return resume 1
+fn main() -> None:
+    let text: string = input()
+    let result: int32 = handle route(choose, text):
+        effect Choice.first() => resume 0
+        effect Choice.guard() => resume true
+    print(text)
+    print(result)
+""",
+        "hello\n1\n",
+        input_data="hello\n",
+    )
+
+
+@pytest.mark.parametrize(
+    ("handler", "expected"),
+    [
+        ("return resume 0", "2\n2\n1\n"),
+        ("let a = resume 0\n            let b = resume 0\n            return a + b", "2\n2\n2\n2\n2\n2\n4\n"),
+        ("abort 9", "9\n"),
+    ],
+)
+def test_handler_for_list_destructuring_survives_effect(tmp_path: Path, handler: str, expected: str) -> None:
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn first() -> int32:
+        ...
+    fn guard() -> bool:
+        ...
+    fn next() -> int32:
+        ...
+fn choose() -> int32 & {Choice}:
+    return perform Choice.first()
+fn noop() -> None:
+    return None
+fn route(callback: Callable[int32] & {Choice}, items: list[int32]) -> int32 & {Choice}:
+    return handle callback():
+        effect Choice.first():
+            for value in 1..3:
+                match value:
+                    number if perform Choice.guard() => noop()
+                    _ => noop()
+                let (copy, count) = (items, value)
+                perform Choice.next()
+                print(len(copy))
+            return resume 1
+fn main() -> None:
+    let items: list[int32] = [1, 2]
+    let result: int32 = handle route(choose, items):
+        effect Choice.first() => resume 0
+        effect Choice.guard() => resume true
+        effect Choice.next():
+            HANDLER
+    print(result)
+""".replace("HANDLER", handler),
+        expected,
+    )
+
+
+def test_handler_for_destructured_list_snapshots_before_effect(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn first() -> int32:
+        ...
+    fn guard() -> bool:
+        ...
+    fn next() -> int32:
+        ...
+fn choose() -> int32 & {Choice}:
+    return perform Choice.first()
+fn noop() -> None:
+    return None
+fn route(callback: Callable[int32] & {Choice}, items: list[int32]) -> int32 & {Choice}:
+    return handle callback():
+        effect Choice.first():
+            for value in 1..2:
+                match value:
+                    number if perform Choice.guard() => noop()
+                    _ => noop()
+                let (copy, count) = (items, value)
+                perform Choice.next()
+                print(len(copy))
+            return resume 1
+fn main() -> None:
+    let items: list[int32] = [1, 2]
+    let result: int32 = handle route(choose, items):
+        effect Choice.first() => resume 0
+        effect Choice.guard() => resume true
+        effect Choice.next():
+            items.append(3)
+            return resume 0
+    print(len(items))
+    print(result)
+""",
+        "2\n3\n1\n",
+    )
+
+
 def test_clause_outer_condition_wraps_optional_resume_value(tmp_path: Path) -> None:
     run_with_asan(
         tmp_path,

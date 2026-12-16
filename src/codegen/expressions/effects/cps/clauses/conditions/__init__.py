@@ -97,15 +97,54 @@ class ClauseConditionCPSCodegenMixin:
     def _emit_cps_clause_stage(self, statements, runner, request, layouts, *, owns_request, **options):
         while statements:
             statement = statements[0]
-            if self._cps_clause_pure_binding(statement):
+            if "cps_conditional_scope_boundary" in statement.metadata:
+                return self._emit_cps_clause_stage(
+                    statements[1:], runner, request, layouts, owns_request=owns_request, **options
+                )
+            if "cps_clause_match_tail" in statement.metadata:
+                tail, names = statement.metadata["cps_clause_match_tail"]
+                return self._cps_clause_call_match_tail(tail, names, request, owns_request, options)
+            if "cps_match_scope_exit" in statement.metadata:
+                names, aliases = statement.metadata["cps_match_scope_exit"]
+                owned = options.get("owned_names", frozenset())
+                managed = options.get("managed_names", frozenset())
+                for name in names:
+                    kind = self._local_semantic_types[name]
+                    if name in owned and self._cps_clause_owns(kind):
+                        self._release_typeops_value(self._builder.load(self._locals[name]), kind)
+                    owned = owned - {name}
+                    managed = managed - {name}
+                    self._locals.pop(name)
+                    self._local_semantic_types.pop(name)
+                    if name in aliases:
+                        alias = aliases[name]
+                        self._locals[name] = self._locals.pop(alias)
+                        self._local_semantic_types[name] = self._local_semantic_types.pop(alias)
+                        if alias in owned:
+                            owned = (owned - {alias}) | {name}
+                        if alias in managed:
+                            managed = (managed - {alias}) | {name}
+                options["owned_names"], options["managed_names"] = owned, managed
+                return self._emit_cps_clause_stage(
+                    statements[1:], runner, request, layouts, owns_request=owns_request, **options
+                )
+            elif self._cps_clause_pure_binding(statement):
+                if statement.value.name in self._locals or any(
+                    "cps_conditional_scope_boundary" in item.metadata for item in statements[1:]
+                ):
+                    break
                 kind = self._emit_cps_clause_pure_binding(statement)
-                if self._cps_owned_value_type(kind):
+                if self._cps_clause_owns(kind):
                     options["owned_names"] = options.get("owned_names", frozenset()) | {statement.value.name}
             elif self._cps_clause_pure_step(statement):
                 self._cps_clause_step(statement, None)
             else:
                 break
             statements = statements[1:]
+        if statements and statements[0].type == ASTType.MATCH_STATEMENT:
+            return self._emit_cps_clause_stage(
+                statements, runner, request, layouts, owns_request=owns_request, **options
+            )
         if not statements or statements[0].type != ASTType.CONDITIONAL_STATEMENT:
             return super()._emit_cps_clause_stage(
                 statements, runner, request, layouts, owns_request=owns_request, **options
@@ -146,8 +185,14 @@ class ClauseConditionCPSCodegenMixin:
             self._builder.position_at_end(block)
             self._locals = dict(saved_locals)
             self._local_semantic_types = dict(saved_types)
+            boundary = ASTNode(ASTType.RETURN_STATEMENT, metadata={"cps_conditional_scope_boundary": True})
             result = self._emit_cps_clause_stage(
-                [*arm.children, *statements[1:]], runner, request, layouts, owns_request=owns_request, **options
+                [*arm.children, boundary, *statements[1:]],
+                runner,
+                request,
+                layouts,
+                owns_request=owns_request,
+                **options,
             )
             self._builder.store(result, result_slot)
             self._builder.branch(merge)
@@ -278,19 +323,20 @@ class ClauseConditionCPSCodegenMixin:
 
         def join(current_managed, current_owned):
             request_key, environment_key = keys
+            values = {name: self._builder.load(self._locals[name]) for name, _, _ in captures}
             if not borrows:
                 for name in managed & current_managed:
-                    self._retain_managed(self._builder.load(self._locals[name]), self._local_semantic_types[name])
+                    values[name] = self._cps_clause_acquire(values[name], self._local_semantic_types[name])
             result = self._builder.call(
                 function,
                 (
                     self._builder.load(self._locals[request_key]),
                     self._builder.load(self._locals[environment_key]),
-                    *(self._builder.load(self._locals[name]) for name, _, _ in captures),
+                    *values.values(),
                 ),
             )
             for name in current_owned if borrows else current_owned - managed:
-                self._release_managed(self._builder.load(self._locals[name]), self._local_semantic_types[name])
+                self._cps_clause_release(self._builder.load(self._locals[name]), self._local_semantic_types[name])
             return result
 
         outcome = runner.function_type.return_type

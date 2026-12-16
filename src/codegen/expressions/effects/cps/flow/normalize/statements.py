@@ -261,6 +261,8 @@ class StatementCPSCodegenMixin:
         semantic_type = self._node_semantic_type(iterable)
         if iterable.type == ASTType.IDENTIFIER:
             return None
+        if iterable.type == ASTType.RANGE_EXPRESSION and self._handle_computation_is_pure(iterable):
+            return None
         if iterable.type == ASTType.RANGE_EXPRESSION and any(
             not self._handle_computation_is_pure(bound) for bound in iterable.children
         ):
@@ -286,14 +288,20 @@ class StatementCPSCodegenMixin:
             value = ASTNode(iterable.type, iterable.value, bounds, iterable.token, dict(iterable.metadata))
             self._synthetic_node_types[id(value)] = semantic_type
             self._analysis["node_types"][id(value)] = semantic_type
-        elif self._cps_managed_result_type(semantic_type) and self._cps_normalized_prefix(iterable):
+        elif self._cps_managed_result_type(semantic_type):
             name = f".sigil.effect.iterable.{position}"
             value = ASTNode(ASTType.IDENTIFIER, name, token=iterable.token)
             binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [iterable])
             for item in (value, binding):
                 self._synthetic_node_types[id(item)] = semantic_type
                 self._analysis["node_types"][id(item)] = semantic_type
-            stages = [binding]
+            stages = (
+                [binding]
+                if self._cps_normalized_prefix(iterable)
+                else self._cps_normalize_statement(binding, f"{position}.iterable")
+            )
+            if stages is None:
+                return None
         else:
             return None
         loop = ASTNode(
@@ -393,7 +401,11 @@ class StatementCPSCodegenMixin:
         return [first], performed, suffix
 
     def _cps_stageable_default(self, expression):
-        return self._cps_normalized_prefix(expression) or self._cps_normalized_operands(expression) is not None
+        return (
+            self._cps_normalized_prefix(expression)
+            or self._cps_normalized_operands(expression) is not None
+            or self._cps_embedded_conditional(expression)
+        )
 
     def _cps_expand_pipe(self, expression):
         if expression.type != ASTType.PIPE_EXPRESSION:
@@ -411,6 +423,44 @@ class StatementCPSCodegenMixin:
         self._synthetic_node_types[id(lowered)] = result_type
         self._analysis["node_types"][id(lowered)] = result_type
         return lowered
+
+    def _cps_coerce_argument_binding(self, identifier, expected):
+        if self._node_semantic_type(identifier) == expected:
+            return None, identifier
+        converted_name = f"{identifier.value}.converted"
+        cast = ASTNode(
+            ASTType.CAST_EXPRESSION,
+            children=[identifier],
+            token=identifier.token,
+            metadata={"cps_argument_coercion": True},
+        )
+        binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(converted_name, None), [cast])
+        reference = ASTNode(ASTType.IDENTIFIER, converted_name, token=identifier.token)
+        for item in (cast, binding, reference):
+            self._synthetic_node_types[id(item)] = expected
+            self._analysis["node_types"][id(item)] = expected
+        return binding, reference
+
+    def _cps_method_spread_bindings(self, source, indices, kinds, name):
+        patterns = []
+        identifiers = []
+        conversions = []
+        tuple_type = self._node_semantic_type(source)
+        for offset, index in enumerate(indices):
+            element_name = f"{name}.{offset}"
+            pattern = ASTNode(ASTType.IDENTIFIER_PATTERN, element_name, token=source.token)
+            identifier = ASTNode(ASTType.IDENTIFIER, element_name, token=source.token)
+            kind = tuple_type.elements[offset]
+            for item in (pattern, identifier):
+                self._synthetic_node_types[id(item)] = kind
+                self._analysis["node_types"][id(item)] = kind
+            patterns.append(pattern)
+            binding, identifier = self._cps_coerce_argument_binding(identifier, kinds[index])
+            if binding is not None:
+                conversions.append(binding)
+            identifiers.append(identifier)
+        pattern = ASTNode(ASTType.TUPLE_PATTERN, children=patterns, token=source.token)
+        return [ASTNode(ASTType.DESTRUCTURING_DECLARATION, children=[source, pattern]), *conversions], identifiers
 
     def _cps_normalize_statement_value(self, statement, expression, position):
         nested = self._cps_normalize_nested_try(statement, expression, position)
@@ -445,7 +495,9 @@ class StatementCPSCodegenMixin:
             return None
         child = expression.children[0]
         if self._handle_computation_is_pure(child) or (
-            not self._cps_normalized_prefix(child) and self._cps_normalized_operands(child) is None
+            not self._cps_normalized_prefix(child)
+            and self._cps_normalized_operands(child) is None
+            and not self._cps_embedded_conditional(child)
         ):
             return None
         return [], child, []

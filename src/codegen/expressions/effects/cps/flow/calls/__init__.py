@@ -205,6 +205,37 @@ class CallCPSCodegenMixin:
             for name in effects - {"Blocking"}
             for operation, (parameters, returned) in self._effect_symbol(name).operations.items()
         }
+        if self._builder.function is getattr(self, "_cps_inline_loop", None):
+            completed = self._builder.function.append_basic_block("effect_call_completed")
+            pending = self._builder.function.append_basic_block("effect_call_pending")
+            self._builder.cbranch(
+                self._builder.icmp_unsigned("==", self._builder.extract_value(step, 0), ir.Constant(ir.IntType(8), 0)),
+                completed,
+                pending,
+            )
+            saved_locals, saved_types = self._locals.copy(), self._local_semantic_types.copy()
+            saved_tracking = self._save_managed_tracking()
+            self._builder.position_at_end(completed)
+            value = self._builder.extract_value(step, 1)
+            if value.type != self._llvm_type(result_type):
+                value = self._coerce_option_payload(value, result_type, source_type=signature.returns)
+            slot = self._entry_alloca(value.type, statement.value.name)
+            self._builder.store(value, slot)
+            self._locals[statement.value.name] = slot
+            self._local_semantic_types[statement.value.name] = result_type
+            self._release_effect_heap_frame((environment, frame_type))
+            self._emit_cps_sequence(
+                statements,
+                function,
+                on_fallthrough,
+                cleanup=cleanup,
+                parent_frame=parent_frame,
+                on_break=on_break,
+                on_continue=on_continue,
+            )
+            self._builder.position_at_end(pending)
+            self._locals, self._local_semantic_types = saved_locals, saved_types
+            self._restore_managed_tracking(saved_tracking)
         bound = self._emit_cps_clause_select(step, environment, continuation, layouts)
         self._release_cps_managed_locals()
         self._builder.ret(bound)

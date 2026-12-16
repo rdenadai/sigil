@@ -75,8 +75,8 @@ sigil_array *sigil_array_copy_frozen(const sigil_array *source) {
     return NULL;
 }
 
-sigil_array *sigil_array_retype(const sigil_array *source, const sigil_type_ops *target_ops,
-                                void (*convert)(const void *source, void *target)) {
+static sigil_array *sigil_array_retype_impl(const sigil_array *source, const sigil_type_ops *target_ops,
+                                            void (*convert)(const void *source, void *target), int preserve_frozen) {
     if (source == NULL || target_ops == NULL || convert == NULL) abort();
     sigil_array *result = sigil_array_new(target_ops, NULL, 0);
     if (result == NULL) sigil_abort_oom();
@@ -91,11 +91,21 @@ sigil_array *sigil_array_retype(const sigil_array *source, const sigil_type_ops 
             result->length = index + 1;
         }
     }
-    if (!sigil_array_freeze(result)) {
+    if ((!preserve_frozen || source->frozen) && !sigil_array_freeze(result)) {
         sigil_array_release(result);
         abort();
     }
     return result;
+}
+
+sigil_array *sigil_array_retype(const sigil_array *source, const sigil_type_ops *target_ops,
+                                void (*convert)(const void *, void *)) {
+    return sigil_array_retype_impl(source, target_ops, convert, 0);
+}
+
+sigil_array *sigil_array_retype_preserving(const sigil_array *source, const sigil_type_ops *target_ops,
+                                           void (*convert)(const void *, void *)) {
+    return sigil_array_retype_impl(source, target_ops, convert, 1);
 }
 
 void sigil_array_retain(sigil_array *array) { if (array != NULL) ++array->refcount; }

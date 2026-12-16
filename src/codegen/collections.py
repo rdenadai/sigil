@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from llvmlite import ir
 
-from src.analyzer.types import BOOL
-from src.parser.schema import ASTNode
+from src.analyzer.types import BOOL, CollectionType, GenericType, MapType, OptionType, TupleType, UnionType
+from src.parser.schema import ASTNode, ASTType
 from src.lexer.scanners import decode_string_value
 
 
@@ -63,6 +63,8 @@ class CollectionCodegenMixin:
         )
 
     def _emit_list(self, node: ASTNode, element: object) -> ir.Value:
+        if any(child.type == ASTType.SPREAD_EXPRESSION for child in node.children):
+            return self._emit_spread_list(node, element)
         element_type = self._collection_element_llvm_type(element)
         values = [self._emit_expression(child, element) for child in node.children]
         values = [
@@ -93,9 +95,142 @@ class CollectionCodegenMixin:
             name="list",
         )
         for child, value in zip(node.children, values, strict=True):
-            if not self._operand_is_borrowed(child):
-                self._release_managed(value, element)
+            if not self._junction_expression_is_borrowed(child):
+                if child.metadata.get("owned_typeops_result"):
+                    self._release_expression_temporary(value, element)  # type: ignore[attr-defined]
+                else:
+                    self._release_managed(value, element)
         return result
+
+    def _emit_spread_list(self, node: ASTNode, element: object) -> ir.Value:
+        pointer = ir.IntType(8).as_pointer()
+        new_type = ir.FunctionType(pointer, (pointer, pointer, ir.IntType(64)))
+        new = self.module.globals.get("sigil_list_new") or ir.Function(self.module, new_type, name="sigil_list_new")
+        result = self._builder.call(
+            new,
+            (
+                self._void_pointer(self._type_ops_descriptor(element)),
+                ir.Constant(pointer, None),
+                ir.Constant(ir.IntType(64), 0),
+            ),
+        )
+        self._track_expression_temporary(result, self._analysis["node_types"][id(node)])  # type: ignore[attr-defined]
+        append_type = ir.FunctionType(ir.IntType(8), (pointer, pointer))
+        for child in node.children:
+            spread = child.type == ASTType.SPREAD_EXPRESSION
+            source = child.children[0] if spread else child
+            source_type = self._substitute_type(self._analysis["node_types"].get(id(source)), self._type_substitutions)
+            convert = not spread and self._value_conversion_allocates(source_type, element)  # type: ignore[attr-defined]
+            value = self._emit_expression(source, None if spread else source_type if convert else element)
+            if spread and isinstance(source_type, CollectionType) and source_type.element != element:
+                self._emit_converted_list_spread(result, value, source_type.element, element)
+                if source.type not in {
+                    ASTType.IDENTIFIER,
+                    ASTType.CLASS_MEMBER_ACCESS,
+                    ASTType.ASSIGNMENT_EXPRESSION,
+                } or self._member_access_returns_call(source):  # type: ignore[attr-defined]
+                    self._release_expression_temporary(value, source_type)  # type: ignore[attr-defined]
+                continue
+            runtime_name = "sigil_list_extend" if spread else "sigil_list_append"
+            runtime = self.module.globals.get(runtime_name) or ir.Function(self.module, append_type, name=runtime_name)
+            if spread:
+                argument = value
+            else:
+                storage_type = self._collection_element_llvm_type(element)
+                storage = self._entry_alloca(storage_type, "spread_list_element")
+                converted = (
+                    self._prepare_destructuring_assignment_value(value, source_type, element)  # type: ignore[attr-defined]
+                    if convert
+                    else self._coerce_junction_argument(self._builder, value, source_type, element)  # type: ignore[attr-defined]
+                )
+                stored = self._builder.zext(converted, storage_type) if element == BOOL else converted  # type: ignore[attr-defined]
+                self._builder.store(stored, storage)
+                argument = self._void_pointer(storage)
+            status = self._builder.call(runtime, (result, argument))
+            self._trap_on_runtime_failure(status, "spread_list")  # type: ignore[attr-defined]
+            if convert:
+                self._release_managed(converted, element)
+            if source.type not in {
+                ASTType.IDENTIFIER,
+                ASTType.CLASS_MEMBER_ACCESS,
+                ASTType.ASSIGNMENT_EXPRESSION,
+            } or self._member_access_returns_call(source):  # type: ignore[attr-defined]
+                kind = source_type if spread or convert else element
+                if source.metadata.get("owned_typeops_result"):
+                    self._release_expression_temporary(value, kind)  # type: ignore[attr-defined]
+                else:
+                    self._release_managed(value, kind)
+        self._forget_expression_temporary(result)  # type: ignore[attr-defined]
+        return result
+
+    def _emit_converted_list_spread(self, target, source, source_type, target_type):
+        pointer = ir.IntType(8).as_pointer()
+        count_type = ir.IntType(64)
+        length = self.module.globals.get("sigil_list_len") or ir.Function(
+            self.module, ir.FunctionType(count_type, (pointer,)), name="sigil_list_len"
+        )
+        get = self.module.globals.get("sigil_list_get") or ir.Function(
+            self.module, ir.FunctionType(ir.IntType(8), (pointer, count_type, pointer)), name="sigil_list_get"
+        )
+        append = self.module.globals.get("sigil_list_append") or ir.Function(
+            self.module, ir.FunctionType(ir.IntType(8), (pointer, pointer)), name="sigil_list_append"
+        )
+        source_slot = self._entry_alloca(self._collection_element_llvm_type(source_type), "spread_source_element")
+        target_slot = self._entry_alloca(self._collection_element_llvm_type(target_type), "spread_target_element")
+        index = self._entry_alloca(count_type, "spread_index")
+        self._builder.store(ir.Constant(count_type, 0), index)
+        size = self._builder.call(length, (source,))
+        condition = self._builder.function.append_basic_block("spread_convert_condition")
+        body = self._builder.function.append_basic_block("spread_convert_body")
+        done = self._builder.function.append_basic_block("spread_convert_done")
+        self._builder.branch(condition)
+        self._builder.position_at_end(condition)
+        position = self._builder.load(index)
+        self._builder.cbranch(self._builder.icmp_unsigned("<", position, size), body, done)
+        self._builder.position_at_end(body)
+        status = self._builder.call(get, (source, position, self._void_pointer(source_slot)))
+        self._trap_on_runtime_failure(status, "spread_convert_get")  # type: ignore[attr-defined]
+        value = self._builder.load(source_slot)
+        if source_type == BOOL:
+            value = self._builder.trunc(value, ir.IntType(1))
+        nested_collection = (
+            isinstance(source_type, CollectionType)
+            and isinstance(target_type, CollectionType)
+            or isinstance(source_type, MapType)
+            and isinstance(target_type, MapType)
+            or isinstance(source_type, OptionType)
+            and isinstance(target_type, OptionType)
+        )
+        converts_union = isinstance(source_type, UnionType) or isinstance(target_type, UnionType)
+        wraps_option = isinstance(target_type, OptionType) and not isinstance(source_type, OptionType)
+        converts_tuple = (
+            isinstance(source_type, TupleType) and isinstance(target_type, TupleType) and source_type != target_type
+        )
+        converts_record = (
+            isinstance(source_type, GenericType)
+            and isinstance(target_type, GenericType)
+            and self._value_conversion_allocates(source_type, target_type)  # type: ignore[attr-defined]
+        )
+        if nested_collection:
+            convert = self._emit_junction_member_retype_callback(source_type, target_type)
+            self._builder.call(convert, (self._void_pointer(source_slot), self._void_pointer(target_slot)))
+            converted = self._builder.load(target_slot)
+        else:
+            if converts_union or wraps_option or converts_tuple or converts_record:
+                converted = self._prepare_destructuring_assignment_value(value, source_type, target_type)  # type: ignore[attr-defined]
+            else:
+                converted = self._coerce_junction_argument(self._builder, value, source_type, target_type)
+            if target_type == BOOL:
+                converted = self._builder.zext(converted, ir.IntType(8))
+            self._builder.store(converted, target_slot)
+        status = self._builder.call(append, (target, self._void_pointer(target_slot)))
+        self._trap_on_runtime_failure(status, "spread_convert_append")  # type: ignore[attr-defined]
+        if nested_collection or converts_union or wraps_option or converts_tuple or converts_record:
+            self._release_expression_temporary(converted, target_type)  # type: ignore[attr-defined]
+        self._release_managed(value, source_type)
+        self._builder.store(self._builder.add(position, ir.Constant(count_type, 1)), index)
+        self._builder.branch(condition)
+        self._builder.position_at_end(done)
 
     def _emit_array(self, node: ASTNode, element: object) -> ir.Value:
         element_type = self._collection_element_llvm_type(element)
@@ -130,13 +265,30 @@ class CollectionCodegenMixin:
             name="array",
         )
         for child, value in zip(node.children, values, strict=True):
-            if not self._operand_is_borrowed(child):
-                self._release_managed(value, element)
+            if not self._junction_expression_is_borrowed(child):
+                if child.metadata.get("owned_typeops_result"):
+                    self._release_expression_temporary(value, element)  # type: ignore[attr-defined]
+                else:
+                    self._release_managed(value, element)
         return result
 
     def _emit_tuple(self, node: ASTNode, element: object) -> ir.Value:
         element_type = self._collection_element_llvm_type(element)
-        values = [self._emit_expression(child, element) for child in node.children]
+        values = []
+        snapshots = []
+        for child in node.children:
+            value = self._emit_expression(child, element)
+            if self._type_ops_contains_complex(element):  # type: ignore[attr-defined]
+                snapshot = self._acquire_value(value, element)  # type: ignore[attr-defined]
+                self._track_expression_temporary(snapshot, element)  # type: ignore[attr-defined]
+                snapshots.append(snapshot)
+                if child.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS, ASTType.ASSIGNMENT_EXPRESSION}:
+                    if child.metadata.get("owned_typeops_result"):
+                        self._release_expression_temporary(value, element)  # type: ignore[attr-defined]
+                    else:
+                        self._release_managed(value, element)  # type: ignore[attr-defined]
+                value = snapshot
+            values.append(value)
         values = [
             self._builder.zext(value, element_type, name="bool_value") if element == BOOL else value for value in values
         ]
@@ -159,16 +311,45 @@ class CollectionCodegenMixin:
         result = self._builder.call(
             runtime,
             (
-                self._void_pointer(self._type_ops_descriptor(element)),
+                self._void_pointer(self._type_ops_descriptor(element, allow_complex=True)),
                 self._void_pointer(data),
                 ir.Constant(ir.IntType(64), len(values)),
             ),
             name="tuple",
         )
         for child, value in zip(node.children, values, strict=True):
-            if not self._operand_is_borrowed(child):
-                self._release_managed(value, element)
+            if snapshots:
+                self._release_expression_temporary(value, element)  # type: ignore[attr-defined]
+                continue
+            if not self._junction_expression_is_borrowed(child):
+                if child.metadata.get("owned_typeops_result"):
+                    self._release_expression_temporary(value, element)  # type: ignore[attr-defined]
+                else:
+                    self._release_managed(value, element)
         return result
+
+    def _fixed_to_variadic_tuple(self, value, source_type, target_type):
+        children = []
+        converted_values = []
+        previous_defaults = self._default_values
+        self._default_values = dict(previous_defaults)
+        for index, kind in enumerate(source_type.elements):
+            child = ASTNode(type=ASTType.IDENTIFIER, value=f"$converted_tuple_{index}")
+            element_type = target_type.elements[0]
+            self._analysis["node_types"][id(child)] = element_type
+            element = self._builder.extract_value(value, index)
+            converted = self._prepare_destructuring_assignment_value(element, kind, element_type)
+            self._default_values[str(child.value)] = converted
+            converted_values.append(converted)
+            children.append(child)
+        try:
+            return self._emit_tuple(ASTNode(type=ASTType.TUPLE_LITERAL, children=children), target_type.elements[0])
+        finally:
+            for converted in converted_values:
+                self._release_expression_temporary(converted, target_type.elements[0])
+            self._default_values = previous_defaults
+            for child in children:
+                self._analysis["node_types"].pop(id(child), None)
 
     def _emit_set(self, node: ASTNode, element: object) -> ir.Value:
         element_type = self._collection_element_llvm_type(element)
@@ -201,8 +382,11 @@ class CollectionCodegenMixin:
             name="set",
         )
         for child, value in zip(node.children, values, strict=True):
-            if not self._operand_is_borrowed(child):
-                self._release_managed(value, element)
+            if not self._junction_expression_is_borrowed(child):
+                if child.metadata.get("owned_typeops_result"):
+                    self._release_expression_temporary(value, element)  # type: ignore[attr-defined]
+                else:
+                    self._release_managed(value, element)
         return result
 
     def _emit_map(self, node: ASTNode, key_type: object, value_type: object) -> ir.Value:
@@ -259,10 +443,16 @@ class CollectionCodegenMixin:
             name="map",
         )
         for key, value, key_value, value_value in owned_values:
-            if not self._operand_is_borrowed(key):
-                self._release_managed(key_value, key_type)
-            if not self._operand_is_borrowed(value):
-                self._release_managed(value_value, value_type)
+            if not self._junction_expression_is_borrowed(key):
+                if key.metadata.get("owned_typeops_result"):
+                    self._release_expression_temporary(key_value, key_type)  # type: ignore[attr-defined]
+                else:
+                    self._release_managed(key_value, key_type)
+            if not self._junction_expression_is_borrowed(value):
+                if value.metadata.get("owned_typeops_result"):
+                    self._release_expression_temporary(value_value, value_type)  # type: ignore[attr-defined]
+                else:
+                    self._release_managed(value_value, value_type)
         return result
 
     def _release_lists(self) -> None:

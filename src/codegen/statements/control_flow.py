@@ -4,21 +4,8 @@ from __future__ import annotations
 
 from llvmlite import ir
 
-from src.analyzer.types import (
-    ArrayType,
-    BOOL,
-    BYTE,
-    CHAR,
-    ClassType,
-    CollectionType,
-    INT32,
-    INT64,
-    IteratorType,
-    JunctionType,
-    RangeType,
-    ResultType,
-    STRING,
-)
+from src.analyzer.types import ArrayType, BOOL, BYTE, CHAR, ClassType, CollectionType, INT32, INT64
+from src.analyzer.types import IteratorType, JunctionType, RangeType, ResultType, STRING
 from src.parser.schema import ASTType
 
 
@@ -29,8 +16,8 @@ class ControlFlowCodegenMixin:
         iterable_node = node.children[iterable_index]
         iterable_type = self._analysis["node_types"].get(id(iterable_node))
         snapshot = self._cleanup_snapshot()
-        previous_locals = self._locals.copy()
-        previous_semantic_types = self._local_semantic_types.copy()
+        self._push_for_scope_snapshot(snapshot)  # type: ignore[attr-defined]
+        previous_locals, previous_semantic_types = self._locals.copy(), self._local_semantic_types.copy()
         if isinstance(iterable_type, RangeType):
             terminated = self._emit_for_range(iterators, iterable_node, node, iterable_index, function_name, is_main)
         elif isinstance(iterable_type, ArrayType):
@@ -49,6 +36,7 @@ class ControlFlowCodegenMixin:
         self._discard_tracked_since(snapshot)
         self._locals = previous_locals
         self._local_semantic_types = previous_semantic_types
+        self._for_scope_snapshots.pop()  # type: ignore[attr-defined]
         return terminated
 
     def _emit_for_junction(self, iterators, iterable_node, node, iterable_index, function_name, is_main) -> bool:
@@ -56,12 +44,13 @@ class ControlFlowCodegenMixin:
             raise self._error("Junction iteration requires one binding")
         junction_type = self._substitute_type(self._analysis["node_types"][id(iterable_node)], self._type_substitutions)
         source = self._emit_expression(iterable_node, junction_type)
+        self._forget_expression_temporary(source)  # type: ignore[attr-defined]
         source_slot = self._entry_alloca(self._llvm_type(junction_type), "for_junction_source")
         self._builder.store(source, source_slot)
         if self._junction_expression_is_borrowed(iterable_node):
             self._retain_managed(source, junction_type)
         self._track_managed_local(source_slot, junction_type)
-
+        self._drain_expression_temporaries()  # type: ignore[attr-defined]
         index_slot = self._builder.alloca(ir.IntType(64), name="for_junction_index")
         self._builder.store(ir.Constant(ir.IntType(64), 0), index_slot)
         condition_block = self._builder.function.append_basic_block("for_junction_cond")
@@ -78,7 +67,6 @@ class ControlFlowCodegenMixin:
         length = self._builder.call(length_runtime, (self._builder.load(source_slot),), name="for_junction_length")
         condition = self._builder.icmp_unsigned("<", current_index, length, name="for_junction_condition")
         self._builder.cbranch(condition, body_block, exit_block)
-
         self._builder.position_at_end(body_block)
         body_snapshot = self._cleanup_snapshot()
         saved_scope = self._save_local_scope()
@@ -101,7 +89,7 @@ class ControlFlowCodegenMixin:
         self._loop_targets.pop()
         self._restore_local_scope(saved_scope)
         if not body_terminated:
-            self._release_tracked_since(body_snapshot)
+            self._release_tracked_since(body_snapshot, clear=True)
             self._discard_tracked_since(body_snapshot)
             self._builder.branch(step_block)
         else:
@@ -115,12 +103,9 @@ class ControlFlowCodegenMixin:
 
     def _emit_for_iterator(self, iterators, iterable_node, node, iterable_index, function_name, is_main) -> bool:
         iterator_type = self._analysis["node_types"][id(iterable_node)]
-        iterator = (
-            self._emit_builtin_iter(iterable_node)
-            if iterable_node.type == ASTType.CALL_EXPRESSION and iterable_node.value == "iter"
-            else self._emit_expression(iterable_node, iterator_type)
-        )
-        if self._operand_is_borrowed(iterable_node):
+        iterator = self._emit_expression(iterable_node, iterator_type)
+        self._forget_expression_temporary(iterator)  # type: ignore[attr-defined]
+        if self._junction_expression_is_borrowed(iterable_node):
             self._retain_managed(iterator, iterator_type)
         element_type = iterator_type.element
         element_llvm = self._llvm_type(element_type)
@@ -129,6 +114,7 @@ class ControlFlowCodegenMixin:
         self._builder.store(iterator, iterator_slot)
         iterator_snapshot = self._cleanup_snapshot()
         self._track_managed_local(iterator_slot, iterator_type)
+        self._drain_expression_temporaries()  # type: ignore[attr-defined]
         status = ir.FunctionType(ir.IntType(8), (ir.IntType(8).as_pointer(), ir.IntType(8).as_pointer()))
         runtime = self.module.globals.get("sigil_iterator_next") or ir.Function(
             self.module, status, name="sigil_iterator_next"
@@ -173,7 +159,7 @@ class ControlFlowCodegenMixin:
         self._loop_targets.pop()
         self._restore_local_scope(saved_scope)
         if not body_terminated:
-            self._release_tracked_since(body_snapshot)
+            self._release_tracked_since(body_snapshot, clear=True)
             self._discard_tracked_since(body_snapshot)
             self._builder.branch(step_block)
         else:
@@ -187,17 +173,19 @@ class ControlFlowCodegenMixin:
         return_type = getattr(self, "_current_return_type", None)
         handler = getattr(self, "_active_try_handler", None)
         if handler is not None and handler.get("dispatch") is not None:
+            self._release_superseded_finally_values(handler)  # type: ignore[attr-defined]
             error_runtime = self.module.globals.get("sigil_pipeline_error") or ir.Function(
                 self.module,
                 ir.FunctionType(ir.IntType(8).as_pointer(), (ir.IntType(8).as_pointer(),)),
                 name="sigil_pipeline_error",
             )
             error = self._builder.call(error_runtime, (current_iterator,), name="iterator_error")
-            self._release_tracked_since(iterator_snapshot)
+            self._unwind_to_handler(handler, iterator_snapshot)  # type: ignore[attr-defined]
             error = self._coerce_option_payload(error, handler["error_type"], source_type=ClassType("PipelineError"))
             self._builder.store(error, handler["error_slot"])
             self._builder.branch(handler["dispatch"])
         elif isinstance(return_type, ResultType):
+            self._release_superseded_finally_values()  # type: ignore[attr-defined]
             error_runtime = self.module.globals.get("sigil_pipeline_error") or ir.Function(
                 self.module,
                 ir.FunctionType(ir.IntType(8).as_pointer(), (ir.IntType(8).as_pointer(),)),
@@ -225,9 +213,8 @@ class ControlFlowCodegenMixin:
     def _emit_for_range(self, iterators, iterable_node, node, iterable_index, function_name, is_main) -> bool:
         """Lower a `for i in <range>` loop.
 
-        Handles both RANGE_EXPRESSION (the `..` operator, which lacks an
-        explicit step) and CALL_EXPRESSION (the `range()` builtin, whose
-        call returns a struct of {start, stop, step}).
+        Handles RANGE_EXPRESSION without explicit step and CALL_EXPRESSION
+        returning a struct of {start, stop, step}.
         """
         iterable_type = self._analysis["node_types"][id(iterable_node)]
         element_type = iterable_type.element
@@ -247,7 +234,7 @@ class ControlFlowCodegenMixin:
             step = self._builder.extract_value(range_struct_value, 2, name="range_step")
             inclusive = self._builder.extract_value(range_struct_value, 3, name="range_inclusive")
             if iterable_node.type == ASTType.CALL_EXPRESSION:
-                self._release_managed(range_struct, iterable_type)
+                self._release_expression_temporary(range_struct, iterable_type)  # type: ignore[attr-defined]
             return self._emit_for_range_dispatch(
                 iterators,
                 iterable_node,
@@ -293,6 +280,7 @@ class ControlFlowCodegenMixin:
         step,
         inclusive=False,
     ) -> bool:
+        self._drain_expression_temporaries()  # type: ignore[attr-defined]
         iterator = iterators[0]
         slot = self._builder.alloca(start.type, name=iterator.value)
         self._builder.store(start, slot)
@@ -352,7 +340,7 @@ class ControlFlowCodegenMixin:
         self._loop_targets.pop()
         self._restore_local_scope(saved_scope)
         if not body_terminated:
-            self._release_tracked_since(body_snapshot)
+            self._release_tracked_since(body_snapshot, clear=True)
             self._discard_tracked_since(body_snapshot)
             self._builder.branch(step_block)
         else:
@@ -382,13 +370,14 @@ class ControlFlowCodegenMixin:
         if not element_type.name.startswith(("list[", "set[")):
             raise self._error("Collection iteration requires list or set")
         collection_ptr = self._emit_expression(iterable_node, element_type)
-        loop_snapshot = self._cleanup_snapshot()
         # The loop owns its collection: it may be a temporary, or a variable that the body reassigns.
-        if self._operand_is_borrowed(iterable_node):
-            self._retain_managed(collection_ptr, element_type)
-        collection_slot = self._entry_alloca(ir.IntType(8).as_pointer(), "for_collection")
-        self._builder.store(collection_ptr, collection_slot)
-        self._track_managed_local(collection_slot, element_type)
+        self._forget_expression_temporary(collection_ptr)  # type: ignore[attr-defined]
+        if self._junction_expression_is_borrowed(iterable_node):
+            self._retain_managed(collection_ptr, element_type)  # type: ignore[attr-defined]
+        collection_slot = self._entry_alloca(self._llvm_type(element_type), "for_collection")  # type: ignore[attr-defined]
+        self._builder.store(collection_ptr, collection_slot)  # type: ignore[attr-defined]
+        self._track_managed_local(collection_slot, element_type)  # type: ignore[attr-defined]
+        self._drain_expression_temporaries()  # type: ignore[attr-defined]
         index_slot = self._builder.alloca(ir.IntType(32), name="for_index")
         self._builder.store(ir.Constant(ir.IntType(32), 0), index_slot)
         cond_block = self._builder.function.append_basic_block("for_cond")
@@ -423,6 +412,7 @@ class ControlFlowCodegenMixin:
         element = self._builder.load(element_slot, name="for_elem")
         if element_type.element == BOOL:
             element = self._builder.trunc(element, ir.IntType(1), name="bool_element")
+        body_snapshot = self._cleanup_snapshot()
         if len(iterators) == 2:
             idx_slot = self._builder.alloca(ir.IntType(32), name=iterators[0].value)
             self._builder.store(current_index, idx_slot)
@@ -445,7 +435,7 @@ class ControlFlowCodegenMixin:
         self._loop_targets.pop()
         self._restore_local_scope(saved_scope)
         if not body_terminated:
-            self._release_tracked_since(body_snapshot)
+            self._release_tracked_since(body_snapshot, clear=True)
             self._discard_tracked_since(body_snapshot)
             self._builder.branch(step_block)
         else:
@@ -455,18 +445,18 @@ class ControlFlowCodegenMixin:
         self._builder.store(incremented, index_slot)
         self._builder.branch(cond_block)
         self._builder.position_at_end(exit_block)
-        self._release_tracked_since(loop_snapshot)
-        self._discard_tracked_since(loop_snapshot)
         return False
 
     def _emit_for_array(self, iterators, iterable_node, node, iterable_index) -> bool:
         array_type = self._substitute_type(self._analysis["node_types"][id(iterable_node)], self._type_substitutions)
         array_value = self._emit_expression(iterable_node, array_type)
+        self._forget_expression_temporary(array_value)  # type: ignore[attr-defined]
         array_slot = self._builder.alloca(ir.IntType(8).as_pointer(), name="for_array")
         self._builder.store(array_value, array_slot)
         if self._operand_is_borrowed(iterable_node):
             self._retain_managed(array_value, array_type)
         self._track_managed_local(array_slot, array_type)
+        self._drain_expression_temporaries()  # type: ignore[attr-defined]
         index_slot = self._builder.alloca(ir.IntType(32), name="for_index")
         self._builder.store(ir.Constant(ir.IntType(32), 0), index_slot)
         cond_block = self._builder.function.append_basic_block("for_cond")
@@ -518,7 +508,7 @@ class ControlFlowCodegenMixin:
         self._loop_targets.pop()
         self._restore_local_scope(saved_scope)
         if not body_terminated:
-            self._release_tracked_since(body_snapshot)
+            self._release_tracked_since(body_snapshot, clear=True)
             self._discard_tracked_since(body_snapshot)
             self._builder.branch(step_block)
         else:
@@ -532,11 +522,13 @@ class ControlFlowCodegenMixin:
 
     def _emit_for_string(self, iterators, iterable_node, node, iterable_index) -> bool:
         string_value = self._emit_expression(iterable_node, self._analysis["node_types"].get(id(iterable_node)))
-        if not self._operand_is_borrowed(iterable_node):
+        self._forget_expression_temporary(string_value)  # type: ignore[attr-defined]
+        if not self._junction_expression_is_borrowed(iterable_node):
             string_slot = self._builder.alloca(ir.IntType(8).as_pointer(), name="for_string_source")
             self._builder.store(string_value, string_slot)
             self._track_managed_local(string_slot, STRING)
             string_value = self._builder.load(string_slot, name="for_string_source_value")
+        self._drain_expression_temporaries()  # type: ignore[attr-defined]
         index_slot = self._builder.alloca(ir.IntType(64), name="for_index")
         self._builder.store(ir.Constant(ir.IntType(64), 0), index_slot)
         cond_block = self._builder.function.append_basic_block("for_cond")
@@ -582,7 +574,7 @@ class ControlFlowCodegenMixin:
         self._loop_targets.pop()
         self._restore_local_scope(saved_scope)
         if not body_terminated:
-            self._release_tracked_since(body_snapshot)
+            self._release_tracked_since(body_snapshot, clear=True)
             self._discard_tracked_since(body_snapshot)
             self._builder.branch(step_block)
         else:
@@ -616,7 +608,10 @@ class ControlFlowCodegenMixin:
             condition_block = self._builder.function.append_basic_block("loop_cond")
             self._builder.branch(condition_block)
             self._builder.position_at_end(condition_block)
+            temporary_count = len(getattr(self, "_expression_temporaries", ()))
             condition = self._emit_expression(node.value, BOOL)
+            for temporary, kind in reversed(getattr(self, "_expression_temporaries", ())[temporary_count:]):
+                self._release_expression_temporary(temporary, kind)  # type: ignore[attr-defined]
             self._builder.cbranch(condition, body_block, exit_block)
         self._builder.position_at_end(body_block)
         body_snapshot = self._cleanup_snapshot()
@@ -645,20 +640,14 @@ class ControlFlowCodegenMixin:
                 return True
             self._builder.position_at_end(exit_block)
             return False
-        self._release_tracked_since(body_snapshot)
+        self._release_tracked_since(body_snapshot, clear=True)
         self._discard_tracked_since(body_snapshot)
         self._builder.branch(condition_block)
         self._builder.position_at_end(exit_block)
         return False
 
     def _element_suffix(self, element_type) -> str:
-        from src.analyzer.types import (
-            BOOL,
-            FLOAT32,
-            FLOAT64,
-            INT32,
-            INT64,
-        )
+        from src.analyzer.types import BOOL, FLOAT32, FLOAT64, INT32, INT64
 
         if element_type == INT32:
             return "i32"
@@ -674,6 +663,7 @@ class ControlFlowCodegenMixin:
 
     def _emit_conditional(self, node, function_name: str, is_main: bool = False) -> bool:
         merge_block = self._builder.function.append_basic_block("if_merge")
+        tracked_before_branches = self._save_managed_tracking()  # type: ignore[attr-defined]
         previous_views = getattr(self, "_junction_branch_view_slots", {})
         branch_terminations = []
         has_else = False
@@ -700,11 +690,11 @@ class ControlFlowCodegenMixin:
             condition = self._builder.trunc(
                 self._builder.call(collapse, (mask,), name="junction_if_collapse"), ir.IntType(1)
             )
-
         for branch in node.children:
             if branch.type == ASTType.ELSE_STATEMENT:
                 has_else = True
                 snapshot = self._cleanup_snapshot()
+                saved_temporaries = list(getattr(self, "_expression_temporaries", []))
                 saved_scope = self._save_local_scope()
                 if narrowing is not None:
                     self._bind_junction_branch_view(narrowing, narrowing_source, mask, keep_true=False)
@@ -718,15 +708,19 @@ class ControlFlowCodegenMixin:
                     self._release_tracked_since(snapshot)
                     self._builder.branch(merge_block)
                 self._discard_tracked_since(snapshot)
+                setattr(self, "_expression_temporaries", saved_temporaries)
+                self._restore_managed_tracking(tracked_before_branches)  # type: ignore[attr-defined]
                 break
 
             then_block = self._builder.function.append_basic_block("if_then")
             next_block = self._builder.function.append_basic_block("if_next")
             branch_condition = condition if narrowing is not None else self._emit_expression(branch.value, BOOL)
+            self._drain_expression_temporaries()  # type: ignore[attr-defined]
             self._builder.cbranch(branch_condition, then_block, next_block)
 
             self._builder.position_at_end(then_block)
             snapshot = self._cleanup_snapshot()
+            saved_temporaries = list(getattr(self, "_expression_temporaries", []))
             saved_scope = self._save_local_scope()
             if narrowing is not None:
                 self._bind_junction_branch_view(narrowing, narrowing_source, mask, keep_true=True)
@@ -740,6 +734,8 @@ class ControlFlowCodegenMixin:
                 self._release_tracked_since(snapshot)
                 self._builder.branch(merge_block)
             self._discard_tracked_since(snapshot)
+            setattr(self, "_expression_temporaries", saved_temporaries)
+            self._restore_managed_tracking(tracked_before_branches)  # type: ignore[attr-defined]
             self._builder.position_at_end(next_block)
 
         if not has_else:
