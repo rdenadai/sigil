@@ -120,7 +120,7 @@ class ControlFlowCodegenMixin:
             if iterable_node.type == ASTType.CALL_EXPRESSION and iterable_node.value == "iter"
             else self._emit_expression(iterable_node, iterator_type)
         )
-        if iterable_node.type in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
+        if self._operand_is_borrowed(iterable_node):
             self._retain_managed(iterator, iterator_type)
         element_type = iterator_type.element
         element_llvm = self._llvm_type(element_type)
@@ -382,6 +382,13 @@ class ControlFlowCodegenMixin:
         if not element_type.name.startswith(("list[", "set[")):
             raise self._error("Collection iteration requires list or set")
         collection_ptr = self._emit_expression(iterable_node, element_type)
+        loop_snapshot = self._cleanup_snapshot()
+        # The loop owns its collection: it may be a temporary, or a variable that the body reassigns.
+        if self._operand_is_borrowed(iterable_node):
+            self._retain_managed(collection_ptr, element_type)
+        collection_slot = self._entry_alloca(ir.IntType(8).as_pointer(), "for_collection")
+        self._builder.store(collection_ptr, collection_slot)
+        self._track_managed_local(collection_slot, element_type)
         index_slot = self._builder.alloca(ir.IntType(32), name="for_index")
         self._builder.store(ir.Constant(ir.IntType(32), 0), index_slot)
         cond_block = self._builder.function.append_basic_block("for_cond")
@@ -448,6 +455,8 @@ class ControlFlowCodegenMixin:
         self._builder.store(incremented, index_slot)
         self._builder.branch(cond_block)
         self._builder.position_at_end(exit_block)
+        self._release_tracked_since(loop_snapshot)
+        self._discard_tracked_since(loop_snapshot)
         return False
 
     def _emit_for_array(self, iterators, iterable_node, node, iterable_index) -> bool:
@@ -455,7 +464,7 @@ class ControlFlowCodegenMixin:
         array_value = self._emit_expression(iterable_node, array_type)
         array_slot = self._builder.alloca(ir.IntType(8).as_pointer(), name="for_array")
         self._builder.store(array_value, array_slot)
-        if iterable_node.type in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
+        if self._operand_is_borrowed(iterable_node):
             self._retain_managed(array_value, array_type)
         self._track_managed_local(array_slot, array_type)
         index_slot = self._builder.alloca(ir.IntType(32), name="for_index")
@@ -523,7 +532,7 @@ class ControlFlowCodegenMixin:
 
     def _emit_for_string(self, iterators, iterable_node, node, iterable_index) -> bool:
         string_value = self._emit_expression(iterable_node, self._analysis["node_types"].get(id(iterable_node)))
-        if iterable_node.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
+        if not self._operand_is_borrowed(iterable_node):
             string_slot = self._builder.alloca(ir.IntType(8).as_pointer(), name="for_string_source")
             self._builder.store(string_value, string_slot)
             self._track_managed_local(string_slot, STRING)

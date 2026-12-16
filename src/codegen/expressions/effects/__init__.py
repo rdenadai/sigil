@@ -395,19 +395,7 @@ class EffectsCodegenMixin(
         )
 
     def _effect_value_is_borrowed(self, node: ASTNode) -> bool:
-        while (
-            node.type == ASTType.CAST_EXPRESSION
-            and node.children
-            and self._node_semantic_type(node.children[0]) == STRING
-        ):
-            node = node.children[0]
-        if (
-            node.type == ASTType.CLASS_MEMBER_ACCESS
-            and node.children
-            and node.children[0].type == ASTType.CALL_EXPRESSION
-        ):
-            return False
-        return node.type in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS, ASTType.ASSIGNMENT_EXPRESSION}
+        return self._operand_is_borrowed(node)
 
     def _effect_value_is_borrowed_as(self, node: ASTNode, target_type) -> bool:
         source_type = self._node_semantic_type(node)

@@ -237,22 +237,9 @@ class RecordCodegenMixin:
                 source_value = field_value
                 field_value = self._copy_frozen_record_field(field_value, field_types[field_name])
                 copied_collection = self._record_field_requires_copy(field_types[field_name])
-                if (
-                    field_node.type
-                    in {
-                        ASTType.IDENTIFIER,
-                        ASTType.CLASS_MEMBER_ACCESS,
-                        ASTType.ASSIGNMENT_EXPRESSION,
-                    }
-                    and not copied_collection
-                    and not retyped
-                ):
+                if self._operand_is_borrowed(field_node) and not copied_collection and not retyped:
                     self._retain_managed(field_value, field_types[field_name])
-                if copied_collection and field_node.type not in {
-                    ASTType.IDENTIFIER,
-                    ASTType.CLASS_MEMBER_ACCESS,
-                    ASTType.ASSIGNMENT_EXPRESSION,
-                }:
+                if copied_collection and not self._operand_is_borrowed(field_node):
                     self._release_managed(source_value, field_types[field_name])
                 value = self._builder.insert_value(value, field_value, index, name=f"record_{field_name}")
         finally:

@@ -22,7 +22,6 @@ from src.analyzer.types import (
     MapType,
     OptionType,
     ResultType,
-    STRING,
     SemanticType,
     TupleType,
     TypeParameterType,
@@ -824,14 +823,7 @@ class CallsCodegenMixin:
         self._release_managed(value, semantic_type)
 
     def _collection_operand_is_borrowed(self, node: ASTNode) -> bool:
-        while (
-            node.type == ASTType.CAST_EXPRESSION
-            and node.children
-            and self._node_semantic_type(node) == STRING
-            and self._node_semantic_type(node.children[0]) == STRING
-        ):
-            node = node.children[0]
-        return self._junction_expression_is_borrowed(node) and not self._member_access_returns_call(node)
+        return self._junction_expression_is_borrowed(node)
 
     def _release_collection_operand(self, node: ASTNode, value: ir.Value, semantic_type: SemanticType) -> None:
         """Release a temporary operand once the collection runtime has read or copied it."""
@@ -883,11 +875,7 @@ class CallsCodegenMixin:
             if parameter_index >= len(evaluated):
                 evaluated.extend([None] * (parameter_index + 1 - len(evaluated)))
             evaluated[parameter_index] = argument
-            if (
-                retyped
-                or node.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}
-                or self._junction_member_expression_owned(node)
-            ):
+            if retyped or not self._operand_is_borrowed(node) or self._junction_member_expression_owned(node):
                 semantic_type = (
                     argument_types[parameter_index]
                     if argument_types is not None and parameter_index < len(argument_types)
@@ -934,11 +922,7 @@ class CallsCodegenMixin:
                         node, argument, expected_type or self._node_semantic_type(node)
                     )
                     evaluated[index] = argument
-                    if (
-                        retyped
-                        or node.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}
-                        or self._junction_member_expression_owned(node)
-                    ):
+                    if retyped or not self._operand_is_borrowed(node) or self._junction_member_expression_owned(node):
                         semantic_type = (
                             argument_types[index]
                             if argument_types is not None

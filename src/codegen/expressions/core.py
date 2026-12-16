@@ -250,10 +250,10 @@ class CoreCodegenMixin:
             )
             else self._node_semantic_type(node)
         )
-        resolved_symbol = node.metadata.get("resolved_symbol")
         if "folded_integer" in node.metadata and semantic_type in _WIDENING_SCALARS:
             return ir.Constant(self._llvm_type(semantic_type), node.metadata["folded_integer"])
         codegen_name = node.metadata.get("codegen_name")
+        resolved_symbol = node.metadata.get("resolved_symbol")
         source_binding = (
             node.type == ASTType.IDENTIFIER
             and not node.metadata.get("local_function")
@@ -375,13 +375,9 @@ class CoreCodegenMixin:
                 if copied:
                     source = element
                     element = self._copy_frozen_record_field(element, child_type)
-                    if child.type not in {
-                        ASTType.IDENTIFIER,
-                        ASTType.CLASS_MEMBER_ACCESS,
-                        ASTType.ASSIGNMENT_EXPRESSION,
-                    }:
+                    if not self._operand_is_borrowed(child):
                         self._release_managed(source, child_type)
-                if child.type in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS, ASTType.ASSIGNMENT_EXPRESSION}:
+                if self._operand_is_borrowed(child):
                     if not copied:
                         self._retain_managed(element, child_type)
                 value = self._builder.insert_value(value, element, index, name=f"tuple_element_{index}")
@@ -520,7 +516,7 @@ class CoreCodegenMixin:
                         node=node.children[0],
                         source_type=self._analysis["node_types"].get(id(node.children[0])),
                     )
-                if node.children[0].type in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
+                if self._operand_is_borrowed(node.children[0]):
                     self._retain_managed(payload, payload_type)
                 value = ir.Constant(llvm_type, None)
                 value = self._builder.insert_value(value, ir.Constant(ir.IntType(8), 1 if is_ok else 0), 0)
@@ -899,11 +895,7 @@ class CoreCodegenMixin:
                 result = self._emit_typeops_equality(left, right, record_type)
                 if record_type == STRING:
                     for child, value in zip(node.children, (left, right), strict=True):
-                        if child.type not in {
-                            ASTType.IDENTIFIER,
-                            ASTType.CLASS_MEMBER_ACCESS,
-                            ASTType.ASSIGNMENT_EXPRESSION,
-                        }:
+                        if not self._operand_is_borrowed(child):
                             self._release_managed(value, STRING)
                 return (
                     self._builder.xor(result, ir.Constant(ir.IntType(1), 1), name="tagged_not_equal")
@@ -1020,7 +1012,7 @@ class CoreCodegenMixin:
         true_node = node.children[1]
         true_value = self._emit_expression(true_node, branch_type)
         true_value = self._coerce_ternary_value(true_value, true_node, semantic_type)
-        if true_node.type in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS, ASTType.ASSIGNMENT_EXPRESSION}:
+        if self._operand_is_borrowed(true_node):
             self._retain_managed(true_value, semantic_type)
         true_exit = self._builder.block
         self._builder.branch(merge_block)
@@ -1029,7 +1021,7 @@ class CoreCodegenMixin:
         false_node = node.children[2]
         false_value = self._emit_expression(false_node, branch_type)
         false_value = self._coerce_ternary_value(false_value, false_node, semantic_type)
-        if false_node.type in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS, ASTType.ASSIGNMENT_EXPRESSION}:
+        if self._operand_is_borrowed(false_node):
             self._retain_managed(false_value, semantic_type)
         false_exit = self._builder.block
         self._builder.branch(merge_block)

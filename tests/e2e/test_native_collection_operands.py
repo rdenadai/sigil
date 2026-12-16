@@ -238,6 +238,28 @@ fn main() -> None:
             "2\ntrue\ntrue\nk4\n",
             id="tuple_elements",
         ),
+        pytest.param(
+            """fn pick(b: bool, a: string) -> string:
+    return b ? string(a) : 'z'
+
+fn main() -> None:
+    let a = `a{1}`
+    let b = len(a) == 2
+    let m: map[string, int32] = {'a1': 3}
+    print(m.get(b ? string(a) : 'z', 9))
+    let l = [string(a)]
+    l.append(b ? string(a) : 'z')
+    print(l)
+    let t: map[tuple[string, int32], int32] = {('a1', 1): 4}
+    print(t.get((string(a), 1), 9))
+    print(pick(b, a))
+    print(string(a))
+    a := string(a)
+    print(a)
+""",
+            "3\n[a1, a1]\n4\na1\na1\na1\n",
+            id="string_converted_to_string",
+        ),
     ],
 )
 def test_collection_operations_release_temporary_operands(tmp_path, source, expected):

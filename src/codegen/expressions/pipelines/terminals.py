@@ -5,7 +5,7 @@ from __future__ import annotations
 from llvmlite import ir
 
 from src.analyzer.types import FunctionType
-from src.parser.schema import ASTNode, ASTType
+from src.parser.schema import ASTNode
 
 
 class PipelineTerminalsCodegenMixin:
@@ -192,7 +192,7 @@ class PipelineTerminalsCodegenMixin:
         result = self._builder.phi(result_llvm, name="reduce_result")
         result.add_incoming(success, success_end)
         result.add_incoming(failure, failure_end)
-        if node.children[2].type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
+        if not self._operand_is_borrowed(node.children[2]):
             self._release_managed(callback, callback_type)
         if owns_source:
             self._release_managed(source, iterator_type)
@@ -255,7 +255,7 @@ class PipelineTerminalsCodegenMixin:
         result = self._builder.phi(result_llvm, name="each_result")
         result.add_incoming(success, success_end)
         result.add_incoming(failure, failure_end)
-        if node.children[1].type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
+        if not self._operand_is_borrowed(node.children[1]):
             self._release_managed(callback, callback_type)
         if owns_source:
             self._release_managed(source, iterator_type)

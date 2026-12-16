@@ -43,8 +43,16 @@ class JunctionCodegenMixin:
             member = member.children[0]
         return member.type == ASTType.CALL_EXPRESSION
 
+    def _operand_is_borrowed(self, node: ASTNode) -> bool:
+        """Report whether an operand names a stored value, which the result must retain."""
+        return node.type in {
+            ASTType.IDENTIFIER,
+            ASTType.CLASS_MEMBER_ACCESS,
+            ASTType.ASSIGNMENT_EXPRESSION,
+        } and not self._member_access_returns_call(node)
+
     def _junction_expression_is_borrowed(self, node: ASTNode) -> bool:
-        return node.type in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS, ASTType.ASSIGNMENT_EXPRESSION} and not (
+        return self._operand_is_borrowed(node) and not (
             node.metadata.get("owned_typeops_result")
             or self._junction_member_expression_owned(node)
             or self._junction_member_write_result_owned(node)

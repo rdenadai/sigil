@@ -48,7 +48,7 @@ class StringTemplateCodegenMixin:
         )
         for child, piece in zip(node.children, pieces, strict=True):
             child_type = self._analysis["node_types"].get(id(child))
-            if child_type != STRING or child.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
+            if child_type != STRING or not self._operand_is_borrowed(child):
                 self._release_managed(piece, STRING)
         return result
 
