@@ -562,6 +562,24 @@ def test_tuple_literal_parses(parse: Callable[[str], dict[str, Any]]) -> None:
     assert len(tup.children) == 3
 
 
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("([1, 2])", ASTType.LIST_LITERAL),
+        ("({1: 'a', 2: 'b'})", ASTType.MAP_LITERAL),
+        ("()", ASTType.TUPLE_LITERAL),
+        ("([1, 2],)", ASTType.TUPLE_LITERAL),
+        ("({1: 'a', 2: 'b'}, 3)", ASTType.TUPLE_LITERAL),
+        ("((1, 2),)", ASTType.TUPLE_LITERAL),
+    ],
+)
+def test_grouped_collection_and_tuple_shapes(
+    parse: Callable[[str], dict[str, Any]], source: str, expected: ASTType
+) -> None:
+    ast = parse(f"let value = {source}\n")
+    assert ast["body"][0].children[0].type is expected
+
+
 def test_set_literal_parses(parse: Callable[[str], dict[str, Any]]) -> None:
     ast = parse("fn main() -> None:\n    let s: set[int32] = {1, 2, 3}\n")
     s = find_first(ast, ASTType.SET_LITERAL)

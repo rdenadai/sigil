@@ -165,19 +165,8 @@ class ExpressionParserMixin(CallableParserMixin, NumericLiteralParserMixin):
         if token.type == TokenDelimiter.LBRACE:
             return self._set_or_map_literal()
 
-        # Tuple literal — distinguished from grouped expression by a top-level
-        # comma inside the parens (e.g. `(1, 2)` vs `(1 + 2)`).
-        if token.type == TokenDelimiter.LPAREN and self._looks_like_tuple():
-            return self._tuple_literal()
-
-        # Parenthesized expression
         if token.type == TokenDelimiter.LPAREN:
-            self._advance()
-            node = self._expression()
-            self._match({TokenDelimiter.RPAREN})
-            if node.type == ASTType.CUSTOM_NUMERIC_LITERAL:
-                node.metadata["parenthesized"] = True
-            return node
+            return self._parenthesized_expression()
 
         if token.type == TokenOperator.DOLLAR:
             return self._parse_numeric_value_placeholder(token)
@@ -886,28 +875,6 @@ class ExpressionParserMixin(CallableParserMixin, NumericLiteralParserMixin):
             return type_token.type, None
         return TokenAnnotationTypes[type_token.value.upper()], None
 
-    def _looks_like_tuple(self) -> bool:
-        """True if the tokens inside the current ``(`` form a tuple.
-
-        Looks ahead for a top-level comma (matching paren depth) and stops at
-        the first such comma or the matching closing paren, whichever comes
-        first. Used from ``_factor`` to disambiguate ``(a, b)`` (tuple) from
-        ``(a + b)`` (grouped expression).
-        """
-        if self._next_token() and self._next_token().type == TokenDelimiter.RPAREN:  # type: ignore[attr-defined]
-            return True
-        depth = 0
-        for token in self.tokens[self.pos :]:
-            if token.type == TokenDelimiter.LPAREN:
-                depth += 1
-            elif token.type == TokenDelimiter.RPAREN:
-                depth -= 1
-                if depth == 0:
-                    return False
-            elif depth == 1 and token.type == TokenDelimiter.COMMA:
-                return True
-        return False
-
     def _list_literal(self) -> ASTNode:
         """Parse ``[a, b, c]`` as a ``LIST_LITERAL`` node."""
         token = self._match({TokenDelimiter.LBRACKET})
@@ -935,20 +902,24 @@ class ExpressionParserMixin(CallableParserMixin, NumericLiteralParserMixin):
         self._match({TokenDelimiter.RBRACKET})
         return ASTNode(type=ASTType.ARRAY_LITERAL, children=elements, token=token)
 
-    def _tuple_literal(self) -> ASTNode:
-        """Parse ``(a, b, c)`` as a ``TUPLE_LITERAL`` node.
-
-        Assumes ``_looks_like_tuple()`` returned True (commas present at the
-        top level inside the current paren group).
-        """
+    def _parenthesized_expression(self) -> ASTNode:
+        """Parse a grouped expression, or a tuple if empty or comma-separated."""
         token = self._match({TokenDelimiter.LPAREN})
-        if self._accept({TokenDelimiter.RPAREN}):  # type: ignore[attr-defined]
+        if self._accept({TokenDelimiter.RPAREN}):
             return ASTNode(type=ASTType.TUPLE_LITERAL, children=[], token=token)
-        elements = [self._expression()]
-        while self._accept({TokenDelimiter.COMMA}):
-            if (cur := self._current_token()) and cur.type == TokenDelimiter.RPAREN:
-                break
+
+        first = self._expression()
+        if not self._accept({TokenDelimiter.COMMA}):
+            self._match({TokenDelimiter.RPAREN})
+            if first.type == ASTType.CUSTOM_NUMERIC_LITERAL:
+                first.metadata["parenthesized"] = True
+            return first
+
+        elements = [first]
+        while (cur := self._current_token()) and cur.type != TokenDelimiter.RPAREN:
             elements.append(self._expression())
+            if not self._accept({TokenDelimiter.COMMA}):
+                break
         self._match({TokenDelimiter.RPAREN})
         return ASTNode(type=ASTType.TUPLE_LITERAL, children=elements, token=token)
 
