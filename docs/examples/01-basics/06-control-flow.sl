@@ -3,7 +3,7 @@
 fn main() -> None:
     let x: int32 = 3
 
-    # `if` requires a `bool` condition.
+    # Compare the number to produce a boolean condition.
     if x > 0:
         print('positive')
 
@@ -17,6 +17,7 @@ fn main() -> None:
 
     # `loop` checks its condition before each iteration.
     loop x > 0:
+        print(`Loop: {x}`)
         if x == 2:
             # `continue` skips to the next iteration check.
             x -= 1
@@ -25,6 +26,7 @@ fn main() -> None:
             # `break` exits the loop.
             break
         x -= 1
+    print(`Stopped at: {x}`)
 
     # `for` iterates over ranges, arrays, lists, sets, and strings.
     for i in 0..3:
