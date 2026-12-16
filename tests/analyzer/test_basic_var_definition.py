@@ -3,7 +3,7 @@ from textwrap import dedent
 import pytest
 
 from src.analyzer import SemanticAnalyzer
-from src.analyzer.schema import TypeMismatchError
+from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.analyzer.types import RangeType
 from src.lexer import Lexer, TokenAnnotationTypes
 from src.parser import Parser
@@ -138,7 +138,7 @@ def test_simple_analyzer_const_declaration_no_type():
                 let a: int64 = 10000000000000000000
             """
             ),
-            "SemanticError: Value 10000000000000000000 out of range for int64 at line 2, column 8",
+            "SemanticError: Value 10000000000000000000 out of range for int64 at line 2, column 19",
         ),
         (
             dedent(
@@ -333,3 +333,30 @@ def test_range_first_class_assignment() -> None:
     declaration = result["body"][0].children[0]
 
     assert isinstance(result["node_types"][id(declaration)], RangeType)
+
+@pytest.mark.parametrize("literal", ["2147483648", "5000000000", "-5000000000"])
+def test_binding_without_annotation_takes_the_type_of_a_wide_literal(parse, literal: str) -> None:
+    """Coverage program: docs/examples/01-basics/03-primitive-types.sl."""
+    SemanticAnalyzer(parse(f"fn main() -> None:\n    let a = {literal}\n    let b: int64 = a\n")).analyze()
+    with pytest.raises(ExceptionGroup, match="errors occurred"):
+        SemanticAnalyzer(parse(f"fn main() -> None:\n    let a = {literal}\n    let b: int32 = a\n    print(b)\n")).analyze()
+
+
+@pytest.mark.parametrize(
+    ("declaration", "valid"),
+    [
+        ("let source: int64 = 5\n    let target: int32 = source", False),
+        ("const source: int64 = 5\n    let target: int32 = source", True),
+        ("let target: int32 = 2 + 3", True),
+        ("let target: int8 = -3", True),
+        ("let target: int8 = 100 + 100", False),
+    ],
+)
+def test_only_fixed_integers_narrow_to_the_declared_type(parse, declaration: str, valid: bool) -> None:
+    """Coverage program: docs/examples/01-basics/03-primitive-types.sl."""
+    analyzer = SemanticAnalyzer(parse(f"fn main() -> None:\n    {declaration}\n"))
+    if valid:
+        analyzer.analyze()
+    else:
+        with pytest.raises((ExceptionGroup, SemanticError)):
+            analyzer.analyze()

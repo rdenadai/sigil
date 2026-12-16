@@ -304,3 +304,40 @@ def test_generic_method_substitution_composes_transitive_inheritance() -> None:
     """)
 
     assert result["diagnostics"] == []
+
+
+@pytest.mark.parametrize(
+    ("statement", "message"),
+    [
+        ("let wide: Box[int64] = narrow", "Cannot assign Box[int32] to Box[int64]"),
+        ("let wide: list[Box[int64]] = [narrow]", "Cannot assign list[Box[int32]] to list[Box[int64]]"),
+        ("let wide: Option[Box[int64]] = narrow", "Cannot assign Box[int32] to Option[Box[int64]]"),
+        ("let shown: int64 = show(narrow)", "Argument 1 expects Box[int64], got Box[int32]"),
+        ("let base: Box[Animal] = Box[Dog](Dog())", "Cannot assign Box[Dog] to Box[Animal]"),
+    ],
+)
+def test_generic_class_specializations_are_invariant(statement: str, message: str) -> None:
+    # docs/examples/03-advanced/20-generics.sl
+    rejects(
+        f"""
+        class Box[T]:
+            pub value: T
+
+            fn new(value: T):
+                self.value = value
+
+        class Animal:
+            pub legs: int32 = 4
+
+        class Dog(Animal):
+            pub age: int32 = 1
+
+        fn show(box: Box[int64]) -> int64:
+            return box.value
+
+        fn main() -> None:
+            let narrow = Box[int32](3)
+            {statement}
+        """,
+        message,
+    )

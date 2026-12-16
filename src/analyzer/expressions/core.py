@@ -141,7 +141,21 @@ class ExpressionAnalyzerMixin(
             else:
                 if any(0xD800 <= ord(character) <= 0xDFFF for character in decoded):
                     self._raise_error("string literal cannot contain Unicode surrogates", node)
+        elif node.type == ASTType.INTEGER_LITERAL:
+            return self._record_integer_constant(node)
         return self._record_type(node, LITERAL_TYPES[node.type]) and node
+
+    def _record_integer_constant(self, node: ASTNode) -> ASTNode:
+        """Type a literal, or a signed literal, by whether its value fits ``int32``."""
+        number = self._constant_integer(node)
+        if number is None or -(2**31) <= number < 2**31:
+            return self._record_type(node, INT32) and node
+        declared = node.metadata.get("declared_literal_type")
+        if declared is not None:
+            return self._record_type(node, declared) and node
+        if not -(2**63) <= number < 2**63 and not node.metadata.get("signed_literal_operand"):
+            self._raise_error(f"Value {number} out of range for {INT64}", node)
+        return self._record_type(node, INT64) and node
 
     _visit_BooleanLiteral = _visit_literal
     _visit_ByteLiteral = _visit_literal
@@ -373,18 +387,33 @@ class ExpressionAnalyzerMixin(
     def _visit_LogicalExpression(self, node: ASTNode) -> ASTNode:
         return self._visit_BinaryExpression(node)
 
+    def _assigned_attribute_type(self, target: ASTNode) -> SemanticType | None:
+        """Return the declared type of an assigned class field, when the target is one."""
+        if target.type != ASTType.CLASS_MEMBER_ACCESS or not target.children:
+            return None
+        receiver = self.current_scope.lookup(str(target.value))
+        if not isinstance(receiver, VariableSymbol):
+            return None
+        kind = receiver.type
+        base = kind.base if isinstance(kind, GenericType) else kind
+        if not isinstance(base, ClassType):
+            return None
+        owner = self.current_scope.lookup(base.name) or self._lookup_symbol_by_codegen_name(base.name)
+        if not isinstance(owner, ClassSymbol):
+            return None
+        attribute = self._find_attribute(owner, str(target.children[0].value))
+        if attribute is None:
+            return None
+        return self._substitute_type(attribute.type, self._class_type_bindings(kind, owner))
+
     def _visit_AssignmentExpression(self, node: ASTNode) -> ASTNode:
         """Analyze an assignment and validate its target and value types."""
         left = node.children[0]
-        previous_expected = self._expected_expression_type
-        if left.type == ASTType.IDENTIFIER:
-            target = self.current_scope.lookup(left.value)
-            if isinstance(target, VariableSymbol):
-                self._expected_expression_type = target.type
-        try:
-            right = self._safe_visit(node.children[1])
-        finally:
-            self._expected_expression_type = previous_expected
+        target = self.current_scope.lookup(left.value) if left.type == ASTType.IDENTIFIER else None
+        if isinstance(target, VariableSymbol):
+            right = self._visit_expecting(node.children[1], target.type)
+        else:
+            right = self._visit_declared(node.children[1], self._assigned_attribute_type(left))
         right_type = self._node_type(right)
         if isinstance(right_type, UnknownType):
             return self._record_type(node, right_type) and node
@@ -582,6 +611,8 @@ class ExpressionAnalyzerMixin(
             constant_narrowing = number is not None
             if constant_narrowing:
                 self._validate_literal_range(symbol.type, right, node)
+                if assignment_operator in {"=", ":="}:
+                    constant_narrowing = self._fold_integer(right, symbol.type)
         if not self._is_assignable(symbol.type, assigned_type, node) and not constant_narrowing:
             self._raise_error(f"Cannot assign {right_type} to {symbol.type}", node, TypeMismatchError, code="E0300")
         if isinstance(symbol, VariableSymbol):
@@ -915,18 +946,10 @@ class ExpressionAnalyzerMixin(
             index = parameter_indices.get(str(child.value)) if child.type == ASTType.NAMED_ARGUMENT else position
             if child.type != ASTType.NAMED_ARGUMENT:
                 position += 1
-            previous = self._expected_expression_type
-            self._expected_expression_type = (
-                parameters[index] if index is not None and index < len(parameters) else None
+            kind = parameters[index] if index is not None and index < len(parameters) else None
+            arguments.append(
+                self._visit_expecting(child, kind) if self._call_argument_needs_visit(value, kind) else child
             )
-            try:
-                arguments.append(
-                    self._safe_visit(child)
-                    if self._call_argument_needs_visit(value, self._expected_expression_type)
-                    else child
-                )
-            finally:
-                self._expected_expression_type = previous
             if index is not None and index < len(parameters):
                 if value.type in {
                     ASTType.TUPLE_LITERAL,

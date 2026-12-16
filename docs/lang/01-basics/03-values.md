@@ -33,8 +33,9 @@ lose information. See
 - `byte` is an unsigned 8-bit value and traps when converted outside `0..255`.
 - `None` is an optional value; annotate it as `Option[T]` when the type cannot
   be inferred.
-- Numeric widths do not silently change during assignment. Use an explicit
-  cast when converting between widths or between integer and float values.
+- A number widens without a cast where a wider type is declared, such as an
+  `int32` variable assigned to an `int64` or `float64` binding. Use an explicit
+  [cast](09-casts.md) for every narrower conversion.
 - `char` is one Unicode scalar value. String loops bind `char`; use an explicit
   conversion when a numeric code point or UTF-8 byte is required.
 

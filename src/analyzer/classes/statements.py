@@ -128,7 +128,7 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
                                 self._inferred_effects.append(set())
                                 self._collecting_default_effects = True
                                 try:
-                                    default = self._safe_visit(parameter.default)
+                                    default = self._visit_declared(parameter.default, parameter_type)
                                 finally:
                                     default_effects.append(frozenset(self._inferred_effects.pop()))
                                 if not self._is_assignable(parameter_type, self._node_type(default), parameter.default):
@@ -274,7 +274,7 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
         if declaration.type_name and declaration.declared_type is None:
             attr_type = self._validate_named_type(declaration.type_name, node)
         value, initializer_effects = (
-            self._capture_initializer_effects(node.children[0]) if node.children else (None, frozenset())
+            self._capture_initializer_effects(node.children[0], attr_type) if node.children else (None, frozenset())
         )
         synthetic_none = value is not None and value.type == ASTType.NONE_LITERAL and value.token is None
         value_type = self._node_type(value) if value is not None else NONE

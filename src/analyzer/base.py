@@ -51,6 +51,7 @@ from src.analyzer.types import (
     UnknownType,
     TypeParameterType,
     can_assign,
+    same_type_argument,
 )
 from src.analyzer.schema import SemanticError, SemanticExceptionGroup, TypeMismatchError
 from src.lexer.token import TokenAnnotationTypes
@@ -796,7 +797,7 @@ class AnalyzerBase(NodeVisitor):
                     )
                     actual_arguments = tuple(bindings[name] for name in getattr(target_symbol, "type_parameters", ()))
                     return len(actual_arguments) == len(target.arguments) and all(
-                        self._is_assignable(expected, actual_argument, node)
+                        same_type_argument(expected, actual_argument)
                         for expected, actual_argument in zip(target.arguments, actual_arguments, strict=True)
                     )
                 if isinstance(value, GenericType) and (
@@ -805,7 +806,7 @@ class AnalyzerBase(NodeVisitor):
                     and actual.name == target_symbol.type.name
                 ):
                     return len(target.arguments) == len(value.arguments) and all(
-                        self._is_assignable(expected, actual_argument, node)
+                        same_type_argument(expected, actual_argument)
                         for expected, actual_argument in zip(target.arguments, value.arguments, strict=True)
                     )
         if isinstance(target, ClassType) and isinstance(value, ClassType):
@@ -1241,6 +1242,51 @@ class AnalyzerBase(NodeVisitor):
             except SemanticError:
                 return False
         return can_assign(expected, actual) and can_assign(actual, expected)
+
+    def _selects_generic_class(self, kind: object) -> bool:
+        """Report whether a declared type names a generic class specialization."""
+        if isinstance(kind, GenericType):
+            return isinstance(kind.base, ClassType)
+        nested = [getattr(kind, name, None) for name in ("inner", "success", "error", "element", "key", "value")]
+        return any(
+            self._selects_generic_class(item)
+            for item in (*nested, *getattr(kind, "elements", ()))
+            if isinstance(item, SemanticType)
+        )
+
+    def _visit_declared(self, node: ASTNode, kind: SemanticType | None) -> Any:
+        """Visit a value whose declared type may select the generic class it constructs."""
+        self._declare_wide_literal(node, kind)
+        return self._visit_expecting(node, kind) if self._selects_generic_class(kind) else self._safe_visit(node)
+
+    def _declare_wide_literal(self, node: ASTNode, kind: SemanticType | None) -> None:
+        """Let an integer literal take the floating type its value is declared with."""
+        while isinstance(kind, OptionType):
+            kind = kind.inner
+        if node.type == ASTType.NAMED_ARGUMENT:
+            self._declare_wide_literal(node.children[0], kind)
+        elif node.type == ASTType.TERNARY_EXPRESSION:
+            for branch in node.children[1:]:
+                self._declare_wide_literal(branch, kind)
+        elif node.type == ASTType.JUNCTION_LITERAL and isinstance(kind, JunctionType):
+            members = kind.members * len(node.children) if len(kind.members) == 1 else kind.members
+            for child, member in zip(node.children, members):
+                self._declare_wide_literal(child, member)
+        elif kind in {FLOAT32, FLOAT64}:
+            while node.type == ASTType.UNARY_EXPRESSION:
+                node.metadata["declared_literal_type"] = kind
+                node = node.children[0]
+            node.metadata["declared_literal_type"] = kind
+
+    def _visit_expecting(self, node: ASTNode, kind: SemanticType | None) -> Any:
+        """Visit a value with its declared type as the expected one."""
+        self._declare_wide_literal(node, kind)
+        previous = self._expected_expression_type
+        self._expected_expression_type = kind
+        try:
+            return self._safe_visit(node)
+        finally:
+            self._expected_expression_type = previous
 
     def _safe_visit(self, node: ASTNode) -> Any:
         try:

@@ -101,6 +101,7 @@ class RecordAnalyzerMixin:
                 if default is not None:
                     previous_expected = self._expected_expression_type
                     self._expected_expression_type = field_type
+                    self._declare_wide_literal(default, field_type)
                     try:
                         value, initializer_effects = self._capture_initializer_effects(default)
                     finally:
@@ -226,12 +227,7 @@ class RecordAnalyzerMixin:
                     note=f"Record '{record.name}' does not declare a field named '{name}'",
                     help="Use one of the record's declared fields",
                 )
-            previous_expected = self._expected_expression_type
-            self._expected_expression_type = self._substitute_type(field.type, bindings)
-            try:
-                value = self._safe_visit(field_node.children[0])
-            finally:
-                self._expected_expression_type = previous_expected
+            value = self._visit_expecting(field_node.children[0], self._substitute_type(field.type, bindings))
             self._infer_type_arguments(field.type, self._node_type(value), bindings, field_node)
             self._validate_record_storage(self._substitute_type(field.type, bindings), field_node)
         for name, field in record.fields.items():

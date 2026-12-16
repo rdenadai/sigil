@@ -158,7 +158,7 @@ class OperatorsCodegenMixin:
 
     def _emit_complex_binary(self, operator, left, right):
         complex_type = self._complex_type
-        slot = self._builder.alloca(complex_type, name="c_tmp")
+        slot = self._entry_alloca(complex_type, "c_tmp")
         left_value = self._builder.load(left, name="c_load_l") if isinstance(left.type, ir.PointerType) else left
         right_value = self._builder.load(right, name="c_load_r") if isinstance(right.type, ir.PointerType) else right
         real_l = self._builder.extract_value(left_value, 0, name="c_real_l")

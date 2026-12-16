@@ -95,7 +95,7 @@ class CollectionCodegenMixin:
             name="list",
         )
         for child, value in zip(node.children, values, strict=True):
-            if child.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS, ASTType.ASSIGNMENT_EXPRESSION}:
+            if not self._junction_expression_is_borrowed(child):
                 if child.metadata.get("owned_typeops_result"):
                     self._release_expression_temporary(value, element)  # type: ignore[attr-defined]
                 else:
@@ -265,7 +265,7 @@ class CollectionCodegenMixin:
             name="array",
         )
         for child, value in zip(node.children, values, strict=True):
-            if child.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS, ASTType.ASSIGNMENT_EXPRESSION}:
+            if not self._junction_expression_is_borrowed(child):
                 if child.metadata.get("owned_typeops_result"):
                     self._release_expression_temporary(value, element)  # type: ignore[attr-defined]
                 else:
@@ -321,7 +321,7 @@ class CollectionCodegenMixin:
             if snapshots:
                 self._release_expression_temporary(value, element)  # type: ignore[attr-defined]
                 continue
-            if child.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS, ASTType.ASSIGNMENT_EXPRESSION}:
+            if not self._junction_expression_is_borrowed(child):
                 if child.metadata.get("owned_typeops_result"):
                     self._release_expression_temporary(value, element)  # type: ignore[attr-defined]
                 else:
@@ -382,7 +382,7 @@ class CollectionCodegenMixin:
             name="set",
         )
         for child, value in zip(node.children, values, strict=True):
-            if child.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS, ASTType.ASSIGNMENT_EXPRESSION}:
+            if not self._junction_expression_is_borrowed(child):
                 if child.metadata.get("owned_typeops_result"):
                     self._release_expression_temporary(value, element)  # type: ignore[attr-defined]
                 else:
@@ -443,12 +443,12 @@ class CollectionCodegenMixin:
             name="map",
         )
         for key, value, key_value, value_value in owned_values:
-            if key.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS, ASTType.ASSIGNMENT_EXPRESSION}:
+            if not self._junction_expression_is_borrowed(key):
                 if key.metadata.get("owned_typeops_result"):
                     self._release_expression_temporary(key_value, key_type)  # type: ignore[attr-defined]
                 else:
                     self._release_managed(key_value, key_type)
-            if value.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS, ASTType.ASSIGNMENT_EXPRESSION}:
+            if not self._junction_expression_is_borrowed(value):
                 if value.metadata.get("owned_typeops_result"):
                     self._release_expression_temporary(value_value, value_type)  # type: ignore[attr-defined]
                 else:

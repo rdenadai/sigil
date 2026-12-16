@@ -414,7 +414,7 @@ class ProtocolCodegenMixin:
             self._record_box_vtables[layout_name],
             self._builder.gep(box, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 1)]),
         )
-        if node.type in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS, ASTType.ASSIGNMENT_EXPRESSION}:
+        if self._operand_is_borrowed(node):
             for field_name, field_type in self._record_field_types[layout_name].items():
                 self._retain_managed(
                     self._builder.extract_value(value, self._record_fields[layout_name][field_name]), field_type

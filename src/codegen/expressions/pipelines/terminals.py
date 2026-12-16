@@ -5,7 +5,7 @@ from __future__ import annotations
 from llvmlite import ir
 
 from src.analyzer.types import FunctionType
-from src.parser.schema import ASTNode, ASTType
+from src.parser.schema import ASTNode
 
 
 class PipelineTerminalsCodegenMixin:
@@ -229,14 +229,7 @@ class PipelineTerminalsCodegenMixin:
         result = self._builder.phi(result_llvm, name="reduce_result")
         result.add_incoming(success, success_end)
         result.add_incoming(failure, failure_end)
-        if spread_arguments is None and (
-            node.children[2].metadata.get("owned_typeops_result")
-            or node.children[2].type
-            not in {
-                ASTType.IDENTIFIER,
-                ASTType.CLASS_MEMBER_ACCESS,
-            }
-        ):
+        if spread_arguments is None and not self._junction_expression_is_borrowed(node.children[2]):
             self._release_expression_temporary(callback, callback_type)  # type: ignore[attr-defined]
         if owns_source:
             self._release_expression_temporary(source, iterator_type)  # type: ignore[attr-defined]
@@ -307,14 +300,7 @@ class PipelineTerminalsCodegenMixin:
         result = self._builder.phi(result_llvm, name="each_result")
         result.add_incoming(success, success_end)
         result.add_incoming(failure, failure_end)
-        if spread_arguments is None and (
-            node.children[1].metadata.get("owned_typeops_result")
-            or node.children[1].type
-            not in {
-                ASTType.IDENTIFIER,
-                ASTType.CLASS_MEMBER_ACCESS,
-            }
-        ):
+        if spread_arguments is None and not self._junction_expression_is_borrowed(node.children[1]):
             self._release_expression_temporary(callback, callback_type)  # type: ignore[attr-defined]
         if owns_source:
             self._release_expression_temporary(source, iterator_type)  # type: ignore[attr-defined]

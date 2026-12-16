@@ -136,7 +136,7 @@ fn main() -> None:
     assert any("out of range" in str(item) for item in error.value.exceptions)
 
 
-@pytest.mark.parametrize("call", ["print(...(2147483648,))", "echo(...(2147483648,))"])
+@pytest.mark.parametrize("call", ["print(...(9223372036854775808,))", "echo(...(9223372036854775808,))"])
 def test_untyped_call_spread_rejects_out_of_range_integer(call: str) -> None:
     with pytest.raises(ExceptionGroup) as error:
         analyze(f"""fn echo[T](value: T) -> T:
@@ -148,7 +148,12 @@ fn main() -> None:
 
 
 @pytest.mark.parametrize(
-    "call", ["abs(...(2147483649,))", "min(...(2147483648, 2147483649))", "max(...(2147483648, 2147483649))"]
+    "call",
+    [
+        "abs(...(9223372036854775808,))",
+        "min(...(9223372036854775808, 9223372036854775809))",
+        "max(...(9223372036854775808, 9223372036854775809))",
+    ],
 )
 def test_builtin_spread_rejects_out_of_range_inferred_integer(call: str) -> None:
     with pytest.raises(ExceptionGroup) as error:
@@ -324,9 +329,9 @@ def test_mixed_call_arguments_do_not_replay_postfix_facts() -> None:
     analyze("""fn consume(a: int32, b: int32) -> None:
     print(a + b)
 fn main() -> None:
-    let n = 126
-    consume(n++, ...((n := 127),))
-    let narrowed: int8 = n
+    let n = 1
+    consume(n++, ...((n := 2),))
+    let values: array[int32, n] = ![1, 2]
 """)
 
 
@@ -336,9 +341,9 @@ def test_nested_call_argument_does_not_replay_postfix_facts() -> None:
 fn consume(a: int32, b: int32) -> None:
     print(a + b)
 fn main() -> None:
-    let n = 126
-    consume(identity(n++), ...((n := 127),))
-    let narrowed: int8 = n
+    let n = 1
+    consume(identity(n++), ...((n := 2),))
+    let values: array[int32, n] = ![1, 2]
 """)
 
 
