@@ -123,7 +123,7 @@ class CastCodegenMixin:
 
     def _cast_to_complex(self, node: ASTNode) -> ir.Value:
         complex_type = self._complex_type
-        slot = self._builder.alloca(complex_type, name="c_tmp")
+        slot = self._entry_alloca(complex_type, "c_tmp")
         real = self._cast_complex_component(node.children[0])
         imag = self._cast_complex_component(node.children[1])
         value = ir.Constant(complex_type, None)

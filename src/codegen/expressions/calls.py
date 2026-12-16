@@ -9,7 +9,6 @@ from src.analyzer.symbols import ClassSymbol, FunctionSymbol, VariableSymbol
 from src.analyzer.types import (
     BOOL,
     BYTE,
-    COMPLEX,
     ArrayType,
     INT64,
     ClassType,
@@ -863,8 +862,6 @@ class CallsCodegenMixin:
                 parameter_index = source_indices[source_index] if source_indices is not None else source_index
             expected_type = argument_types[parameter_index] if argument_types is not None else None
             argument = self._emit_expression(node, expected_type)
-            if expected_type == COMPLEX:
-                argument = self._widen_scalar(node, argument, COMPLEX)
             argument, retyped = self._retype_junction_value(node, argument, expected_type)
             argument = self._own_typeops_argument(node, argument, expected_type or self._node_semantic_type(node))
             if expected_type is not None and not isinstance(expected_type, TypeParameterType):
@@ -915,8 +912,6 @@ class CallsCodegenMixin:
                         }
                         node = self._cps_specialize_method_default(node, substitutions)  # type: ignore[attr-defined]
                     argument = self._emit_expression(node, expected_type)
-                    if expected_type == COMPLEX:
-                        argument = self._widen_scalar(node, argument, COMPLEX)
                     argument, retyped = self._retype_junction_value(node, argument, expected_type)
                     argument = self._own_typeops_argument(
                         node, argument, expected_type or self._node_semantic_type(node)

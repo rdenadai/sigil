@@ -350,6 +350,91 @@ fn main() -> None:
             "5+0i\n4+0i\n2+0i\n",
             id="complex_results",
         ),
+        pytest.param(
+            """record P:
+    z: complex
+
+class Q:
+    pub z: complex
+    fn new(z: complex):
+        self.z = z
+
+fn f(z: complex) -> complex:
+    return z
+
+fn g(n: int32) -> complex:
+    return n
+
+fn main() -> None:
+    let i: int32 = 4
+    let c: complex = i
+    print(c)
+    print(f(5))
+    print(g(6))
+    c := 7
+    print(c)
+    c := i
+    let p = P {z: i}
+    print(p.z)
+    let q = Q(i)
+    q.z := 9
+    print(q.z)
+    let h = lambda n: int32 -> complex => n
+    let r = h(3)
+    print(r)
+    let k = lambda n: complex -> complex => n
+    let s = k(c)
+    print(s)
+    let t = lambda n: complex -> complex => n + n
+    print(t(s))
+    print(c)
+""",
+            "4+0i\n5+0i\n6+0i\n7+0i\n4+0i\n9+0i\n3+0i\n4+0i\n8+0i\n4+0i\n",
+            id="complex_positions",
+        ),
+        pytest.param(
+            """fn f(z: complex) -> complex:
+    return z
+
+fn main() -> None:
+    let i: int32 = 4
+    let c: complex = 0
+    let o: Option[complex] = i
+    for n in 0..300000:
+        c := f(i) + 1
+        o := i
+    print(c)
+""",
+            "5+0i\n",
+            id="complex_loop",
+        ),
+        pytest.param(
+            """record P:
+    x: float64
+
+fn f(x: float32, y: float64) -> float64:
+    return y
+
+fn back() -> float64:
+    return 10000000000000000000
+
+fn main() -> None:
+    let a: float32 = 3000000000
+    print(a)
+    print(f(3000000000, -10000000000000000000))
+    print(back())
+    let p = P {x: 10000000000000000000}
+    print(p.x)
+    let b: float64 = len('a') == 1 ? 20000000000000000000 : 1
+    print(b)
+    b := 5000000000
+    print(b)
+    let l: list[float64] = [3000000000, 1]
+    print(l)
+""",
+            "3e+09\n-1e+19\n1e+19\n1e+19\n2e+19\n5e+09\n[3e+09, 1]\n",
+            id="wide_literals",
+        ),
     ],
 )
 def test_narrow_numbers_widen_where_a_wider_type_is_expected(tmp_path, source, expected):
@@ -369,6 +454,9 @@ def test_narrow_numbers_widen_where_a_wider_type_is_expected(tmp_path, source, e
         pytest.param("let v: int64 = len('a') == 1 ? -5000000000 : 1\nprint(v)", "-5000000000", id="ternary"),
         pytest.param("let v: int64 = 1\nprint(v - 5000000000)", "-4999999999", id="operand"),
         pytest.param("print(int64(-5000000000))", "-5000000000", id="cast"),
+        pytest.param("let v: int64 = 86400 * 1000000\nprint(v)", "86400000000", id="constant_expression"),
+        pytest.param("const K: int64 = 5\nlet v: int32 = K\nprint(v)", "5", id="narrowed_constant"),
+        pytest.param("let v = 5000000000\nprint(v)", "5000000000", id="inferred"),
         pytest.param("print(5000000000)\nprint(-5000000000)", "5000000000\n-5000000000", id="untyped"),
     ],
 )

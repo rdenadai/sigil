@@ -281,7 +281,7 @@ class JunctionCodegenMixin:
             if isinstance(left_type, JunctionType) or isinstance(right_type, JunctionType):
                 return self._emit_distributed_binary(node, left_type, right_type)
         value = super()._emit_expression(node, expected_type)
-        return value if expected_type == COMPLEX else self._widen_scalar(node, value, expected_type)
+        return self._widen_scalar(node, value, expected_type)
 
     def _emit_indexed_junction_callable_call(self, node: ASTNode) -> ir.Value:
         source_node = node.metadata["junction_callable_receiver_expression"]
