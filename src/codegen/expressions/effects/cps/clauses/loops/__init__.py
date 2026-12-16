@@ -977,6 +977,15 @@ class ClauseLoopCPSCodegenMixin:
             self._builder.store(inclusive, inclusive_slot)
             self._locals[inclusive_key] = inclusive_slot
             self._local_semantic_types[inclusive_key] = BOOL
+        if string:
+            source_key = f".sigil.effect.string.source.{len(self.module.globals)}"
+            source = self._builder.load(self._locals[iterable.value])
+            source_slot = self._entry_alloca(pointer, source_key)
+            self._builder.store(source, source_slot)
+            self._locals[source_key] = source_slot
+            self._local_semantic_types[source_key] = STRING
+            managed_names = managed_names | {source_key}
+            self._retain_managed(source, STRING)
         captures = [
             (name, self._builder.load(slot), kind)
             for name, slot in self._locals.items()
@@ -1104,7 +1113,9 @@ class ClauseLoopCPSCodegenMixin:
         borrowed = ir.Function(self.module, function_type, name=f"{name}.borrowed")
         owned.linkage = borrowed.linkage = "private"
         request_key, environment_key = f"{name}.request", f"{name}.environment"
-        limit_key, direction_key, cursor_key = f"{name}.limit", f"{name}.direction", f"{name}.cursor"
+        # Strings use the otherwise unused limit field for the byte offset.
+        limit_key = f"{name}.byte_offset" if string else f"{name}.limit"
+        direction_key, cursor_key = f"{name}.direction", f"{name}.cursor"
         saved_builder, saved_locals, saved_types = self._builder, self._locals, self._local_semantic_types
         saved_shared_handler = getattr(self, "_cps_shared_handler", None)
         saved_scope = self._cps_enter_runtime_scope()
@@ -1176,7 +1187,7 @@ class ClauseLoopCPSCodegenMixin:
                     self._builder.position_at_end(condition)
                     cursor = self._builder.load(self._locals[cursor_key])
                 if collection or array or string:
-                    collection_ptr = self._builder.load(self._locals[iterable.value])
+                    collection_ptr = self._builder.load(self._locals[source_key if string else iterable.value])
                     if array:
                         length_value = ir.Constant(integer, iterable_type.length)
                     else:
@@ -1256,22 +1267,22 @@ class ClauseLoopCPSCodegenMixin:
                 slot = self._entry_alloca(self._llvm_type(element_type), iterator)
                 if iterator_loop:
                     self._builder.store(self._builder.load(output), slot)
-                elif collection or array or string:
+                elif string:
+                    self._emit_string_next_scalar(collection_ptr, self._locals[limit_key], slot)
+                elif collection or array:
                     output_slot = slot
                     if array and element_type == BOOL:
                         output_slot = self._entry_alloca(ir.IntType(8), "loop_bool_element")
-                    get_name = (
-                        "sigil_string_scalar_at" if string else "sigil_array_get" if array else f"sigil_{kind}_get"
-                    )
+                    get_name = "sigil_array_get" if array else f"sigil_{kind}_get"
                     get = self.module.globals.get(get_name) or ir.Function(
                         self.module,
-                        ir.FunctionType(ir.IntType(8), (pointer, ir.IntType(64), slot.type if string else pointer)),
+                        ir.FunctionType(ir.IntType(8), (pointer, ir.IntType(64), pointer)),
                         name=get_name,
                     )
-                    index = cursor if string else self._builder.sext(cursor, ir.IntType(64))
+                    index = self._builder.sext(cursor, ir.IntType(64))
                     found = self._builder.call(
                         get,
-                        (collection_ptr, index, output_slot if string else self._builder.bitcast(output_slot, pointer)),
+                        (collection_ptr, index, self._builder.bitcast(output_slot, pointer)),
                     )
                     if array:
                         self._trap_on_runtime_failure(found, "array_get")
@@ -1628,6 +1639,10 @@ class ClauseLoopCPSCodegenMixin:
         if not owns_request:
             for local in owned_names:
                 self._cps_clause_release(self._builder.load(self._locals[local]), self._local_semantic_types[local])
+        if string:
+            self._release_managed(source, STRING)
+            self._locals.pop(source_key)
+            self._local_semantic_types.pop(source_key)
         if inclusive_key is not None:
             self._locals.pop(inclusive_key)
             self._local_semantic_types.pop(inclusive_key)

@@ -41,12 +41,16 @@ class LoopCPSCodegenMixin(IteratorCPSCodegenMixin):
         values = tuple(self._builder.load(self._locals[name]) for name in names)
         iterators = loop.value
         iterable_name = loop.children[len(iterators)].value
+        text = self._builder.load(self._locals[iterable_name])
         loop_function = ir.Function(
             self.module,
-            ir.FunctionType(function.function_type.return_type, (integer, pointer, *[value.type for value in values])),
+            ir.FunctionType(
+                function.function_type.return_type, (integer, pointer, integer, pointer, *(v.type for v in values))
+            ),
             name=f"{function.name}.effect.loop.string.{len(self.module.globals)}",
         )
         loop_function.linkage = "private"
+        index, frame, byte_offset, source, *local_values = loop_function.args
         saved_builder, saved_locals, saved_types = self._builder, self._locals, self._local_semantic_types
         saved_options, saved_lists = self._option_locals, self._list_locals
         saved_scope = self._cps_enter_runtime_scope()
@@ -56,9 +60,9 @@ class LoopCPSCodegenMixin(IteratorCPSCodegenMixin):
         pending = getattr(self, "_cps_unattached_cleanups", {})
         inherited = pending.get(id(parent_frame), ()) if parent_frame is not None else ()
         if inherited:
-            pending[id(loop_function.args[1])] = inherited
+            pending[id(frame)] = inherited
         try:
-            for name, semantic_type, value in zip(names, types.values(), loop_function.args[2:], strict=True):
+            for name, semantic_type, value in zip(names, types.values(), local_values, strict=True):
                 slot = self._entry_alloca(value.type, name)
                 self._builder.store(value, slot)
                 self._locals[name] = slot
@@ -67,29 +71,42 @@ class LoopCPSCodegenMixin(IteratorCPSCodegenMixin):
                 self._track_managed_local(slot, semantic_type)
             index_name = f"{loop_function.name}.index"
             index_slot = self._entry_alloca(integer, index_name)
-            self._builder.store(loop_function.args[0], index_slot)
+            self._builder.store(index, index_slot)
             self._locals[index_name] = index_slot
             self._local_semantic_types[index_name] = INT64
-            text = self._builder.load(self._locals[iterable_name])
+            source_name = f"{loop_function.name}.source"
+            source_slot = self._entry_alloca(pointer, source_name)
+            self._builder.store(source, source_slot)
+            self._locals[source_name] = source_slot
+            self._local_semantic_types[source_name] = STRING
+            self._retain_managed(source, STRING)
+            self._track_managed_local(source_slot, STRING)
+            # Capture the advanced offset with the ordinal in each continuation.
+            offset_name = f"{loop_function.name}.byte_offset"
+            offset_slot = self._entry_alloca(integer, offset_name)
+            self._builder.store(byte_offset, offset_slot)
+            self._locals[offset_name] = offset_slot
+            self._local_semantic_types[offset_name] = INT64
             length_runtime = self.module.globals.get("sigil_string_scalar_length") or ir.Function(
                 self.module, ir.FunctionType(integer, (pointer,)), name="sigil_string_scalar_length"
             )
-            length = self._builder.call(length_runtime, (text,))
+            length = self._builder.call(length_runtime, (source,))
             body = loop_function.append_basic_block("effect_string_body")
             completed = loop_function.append_basic_block("effect_string_done")
-            self._builder.cbranch(self._builder.icmp_signed("<", loop_function.args[0], length), body, completed)
+            self._builder.cbranch(self._builder.icmp_signed("<", index, length), body, completed)
             loop_locals = self._locals.copy()
             loop_types = self._local_semantic_types.copy()
             loop_tracking = self._save_managed_tracking()
             self._builder.position_at_end(completed)
-            del self._locals[index_name]
-            del self._local_semantic_types[index_name]
+            for name in (index_name, offset_name, source_name):
+                del self._locals[name]
+                del self._local_semantic_types[name]
             self._emit_cps_sequence(
                 suffix,
                 function,
                 on_fallthrough,
                 cleanup=cleanup,
-                parent_frame=loop_function.args[1],
+                parent_frame=frame,
                 on_break=on_break,
                 on_continue=on_continue,
             )
@@ -97,19 +114,11 @@ class LoopCPSCodegenMixin(IteratorCPSCodegenMixin):
             self._locals = loop_locals
             self._local_semantic_types = loop_types
             self._restore_managed_tracking(loop_tracking)
-            self._locals[index_name] = index_slot
-            self._local_semantic_types[index_name] = INT64
-            scalar_runtime = self.module.globals.get("sigil_string_scalar_at") or ir.Function(
-                self.module,
-                ir.FunctionType(ir.IntType(8), (pointer, integer, ir.IntType(32).as_pointer())),
-                name="sigil_string_scalar_at",
-            )
             scalar = self._entry_alloca(ir.IntType(32), "effect.string.scalar")
-            found = self._builder.call(scalar_runtime, (text, loop_function.args[0], scalar))
-            self._trap_on_runtime_failure(found, "string_scalar_at")
+            self._emit_string_next_scalar(source, offset_slot, scalar)
             for iterator, value, semantic_type in zip(
                 iterators,
-                (loop_function.args[0], self._builder.load(scalar))[-len(iterators) :],
+                (index, self._builder.load(scalar))[-len(iterators) :],
                 (INT64, CHAR)[-len(iterators) :],
                 strict=True,
             ):
@@ -122,7 +131,13 @@ class LoopCPSCodegenMixin(IteratorCPSCodegenMixin):
                 following = self._checked_integer_operation(
                     "+", self._builder.load(self._locals[index_name]), ir.Constant(integer, 1)
                 )
-                arguments = (following, active_parent) + tuple(self._builder.load(self._locals[name]) for name in names)
+                arguments = (
+                    following,
+                    active_parent,
+                    self._builder.load(self._locals[offset_name]),
+                    self._builder.load(self._locals[source_name]),
+                    *(self._builder.load(self._locals[name]) for name in names),
+                )
                 result = self._builder.call(loop_function, arguments)
                 self._release_cps_managed_locals()
                 self._builder.ret(result)
@@ -143,17 +158,25 @@ class LoopCPSCodegenMixin(IteratorCPSCodegenMixin):
                 function,
                 repeat,
                 cleanup=cleanup,
-                parent_frame=loop_function.args[1],
+                parent_frame=frame,
                 on_break=break_loop,
+                on_continue=repeat,
             )
         finally:
             if inherited:
-                pending.pop(id(loop_function.args[1]), None)
+                pending.pop(id(frame), None)
             self._cps_leave_runtime_scope(saved_scope)
             self._builder, self._locals, self._local_semantic_types = saved_builder, saved_locals, saved_types
             self._option_locals, self._list_locals = saved_options, saved_lists
         result = self._builder.call(
-            loop_function, (ir.Constant(integer, 0), parent_frame or ir.Constant(pointer, None), *values)
+            loop_function,
+            (
+                ir.Constant(integer, 0),
+                parent_frame or ir.Constant(pointer, None),
+                ir.Constant(integer, 0),
+                text,
+                *values,
+            ),
         )
         self._release_cps_managed_locals()
         self._builder.ret(result)

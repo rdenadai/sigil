@@ -87,18 +87,27 @@ def test_native_compiler_executes_float64_comparison(tmp_path: Path) -> None:
 def test_native_compiler_iterates_unicode_strings_by_scalar(tmp_path: Path) -> None:
     result = run_program(
         tmp_path,
-        """fn main() -> None:
-    let value: string = 'Aé🙂'
+        r"""fn main() -> None:
+    let value: string = 'Aé\0中🙂Z'
     print(len(value))
     for index, scalar in value:
+        if scalar == c'A':
+            value := 'reassigned'
+        if scalar == c'é':
+            continue
+        if scalar == c'Z':
+            break
         print(index)
         print(scalar)
+        for inner in 'é🙂':
+            print(inner)
+            break
 """,
         capture_native_output=True,
     )
 
     assert result.returncode == 0, result.stderr
-    assert result.stdout == "3\n0\nA\n1\né\n2\n🙂\n"
+    assert result.stdout == "6\n0\nA\né\n2\n\0\né\n3\n中\né\n4\n🙂\né\n"
 
 
 def test_native_compiler_preserves_embedded_nul_in_strings(tmp_path: Path) -> None:
@@ -118,8 +127,16 @@ def test_native_compiler_preserves_embedded_nul_in_strings(tmp_path: Path) -> No
 def test_native_compiler_iter_builtin_uses_unicode_scalars(tmp_path: Path) -> None:
     result = run_program(
         tmp_path,
-        """fn main() -> Result[None, PipelineError]:
-    for scalar in iter('Aé🙂'):
+        r"""fn main() -> Result[None, PipelineError]:
+    let cursor: Iterator[char] = iter('Aé\0中🙂Z')
+    let first: Option[char] = try next(cursor)
+    print(first ?? c'?')
+    for scalar in take(cursor, 0):
+        print('unexpected')
+    for index, scalar in take(skip(cursor, 1), 2):
+        print(index)
+        print(scalar)
+    for scalar in cursor:
         print(scalar)
     return Ok(None)
 """,
@@ -127,7 +144,7 @@ def test_native_compiler_iter_builtin_uses_unicode_scalars(tmp_path: Path) -> No
     )
 
     assert result.returncode == 0, result.stderr
-    assert result.stdout == "A\né\n🙂\n"
+    assert result.stdout == "A\n0\n\0\n1\n中\n🙂\nZ\n"
 
 
 def test_native_compiler_converts_char_to_string(tmp_path: Path) -> None:

@@ -1519,7 +1519,8 @@ fn choose() -> int32 & {Choice}:
 fn route(callback: Callable[int32] & {Choice}, text: string) -> int32 & {Choice}:
     return handle callback():
         effect Choice.first():
-            for value in text:
+            for index, value in text:
+                print(index)
                 resume value
             return 9
 
@@ -1532,9 +1533,12 @@ fn main() -> None:
             return resume value
     print(result)
 """,
-        "a\né\n🙂\n9\n",
-        input_data="aé🙂\n",
+        "0\na\n1\né\n2\n\0\n3\n中\n4\n🙂\n9\n",
+        input_data="aé\0中🙂\n",
     )
+    ir_text = (tmp_path / "build/program.ll").read_text()
+    assert "call i64 @sigil_string_next_scalar" in ir_text
+    assert "sigil_string_scalar_at" not in ir_text
 
 
 def test_iterative_clause_set_preserves_suspension(tmp_path: Path) -> None:

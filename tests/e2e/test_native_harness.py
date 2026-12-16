@@ -11,3 +11,12 @@ def test_sanitized_runtime_objects_are_instrumented() -> None:
 
     assert "__asan_report" in undefined_symbols(*ASAN_FLAGS)
     assert "__asan_report" not in undefined_symbols()
+
+
+@E2E_SKIP
+def test_string_iterator_uses_sequential_scalar_decoder() -> None:
+    command = ["nm", "-u", str(_runtime_objects() / "iterator.o")]
+    symbols = subprocess.run(command, capture_output=True, text=True, check=True).stdout
+
+    assert "sigil_string_next_scalar" in symbols
+    assert "sigil_string_scalar_at" not in symbols

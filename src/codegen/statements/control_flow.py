@@ -520,17 +520,30 @@ class ControlFlowCodegenMixin:
         self._builder.position_at_end(exit_block)
         return False
 
+    def _emit_string_next_scalar(self, source, byte_offset_slot, scalar):
+        byte_offset = self._builder.load(byte_offset_slot)
+        runtime = self.module.globals.get("sigil_string_next_scalar") or ir.Function(
+            self.module,
+            ir.FunctionType(byte_offset.type, (source.type, byte_offset.type, scalar.type)),
+            name="sigil_string_next_scalar",
+        )
+        next_offset = self._builder.call(runtime, (source, byte_offset, scalar))
+        self._trap_on_runtime_failure(next_offset, "string_next_scalar")
+        self._builder.store(next_offset, byte_offset_slot)
+
     def _emit_for_string(self, iterators, iterable_node, node, iterable_index) -> bool:
         string_value = self._emit_expression(iterable_node, self._analysis["node_types"].get(id(iterable_node)))
         self._forget_expression_temporary(string_value)  # type: ignore[attr-defined]
-        if not self._junction_expression_is_borrowed(iterable_node):
-            string_slot = self._builder.alloca(ir.IntType(8).as_pointer(), name="for_string_source")
-            self._builder.store(string_value, string_slot)
-            self._track_managed_local(string_slot, STRING)
-            string_value = self._builder.load(string_slot, name="for_string_source_value")
+        if self._junction_expression_is_borrowed(iterable_node):
+            self._retain_managed(string_value, STRING)  # type: ignore[attr-defined]
+        string_slot = self._entry_alloca(string_value.type, "for_string_source")  # type: ignore[attr-defined]
+        self._builder.store(string_value, string_slot)
+        self._track_managed_local(string_slot, STRING)
         self._drain_expression_temporaries()  # type: ignore[attr-defined]
         index_slot = self._builder.alloca(ir.IntType(64), name="for_index")
         self._builder.store(ir.Constant(ir.IntType(64), 0), index_slot)
+        byte_offset = self._entry_alloca(ir.IntType(64), "for_string_byte_offset")  # type: ignore[attr-defined]
+        self._builder.store(ir.Constant(ir.IntType(64), 0), byte_offset)
         cond_block = self._builder.function.append_basic_block("for_cond")
         body_block = self._builder.function.append_basic_block("for_body")
         step_block = self._builder.function.append_basic_block("for_step")
@@ -551,12 +564,7 @@ class ControlFlowCodegenMixin:
         saved_scope = self._save_local_scope()
         self._loop_targets.append((step_block, exit_block, body_snapshot))
         scalar = self._builder.alloca(ir.IntType(32), name="for_scalar")
-        scalar_runtime = self.module.globals.get("sigil_string_scalar_at") or ir.Function(
-            self.module,
-            ir.FunctionType(ir.IntType(8), (ir.IntType(8).as_pointer(), ir.IntType(64), ir.IntType(32).as_pointer())),
-            name="sigil_string_scalar_at",
-        )
-        self._builder.call(scalar_runtime, (string_value, current_index, scalar), name="for_scalar_at")
+        self._emit_string_next_scalar(string_value, byte_offset, scalar)
         if len(iterators) == 2:
             idx_slot = self._builder.alloca(ir.IntType(64), name=iterators[0].value)
             self._builder.store(current_index, idx_slot)

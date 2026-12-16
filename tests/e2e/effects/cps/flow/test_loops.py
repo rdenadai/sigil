@@ -646,6 +646,44 @@ fn main() -> None:
     )
 
 
+def test_string_loop_preserves_scalar_cursor_across_multishot_resume(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """effect Visit:
+    fn scalar(value: char) -> int32:
+        ...
+
+fn visit(text: string) -> int32 & {Visit}:
+    for index, scalar in text:
+        let resumed: int32 = perform Visit.scalar(scalar)
+        if scalar == c'é':
+            continue
+        if scalar == c'Z':
+            break
+        print(index)
+        print(scalar)
+    return 9
+
+fn main() -> None:
+    let text: string = input()
+    let result: int32 = handle visit(text):
+        effect Visit.scalar(value):
+            if value == c'é':
+                let first: int32 = resume 0
+                let second: int32 = resume 0
+                return first + second
+            return resume 0
+    print(result)
+""",
+        "0\nA\n" + "2\n\0\n3\n中\n4\n🙂\n" * 2 + "18\n",
+        input_data="Aé\0中🙂Z\n",
+    )
+    ir_text = (tmp_path / "build/program.ll").read_text()
+    assert ".effect.loop.string." in ir_text
+    assert "call i64 @sigil_string_next_scalar" in ir_text
+    assert "sigil_string_scalar_at" not in ir_text
+
+
 @pytest.mark.parametrize(
     ("clause", "expected"),
     [
