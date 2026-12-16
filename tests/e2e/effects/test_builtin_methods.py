@@ -64,6 +64,21 @@ def _clause(*lines: str) -> str:
         ),
         pytest.param(
             (
+                "names.insert(0, text(9))",
+                "names.sort()",
+                "names.set(1, text(v))",
+                "print(names.pop() ?? 'none')",
+                "names.remove(0)",
+                "names.append(text(1))",
+                "names.pop()",
+                "names.append(text(1))",
+                "return resume v",
+            ),
+            "tV\n",
+            id="list_methods",
+        ),
+        pytest.param(
+            (
                 "if seen.contains(v) or v == 5:",
                 "    print(names.len())",
                 "print(maybe?.len() ?? 0)",
@@ -75,8 +90,9 @@ def _clause(*lines: str) -> str:
     ],
 )
 def test_clause_calls_builtin_methods(tmp_path, work: str, result: str, lines, printed: str) -> None:
-    times = 2 if work == "twice" else 1
-    run_asan(tmp_path, _clause(*lines).replace("WORK", work), printed * times + f"{result}\n")
+    values = (4, 5) if work == "twice" else (4,)
+    expected = "".join(printed.replace("V", str(value)) for value in values) + f"{result}\n"
+    run_asan(tmp_path, _clause(*lines).replace("WORK", work), expected)
 
 
 def test_clause_calls_builtin_methods_after_resume(tmp_path) -> None:

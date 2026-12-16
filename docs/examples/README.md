@@ -39,6 +39,7 @@ docs/examples/
 | `02-intermediate/08a-collection-operations.sl` | Current array, list, set, and map operations | passing |
 | `02-intermediate/08c-collection-lifetimes.sl` | Collection aliases and returned values | passing |
 | `02-intermediate/08d-collection-conversions.sl` | Collections converted by copying to a wider element type | passing |
+| `02-intermediate/08e-list-methods.sl` | List methods that replace, remove, search, and sort elements | passing |
 | `02-intermediate/08b-collection-iteration-and-control-flow.sl` | Collection iteration with `for`, `break`, `continue` | passing |
 | `02-intermediate/09-ranges.sl` | `..`, `..=`, indexed `for` | passing |
 | `02-intermediate/10-pipe-operator.sl` | `\|>`, `f`, `f(a)`, `_` | passing |

@@ -245,24 +245,43 @@ to mutate nested collections.
 
 ## List operations
 
-Three list methods are lowered by the current codegen:
-
 | Method | Return | Notes |
 |---|---|---|
-| `append(value)` | `None` | appends `value` to the end of the list |
+| `append(value)` | `None` | adds `value` to the end of the list |
 | `len()` | `int64` | returns the current element count |
-| `get(index)` | `T` | returns the element at `index`; out-of-range traps |
+| `get(index)` | `T` | returns the element at `index`; an invalid index traps |
+| `set(index, value)` | `None` | replaces the element at `index`; an invalid index traps |
+| `insert(index, value)` | `None` | adds `value` before `index`; accepts `0` to `len()` and traps for other indexes |
+| `remove(index)` | `T` | removes and returns the element at `index`; an invalid index traps |
+| `pop()` | `Option[T]` | removes and returns the last element; `None` when the list is empty |
+| `contains(value)` | `bool` | accepts the same element types as `array.contains` |
+| `sort()` | `None` | sorts in place, in ascending order; equal elements keep their order |
+| `reverse()` | `None` | reverses the elements in place |
+| `clear()` | `None` | removes every element |
 
-The codegen supports element types `int32`, `int64`, `float32`, `float64`,
-and `bool`. Other element types are not lowered and produce a codegen error
-at runtime. The runtime source is `src/runtime/lists.c`; the e2e suite in
-`tests/codegen/test_list_operations.py` covers all three methods.
+`index` is an `int64`. Every element type that a list can store is supported,
+with two exceptions. `contains` accepts primitive and class elements. `sort`
+accepts `byte`, `int8`, `int32`, `int64`, `float32`, `float64`, `char`, and
+`string`; other element types are an analyzer error. `char` and `string` sort by
+code point. In a floating-point list, NaN values come after all numbers.
+
+The methods that change a list trap when the list is frozen, which is the case
+for a list reachable through a tuple. `set` with an equal value, and `sort`,
+`reverse`, or `clear` on a list that already has the resulting elements, do not
+change the list and so keep its [active iterators](#iterator-invalidation)
+valid.
+
+The runtime source is `src/runtime/lists.c`. See
+[`08e-list-methods.sl`](../examples/02-intermediate/08e-list-methods.sl).
 
 ```sigil
-let values: list[int32] = [1, 2, 3]
+let values: list[int32] = [3, 1, 2]
 values.append(4)
-print(values.len())          # 4
-print(values.get(0))         # 1
+values.sort()
+print(values)                # [1, 2, 3, 4]
+print(values.remove(0))      # 1
+print(values.pop() ?? 0)     # 4
+print(values.len())          # 2
 ```
 
 ## Map operations

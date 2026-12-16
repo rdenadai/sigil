@@ -6,17 +6,29 @@ from src.analyzer.schema import TypeMismatchError
 from src.analyzer.symbols import VariableSymbol
 from src.analyzer.types import (
     BOOL,
+    BYTE,
+    CHAR,
+    FLOAT32,
+    FLOAT64,
+    INT8,
+    INT32,
     INT64,
     NONE,
+    STRING,
     ArrayType,
     ClassType,
     CollectionType,
     FunctionType,
     MapType,
+    OptionType,
     PrimitiveType,
     SemanticType,
 )
 from src.parser.schema import ASTNode, ASTType
+
+# Element types that `list.sort` orders, at the positions that src/runtime/lists.c gives them.
+SORTABLE_ELEMENTS = (BYTE, INT8, INT32, INT64, FLOAT32, FLOAT64, CHAR, STRING)
+MUTATING_METHODS = {"append", "clear", "insert", "pop", "remove", "reverse", "set", "sort"}
 
 
 def _methods(owner: str, **signatures: tuple[dict[str, SemanticType], SemanticType]) -> dict[str, FunctionType]:
@@ -48,7 +60,17 @@ def builtin_methods(receiver: SemanticType) -> tuple[str, dict[str, FunctionType
         if receiver.name.startswith("set["):
             return "collection", length | _methods("set", contains=({"value": element}, BOOL))
         return "collection", length | _methods(
-            "list", append=({"value": element}, NONE), get=({"index": INT64}, element)
+            "list",
+            append=({"value": element}, NONE),
+            get=({"index": INT64}, element),
+            set=({"index": INT64, "value": element}, NONE),
+            insert=({"index": INT64, "value": element}, NONE),
+            remove=({"index": INT64}, element),
+            pop=({}, OptionType(element)),
+            contains=({"value": element}, BOOL),
+            sort=({}, NONE),
+            reverse=({}, NONE),
+            clear=({}, NONE),
         )
     return None
 
@@ -67,7 +89,12 @@ class BuiltinMemberAnalyzerMixin:
         if signature is None:
             self._raise_error(f"Unknown {owner} member '{member.value}'", member)
         self._visit_member_arguments(member, dict(zip(signature.parameter_names, signature.parameters, strict=True)))
-        if signature.name == "array.contains" and not isinstance(receiver_type.element, (PrimitiveType, ClassType)):
+        if (
+            signature.name in {"array.contains", "list.contains"}
+            and not isinstance(receiver_type.element, (PrimitiveType, ClassType))
+            or signature.name == "list.sort"
+            and receiver_type.element not in SORTABLE_ELEMENTS
+        ):
             self._raise_error(
                 f"{signature.name} does not support element type {receiver_type.element}", member, TypeMismatchError
             )

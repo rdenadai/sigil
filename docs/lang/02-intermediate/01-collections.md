@@ -41,10 +41,28 @@ their fields are hashable.
 | Type | Available now | Current limitation |
 |---|---|---|
 | `array[T, N]` | `len()`, `get(index)`, `set(index, value)`, `contains(value)`, direct iteration | Length is fixed at compile time. |
-| `list[T]` | `append(value)`, `len()`, `get(index)`, direct iteration | Operation matrix is still expanding. |
+| `list[T]` | `append(value)`, `len()`, `get(index)`, `set(index, value)`, `insert(index, value)`, `remove(index)`, `pop()`, `contains(value)`, `sort()`, `reverse()`, `clear()`, direct iteration | `sort` needs numbers, characters, or strings. |
 | `set[T]` | `len()`, `contains(value)`, direct iteration | Do not rely on list-style members such as `append` or `get`. |
 | `map[K, V]` | `get(key, fallback)`, `set(key, value)`, `len(value)`, `iter(value)` | Iteration yields insertion-ordered `Entry[K, V]` values. |
 | `tuple[...]` | Fixed tuples include `()`, `(value,)`, and [destructuring with `...rest`](../../proposals/033-surface-ergonomics.md); nonempty variadic tuples support `(head, ...tail)` and `iter(value)` | A variadic tail has type `Option[tuple[T, ...]]`; direct iteration of fixed tuples is incomplete. |
+
+### List Methods
+
+`pop` returns an `Option`, because the list can be empty. The methods that take
+an index stop the program when the index is out of range.
+
+```sigil
+fn main() -> None:
+    let names: list[string] = ['Bia', 'Ana']
+    names.insert(1, 'Caio')
+    names.sort()
+    print(names)
+    print(names.remove(0))
+    print(names.pop() ?? 'empty')
+```
+
+This prints `[Ana, Bia, Caio]`, `Ana`, and `Caio`. See
+[`08e-list-methods.sl`](../../examples/02-intermediate/08e-list-methods.sl).
 
 ## Conversion
 

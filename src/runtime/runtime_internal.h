@@ -239,6 +239,17 @@ uint8_t sigil_list_append(sigil_list *list, const void *value);
 uint8_t sigil_list_extend(sigil_list *list, const sigil_list *source);
 uint8_t sigil_list_freeze(sigil_list *list);
 
+/* What a method did when its caller must tell "nothing to do" from a failure, which traps. */
+enum { SIGIL_MEMBER_FAILED = 0, SIGIL_MEMBER_CHANGED = 1, SIGIL_MEMBER_UNCHANGED = 2 };
+
+uint8_t sigil_list_set(sigil_list *list, uint64_t index, const void *value);
+uint8_t sigil_list_insert(sigil_list *list, uint64_t index, const void *value);
+uint8_t sigil_list_pop_last(sigil_list *list, void *destination);
+uint8_t sigil_list_contains(const sigil_list *list, const void *value);
+uint8_t sigil_list_sort(sigil_list *list, uint8_t element);
+uint8_t sigil_list_reverse(sigil_list *list);
+uint8_t sigil_list_clear(sigil_list *list);
+
 sigil_tuple *sigil_tuple_new(const sigil_type_ops *ops, const void *values, uint64_t length);
 sigil_tuple *sigil_tuple_tail(const sigil_tuple *tuple);
 sigil_tuple *sigil_tuple_copy_frozen(const sigil_tuple *tuple);

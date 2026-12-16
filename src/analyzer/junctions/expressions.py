@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 
+from src.analyzer.expressions.builtin_members import MUTATING_METHODS
 from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ProtocolSymbol, RecordSymbol, VariableSymbol
 from src.analyzer.types import (
@@ -1184,12 +1185,7 @@ class JunctionAnalyzerMixin:
 
         if node.children and node.children[0].type == ASTType.CALL_EXPRESSION:
             method = str(node.children[0].value)
-            if (
-                isinstance(receiver_type, CollectionType)
-                and method == "append"
-                or isinstance(receiver_type, (ArrayType, MapType))
-                and method == "set"
-            ):
+            if isinstance(receiver_type, (ArrayType, CollectionType, MapType)) and method in MUTATING_METHODS:
                 self._raise_error("Cannot mutate frozen collection members of a junction", node, TypeMismatchError)
         member_node = deepcopy(node)
         member_node.metadata["receiver_type"] = receiver_type
