@@ -10,6 +10,7 @@ Skipped when the native toolchain (llc, cc) is unavailable.
 from __future__ import annotations
 
 import shutil
+import signal
 import subprocess
 import sys
 from pathlib import Path
@@ -771,6 +772,24 @@ def test_cast_invalid_string_aborts(tmp_path: Path) -> None:
     )
     assert result.returncode != 0
     assert "cannot parse" in result.stderr.lower() or "int32" in result.stderr.lower()
+
+
+@pytest.mark.parametrize("target", ["int32", "int64", "float64"])
+@pytest.mark.parametrize("suffix", ["\\n", "\\n\\n", "\\ntrailing"])
+def test_numeric_string_cast_consumes_input(tmp_path: Path, target: str, suffix: str) -> None:
+    result = _run_and_capture(
+        tmp_path,
+        f"""fn main() -> None:
+    print({target}('12{suffix}'))
+""",
+    )
+    if suffix == "\\n":
+        assert result.returncode == 0, result.stderr
+        assert result.stdout == "12\n"
+    else:
+        assert (tmp_path / "build/program").is_file(), result.stderr
+        assert result.returncode == -signal.SIGABRT, result.stderr
+        assert f"as {target}" in result.stderr
 
 
 def test_cast_string_with_embedded_nul_aborts(tmp_path: Path) -> None:
