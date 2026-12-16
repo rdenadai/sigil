@@ -27,59 +27,6 @@ from src.parser.schema import ASTNode, ASTType
 class PatternAnalyzerMixin(AnalyzerBase):
     """Match statement/expression visitors mixed into the analyzer facade."""
 
-    def _predeclare_match_constants(self, node):
-        wildcard = ASTNode(type=ASTType.WILDCARD_PATTERN)
-        self._predeclare_destructuring_constants(wildcard, node.value)
-        before = self._top_level_compile_time_values.copy()
-        before_unknown = self._predeclare_unknown_names.copy()
-        fallthrough = before.copy()
-        fallthrough_unknown = before_unknown.copy()
-        outcomes = []
-        unknown = before_unknown.copy()
-        for arm in node.children:
-            self._top_level_compile_time_values.clear()
-            self._top_level_compile_time_values.update(fallthrough)
-            self._predeclare_unknown_names = fallthrough_unknown.copy()
-            if len(arm.children) == 3:
-                self._predeclare_destructuring_constants(wildcard, arm.children[1])
-                guarded = self._top_level_compile_time_values.copy()
-                pattern = arm.children[0]
-                irrefutable = (
-                    pattern.type == ASTType.TUPLE_PATTERN
-                    and node.value.type == ASTType.TUPLE_LITERAL
-                    and all(
-                        child.type in {ASTType.IDENTIFIER_PATTERN, ASTType.WILDCARD_PATTERN, ASTType.REST_PATTERN}
-                        for child in pattern.children
-                    )
-                    and (
-                        len(pattern.children) == len(node.value.children)
-                        if not pattern.children or pattern.children[-1].type != ASTType.REST_PATTERN
-                        else len(pattern.children) - 1 <= len(node.value.children)
-                    )
-                )
-                if irrefutable:
-                    fallthrough = guarded
-                    fallthrough_unknown = self._predeclare_unknown_names.copy()
-                else:
-                    changed = {
-                        name
-                        for name in fallthrough.keys() | guarded.keys()
-                        if fallthrough.get(name) != guarded.get(name)
-                    }
-                    fallthrough = {name: number for name, number in fallthrough.items() if guarded.get(name) == number}
-                    fallthrough_unknown.update(self._predeclare_unknown_names | changed)
-                self._predeclare_destructuring_constants(wildcard, arm.children[2])
-            else:
-                self._predeclare_destructuring_constants(wildcard, arm.children[1])
-            outcomes.append(self._top_level_compile_time_values.copy())
-            unknown.update(self._predeclare_unknown_names)
-        merged = {name: number for name, number in outcomes[0].items() if all(o.get(name) == number for o in outcomes)}
-        unknown.update(before.keys() - merged.keys())
-        unknown.difference_update(merged)
-        self._top_level_compile_time_values.clear()
-        self._top_level_compile_time_values.update(merged)
-        self._predeclare_unknown_names = unknown
-
     def _visit_MatchExpression(self, node: ASTNode) -> ASTNode:
         return self._analyze_match(node, expression=True)
 

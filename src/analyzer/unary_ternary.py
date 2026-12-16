@@ -29,44 +29,42 @@ NUMERIC_TYPES = {BYTE, INT8, INT32, INT64, FLOAT32, FLOAT64, COMPLEX}
 
 
 class UnaryTernaryAnalyzerMixin:
-    def _written_constant_symbols(self, nodes):
+    @staticmethod
+    def _run_nodes(nodes, *, lambdas=False):
+        """Yield the nodes that run with these statements; lambda bodies run when called."""
         pending = list(nodes)
-        found: dict[int, VariableSymbol] = {}
         while pending:
             current = pending.pop()
-            if current.type == ASTType.LAMBDA_EXPRESSION:
+            yield current
+            if current.type == ASTType.LAMBDA_EXPRESSION and not lambdas:
                 continue
-            if current.type in {
-                ASTType.IF_STATEMENT,
-                ASTType.ELSE_IF_STATEMENT,
-                ASTType.LOOP_STATEMENT,
-                ASTType.MATCH_STATEMENT,
-                ASTType.MATCH_EXPRESSION,
-            } and isinstance(current.value, ASTNode):
+            if isinstance(current.value, ASTNode):
                 pending.append(current.value)
-            if current.type == ASTType.TRY_STATEMENT and isinstance(current.value, list):
+            elif current.type == ASTType.TRY_STATEMENT and isinstance(current.value, list):
                 pending.extend(current.value)
+            pending.extend(current.children)
+
+    def _written_names(self, nodes, *, lambdas=False) -> set[str]:
+        names = set()
+        for current in self._run_nodes(nodes, lambdas=lambdas):
             if current.type == ASTType.DESTRUCTURING_ASSIGNMENT:
-                patterns = [current.children[1]]
-                while patterns:
-                    pattern = patterns.pop()
-                    if pattern.type in {ASTType.IDENTIFIER_PATTERN, ASTType.REST_PATTERN}:
-                        symbol = self.current_scope.lookup(str(pattern.value))  # type: ignore[attr-defined]
-                        if isinstance(symbol, VariableSymbol):
-                            found[id(symbol)] = symbol
-                    patterns.extend(pattern.children)
-            if current.children and (
+                names.update(
+                    str(pattern.value)
+                    for pattern in self._run_nodes([current.children[1]])
+                    if pattern.type in {ASTType.IDENTIFIER_PATTERN, ASTType.REST_PATTERN}
+                )
+            elif current.children and (
                 current.type == ASTType.ASSIGNMENT_EXPRESSION
                 or current.type == ASTType.UNARY_EXPRESSION
                 and current.value in {TokenOperator.INCREMENT, TokenOperator.DECREMENT}
             ):
-                target = current.children[0]
-                if target.type == ASTType.IDENTIFIER:
-                    symbol = self.current_scope.lookup(str(target.value))  # type: ignore[attr-defined]
-                    if isinstance(symbol, VariableSymbol):
-                        found[id(symbol)] = symbol
-            pending.extend(current.children)
-        return list(found.values())
+                if current.children[0].type == ASTType.IDENTIFIER:
+                    names.add(str(current.children[0].value))
+        return names
+
+    def _written_constant_symbols(self, nodes):
+        symbols = (self.current_scope.lookup(name) for name in sorted(self._written_names(nodes)))
+        return list({id(symbol): symbol for symbol in symbols if isinstance(symbol, VariableSymbol)}.values())
 
     def _visit_UnaryExpression(self, node: ASTNode) -> ASTNode:
         if node.metadata.get("negate_custom_payload"):

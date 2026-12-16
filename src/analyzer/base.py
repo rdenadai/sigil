@@ -131,6 +131,7 @@ class AnalyzerBase(NodeVisitor):
         self._protocol_self_type: SemanticType | None = None
         self._protocol_associated_types: tuple[str, ...] = ()
         self._top_level_compile_time_values: dict[str, int] = {}
+        self._signature_constants: dict[str, int] | None = None
         self._deferred_generic_collection_checks: list[tuple[ASTNode, dict[str, SemanticType], ASTNode]] = []
         self._deferred_generic_class_checks: list[tuple[ClassSymbol, dict[str, SemanticType], ASTNode]] = []
         self._effect_operations: dict[str, dict[str, tuple[tuple[SemanticType, ...], SemanticType]]] = {}

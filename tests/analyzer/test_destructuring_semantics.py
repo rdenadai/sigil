@@ -297,23 +297,6 @@ fn main() -> None:
     assert any("Record spread requires the same specialized type" in str(item) for item in error.value.exceptions)
 
 
-@pytest.mark.parametrize("length", [3, 4])
-def test_module_destructuring_assignment_updates_signature_constants(parse, length):
-    ast = parse(f"""let n = 3
-let ignored = 0
-(n, ignored) := (4, 0)
-fn size(values: array[int32, n]) -> int32:
-    return int32(values.len())
-fn main() -> int32:
-    return size(![{", ".join("1" for _ in range(length))}])
-""")
-    if length == 3:
-        with pytest.raises((ExceptionGroup, SemanticError)):
-            SemanticAnalyzer(ast).analyze()
-    else:
-        SemanticAnalyzer(ast).analyze()
-
-
 @pytest.mark.parametrize("statement", ["(a, a) := (1, 2)", "(a, missing) := (1, 2)", "(a, b) := (1, 2)"])
 def test_destructuring_assignment_rejects_invalid_destinations(parse, statement):
     ast = parse(f"""fn main() -> None:
@@ -361,22 +344,6 @@ fn main() -> None:
     assert "constant" in str(error.value).lower()
 
 
-@pytest.mark.parametrize("length", [3, 4])
-def test_signature_ignores_unevaluated_comparison_operand(parse, length):
-    ast = parse(f"""let source = 3
-let (_, n) = (2 < 1 < (source := 4), source)
-fn f(a: array[int32, n]) -> int32:
-    return int32(a.len())
-fn main() -> int32:
-    return f(![{", ".join("1" for _ in range(length))}])
-""")
-    if length == 4:
-        with pytest.raises((ExceptionGroup, SemanticError)):
-            SemanticAnalyzer(ast).analyze()
-    else:
-        SemanticAnalyzer(ast).analyze()
-
-
 def test_ternary_preserves_selected_branch_constant(parse):
     ast = parse("""let source = 3
 let (_, size) = (true ? (source := 4) : (source := 5), source)
@@ -385,46 +352,6 @@ fn main() -> int32:
     return size
 """)
     SemanticAnalyzer(ast).analyze()
-
-
-@pytest.mark.parametrize("length", [3, 4])
-def test_signature_reflects_assignment_in_ordinary_initializer(parse, length):
-    ast = parse(f"""let (n,) = (3,)
-let ignored = (n := 4)
-fn f(a: array[int32, n]) -> int32:
-    return int32(a.len())
-fn main() -> int32:
-    return f(![{", ".join("1" for _ in range(length))}])
-""")
-    if length == 3:
-        with pytest.raises((ExceptionGroup, SemanticError)):
-            SemanticAnalyzer(ast).analyze()
-    else:
-        SemanticAnalyzer(ast).analyze()
-
-
-def test_signature_snapshots_only_include_referenced_constants(parse):
-    source = "".join(f"let value{index} = {index}\n" for index in range(32))
-    source += "".join(f"fn f{index}() -> int32:\n    return 1\n" for index in range(32))
-    analyzer = SemanticAnalyzer(parse(source))
-    analyzer.analyze()
-    assert all(not snapshot for _, snapshot in analyzer._signature_compile_time_values.values())
-
-
-@pytest.mark.parametrize("length", [4, 5])
-def test_destructured_constant_uses_selected_ternary_branch(parse, length):
-    ast = parse(f"""let source = 3
-let (_, size) = (true ? (source := 4) : (source := 5), source)
-fn check(values: array[int32, size]) -> int32:
-    return int32(values.len())
-fn main() -> int32:
-    return check(![{", ".join("1" for _ in range(length))}])
-""")
-    if length == 5:
-        with pytest.raises((ExceptionGroup, SemanticError)):
-            SemanticAnalyzer(ast).analyze()
-    else:
-        SemanticAnalyzer(ast).analyze()
 
 
 @pytest.mark.parametrize(
@@ -454,22 +381,6 @@ fn main() -> int32:
     return length(![1, 2, 3])
 """)
     with pytest.raises((ExceptionGroup, SemanticError)):
-        SemanticAnalyzer(ast).analyze()
-
-
-@pytest.mark.parametrize("length", [3, 4])
-def test_destructured_signature_constant_follows_initializer_order(parse, length):
-    ast = parse(f"""let source = 3
-let (_, size) = (source := 4, source)
-fn length(values: array[int32, size]) -> int32:
-    return int32(values.len())
-fn main() -> int32:
-    return length(![{", ".join("1" for _ in range(length))}])
-""")
-    if length == 3:
-        with pytest.raises(ExceptionGroup):
-            SemanticAnalyzer(ast).analyze()
-    else:
         SemanticAnalyzer(ast).analyze()
 
 

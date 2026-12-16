@@ -71,6 +71,11 @@ let values: array[int8, N] = ![0, 1, 2, 3, 4, 5, 6, 7]
 a := 16
 ```
 
+A function signature reads module bindings at its position in the file. A binding
+has no known value there if an earlier module statement writes to it, even in a
+branch that does not run, or calls something while a function of the module
+writes to it. Use a `const` or a binding that is not reassigned.
+
 Parameters, input, function calls, and other runtime values cannot be used for
 `N`. Arrays with different lengths are different types. Converting an iterable
 such as `range(N)` to an array is planned separately.

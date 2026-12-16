@@ -250,8 +250,6 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
         return str(value)
 
     def _constant_integer(self, node: ASTNode) -> int | None:
-        if getattr(self, "_predeclare_constant_environment", False) and "predeclare_postfix" in node.metadata:
-            return node.metadata["predeclare_postfix"]
         if node.type == ASTType.UNARY_EXPRESSION and "postfix_integer" in node.metadata:
             return node.metadata["postfix_integer"]
         if node.type == ASTType.SPREAD_EXPRESSION and "destructuring_integer" in node.metadata:
@@ -263,12 +261,8 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                 self._raise_error("Integer literal is out of range", node)
                 return None
         if node.type == ASTType.IDENTIFIER:
-            if getattr(self, "_predeclare_constant_environment", False):
-                name = str(node.value)
-                if name in getattr(self, "_predeclare_unknown_names", set()):
-                    return None
-                if name in self._top_level_compile_time_values:
-                    return self._top_level_compile_time_values[name]
+            if self._signature_constants is not None:
+                return self._signature_constants.get(str(node.value))
             symbol = self.current_scope.lookup(str(node.value))
             if isinstance(symbol, VariableSymbol):
                 return symbol.compile_time_integer
@@ -284,11 +278,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             return None
         if node.type != ASTType.BINARY_EXPRESSION or len(node.children) != 2:
             return None
-        operands = (
-            node.metadata.get("predeclare_operand_integers")
-            if getattr(self, "_predeclare_constant_environment", False)
-            else node.metadata.get("operand_integers")
-        )
+        operands = node.metadata.get("operand_integers")
         if operands is None:
             left = self._constant_integer(node.children[0])
             right = self._constant_integer(node.children[1])
