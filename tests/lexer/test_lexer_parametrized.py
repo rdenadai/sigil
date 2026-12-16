@@ -614,3 +614,12 @@ def test_generic_annotation_nested_and_multiarg(
     assert TokenDelimiter.RBRACKET in types
     if "[" in source and "," in source:
         assert TokenDelimiter.COMMA in types
+
+
+@pytest.mark.parametrize("source", ["c ?.5:1.5", "c ? .5 : 1.5"])
+def test_ternary_with_leading_dot_float_is_not_safe_access(lex: Callable[[str], list[Any]], source: str) -> None:
+    """Coverage program: docs/examples/02-intermediate/18-destructuring.sl."""
+    types = token_types(lex(source))
+    assert TokenOperator.QUESTION in types
+    assert TokenOperator.SAFE_DOT not in types
+    assert TokenOperator.SAFE_DOT in token_types(lex("c?.value"))

@@ -120,6 +120,8 @@ class Lexer:
             return None
         for op in OPERATORS_SORTED:
             if line.startswith(op, i):
+                if op == "?." and line[i + 2 : i + 3].isdigit():
+                    continue  # ``c ?.5 : 1.5`` is a ternary with a float branch.
                 return op, i + len(op)
         return None
 
