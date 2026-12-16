@@ -36,7 +36,17 @@ analysis; use `--run` when the example is marked `passing` and has complete
 code generation. The canonical status is the
 [example index](../examples/README.md).
 
+## Build a Small Project
+
+Follow the [temperature monitor tutorial](temperature-monitor.md) to turn one
+conditional into a pipeline and then a sensor report that handles invalid data.
+Each stage has its own source file, run command, and expected output.
+
 ## Learning Path
+
+Use the chapters below to learn one feature at a time. Short examples show what
+the code does; links to full programs let you run it without following the
+project first.
 
 1. [Basics](01-basics/README.md): write files, bind values, calculate, branch,
    loop, and define functions. These pages are the recommended starting path.
@@ -45,8 +55,8 @@ code generation. The canonical status is the
    partial or reserved features.
 3. [Advanced](03-advanced/README.md): model data with records, protocols,
    generics, and explicit success or failure values.
-4. [Expert](04-expert/README.md): explore effects, asynchronous code,
-   ownership, hot reload, and macros as design previews.
+4. [Expert](04-expert/README.md): run lazy pipelines and supported synchronous
+    handlers, or explore design previews for async, ownership, and macros.
 
 ## Runnable Programs
 

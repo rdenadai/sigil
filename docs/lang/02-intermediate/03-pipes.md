@@ -2,31 +2,48 @@
 
 **Status: implemented.** See [SEP-011](../../proposals/011-pipe.md).
 
-The pipe operator `|>` forwards the value on its left into the expression on
-its right. A bare function receives the value as its first argument; `_` marks
-an explicit insertion point.
+Use `|>` to read a sequence of transformations in the order they happen.
+Each stage gets the value produced by the previous one.
 
 ```sigil
 fn double(value: int32) -> int32:
     return value * 2
 
-fn main() -> int32:
-    return 20 |> double
+fn subtract(a: int32, b: int32) -> int32:
+    return a - b
+
+fn main() -> None:
+    let n: int32 = 5 |> double |> double
+    let m: int32 = 5 |> subtract(10)
+    let total: int32 = 1 |> _ * 2 |> _ + 3
+    let ordered: int32 = 10 |> _ - 1 |> _ * 2
+    print(n)
+    print(m)
+    print(total)
+    print(ordered)
 ```
 
-Function calls and placeholder calls are also supported. See
-[`10-pipe-operator.sl`](../../examples/02-intermediate/10-pipe-operator.sl)
-and [lazy pipelines](../04-expert/07-iterators.md) for iterator adapters and
-terminals.
+Run [`10-pipe-operator.sl`](../../examples/02-intermediate/10-pipe-operator.sl).
+It prints:
 
-## Forms
+```text
+20
+-5
+5
+18
+```
 
-- `value |> function` passes `value` as the first argument.
-- `value |> function(argument)` also inserts `value` as the first argument.
-- `value |> function(_, argument)` places `value` at `_` instead.
+- `5 |> double |> double` is `double(double(5))`: the first call produces 10,
+  and the second produces 20.
+- `5 |> subtract(10)` is `subtract(5, 10)`: the piped value becomes the first
+  argument, so the result is `-5`. Reversing the arguments would give `5`.
+- `_` stands for the incoming value in a stage. In `10 |> _ - 1 |> _ * 2`,
+  the second `_` is `9`, so the result is `18`.
 
-Pipes are expressions, so each stage must produce a value accepted by the next
-stage. Iterator adapters in SEP-029 are lazy; terminal operations such as
-`to_list` and `reduce` consume the shared cursor.
+The pipe forwards the whole value. It does not automatically call a function
+on each element of a list. Use an adapter such as `transform` or `filter` for
+that, as shown in the
+[temperature series](../temperature-monitor.md#2-filter-a-series) and
+[lazy pipelines](../04-expert/07-iterators.md).
 
 [Previous: Ranges](02-ranges.md) | [Intermediate](README.md) | Next: [Classes](04-classes.md)

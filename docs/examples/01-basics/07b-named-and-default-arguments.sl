@@ -28,6 +28,9 @@ fn main() -> int32:
     let d = scale(10)
     let e = scale(10, offset=100)
     let f = scale(10, factor=3)
+    print(d)
+    print(e)
+    print(f)
     let result = a + b + c + d + e + f
     print(result)
 
