@@ -128,13 +128,16 @@ ternaries are planned separately.
 
 ### Shifts
 
-`>>` and `>>=` preserve the sign of the shifted signed value and zero-fill
-when shifting a `byte`. A binary shift involving a `byte` allows counts
-from `0` through `31` (see [SEP-003](003-primitive-types.md)). Other binary
-shifts and all compound shifts require a count from `0` through one less
-than the width of the shifted value. The compound shift width is the
-destination's width, including 8 bits for `byte`. Invalid counts trap
-before the shift. Left shifts discard bits shifted out of the result width.
+`>>` and `>>=` are logical right shifts: they zero-fill for both signed
+integers and bytes. For example, `int32(-4) >> 1` is `2147483646`.
+A binary shift involving a `byte` allows counts from `0` through `31`
+(see [SEP-003](003-primitive-types.md)). A compound shift on a `byte`
+zero-extends the value to 32 bits, accepts the same counts, and traps if
+the shifted result cannot fit in `byte`. For example, `byte(255)` shifted
+right in place by `8` becomes `0`, and `byte(1)` shifted left in place by
+`8` traps. Other shifts require counts from `0` through one less than the
+width of the shifted value. Invalid counts trap before the shift. Left
+shifts discard bits shifted out of the computation width.
 
 ## Examples
 

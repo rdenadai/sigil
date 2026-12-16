@@ -615,9 +615,12 @@ class AssignmentsCodegenMixin:
             if operator in {"/", "//", "%"}:
                 return self._emit_compound_integer_division(operator, left, right, semantic_type, right_type)
             if operator in {"<<", ">>"}:
-                return self._emit_integer_shift(
-                    operator, left, right, width=left.type.width, logical=semantic_type == BYTE
-                )
+                is_byte = semantic_type == BYTE
+                value = self._emit_integer_shift(operator, left, right, width=32 if is_byte else left.type.width)
+                if is_byte:
+                    self._guard_int_to_byte(value)
+                    return self._builder.trunc(value, left.type, name="compound_byte_shift")
+                return value
             operations = {
                 "&": self._builder.and_,
                 "|": self._builder.or_,

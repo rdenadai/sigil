@@ -54,20 +54,20 @@ class OperatorsCodegenMixin:
             return self._builder.add(remainder, self._builder.select(adjust, right, zero), name="floor_remainder")
         return self._builder.sub(quotient, self._builder.zext(adjust, left.type), name="floor_quotient")
 
-    def _emit_integer_shift(
-        self, operator: str, left: ir.Value, right: ir.Value, *, width: int, logical: bool
-    ) -> ir.Value:
+    def _emit_integer_shift(self, operator: str, left: ir.Value, right: ir.Value, *, width: int) -> ir.Value:
         # The unsigned comparison also rejects negative signed counts.
         invalid = self._builder.icmp_unsigned(">=", right, ir.Constant(right.type, width), name="invalid_shift")
         self._trap_if(invalid, "invalid_shift")
+        if left.type.width < width:
+            # A byte destination supplies its unpromoted value.
+            left = self._builder.zext(left, ir.IntType(width), name="promoted_byte")
         if right.type.width < left.type.width:
             right = self._builder.zext(right, left.type, name="shift_count")
         elif right.type.width > left.type.width:
             right = self._builder.trunc(right, left.type, name="shift_count")
         if operator == "<<":
             return self._builder.shl(left, right, name="value")
-        operation = self._builder.lshr if logical else self._builder.ashr
-        return operation(left, right, name="value")
+        return self._builder.lshr(left, right, name="value")
 
     def _emit_float_operation(self, operator: str, left: ir.Value, right: ir.Value) -> ir.Value:
         operations = {

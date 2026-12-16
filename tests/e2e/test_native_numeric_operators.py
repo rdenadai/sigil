@@ -162,23 +162,61 @@ def test_byte_compound_division_and_shifts(tmp_path, optimize):
 
 
 @pytest.mark.parametrize(("kind", "width"), [("int8", 8), ("int32", 32), ("int64", 64)])
-def test_signed_right_shift_sign_extends(tmp_path, optimize, kind, width):
-    source = f"""fn check(value: {kind}, count: {kind}) -> int32:
-    assert value >> count == {kind}(-1)
+def test_signed_compound_right_shift_matches_logical_binary_shift(tmp_path, optimize, kind, width):
+    maximum = (1 << (width - 1)) - 1
+    source = f"""fn check(value: {kind}, count: {kind}, expected: {kind}) -> int32:
+    assert value >> count == expected
     value >>= count
-    assert value == {kind}(-1)
+    assert value == expected
     return 0
 
 fn main() -> None:
-    check({kind}(-2), {kind}(1))
-    check({kind}(-2), {kind}({width - 1}))
+    check({kind}(-4), {kind}(1), {kind}({maximum - 1}))
+    check({kind}(-4), {kind}({width - 1}), {kind}(1))
 """
     result = run_program(tmp_path, source, capture_native_output=True, optimize=optimize)
     assert result.returncode == 0, result.stderr
 
 
+def test_byte_compound_shifts_accept_counts_through_31(tmp_path, optimize):
+    result = run_program(
+        tmp_path,
+        """fn main() -> None:
+    let value = byte(255)
+    let count = byte(8)
+    assert value >> count == 0
+    value >>= count
+    assert value == byte(0)
+    value <<= count
+    assert value == byte(0)
+    value := byte(255)
+    value >>= byte(31)
+    assert value == byte(0)
+""",
+        capture_native_output=True,
+        optimize=optimize,
+    )
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize(("value", "count"), [(2, 7), (1, 8)])
+def test_byte_compound_left_shift_traps_if_promoted_result_does_not_fit(tmp_path, optimize, value, count):
+    result = run_program(
+        tmp_path,
+        f"""fn main() -> None:
+    let value = byte({value})
+    let count = byte({count})
+    assert value << count == 256
+    value <<= count
+""",
+        capture_native_output=True,
+        optimize=optimize,
+    )
+    assert result.returncode < 0, result.stderr
+
+
 @pytest.mark.parametrize(
-    ("kind", "count_kind", "count"), [("byte", "byte", 8), ("byte", "int64", 256), ("int32", "int32", -1)]
+    ("kind", "count_kind", "count"), [("byte", "byte", 32), ("byte", "int64", 256), ("int32", "int32", -1)]
 )
 @pytest.mark.parametrize("operator", ["<<=", ">>="])
 def test_compound_shift_checks_count_before_narrowing(tmp_path, optimize, kind, count_kind, count, operator):

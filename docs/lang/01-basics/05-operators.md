@@ -30,7 +30,9 @@ fn main() -> None:
 `/` returns a floating-point quotient for real operands. `//` rounds down,
 and a nonzero integer `%` remainder takes the divisor's sign: `-7 // 2`
 is `-4` and `-7 % 2` is `1`. Integer `/=` keeps an integer result by rounding
-toward zero. Right shifts sign-extend signed values and zero-fill bytes.
+toward zero. Both `>>` and `>>=` zero-fill, including for signed values.
+Byte compound shifts accept counts from `0` through `31` and trap if the
+result cannot fit back into a byte.
 
 Assignment operators include `=`, `+=`, `-=`, `*=`, and `/=`. The walrus form
 can bind while evaluating an expression. See

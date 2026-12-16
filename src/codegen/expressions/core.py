@@ -1097,7 +1097,7 @@ class CoreCodegenMixin:
             if isinstance(llvm_type, ir.IntType) and operator in {"<<", ">>"}:
                 has_byte = BYTE in {self._node_semantic_type(child) for child in node.children}
                 return self._emit_integer_shift(  # type: ignore[attr-defined]
-                    operator, left, right, width=32 if has_byte else llvm_type.width, logical=left_type == BYTE
+                    operator, left, right, width=32 if has_byte else llvm_type.width
                 )
             if isinstance(llvm_type, ir.IntType) and operator == "**":
                 return self._emit_integer_power(left, right)

@@ -99,11 +99,11 @@ type.
 Conversions to `byte` trap when the value is negative, at least `256`, NaN,
 or otherwise outside the byte range. They never wrap modulo `256`. Binary
 integer arithmetic with a `byte` zero-extends it to `int32` or to `int64`
-when the other operand is `int64`. Right shifts of a `byte` zero-fill.
-Binary shifts involving a `byte` trap for counts outside `0..31`; compound
-shifts on a `byte` trap for counts outside `0..7`. Integer power rejects
-negative exponents and traps on overflow. See [SEP-004](004-operators.md)
-for operator semantics.
+when the other operand is `int64`. Right shifts zero-fill. Binary shifts
+involving a `byte` and compound shifts on a `byte` trap for counts outside
+`0..31`. Compound shifts on a `byte` compute in 32 bits and trap if the
+result is outside `0..255`. Integer power rejects negative exponents and
+traps on overflow. See [SEP-004](004-operators.md) for operator semantics.
 
 ```sigil
 let pi: float64 = 3.14
