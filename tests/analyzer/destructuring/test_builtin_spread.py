@@ -5,6 +5,19 @@ import pytest
 from src.analyzer import SemanticAnalyzer
 
 
+@pytest.mark.parametrize("arguments", ["1", "observe()", "value=observe()"])
+def test_input_rejects_direct_arguments(parse, arguments):
+    ast = parse(f"""fn observe() -> int32:
+    print('side effect')
+    return 1
+fn main() -> None:
+    input({arguments})
+""")
+    with pytest.raises(ExceptionGroup) as error:
+        SemanticAnalyzer(ast).analyze()
+    assert any("input expects 0 arguments" in str(item) for item in error.value.exceptions)
+
+
 @pytest.mark.parametrize("arguments", ["...(1,)", "...(), 1", "...(), ...(1,)"])
 def test_input_spread_rejects_nonzero_argument_count(parse, arguments):
     ast = parse(f"fn main() -> None:\n    input({arguments})\n")

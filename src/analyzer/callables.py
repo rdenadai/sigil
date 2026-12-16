@@ -180,8 +180,6 @@ class CallableAnalyzerMixin:
                     )
                 ]
                 node.metadata["builtin_spread_arguments"] = arguments
-                if node.value == "input" and arguments:
-                    self._raise_error("input expects 0 arguments", node, code="E0306")
             elif spreads:
                 spread = spreads[0]
                 spread_type = self._node_type(spread)  # type: ignore[attr-defined]
@@ -191,6 +189,8 @@ class CallableAnalyzerMixin:
                 if node.value in {"Ok", "Err"}:
                     spread.metadata["result_spread_payload"] = True
                 self._record_type(spread, spread_type.elements[0])
+            if node.value == "input" and arguments:
+                self._raise_error("input expects 0 arguments", node, code="E0306")
         else:
             arguments = self._visit_call_arguments(node, self._explicit_signature(node, signature, symbol))
         if is_builtin_call and node.value in {"Ok", "Err"} and len(arguments) != 1:
