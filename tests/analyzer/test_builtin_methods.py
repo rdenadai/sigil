@@ -129,8 +129,23 @@ def test_set_keys_reject_conversions_that_merge_values() -> None:
     assert "int64" in errors(body + "precise.remove(large)")
 
 
-def test_generic_lists_cannot_be_sorted() -> None:
-    assert "list.sort does not support element type T" in errors("", generic="values.sort()")
+@pytest.mark.parametrize(
+    ("call", "argument", "element"),
+    [
+        ("values.sort()", "entries", "Entry"),
+        ("values.contains(values.get(0))", "nested", "list[int32]"),
+        ("if values.contains(values.get(0)):\n        print('yes')", "nested", "list[int32]"),
+    ],
+)
+def test_generic_methods_check_the_element_of_each_call(call: str, argument: str, element: str) -> None:
+    analyze("any_order(numbers)", generic=call)
+    assert f"does not support element type {element}" in errors(f"any_order({argument})", generic=call)
+
+
+def test_generic_call_inside_a_generic_function_is_checked_once_concrete() -> None:
+    outer = "    values.sort()\n\nfn outer[T](values: list[T]) -> None:\n    any_order(values)"
+    analyze("outer(numbers)", generic=outer.strip())
+    assert "list.sort does not support element type Entry" in errors("outer(entries)", generic=outer.strip())
 
 
 @pytest.mark.parametrize(
