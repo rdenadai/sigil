@@ -25,7 +25,6 @@ from reprlib import Repr
 
 from src import diagnostics
 from src.analyzer.schema import SemanticError, TypeMismatchError
-from src.codegen.base import CodegenError
 from src.lexer import Lexer
 from src.module_graph import load_module_graph, read_module_bytes
 from src.module_compiler import analyze_module_graph, compile_module_graph
@@ -297,6 +296,8 @@ def main():
 
     if module_graph is None or module_analyses is None:
         raise RuntimeError("Module analysis is missing after successful semantic analysis")
+    from src.codegen.base import CodegenError
+
     try:
         llvm_ir = compile_module_graph(module_graph, module_analyses)
     except (CodegenError, RuntimeError) as error:

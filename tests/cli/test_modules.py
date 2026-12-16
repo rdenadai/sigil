@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -89,6 +90,51 @@ def test_check_resolves_local_exported_function(
 
     assert payload["diagnostics"] == []
     assert not build_dir.exists()
+
+
+@pytest.mark.parametrize("recursive", [False, True])
+def test_check_module_specializations_without_llvm(tmp_path: Path, recursive: bool) -> None:
+    body = "return self.grow[list[T]]([value])" if recursive else "return identity[int32](1)"
+    (tmp_path / "box.sl").write_text(
+        "fn identity[T](value: T) -> T:\n    return value\n"
+        "export class Box:\n"
+        "    pub fn grow[T](self, value: T) -> int32:\n"
+        f"        {body}\n",
+        encoding="utf-8",
+    )
+    source = tmp_path / "main.sl"
+    source.write_text("from box import Box\nfn main() -> None:\n    print(Box().grow[int32](1))\n", encoding="utf-8")
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            """import sys
+
+class BlockLLVM:
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname.split('.')[0] == 'llvmlite':
+            raise AssertionError(f'--check imported {fullname}')
+
+sys.meta_path.insert(0, BlockLLVM())
+from src.main import main
+raise SystemExit(main())
+""",
+            str(source),
+            "--check",
+            "--format=json",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=10,
+    )
+    assert result.returncode == 0, result.stderr
+    diagnostics = json.loads(result.stdout)["diagnostics"]
+    if recursive:
+        assert any("recursively expands" in diagnostic["message"] for diagnostic in diagnostics), diagnostics
+    else:
+        assert diagnostics == []
+    assert not (tmp_path / "build").exists()
 
 
 def test_check_locates_recursive_method_specialization_in_imported_module(

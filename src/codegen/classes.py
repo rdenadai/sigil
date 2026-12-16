@@ -8,26 +8,16 @@ from llvmlite import ir
 
 from src.analyzer.symbols import ClassSymbol
 from src.analyzer.types import (
-    AssociatedType,
-    ArrayType,
     ClassType,
-    CollectionType,
-    EntryType,
     FunctionType,
     GenericType,
-    IteratorType,
-    JunctionType,
-    MapType,
     NONE,
     OptionType,
-    RangeType,
-    ResultType,
     SemanticType,
-    TupleType,
     TypeParameterType,
-    UnionType,
 )
 from src.parser.schema import ASTNode, ASTType
+from src.specialization.types import substitute_type
 
 
 class ClassCodegenMixin:
@@ -870,78 +860,7 @@ class ClassCodegenMixin:
                     defaults[field_name] = default
         return defaults
 
-    @staticmethod
-    def _substitute_type(semantic_type: SemanticType, substitutions: dict[str, SemanticType]) -> SemanticType:
-        if isinstance(semantic_type, (TypeParameterType, AssociatedType)):
-            return substitutions.get(semantic_type.name, semantic_type)
-        if isinstance(semantic_type, ArrayType):
-            return ArrayType(
-                ClassCodegenMixin._substitute_type(semantic_type.element, substitutions), semantic_type.length
-            )
-        if isinstance(semantic_type, CollectionType):
-            return CollectionType(
-                semantic_type.name.split("[", 1)[0],
-                ClassCodegenMixin._substitute_type(semantic_type.element, substitutions),
-            )
-        if isinstance(semantic_type, MapType):
-            return MapType(
-                ClassCodegenMixin._substitute_type(semantic_type.key, substitutions),
-                ClassCodegenMixin._substitute_type(semantic_type.value, substitutions),
-            )
-        if isinstance(semantic_type, JunctionType):
-            return JunctionType(
-                semantic_type.mode,
-                tuple(ClassCodegenMixin._substitute_type(member, substitutions) for member in semantic_type.members),
-            )
-        if isinstance(semantic_type, OptionType):
-            return OptionType(ClassCodegenMixin._substitute_type(semantic_type.inner, substitutions))
-        if isinstance(semantic_type, ResultType):
-            return ResultType(
-                ClassCodegenMixin._substitute_type(semantic_type.success, substitutions),
-                ClassCodegenMixin._substitute_type(semantic_type.error, substitutions),
-            )
-        if isinstance(semantic_type, IteratorType):
-            return IteratorType(ClassCodegenMixin._substitute_type(semantic_type.element, substitutions))
-        if isinstance(semantic_type, EntryType):
-            return EntryType(
-                ClassCodegenMixin._substitute_type(semantic_type.elements[0], substitutions),
-                ClassCodegenMixin._substitute_type(semantic_type.elements[1], substitutions),
-            )
-        if isinstance(semantic_type, TupleType):
-            return TupleType(
-                tuple(ClassCodegenMixin._substitute_type(item, substitutions) for item in semantic_type.elements),
-                semantic_type.variadic,
-            )
-        if isinstance(semantic_type, RangeType):
-            return RangeType(
-                ClassCodegenMixin._substitute_type(semantic_type.element, substitutions), semantic_type.inclusive
-            )
-        if isinstance(semantic_type, UnionType):
-            return UnionType(
-                tuple(ClassCodegenMixin._substitute_type(item, substitutions) for item in semantic_type.members)
-            )
-        if isinstance(semantic_type, FunctionType):
-            return FunctionType(
-                semantic_type.name,
-                tuple(ClassCodegenMixin._substitute_type(item, substitutions) for item in semantic_type.parameters),
-                ClassCodegenMixin._substitute_type(semantic_type.returns, substitutions),
-                semantic_type.parameter_names,
-                semantic_type.defaults,
-                semantic_type.effects,
-                semantic_type.default_effects,
-            )
-        if isinstance(semantic_type, GenericType):
-            return GenericType(
-                semantic_type.base,
-                tuple(
-                    ClassCodegenMixin._substitute_type(argument, substitutions) for argument in semantic_type.arguments
-                ),
-                tuple(
-                    (name, ClassCodegenMixin._substitute_type(value, substitutions))
-                    for name, value in semantic_type.associated_bindings
-                ),
-            )
-        return semantic_type
+    _substitute_type = staticmethod(substitute_type)
 
     def _emit_other_base_defaults(
         self,
