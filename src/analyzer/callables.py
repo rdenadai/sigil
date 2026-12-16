@@ -152,6 +152,11 @@ class CallableAnalyzerMixin:
                     arguments.append(visited)
                     if multi_spread and node.value in {"range", "take", "skip"}:
                         builtin_integer_snapshots[id(visited)] = self._constant_integer(visited)
+            if any(spread.metadata.get("invalid_spread") for spread in spreads):
+                # The number of arguments is unknown, and the spread is already reported.
+                self._error_nodes.add(id(node))
+                self._record_type(node, UnknownType())
+                return node
             if node.value in {"print", "abs", "min", "max"}:
                 for spread in spreads:
                     self._validate_destructuring_literals(spread.children[0], spread)  # type: ignore[attr-defined]

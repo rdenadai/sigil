@@ -31,9 +31,15 @@ class CollectionAnalyzerMixin(AnalyzerBase):
     """Collection and range visitors mixed into the analyzer facade."""
 
     def _visit_SpreadExpression(self, node: ASTNode) -> ASTNode:
+        if node.metadata.get("invalid_spread"):
+            # Callers ask again for the items of a spread that they could not type.
+            return node
         source = self._node_type(self._safe_visit(node.children[0]))
         if not isinstance(source, TupleType) or source.variadic:
-            self._raise_error("Call spread requires a fixed tuple", node, TypeMismatchError)
+            node.metadata["invalid_spread"] = True
+            self._record_type(node, UnknownType())
+            if not isinstance(source, UnknownType):
+                self._raise_error("Call spread requires a fixed tuple", node, TypeMismatchError)
             return node
         self._record_type(node, source)
         return node

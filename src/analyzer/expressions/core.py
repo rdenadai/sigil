@@ -938,6 +938,9 @@ class ExpressionAnalyzerMixin(
                     self._contextualize_spread_literals(spread, (parameters[index],), 0)  # type: ignore[attr-defined]
                 else:
                     self._contextualize_integer_literal(value, parameters[index])  # type: ignore[attr-defined]
+        if any(child.metadata.get("invalid_spread") for child in node.children):
+            # The number of arguments is unknown, and the spread is already reported.
+            return arguments
         bound_arguments: list[ASTNode | None] = [None] * len(parameters)
         supplied = [False] * len(parameters)
         source_indices: list[int] = []
