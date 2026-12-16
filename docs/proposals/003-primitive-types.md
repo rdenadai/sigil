@@ -81,7 +81,7 @@ let callback: Callable[int32, int32] = lambda value: int32 -> int32 => value
 
 A primitive type name followed by a parenthesised expression is a numeric
 cast. The parser produces a `CAST_EXPRESSION` node (see
-`src/parser/expressions.py`). The supported cast spellings are:
+`src/parser/primary_expressions.py`). The supported cast spellings are:
 
 | Cast | Accepts |
 |---|---|
