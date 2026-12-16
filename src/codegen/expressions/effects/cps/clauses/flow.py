@@ -442,7 +442,7 @@ class ClauseFlowCPSCodegenMixin(ClauseLoopCPSCodegenMixin, ClauseCallCPSCodegenM
         pointer = ir.IntType(8).as_pointer()
         integer = ir.IntType(32)
         zero = ir.Constant(integer, 0)
-        frame_type = ir.LiteralStructType(tuple(value.type for value in fields))
+        frame_type = self._effect_frame_type(value.type for value in fields)
         action_type = ir.FunctionType(ir.VoidType(), (pointer,))
         retain = ir.Function(self.module, action_type, name=f"{name}.retain")
         drop = ir.Function(self.module, action_type, name=f"{name}.release")

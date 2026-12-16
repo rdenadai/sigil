@@ -12,6 +12,7 @@ from llvmlite import binding
 from src.analyzer import SemanticAnalyzer
 from src.analyzer.types import INT32, FunctionType
 from src.codegen import CodeGenerator
+from src.codegen.base import CodegenError
 from src.codegen.classes import ClassCodegenMixin
 from src.lexer import Lexer
 from src.parser import ASTNode, ASTType, Parser
@@ -334,6 +335,25 @@ fn main() -> None:
     binding.parse_assembly(CodeGenerator(analysis).generate()).verify()
 
 
+def test_effect_operation_union_with_callable_member_is_gated() -> None:
+    # docs/examples/04-expert/20-effects.sl: an operation layout without value operations is rejected.
+    source = """effect Choice:
+    fn pick() -> Union[int32, Callable[int32, int32]]:
+        ...
+
+fn unused() -> int32 & {Choice}:
+    perform Choice.pick()
+    return 1
+
+fn main() -> None:
+    print('safe')
+"""
+    ast = Parser(Lexer("effects.sl", source.splitlines()).tokenize()).parse()
+    analysis = SemanticAnalyzer(ast).analyze()
+    with pytest.raises(CodegenError, match="Continuation lowering is required"):
+        CodeGenerator(analysis).generate()
+
+
 def test_generic_effectful_function_specialization_compiles() -> None:
     source = """effect Choice:
     fn pick() -> int32:
@@ -449,7 +469,8 @@ fn choose(text: string) -> None & {Choice}:
     ast = Parser(Lexer("effects.sl", source.splitlines()).tokenize()).parse()
     ir_text = CodeGenerator(SemanticAnalyzer(ast).analyze()).generate()
     binding.parse_assembly(ir_text).verify()
-    assert "insertvalue {i8*, i8*, {i1, i8*}}" in ir_text
+    (request,) = re.findall(r"alloca (%\"sigil\.frame\.\d+\")\n", ir_text)
+    assert f"{request} = type {{i8*, i8*, {{i1, i8*}}}}" in ir_text
 
 
 def test_effect_operation_record_containing_complex() -> None:

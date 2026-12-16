@@ -12,6 +12,16 @@ class EffectAbort(Exception):
 
 
 class EffectFrameCodegenMixin:
+    def _effect_frame_type(self, fields) -> ir.Type:
+        """Name a frame layout, because LLVM text repeats a literal struct at every field access."""
+        names = self.__dict__.setdefault("_effect_frame_types", {})
+        key = tuple(fields)
+        frame = names.get(key)
+        if frame is None:
+            frame = names[key] = self.module.context.get_identified_type(f"sigil.frame.{len(names)}")
+            frame.set_body(*key)
+        return frame
+
     def _effect_outcome_type(self, return_type):
         return ir.LiteralStructType(
             (ir.IntType(8), self._result_payload_llvm_type(return_type), ir.IntType(8).as_pointer())
@@ -77,7 +87,7 @@ class EffectFrameCodegenMixin:
         if not frame:
             return None
         fields = tuple(frame.values())
-        frame_type = ir.LiteralStructType([value.type for value, _ in fields])
+        frame_type = self._effect_frame_type(value.type for value, _ in fields)
         source = self._entry_alloca(frame_type, "effect.frame.source")
         for index, (value, _) in enumerate(fields):
             slot = self._builder.gep(

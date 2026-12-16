@@ -2134,7 +2134,7 @@ class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPS
             self._list_locals = []
             self._class_locals = []
             try:
-                frame_type = ir.LiteralStructType(
+                frame_type = self._effect_frame_type(
                     (pointer, pointer, *[value.type for value in arguments], *[value.type for _, value in captures])
                 )
                 frame = self._builder.bitcast(callback.args[0], frame_type.as_pointer())

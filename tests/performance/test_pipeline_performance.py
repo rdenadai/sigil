@@ -265,7 +265,7 @@ def test_sequential_suspending_range_ir_growth() -> None:
         analysis = SemanticAnalyzer(parse_tokens(lex_source(source))).analyze()
         return len(CodeGenerator(analysis).generate())
 
-    assert ir_size(4) < 7 * ir_size(2)
+    assert ir_size(16) < 4 * ir_size(8)
 
 
 @pytest.mark.performance
@@ -332,7 +332,7 @@ def test_handler_effectful_short_circuit_guard_ir_growth(alternating: bool) -> N
         analysis = SemanticAnalyzer(parse_tokens(lex_source(source))).analyze()
         return len(CodeGenerator(analysis).generate())
 
-    assert ir_size(6) < 8 * ir_size(3)
+    assert ir_size(12) < 4 * ir_size(6)
 
 
 @pytest.mark.performance
@@ -365,7 +365,7 @@ def test_sequential_handler_effectful_match_guard_ir_growth() -> None:
         analysis = SemanticAnalyzer(parse_tokens(lex_source(source))).analyze()
         return len(CodeGenerator(analysis).generate())
 
-    assert ir_size(6) < 6 * ir_size(3)
+    assert ir_size(12) < 4 * ir_size(6)
 
 
 @pytest.mark.performance
@@ -427,7 +427,7 @@ def test_handler_effectful_match_guard_ir_growth() -> None:
         analysis = SemanticAnalyzer(parse_tokens(lex_source(source))).analyze()
         return len(CodeGenerator(analysis).generate())
 
-    assert ir_size(6) < 8 * ir_size(3)
+    assert ir_size(12) < 4 * ir_size(6)
 
 
 @pytest.mark.performance
@@ -452,7 +452,7 @@ def test_effectful_intermediate_match_guard_ir_growth() -> None:
         analysis = SemanticAnalyzer(parse_tokens(lex_source(source))).analyze()
         return len(CodeGenerator(analysis).generate())
 
-    assert ir_size(6) < 8 * ir_size(3)
+    assert ir_size(12) < 4 * ir_size(6)
 
 
 @pytest.mark.performance
@@ -571,7 +571,7 @@ def test_nested_effectful_short_circuit_ir_growth() -> None:
         analysis = SemanticAnalyzer(parse_tokens(lex_source(source))).analyze()
         return len(CodeGenerator(analysis).generate())
 
-    assert ir_size(8) < 8 * ir_size(4)
+    assert ir_size(16) < 4 * ir_size(8)
 
 
 @pytest.mark.performance
@@ -599,7 +599,7 @@ def test_effectful_short_circuit_ir_growth() -> None:
         analysis = SemanticAnalyzer(parse_tokens(lex_source(source))).analyze()
         return len(CodeGenerator(analysis).generate())
 
-    assert ir_size(8) < 8 * ir_size(4)
+    assert ir_size(16) < 4 * ir_size(8)
 
 
 @pytest.mark.performance
@@ -644,7 +644,7 @@ def test_effectful_coalesce_ir_growth() -> None:
         analysis = SemanticAnalyzer(parse_tokens(lex_source(source))).analyze()
         return len(CodeGenerator(analysis).generate())
 
-    assert ir_size(8) < 8 * ir_size(4)
+    assert ir_size(16) < 4 * ir_size(8)
 
 
 @pytest.mark.performance
@@ -716,7 +716,7 @@ def test_effectful_optional_defaults_ir_growth() -> None:
         analysis = SemanticAnalyzer(parse_tokens(lex_source(source))).analyze()
         return len(CodeGenerator(analysis).generate())
 
-    assert ir_size(8) < 8 * ir_size(4)
+    assert ir_size(16) < 4 * ir_size(8)
 
 
 @pytest.fixture(scope="module")

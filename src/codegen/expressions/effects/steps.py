@@ -300,7 +300,7 @@ class EffectStepCodegenMixin(
     ):
         pointer = ir.IntType(8).as_pointer()
         fields = (pointer, pointer, *[argument.type for argument in arguments], *[capture.type for capture in captures])
-        request_type = ir.LiteralStructType(fields)
+        request_type = self._effect_frame_type(fields)
         source = self._entry_alloca(request_type, "effect.request")
         effect = perform.metadata.get("resolved_effect", perform.value[0])
         operation = self._effect_operation_name(str(effect), str(perform.value[1]))
@@ -759,7 +759,7 @@ class EffectStepCodegenMixin(
                 name=name,
             )
             function.linkage = "private"
-        frame_type = ir.LiteralStructType([self._llvm_type(param) for param in signature.parameters])
+        frame_type = self._effect_frame_type(self._llvm_type(param) for param in signature.parameters)
         if not function.blocks:
             previous_builder = self._builder
             previous_locals = self._locals
