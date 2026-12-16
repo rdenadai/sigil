@@ -20,7 +20,8 @@ I/O. This SEP owns that runtime boundary and its public asynchronous I/O APIs.
 
 ## Public surface and names
 
-`std.io` and `std.net` are compiler-owned modules imported explicitly. Only
+`std.io` and `std.net` are compiler-owned modules imported explicitly, found by
+the rules of [SEP-042](042-standard-library-modules.md). Only
 the `std` root path is reserved; local `io.sl` and `net.sl` continue to resolve
 normally under SEP-013. The compiler does not implicitly import either module
 or search a package registry. `IoError`, `NetError`, and `TcpStream` are types
