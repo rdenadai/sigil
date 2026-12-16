@@ -1268,6 +1268,11 @@ class AnalyzerBase(NodeVisitor):
         elif node.type == ASTType.TERNARY_EXPRESSION:
             for branch in node.children[1:]:
                 self._declare_wide_literal(branch, kind)
+        elif node.type == ASTType.SPREAD_EXPRESSION:
+            self._declare_wide_literal(node.children[0], kind)
+        elif node.type == ASTType.TUPLE_LITERAL and isinstance(kind, TupleType):
+            for child, element in zip(node.children, kind.elements):
+                self._declare_wide_literal(child, element)
         elif node.type == ASTType.JUNCTION_LITERAL and isinstance(kind, JunctionType):
             members = kind.members * len(node.children) if len(kind.members) == 1 else kind.members
             for child, member in zip(node.children, members):

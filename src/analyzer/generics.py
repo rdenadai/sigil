@@ -371,6 +371,7 @@ class GenericAnalyzerMixin:
                     if source.type == ASTType.TUPLE_LITERAL
                     else None
                 )
+                self._declare_wide_literal(argument, self._expected_expression_type)
                 try:
                     result.append(self._safe_visit(argument))
                 finally:

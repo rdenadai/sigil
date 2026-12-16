@@ -134,6 +134,8 @@ class CallableAnalyzerMixin:
             ]
             if is_builtin_call and node.value in {"Ok", "Err"} and isinstance(expected_result, ResultType):
                 expected_payload = expected_result.success if node.value == "Ok" else expected_result.error
+                for spread in spreads:
+                    self._declare_wide_literal(spread, TupleType((expected_payload,)))
                 arguments = [
                     self._visit_expecting(argument, expected_payload)
                     if self._call_argument_needs_visit(argument, expected_payload)  # type: ignore[attr-defined]
