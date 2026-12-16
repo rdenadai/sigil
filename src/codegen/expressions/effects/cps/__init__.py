@@ -277,8 +277,7 @@ class RuntimeCPSCodegenMixin(
         self._locals, self._local_semantic_types = {}, {}
         try:
             for statement in statements:
-                value = self._emit_expression(statement)
-                self._release_managed(value, self._node_semantic_type(statement))
+                self._emit_effect_discarded(statement)
             self._builder.ret_void()
         finally:
             self._builder = saved_builder

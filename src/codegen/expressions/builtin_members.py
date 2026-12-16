@@ -104,13 +104,7 @@ class BuiltinMemberCodegenMixin:
         value_slot = self._store_member_operand(fallback, value_type, "map_get_value")
         self._builder.call(runtime, (receiver, key_slot, self._void_pointer(value_slot)))
         self._release_collection_operand(arguments[0], key, key_type)
-        value = self._load_member_element(value_slot, value_type)
-        if self._managed_runtime(value_type, "release") is not None or self._managed_value_needs_traversal(value_type):
-            node.metadata["owned_typeops_result"] = True
-            self._track_expression_temporary(value, value_type)
-        else:
-            node.metadata.pop("owned_typeops_result", None)
-        return value
+        return self._mark_owned_typeops_result(node, self._load_member_element(value_slot, value_type))
 
     def _builtin_member_runtime(self: Any, name: str, returns: ir.Type, *parameters: ir.Type) -> ir.Function:
         return self.module.globals.get(name) or ir.Function(

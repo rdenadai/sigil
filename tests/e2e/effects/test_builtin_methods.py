@@ -1,0 +1,111 @@
+"""Builtin methods in effects, for docs/examples/02-intermediate/08a-collection-operations.sl."""
+
+import pytest
+
+from tests.e2e.native_harness import E2E_SKIP, run_asan
+
+pytestmark = [
+    pytest.mark.e2e,
+    E2E_SKIP,
+]
+
+PRELUDE = """effect Ask:
+    fn ask(value: int32) -> int32:
+        ...
+
+record Box:
+    items: list[string]
+
+fn text(n: int32) -> string:
+    return `t{n}`
+
+fn once() -> int32 & {Ask}:
+    return perform Ask.ask(4)
+
+fn twice() -> int32 & {Ask}:
+    return (perform Ask.ask(4)) + perform Ask.ask(5)
+
+"""
+
+
+def _clause(*lines: str) -> str:
+    body = "\n".join(f"            {line}" for line in lines)
+    return f"""{PRELUDE}fn main() -> None:
+    let names: list[string] = [text(1)]
+    let scores: map[string, string] = {{'k': text(2)}}
+    let seen: set[int32] = {{4}}
+    let maybe: Option[list[string]] = [text(3)]
+    let box = Box {{ items: [text(6)] }}
+    let result: int32 = handle WORK():
+        effect Ask.ask(v):
+{body}
+    print(result)
+"""
+
+
+@pytest.mark.parametrize(("work", "result"), [("once", "4"), ("twice", "9")])
+@pytest.mark.parametrize(
+    ("lines", "printed"),
+    [
+        pytest.param(
+            ("let name = names.get(0)", "let score = scores.get('x', text(v))", "print(name)", "return resume v"),
+            "t1\n",
+            id="bound_results",
+        ),
+        pytest.param(
+            ("names.get(0)", "scores.get('k', 'none')", "box.items.get(0)", "maybe?.get(0)", "return resume v"),
+            "",
+            id="discarded_results",
+        ),
+        pytest.param(
+            ("scores.set('k', text(7))", "maybe?.append(text(8))", "print(scores.get('k', ''))", "return resume v"),
+            "t7\n",
+            id="mutation",
+        ),
+        pytest.param(
+            (
+                "if seen.contains(v) or v == 5:",
+                "    print(names.len())",
+                "print(maybe?.len() ?? 0)",
+                "return resume v",
+            ),
+            "1\n1\n",
+            id="conditions",
+        ),
+    ],
+)
+def test_clause_calls_builtin_methods(tmp_path, work: str, result: str, lines, printed: str) -> None:
+    times = 2 if work == "twice" else 1
+    run_asan(tmp_path, _clause(*lines).replace("WORK", work), printed * times + f"{result}\n")
+
+
+def test_clause_calls_builtin_methods_after_resume(tmp_path) -> None:
+    source = _clause(
+        "let answer = resume v",
+        "let score = scores.get('k', 'none')",
+        "print(score)",
+        "names.get(0)",
+        "return answer",
+    )
+    run_asan(tmp_path, source.replace("WORK", "twice"), "t2\nt2\n9\n")
+
+
+def test_effectful_function_calls_builtin_methods(tmp_path) -> None:
+    run_asan(
+        tmp_path,
+        f"""{PRELUDE}fn work(names: list[string], scores: map[string, string]) -> int32 & {{Ask}}:
+    let first = perform Ask.ask(1)
+    names.append(text(first))
+    scores.set(names.get(0), text(first))
+    let second = perform Ask.ask(2)
+    print(scores.get(names.get(0), 'none'))
+    names.get(1)
+    return second
+
+fn main() -> None:
+    let result: int32 = handle work([text(5)], {{'k': text(6)}}):
+        effect Ask.ask(v) => resume v
+    print(result)
+""",
+        "t1\n2\n",
+    )

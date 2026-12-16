@@ -471,7 +471,7 @@ class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPS
                     or not self._cps_cleanup_operand_supported(statement.children[0], available_types)
                 ):
                     return False
-            elif not self._effect_list_append_is_pure(statement, available_types):
+            elif not self._effect_builtin_statement_is_pure(statement, available_types):
                 return False
         return True
 
@@ -910,7 +910,7 @@ class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPS
                 if (
                     not self._handle_computation_is_pure(statement)
                     and not self._cps_sequence_pure_expression(statement, types)
-                    and not self._effect_list_append_is_pure(statement, types)
+                    and not self._effect_builtin_statement_is_pure(statement, types)
                     and self._cps_effectful_call(statement) is None
                 ):
                     return False
@@ -2060,8 +2060,7 @@ class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPS
                         on_continue,
                     )
                     return
-                value = self._emit_expression(statement)
-                self._release_managed(value, self._node_semantic_type(statement))
+                self._emit_effect_discarded(statement)
                 continue
             if statement.type == ASTType.MATCH_STATEMENT:
                 self._emit_cps_match_statement(

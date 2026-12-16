@@ -34,7 +34,7 @@ class ClauseCPSCodegenMixin(
         return (
             statement.type == ASTType.CALL_EXPRESSION
             and self._handle_computation_is_pure(statement)
-            or self._effect_list_append_is_pure(statement)
+            or self._effect_builtin_statement_is_pure(statement)
             or self._cps_clause_scalar_assignment(statement)
             or self._cps_clause_pure_assert(statement)
             or self._cps_clause_native_loop(statement)

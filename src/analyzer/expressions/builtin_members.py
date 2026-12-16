@@ -77,6 +77,7 @@ class BuiltinMemberAnalyzerMixin:
             self._check_call(member, signature, bound=False)
         elif member.children:
             self._raise_error(f"{signature.name} expects no arguments", member)
+        member.metadata["builtin_member"] = signature.name
         self._record_type(member, signature.returns)
         self._record_type(node, signature.returns)
         return node
