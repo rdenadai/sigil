@@ -109,12 +109,15 @@ fn main() -> int32:
     let source: list[int32] = [1]
     let holder: Holder = Holder { values: source }
     source.append(2)
+    print(holder.values.len())
     holder.values.append(3)
-    return holder.values.len()
+    return 0
 """,
+        capture_native_output=True,
     )
 
-    assert result.returncode == 1, result.stderr
+    # The program is built and runs, and appending to the frozen field traps.
+    assert result.returncode < 0, result.stderr
 
 
 def test_native_record_collection_equality_is_structural(tmp_path: Path) -> None:
@@ -146,11 +149,13 @@ fn main() -> int32:
     let source: list[list[int32]] = [inner]
     let holder: Holder = Holder { values: source }
     inner.append(2)
-    return holder.values.get(0).len()
+    print(holder.values.get(0).len())
+    return 0
 """,
+        capture_native_output=True,
     )
 
-    assert result.returncode == 1, result.stderr
+    assert (result.returncode, result.stdout) == (0, "1\n"), result.stderr
 
 
 def test_native_record_reads_field_through_protocol(tmp_path: Path) -> None:

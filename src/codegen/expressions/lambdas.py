@@ -391,14 +391,23 @@ class LambdasCodegenMixin:
             if not self._emit_lambda_cps_entry(node, function, signature):
                 raise self._error("Continuation lowering does not support this effectful lambda")
         else:
-            value = self._emit_expression(body)
+            value = self._widen_scalar(body, self._emit_expression(body), signature.returns)
             if body.type == ASTType.TRY_EXPRESSION and isinstance(signature.returns, ResultType):
                 source_type = self._analysis["node_types"].get(id(body))
                 value = self._coerce_option_payload(value, signature.returns.success, source_type=source_type)
                 result = ir.Constant(self._llvm_type(signature.returns), None)
                 result = self._builder.insert_value(result, ir.Constant(ir.IntType(8), 1), 0)
                 value = self._builder.insert_value(result, value, 1)
-            if body.type in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
+            if self._type_ops_contains_complex(signature.returns):
+                if body.metadata.get("owned_typeops_result"):
+                    self._forget_expression_temporary(value)
+                else:
+                    # A complex expression lives in this frame or in its operand, and the caller frees the result.
+                    source = value
+                    value = self._copy_typeops_value(value, signature.returns)
+                    if self._is_raw_typeops_literal(body):
+                        self._release_raw_typeops_argument(body, source, signature.returns)
+            elif self._operand_is_borrowed(body):
                 self._retain_managed(value, self._analysis["node_types"].get(id(body)))
             for slot, parameter_type in managed_parameters:
                 self._release_managed(self._builder.load(slot, name="lambda_parameter_to_release"), parameter_type)

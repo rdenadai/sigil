@@ -49,12 +49,14 @@ class EffectsAnalyzerMixin:
             )
         )
 
-    def _capture_initializer_effects(self, node: ASTNode) -> tuple[ASTNode, frozenset[str]]:
+    def _capture_initializer_effects(
+        self, node: ASTNode, kind: SemanticType | None = None
+    ) -> tuple[ASTNode, frozenset[str]]:
         previous = self._collecting_initializer_effects
         self._collecting_initializer_effects = True
         self._inferred_effects.append(set())
         try:
-            value = self._safe_visit(node)
+            value = self._visit_declared(node, kind)
         finally:
             effects = frozenset(self._inferred_effects.pop())
             self._collecting_initializer_effects = previous
@@ -1288,7 +1290,7 @@ class EffectsAnalyzerMixin:
         if len(node.children) != len(parameters):
             self._raise_error(f"Effect operation '{effect}.{operation}' expects {len(parameters)} arguments", node)
         for argument, expected in zip(node.children, parameters, strict=True):
-            self._safe_visit(argument)
+            self._visit_declared(argument, expected)
             if not self._is_assignable(expected, self._node_type(argument), argument):
                 self._raise_error(f"Effect operation '{effect}.{operation}' argument type mismatch", argument)
         covered = any(operation in handler.get(effect, ()) for handler in self._effect_handlers)
@@ -1366,12 +1368,7 @@ class EffectsAnalyzerMixin:
         if not self._effect_clauses:
             self._raise_error("resume requires a handler clause", node)
         parameter_type, result_type = self._effect_clauses[-1]
-        previous_expected = self._expected_expression_type
-        self._expected_expression_type = parameter_type
-        try:
-            self._safe_visit(node.children[0])
-        finally:
-            self._expected_expression_type = previous_expected
+        self._visit_expecting(node.children[0], parameter_type)
         if not self._is_assignable(parameter_type, self._node_type(node.children[0]), node.children[0]):
             self._raise_error("resume value does not match operation return type", node)
         self._record_type(node, result_type)

@@ -30,8 +30,13 @@ fn main() -> None:
 ```
 
 Integer widening preserves the signed value. Narrowing can lose information.
-Floating-point to integer conversion truncates toward zero. Conversions do not
-silently happen during assignment, so write the target type explicitly.
+Floating-point to integer conversion truncates toward zero.
+
+A number is widened without a cast when a wider type is expected: in an
+assignment, an argument, a returned value, or a field. For example, an `int32`
+variable can be passed to an `int64` or `float64` parameter. Every other numeric
+conversion needs an explicit cast. Operators do not mix `int32` and `int64`
+operands, so cast one of them first.
 
 ## Text and Boolean Conversions
 

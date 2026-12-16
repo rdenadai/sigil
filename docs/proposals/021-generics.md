@@ -84,6 +84,12 @@ Supported in v1:
 - Compile-time monomorphization.
 - Generic record specialization and inference.
 
+Generic classes are invariant: `Box[int32]` is not assignable to `Box[int64]`,
+and `Box[Dog]` is not assignable to `Box[Animal]`. Each specialization has its
+own layout, and a shared object cannot be copied without losing its identity.
+A declared type selects the specialization that a constructor call creates, so
+`let box: Box[int64] = Box(3)` builds a `Box[int64]`.
+
 Not supported in v1:
 
 - Variance and default type arguments.

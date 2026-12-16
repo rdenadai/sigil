@@ -5,7 +5,7 @@ from __future__ import annotations
 from llvmlite import ir
 
 from src.analyzer.types import BOOL
-from src.parser.schema import ASTNode, ASTType
+from src.parser.schema import ASTNode
 from src.lexer.scanners import decode_string_value
 
 
@@ -93,7 +93,7 @@ class CollectionCodegenMixin:
             name="list",
         )
         for child, value in zip(node.children, values, strict=True):
-            if child.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS, ASTType.ASSIGNMENT_EXPRESSION}:
+            if not self._operand_is_borrowed(child):
                 self._release_managed(value, element)
         return result
 
@@ -130,7 +130,7 @@ class CollectionCodegenMixin:
             name="array",
         )
         for child, value in zip(node.children, values, strict=True):
-            if child.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS, ASTType.ASSIGNMENT_EXPRESSION}:
+            if not self._operand_is_borrowed(child):
                 self._release_managed(value, element)
         return result
 
@@ -166,7 +166,7 @@ class CollectionCodegenMixin:
             name="tuple",
         )
         for child, value in zip(node.children, values, strict=True):
-            if child.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS, ASTType.ASSIGNMENT_EXPRESSION}:
+            if not self._operand_is_borrowed(child):
                 self._release_managed(value, element)
         return result
 
@@ -201,7 +201,7 @@ class CollectionCodegenMixin:
             name="set",
         )
         for child, value in zip(node.children, values, strict=True):
-            if child.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS, ASTType.ASSIGNMENT_EXPRESSION}:
+            if not self._operand_is_borrowed(child):
                 self._release_managed(value, element)
         return result
 
@@ -259,9 +259,9 @@ class CollectionCodegenMixin:
             name="map",
         )
         for key, value, key_value, value_value in owned_values:
-            if key.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS, ASTType.ASSIGNMENT_EXPRESSION}:
+            if not self._operand_is_borrowed(key):
                 self._release_managed(key_value, key_type)
-            if value.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS, ASTType.ASSIGNMENT_EXPRESSION}:
+            if not self._operand_is_borrowed(value):
                 self._release_managed(value_value, value_type)
         return result
 

@@ -89,7 +89,9 @@ class MemberExpressionAnalyzerMixin:
             member = node.children[0]
             if member.type != ASTType.CALL_EXPRESSION or str(member.value) not in {"get", "set"}:
                 self._raise_error(f"Unknown map member '{member.value}'", member)
-            arguments = [self._safe_visit(child) for child in member.children]
+            self._visit_member_arguments(
+                member, {"key": receiver_type.key, "default" if member.value == "get" else "value": receiver_type.value}
+            )
             if member.value == "get":
                 self._check_call(
                     member,
@@ -114,7 +116,9 @@ class MemberExpressionAnalyzerMixin:
             member = node.children[0]
             if member.type != ASTType.CALL_EXPRESSION or str(member.value) not in {"contains", "get", "set", "len"}:
                 self._raise_error(f"Unknown array member '{member.value}'", member)
-            arguments = [self._safe_visit(child) for child in member.children]
+            arguments = member.children
+            stored = {"value": receiver_type.element}
+            self._visit_member_arguments(member, stored if member.value == "contains" else {"index": INT64, **stored})
             if member.value == "contains":
                 if not isinstance(receiver_type.element, (PrimitiveType, ClassType)):
                     self._raise_error(
@@ -152,7 +156,10 @@ class MemberExpressionAnalyzerMixin:
             allowed_members = {"len", "contains"} if receiver_type.name.startswith("set[") else {"append", "get", "len"}
             if member.type != ASTType.CALL_EXPRESSION or str(member.value) not in allowed_members:
                 self._raise_error(f"Unknown collection member '{member.value}'", member)
-            arguments = [self._safe_visit(child) for child in member.children]
+            arguments = member.children
+            self._visit_member_arguments(
+                member, {"index": INT64} if member.value == "get" else {"value": receiver_type.element}
+            )
             if member.value == "contains":
                 self._check_call(
                     member,
@@ -178,6 +185,15 @@ class MemberExpressionAnalyzerMixin:
             self._record_type(node, result_type)
             return node
         return self._visit_protocol_record_or_class_member(node, receiver, receiver_type)
+
+    def _visit_member_arguments(self, member: ASTNode, kinds: dict[str, SemanticType]) -> None:
+        """Visit the arguments of a collection member with the types it stores."""
+        ordered = tuple(kinds.values())
+        for index, child in enumerate(member.children):
+            if child.type == ASTType.NAMED_ARGUMENT:
+                self._visit_declared(child, kinds.get(str(child.value)))
+            else:
+                self._visit_declared(child, ordered[index] if index < len(ordered) else None)
 
     def _visit_module_member_access(self, node: ASTNode, module: ModuleSymbol) -> ASTNode:
         if not node.children:

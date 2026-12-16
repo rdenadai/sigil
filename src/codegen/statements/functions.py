@@ -165,6 +165,7 @@ class FunctionsCodegenMixin:
                     )
                 retyped = False
                 if statement.children:
+                    value = self._widen_scalar(statement.children[0], value, current_return_type)
                     source_type = self._substitute_type(
                         self._node_semantic_type(statement.children[0]), self._type_substitutions
                     )
@@ -272,7 +273,6 @@ class FunctionsCodegenMixin:
                 active_handler = getattr(self, "_active_try_handler", None)
                 if active_handler is not None and active_handler.get("terminal_exits") is not None:
                     resources = self._tracked_resources_since(cleanup_snapshot)
-                    self._discard_tracked_since(cleanup_snapshot)
                     terminal_block = self._builder.function.append_basic_block("try_break_finally")
                     target = self._loop_targets[-1][1]
                     enclosing = active_handler.get("enclosing")
@@ -294,8 +294,8 @@ class FunctionsCodegenMixin:
                         active_handler["terminal_exits"].append((terminal_block, target, resources))
                     self._builder.branch(terminal_block)
                 else:
+                    # The enclosing block drops the tracking: the paths that go on still own these values.
                     self._release_tracked_since(cleanup_snapshot)
-                    self._discard_tracked_since(cleanup_snapshot)
                     self._builder.branch(self._loop_targets[-1][1])
                 return True
             elif statement.type == ASTType.CONTINUE_STATEMENT:
@@ -305,7 +305,6 @@ class FunctionsCodegenMixin:
                 active_handler = getattr(self, "_active_try_handler", None)
                 if active_handler is not None and active_handler.get("terminal_exits") is not None:
                     resources = self._tracked_resources_since(cleanup_snapshot)
-                    self._discard_tracked_since(cleanup_snapshot)
                     terminal_block = self._builder.function.append_basic_block("try_continue_finally")
                     target = self._loop_targets[-1][0]
                     enclosing = active_handler.get("enclosing")
@@ -327,8 +326,8 @@ class FunctionsCodegenMixin:
                         active_handler["terminal_exits"].append((terminal_block, target, resources))
                     self._builder.branch(terminal_block)
                 else:
+                    # The enclosing block drops the tracking: the paths that go on still own these values.
                     self._release_tracked_since(cleanup_snapshot)
-                    self._discard_tracked_since(cleanup_snapshot)
                     self._builder.branch(self._loop_targets[-1][0])
                 return True
             elif statement.type == ASTType.FOR_STATEMENT:

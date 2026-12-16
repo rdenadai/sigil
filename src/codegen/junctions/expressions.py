@@ -43,8 +43,16 @@ class JunctionCodegenMixin:
             member = member.children[0]
         return member.type == ASTType.CALL_EXPRESSION
 
+    def _operand_is_borrowed(self, node: ASTNode) -> bool:
+        """Report whether an operand names a stored value, which the result must retain."""
+        return node.type in {
+            ASTType.IDENTIFIER,
+            ASTType.CLASS_MEMBER_ACCESS,
+            ASTType.ASSIGNMENT_EXPRESSION,
+        } and not self._member_access_returns_call(node)
+
     def _junction_expression_is_borrowed(self, node: ASTNode) -> bool:
-        return node.type in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS, ASTType.ASSIGNMENT_EXPRESSION} and not (
+        return self._operand_is_borrowed(node) and not (
             node.metadata.get("owned_typeops_result")
             or self._junction_member_expression_owned(node)
             or self._junction_member_write_result_owned(node)
@@ -239,9 +247,11 @@ class JunctionCodegenMixin:
                 return super()._emit_expression(node, expected_type)
             return self._emit_junction_literal(node)
         if node.type == ASTType.INDEX_EXPRESSION:
-            return self._emit_junction_index(node)
+            return self._widen_scalar(node, self._emit_junction_index(node), expected_type)
         if node.type == ASTType.CLASS_MEMBER_ACCESS and node.metadata.get("scalar_temporary_receiver"):
-            return self._emit_scalar_temporary_member_access(node, expected_type)
+            return self._widen_scalar(
+                node, self._emit_scalar_temporary_member_access(node, expected_type), expected_type
+            )
         if node.type == ASTType.CLASS_MEMBER_ACCESS and node.metadata.get("junction_scalar_receiver_distributed"):
             return self._emit_scalar_receiver_distributed_method(node)
         if node.type == ASTType.CLASS_MEMBER_ACCESS and node.metadata.get("junction_member_plan"):
@@ -270,7 +280,8 @@ class JunctionCodegenMixin:
             right_type = self._node_semantic_type(node.children[1])
             if isinstance(left_type, JunctionType) or isinstance(right_type, JunctionType):
                 return self._emit_distributed_binary(node, left_type, right_type)
-        return super()._emit_expression(node, expected_type)
+        value = super()._emit_expression(node, expected_type)
+        return self._widen_scalar(node, value, expected_type)
 
     def _emit_indexed_junction_callable_call(self, node: ASTNode) -> ir.Value:
         source_node = node.metadata["junction_callable_receiver_expression"]
@@ -813,11 +824,7 @@ class JunctionCodegenMixin:
             ),
             name="junction_unary_result",
         )
-        if operand_node.type not in {
-            ASTType.IDENTIFIER,
-            ASTType.CLASS_MEMBER_ACCESS,
-            ASTType.ASSIGNMENT_EXPRESSION,
-        } or self._junction_member_expression_owned(operand_node):
+        if not self._operand_is_borrowed(operand_node) or self._junction_member_expression_owned(operand_node):
             self._release_managed(operand, operand_type)
         return result
 
@@ -1848,12 +1855,7 @@ class JunctionCodegenMixin:
         )
         result = self._builder.call(runtime, (value, ir.Constant(ir.IntType(8), 1)), name="print_junction")
         if (
-            node.children[0].type
-            not in {
-                ASTType.IDENTIFIER,
-                ASTType.CLASS_MEMBER_ACCESS,
-                ASTType.ASSIGNMENT_EXPRESSION,
-            }
+            not self._operand_is_borrowed(node.children[0])
             or self._junction_member_expression_owned(node.children[0])
             or node.children[0].metadata.get("junction_member_write_result_owned")
         ):

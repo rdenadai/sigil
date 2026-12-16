@@ -5,7 +5,7 @@ from __future__ import annotations
 from llvmlite import ir
 
 from src.analyzer.types import ResultType
-from src.parser.schema import ASTNode, ASTType
+from src.parser.schema import ASTNode
 
 
 class ResultCodegenMixin:
@@ -30,7 +30,7 @@ class ResultCodegenMixin:
         self._builder.position_at_end(success_block)
         success_value = self._builder.extract_value(result, 1, name="try_success_value")
         success_value = self._coerce_option_payload(success_value, semantic_type, source_type=source_type.success)
-        if source_node.type in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
+        if self._operand_is_borrowed(source_node):
             self._retain_managed(success_value, semantic_type)
         success_end = self._builder.block
         self._builder.branch(merge_block)
@@ -41,7 +41,7 @@ class ResultCodegenMixin:
         self._release_active_lambda_parameters()
         if handler is not None and handler.get("dispatch") is not None:
             error_value = self._coerce_option_payload(error_value, handler["error_type"], source_type=source_type.error)
-            if source_node.type in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
+            if self._operand_is_borrowed(source_node):
                 self._retain_managed(error_value, source_type.error)
             catch_snapshot = handler.get("catch_snapshot")
             if catch_snapshot is not None:
@@ -50,7 +50,7 @@ class ResultCodegenMixin:
             self._builder.branch(handler["dispatch"])
         else:
             error_value = self._coerce_option_payload(error_value, return_type.error, source_type=source_type.error)
-            if source_node.type in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:
+            if self._operand_is_borrowed(source_node):
                 self._retain_managed(error_value, source_type.error)
             propagated = ir.Constant(self._llvm_type(return_type), None)
             propagated = self._builder.insert_value(propagated, ir.Constant(ir.IntType(8), 0), 0)
