@@ -51,28 +51,49 @@ EXPECTED_EXIT_CODES = {
 EXPECTED_OUTPUTS = {
     "01-basics/05-strings-and-interpolation.sl": "Hello, Ana!\ncount=3, doubled=6\n🙂\n3\né\n",
     "01-basics/07-functions.sl": "42\n",
-    "01-basics/07b-named-and-default-arguments.sl": "308\nHello\n",
+    "01-basics/06-control-flow.sl": (
+        "positive\npositive (else branch)\nLoop: 3\nLoop: 2\nLoop: 1\nStopped at: 1\n0\n1\n2\n"
+    ),
+    "01-basics/07b-named-and-default-arguments.sl": "20\n120\n30\n308\nHello\n",
     "01-basics/08-builtins-and-casts.sl": (
         "2\n2\n2\n2\n7\n7\n35\n1\n3\narray element evaluated\n1\n35\n42\n7\ntrue\n65\n2+3i\n"
     ),
+    "01-basics/10-temperature-alert.sl": "Alert: 29 C exceeds 28 C\n",
     "02-intermediate/08a-collection-operations.sl": "7\n35\n7\n35\n40\ntrue\n20\n",
     "02-intermediate/08d-collection-conversions.sl": "[3, 4]\n[3, 4, 5]\n12\n2\n[3, 4, 6]\n4\n",
     "02-intermediate/08-collections.sl": "[2, 3, 5, 7]\n[10, 20, 30]\n[10, 20]\n",
     "02-intermediate/09-ranges.sl": "0\n1\n2\n0\n1\n2\n3\n3\n2\n1\n0\n1\n2\n2\n3\n4\n10\n8\n6\n4\n2\n0\n10\n1\n20\n2\n30\n",
+    "02-intermediate/10-pipe-operator.sl": "20\n-5\n5\n18\n",
     "02-intermediate/11-classes.sl": "15\ndefault\n3.14\n",
-    "03-advanced/17-result-and-try.sl": "true\ntrue\nfinished\ntrue\n",
+    "02-intermediate/14-match.sl": "one or two\neven in [3, 10]\nodd in [3, 10]\nother\nmatched even\n3\n",
+    "02-intermediate/19-temperature-series.sl": "Alerts:\n[29, 34]\n",
+    "03-advanced/15-records.sl": "Ana: 30\nBia: 0\ntrue\n",
+    "03-advanced/17-result-and-try.sl": (
+        "quantity: 3\nerror: quantity must be positive\nerror: no room for a spare item\n"
+        "finished\nquantity: 2\nfinished\nquantity: 0\n"
+    ),
     "03-advanced/18-junctions.sl": (
-        "true\ntrue\nany(1, 3)\nall(-2)\nany(1, -2, 3)\nall(1, 2, 3)\n"
+        "true\nfalse\ntrue\nany(1, 3)\nall(-2)\nany(1, -2, 3)\nall(1, 2, 3)\n"
         "any(1, 'x')\nany(all(1, 2), 3)\nany()\nany(11, 21, 12, 22)\nany(2, 3)\nany(1, 2)\n"
         "any(2, 3)\nany(1, 3)\nany(all(1, 2), 3)\nany(all(5, 5), 5)\n"
         "any(1, 2)\nany(2, 3)\nany(9, 9)\nany(all(2, 3), 4)\n"
         "any(all(1, 3))\nany([1, 'x'], [2, 'y'])\nany(true)\nany(true)\nany(true)\nany(true)\nany(5)\n"
     ),
     "03-advanced/19-custom-numeric-literals.sl": "10\n-10\n3.5\n40\n60\n-10\n10\n-10\n",
+    "03-advanced/21-temperature-monitor.sl": (
+        "Alert: roof at 29 C\n"
+        "Rejected: freezer at 120 C is out of range\n"
+        "Alert: greenhouse at 34 C\n"
+        "Rejected: cold-room at -41 C is out of range\n"
+        "Alert: hot-limit at 85 C\n"
+        "Rejected: too-hot at 86 C is out of range\n"
+    ),
     "02-intermediate/12-modules-and-imports.sl": "6\n8\n",
     "02-intermediate/13-decorators.sl": "called\nregistered\n42\ndefault\n",
     "04-expert/20-effects.sl": "hello, mocked\nfallback\nchoice cleanup\nchoice cleanup\nchoice cleanup\n23\n",
     "04-expert/20b-effects-result-catch.sl": "3\n9\n",
+    "04-expert/20c-effect-input.sl": "Request: name?\nHello, Ada!\n",
+    "04-expert/27-lazy-pipeline.sl": "Pipeline ready\nScaling 1\nScaling 2\n[10, 20]\n",
 }
 
 
