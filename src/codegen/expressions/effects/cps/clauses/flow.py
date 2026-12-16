@@ -272,12 +272,37 @@ class ClauseFlowCPSCodegenMixin(ClauseLoopCPSCodegenMixin, ClauseCallCPSCodegenM
             value = self._emit_expression(statement)
             self._release_managed(value, self._node_semantic_type(statement))
 
-    def _cps_clause_operation_layouts(self, signature):
-        return {
+    def _cps_clause_operation_layouts(self, signature, clause):
+        """Describe every operation that can be pending when a clause resumes.
+
+        The clause's own operations belong to outer handlers, so the handled
+        computation's signature does not list them.
+        """
+        layouts = {
             (name, operation): (parameters, returned)
             for name in signature.effects - {"Blocking"}
             for operation, (parameters, returned) in self._effect_symbol(name).operations.items()
         }
+        for name in sorted(self._cps_clause_outward_effects(clause.children) - signature.effects - {"Blocking"}):
+            for operation, (parameters, returned) in self._effect_symbol(name).operations.items():
+                if all(self._cps_supported_operation_result(kind) for kind in (*parameters, returned)):
+                    layouts[name, operation] = (parameters, returned)
+        return layouts
+
+    def _cps_clause_outward_effects(self, statements):
+        effects = set()
+        pending = list(statements)
+        while pending:
+            node = pending.pop()
+            if node.type == ASTType.PERFORM_EXPRESSION:
+                effects.add(str(node.metadata.get("resolved_effect", node.value[0])))
+            elif node.type in {ASTType.CALL_EXPRESSION, ASTType.CLASS_MEMBER_ACCESS}:
+                called = self._cps_effectful_call(node)
+                if called is not None:
+                    effects |= called.effects
+            nested = node.value if isinstance(node.value, (list, tuple)) else (node.value,)
+            pending.extend(child for child in (*nested, *node.children) if isinstance(child, ASTNode))
+        return effects
 
     def _cps_clause_flow_supported(self, clause, signature):
         statements = self._cps_clause_statements(clause)
@@ -611,7 +636,7 @@ class ClauseFlowCPSCodegenMixin(ClauseLoopCPSCodegenMixin, ClauseCallCPSCodegenM
                 self._cps_clause_statements(clause),
                 runner,
                 request,
-                self._cps_clause_operation_layouts(signature),
+                self._cps_clause_operation_layouts(signature, clause),
                 owns_request=True,
                 handler_environment=handler_environment,
             )
