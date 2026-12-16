@@ -42,6 +42,31 @@ def assert_under(seconds: float, limit: float, stage: str) -> None:
 
 
 @pytest.mark.performance
+def test_parser_token_reads_grow_linearly_across_functions() -> None:
+    class CountingTokens(list[Token]):
+        reads = 0
+
+        def __getitem__(self, index):
+            result = super().__getitem__(index)
+            self.reads += len(result) if isinstance(result, list) else 1
+            return result
+
+        def __iter__(self):
+            for token in super().__iter__():
+                self.reads += 1
+                yield token
+
+    def token_reads(function_count: int) -> int:
+        source = "".join(f"fn f{i}():\n    if true:\n        return 1\n    return 0\n" for i in range(function_count))
+        tokens = CountingTokens(lex_source(source))
+        ast = parse_tokens(tokens)
+        assert len(ast["body"]) == function_count
+        return tokens.reads
+
+    assert token_reads(128) < 2.5 * token_reads(64)
+
+
+@pytest.mark.performance
 def test_list_or_pattern_binding_ir_growth() -> None:
     # docs/examples/02-intermediate/18-destructuring.sl: select each alternative once.
     def ir_size(count: int) -> int:

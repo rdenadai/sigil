@@ -122,35 +122,14 @@ class StatementParserMixin(DeclarationStatementParserMixin):
             self.pos = header_end
             raise
         block_depth = self._indentation_depth()
-        checked_pos = self.pos
-        current_depth = block_depth
-
-        def depth_after(token_index: int) -> int:
-            """Indentation depth if we were to consume up to ``token_index``."""
-            depth = 0
-            for token in self.tokens[:token_index]:
-                if token.type == TokenIndentation.INDENT:
-                    depth += 1
-                elif token.type == TokenIndentation.DEDENT:
-                    depth = max(0, depth - 1)
-            return depth
-
-        while True:
-            for consumed in self.tokens[checked_pos : self.pos]:
-                if consumed.type == TokenIndentation.INDENT:
-                    current_depth += 1
-                elif consumed.type == TokenIndentation.DEDENT:
-                    current_depth = max(0, current_depth - 1)
-            checked_pos = self.pos
-            if current_depth < block_depth:
-                break
+        while self._indentation_depth() >= block_depth:
             token = self._current_token()
             if token is None or token.type == TokenIndentation.EOF:
                 break
             # A DEDENT whose *post-consume* depth falls below our block
             # closes the block. Inner DEDENTs (closing nested blocks) keep
             # us parsing siblings.
-            if token.type == TokenIndentation.DEDENT and depth_after(self.pos + 1) < block_depth:
+            if token.type == TokenIndentation.DEDENT and self._indentation_depth(self.pos + 1) < block_depth:
                 break
             # Layout tokens between statements are silently consumed.
             if token.type in {TokenIndentation.DEDENT, TokenIndentation.NEWLINE}:
