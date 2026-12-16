@@ -180,3 +180,51 @@ fn main() -> None:
 """,
         "[t1]\n[]\n2\n",
     )
+
+
+TEMPORARY_RECEIVERS = f"""{PRELUDE}class Store:
+    items: list[string]
+
+    fn new(items: list[string]):
+        self.items = items
+
+    fn size() -> int64:
+        return self.items.len()
+
+fn store(n: int32) -> Store:
+    return Store([text(n)])
+
+fn bound() -> int32 & {{Ask}}:
+    let first = perform Ask.ask(1)
+    BODY
+    let second = perform Ask.ask(2)
+    return second
+
+fn main() -> None:
+    let result: int32 = handle bound():
+        effect Ask.ask(v):
+            CLAUSE
+            return resume v
+    print(result)
+"""
+
+
+@pytest.mark.parametrize(
+    ("receiver", "printed"),
+    [
+        pytest.param("store({}).size()", "1", id="class_method"),
+        pytest.param("store({}).items.get(0)", "t{}", id="field"),
+        pytest.param("Store([text({})]).items.len()", "1", id="constructor"),
+    ],
+)
+def test_temporary_receivers_are_released_once(tmp_path, receiver: str, printed: str) -> None:
+    source = TEMPORARY_RECEIVERS.replace("BODY", f"print({receiver.format('first')})").replace(
+        "CLAUSE", f"let seen = {receiver.format('v')}\n            print(seen)"
+    )
+    values = (1, 1, 2)
+    run_asan(tmp_path, source, "".join(printed.format(value) + "\n" for value in values) + "2\n")
+
+
+def test_clause_changes_its_own_lists(tmp_path) -> None:
+    source = _clause("let mine = [text(v)]", "mine.append(text(1))", "mine.remove(0)", "print(mine)", "return resume v")
+    run_asan(tmp_path, source.replace("WORK", "twice"), "[t1]\n[t1]\n9\n")

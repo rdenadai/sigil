@@ -322,6 +322,7 @@ class JunctionCodegenMixin:
     def _emit_scalar_temporary_member_access(self, node: ASTNode, expected_type: object) -> ir.Value:
         source_node = node.metadata["junction_receiver_expression"]
         source_type = self._node_semantic_type(source_node)
+        temporary_start = len(getattr(self, "_expression_temporaries", ()))
         source = self._emit_expression(source_node, source_type)
         name = str(node.value)
         previous_slot = self._locals.get(name)
@@ -354,6 +355,11 @@ class JunctionCodegenMixin:
         if leaf.type == ASTType.CALL_EXPRESSION or self._junction_member_expression_owned(source_node):
             if not any(value is source for value, _ in getattr(self, "_expression_temporaries", ())):
                 self._track_expression_temporary(source, source_type)
+        if self._member_access_returns_call(node):
+            # The result has its own reference, so the receiver does not have to live until the statement ends.
+            for value, kind in reversed(getattr(self, "_expression_temporaries", [])[temporary_start:]):
+                if value is not result:
+                    self._release_expression_temporary(value, kind)
         return result
 
     def _emit_temporary_junction_member_access(self, node: ASTNode) -> ir.Value:

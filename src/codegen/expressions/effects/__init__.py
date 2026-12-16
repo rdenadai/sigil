@@ -423,11 +423,11 @@ class EffectsCodegenMixin(
             raise self._error("Continuation lowering requires linear evaluation of performed operations")
         return prefix + statements[:-1], expression, performs[0], None, [], cleanup
 
-    def _effect_builtin_statement_is_pure(self, node: ASTNode, parameter_types=None) -> bool:
-        """Report whether a statement only calls a builtin method on a value that a local holds."""
-        local_types = (
-            parameter_types if parameter_types is not None else getattr(self, "_local_semantic_types", None) or {}
-        )
+    def _effect_builtin_statement_is_pure(self, node: ASTNode, available_types=None) -> bool:
+        """Report whether a statement only calls a builtin method.
+
+        The receiver must be one of the available names when the caller gives them.
+        """
         receiver, member = node.value, node
         if node.type == ASTType.SAFE_MEMBER_EXPRESSION:
             receiver, member = node.children[0].value, node.children[1]
@@ -435,8 +435,7 @@ class EffectsCodegenMixin(
             member = member.children[0]
         return (
             node.type in {ASTType.CLASS_MEMBER_ACCESS, ASTType.SAFE_MEMBER_EXPRESSION}
-            and isinstance(receiver, str)
-            and receiver in local_types
+            and (available_types is None or isinstance(receiver, str) and receiver in available_types)
             and bool(member.metadata.get("builtin_member"))
             and self._handle_computation_is_pure(node)
         )
