@@ -128,21 +128,6 @@ class HandlerSignatureCPSCodegenMixin:
         )
         self._builder.call(release, (environment,))
 
-    def _cps_handler_boundary(self, runner):
-        boundary = ir.Function(self.module, runner.function_type, name=f"{runner.name}.boundary")
-        boundary.linkage = "private"
-        saved_builder = self._builder
-        try:
-            self._builder = ir.IRBuilder(boundary.append_basic_block("entry"))
-            routed = self._builder.call(runner, tuple(boundary.args))
-            tag = self._builder.extract_value(routed, 0)
-            aborted = self._builder.icmp_unsigned("==", tag, ir.Constant(ir.IntType(8), 2))
-            normal = self._builder.select(aborted, ir.Constant(ir.IntType(8), 0), tag)
-            self._builder.ret(self._builder.insert_value(routed, normal, 0))
-        finally:
-            self._builder = saved_builder
-        return boundary
-
     def _runtime_cps_signature(self, computation):
         if computation.type in {ASTType.CLASS_MEMBER_ACCESS, ASTType.CALL_EXPRESSION}:
             method = self._runtime_cps_method_signature(computation)

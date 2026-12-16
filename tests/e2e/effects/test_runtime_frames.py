@@ -685,3 +685,61 @@ int main(void) {
         timeout=30,
     )
     assert checked.returncode == 0, checked.stderr
+
+
+def test_cleanup_runs_multishot_handler_while_frames_are_released(tmp_path: Path) -> None:
+    # docs/examples/04-expert/20-effects.sl: a cleanup clones its own frames independently.
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn pick() -> int32:
+        ...
+
+effect Inner:
+    fn first() -> int32:
+        ...
+    fn second() -> int32:
+        ...
+
+fn low() -> int32 & {Inner}:
+    let left: int32 = perform Inner.first()
+    let right: int32 = perform Inner.second()
+    print(left * 10 + right)
+    return left * 10 + right
+
+fn high() -> int32 & {Inner}:
+    let value: int32 = low()
+    return value + 100
+
+fn cleanup() -> int32:
+    return handle high():
+        effect Inner.first():
+            let left: int32 = resume 1
+            let right: int32 = resume 2
+            return left + right
+        effect Inner.second():
+            let left: int32 = resume 3
+            let right: int32 = resume 4
+            return left + right
+
+fn leaf() -> int32 & {Choice}:
+    try:
+        return perform Choice.pick()
+    finally:
+        print(cleanup())
+
+fn middle() -> int32 & {Choice}:
+    let value: int32 = leaf()
+    return value + 1
+
+fn top() -> int32 & {Choice}:
+    let value: int32 = middle()
+    return value + 1
+
+fn main() -> None:
+    let result: int32 = handle top():
+        effect Choice.pick() => abort 9
+    print(result)
+""",
+        "13\n14\n23\n24\n474\n9\n",
+    )

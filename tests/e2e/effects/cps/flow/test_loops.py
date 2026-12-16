@@ -10,6 +10,191 @@ from tests.e2e.native_harness import E2E_SKIP, run_with_asan
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
 
+@pytest.mark.parametrize(("action", "iterations"), [("continue", 2), ("break", 1)])
+@pytest.mark.parametrize("multishot", [False, True])
+@pytest.mark.parametrize("via_call", [False, True])
+def test_handler_repeated_branch_names_release_managed_values(
+    tmp_path: Path, action: str, iterations: int, multishot: bool, via_call: bool
+) -> None:
+    # docs/examples/04-expert/20-effects.sl: sibling branch bindings have separate ownership.
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn first() -> int32:
+        ...
+    fn text() -> string:
+        ...
+
+fn choose() -> int32 & {Choice}:
+    return perform Choice.first()
+
+fn fetch() -> string & {Choice}:
+    return perform Choice.text()
+
+fn route(flags: list[bool]) -> int32 & {Choice}:
+    return handle choose():
+        effect Choice.first():
+            for flag in flags:
+                if flag:
+                    let value: string = perform Choice.text()
+                    print(value)
+                    resume 1
+                if flag:
+                    let value: string = perform Choice.text()
+                    print(value)
+                    resume 2
+                if flag:
+                    ACTION
+                print('tail')
+            return 9
+
+fn main() -> None:
+    let flags: list[bool] = [true, true]
+    let result: int32 = handle route(flags):
+        effect Choice.first() => resume 0
+        TEXT_HANDLER
+    print(result)
+""".replace("ACTION", action)
+        .replace(
+            "let value: string = perform Choice.text()",
+            "let value: string = fetch()" if via_call else "let value: string = perform Choice.text()",
+        )
+        .replace(
+            "TEXT_HANDLER",
+            "effect Choice.text():\n            resume 'text'\n            return resume 'text'"
+            if multishot
+            else "effect Choice.text() => resume 'text'",
+        ),
+        "text\n" * (2 * (4**iterations - 1) if multishot else 2 * iterations) + "9\n",
+    )
+
+
+@pytest.mark.parametrize("multishot", [False, True])
+def test_handler_branch_shadow_restores_outer_managed_value(tmp_path: Path, multishot: bool) -> None:
+    # docs/examples/04-expert/20-effects.sl: branch-local bindings end before the loop suffix.
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn first() -> int32:
+        ...
+    fn text() -> string:
+        ...
+
+fn choose() -> int32 & {Choice}:
+    return perform Choice.first()
+
+fn route(flags: list[bool]) -> int32 & {Choice}:
+    return handle choose():
+        effect Choice.first():
+            let value: string = 'outer'
+            for flag in flags:
+                if flag:
+                    let value: string = perform Choice.text()
+                    print(value)
+                    resume 1
+                print(value)
+            return 9
+
+fn main() -> None:
+    let flags: list[bool] = [true]
+    let result: int32 = handle route(flags):
+        effect Choice.first() => resume 0
+        TEXT_HANDLER
+    print(result)
+""".replace(
+            "TEXT_HANDLER",
+            "effect Choice.text():\n            resume 'inner'\n            return resume 'inner'"
+            if multishot
+            else "effect Choice.text() => resume 'inner'",
+        ),
+        "inner\nouter\n" * (2 if multishot else 1) + "9\n",
+    )
+
+
+@pytest.mark.parametrize(
+    ("action", "expected"), [("continue", "text\ntext\ntext\ntext\n9\n"), ("break", "text\ntext\n9\n")]
+)
+def test_handler_join_managed_suspensions_and_loop_exit(tmp_path: Path, action: str, expected: str) -> None:
+    # docs/examples/04-expert/20-effects.sl: branch continuations share the following statements.
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn first() -> int32:
+        ...
+    fn text() -> string:
+        ...
+
+fn choose() -> int32 & {Choice}:
+    return perform Choice.first()
+
+fn route(flags: list[bool]) -> int32 & {Choice}:
+    return handle choose():
+        effect Choice.first():
+            for flag in flags:
+                if flag:
+                    let value: string = perform Choice.text()
+                    print(value)
+                    resume 1
+                if flag:
+                    let second: string = perform Choice.text()
+                    print(second)
+                    resume 2
+                if flag:
+                    ACTION
+                print('tail')
+            return 9
+
+fn main() -> None:
+    let flags: list[bool] = [true, true]
+    let result: int32 = handle route(flags):
+        effect Choice.first() => resume 0
+        effect Choice.text() => resume 'text'
+    print(result)
+""".replace("ACTION", action),
+        expected,
+    )
+
+
+def test_handler_join_multishot_managed_suspensions(tmp_path: Path) -> None:
+    # docs/examples/04-expert/20-effects.sl: cloned branches retain their managed captures.
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn first() -> int32:
+        ...
+    fn text() -> string:
+        ...
+
+fn choose() -> int32 & {Choice}:
+    return perform Choice.first()
+
+fn route(flags: list[bool]) -> int32 & {Choice}:
+    return handle choose():
+        effect Choice.first():
+            for flag in flags:
+                if flag:
+                    let first: string = perform Choice.text()
+                    print(first)
+                    resume 1
+                if flag:
+                    let second: string = perform Choice.text()
+                    print(second)
+                    resume 2
+            return 9
+
+fn main() -> None:
+    let flags: list[bool] = [true]
+    let result: int32 = handle route(flags):
+        effect Choice.first() => resume 0
+        effect Choice.text():
+            resume 'text'
+            return resume 'text'
+    print(result)
+""",
+        "text\ntext\ntext\ntext\ntext\ntext\n9\n",
+    )
+
+
 @pytest.mark.parametrize(("action", "expected"), [("continue", "text\ntail\n2\n"), ("break", "text\n1\n")])
 def test_continue_after_suspending_branch_skips_tail(tmp_path: Path, action: str, expected: str) -> None:
     # docs/examples/04-expert/20-effects.sl: continue exits a suspending branch.
@@ -114,6 +299,87 @@ fn main() -> None:
     print(result)
 """,
         "50000\n",
+    )
+
+
+def test_long_effectful_loop_with_stateful_handler_does_not_overflow_stack(tmp_path: Path) -> None:
+    # docs/examples/04-expert/20-effects.sl: repeated handler clauses remain stack bounded.
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn pick() -> int32:
+        ...
+    fn other() -> int32:
+        ...
+
+fn choose() -> int32 & {Choice}:
+    let total: int32 = 0
+    for item in 0..50000:
+        let selected: int32 = perform Choice.pick()
+        total := total + selected
+    return total
+
+fn route() -> int32 & {Choice}:
+    let count: int32 = 0
+    let result: int32 = handle choose():
+        effect Choice.pick():
+            count := count + 1
+            return resume 1
+    print(result)
+    print(count)
+    return perform Choice.other()
+
+fn main() -> None:
+    let result: int32 = handle route():
+        effect Choice.other() => resume 7
+        effect Choice.pick() => resume 1
+    print(result)
+""",
+        "50000\n50000\n7\n",
+    )
+
+
+@pytest.mark.parametrize("iterations", [2, 6000])
+def test_stateful_handler_propagates_multishot_after_loop_cleanup(tmp_path: Path, iterations: int) -> None:
+    # docs/examples/04-expert/20-effects.sl: cleanup remains ordered across propagated resumptions.
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn pick() -> int32:
+        ...
+    fn other() -> int32:
+        ...
+
+fn choose() -> int32 & {Choice}:
+    try:
+        let total: int32 = 0
+        for item in 0..ITERATIONS:
+            let selected: int32 = perform Choice.pick()
+            total := total + selected
+        return total + perform Choice.other()
+    finally:
+        print('cleanup')
+
+fn route() -> int32 & {Choice}:
+    let count: int32 = 0
+    let result: int32 = handle choose():
+        effect Choice.pick():
+            count := count + 1
+            return resume 1
+    print(count)
+    return result
+
+fn main() -> None:
+    let result: int32 = handle route():
+        effect Choice.other():
+            let left: int32 = resume 2
+            let right: int32 = resume 3
+            return left + right
+        effect Choice.pick() => resume 1
+    print(result)
+""".replace("ITERATIONS", str(iterations)),
+        # The abandoned originals go when the handler suspends, and the last one when its operation is settled.
+        "cleanup\n" * iterations + f"cleanup\n{iterations}\n" * 2 + f"cleanup\n{2 * iterations + 5}\n",
     )
 
 

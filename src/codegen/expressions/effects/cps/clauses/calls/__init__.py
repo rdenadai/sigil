@@ -7,6 +7,7 @@ from src.parser.schema import ASTDeclaration, ASTNode, ASTType
 
 class ClauseCallCPSCodegenMixin:
     def _cps_clause_normalize_nested_assignments(self, statement, position):
+        statement = self._cps_clause_normalize_terminal_binding(statement)
         if statement.type == ASTType.CONDITIONAL_STATEMENT:
             arms = []
             for index, arm in enumerate(statement.children):
@@ -33,7 +34,11 @@ class ClauseCallCPSCodegenMixin:
                     dict(statement.metadata),
                 )
             ]
-        return self._cps_clause_normalize_assignment(statement, position) or [statement]
+        return (
+            self._cps_clause_normalize_bound_resume(statement, position)
+            or self._cps_clause_normalize_assignment(statement, position)
+            or [statement]
+        )
 
     def _cps_clause_normalize_assignment(self, statement, position):
         if statement.type != ASTType.ASSIGNMENT_EXPRESSION or statement.children[0].type not in {
@@ -96,6 +101,7 @@ class ClauseCallCPSCodegenMixin:
         owned_names,
         discard=False,
         on_fallthrough=None,
+        on_continue=None,
         on_break=None,
         loop_keys=None,
     ):
@@ -185,10 +191,16 @@ class ClauseCallCPSCodegenMixin:
                 restored_request,
                 layouts,
                 owns_request=False,
-                managed_names=frozenset(name for name, _, _ in captures if name in managed_names | owned_names),
+                # A new binding shadows the frame's borrowed capture of the same name.
+                managed_names=frozenset(
+                    name
+                    for name, _, _ in captures
+                    if name in managed_names | owned_names and (discard or name != statement.value.name)
+                ),
                 owned_names=owned,
                 handler_environment=restored_handler,
                 on_fallthrough=on_fallthrough,
+                on_continue=on_continue,
                 on_break=on_break,
                 loop_keys=loop_keys,
             )

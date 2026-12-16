@@ -8,9 +8,6 @@ from src.parser.schema import ASTType
 
 
 class NoneCPSCodegenMixin:
-    def _emit_none_clause_result(self, action):
-        return ir.Constant(ir.IntType(8), 0) if action.type == ASTType.NONE_LITERAL else self._emit_expression(action)
-
     def _emit_none_runtime_or_done(self, node, computation):
         if self._runtime_cps_may_suspend(computation):
             return self._emit_recursive_runtime_handle(node)
