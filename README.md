@@ -124,10 +124,9 @@ bin/sigilc docs/examples/01-basics/02-variables.sl --run
 
 **Compile with optimizations:**
 
-To enable LLVM optimizations at the `-O3` level, use the `--optimize` flag.
-This flag is experimental and currently only effective once code generation
-produces real LLVM IR; other optimization levels are not available. `--optm`
-is kept as a temporary alias.
+The experimental `--optimize` flag runs LLVM optimizations at `-O3` and saves
+textual LLVM IR as `<name>_opt.ll` in the build directory. `--optm` is kept as
+a temporary alias.
 
 ```sh
 bin/sigilc docs/examples/01-basics/02-variables.sl --optimize --run

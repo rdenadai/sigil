@@ -313,7 +313,7 @@ def main():
 
     output_ll = ll_path
     if args.optimize:
-        run_command(["opt", "-O3", str(ll_path), "-o", str(opt_ll_path)], timeout=120)
+        run_command(["opt", "-O3", "-S", str(ll_path), "-o", str(opt_ll_path)], timeout=120)
         output_ll = opt_ll_path
 
     run_command(["llc", str(output_ll), "-filetype=obj", "-o", str(obj_path)], timeout=60)
