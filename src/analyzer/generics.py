@@ -169,6 +169,15 @@ class GenericAnalyzerMixin:
                 return self._substitute_type(method, self._base_type_bindings(class_symbol, base_name, receiver_type))
         return self._substitute_type(method, bindings)
 
+    def _explicit_signature(self, node: ASTNode, signature: FunctionType, symbol: object) -> FunctionType:
+        """Apply the type arguments written in a call, so its arguments see the parameter types."""
+        names = getattr(symbol, "type_parameters", ())
+        explicit_nodes = node.metadata.get("type_arguments", ())
+        if not explicit_nodes or len(explicit_nodes) != len(names):
+            return signature
+        bindings = {name: self._type_from_ast(item) for name, item in zip(names, explicit_nodes, strict=True)}
+        return self._substitute_type(signature, bindings)
+
     def _specialize_call(self, node: ASTNode, signature: FunctionType, symbol: object) -> FunctionType:
         type_parameters = getattr(symbol, "type_parameters", ())
         explicit_nodes = node.metadata.get("type_arguments", ())
@@ -478,21 +487,11 @@ class GenericAnalyzerMixin:
         self._validate_literal_range(expected, item, item)
         if expected not in {INT64, FLOAT32, FLOAT64}:
             return
-        number = self._constant_integer(item) if expected != INT64 else None
-        if (
-            expected == INT64
-            or expected in {FLOAT32, FLOAT64}
-            and number is not None
-            and not (-(1 << 31) <= number < (1 << 31))
-        ):
-            kind = (
-                expected
-                if expected in {FLOAT32, FLOAT64} and number is not None and not (-(1 << 63) <= number < (1 << 63))
-                else INT64
-            )
-            self._record_type(item, kind)
+        number = self._constant_integer(item)
+        if expected == INT64 or number is not None and not -(1 << 31) <= number < (1 << 31):
+            self._record_type(item, expected)
             if item.type == ASTType.UNARY_EXPRESSION:
-                self._record_type(item.children[0], kind)
+                self._record_type(item.children[0], expected)
 
     def _infer_type_arguments(
         self,

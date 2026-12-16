@@ -24,6 +24,7 @@ from src.analyzer.types import (
     FunctionType,
     GenericType,
     IteratorType,
+    JunctionType,
     MapType,
     OptionType,
     RangeType,
@@ -43,12 +44,13 @@ _SCALARS = {BYTE, INT8, INT32, INT64, FLOAT32, FLOAT64}
 _NUMBER_LITERALS = {ASTType.INTEGER_LITERAL, ASTType.FLOAT_LITERAL}
 # Integers that the floating type cannot all represent, so two of them can become one value.
 _INEXACT = {FLOAT32: {INT32, INT64}, FLOAT64: {INT64}, COMPLEX: {INT64}}
-_COLLECTION_LITERALS = {
+COLLECTION_LITERALS = {
     ASTType.TUPLE_LITERAL,
     ASTType.LIST_LITERAL,
     ASTType.ARRAY_LITERAL,
     ASTType.SET_LITERAL,
     ASTType.MAP_LITERAL,
+    ASTType.JUNCTION_LITERAL,
 }
 _ELEMENT_OPERATIONS = {
     "array.contains",
@@ -67,6 +69,8 @@ def _literal_elements(node: ASTNode, kind: SemanticType | None) -> Iterator[tupl
     elif node.type == ASTType.MAP_LITERAL and isinstance(kind, MapType):
         for entry in node.children:
             yield from zip(entry.children, (kind.key, kind.value))
+    elif node.type == ASTType.JUNCTION_LITERAL and isinstance(kind, JunctionType):
+        yield from zip(node.children, cycle(kind.members) if len(kind.members) == 1 else kind.members)
     elif isinstance(kind, (CollectionType, ArrayType)):
         # A spread contributes elements, so its source is declared with the whole type.
         for child in node.children:
@@ -191,7 +195,7 @@ class ConversionAnalyzerMixin(AnalyzerBase):
         elif node.type == ASTType.TERNARY_EXPRESSION:
             for branch in node.children[1:]:
                 self._declare_wide_literal(branch, kind)
-        elif node.type in _COLLECTION_LITERALS:
+        elif node.type in COLLECTION_LITERALS:
             for element, element_type in _literal_elements(node, kind):
                 self._declare_wide_literal(element, element_type)
         elif kind in {FLOAT32, FLOAT64}:

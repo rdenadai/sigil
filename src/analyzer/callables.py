@@ -134,17 +134,14 @@ class CallableAnalyzerMixin:
             ]
             if is_builtin_call and node.value in {"Ok", "Err"} and isinstance(expected_result, ResultType):
                 expected_payload = expected_result.success if node.value == "Ok" else expected_result.error
-                previous_expected = self._expected_expression_type
-                self._expected_expression_type = expected_payload
-                try:
-                    arguments = [
-                        self._safe_visit(argument)
-                        if self._call_argument_needs_visit(argument, expected_payload)  # type: ignore[attr-defined]
-                        else argument
-                        for argument in argument_nodes
-                    ]
-                finally:
-                    self._expected_expression_type = previous_expected
+                for spread in spreads:
+                    self._declare_wide_literal(spread, TupleType((expected_payload,)))
+                arguments = [
+                    self._visit_expecting(argument, expected_payload)
+                    if self._call_argument_needs_visit(argument, expected_payload)  # type: ignore[attr-defined]
+                    else argument
+                    for argument in argument_nodes
+                ]
             else:
                 arguments = []
                 for argument in argument_nodes:
@@ -195,7 +192,7 @@ class CallableAnalyzerMixin:
                     spread.metadata["result_spread_payload"] = True
                 self._record_type(spread, spread_type.elements[0])
         else:
-            arguments = self._visit_call_arguments(node, signature)
+            arguments = self._visit_call_arguments(node, self._explicit_signature(node, signature, symbol))
         if is_builtin_call and node.value in {"Ok", "Err"} and len(arguments) != 1:
             self._raise_error(f"{node.value} expects one argument", node)
         is_adapter_builtin = node.value in {"take", "skip"} and isinstance(symbol, FunctionSymbol) and symbol.is_builtin

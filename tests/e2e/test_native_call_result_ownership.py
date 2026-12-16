@@ -313,3 +313,42 @@ fn main() -> None:
 """,
         "7\n7\n1\n[7]\n7\n7\n",
     )
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        pytest.param(
+            """class Source:
+    pub fn pair(self) -> any[int32, int32]:
+        return any(1, 2)
+
+fn main() -> None:
+    let source = Source()
+    print(source.pair())
+    print(-source.pair())
+""",
+            "any(1, 2)\nany(-1, -2)\n",
+            id="junction_operands",
+        ),
+        pytest.param(
+            """protocol Named:
+    names: list[string]
+
+record User:
+    names: list[string]
+
+fn first(value: Named) -> string:
+    return value.names.get(0)
+
+fn main() -> None:
+    let users = [User { names: [`a{1}`] }]
+    print(first(users.get(0)))
+""",
+            "a1\n",
+            id="record_as_protocol",
+        ),
+    ],
+)
+def test_junctions_and_protocols_release_method_results(tmp_path, source: str, expected: str) -> None:
+    run_with_asan(tmp_path, source, expected)

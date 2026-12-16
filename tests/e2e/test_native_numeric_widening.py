@@ -435,6 +435,30 @@ fn main() -> None:
             "3e+09\n-1e+19\n1e+19\n1e+19\n2e+19\n5e+09\n[3e+09, 1]\n",
             id="wide_literals",
         ),
+        pytest.param(
+            """fn same[T](value: T) -> T:
+    return value
+
+fn success() -> Result[float64, string]:
+    return Ok(9223372036854775808)
+
+fn failure() -> Result[string, float64]:
+    return Err(-9223372036854775809)
+
+fn main() -> None:
+    match success():
+        Ok(value) => print(value)
+        _ => print(0)
+    match failure():
+        Err(value) => print(value)
+        _ => print(0)
+    print(same[float64](9223372036854775808))
+    let pair: any[float64, float64] = any(9223372036854775808, 1.5)
+    print(pair)
+""",
+            "9.22337e+18\n-9.22337e+18\n9.22337e+18\nany(9.22337e+18, 1.5)\n",
+            id="wide_literals_in_calls",
+        ),
     ],
 )
 def test_narrow_numbers_widen_where_a_wider_type_is_expected(tmp_path, source, expected):
