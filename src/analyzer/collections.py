@@ -60,16 +60,21 @@ class CollectionAnalyzerMixin(AnalyzerBase):
 
     def _visit_ListLiteral(self, node: ASTNode) -> ASTNode:
         elements = []
+        expected = self._expected_expression_type
+        while isinstance(expected, OptionType):
+            expected = expected.inner
+        declared = expected if isinstance(expected, CollectionType) and expected.name.startswith("list[") else None
         for child in node.children:
             if child.type == ASTType.SPREAD_EXPRESSION:
-                source = self._node_type(self._safe_visit(child.children[0]))
+                source = self._node_type(self._visit_declared(child.children[0], declared))
                 if not isinstance(source, CollectionType) or not source.name.startswith("list["):
                     self._raise_error("List spread requires a list source", child, TypeMismatchError)
                     source = CollectionType("list", UnknownType())
                 self._record_type(child, source)
                 elements.append(source.element)
             else:
-                elements.append(self._node_type(self._safe_visit(child)))
+                element = declared.element if declared is not None else None
+                elements.append(self._node_type(self._visit_declared(child, element)))
         if not elements and isinstance(self._expected_expression_type, CollectionType):
             if self._expected_expression_type.name.startswith("list["):
                 self._record_type(node, self._expected_expression_type)
