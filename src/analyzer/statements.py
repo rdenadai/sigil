@@ -46,7 +46,7 @@ from src.lexer.token import TokenAnnotationTypes, TokenOperator
 from src.lexer.scanners import is_custom_numeric_suffix
 from src.parser.schema import ASTNode, ASTType
 
-INTEGER_LIMITS = {
+INTEGER_LIMITS: dict[SemanticType, tuple[int, int]] = {
     INT8: (-128, 127),
     INT32: (-2147483648, 2147483647),
     INT64: (-9223372036854775808, 9223372036854775807),
@@ -316,14 +316,16 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             return left - right
         if operator == "*":
             result = left * right
-        elif operator == "//":
-            if right == 0:
+        elif operator in {"//", "%"}:
+            # A fold must not remove a trap at the expression's own width
+            # even when its result will be stored in a wider type.
+            limits = INTEGER_LIMITS.get(self.node_types.get(id(node), INT64))
+            if right == 0 or limits is None:
                 return None
-            result = left // right
-        elif operator == "%":
-            if right == 0:
-                return None
-            result = left % right
+            quotient, remainder = divmod(left, right)
+            result = quotient if operator == "//" else remainder
+            lower, upper = limits
+            return result if lower <= result <= upper else None
         else:
             return None
         if not INTEGER_LIMITS[INT64][0] <= result <= INTEGER_LIMITS[INT64][1]:

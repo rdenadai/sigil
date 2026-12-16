@@ -1,0 +1,236 @@
+"""Native coverage for docs/examples/01-basics/04-operators.sl."""
+
+import shutil
+
+import pytest
+
+from tests.e2e.native_harness import E2E_SKIP, run_asan, run_program
+
+
+pytestmark = [pytest.mark.e2e, E2E_SKIP]
+
+
+@pytest.fixture(params=[False, True], ids=["default", "optimized"])
+def optimize(request):
+    if request.param and shutil.which("opt") is None:
+        pytest.skip("LLVM opt is required")
+    return request.param
+
+
+@pytest.mark.parametrize("kind", ["int8", "int32", "int64"])
+def test_signed_floor_division_matches_folded_and_compound(tmp_path, optimize, kind):
+    operands = [(7, 2), (-7, 2), (7, -2), (-7, -2), (-8, 2), (1, -2), (0, -2)]
+    checks = []
+    for index, (left, right) in enumerate(operands):
+        quotient, remainder = divmod(left, right)
+        checks.extend(
+            [
+                f"    let quotient_{index}: int8 = {left} // {right}",
+                f"    let remainder_{index}: int8 = {left} % {right}",
+                f"    assert quotient_{index} == int8({quotient})",
+                f"    assert remainder_{index} == int8({remainder})",
+                f"    check({kind}({left}), {kind}({right}), {kind}(quotient_{index}), {kind}(remainder_{index}))",
+            ]
+        )
+    body = "\n".join(checks)
+    source = f"""fn check(left: {kind}, right: {kind}, quotient: {kind}, remainder: {kind}) -> int32:
+    assert left // right == quotient
+    assert left % right == remainder
+    let actual = left
+    actual //= right
+    assert actual == quotient
+    let optional: Option[{kind}] = left
+    optional %= right
+    assert (optional ?? right) == remainder
+    return 0
+
+fn main() -> None:
+{body}
+"""
+    result = run_program(tmp_path, source, capture_native_output=True, optimize=optimize)
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize(("kind", "minimum"), [("int8", -128), ("int32", -(2**31)), ("int64", -(2**63))])
+def test_minimum_remainder_by_negative_one_is_zero(tmp_path, optimize, kind, minimum):
+    literal_kind = "int64" if kind == "int64" else "int32"
+    source = f"""fn check(value: {kind}, divisor: {kind}) -> int32:
+    assert value % divisor == {kind}(0)
+    value %= divisor
+    assert value == {kind}(0)
+    return 0
+
+fn main() -> None:
+    const negative_one: {literal_kind} = -1
+    let folded: int8 = {minimum} % negative_one
+    assert folded == int8(0)
+    check({kind}({minimum}), {kind}(-1))
+"""
+    result = run_program(tmp_path, source, capture_native_output=True, optimize=optimize)
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize(("kind", "minimum"), [("int8", -128), ("int32", -(2**31)), ("int64", -(2**63))])
+@pytest.mark.parametrize("operation", ["let result = value // divisor", "value //= divisor", "value /= divisor"])
+def test_minimum_division_by_negative_one_traps(tmp_path, optimize, kind, minimum, operation):
+    source = f"""fn check(value: {kind}, divisor: {kind}) -> int32:
+    {operation}
+    return 0
+
+fn main() -> None:
+    check({kind}({minimum}), {kind}(-1))
+"""
+    result = run_program(tmp_path, source, capture_native_output=True, optimize=optimize)
+    assert result.returncode < 0, result.stderr
+
+
+def test_folded_quotient_cannot_hide_overflow_by_widening(tmp_path, optimize):
+    result = run_program(
+        tmp_path,
+        """fn main() -> None:
+    let result: int64 = -2147483648 // -1
+""",
+        capture_native_output=True,
+        optimize=optimize,
+    )
+    assert result.returncode < 0, result.stderr
+
+
+def test_integer_slash_preserves_real_and_truncating_assignment(tmp_path, optimize):
+    result = run_program(
+        tmp_path,
+        """fn main() -> None:
+    let value = -7
+    let divisor = 2
+    assert value / divisor == -3.5
+    value /= divisor
+    assert value == -3
+""",
+        capture_native_output=True,
+        optimize=optimize,
+    )
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize("value", [128, 255])
+def test_byte_numeric_builtins_use_unsigned_order(tmp_path, optimize, value):
+    source = f"""fn check(high: byte, low: byte) -> int32:
+    assert abs(high) == high
+    assert min(high, low) == low
+    assert max(high, low) == high
+    let pair = (high, low)
+    let single = (high,)
+    assert abs(...single) == high
+    assert min(...pair) == low
+    assert max(...pair) == high
+    return 0
+
+fn main() -> None:
+    check(byte({value}), byte(1))
+"""
+    result = run_program(tmp_path, source, capture_native_output=True, optimize=optimize)
+    assert result.returncode == 0, result.stderr
+
+
+def test_byte_compound_division_and_shifts(tmp_path, optimize):
+    result = run_program(
+        tmp_path,
+        """fn main() -> None:
+    let quotient = byte(255)
+    let remainder = byte(255)
+    let truncated = byte(255)
+    let divisor = byte(2)
+    assert quotient // divisor == 127
+    assert remainder % divisor == 1
+    assert truncated / divisor == 127.5
+    quotient //= divisor
+    remainder %= divisor
+    let wide_divisor: int64 = 2
+    truncated /= wide_divisor
+    assert quotient == byte(127)
+    assert remainder == byte(1)
+    assert truncated == byte(127)
+    remainder <<= 7
+    assert remainder == byte(128)
+    remainder >>= byte(7)
+    assert remainder == byte(1)
+""",
+        capture_native_output=True,
+        optimize=optimize,
+    )
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize(("kind", "width"), [("int8", 8), ("int32", 32), ("int64", 64)])
+def test_signed_right_shift_sign_extends(tmp_path, optimize, kind, width):
+    source = f"""fn check(value: {kind}, count: {kind}) -> int32:
+    assert value >> count == {kind}(-1)
+    value >>= count
+    assert value == {kind}(-1)
+    return 0
+
+fn main() -> None:
+    check({kind}(-2), {kind}(1))
+    check({kind}(-2), {kind}({width - 1}))
+"""
+    result = run_program(tmp_path, source, capture_native_output=True, optimize=optimize)
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize(
+    ("kind", "count_kind", "count"), [("byte", "byte", 8), ("byte", "int64", 256), ("int32", "int32", -1)]
+)
+@pytest.mark.parametrize("operator", ["<<=", ">>="])
+def test_compound_shift_checks_count_before_narrowing(tmp_path, optimize, kind, count_kind, count, operator):
+    source = f"""fn check(value: {kind}, count: {count_kind}) -> int32:
+    value {operator} count
+    return 0
+
+fn main() -> None:
+    check({kind}(1), {count_kind}({count}))
+"""
+    result = run_program(tmp_path, source, capture_native_output=True, optimize=optimize)
+    assert result.returncode < 0, result.stderr
+
+
+@pytest.mark.parametrize("kind", ["float32", "float64"])
+def test_float_quotient_remainder_and_power(tmp_path, optimize, kind):
+    source = f"""fn check(value: {kind}, divisor: {kind}, zero: {kind}) -> int32:
+    assert value / divisor == {kind}(-3.75)
+    assert value // divisor == {kind}(-4.0)
+    assert value % divisor == {kind}(0.5)
+    assert -value % -divisor == {kind}(-0.5)
+    assert value % -divisor == {kind}(-1.5)
+    assert divisor ** {kind}(-2.0) == {kind}(0.25)
+    assert {kind}(9.0) ** {kind}(0.5) == {kind}(3.0)
+    let undefined = value % zero
+    assert not (undefined == undefined)
+    let infinite = -value // zero
+    assert infinite > {kind}(1000.0)
+    let optional: Option[{kind}] = value
+    optional %= divisor
+    assert (optional ?? divisor) == {kind}(0.5)
+    value //= divisor
+    assert value == {kind}(-4.0)
+    return 0
+
+fn main() -> None:
+    check({kind}(-7.5), {kind}(2.0), {kind}(0.0))
+"""
+    result = run_program(tmp_path, source, capture_native_output=True, optimize=optimize)
+    assert result.returncode == 0, result.stderr
+
+
+def test_float_operators_distribute_over_junctions(tmp_path):
+    run_asan(
+        tmp_path,
+        """fn main() -> None:
+    let values: all[float64] = all(-5.0, -9.0)
+    let two: float64 = 2.0
+    let one: float64 = 1.0
+    assert values % two == one
+    assert values // two < one
+    assert values ** two > two
+""",
+        "",
+    )

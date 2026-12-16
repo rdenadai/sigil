@@ -101,6 +101,41 @@ representable result type after existing numeric promotion; `none` and
 `Union[...]` results are rejected. Generic Union lowering and heterogeneous
 ternaries are planned separately.
 
+### Quotient, remainder, and power
+
+- Integer `//` rounds the exact quotient down. Integer `%` returns the
+  corresponding remainder: `a = (a // b) * b + a % b` in exact arithmetic.
+  A nonzero remainder has the divisor's sign. For example, `-7 // 2` is
+  `-4` and `-7 % 2` is `1`. `//=` and `%=` use the same rules.
+- Integer `//`, `%`, and integer `/=` trap on a zero divisor. Dividing a
+  signed type's minimum by `-1` traps when the quotient cannot fit; the
+  remainder by `-1` is always zero, including at that minimum. Constant
+  folding uses the expression's own integer width before any result widening.
+- Binary `/` on real operands returns a floating-point quotient without
+  rounding to an integer. Integer `/=` retains an integer result by rounding
+  toward zero. `byte` operands are unsigned; compound division and remainder
+  trap if the result cannot fit the destination.
+- For `float32` and `float64`, `//` floors the floating-point result of `/`.
+  `%` starts with the floating-point truncated remainder and adds the divisor
+  if it is finite and the nonzero remainder has the opposite sign. An exact
+  zero remainder keeps the dividend's sign. Floating-point rounding applies
+  to each step. `//=` and `%=` follow the same rules as the binary operators.
+- Floating-point `**` uses real power (`powf` or `pow`), including fractional
+  and negative exponents and the usual NaN or infinity results outside the
+  finite real domain. At runtime, floating-point division by zero produces
+  an infinity or NaN; floating-point `%` by zero produces NaN. Binary
+  division and remainder still reject direct zero literals as divisors.
+
+### Shifts
+
+`>>` and `>>=` preserve the sign of the shifted signed value and zero-fill
+when shifting a `byte`. A binary shift involving a `byte` allows counts
+from `0` through `31` (see [SEP-003](003-primitive-types.md)). Other binary
+shifts and all compound shifts require a count from `0` through one less
+than the width of the shifted value. The compound shift width is the
+destination's width, including 8 bits for `byte`. Invalid counts trap
+before the shift. Left shifts discard bits shifted out of the result width.
+
 ## Examples
 
 ```sigil

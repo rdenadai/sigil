@@ -669,7 +669,7 @@ class JunctionCodegenMixin:
             self._builder = builder
             try:
                 old_value = builder.load(builder.bitcast(callback.args[2], target_llvm_type.as_pointer()))
-                value = self._emit_compound_value(operator, old_value, value, field_type)
+                value = self._emit_compound_value(operator, old_value, value, field_type, value_type)
             finally:
                 self._builder = previous_builder
         if self._type_ops_contains_complex(field_type):
@@ -793,7 +793,7 @@ class JunctionCodegenMixin:
             self._builder = builder
             try:
                 old_value = builder.load(builder.bitcast(callback.args[2], self._llvm_type(field_type).as_pointer()))
-                value = self._emit_compound_value(operator, old_value, value, field_type)
+                value = self._emit_compound_value(operator, old_value, value, field_type, value_type)
             finally:
                 self._builder = previous_builder
         builder.call(callee, (data, value), name="junction_protocol_field_write")

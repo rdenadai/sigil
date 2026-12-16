@@ -1083,6 +1083,7 @@ class CoreCodegenMixin:
             elif isinstance(llvm_type, (ir.FloatType, ir.DoubleType)):
                 left = self._promote_float_operand(left, node.children[0], llvm_type)
                 right = self._promote_float_operand(right, node.children[1], llvm_type)
+                return self._emit_float_operation(operator, left, right)  # type: ignore[attr-defined]
             operations = {
                 "+": self._builder.add,
                 "-": self._builder.sub,
@@ -1090,37 +1091,14 @@ class CoreCodegenMixin:
                 "&": self._builder.and_,
                 "|": self._builder.or_,
                 "^": self._builder.xor,
-                "<<": self._builder.shl,
-                ">>": self._builder.lshr,
             }
-            if operator == "//":
-                self._guard_nonzero(right)
-                return self._builder.sdiv(left, right, name="value")
-            if operator == "%":
-                self._guard_nonzero(right)
-                return self._builder.srem(left, right, name="value")
-            if isinstance(llvm_type, (ir.FloatType, ir.DoubleType)):
-                float_operations = {
-                    "+": self._builder.fadd,
-                    "-": self._builder.fsub,
-                    "*": self._builder.fmul,
-                    "/": self._builder.fdiv,
-                }
-                operation = float_operations.get(operator)
-                if operation is not None:
-                    return operation(left, right, name="value")
+            if isinstance(llvm_type, ir.IntType) and operator in {"//", "%"}:
+                return self._emit_integer_division(operator, left, right)  # type: ignore[attr-defined]
             if isinstance(llvm_type, ir.IntType) and operator in {"<<", ">>"}:
-                shift_width = (
-                    32
-                    if BYTE
-                    in {
-                        self._analysis["node_types"].get(id(node.children[0])),
-                        self._analysis["node_types"].get(id(node.children[1])),
-                    }
-                    else llvm_type.width
+                has_byte = BYTE in {self._node_semantic_type(child) for child in node.children}
+                return self._emit_integer_shift(  # type: ignore[attr-defined]
+                    operator, left, right, width=32 if has_byte else llvm_type.width, logical=left_type == BYTE
                 )
-                self._guard_shift_count(right, shift_width)
-                return operations[operator](left, right, name="value")
             if isinstance(llvm_type, ir.IntType) and operator == "**":
                 return self._emit_integer_power(left, right)
             if isinstance(llvm_type, ir.IntType) and operator in {"+", "-", "*"}:

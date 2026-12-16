@@ -329,7 +329,7 @@ def main():
         return 1
     link_command = [compiler, str(obj_path), *runtime_objects]
     if sys.platform.startswith("linux"):
-        link_command.append("-no-pie")
+        link_command.extend(["-no-pie", "-lm"])
     link_command.extend(["-o", str(exec_path)])
     run_command(link_command, timeout=60)
 
