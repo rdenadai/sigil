@@ -76,7 +76,7 @@ The existing `...` token is extended to collection literals, named record
 literals, calls, and patterns:
 
 ```sigil
-let all = [...first, ...second]
+let joined = [...first, ...second]
 let updated = Config { ...base, port: 443 }
 let total = add(...arguments)
 match values:
