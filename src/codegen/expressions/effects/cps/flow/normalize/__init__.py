@@ -2,6 +2,7 @@
 
 from llvmlite import ir
 
+from src.analyzer.expressions.comparisons import SPECIAL_COMPARISONS
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, VariableSymbol
 from src.analyzer.types import (
     BOOL,
@@ -853,30 +854,26 @@ class NormalizeCPSCodegenMixin(StatementCPSCodegenMixin):
                     or self._cps_embedded_conditional(left)
                 ):
                     return [], left, expression.children[1:]
-        if expression.type == ASTType.LOGICAL_EXPRESSION and len(expression.children) == 2:
+        comparisons = {"==", "!=", "<", ">", "<=", ">="} | SPECIAL_COMPARISONS
+        if (
+            expression.type == ASTType.LOGICAL_EXPRESSION
+            and len(expression.children) == 2
+            and result_type == BOOL
+            and isinstance(expression.value, str)
+            and expression.value.lower() in comparisons
+        ):
             if (
-                result_type == BOOL
-                and isinstance(expression.value, str)
-                and expression.value in {"==", "!=", "<", ">", "<=", ">="}
-                and (
-                    expression.children[1].type == ASTType.PERFORM_EXPRESSION
-                    or self._cps_effectful_call(expression.children[1]) is not None
-                    or self._cps_normalized_operands(expression.children[1]) is not None
-                    or self._cps_embedded_conditional(expression.children[1])
-                )
+                expression.children[1].type == ASTType.PERFORM_EXPRESSION
+                or self._cps_effectful_call(expression.children[1]) is not None
+                or self._cps_normalized_operands(expression.children[1]) is not None
+                or self._cps_embedded_conditional(expression.children[1])
             ):
                 return expression.children[:1], expression.children[1], expression.children[2:]
-            if (
-                result_type == BOOL
-                and isinstance(expression.value, str)
-                and expression.value in {"==", "!=", "<", ">", "<=", ">="}
-                and self._handle_computation_is_pure(expression.children[1])
-                and (
-                    expression.children[0].type == ASTType.PERFORM_EXPRESSION
-                    or self._cps_effectful_call(expression.children[0]) is not None
-                    or self._cps_normalized_operands(expression.children[0]) is not None
-                    or self._cps_embedded_conditional(expression.children[0])
-                )
+            if self._handle_computation_is_pure(expression.children[1]) and (
+                expression.children[0].type == ASTType.PERFORM_EXPRESSION
+                or self._cps_effectful_call(expression.children[0]) is not None
+                or self._cps_normalized_operands(expression.children[0]) is not None
+                or self._cps_embedded_conditional(expression.children[0])
             ):
                 return [], expression.children[0], expression.children[1:]
         return None

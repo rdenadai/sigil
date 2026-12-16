@@ -587,12 +587,9 @@ class ExpressionParserMixin(CallableParserMixin, NumericLiteralParserMixin):
         operands = [self._bitwise_or_expression()]
         operators = []
         operator_tokens = []
-        syntax_tokens = []
 
         while True:
             token = self._current_token()
-            operator = None
-            syntax_token = token
             if (
                 token
                 and token.type == TokenKeyword.IS
@@ -600,7 +597,8 @@ class ExpressionParserMixin(CallableParserMixin, NumericLiteralParserMixin):
                 and self._next_token().type == TokenKeyword.NOT
             ):
                 self._advance()
-                operator = self._match({TokenKeyword.NOT})
+                self._match({TokenKeyword.NOT})
+                operator = "is not"
             elif (
                 token
                 and token.type == TokenKeyword.NOT
@@ -608,17 +606,17 @@ class ExpressionParserMixin(CallableParserMixin, NumericLiteralParserMixin):
                 and self._next_token().type == TokenKeyword.IN
             ):
                 self._advance()
-                operator = self._match({TokenKeyword.IN})
+                self._match({TokenKeyword.IN})
+                operator = "not in"
             elif token and token.type in COMPARISON_OPERATORS | {TokenKeyword.IN, TokenKeyword.IS}:
                 self._advance()
-                operator = token
+                operator = token.type
             else:
                 break
             right = self._bitwise_or_expression()
             operands.append(right)
-            operators.append(operator.type)
-            operator_tokens.append(operator)
-            syntax_tokens.append(syntax_token)
+            operators.append(operator)
+            operator_tokens.append(token)
 
         if not operators:
             return operands[0]
@@ -635,7 +633,7 @@ class ExpressionParserMixin(CallableParserMixin, NumericLiteralParserMixin):
             None,
         )
         if invalid_index is not None:
-            token = syntax_tokens[invalid_index]
+            token = operator_tokens[invalid_index]
             raise ParserError(
                 "Only ordered comparison operators can be chained",
                 str(token.type),

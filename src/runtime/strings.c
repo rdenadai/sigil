@@ -241,6 +241,17 @@ uint8_t sigil_string_equals(const sigil_string *left, const sigil_string *right)
            memcmp(left->bytes, right->bytes, (size_t)left->byte_length) == 0;
 }
 
+uint8_t sigil_string_contains(const sigil_string *text, const sigil_string *needle) {
+    uint64_t length = sigil_string_byte_length(text);
+    uint64_t size = sigil_string_byte_length(needle);
+    if (size == 0) return 1;
+    if (size > length) return 0;
+    for (uint64_t index = 0; index <= length - size; ++index) {
+        if (memcmp(text->bytes + index, needle->bytes, (size_t)size) == 0) return 1;
+    }
+    return 0;
+}
+
 uint64_t sigil_string_hash(const sigil_string *value) {
     uint64_t hash = 1469598103934665603ULL;
     if (value == NULL) return 0;

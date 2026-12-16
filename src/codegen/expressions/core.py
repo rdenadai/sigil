@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import ast
+from typing import TYPE_CHECKING, cast
 
 from llvmlite import ir
 
+from src.analyzer.expressions.comparisons import SPECIAL_COMPARISONS
+from src.codegen.expressions.comparisons import emit_membership_or_identity
 from src.analyzer.symbols import FunctionSymbol
 from src.codegen.expressions.effects.frames import EffectAbort
 from src.analyzer.types import (
@@ -38,6 +41,9 @@ from src.lexer.token import TokenKeyword, TokenOperator
 from src.parser.schema import ASTNode, ASTType
 from src.lexer.scanners import decode_char_literal, decode_integer_literal
 from src.codegen.union_typeops import union_member_for_value
+
+if TYPE_CHECKING:
+    from src.codegen.codegen import CodeGenerator
 
 _WIDENING_SCALARS = {BYTE, INT8, INT32, INT64, FLOAT32, FLOAT64}
 
@@ -973,6 +979,8 @@ class CoreCodegenMixin:
             return self._emit_chained_comparison_expression(node)
         if node.type == ASTType.LOGICAL_EXPRESSION:
             operator = (node.value.value if hasattr(node.value, "value") else str(node.value)).lower()
+            if operator in SPECIAL_COMPARISONS:
+                return emit_membership_or_identity(cast("CodeGenerator", self), node, operator)
             left = self._emit_expression(node.children[0])
             if node.children[0].type == ASTType.STRING_LITERAL:
                 self._track_expression_temporary(left, STRING)  # type: ignore[attr-defined]

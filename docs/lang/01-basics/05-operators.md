@@ -14,6 +14,10 @@ from left to right, and stop at the first false comparison. Only `<`, `<=`,
 `>`, and `>=` can be chained; equality, membership, and identity comparisons
 remain binary.
 
+Use `in` or `not in` to test membership, for example `2 in [1, 2]` or
+`'é' in 'café'`. Use `is` and `is not` for reference identity or to check
+whether an optional value is `None`.
+
 ```sigil
 fn main() -> None:
     let value: int32 = 10

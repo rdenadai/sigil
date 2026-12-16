@@ -83,6 +83,19 @@ arithmetic representation. Prefix `~` accepts `int8`, `int32`, and `int64`;
 `byte` is intentionally rejected. Postfix updates return the old value, then
 store the checked integer or floating-point increment/decrement.
 
+`in` and `∈` search strings for a substring, lists, sets and arrays for an
+equal element, and maps for an equal key or value. Range membership respects
+the bounds, direction, inclusivity, and step. `not in` negates the result.
+Needles may use the same type as the stored element, a supported numeric
+widening, or promotion into an optional element. Other type combinations
+are rejected during analysis.
+
+`is` compares reference identity for class instances, collections, iterators
+and ranges. It compares equal-typed primitive values by value. `x is None`
+checks for absence when `x` is optional; a non-optional, non-`None` value is
+never `None`. `is not` negates the result. Other identity comparisons are
+rejected during analysis.
+
 Ternaries evaluate only their selected branch. Branches must produce one
 representable result type after existing numeric promotion; `none` and
 `Union[...]` results are rejected. Generic Union lowering and heterogeneous

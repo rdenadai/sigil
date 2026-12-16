@@ -6,6 +6,12 @@ import ast
 from copy import deepcopy
 from src.analyzer.base import LITERAL_TYPES, AnalyzerBase
 from src.analyzer.conversions import stores_elements, stores_key
+from src.analyzer.expressions.comparisons import (
+    IDENTITY_OPERATORS,
+    MEMBERSHIP_OPERATORS,
+    membership_targets,
+    supports_identity,
+)
 from src.analyzer.expressions.numeric_literals import NumericLiteralAnalyzerMixin
 from src.lexer.scanners import decode_char_literal, decode_string_value
 from src.analyzer.expressions.members import MemberExpressionAnalyzerMixin
@@ -317,13 +323,17 @@ class ExpressionAnalyzerMixin(
             if left != right and not (left == COMPLEX and right in numeric or right == COMPLEX and left in numeric):
                 self._raise_error(f"Cannot compare {left} with {right}", node, TypeMismatchError, code="E0300")
             return BOOL
-        if operator == "in":
-            if not self._is_membership(left, right):
+        if operator in MEMBERSHIP_OPERATORS:
+            if not membership_targets(left, right):
                 self._raise_error(
                     f"Cannot check membership of {left} in {right}", node, TypeMismatchError, code="E0300"
                 )
             return BOOL
-        if operator in {"is", "is not"}:
+        if operator in IDENTITY_OPERATORS:
+            if not supports_identity(left, right):
+                self._raise_error(
+                    f"Cannot compare identity of {left} with {right}", node, TypeMismatchError, code="E0300"
+                )
             return BOOL
         if operator in {"<", "<=", ">", ">="}:
             if left != right or left not in integers | {FLOAT32, FLOAT64}:
@@ -371,19 +381,6 @@ class ExpressionAnalyzerMixin(
             if left == INT64:
                 return FLOAT64
         return left
-
-    def _is_membership(self, item: SemanticType, container: SemanticType) -> bool:
-        from src.analyzer.types import ArrayType, CollectionType, MapType, RangeType
-
-        if container == STRING:
-            return item == STRING
-        if isinstance(container, (CollectionType, ArrayType)):
-            return can_assign(container.element, item)
-        if isinstance(container, MapType):
-            return can_assign(container.key, item) or can_assign(container.value, item)
-        if isinstance(container, RangeType):
-            return can_assign(container.element, item)
-        return False
 
     def _visit_LogicalExpression(self, node: ASTNode) -> ASTNode:
         return self._visit_BinaryExpression(node)
