@@ -429,27 +429,17 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
         self._record_type(node, symbol.type)
 
     def _visit_function_body(self, node: ASTNode) -> None:
+        previous_snapshot = self._function_integer_snapshot
+        writes: dict[int, tuple[VariableSymbol, int | None]] = {}
+        self._function_integer_snapshot = (self.current_scope, writes)
         self._function_body_stack.append(node)
-        try:
-            self._visit_function_body_inner(node)
-        finally:
-            self._function_body_stack.pop()
-
-    def _visit_function_body_inner(self, node: ASTNode) -> None:
-        visible: dict[int, VariableSymbol] = {}
-        scope = self.current_scope
-        while scope is not None:
-            for symbol in scope.symbols.values():
-                if isinstance(symbol, VariableSymbol):
-                    visible[id(symbol)] = symbol
-            if scope.enclosing_scope is None:
-                break
-            scope = scope.enclosing_scope
-        values = [(symbol, symbol.compile_time_integer) for symbol in visible.values()]
         try:
             self._analyze_function_body(node)
         finally:
-            for symbol, value in values:
+            self._function_body_stack.pop()
+            self._function_integer_snapshot = previous_snapshot
+            # A nested body restores its own writes without adding them to the parent's snapshot.
+            for symbol, value in writes.values():
                 symbol.compile_time_integer = value
 
     def _analyze_function_body(self, node: ASTNode) -> None:
@@ -767,7 +757,9 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                 if failures:
                     for index, symbol in enumerate(symbols):
                         values = [failure[index] for failure in failures]
-                        symbol.compile_time_integer = values[0] if all(value == values[0] for value in values) else None
+                        self._set_compile_time_integer(
+                            symbol, values[0] if all(value == values[0] for value in values) else None
+                        )
                 previous_scope = self.current_scope
                 self._enter_scope()
                 if clause.value is not None:
@@ -788,7 +780,9 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                 if caught_states or failures:
                     for index, symbol in enumerate(symbols):
                         values = [success[index], *(state[index] for state in caught_states + failures)]
-                        symbol.compile_time_integer = values[0] if all(value == values[0] for value in values) else None
+                        self._set_compile_time_integer(
+                            symbol, values[0] if all(value == values[0] for value in values) else None
+                        )
                 previous_finally = self._in_finally
                 previous_catch_depth = self._finally_catch_depth
                 self._in_finally = True
@@ -823,7 +817,9 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
         if caught_states:
             for index, symbol in enumerate(symbols):
                 values = [success[index], *(state[index] for state in caught_states)]
-                symbol.compile_time_integer = values[0] if all(value == values[0] for value in values) else None
+                self._set_compile_time_integer(
+                    symbol, values[0] if all(value == values[0] for value in values) else None
+                )
         self._record_type(node, NONE)
 
     def _analyze_catch_pattern(self, pattern: ASTNode, error_type: SemanticType) -> dict[str, SemanticType]:
@@ -925,7 +921,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                 self._constructor_explicit_fields = set(explicit_initial)
                 self._receiver_aliases = dict(aliases_initial)
             for symbol, value in zip(symbols, remaining_values, strict=True):
-                symbol.compile_time_integer = value
+                self._set_compile_time_integer(symbol, value)
             condition = branch.value if branch.type != ASTType.ELSE_STATEMENT else None
             if condition is not None:
                 checked = self._safe_visit(condition)
@@ -969,7 +965,9 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             )
         for index, symbol in enumerate(symbols):
             values = [outcome[index] for outcome in outcomes]
-            symbol.compile_time_integer = values[0] if values and all(value == values[0] for value in values) else None
+            self._set_compile_time_integer(
+                symbol, values[0] if values and all(value == values[0] for value in values) else None
+            )
 
     def _visit_IfStatement(self, node: ASTNode) -> None:
         condition = self._safe_visit(node.value)
@@ -1006,14 +1004,14 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
         )
         if not never_runs:
             for symbol in symbols:
-                symbol.compile_time_integer = None
+                self._set_compile_time_integer(symbol, None)
         self._loop_depth += 1
         try:
             self._visit_scoped_children(node.children)
         finally:
             self._loop_depth -= 1
             for index, symbol in enumerate(symbols):
-                symbol.compile_time_integer = before[index] if never_runs else None
+                self._set_compile_time_integer(symbol, before[index] if never_runs else None)
 
     def _visit_ForStatement(self, node: ASTNode) -> None:
         iterators = node.value if isinstance(node.value, list) else []
@@ -1065,7 +1063,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             self._raise_error("Indexed for requires key and value bindings", node, TypeMismatchError)
         symbols = self._written_constant_symbols(node.children[iterable_index + 1 :])  # type: ignore[attr-defined]
         for symbol in symbols:
-            symbol.compile_time_integer = None
+            self._set_compile_time_integer(symbol, None)
         previous_scope = self.current_scope
         self._enter_scope()
         self._loop_depth += 1
@@ -1080,7 +1078,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
         self._loop_depth -= 1
         self._leave_scope(previous_scope)
         for symbol in symbols:
-            symbol.compile_time_integer = None
+            self._set_compile_time_integer(symbol, None)
 
     def _visit_BreakStatement(self, node: ASTNode) -> None:
         if self._loop_depth == 0:

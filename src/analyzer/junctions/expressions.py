@@ -74,9 +74,9 @@ class JunctionAnalyzerMixin:
                 )
                 for symbol, original in zip(symbols, before, strict=True):
                     if skipped:
-                        symbol.compile_time_integer = original
+                        self._set_compile_time_integer(symbol, original)  # type: ignore[attr-defined]
                     elif literal is None and symbol.compile_time_integer != original:
-                        symbol.compile_time_integer = None
+                        self._set_compile_time_integer(symbol, None)  # type: ignore[attr-defined]
         if isinstance(left_type, UnknownType) or isinstance(right_type, UnknownType):
             return self._record_type(node, UnknownType("junction operation operand")) and node
 
@@ -1464,9 +1464,9 @@ class JunctionAnalyzerMixin:
         literal = str(node.value.value).lower() if node.value.type == ASTType.BOOLEAN_LITERAL else None
         for symbol, original in zip(symbols, before, strict=True):
             if literal == "false":
-                symbol.compile_time_integer = original
+                self._set_compile_time_integer(symbol, original)  # type: ignore[attr-defined]
             elif literal != "true" and symbol.compile_time_integer != original:
-                symbol.compile_time_integer = None
+                self._set_compile_time_integer(symbol, None)  # type: ignore[attr-defined]
 
     _visit_ElseIfStatement = _visit_IfStatement
 

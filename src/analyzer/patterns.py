@@ -45,7 +45,7 @@ class PatternAnalyzerMixin(AnalyzerBase):
         outcomes = []
         for arm in node.children:
             for symbol, value in zip(written, fallthrough, strict=True):
-                symbol.compile_time_integer = value
+                self._set_compile_time_integer(symbol, value)
             previous_scope = self.current_scope
             self._enter_scope()
             pattern = arm.children[0]
@@ -78,7 +78,9 @@ class PatternAnalyzerMixin(AnalyzerBase):
             previous_irrefutable = len(arm.children) == 2 and self._is_irrefutable_pattern(pattern)
         for index, symbol in enumerate(written):
             values = [outcome[index] for outcome in outcomes]
-            symbol.compile_time_integer = values[0] if values and all(value == values[0] for value in values) else None
+            self._set_compile_time_integer(
+                symbol, values[0] if values and all(value == values[0] for value in values) else None
+            )
         if (
             node.children
             and node.children[-1].children[0].type != ASTType.WILDCARD_PATTERN

@@ -104,6 +104,22 @@ def test_match_preserves_constant_shared_by_all_outcomes(parse):
     SemanticAnalyzer(ast).analyze()
 
 
+def test_nested_function_restores_enclosing_integer_facts(parse):
+    ast = parse("""let global_size = 3
+fn first() -> None:
+    global_size := 1
+    let size = 3
+    fn nested() -> int32:
+        return size++
+    let (length,) = (size,)
+    let values: array[int32, length] = ![1, 2, 3]
+fn second() -> None:
+    let (length,) = (global_size,)
+    let values: array[int32, length] = ![1, 2, 3]
+""")
+    SemanticAnalyzer(ast).analyze()
+
+
 def test_exact_tuple_record_pattern_can_be_final(parse):
     ast = parse("""record Point:
     x: int32

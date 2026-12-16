@@ -281,7 +281,7 @@ class ExpressionAnalyzerMixin(
                 if before is not None:
                     for symbol, original in zip(variables, before, strict=True):
                         if continuation is False or symbol.compile_time_integer != original:
-                            symbol.compile_time_integer = original if continuation is False else None
+                            self._set_compile_time_integer(symbol, original if continuation is False else None)
                 if index:
                     comparison = self._known_ordered_comparison(previous, current, node.value[index - 1])  # type: ignore[attr-defined]
                     continuation = (
@@ -618,7 +618,9 @@ class ExpressionAnalyzerMixin(
             self._raise_error(f"Cannot assign {right_type} to {symbol.type}", node, TypeMismatchError, code="E0300")
         if isinstance(symbol, VariableSymbol):
             symbol.is_initialized = True
-            symbol.compile_time_integer = self._constant_integer(right) if assignment_operator in {"=", ":="} else None
+            self._set_compile_time_integer(
+                symbol, self._constant_integer(right) if assignment_operator in {"=", ":="} else None
+            )
         self._record_type(node, symbol.type)
         self._convert_storage(right, symbol.type)
         return node

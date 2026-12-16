@@ -120,6 +120,7 @@ class AnalyzerBase(NodeVisitor):
         self.diagnostics: list[SemanticError] = []
         self._function_return_types: list[SemanticType] = []
         self._function_body_stack: list[ASTNode] = []
+        self._function_integer_snapshot: tuple[SymbolTable, dict[int, tuple[VariableSymbol, int | None]]] | None = None
         self._callable_binding_bodies: dict[int, ASTNode] = {}
         self._current_function_name: str | None = None
         self._main_returns_status = False
@@ -1299,6 +1300,17 @@ class AnalyzerBase(NodeVisitor):
 
     def _leave_scope(self, previous_scope: SymbolTable) -> None:
         self.current_scope = previous_scope
+
+    def _set_compile_time_integer(self, symbol: VariableSymbol, value: int | None) -> None:
+        original = symbol.compile_time_integer
+        if original == value:
+            return
+        if self._function_integer_snapshot is not None:
+            scope, writes = self._function_integer_snapshot
+            identity = id(symbol)
+            if identity not in writes and scope.contains_variable(symbol):
+                writes[identity] = (symbol, original)
+        symbol.compile_time_integer = value
 
     def _finish(self) -> AnalysisResult:
         if self.diagnostics:
