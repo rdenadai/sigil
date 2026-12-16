@@ -101,11 +101,30 @@ coverage or a documented, separately owned general ABI restriction; all known
 valid supported-ABI failures must be fixed. Run the full gate below after the
 last code change. This matrix does not narrow the language contract.
 
+### Frame traversal depth
+
+Generated frame `retain` and `release` callbacks defer their children to the
+runtime through `sigil_effect_frame_defer_clone` and
+`sigil_effect_frame_defer_release`. The clone or release that invoked the
+callback finishes that work before it returns, payload children before the
+ancestor, so frame chains do not grow the native stack and a cleanup may run
+another handler safely. Hand-written C callbacks that visit children directly
+stay bounded by the native stack; `tests/test_effect_runtime_depth.py` covers
+both forms.
+Effectful body loops still emit one native frame per iteration, so unbounded
+iteration counts remain a stack limit outside this gate. The
+[stack-bounded dispatch plan](2026-12-15-effects-stack-bounded-dispatch.md)
+tracks that work.
+
 ### Remaining release work
 
 1. Audit semantically valid synchronous compositions against native and ASan
    coverage. For each rejected shape, add a failing case before widening CPS
-   normalization and its emitter. Keep the pure function ABI unchanged.
+   normalization and its emitter. Handler loops with an outer `perform` and
+   `resume` nested in the same `if` are covered by
+   `tests/e2e/effects/cps/collections/boolean/test_handlers.py`, including
+   propagation, multiple resumes, cleanup, and long loops. Keep the pure
+   function ABI unchanged.
 2. Enforce a codegen error for values the existing backend cannot represent
    safely; never emit an executable `unsupported_effect` stub. In particular,
    `union`, including within `Option`, `Result`, or tuples, currently has only

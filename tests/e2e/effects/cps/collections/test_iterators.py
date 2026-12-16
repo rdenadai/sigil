@@ -10,6 +10,267 @@ from tests.e2e.native_harness import E2E_SKIP, run_with_asan
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
 
+def test_staged_clause_reduce_with_effectful_callback(tmp_path: Path) -> None:
+    # docs/examples/04-expert/20-effects.sl: clause callbacks propagate to outer handlers.
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn first() -> int32:
+        ...
+    fn pick(value: int32) -> int32:
+        ...
+    fn second() -> int32:
+        ...
+
+fn add(total: int32, value: int32) -> int32 & {Choice}:
+    return total + perform Choice.pick(value)
+
+fn choose() -> int32 & {Choice}:
+    return perform Choice.first() + 2
+
+fn route() -> int32 & {Choice}:
+    return handle choose():
+        effect Choice.first():
+            let r: Result[int32, PipelineError] = reduce(range(1, 3), 0, add)
+            let x: int32 = resume perform Choice.second()
+            return x + 1
+
+fn main() -> None:
+    let result: int32 = handle route():
+        effect Choice.first() => resume 0
+        effect Choice.pick(value) => resume value
+        effect Choice.second() => resume 10
+    print(result)
+""",
+        "13\n",
+    )
+
+
+@pytest.mark.parametrize(
+    ("expression", "expected"),
+    [("show(reduce(range(1, 3), 0, add))", "3\n12\n"), ("1 + show(reduce(range(1, 3), 0, add))", "3\n13\n")],
+)
+def test_staged_clause_nested_reduce_with_effectful_callback(tmp_path: Path, expression: str, expected: str) -> None:
+    # docs/examples/04-expert/20-effects.sl: nested calls preserve callback operations.
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn first() -> int32:
+        ...
+    fn pick(value: int32) -> int32:
+        ...
+    fn second() -> int32:
+        ...
+
+fn add(total: int32, value: int32) -> int32 & {Choice}:
+    return total + perform Choice.pick(value)
+
+fn show(result: Result[int32, PipelineError]) -> int32:
+    match result:
+        Ok(value) => print(value)
+        _ => print('unexpected')
+    return 0
+
+fn choose() -> int32 & {Choice}:
+    return perform Choice.first() + 2
+
+fn route() -> int32 & {Choice}:
+    return handle choose():
+        effect Choice.first():
+            let value: int32 = EXPRESSION
+            let resumed: int32 = resume perform Choice.second()
+            return value + resumed
+
+fn main() -> None:
+    let result: int32 = handle route():
+        effect Choice.first() => resume 0
+        effect Choice.pick(value) => resume value
+        effect Choice.second() => resume 10
+    print(result)
+""".replace("EXPRESSION", expression),
+        expected,
+    )
+
+
+@pytest.mark.parametrize(
+    ("effects", "callback", "expected", "input_data"),
+    [
+        ("", "return total + value", "3\n13\n", None),
+        (
+            " & {Blocking}",
+            "let text: string = input()\n    print(text)\n    return total + value",
+            "a\nb\n3\n13\n",
+            "a\nb\n",
+        ),
+    ],
+)
+def test_staged_clause_reduce_with_synchronous_callback(
+    tmp_path: Path, effects: str, callback: str, expected: str, input_data: str | None
+) -> None:
+    # docs/examples/04-expert/20-effects.sl: synchronous callbacks remain in evaluation order.
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn first() -> int32:
+        ...
+    fn second() -> int32:
+        ...
+
+fn add(total: int32, value: int32) -> int32EFFECTS:
+    CALLBACK
+
+fn show(result: Result[int32, PipelineError]) -> int32:
+    match result:
+        Ok(value) => print(value)
+        _ => print('unexpected')
+    return 0
+
+fn choose() -> int32 & {Choice}:
+    return perform Choice.first() + 2
+
+fn route() -> int32 & {Choice, Blocking}:
+    return handle choose():
+        effect Choice.first():
+            let r: Result[int32, PipelineError] = reduce(range(1, 3), 0, add)
+            show(r)
+            let x: int32 = resume perform Choice.second()
+            return x + 1
+
+fn main() -> None:
+    let result: int32 = handle route():
+        effect Choice.first() => resume 0
+        effect Choice.second() => resume 10
+    print(result)
+""".replace("CALLBACK", callback).replace("EFFECTS", effects),
+        expected,
+        input_data=input_data,
+    )
+
+
+def test_staged_clause_reduce_mixed_callback_multishot(tmp_path: Path) -> None:
+    # docs/examples/04-expert/20-effects.sl: callback suspension retains the staged clause.
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn first() -> int32:
+        ...
+    fn pick(value: int32) -> int32:
+        ...
+    fn second() -> int32:
+        ...
+
+fn add(total: int32, value: int32) -> int32 & {Choice, Blocking}:
+    let text: string = input()
+    print(text)
+    return total + perform Choice.pick(value)
+
+fn show(result: Result[int32, PipelineError]) -> int32:
+    match result:
+        Ok(value) => print(value)
+        _ => print('unexpected')
+    return 0
+
+fn choose() -> int32 & {Choice}:
+    return perform Choice.first() + 2
+
+fn route() -> int32 & {Choice, Blocking}:
+    return handle choose():
+        effect Choice.first():
+            let r: Result[int32, PipelineError] = reduce(range(1, 2), 0, add)
+            show(r)
+            let x: int32 = resume perform Choice.second()
+            return x + 1
+
+fn main() -> None:
+    let result: int32 = handle route():
+        effect Choice.first() => resume 0
+        effect Choice.pick(value):
+            let left: int32 = resume value
+            let right: int32 = resume value + 9
+            return left + right
+        effect Choice.second() => resume 10
+    print(result)
+""",
+        "once\n1\n10\n26\n",
+        input_data="once\n",
+    )
+
+
+def test_staged_clause_each_with_effectful_callback(tmp_path: Path) -> None:
+    # docs/examples/04-expert/20-effects.sl: each propagates callback operations from clauses.
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn first() -> int32:
+        ...
+    fn pick(value: int32) -> int32:
+        ...
+    fn second() -> int32:
+        ...
+
+fn observe(value: int32) -> None & {Choice}:
+    let picked: int32 = perform Choice.pick(value)
+    print(picked)
+
+fn choose() -> int32 & {Choice}:
+    return perform Choice.first() + 2
+
+fn route() -> int32 & {Choice}:
+    return handle choose():
+        effect Choice.first():
+            let r: Result[None, PipelineError] = each(range(1, 3), observe)
+            let x: int32 = resume perform Choice.second()
+            return x + 1
+
+fn main() -> None:
+    let result: int32 = handle route():
+        effect Choice.first() => resume 0
+        effect Choice.pick(value) => resume value
+        effect Choice.second() => resume 10
+    print(result)
+""",
+        "1\n2\n13\n",
+    )
+
+
+def test_nested_staged_clause_reduce_with_effectful_callback(tmp_path: Path) -> None:
+    # docs/examples/04-expert/20-effects.sl: nested clause bindings retain callback effects.
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn first() -> int32:
+        ...
+    fn pick(value: int32) -> int32:
+        ...
+    fn second() -> int32:
+        ...
+
+fn add(total: int32, value: int32) -> int32 & {Choice}:
+    return total + perform Choice.pick(value)
+
+fn choose() -> int32 & {Choice}:
+    return perform Choice.first() + 2
+
+fn route() -> int32 & {Choice}:
+    return handle choose():
+        effect Choice.first():
+            if true:
+                let r: Result[int32, PipelineError] = reduce(range(1, 3), 0, add)
+                let x: int32 = resume perform Choice.second()
+                return x + 1
+            return 0
+
+fn main() -> None:
+    let result: int32 = handle route():
+        effect Choice.first() => resume 0
+        effect Choice.pick(value) => resume value
+        effect Choice.second() => resume 10
+    print(result)
+""",
+        "13\n",
+    )
+
+
 def test_effectful_reduce_callback_resumes_each_item(tmp_path: Path) -> None:
     # docs/examples/04-expert/20-effects.sl: terminal callbacks propagate effects.
     run_with_asan(

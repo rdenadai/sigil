@@ -9,6 +9,7 @@ from src.codegen.expressions.effects.cps import RuntimeCPSCodegenMixin
 from src.codegen.expressions.effects.cps.flow import LinearCPSCodegenMixin
 from src.codegen.expressions.effects.cps.managed import ManagedCPSCodegenMixin
 from src.codegen.expressions.effects.cps.none import NoneCPSCodegenMixin
+from src.codegen.expressions.effects.worklist import CLONE, RELEASE
 from src.parser.schema import ASTNode, ASTType
 
 
@@ -61,21 +62,13 @@ class EffectStepCodegenMixin(
             recursive = self._emit_recursive_managed_handle(node, propagate_clause=clause_propagates)
             if recursive is not None:
                 return recursive
-            if len(node.children) > 2:
-                return None
-            managed = self._emit_managed_runtime_handle(node)
-            if managed is not None:
-                return managed
-            if self._runtime_cps_may_suspend(computation):
+            if len(node.children) > 2 or self._runtime_cps_may_suspend(computation):
                 return None
             return self._emit_done_effect_handle(node)
         if self._cps_managed_result_type(result_type):
             recursive = self._emit_recursive_managed_handle(node, propagate_clause=clause_propagates)
             if recursive is not None:
                 return recursive
-            managed = self._emit_managed_runtime_handle(node)
-            if managed is not None:
-                return managed
             return None if self._runtime_cps_may_suspend(computation) else self._emit_done_effect_handle(node)
         if self._llvm_type(result_type) != ir.IntType(32):
             return (
@@ -88,13 +81,15 @@ class EffectStepCodegenMixin(
             )
         if any(self._cps_clause_forwards_perform(clause) for clause in node.children[1:]):
             return self._emit_recursive_runtime_handle(node, propagate_clause=True)
-        recursive = self._emit_recursive_runtime_handle(node) if self._runtime_cps_may_suspend(computation) else None
+        recursive = (
+            self._emit_recursive_runtime_handle(node, propagate_clause=clause_propagates)
+            if clause_propagates or self._runtime_cps_may_suspend(computation)
+            else None
+        )
         if recursive is not None:
             return recursive
         if len(node.children) != 2:
-            if any(len(clause.children) > 1 for clause in node.children[1:]):
-                return self._emit_recursive_runtime_handle(node)
-            return self._emit_multi_clause_runtime_handle(node)
+            return self._emit_recursive_runtime_handle(node)
         clause = node.children[1]
         if not clause.children:
             return None
@@ -622,14 +617,13 @@ class EffectStepCodegenMixin(
             self._builder = ir.IRBuilder(retain_fn.append_basic_block("entry"))
             parent = self._builder.bitcast(retain_fn.args[0], payload_type.as_pointer())
             child_slot = self._builder.gep(parent, (zero, zero), inbounds=True)
-            child = self._builder.load(child_slot)
-            self._builder.store(self._builder.call(clone, (child,)), child_slot)
+            self._emit_cps_frame_actions([(self._builder.load(child_slot), child_slot, CLONE)])
             self._builder.ret_void()
 
             self._builder = ir.IRBuilder(release_fn.append_basic_block("entry"))
             parent = self._builder.bitcast(release_fn.args[0], payload_type.as_pointer())
             child_slot = self._builder.gep(parent, (zero, zero), inbounds=True)
-            self._builder.call(release, (self._builder.load(child_slot),))
+            self._emit_cps_frame_actions([(self._builder.load(child_slot), None, RELEASE)])
             self._builder.ret_void()
 
             self._builder = ir.IRBuilder(resume_fn.append_basic_block("entry"))

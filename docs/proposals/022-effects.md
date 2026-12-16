@@ -69,9 +69,10 @@ fn main() -> None:
 short clause, `=> resume value` means `return resume value`. `abort value` is
 terminal: it exits the entire `handle` immediately and requires a value
 compatible with the handled computation's return type. It cannot be followed
-by another resume. `return` inside a handler clause exits that clause, not the
-surrounding function. A handler without a perform returns its computation's
-ordinary result. A `handle` used as a statement discards that result.
+by another resume. `return abort value` means the same as `abort value`.
+`return` inside a handler clause exits that clause, not the surrounding
+function. A handler without a perform returns its computation's ordinary
+result. A `handle` used as a statement discards that result.
 
 ## Semantics
 
@@ -275,6 +276,17 @@ Lowering still selects supported AST shapes rather than covering every valid
 synchronous computation. The synchronous effects gate covers types with a
 supported clone-safe native value ABI. Handler-clause loops whose body resumes
 synchronously run iteratively, so long loops do not exhaust the native stack.
+A handler keeps its pending resumes on the heap, so a long loop may use
+`finally`, call other functions, forward operations, and suspend without
+exhausting the native stack. Two forms still keep native frames: a clause loop
+that resumes while the computation itself loops, and long runs of iterations
+that do not perform. The last one completes 50,000 iterations with the default
+8 MiB stack but overflows at 200,000. The
+[stack-bounded dispatch plan](../plans/2026-12-15-effects-stack-bounded-dispatch.md)
+continues that work. A request that the clause has finished with, because it
+returned a `resume`, runs its `finally` when its resume completes or when the
+handler suspends to an outer handler, whichever comes first. A clause with code
+left to run keeps its request until that code completes.
 Calls through mutable callable bindings
 that may be reassigned currently require explicit arguments: the compiler
 conservatively rejects omitted defaults rather than using a stale target's
