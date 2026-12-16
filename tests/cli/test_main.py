@@ -27,6 +27,7 @@ def patch_toolchain(monkeypatch: pytest.MonkeyPatch, calls: list[list[str]] | No
         return SimpleNamespace(returncode=0, stdout="", stderr="")
 
     monkeypatch.setattr(main_module, "run_command", fake_run_command)
+    monkeypatch.setattr(main_module, "runtime_inputs", lambda: ["prebuilt.o"])
 
 
 def test_missing_file_returns_error_on_stderr(

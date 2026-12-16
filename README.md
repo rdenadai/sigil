@@ -102,7 +102,8 @@ Use the [`bin/sigilc`](bin/sigilc) wrapper, or `uv run python -m src.main`
 directly. The wrapper runs from the checkout root; direct invocation resolves
 relative source paths from the current directory. Build artifacts default to
 `build/` next to the source file. A relative `--build-dir` also resolves from
-the source file's directory.
+the source file's directory. On POSIX, native builds reuse C runtime objects
+in `.sigil-runtime/` inside the build directory.
 
 See the [example index](docs/examples/README.md) for runnable examples and
 examples that demonstrate reserved syntax.

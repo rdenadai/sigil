@@ -53,7 +53,7 @@ RUNTIME_SOURCES = (
 
 
 def runtime_inputs() -> list[str]:
-    """Returns the runtime files to pass to the C compiler when linking."""
+    """Return the C runtime sources; tests can supply prebuilt objects instead."""
     runtime_dir = Path(__file__).with_name("runtime")
     return [str(runtime_dir / source) for source in RUNTIME_SOURCES]
 
@@ -67,7 +67,9 @@ def c_compiler() -> str:
     return "cc"
 
 
-def run_command(command: list[str], capture_output: bool = True, timeout: int = 60, check: bool = True):
+def run_command(
+    command: list[str], capture_output: bool = True, timeout: int = 60, check: bool = True
+) -> subprocess.CompletedProcess[str]:
     """Run a subprocess with captured output and timeout defaults."""
     try:
         result = subprocess.run(
@@ -317,7 +319,15 @@ def main():
         output_ll = opt_ll_path
 
     run_command(["llc", str(output_ll), "-filetype=obj", "-o", str(obj_path)], timeout=60)
-    link_command = [c_compiler(), str(obj_path), *runtime_inputs()]
+    from src.runtime_build import cached_runtime_inputs
+
+    compiler = c_compiler()
+    try:
+        runtime_objects = cached_runtime_inputs(runtime_inputs(), build_dir, compiler, run_command)
+    except OSError as error:
+        print(f"Error preparing C runtime: {error}", file=sys.stderr)
+        return 1
+    link_command = [compiler, str(obj_path), *runtime_objects]
     if sys.platform.startswith("linux"):
         link_command.append("-no-pie")
     link_command.extend(["-o", str(exec_path)])
