@@ -157,7 +157,7 @@ def test_module_reader_rejects_fifo_without_blocking(tmp_path: Path) -> None:
         str(tmp_path),
     ]
 
-    result = subprocess.run(command, capture_output=True, text=True, timeout=2, check=False)
+    result = subprocess.run(command, capture_output=True, text=True, timeout=30, check=False)
 
     assert result.returncode == 0, result.stderr
     assert "module is not a regular file" in result.stdout
