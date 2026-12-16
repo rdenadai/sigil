@@ -2,26 +2,84 @@
 
 **Status: implemented.** See [SEP-018](../../proposals/018-result-and-try.md).
 
-`Result[T, E]` represents either a successful `T` or an error `E`. A `try`
-expression unwraps success and propagates failure to the surrounding function.
-`try:` blocks can recover matching `Err` values and always run their `finally`
-block.
-`return` is not allowed inside `finally`; return from the protected block or a
-`catch` instead, and cleanup still runs. Handler-clause `abort` is also invalid
-inside `finally`.
-This makes failure explicit in a function's return type rather than relying on
-an implicit exception channel.
+Use `Result[T, E]` when a function can produce either a successful value of
+type `T` or an error of type `E`. `Ok(value)` and `Err(reason)` tell the caller
+which happened. Zero can be a normal value in one function and invalid input
+in another; it does not need to double as an error code.
+
+## Pass an Error Back to the Caller
 
 ```sigil
-fn parse_count(text: string) -> Result[int32, string]:
-    return Ok(1)
+fn validate_quantity(quantity: int32) -> Result[int32, string]:
+    if quantity < 1:
+        return Err('quantity must be positive')
+    return Ok(quantity)
 
-fn main() -> Result[int32, string]:
-    let count = try parse_count('1')
-    return Ok(count)
+fn with_spare(quantity: int32) -> Result[int32, string]:
+    let valid = try validate_quantity(quantity)
+    if valid == 2147483647:
+        return Err('no room for a spare item')
+    return Ok(valid + 1)
 ```
 
-The corpus program covers constructors, propagation, Result patterns, handlers,
-and `finally`: [`17-result-and-try.sl`](../../examples/03-advanced/17-result-and-try.sl).
+`with_spare(2)` gets `Ok(2)` from validation. `try` unwraps it to `2`, so
+the function can add a spare and return `Ok(3)`. For `with_spare(0)`, `try`
+returns the validation error from `with_spare` before the addition. This is
+why `with_spare` must be able to return a compatible `Result`.
+
+The largest `int32`, `2147483647`, passes validation but leaves no room for
+another item. `with_spare` returns its own `Err` before adding: overflowing an
+integer would stop the program, and `try` only handles a returned `Result`.
+
+## Recover Locally or Inspect the Result
+
+Use `try:` and `catch` when this function can decide what to do about an error.
+Here a rejected quantity falls back to zero:
+
+```sigil
+fn quantity_or_zero(quantity: int32) -> Result[int32, string]:
+    try:
+        return Ok(try validate_quantity(quantity))
+    catch Err(error):
+        return Ok(0)
+    finally:
+        print('finished')
+```
+
+`quantity_or_zero(2)` keeps the valid quantity and returns `Ok(2)`.
+`quantity_or_zero(0)` catches the validation error and returns `Ok(0)`.
+The `finally` block runs before either return completes. Put cleanup there and
+return from the `try` or `catch` body; `finally` cannot contain `return` or
+handler-clause `abort`.
+
+Run [`17-result-and-try.sl`](../../examples/03-advanced/17-result-and-try.sl)
+to see both `with_spare` errors and how `quantity_or_zero` handles success
+and recovery:
+
+```text
+quantity: 3
+error: quantity must be positive
+error: no room for a spare item
+finished
+quantity: 2
+finished
+quantity: 0
+```
+
+Use [pattern matching](../02-intermediate/07-match.md) to inspect a `Result`
+without propagating it. In the
+[temperature monitor](../temperature-monitor.md#3-validate-each-sensor-reading),
+`main() -> None` handles each result inside its loop:
+
+```sigil
+    for reading in readings:
+        match validate(reading):
+            Ok(valid) => report_alert(valid)
+            Err(reason) => print(reason)
+            _ => print('Unexpected validation result')
+```
+
+That choice makes the difference between logging one bad reading and
+returning early from the whole batch.
 
 [Previous: Protocols](02-protocols.md) | [Advanced](README.md) | Next: [Junctions](04-junctions.md)

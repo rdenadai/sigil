@@ -36,10 +36,11 @@ fn main() -> None:
     let nested_counters: any[all[Counter], Counter] = any(all(Counter(1), Counter(2)), Counter(3))
 
     print(any_positive(candidates))  # true
+    let failing_requirements: all[int32] = all(1, -2, 3)
+    print(all_positive(failing_requirements))  # false
     print(all_positive(requirements))  # true
     if candidates > 0:
         print(candidates)  # any(1, 3)
-    let failing_requirements: all[int32] = all(1, -2, 3)
     if failing_requirements > 0:
         print(failing_requirements)
     else:
