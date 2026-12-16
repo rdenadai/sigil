@@ -45,7 +45,7 @@ fn main() -> None:
     )
 
 
-@pytest.mark.parametrize("iterations", [3, 100000])
+@pytest.mark.parametrize("iterations", [3, 200000])
 def test_clause_steps_around_resume_keep_their_order(tmp_path: Path, iterations: int) -> None:
     # docs/examples/04-expert/20-effects.sl: code after a resume runs once per completion.
     run_with_asan(
@@ -77,7 +77,7 @@ fn main() -> None:
     )
 
 
-@pytest.mark.parametrize("iterations", [3, 100000])
+@pytest.mark.parametrize("iterations", [3, 200000])
 def test_calls_in_the_computation_do_not_limit_depth(tmp_path: Path, iterations: int) -> None:
     # docs/examples/04-expert/20-effects.sl: callable values and effectful helpers share the handler.
     run_with_asan(

@@ -21,29 +21,6 @@ class ClauseFlowCPSCodegenMixin(ClauseLoopCPSCodegenMixin, ClauseCallCPSCodegenM
             and can_assign(expected_type, argument_type)
         )
 
-    def _cps_finish_scalar_handler(self, action, resume_with, result_type, outcome_type, request, release):
-        result = (
-            resume_with(action.children[0])
-            if action.type == ASTType.RESUME_EXPRESSION
-            else self._cps_resume_value(action.children[0], result_type)
-            if action.type == ASTType.ABORT_EXPRESSION
-            else self._emit_none_clause_result(action)
-        )
-        returned = action.children[0] if action.type == ASTType.ABORT_EXPRESSION else action
-        if action.type != ASTType.RESUME_EXPRESSION and result.type != self._llvm_type(result_type):
-            result = self._coerce_option_payload(result, result_type, source_type=self._node_semantic_type(returned))
-        if (
-            action.type != ASTType.RESUME_EXPRESSION
-            and self._cps_owned_value_type(result_type)
-            and self._effect_value_is_borrowed_as(returned, result_type)
-        ):
-            self._retain_managed(result, result_type)
-        self._builder.call(release, (request,))
-        outcome = ir.Constant(outcome_type, None)
-        if action.type == ASTType.ABORT_EXPRESSION:
-            outcome = self._builder.insert_value(outcome, ir.Constant(ir.IntType(8), 2), 0)
-        self._builder.ret(self._builder.insert_value(outcome, result, 1))
-
     def _cps_clause_conditional_arms(self, statement, remainder=()):
         arms = self._cps_conditional_arms(statement)
         if arms is not None and remainder and not arms[1].children:
@@ -80,43 +57,6 @@ class ClauseFlowCPSCodegenMixin(ClauseLoopCPSCodegenMixin, ClauseCallCPSCodegenM
                 return False
         return True
 
-    def _cps_clause_emit_conditional(
-        self, statement, runner, resume_with, result_type, outcome_type, request, release, remainder=()
-    ):
-        arms = self._cps_clause_conditional_arms(statement, remainder)
-        taken = runner.append_basic_block("clause_taken")
-        skipped = runner.append_basic_block("clause_skipped")
-        self._builder.cbranch(self._emit_expression(arms[0].value), taken, skipped)
-        for arm, block in zip(arms, (taken, skipped), strict=True):
-            self._builder.position_at_end(block)
-            saved_locals, saved_types = self._locals, self._local_semantic_types
-            self._locals, self._local_semantic_types = dict(saved_locals), dict(saved_types)
-            try:
-                if len(arm.children) == 1 and arm.children[0].type == ASTType.CONDITIONAL_STATEMENT:
-                    self._cps_clause_emit_conditional(
-                        arm.children[0], runner, resume_with, result_type, outcome_type, request, release
-                    )
-                    continue
-                for declaration in arm.children[:-1]:
-                    if declaration.type not in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}:
-                        self._cps_clause_step(declaration, resume_with)
-                        continue
-                    initial = declaration.children[0]
-                    value = (
-                        resume_with(initial.children[0])
-                        if initial.type == ASTType.RESUME_EXPRESSION
-                        else self._emit_expression(initial)
-                    )
-                    local = self._entry_alloca(value.type, declaration.value.name)
-                    self._builder.store(value, local)
-                    self._locals[declaration.value.name] = local
-                    self._local_semantic_types[declaration.value.name] = result_type
-                terminal = arm.children[-1]
-                action = terminal.children[0] if terminal.type == ASTType.RETURN_STATEMENT else terminal
-                self._cps_finish_scalar_handler(action, resume_with, result_type, outcome_type, request, release)
-            finally:
-                self._locals, self._local_semantic_types = saved_locals, saved_types
-
     def _cps_clause_branch_step_supported(self, statement, result_type, operation_type):
         if statement.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION} and statement.children:
             initial = statement.children[0]
@@ -137,97 +77,12 @@ class ClauseFlowCPSCodegenMixin(ClauseLoopCPSCodegenMixin, ClauseCallCPSCodegenM
             and self._handle_computation_is_pure(statement)
         )
 
-    def _cps_clause_scalar_match(self, statement, result_type, operation_type):
-        if statement.type == ASTType.RETURN_STATEMENT and statement.children:
-            statement = statement.children[0]
-        return (
-            statement.type in {ASTType.MATCH_STATEMENT, ASTType.MATCH_EXPRESSION}
-            and self._cps_scalar_type(result_type)
-            and self._cps_scalar_type(self._node_semantic_type(statement.value))
-            and self._handle_computation_is_pure(statement.value)
-            and bool(statement.children)
-            and all(
-                arm.children[0].type in {ASTType.BOOLEAN_LITERAL, ASTType.INTEGER_LITERAL, ASTType.WILDCARD_PATTERN}
-                and (
-                    len(arm.children) == 2
-                    or len(arm.children) == 3
-                    and self._handle_computation_is_pure(arm.children[1])
-                )
-                and (
-                    arm.children[-1].type == ASTType.RESUME_EXPRESSION
-                    and self._cps_clause_value_supported(arm.children[-1].children[0], operation_type)
-                    or arm.children[-1].type == ASTType.ABORT_EXPRESSION
-                    and self._node_semantic_type(arm.children[-1].children[0]) == result_type
-                    and self._handle_computation_is_pure(arm.children[-1].children[0])
-                    or self._handle_computation_is_pure(arm.children[-1])
-                    and (
-                        self._node_semantic_type(arm.children[-1]) == NONE
-                        or self._cps_scalar_type(self._node_semantic_type(arm.children[-1]))
-                        or statement.type == ASTType.MATCH_STATEMENT
-                        and arm.children[-1].type == ASTType.CALL_EXPRESSION
-                        and self._cps_supported_operation_result(self._node_semantic_type(arm.children[-1]))
-                    )
-                )
-                for arm in statement.children
-            )
-        )
-
     def _cps_clause_return_match(self, statement):
         return (
             statement.type == ASTType.RETURN_STATEMENT
             and bool(statement.children)
             and statement.children[0].type == ASTType.MATCH_EXPRESSION
         )
-
-    def _cps_clause_emit_match(self, statement, runner, resume_with, request, release):
-        return_result = self._cps_clause_return_match(statement)
-        if return_result:
-            statement = statement.children[0]
-        subject = self._emit_expression(statement.value)
-        done = runner.append_basic_block("clause_match_done") if not return_result else None
-        has_fallthrough = False
-        subject_type = self._node_semantic_type(statement.value)
-        for arm in statement.children:
-            matched = runner.append_basic_block("clause_match_arm")
-            skipped = runner.append_basic_block("clause_match_next")
-            self._builder.cbranch(self._emit_match_pattern(arm.children[0], subject, subject_type), matched, skipped)
-            self._builder.position_at_end(matched)
-            if len(arm.children) == 3:
-                passed = runner.append_basic_block("clause_match_guard")
-                self._builder.cbranch(self._emit_expression(arm.children[1]), passed, skipped)
-                self._builder.position_at_end(passed)
-            action = arm.children[-1]
-            if action.type == ASTType.ABORT_EXPRESSION:
-                self._cps_finish_scalar_handler(
-                    action,
-                    resume_with,
-                    self._node_semantic_type(action.children[0]),
-                    runner.function_type.return_type,
-                    request,
-                    release,
-                )
-                self._builder.position_at_end(skipped)
-                continue
-            elif action.type == ASTType.RESUME_EXPRESSION:
-                value = resume_with(action.children[0])
-            else:
-                value = self._emit_expression(action)
-            if return_result:
-                self._builder.call(release, (request,))
-                self._builder.ret(
-                    self._builder.insert_value(ir.Constant(runner.function_type.return_type, None), value, 1)
-                )
-            elif not self._builder.block.is_terminated:
-                if action.type == ASTType.CALL_EXPRESSION:
-                    self._release_managed(value, self._node_semantic_type(action))
-                self._builder.branch(done)
-                has_fallthrough = True
-            self._builder.position_at_end(skipped)
-        self._builder.unreachable()
-        if done is not None:
-            self._builder.position_at_end(done)
-            if not has_fallthrough:
-                self._builder.unreachable()
 
     def _cps_clause_binding_supported(self, statement, result_type, operation_type):
         initial = statement.children[0]
@@ -244,22 +99,6 @@ class ClauseFlowCPSCodegenMixin(ClauseLoopCPSCodegenMixin, ClauseCallCPSCodegenM
             and self._handle_computation_is_pure(initial)
         )
 
-    def _cps_clause_emit_loop(self, statement, runner, resume_with):
-        previous_resume = getattr(self, "_active_cps_resume", None)
-        self._active_cps_resume = resume_with
-        try:
-            self._emit_for(statement, runner.name)
-        finally:
-            self._active_cps_resume = previous_resume
-
-    def _cps_clause_step_before_end(self, statement, clause):
-        return statement is not clause.children[-1] and (
-            statement.type in {ASTType.CALL_EXPRESSION, ASTType.RESUME_EXPRESSION}
-            or self._effect_list_append_is_pure(statement)
-            or self._cps_clause_scalar_assignment(statement)
-            or self._cps_clause_pure_assert(statement)
-        )
-
     def _cps_clause_step(self, statement, resume_with):
         if statement.type == ASTType.RESUME_EXPRESSION:
             value = resume_with(statement.children[0])
@@ -268,6 +107,10 @@ class ClauseFlowCPSCodegenMixin(ClauseLoopCPSCodegenMixin, ClauseCallCPSCodegenM
             self._emit_assignment(statement)
         elif statement.type == ASTType.ASSERT_STATEMENT:
             self._emit_assert(statement)
+        elif statement.type == ASTType.FOR_STATEMENT:
+            self._emit_for(statement, self._builder.function.name)
+        elif statement.type == ASTType.LOOP_STATEMENT:
+            self._emit_loop(statement, self._builder.function.name)
         else:
             value = self._emit_expression(statement)
             self._release_managed(value, self._node_semantic_type(statement))
@@ -324,10 +167,14 @@ class ClauseFlowCPSCodegenMixin(ClauseLoopCPSCodegenMixin, ClauseCallCPSCodegenM
                 if not self._cps_clause_call_statement_supported(statement):
                     return False
             elif statement.type == ASTType.FOR_STATEMENT:
-                if not self._cps_clause_loop_flow_supported(statement, clause, bound):
+                if not self._cps_clause_native_loop(statement) and not self._cps_clause_loop_flow_supported(
+                    statement, clause, bound
+                ):
                     return False
             elif statement.type == ASTType.LOOP_STATEMENT:
-                if not self._cps_clause_condition_loop_supported(statement, clause, bound):
+                if not self._cps_clause_native_loop(statement) and not self._cps_clause_condition_loop_supported(
+                    statement, clause, bound
+                ):
                     return False
             elif statement.type == ASTType.RESUME_EXPRESSION:
                 if not statement.children or not self._handle_computation_is_pure(statement.children[0]):

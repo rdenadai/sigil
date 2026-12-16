@@ -62,21 +62,13 @@ class EffectStepCodegenMixin(
             recursive = self._emit_recursive_managed_handle(node, propagate_clause=clause_propagates)
             if recursive is not None:
                 return recursive
-            if len(node.children) > 2:
-                return None
-            managed = self._emit_managed_runtime_handle(node)
-            if managed is not None:
-                return managed
-            if self._runtime_cps_may_suspend(computation):
+            if len(node.children) > 2 or self._runtime_cps_may_suspend(computation):
                 return None
             return self._emit_done_effect_handle(node)
         if self._cps_managed_result_type(result_type):
             recursive = self._emit_recursive_managed_handle(node, propagate_clause=clause_propagates)
             if recursive is not None:
                 return recursive
-            managed = self._emit_managed_runtime_handle(node)
-            if managed is not None:
-                return managed
             return None if self._runtime_cps_may_suspend(computation) else self._emit_done_effect_handle(node)
         if self._llvm_type(result_type) != ir.IntType(32):
             return (
@@ -97,9 +89,7 @@ class EffectStepCodegenMixin(
         if recursive is not None:
             return recursive
         if len(node.children) != 2:
-            if any(len(clause.children) > 1 for clause in node.children[1:]):
-                return self._emit_recursive_runtime_handle(node)
-            return self._emit_multi_clause_runtime_handle(node)
+            return self._emit_recursive_runtime_handle(node)
         clause = node.children[1]
         if not clause.children:
             return None

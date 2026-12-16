@@ -20,6 +20,8 @@ class ClauseConditionCPSCodegenMixin:
                     action.children[0]
                 ) == operation_type and self._handle_computation_is_pure(action.children[0])
             return self._node_semantic_type(action) == signature.returns and self._handle_computation_is_pure(action)
+        if len(statements) == 1 and statements[0].type == ASTType.ABORT_EXPRESSION:
+            return self._cps_clause_value_supported(statements[0].children[0], signature.returns)
         branch = ASTNode(ASTType.HANDLER_CLAUSE, clause.value, list(statements), clause.token, dict(clause.metadata))
         branch.metadata.pop("cps_clause_statements", None)
         branch.metadata["cps_bound_names"] = bound
@@ -41,7 +43,8 @@ class ClauseConditionCPSCodegenMixin:
             ):
                 return False
         prefix = all(
-            self._cps_clause_perform_binding_supported(statement)
+            self._cps_clause_discarded_or_bound_resume(statement)
+            or self._cps_clause_perform_binding_supported(statement)
             or self._cps_clause_pure_binding(statement)
             or self._cps_clause_pure_step(statement)
             for statement in statements[:position]
@@ -82,6 +85,15 @@ class ClauseConditionCPSCodegenMixin:
             )
         )
 
+    def _cps_clause_discarded_or_bound_resume(self, statement):
+        declares = statement.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}
+        resumed = statement.children[0] if declares and statement.children else statement
+        return (
+            resumed.type == ASTType.RESUME_EXPRESSION
+            and bool(resumed.children)
+            and self._handle_computation_is_pure(resumed.children[0])
+        )
+
     def _emit_cps_clause_stage(self, statements, runner, request, layouts, *, owns_request, **options):
         while statements:
             statement = statements[0]
@@ -89,11 +101,8 @@ class ClauseConditionCPSCodegenMixin:
                 kind = self._emit_cps_clause_pure_binding(statement)
                 if self._cps_owned_value_type(kind):
                     options["owned_names"] = options.get("owned_names", frozenset()) | {statement.value.name}
-            elif self._cps_clause_scalar_assignment(statement):
-                self._emit_assignment(statement)
-            elif statement.type == ASTType.CALL_EXPRESSION and self._handle_computation_is_pure(statement):
-                value = self._emit_expression(statement)
-                self._release_managed(value, self._node_semantic_type(statement))
+            elif self._cps_clause_pure_step(statement):
+                self._cps_clause_step(statement, None)
             else:
                 break
             statements = statements[1:]
@@ -102,13 +111,7 @@ class ClauseConditionCPSCodegenMixin:
                 statements, runner, request, layouts, owns_request=owns_request, **options
             )
         arms = self._cps_conditional_arms(statements[0])
-        if all(
-            self._cps_clause_scalar_assignment(child)
-            or child.type == ASTType.CALL_EXPRESSION
-            and self._handle_computation_is_pure(child)
-            for arm in arms
-            for child in arm.children
-        ):
+        if all(self._cps_clause_pure_step(child) for arm in arms for child in arm.children):
             taken = self._builder.function.append_basic_block("clause_condition_taken")
             skipped = self._builder.function.append_basic_block("clause_condition_skipped")
             merge = self._builder.function.append_basic_block("clause_condition_merge")
@@ -116,11 +119,7 @@ class ClauseConditionCPSCodegenMixin:
             for arm, block in zip(arms, (taken, skipped), strict=True):
                 self._builder.position_at_end(block)
                 for child in arm.children:
-                    if child.type == ASTType.ASSIGNMENT_EXPRESSION:
-                        self._emit_assignment(child)
-                    else:
-                        value = self._emit_expression(child)
-                        self._release_managed(value, self._node_semantic_type(child))
+                    self._cps_clause_step(child, None)
                 self._builder.branch(merge)
             self._builder.position_at_end(merge)
             return self._emit_cps_clause_stage(

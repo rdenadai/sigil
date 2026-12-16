@@ -2,7 +2,7 @@
 
 from llvmlite import ir
 
-from src.analyzer.types import BOOL
+from src.analyzer.types import BOOL, NONE
 from src.parser.schema import ASTDeclaration, ASTNode, ASTType
 
 
@@ -93,6 +93,10 @@ class ClausePerformCPSCodegenMixin:
 
     def _cps_clause_statements(self, clause):
         if "cps_clause_statements" not in clause.metadata:
+            for node in self._nodes(clause.children):
+                if node.type == ASTType.RETURN_STATEMENT and not node.children:
+                    node.children.append(ASTNode(ASTType.NONE_LITERAL, token=node.token))
+                    self._synthetic_node_types[id(node.children[0])] = NONE
             statements = []
             for position, item in enumerate(clause.children):
                 item = self._cps_clause_normalize_terminal_binding(item)
@@ -203,7 +207,7 @@ class ClausePerformCPSCodegenMixin:
                         else lowered
                     )
                     statements = [*statements[:-1], *prefix, returned]
-            clause.metadata["cps_clause_statements"] = statements
+            clause.metadata["cps_clause_statements"] = self._cps_clause_lower_matches(statements)
         return clause.metadata["cps_clause_statements"]
 
     def _cps_clause_perform_statement_supported(self, statement):

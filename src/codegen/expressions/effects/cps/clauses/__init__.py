@@ -1,6 +1,6 @@
 """Clause operations that suspend to an enclosing handler."""
 
-from src.analyzer.types import BOOL, INT32
+from src.analyzer.types import BOOL, INT32, RangeType
 from src.parser.schema import ASTType
 
 from .conditions import ClauseConditionCPSCodegenMixin
@@ -12,12 +12,6 @@ from .matches import ClauseMatchCPSCodegenMixin
 class ClauseCPSCodegenMixin(
     ClauseTryCPSCodegenMixin, ClauseMatchCPSCodegenMixin, ClauseConditionCPSCodegenMixin, ClauseFlowCPSCodegenMixin
 ):
-    def _cps_clause_has_owned_condition(self, clause):
-        return any(statement.type == ASTType.CONDITIONAL_STATEMENT for statement in clause.children) and any(
-            self._cps_clause_pure_binding(statement) and self._cps_owned_value_type(self._node_semantic_type(statement))
-            for statement in clause.children
-        )
-
     def _cps_clause_scalar_assignment(self, statement):
         return (
             statement.type == ASTType.ASSIGNMENT_EXPRESSION
@@ -27,22 +21,6 @@ class ClauseCPSCodegenMixin(
             and self._node_semantic_type(statement.children[1]) == INT32
             and self._handle_computation_is_pure(statement.children[1])
         )
-
-    def _cps_clause_requires_stage(self, clause, signature, propagate_unmatched):
-        return (
-            propagate_unmatched
-            or self._cps_clause_has_outer_perform(clause, signature.returns)
-            or any(statement.type in {ASTType.FOR_STATEMENT, ASTType.LOOP_STATEMENT} for statement in clause.children)
-            or self._cps_clause_has_owned_condition(clause)
-            or any(statement.type == ASTType.TRY_STATEMENT for statement in clause.children)
-            or any(
-                statement.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}
-                and statement.children
-                and statement.children[0].type == ASTType.RESUME_EXPRESSION
-                and self._cps_owned_value_type(self._node_semantic_type(statement))
-                for statement in clause.children
-            )
-        ) and self._cps_clause_flow_supported(clause, signature)
 
     def _cps_clause_pure_assert(self, statement):
         return (
@@ -59,6 +37,41 @@ class ClauseCPSCodegenMixin(
             or self._effect_list_append_is_pure(statement)
             or self._cps_clause_scalar_assignment(statement)
             or self._cps_clause_pure_assert(statement)
+            or self._cps_clause_native_loop(statement)
+        )
+
+    def _cps_clause_native_loop(self, statement):
+        """Report whether a loop neither resumes nor suspends, so it runs in place."""
+        if statement.type == ASTType.FOR_STATEMENT:
+            position = len(statement.value)
+            iterable, body = statement.children[position], statement.children[position + 1 :]
+            if iterable.type != ASTType.IDENTIFIER and not isinstance(self._node_semantic_type(iterable), RangeType):
+                return False
+        elif statement.type == ASTType.LOOP_STATEMENT:
+            iterable, body = statement.value, statement.children
+        else:
+            return False
+        return (iterable is None or self._handle_computation_is_pure(iterable)) and all(
+            self._cps_clause_native_loop_step(child) for child in body
+        )
+
+    def _cps_clause_native_loop_step(self, statement):
+        if statement.type == ASTType.CONDITIONAL_STATEMENT:
+            return all(
+                (arm.value is None or self._handle_computation_is_pure(arm.value))
+                and all(self._cps_clause_native_loop_step(child) for child in arm.children)
+                for arm in statement.children
+            )
+        if statement.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}:
+            return self._cps_clause_pure_binding(statement) and self._cps_scalar_type(
+                self._node_semantic_type(statement)
+            )
+        if statement.type == ASTType.ASSIGNMENT_EXPRESSION and statement.children[0].type == ASTType.IDENTIFIER:
+            return self._node_semantic_type(statement.children[0]) == INT32 and self._handle_computation_is_pure(
+                statement.children[1]
+            )
+        return statement.type in {ASTType.BREAK_STATEMENT, ASTType.CONTINUE_STATEMENT} or self._cps_clause_pure_step(
+            statement
         )
 
     def _cps_clause_forwards_perform(self, clause):

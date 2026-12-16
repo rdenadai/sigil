@@ -23,7 +23,7 @@ from .frames import (
 
 
 class DispatchCPSCodegenMixin(DispatchFrameCPSCodegenMixin):
-    def _cps_dispatch_terminal_clause(self, clause, signature):
+    def _cps_dispatch_terminal_clause(self, clause):
         """Normalize a clause made of one terminal action, or return ``None``."""
         statements = self._cps_clause_statements(clause)
         if len(statements) != 1:
@@ -31,28 +31,27 @@ class DispatchCPSCodegenMixin(DispatchFrameCPSCodegenMixin):
         terminal = statements[0]
         action = terminal.children[0] if terminal.type == ASTType.RETURN_STATEMENT and terminal.children else terminal
         if action.type == ASTType.RESUME_EXPRESSION:
-            effect = self._effect_symbol(str(clause.metadata.get("resolved_effect", clause.value[0])))
-            expression, expected = action.children[0], effect.operations[clause.value[1]][1]
+            expression = action.children[0]
             terminal = ASTNode(ASTType.RETURN_STATEMENT, children=[action], token=action.token)
         elif action.type == ASTType.ABORT_EXPRESSION:
-            expression, expected, terminal = action.children[0], signature.returns, action
+            expression, terminal = action.children[0], action
         elif terminal.type == ASTType.RETURN_STATEMENT and terminal.children:
-            expression, expected = action, signature.returns
+            expression = action
         else:
             return None
-        if not self._cps_clause_value_supported(expression, expected):
+        if not self._handle_computation_is_pure(expression):
             return None
         metadata = {**clause.metadata, "cps_clause_statements": [terminal]}
         return ASTNode(clause.type, clause.value, [terminal], clause.token, metadata)
 
     def _cps_dispatch_clauses(self, node, signature, *, forwards):
-        """Return the clauses the loop can run, or ``None`` to keep native recursion."""
+        """Return the clauses the loop can run, or ``None`` when one of them has an unsupported shape."""
         clauses = []
         for clause in node.children[1:]:
             if not (forwards and self._cps_clause_forwards_perform(clause)) and not self._cps_clause_flow_supported(
                 clause, signature
             ):
-                clause = self._cps_dispatch_terminal_clause(clause, signature)
+                clause = self._cps_dispatch_terminal_clause(clause)
                 if clause is None:
                     return None
             clauses.append(clause)
@@ -73,16 +72,13 @@ class DispatchCPSCodegenMixin(DispatchFrameCPSCodegenMixin):
             for operation, layout in self._effect_symbol(name).operations.items()
         }
 
-    def _emit_dispatched_handle(self, node, step, signature, handler, *, forwards, propagates, shared):
-        """Run ``step`` under the handler, or return ``None`` to keep native recursion.
+    def _emit_dispatched_handle(self, node, clauses, step, signature, handler, *, forwards, propagates, shared):
+        """Run ``step`` under the handler.
 
         ``handler`` holds its environment, layout and captures. The caller of a
         ``shared`` handler owns that environment. A handler that ``propagates``
         yields an outcome for its enclosing handler instead of a plain value.
         """
-        clauses = self._cps_dispatch_clauses(node, signature, forwards=forwards)
-        if clauses is None:
-            return None
         environment, layout, captures = handler
         pointer = ir.IntType(8).as_pointer()
         flag = ir.IntType(1)
