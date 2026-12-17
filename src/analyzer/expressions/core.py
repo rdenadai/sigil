@@ -19,6 +19,7 @@ from src.analyzer.expressions.members import MemberExpressionAnalyzerMixin
 from src.analyzer.callables import CallableAnalyzerMixin
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.unary_ternary import UnaryTernaryAnalyzerMixin, signed_integer_literal
+from src.analyzer.unions.members import union_use_help
 from src.analyzer.symbols import (
     ClassSymbol,
     FunctionSymbol,
@@ -284,7 +285,7 @@ class ExpressionAnalyzerMixin(
             node,
             TypeMismatchError,
             code="E0300",
-            help="Compare with None or another value; type tests are not supported yet",
+            help="Write the value on the left, as in `value is Type`",
         )
         self._record_type(node, BOOL)
         return True
@@ -485,7 +486,7 @@ class ExpressionAnalyzerMixin(
                         node,
                         TypeMismatchError,
                         code="E0300",
-                        help=f"Provide a value of type {symbol.type}",
+                        help=union_use_help(right_type, symbol.type, f"Provide a value of type {symbol.type}"),
                     )
                 self._record_type(node, symbol.type)
                 self._convert_storage(right, symbol.type)
@@ -638,7 +639,10 @@ class ExpressionAnalyzerMixin(
                 if assignment_operator in {"=", ":="}:
                     constant_narrowing = self._fold_integer(right, symbol.type)
         if not self._is_assignable(symbol.type, assigned_type, node) and not constant_narrowing:
-            self._raise_error(f"Cannot assign {right_type} to {symbol.type}", node, TypeMismatchError, code="E0300")
+            help = union_use_help(right_type, symbol.type, None)
+            self._raise_error(
+                f"Cannot assign {right_type} to {symbol.type}", node, TypeMismatchError, code="E0300", help=help
+            )
         symbol.is_initialized = True
         self._set_compile_time_integer(
             symbol, self._constant_integer(right) if assignment_operator in {"=", ":="} else None

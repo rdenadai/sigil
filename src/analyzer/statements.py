@@ -17,6 +17,7 @@ from src.analyzer.symbols import (
     qualified_codegen_name,
 )
 from src.analyzer.unary_ternary import signed_integer_literal
+from src.analyzer.unions.members import union_use_help
 from src.analyzer.types import (
     BOOL,
     ArrayType,
@@ -180,7 +181,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                 TypeMismatchError,
                 code="E0300",
                 note=f"The declaration requires {declared}",
-                help=f"Provide a value of type {declared}",
+                help=union_use_help(value_type, declared, f"Provide a value of type {declared}"),
             )
         source_binding = value.metadata.get("resolved_symbol")
         if (
@@ -941,7 +942,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                 TypeMismatchError,
                 code="E0300",
                 note=f"The function is declared to return {expected}",
-                help=f"Return a value of type {expected}",
+                help=union_use_help(actual, expected, f"Return a value of type {expected}"),
             )
         if node.children:
             self._convert_storage(value, expected)

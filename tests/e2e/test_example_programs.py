@@ -84,6 +84,10 @@ EXPECTED_OUTPUTS = {
     "02-intermediate/19-temperature-series.sl": "Alerts:\n[29, 34]\n",
     "03-advanced/15-records.sl": "Ana: 30\nBia: 0\ntrue\n",
     "03-advanced/15e-union-members.sl": "true\n2\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\n",
+    "03-advanced/15f-union-patterns.sl": (
+        "zero\nnegative -4\nint 7\nempty text\ntext hi\norigin home\npoint 3\nlist from a, 2 more\nempty list\n"
+        "sensor 9\n0\n4\n2\nnothing\nnumber 12\ntext done\nwarm!\ntrue\n"
+    ),
     "03-advanced/17-result-and-try.sl": (
         "quantity: 3\nerror: quantity must be positive\nerror: no room for a spare item\n"
         "finished\nquantity: 2\nfinished\nquantity: 0\n"
@@ -107,7 +111,10 @@ EXPECTED_OUTPUTS = {
     "02-intermediate/12-modules-and-imports.sl": "6\n8\n",
     "02-intermediate/12b-standard-math.sl": "5\n180\ntrue\n",
     "02-intermediate/13-decorators.sl": "called\nregistered\n42\ndefault\n",
-    "04-expert/20-effects.sl": "hello, mocked\nfallback\nchoice cleanup\nchoice cleanup\nchoice cleanup\n23\n",
+    "04-expert/20-effects.sl": (
+        "hello, mocked\nfallback\nchoice cleanup\nchoice cleanup\nchoice cleanup\n23\n"
+        "guarded cleanup\nguarded cleanup\nguarded cleanup\n-2\n"
+    ),
     "04-expert/20b-effects-result-catch.sl": "3\n9\n",
     "04-expert/20c-effect-input.sl": "Request: name?\nHello, Ada!\n",
     "04-expert/26-iterators.sl": "1\n2\n2\n3\n",

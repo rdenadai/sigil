@@ -395,10 +395,7 @@ def test_check_json_rejects_unlowerable_junction_retype_without_build(
 
     assert run_main(monkeypatch, str(source), "--build-dir", str(build_dir), "--check", "--format=json") == 0
     payload = json.loads(capsys.readouterr().out)
-    assert any(
-        item["stage"] == "analyzer" and "not allowed by" in item["message"]
-        for item in payload["diagnostics"]
-    )
+    assert any(item["stage"] == "analyzer" and "not allowed by" in item["message"] for item in payload["diagnostics"])
     assert not build_dir.exists()
 
 
@@ -406,8 +403,7 @@ def test_check_json_rejects_unlowerable_junction_retype_without_build(
     ("declarations", "expected"),
     [
         (
-            "    let value: Union[int32, int64] = 42\n"
-            "    let values: any[Union[int32, int64]] = any(value)\n",
+            "    let value: Union[int32, int64] = 42\n    let values: any[Union[int32, int64]] = any(value)\n",
             "not supported as a junction member",
         ),
         (
@@ -511,8 +507,7 @@ _SUPER_CALL = (
             "E0306",
         ),
         (
-            "fn add(left: int32) -> int32:\n    return left\n"
-            "fn main() -> None:\n    let result = add(1, 2)\n",
+            "fn add(left: int32) -> int32:\n    return left\nfn main() -> None:\n    let result = add(1, 2)\n",
             "E0306",
         ),
         (
@@ -524,8 +519,7 @@ _SUPER_CALL = (
             "E0308",
         ),
         (
-            "record Point:\n    x: int32\n"
-            "fn main() -> None:\n    let point = Point { x: 1 }\n    print(point.z)\n",
+            "record Point:\n    x: int32\nfn main() -> None:\n    let point = Point { x: 1 }\n    print(point.z)\n",
             "E0308",
         ),
         ("fn f() -> Result[int32, string]:\n    return Ok(1, 2)\n", "E0306"),
@@ -550,6 +544,28 @@ _SUPER_CALL = (
         ("fn main() -> None:\n    for item in 5:\n        print(item)\n", "E0300"),
         ("fn main() -> None:\n    let words = ['a']\n    let out = [1, ...words]\n", "E0300"),
         ("class Foo:\n    x: int32 = 0\nfn main() -> None:\n    let foo = Foo()\n    print(`{foo}`)\n", "E0305"),
+        (
+            "fn f(v: Union[int32, string]) -> int32:\n    return match v:\n        n: int32 => n\n",
+            "E0320",
+        ),
+        (
+            "fn f(v: Union[int32, string]) -> int32:\n    return match v:\n"
+            "        n: int32 => n\n        _: string => 0\n        _ => 1\n",
+            "E0321",
+        ),
+        ("fn f(v: Union[int32, string]) -> bool:\n    return v is int64\n", "E0322"),
+        ("fn f(v: Union[Option[int32], string]) -> bool:\n    return v is None\n", "E0322"),
+        ("fn f(v: int32) -> bool:\n    return v is int32\n", "E0323"),
+        (
+            "fn f(v: Union[tuple[int32], tuple[string]]) -> int32:\n    return match v:\n"
+            "        (n,) => 1\n        _ => 2\n",
+            "E0324",
+        ),
+        (
+            "class Base:\n    x: int32 = 0\nclass Derived(Base):\n    y: int32 = 0\n"
+            "fn f(v: Union[Base, Derived]) -> None:\n    return\n",
+            "E0325",
+        ),
     ],
 )
 def test_check_json_uses_stable_type_diagnostic_codes(
@@ -612,9 +628,7 @@ def test_check_text_adds_record_field_note_and_help(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     source = tmp_path / "bad.sl"
-    source.write_text(
-        "record Point:\n    x: int32\nfn main() -> None:\n    let point = Point { x: 'bad' }\n"
-    )
+    source.write_text("record Point:\n    x: int32\nfn main() -> None:\n    let point = Point { x: 'bad' }\n")
 
     rc = run_main(monkeypatch, str(source), "--check")
 
@@ -629,7 +643,9 @@ def test_check_json_reports_unknown_record_field_assignment_once(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     source = tmp_path / "bad.sl"
-    source.write_text("record Point:\n    x: int32\nfn main() -> None:\n    let point = Point { x: 1 }\n    point.z = 2\n")
+    source.write_text(
+        "record Point:\n    x: int32\nfn main() -> None:\n    let point = Point { x: 1 }\n    point.z = 2\n"
+    )
 
     assert run_main(monkeypatch, str(source), "--check", "--format=json") == 0
 

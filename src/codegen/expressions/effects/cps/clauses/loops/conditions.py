@@ -183,10 +183,7 @@ class ClauseConditionLoopCPSCodegenMixin(ClauseLoopBodyCPSCodegenMixin):
                 self._builder.position_at_end(body)
                 if iterative and nested_resume:
 
-                    def resume(child):
-                        return self._emit_cps_iterative_resume(child, runner, function.args[0], environment)
-
-                    def pending(steps, routed, owned):
+                    def suspend(steps, owned):
                         result = self._emit_cps_clause_stage(
                             steps,
                             runner,
@@ -200,16 +197,10 @@ class ClauseConditionLoopCPSCodegenMixin(ClauseLoopBodyCPSCodegenMixin):
                             on_continue=next_iteration,
                             on_break=break_loop,
                             loop_keys=(request_key, environment_key),
-                            precomputed_resume=routed,
                         )
                         self._builder.ret(result)
 
-                    def suspend(steps, owned):
-                        pending(steps, None, owned)
-
-                    self._emit_cps_iterative_conditional_steps(
-                        statement.children, condition, done, resume, pending, suspend
-                    )
+                    self._emit_cps_iterative_conditional_steps(statement.children, condition, done, suspend)
                 elif iterative:
                     for index, child in enumerate(statement.children):
                         if (
@@ -271,19 +262,8 @@ class ClauseConditionLoopCPSCodegenMixin(ClauseLoopBodyCPSCodegenMixin):
                             if self._builder.block.is_terminated:
                                 break
                             continue
-                        routed = self._emit_cps_iterative_resume(
-                            self._cps_clause_loop_resume(child), runner, function.args[0], environment
-                        )
-                        completed = function.append_basic_block("resume_completed")
-                        pending = function.append_basic_block("resume_pending")
-                        self._builder.cbranch(
-                            self._builder.icmp_unsigned(
-                                "==", self._builder.extract_value(routed, 0), ir.Constant(ir.IntType(8), 0)
-                            ),
-                            completed,
-                            pending,
-                        )
-                        self._builder.position_at_end(pending)
+                        # The resume is staged, so the computation it continues runs from the handler's dispatch
+                        # loop instead of a native call that would nest once per resume.
                         result = self._emit_cps_clause_stage(
                             statement.children[index:],
                             runner,
@@ -297,11 +277,9 @@ class ClauseConditionLoopCPSCodegenMixin(ClauseLoopBodyCPSCodegenMixin):
                             on_continue=next_iteration,
                             on_break=break_loop,
                             loop_keys=(request_key, environment_key),
-                            precomputed_resume=routed,
                         )
                         self._builder.ret(result)
-                        self._builder.position_at_end(completed)
-                        self._cps_bind_iterative_resume(child, routed)
+                        break
                     if not self._builder.block.is_terminated:
                         self._builder.branch(condition)
                 else:

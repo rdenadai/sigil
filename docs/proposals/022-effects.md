@@ -107,6 +107,11 @@ resumes through a `finally`, that `finally` therefore runs three times: once
 per clone and once for the abandoned original. It sees shared heap state as
 left by earlier branches. `abort` is terminal and discards the original plus
 any still-active clones, running each frame's due cleanup exactly once.
+This is the intended contract when a clause aborts after an outer clause has
+already resumed: `finally` runs once per continuation copy. A resumed clone
+that completed ran it when it completed; the abort runs it for each clone
+still active and for the original frame.
+[`20-effects.sl`](../examples/04-expert/20-effects.sl) shows the order.
 
 Synchronous `finally` cleanup cannot suspend. A direct `perform` or a call
 whose effective effects include a user-declared effect is rejected in a
@@ -217,6 +222,13 @@ the C3 constructor chain to evaluate a parent's default. Derived construction
 cannot hide `Blocking` from an inherited default; a supplied argument does not
 evaluate that default (SEP-007/012).
 
+Defaults belong to the function declaration, not to the `Callable` type. A
+call through a callable binding that may be reassigned must therefore pass
+every argument, and the compiler rejects omitted defaults there by design. The
+same holds for a qualified write on an imported callable member and for an
+immutable alias of a reassigned binding. This keeps the immediate effects of
+omitted defaults visible and never runs a stale target's defaults.
+
 Class field initializers selected for the concrete layout after C3 and field
 redeclarations run before the `new` body. Construction carries only those
 initializers' effective effects: a replaced or removed inherited initializer
@@ -281,8 +293,9 @@ arms of a branch, and may return a `resume` from a branch. A handler keeps its p
 use `finally`, call other functions, forward operations, and suspend without
 exhausting the native stack. Iterations of an effectful loop that do not
 perform run in place, so 200,000 quiet iterations complete. A clause loop that
-resumes at the top level of its body while the computation itself loops also
-waits on the heap; see the
+resumes while the computation itself loops also waits on the heap, whether the
+resume is at the top level of its body, inside a branch, or in a loop whose
+condition calls an effectful function; see the
 [stack-bounded dispatch plan](../plans/2026-12-15-effects-stack-bounded-dispatch.md).
 A `perform` may appear in a ternary branch, a string template interpolation,
 either operand of `and` and `or`, and a loop condition, with the usual
@@ -298,28 +311,13 @@ over lists of them, clause loops, and multi-shot clones. A request that the clau
 returned a `resume`, runs its `finally` when its resume completes or when the
 handler suspends to an outer handler, whichever comes first. A clause with code
 left to run keeps its request until that code completes.
-Calls through mutable callable bindings
-that may be reassigned require explicit arguments: the compiler rejects
-omitted defaults rather than using a stale target's defaults. This is the
-callable-defaults rule, not an effects gap: it keeps the immediate effects of
-omitted defaults visible, as required above, and SEP-022 does not require
-defaults through reassigned bindings. Supporting them would need a
-`Callable` value to carry its target's defaults, and the effects of every
-target a binding may hold, including writes from other modules that are
-analyzed after the call. The same rule applies to qualified writes on imported callable
-members and to immutable aliases of a reassigned binding. Operations
+Calls through callable bindings that may be reassigned require explicit
+arguments by design, because defaults belong to the declaration and not to the
+`Callable` type; see Semantics. Operations
 and returns support `complex` and unions, including nested `Option`,
 `Result`, tuple, and record payloads, using clone-safe CPS representations.
 A failing iterator inside a handler clause
 releases the values owned by that clause before the error propagates. Async Task integration belongs to SEP-023.
-
-Two limits are outside this SEP. A `resume` nested in a branch of a handler
-clause loop body, or in a loop whose condition calls an effectful function,
-still enters the loop through a nested native call, so each such iteration
-grows the native stack; see the
-[stack-bounded dispatch plan](../plans/2026-12-15-effects-stack-bounded-dispatch.md).
-Omitted defaults through reassigned callable bindings are rejected by the
-callable-defaults rule above.
 
 ## Edge Cases
 

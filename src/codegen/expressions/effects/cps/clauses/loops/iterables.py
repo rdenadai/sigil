@@ -187,8 +187,8 @@ class ClauseIterableLoopCPSCodegenMixin(ClauseLoopBodyCPSCodegenMixin):
             index for index, child in enumerate(loop_body) if self._cps_clause_loop_resume(child) is not None
         ]
         nested_resume = any(self._cps_clause_nested_resume(child) for child in loop_body)
-        # A resume at the top level of the body is staged, so the computation it continues runs from the
-        # handler's dispatch loop instead of a native call. A resume nested in a branch still runs in place.
+        # Every resume is staged, so the computation it continues runs from the handler's dispatch loop instead
+        # of a native call. A body with a resume nested in a branch runs its iterations in this function.
         iterative = nested_resume and (
             (
                 isinstance(iterable_type, RangeType)
@@ -569,10 +569,7 @@ class ClauseIterableLoopCPSCodegenMixin(ClauseLoopBodyCPSCodegenMixin):
                     advance_loop = function.append_basic_block("loop_advance")
                     break_cleanup = function.append_basic_block("loop_break_cleanup")
 
-                    def resume(child):
-                        return self._emit_cps_iterative_resume(child, runner, function.args[0], environment)
-
-                    def pending(steps, routed, owned):
+                    def suspend(steps, owned):
                         result = self._emit_cps_clause_stage(
                             steps,
                             runner,
@@ -586,16 +583,10 @@ class ClauseIterableLoopCPSCodegenMixin(ClauseLoopBodyCPSCodegenMixin):
                             on_continue=next_iteration,
                             on_break=break_loop,
                             loop_keys=(request_key, environment_key),
-                            precomputed_resume=routed,
                         )
                         self._builder.ret(result)
 
-                    def suspend(steps, owned):
-                        pending(steps, None, owned)
-
-                    self._emit_cps_iterative_conditional_steps(
-                        loop_body, advance_loop, break_cleanup, resume, pending, suspend
-                    )
+                    self._emit_cps_iterative_conditional_steps(loop_body, advance_loop, break_cleanup, suspend)
                     finish_iterative(advance_loop, break_cleanup)
                 else:
                     result = self._emit_cps_clause_stage(

@@ -137,8 +137,8 @@ clone still share that clone's handler environment.
 - A resume at the top level of a clause loop body is staged like any other
   clause resume: the rest of the iteration and the loop cursor wait in a pending
   entry. A resume nested in a branch of the loop body, or in a loop whose
-  condition calls an effectful function, still enters the loop through a nested
-  native call.
+  condition calls an effectful function, is staged the same way; iterations
+  that do not resume run in place in the loop function.
 - Clone and release use the existing worklist. Frame callbacks report children
   and never visit them.
 

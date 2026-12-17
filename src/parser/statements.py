@@ -302,7 +302,7 @@ class StatementParserMixin(DeclarationStatementParserMixin, MatchParserMixin):
                     identifier = self._match({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER})
                     pattern = ASTNode(type=ASTType.IDENTIFIER, value=identifier.value, token=identifier)
                 elif current and current.type != TokenDelimiter.COLON:
-                    pattern = self._match_pattern()
+                    pattern = self._match_pattern(allow_type=False)
                     if self._accept({TokenKeyword.AS}):
                         identifier = self._match({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER})
                         pattern = ASTNode(
