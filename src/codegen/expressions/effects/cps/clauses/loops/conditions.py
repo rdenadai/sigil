@@ -39,7 +39,7 @@ class ClauseConditionLoopCPSCodegenMixin(ClauseLoopBodyCPSCodegenMixin):
         owned.linkage = borrowed.linkage = "private"
         request_key, environment_key = f"{name}.request", f"{name}.environment"
         resume_positions = [
-            index for index, child in enumerate(statement.children) if child.type == ASTType.RESUME_EXPRESSION
+            index for index, child in enumerate(statement.children) if self._cps_clause_loop_resume(child) is not None
         ]
         nested_resume = any(self._cps_clause_nested_resume(child) for child in statement.children)
         immediate_condition = statement.value is not None and self._cps_clause_immediate_condition(statement.value)
@@ -199,7 +199,10 @@ class ClauseConditionLoopCPSCodegenMixin(ClauseLoopBodyCPSCodegenMixin):
                     )
                 elif iterative:
                     for index, child in enumerate(statement.children):
-                        if child.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}:
+                        if (
+                            child.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}
+                            and self._cps_clause_loop_resume(child) is None
+                        ):
                             call = child.children[0]
                             call_step = self._emit_expression(call)
                             completed = function.append_basic_block("call_completed")
@@ -255,7 +258,9 @@ class ClauseConditionLoopCPSCodegenMixin(ClauseLoopBodyCPSCodegenMixin):
                             if self._builder.block.is_terminated:
                                 break
                             continue
-                        routed = self._emit_cps_iterative_resume(child, runner, function.args[0], environment)
+                        routed = self._emit_cps_iterative_resume(
+                            self._cps_clause_loop_resume(child), runner, function.args[0], environment
+                        )
                         completed = function.append_basic_block("resume_completed")
                         pending = function.append_basic_block("resume_pending")
                         self._builder.cbranch(
@@ -283,7 +288,7 @@ class ClauseConditionLoopCPSCodegenMixin(ClauseLoopBodyCPSCodegenMixin):
                         )
                         self._builder.ret(result)
                         self._builder.position_at_end(completed)
-                        self._cps_clause_release(self._builder.extract_value(routed, 1), self._cps_clause_result_type)
+                        self._cps_bind_iterative_resume(child, routed)
                     if not self._builder.block.is_terminated:
                         self._builder.branch(condition)
                 else:

@@ -276,14 +276,24 @@ Lowering still selects supported AST shapes rather than covering every valid
 synchronous computation. The synchronous effects gate covers types with a
 supported clone-safe native value ABI. Handler-clause loops whose body resumes
 synchronously run iteratively, so long loops do not exhaust the native stack.
-A handler keeps its pending resumes on the heap, so a long loop may use
-`finally`, call other functions, forward operations, and suspend without
-exhausting the native stack. Two forms still keep native frames: a clause loop
-that resumes while the computation itself loops, and long runs of iterations
-that do not perform. The last one completes 50,000 iterations with the default
-8 MiB stack but overflows at 200,000. The
-[stack-bounded dispatch plan](../plans/2026-12-15-effects-stack-bounded-dispatch.md)
-continues that work. A request that the clause has finished with, because it
+A clause may use the value of a `resume` inside a larger expression, such as
+`total := total + resume k`, a call argument, or a condition, and a clause
+loop may bind the value of each `resume`. A handler keeps its pending resumes
+on the heap, so a long loop may use `finally`, call other functions, forward
+operations, and suspend without exhausting the native stack. Iterations of an
+effectful loop that do not perform run in place, so 200,000 quiet iterations
+complete. One form still keeps native frames: a clause loop that resumes while
+the computation itself loops. It completes 20,000 computation iterations with
+the default 8 MiB stack but overflows at 50,000. The number of resumes in that
+form grows exponentially unless the clause exits early, so it has the lowest
+value; see step 5 of the
+[stack-bounded dispatch plan](../plans/2026-12-15-effects-stack-bounded-dispatch.md).
+Known unsupported synchronous shapes include: an effectful local lambda called
+more than once, a `handle` inside a loop of an effectful function, `perform`
+in a ternary branch or nested inside a string template expression, a `for`
+loop whose body performs over a list of tuples or records, operation results
+that are unions with record, tuple, option, or class members, and
+handler-clause locals of type `Option` of a record or class. A request that the clause has finished with, because it
 returned a `resume`, runs its `finally` when its resume completes or when the
 handler suspends to an outer handler, whichever comes first. A clause with code
 left to run keeps its request until that code completes.

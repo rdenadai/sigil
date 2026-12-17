@@ -7,10 +7,15 @@ from .conditions import ClauseConditionCPSCodegenMixin
 from .cleanup import ClauseTryCPSCodegenMixin
 from .flow import ClauseFlowCPSCodegenMixin
 from .matches import ClauseMatchCPSCodegenMixin
+from .resumes import ClauseResumeCPSCodegenMixin
 
 
 class ClauseCPSCodegenMixin(
-    ClauseTryCPSCodegenMixin, ClauseMatchCPSCodegenMixin, ClauseConditionCPSCodegenMixin, ClauseFlowCPSCodegenMixin
+    ClauseTryCPSCodegenMixin,
+    ClauseMatchCPSCodegenMixin,
+    ClauseConditionCPSCodegenMixin,
+    ClauseFlowCPSCodegenMixin,
+    ClauseResumeCPSCodegenMixin,
 ):
     def _cps_clause_scalar_assignment(self, statement):
         return (

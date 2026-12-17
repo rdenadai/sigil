@@ -106,20 +106,24 @@ def _emit_cps_conditional_tail(
     names=None,
     pending_tails=None,
     match_suffix_liveness=None,
+    quiet=None,
 ):
     if names is None:
         names = tuple(self._locals)
     types = {name: self._local_semantic_types[name] for name in names}
     pointer = ir.IntType(8).as_pointer()
+    flag = (ir.IntType(1),) if quiet is not None else ()
     tail = ir.Function(
         self.module,
         ir.FunctionType(
             function.function_type.return_type,
-            (pointer, *(self._locals[name].type for name in names)),
+            (pointer, *(self._locals[name].type for name in names), *flag),
         ),
         name=f"{function.name}.effect.join.{len(self.module.globals)}",
     )
     tail.linkage = "private"
+    if quiet is not None:
+        self._cps_quiet_join(quiet, tail, names)
     pending = getattr(self, "_cps_unattached_cleanups", {})
     inherited = pending.get(id(parent_frame), ()) if parent_frame is not None else ()
 
@@ -133,7 +137,7 @@ def _emit_cps_conditional_tail(
         if inherited:
             pending[id(tail.args[0])] = inherited
         try:
-            for name, argument in zip(names, tail.args[1:], strict=True):
+            for name, argument in zip(names, tail.args[1 : len(names) + 1], strict=True):
                 self._locals[name] = argument
                 self._local_semantic_types[name] = types[name]
             self._emit_cps_sequence(
@@ -183,8 +187,11 @@ def emit_conditional(self, statement, suffix, function, on_fallthrough, cleanup,
             on_continue=on_continue,
         )
         return
+    quiet = self._cps_quiet_loop
     tail = (
-        self._emit_cps_conditional_tail(suffix, function, on_fallthrough, cleanup, parent_frame, on_break, on_continue)
+        self._emit_cps_conditional_tail(
+            suffix, function, on_fallthrough, cleanup, parent_frame, on_break, on_continue, quiet=quiet
+        )
         if suffix
         else None
     )
@@ -231,9 +238,7 @@ def emit_conditional(self, statement, suffix, function, on_fallthrough, cleanup,
                 arguments = (frame if frame is not None else ir.Constant(pointer, None),) + tuple(
                     self._locals[name] for name in names
                 )
-                result = self._builder.call(continuation, arguments)
-                self._release_cps_managed_locals()
-                self._builder.ret(result)
+                self._cps_return_join(continuation, arguments, frame, quiet)
             else:
                 self._emit_cps_sequence(
                     suffix,

@@ -142,8 +142,8 @@ clone still share that clone's handler environment.
 ## Implementation order
 
 Each step adds its failing test first and keeps the effects suite green. Steps 1
-to 4 are implemented; the programs in the first four rows of the table now
-complete 200,000 iterations natively and 50,000 under ASan.
+to 4 and 6 are implemented; the programs in the first four rows of the table now
+complete 200,000 iterations natively and 50,000 under ASan. Step 5 remains.
 
 1. **Handlers inside effectful functions.** Run a handler from the dispatch
    loop when every clause is staged or is one terminal action, for scalar and
@@ -169,9 +169,15 @@ complete 200,000 iterations natively and 50,000 under ASan.
 5. **Synchronous clause loops.** Bound nesting when the computation itself
    loops under a clause that resumes inside a loop. The number of resumes is
    exponential unless branches exit early, so this has the lowest value.
+   A clause loop that binds each resume now lowers, but it still calls the
+   continuation natively: with one resume per clause run it completes 20,000
+   computation iterations and overflows at 50,000.
 6. **Quiet body loops.** Make `<function>.effect.loop.N` branch back to its
    head when an iteration completes without suspending (cycle 4). This is
-   independent of the handler work.
+   independent of the handler work. Implemented: code after a branch, `match`,
+   or optional access that performs runs in a join function, which reports a
+   quiet iteration back to the loop instead of calling it. Tests:
+   `cps/flow/test_quiet_loops.py`, with 200,000 iterations.
 
 ## Cost of forwarding
 

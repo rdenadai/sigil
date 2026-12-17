@@ -370,6 +370,8 @@ class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPS
                 return
             if statement.type == ASTType.ASSIGNMENT_EXPRESSION:
                 self._emit_assignment(statement, discard=True)
+                # As in a plain block: release what the value expression owned, such as a match result.
+                self._drain_expression_temporaries()
                 continue
             if statement.type in {ASTType.DESTRUCTURING_DECLARATION, ASTType.DESTRUCTURING_ASSIGNMENT}:
                 self._emit_destructuring(statement)

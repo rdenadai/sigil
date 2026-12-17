@@ -28,6 +28,20 @@ class ClauseLoopBodyCPSCodegenMixin(ClauseLoopSupportCPSCodegenMixin):
         self._builder.call(release, (copied,))
         return routed
 
+    def _cps_bind_iterative_resume(self, statement, routed):
+        """Finish a resume step that completed in place: bind the resumed result or drop it."""
+        value = self._builder.extract_value(routed, 1)
+        if statement.type == ASTType.RESUME_EXPRESSION:
+            self._cps_clause_release(value, self._cps_clause_result_type)
+            return
+        destination = self._node_semantic_type(statement)
+        if value.type != self._llvm_type(destination):
+            value = self._coerce_option_payload(value, destination, source_type=self._cps_clause_result_type)
+        slot = self._entry_alloca(value.type, statement.value.name)
+        self._builder.store(value, slot)
+        self._locals[statement.value.name] = slot
+        self._local_semantic_types[statement.value.name] = destination
+
     def _cps_clause_loop_exit(self, statement, on_break, on_continue, managed_names, owned_names):
         callback = on_break if statement.type == ASTType.BREAK_STATEMENT else on_continue
         return callback(managed_names, owned_names)

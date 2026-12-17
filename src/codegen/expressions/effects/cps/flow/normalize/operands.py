@@ -3,7 +3,7 @@
 from src.analyzer.expressions.comparisons import SPECIAL_COMPARISONS
 from src.analyzer.types import BOOL, COMPLEX, NONE, STRING, FunctionType, ResultType
 from src.lexer.token import TokenKeyword
-from src.parser.schema import ASTNode, ASTType
+from src.parser.schema import ASTDeclaration, ASTNode, ASTType
 
 from .statements import StatementCPSCodegenMixin
 
@@ -30,6 +30,51 @@ class OperandCPSCodegenMixin(StatementCPSCodegenMixin):
             and all(self._handle_computation_is_pure(argument) for argument in performed.children)
             or self._cps_effectful_call(node) is not None
         )
+
+    def _cps_normalize_call_statement(self, statement, position):
+        """Bind the arguments of a call statement up to its last impure one, such as `values.append(perform E.op())`."""
+        member = statement.type == ASTType.CLASS_MEMBER_ACCESS
+        call = statement.children[0] if member and len(statement.children) == 1 else statement
+        if (
+            call.type != ASTType.CALL_EXPRESSION
+            or member
+            and isinstance(statement.metadata.get("junction_receiver_expression"), ASTNode)
+            or any(argument.type in {ASTType.NAMED_ARGUMENT, ASTType.SPREAD_EXPRESSION} for argument in call.children)
+            or any(call.metadata.get("bound_argument_defaults", ()))
+        ):
+            return None
+        impure = [
+            index for index, argument in enumerate(call.children) if not self._handle_computation_is_pure(argument)
+        ]
+        if not impure:
+            return None
+        stages, arguments = [], []
+        for index, argument in enumerate(call.children):
+            if index > impure[-1] or argument.type in {ASTType.INTEGER_LITERAL, ASTType.BOOLEAN_LITERAL}:
+                arguments.append(argument)
+                continue
+            kind = self._node_semantic_type(argument)
+            if not self._cps_supported_operation_result(kind):
+                return None
+            name = f".sigil.effect.argument.{position}.{index}"
+            identifier = ASTNode(ASTType.IDENTIFIER, name, token=argument.token)
+            binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [argument], argument.token)
+            for item in (identifier, binding):
+                self._synthetic_node_types[id(item)] = kind
+                self._analysis["node_types"][id(item)] = kind
+            stages.extend(self._cps_normalize_statement(binding, f"{position}.argument.{index}") or [binding])
+            arguments.append(identifier)
+        rebuilt = ASTNode(call.type, call.value, arguments, call.token, dict(call.metadata))
+        bound = call.metadata.get("bound_arguments")
+        if bound is not None:
+            replacements = dict(zip(map(id, call.children), arguments, strict=True))
+            rebuilt.metadata["bound_arguments"] = [replacements.get(id(item), item) for item in bound]
+        if member:
+            rebuilt = ASTNode(statement.type, statement.value, [rebuilt], statement.token, dict(statement.metadata))
+        for node, source in ((rebuilt, statement), *(((rebuilt.children[0], call),) if member else ())):
+            self._synthetic_node_types[id(node)] = self._node_semantic_type(source)
+            self._analysis["node_types"][id(node)] = self._node_semantic_type(source)
+        return [*stages, rebuilt]
 
     def _cps_normalized_operands(self, expression):
         result_type = self._node_semantic_type(expression)
