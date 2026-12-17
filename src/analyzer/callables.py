@@ -80,7 +80,8 @@ class CallableAnalyzerMixin:
                 self._bind_call_arguments(node, signature, bound=True)
                 self._check_effects(signature.effects, node)
             elif any(
-                field.value is None and not isinstance(field.type, OptionType) for field in symbol.attributes.values()
+                not field.is_initialized and not isinstance(field.type, OptionType)
+                for field in symbol.attributes.values()
             ):
                 self._raise_error(f"Class '{node.value}' has required fields but no constructor", node)
             elif symbol.type_parameters:

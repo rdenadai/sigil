@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.e2e.native_harness import E2E_SKIP, run_program
+from tests.e2e.native_harness import E2E_SKIP, run_program, run_with_asan
 
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
@@ -415,3 +415,37 @@ fn main() -> int32:
     )
 
     assert result.returncode == 112, result.stderr
+
+
+COLLECTION_FIELD_DEFAULTS = """class Bag:
+    count: int32 = 0
+    items: list[int32] = []
+    names: list[string] = ['a']
+
+    fn new(count: int32) -> Bag:
+        self.count := count
+        self.items.append(count)
+        return self
+
+    fn size() -> int64:
+        return self.items.len() + self.names.len()
+
+class Shelf:
+    items: list[int32] = []
+    tags: set[string] = {'x'}
+
+    fn size() -> int64:
+        return self.items.len() + self.tags.len()
+
+fn main() -> None:
+    let bag: Bag = Bag(5)
+    print(bag.size())
+    print(bag.items.get(0))
+    let shelf: Shelf = Shelf()
+    print(shelf.size())
+"""
+
+
+def test_native_compiler_keeps_collection_field_defaults(tmp_path: Path) -> None:
+    # docs/examples/02-intermediate/11-classes.sl: fields with a default need no constructor assignment.
+    run_with_asan(tmp_path, COLLECTION_FIELD_DEFAULTS, "2\n5\n1\n")
