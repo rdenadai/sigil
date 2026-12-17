@@ -355,7 +355,35 @@ class CodegenBase:
         main = next((node for node in self._ast.get("body", []) if node.type == ASTType.MAIN_DECLARATION), None)
         if main is not None:
             self._emit_main(main)
+        self._move_stack_slots_to_entry()
         return str(self.module)
+
+    def _move_stack_slots_to_entry(self) -> None:
+        """Reserve each stack slot once per call.
+
+        A slot outside the entry block takes new stack on every loop iteration.
+        """
+        for function in self.module.functions:
+            slots = []
+            for block in function.blocks[1:]:
+                found = [item for item in block.instructions if isinstance(item, ir.AllocaInstr) and not item.operands]
+                if found:
+                    slots.extend(found)
+                    moved = set(map(id, found))
+                    block.instructions[:] = [item for item in block.instructions if id(item) not in moved]
+            if slots:
+                instructions = function.entry_basic_block.instructions
+                # The address sanitizer moves the store of an argument before the zero that the slot got first.
+                instructions[:] = [
+                    item
+                    for item, following in zip(instructions, [*instructions[1:], None])
+                    if not (
+                        isinstance(item, ir.StoreInstr)
+                        and isinstance(following, ir.StoreInstr)
+                        and item.operands[1] is following.operands[1]
+                    )
+                ]
+                instructions[:0] = slots
 
     def _declare_module_globals(self) -> None:
         for node in self._ast.get("body", []):
