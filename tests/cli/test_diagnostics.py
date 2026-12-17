@@ -110,6 +110,22 @@ def test_diagnostic_without_note_or_help_serializes_nulls() -> None:
     assert json.loads(json.dumps(diag)) == diag
 
 
+def test_semantic_error_end_span_is_serialized() -> None:
+    exc = SemanticError("Undefined variable 'name'", line=2, column=5, end_line=2, end_column=9)
+
+    diag = diagnostics.build_diagnostic(exc, default_file="bad.sl")
+
+    assert (diag["endLine"], diag["endColumn"]) == (2, 9)
+
+
+def test_text_renderer_underlines_the_whole_span() -> None:
+    exc = SemanticError("Undefined variable 'name'", line=1, column=5, end_line=1, end_column=9, code="E0300")
+
+    rendered = diagnostics.render_text([exc], file="bad.sl", source="let name = 1\n")
+
+    assert "   |     ^^^^\n" in rendered
+
+
 def test_text_renderer_shows_code_source_note_and_help() -> None:
     exc = TypeMismatchError(
         "Cannot assign string to int32",

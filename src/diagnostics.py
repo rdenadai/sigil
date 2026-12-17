@@ -120,8 +120,8 @@ def build_diagnostic(exc: BaseException, default_file: str) -> dict[str, Any]:
         "file": file,
         "line": line,
         "column": column,
-        "endLine": None,
-        "endColumn": None,
+        "endLine": getattr(exc, "end_line", None),
+        "endColumn": getattr(exc, "end_column", None),
         "note": _optional_text(exc, "note"),
         "help": _optional_text(exc, "help"),
     }
@@ -158,11 +158,13 @@ def render_text(exceptions: list[BaseException], file: str, source: str | None =
                 source_line = source_lines[line - 1]
                 gutter_width = max(2, len(str(max(line, len(source_lines)))))
                 separator = f"{'':>{gutter_width}} |"
+                end_column = diagnostic["endColumn"] if diagnostic["endLine"] == line else None
+                width = max(1, min(end_column or 0, len(source_line) + 1) - column)
                 rendered.extend(
                     (
                         separator,
                         f"{line:>{gutter_width}} | {source_line}",
-                        f"{separator} {' ' * (column - 1)}^",
+                        f"{separator} {' ' * (column - 1)}{'^' * width}",
                     )
                 )
             note = getattr(exc, "note", None)

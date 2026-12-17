@@ -170,13 +170,16 @@ class AnalyzerBase(NodeVisitor):
         note: str | None = None,
         help: str | None = None,
     ) -> NoReturn:
+        token = node.token if node else None
         raise error_class(
             message,
-            line=node.token.line if node and node.token else None,
-            column=node.token.column if node and node.token else None,
+            line=token.line if token else None,
+            column=token.column if token else None,
             code=code,
             note=note,
             help=help,
+            end_line=token.line if token and token.end_column is not None else None,
+            end_column=token.end_column if token else None,
         )
 
     def _record_type(self, node: ASTNode, semantic_type: SemanticType) -> SemanticType:

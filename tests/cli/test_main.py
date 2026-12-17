@@ -584,6 +584,30 @@ def test_check_json_adds_record_field_note_and_help(
     assert diagnostic["help"] == "Pass a value of type int32"
 
 
+@pytest.mark.parametrize(
+    ("source_text", "span"),
+    [
+        ("fn main() -> None:\n    let value: int32 = 'bad'\n", (2, 9, 2, 14)),
+        ("fn main() -> None:\n    let = 5\n", (2, 9, 2, 10)),
+    ],
+    ids=["analyzer", "parser"],
+)
+def test_check_json_reports_token_end_span(
+    source_text: str,
+    span: tuple[int, int, int, int],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    source = tmp_path / "bad.sl"
+    source.write_text(source_text)
+
+    assert run_main(monkeypatch, str(source), "--check", "--format=json") == 0
+
+    [diagnostic] = json.loads(capsys.readouterr().out)["diagnostics"]
+    assert (diagnostic["line"], diagnostic["column"], diagnostic["endLine"], diagnostic["endColumn"]) == span
+
+
 def test_check_text_adds_record_field_note_and_help(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
