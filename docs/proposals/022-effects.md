@@ -1,15 +1,15 @@
 ---
 sep: 022
-status: partial
+status: implemented
 proposed: 2026-09-11
 approved: 2026-10-08
-implemented:
+implemented: 2026-12-17
 superseded-by:
 ---
 # Algebraic Effects
 
-> **Status:** partial implementation; synchronous handlers run natively with
-> multi-shot ownership coverage, but lowering is not yet general.
+> **Status:** implemented; synchronous handlers run natively with multi-shot
+> ownership coverage.
 
 ## Overview
 
@@ -272,9 +272,8 @@ including generic protocol witnesses. Synchronous `try/catch` inside a loop in
 One-shot frame park/wake hooks are available for
 SEP-023. A `try/catch` around a performed `Result` in an effectful function
 is covered by [`20b-effects-result-catch.sl`](../examples/04-expert/20b-effects-result-catch.sl).
-Lowering still selects supported AST shapes rather than covering every valid
-synchronous computation. The synchronous effects gate covers types with a
-supported clone-safe native value ABI. A clause may use the value of a `resume`
+The synchronous effects gate covers types with a supported clone-safe native
+value ABI; a value type without one is rejected at compile time. A clause may use the value of a `resume`
 inside a larger expression, such as `total := total + resume k`, a call
 argument, a condition, or a string template, and a clause loop may bind or
 assign `resume` values of any type with a clone-safe layout, also inside the
@@ -291,12 +290,11 @@ evaluation order and short-circuiting. Effectful loops may iterate lists of
 tuples or records, a `handle` may be an operand inside an effectful function,
 an effectful local lambda body may perform anywhere in its expression, and
 clause locals may wrap a record or class in an `Option`.
-Operation results that are unions with record, tuple, option, or class members
-are outside this gate for now: native union payloads hold only scalar,
-`string`, and collection members, in pure code as well
-([SEP-016](016-records.md)), so these unions have no clone-safe native value
-ABI. They depend on the general native union payload work; once it lands, the
-effect side may need a follow-up. A request that the clause has finished with, because it
+Operation arguments and results may be unions of any members with a native
+union layout: scalars, `complex`, `string`, collections, records, generic
+records, tuples, options, and classes. These unions pass through `perform`,
+`resume`, `return`, and `abort`, clause locals and branches, effectful loops
+over lists of them, clause loops, and multi-shot clones. A request that the clause has finished with, because it
 returned a `resume`, runs its `finally` when its resume completes or when the
 handler suspends to an outer handler, whichever comes first. A clause with code
 left to run keeps its request until that code completes.
@@ -309,14 +307,19 @@ defaults through reassigned bindings. Supporting them would need a
 `Callable` value to carry its target's defaults, and the effects of every
 target a binding may hold, including writes from other modules that are
 analyzed after the call. The same rule applies to qualified writes on imported callable
-members and to immutable aliases of a reassigned binding. Selected operations
-and returns support `complex` and unions, including selected nested `Option`,
+members and to immutable aliases of a reassigned binding. Operations
+and returns support `complex` and unions, including nested `Option`,
 `Result`, tuple, and record payloads, using clone-safe CPS representations.
-Other combinations remain unsupported; see the coverage limits in
-[SEP-033](033-surface-ergonomics.md#partial-effect-integration). A failing iterator inside a handler clause
+A failing iterator inside a handler clause
 releases the values owned by that clause before the error propagates. Async Task integration belongs to SEP-023.
-Keep this SEP partial until operation results that are unions with record,
-tuple, option, or class members have native coverage.
+
+Two limits are outside this SEP. A `resume` nested in a branch of a handler
+clause loop body, or in a loop whose condition calls an effectful function,
+still enters the loop through a nested native call, so each such iteration
+grows the native stack; see the
+[stack-bounded dispatch plan](../plans/2026-12-15-effects-stack-bounded-dispatch.md).
+Omitted defaults through reassigned callable bindings are rejected by the
+callable-defaults rule above.
 
 ## Edge Cases
 

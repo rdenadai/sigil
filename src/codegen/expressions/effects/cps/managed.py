@@ -31,6 +31,7 @@ from src.analyzer.types import (
     TupleType,
     UnionType,
 )
+from src.codegen.union_typeops import union_member_inline
 from src.parser.schema import ASTType
 
 
@@ -39,6 +40,9 @@ class ManagedCPSCodegenMixin:
         return all(
             member in {BOOL, BYTE, CHAR, INT8, INT32, INT64, FLOAT32, FLOAT64, COMPLEX}
             or self._union_member_managed_handle(member)
+            # Records, tuples and options sit inline after the scalar payload; each needs its own clone-safe layout.
+            or union_member_inline(member)
+            and self._cps_complex_aggregate_member(member)
             for member in semantic_type.members
         )
 

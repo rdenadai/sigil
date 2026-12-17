@@ -14,6 +14,7 @@ from src.analyzer.types import (
     GenericType,
     RecordType,
     TupleType,
+    UnionType,
 )
 from src.parser.schema import ASTType
 
@@ -227,9 +228,14 @@ class SequenceLoopCPSCodegenMixin(IteratorCPSCodegenMixin):
         )
 
     def _cps_loop_aggregate_element(self, element):
-        """Report a tuple or record element that a loop binding can borrow from its collection."""
+        """Report a tuple, record or union element that a loop binding can copy out of its collection."""
         base = element.base if isinstance(element, GenericType) else element
-        return isinstance(base, (TupleType, RecordType)) and self._cps_supported_operation_result(element)
+        return (
+            isinstance(base, (TupleType, RecordType))
+            and self._cps_supported_operation_result(element)
+            or isinstance(element, UnionType)
+            and self._cps_union_supported(element)
+        )
 
     def _cps_collection_loop_supported(self, loop, names, result_type, types=None):
         if not self._cps_is_collection_loop(loop):

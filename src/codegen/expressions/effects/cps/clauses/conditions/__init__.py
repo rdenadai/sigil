@@ -5,7 +5,7 @@ from dataclasses import replace
 from llvmlite import ir
 
 from src.analyzer.symbols import EffectSymbol
-from src.analyzer.types import NONE
+from src.analyzer.types import NONE, UnionType
 from src.parser.schema import ASTNode, ASTType
 
 
@@ -16,9 +16,10 @@ class ClauseConditionCPSCodegenMixin:
             if self._cps_clause_return_perform_supported(statements[0], signature.returns):
                 return True
             if action.type == ASTType.RESUME_EXPRESSION:
-                return self._node_semantic_type(
-                    action.children[0]
-                ) == operation_type and self._handle_computation_is_pure(action.children[0])
+                return (
+                    self._node_semantic_type(action.children[0]) == operation_type
+                    or isinstance(operation_type, UnionType)
+                ) and self._handle_computation_is_pure(action.children[0])
             return self._node_semantic_type(action) == signature.returns and self._handle_computation_is_pure(action)
         if len(statements) == 1 and statements[0].type == ASTType.ABORT_EXPRESSION:
             return self._cps_clause_value_supported(statements[0].children[0], signature.returns)

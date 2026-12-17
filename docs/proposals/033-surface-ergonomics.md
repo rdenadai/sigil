@@ -214,20 +214,11 @@ and `complex`.
 
 ### Related limits in effects
 
-These gaps belong to effect lowering ([SEP-022](022-effects.md)), not to the
-forms of this proposal, but they also reject some programs that use them. They
-do not keep this proposal partial: SEP-022 tracks them, and they fail the same
-way without any form of this proposal.
-
-- Effect operation results that are unions with record, tuple, or option
-  members. These unions have a native value layout, but the effect lowering
-  gate does not accept them yet. Unions of scalars, `complex`, `string`, lists,
-  sets, maps, and classes work.
-- A `perform` inside a ternary branch or inside a string template expression.
-- Handler clause locals of type `Option` of a record or class.
-- A `for` loop over a list of records whose body performs.
-- In an effectful function, `name := match ...` leaks a managed value that an
-  arm builds.
+Effect lowering ([SEP-022](022-effects.md)) used to reject some programs that
+use these forms. Since SEP-022 was completed, they all work: `perform` in a
+ternary branch or a string template, clause locals of type `Option` of a record
+or class, effectful `for` loops over lists of records, unions with record,
+tuple or option members, and `name := match ...` in an effectful function.
 
 ## See also
 

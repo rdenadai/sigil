@@ -2,7 +2,7 @@
 
 from llvmlite import ir
 
-from src.analyzer.types import BOOL, NONE, OptionType
+from src.analyzer.types import BOOL, NONE, OptionType, UnionType
 from src.parser.schema import ASTDeclaration, ASTNode, ASTType
 
 
@@ -28,6 +28,8 @@ class ClausePerformCPSCodegenMixin:
             and (
                 self._node_semantic_type(statement.children[0]) == self._node_semantic_type(statement)
                 or self._cps_clause_wraps_option(statement)
+                # The analyzer already checked that the value fits one of the union's members.
+                or isinstance(self._node_semantic_type(statement), UnionType)
             )
             and (
                 self._cps_cleanup_expression_is_synchronous(statement.children[0])
@@ -47,10 +49,11 @@ class ClausePerformCPSCodegenMixin:
         if self._type_ops_contains_complex(kind):
             value = self._cps_resume_value(statement.children[0], kind)
         else:
-            value = self._emit_expression(statement.children[0])
             source = self._node_semantic_type(statement.children[0])
+            union = isinstance(kind, UnionType) and source != kind
+            value = self._emit_expression(statement.children[0], kind if union else None)
             if self._cps_owned_value_type(source) and self._effect_value_is_borrowed(statement.children[0]):
-                self._retain_managed(value, source)
+                self._retain_managed(value, kind if union else source)
             if self._cps_clause_wraps_option(statement):
                 value = self._coerce_option_payload(value, kind, source_type=source)
         slot = self._entry_alloca(value.type, statement.value.name)
