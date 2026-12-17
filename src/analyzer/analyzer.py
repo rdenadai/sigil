@@ -496,11 +496,16 @@ class SemanticAnalyzer(
             return self._finish()
         self._validate_record_cycles()
         pending = list(self._ast.get("body", []))
+        checked_types: set[SemanticType] = set()
         while pending:
             node = pending.pop()
             pending.extend(node.children)
             semantic_type = self.node_types.get(id(node))
-            if isinstance(semantic_type, (ArrayType, CollectionType, MapType, TupleType, IteratorType)):
+            if (
+                isinstance(semantic_type, (ArrayType, CollectionType, MapType, TupleType, IteratorType))
+                and semantic_type not in checked_types
+            ):
+                checked_types.add(semantic_type)
                 self._validate_class_field_cycles((semantic_type,), node)
         for node in self._ast.get("body", []):
             node = self._decorated_declaration(node)
