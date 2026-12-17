@@ -67,14 +67,15 @@ cleanup.
 
 ## Surface ergonomics
 
-Integration with [SEP-033](../../proposals/033-surface-ergonomics.md) is
-partial. Supported destructuring evaluates the initializer before publishing
-bindings or writing destinations; each resumed branch applies the pattern to
-its own result. Tests cover aborts and selected list, record, and call spreads
-across effects. Optional method arguments can include multiple operations and
-selected nested expressions. Effectful optional access and fallback support
-selected scalar and managed values, but not all operand types or expression
-shapes; see the SEP-033 coverage notes and
+Destructuring, spreads, `?.`, and `??` from
+[SEP-033](../../proposals/033-surface-ergonomics.md) work across effects.
+Destructuring evaluates the initializer before publishing bindings or writing
+destinations, and each resumed branch applies the pattern to its own result.
+An abort publishes nothing and releases temporary values. Spreads keep their
+order and ownership, and `?.` and `??` keep short-circuiting while their
+operands suspend. A handler clause can destructure the value of `resume`. See
+the [SEP-033 effect integration notes](../../proposals/033-surface-ergonomics.md#effect-integration)
+for related limits and
 [operators](../01-basics/05-operators.md). The examples here are synchronous;
 the proposed `std.io` module is specified by
 [SEP-040](../../proposals/040-concurrent-executor-and-async-io.md).

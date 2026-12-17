@@ -54,8 +54,10 @@ frozen state. The extension is implemented under
 
 Fixed tuple patterns can also end in `...tail` or `..._`. A fixed tuple tail
 retains its fixed tuple type. For `tuple[T, ...]`, `(head, ...tail)` binds the
-tail as `Option[tuple[T, ...]]`, with `None` for an empty tail. Other variadic
-tuple patterns are not supported.
+tail as `Option[tuple[T, ...]]`, with `None` for an empty tail, and
+`(...rest,)` binds the whole tuple. Other variadic tuple patterns are not
+supported. A `match` subject can be a `perform`; each resumed branch matches its
+own value.
 
 A final unguarded `_` arm is required unless the final arm is an irrefutable
 tuple pattern or an unguarded rest-only list pattern. See

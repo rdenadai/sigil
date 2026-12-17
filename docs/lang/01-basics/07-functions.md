@@ -58,7 +58,7 @@ triggers.
 
 ## Fixed tuple spread
 
-**Status: partial.** See [SEP-033](../../proposals/033-surface-ergonomics.md).
+**Status: implemented.** See [SEP-033](../../proposals/033-surface-ergonomics.md).
 Use `...` to pass the elements of a fixed tuple as positional arguments:
 
 ```sigil
@@ -70,8 +70,8 @@ Arguments and spread operands evaluate once, from left to right. Fixed tuple
 spread also supports constructors, methods, and supported built-ins. Dynamic
 tuple spread is not supported.
 
-Spread across [effects](../04-expert/01-effects.md) is partially supported.
-Selected fixed-tuple spreads preserve argument order and ownership across
-`resume`; other combinations may be rejected during code generation.
+Spread works across [effects](../04-expert/01-effects.md). Spread sources and
+other arguments can suspend; they keep their left-to-right order and their
+ownership across each `resume` and abort.
 
 [Previous: Control flow](06-control-flow.md) | [Basics](README.md) | Next: [Built-ins](08-builtins.md)
