@@ -194,6 +194,17 @@ return best""",
             "1210\n",
             id="scalar",
         ),
+        pytest.param(
+            """let seen: string = `>`
+for k in 1..4:
+    let tag: string = `t{k}`
+    if k == 2:
+        return resume k
+    seen := `{seen}{tag}`
+return seen""",
+            "252\n",
+            id="returned-string",
+        ),
     ],
 )
 def test_clause_loop_binds_resume_value_in_branch(tmp_path: Path, clause: str, expected: str) -> None:

@@ -194,6 +194,8 @@ class ClauseLoopSupportCPSCodegenMixin:
             return self._node_semantic_type(statement) == NONE and self._handle_computation_is_pure(statement)
         if allow_control and statement.type in {ASTType.BREAK_STATEMENT, ASTType.CONTINUE_STATEMENT}:
             return True
+        if allow_nested_resume and self._cps_clause_returned_resume(statement):
+            return self._handle_computation_is_pure(statement.children[0].children[0])
         if allow_nested_resume and self._cps_clause_pure_binding(statement):
             return str(statement.value.name) not in self._locals
         if allow_control and statement.type == ASTType.CONDITIONAL_STATEMENT:
@@ -321,9 +323,18 @@ class ClauseLoopSupportCPSCodegenMixin:
             for index, child in enumerate(statement.children)
         )
 
+    def _cps_clause_returned_resume(self, statement):
+        return (
+            statement.type == ASTType.RETURN_STATEMENT
+            and bool(statement.children)
+            and statement.children[0].type == ASTType.RESUME_EXPRESSION
+        )
+
     def _cps_clause_nested_loop_step_supported(self, child, operation_type, bound):
         if (resumed := self._cps_clause_loop_resume(child)) is not None:
             return self._cps_clause_value_supported(resumed.children[0], operation_type)
+        if self._cps_clause_returned_resume(child):
+            return self._cps_clause_value_supported(child.children[0].children[0], operation_type)
         if child.type == ASTType.CONDITIONAL_STATEMENT:
             arms = self._cps_conditional_arms(child)
             return (
@@ -375,7 +386,9 @@ class ClauseLoopSupportCPSCodegenMixin:
             return False
         arms = self._cps_conditional_arms(statement)
         return arms is not None and any(
-            self._cps_clause_loop_resume(child) is not None or self._cps_clause_nested_resume(child)
+            self._cps_clause_loop_resume(child) is not None
+            or self._cps_clause_returned_resume(child)
+            or self._cps_clause_nested_resume(child)
             for arm in arms
             for child in arm.children
         )

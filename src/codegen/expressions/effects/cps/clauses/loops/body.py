@@ -96,6 +96,10 @@ class ClauseLoopBodyCPSCodegenMixin(ClauseLoopSupportCPSCodegenMixin):
                 self._builder.position_at_end(merge)
                 emit_steps(remaining, target, suffix, owned, scope_start)
                 return
+            if self._cps_clause_returned_resume(child):
+                # The staged return releases the scope's values and leaves the loop.
+                suspend([child], owned)
+                return
             if child.type in {ASTType.BREAK_STATEMENT, ASTType.CONTINUE_STATEMENT}:
                 release_owned(owned)
                 self._builder.branch(done if child.type == ASTType.BREAK_STATEMENT else advance)
