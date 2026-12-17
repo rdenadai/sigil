@@ -1,16 +1,52 @@
-"""Run the compiler with prebuilt runtime objects: ``<object directory> <sigilc arguments...>``.
+"""Compile Sigil programs for the native tests with prebuilt runtime objects.
 
-The native test suite shares one runtime across its separate build directories.
-``test_example_programs.py`` covers the shipped compiler's own runtime builds.
+Run as ``python -m tests.e2e.prebuilt_compiler <object directory>``. Each input
+line is a JSON list with the compiler arguments and the files for stdin, stdout
+and stderr. The answer is the exit status of the compiler.
+
+Starting Python and compiling the C runtime took most of the time of a native
+test. This process does both once, and forks for each program, so a compilation
+never sees the state of another one. ``test_example_programs.py`` covers the
+shipped compiler and its own runtime builds.
 """
 
+import gc
+import json
+import os
+import signal
 import sys
+import traceback
 from pathlib import Path
 
+import src.codegen  # noqa: F401 (the compiler imports it on demand, which would repeat in each fork)
 from src import main
+
+COMPILE_TIMEOUT = 60
+
+
+def compile_in_child(arguments: list[str], *streams: str) -> None:
+    signal.alarm(COMPILE_TIMEOUT)
+    for descriptor, path in enumerate(streams):
+        os.dup2(os.open(path, os.O_RDONLY if descriptor == 0 else os.O_WRONLY), descriptor)
+    sys.argv[1:] = arguments
+    try:
+        status = main.main()
+    except SystemExit as stopped:
+        status = stopped.code
+    except BaseException:
+        traceback.print_exc()
+        status = 1
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(status & 0xFF)
 
 
 if __name__ == "__main__":
-    objects = Path(sys.argv.pop(1))
+    objects = Path(sys.argv[1])
     main.runtime_inputs = lambda: [str((objects / source).with_suffix(".o")) for source in main.RUNTIME_SOURCES]
-    sys.exit(main.main())
+    gc.freeze()
+    for request in sys.stdin:
+        child = os.fork()
+        if child == 0:
+            compile_in_child(*json.loads(request))
+        print(os.waitstatus_to_exitcode(os.waitpid(child, 0)[1]), flush=True)

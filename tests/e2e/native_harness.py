@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import atexit
+import json
 import os
 import re
 import shutil
@@ -54,18 +55,32 @@ def _runtime_objects(*flags: str) -> Path:
     return directory
 
 
-def compile_program(program: Path, build_dir: Path, *options: str, **arguments) -> subprocess.CompletedProcess[str]:
-    """Compile a Sigil file in its own process, linking the shared runtime objects."""
-    command = [sys.executable, "-m", "tests.e2e.prebuilt_compiler", str(_runtime_objects()), str(program)]
-    return subprocess.run(
-        [*command, "--build-dir", str(build_dir), *options],
+@lru_cache(maxsize=1)
+def _compiler() -> subprocess.Popen[str]:
+    """Start the compiler that this test process uses. It stops when its input closes."""
+    return subprocess.Popen(
+        [sys.executable, "-m", "tests.e2e.prebuilt_compiler", str(_runtime_objects())],
         cwd=ROOT,
-        capture_output=True,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
         text=True,
-        check=False,
-        timeout=60,
-        **arguments,
     )
+
+
+def compile_program(
+    program: Path, build_dir: Path, *options: str, input_data: str = ""
+) -> subprocess.CompletedProcess[str]:
+    """Compile a Sigil file in its own process, linking the shared runtime objects."""
+    arguments = [str(program), "--build-dir", str(build_dir), *options]
+    with tempfile.TemporaryDirectory(prefix="sigil-compile-") as directory:
+        streams = [Path(directory, name) for name in ("stdin", "stdout", "stderr")]
+        for stream, text in zip(streams, (input_data, "", ""), strict=True):
+            stream.write_text(text)
+        compiler = _compiler()
+        assert compiler.stdin is not None and compiler.stdout is not None
+        print(json.dumps([arguments, *map(str, streams)]), file=compiler.stdin, flush=True)
+        status = int(compiler.stdout.readline())
+        return subprocess.CompletedProcess(arguments, status, streams[1].read_text(), streams[2].read_text())
 
 
 def run_program(
@@ -82,7 +97,7 @@ def run_program(
     options = ("--optimize",) if optimize else ()
     if not capture_native_output:
         options += ("--run",)
-    result = compile_program(program, build_dir, *options, input=input_data if input_data is not None else "")
+    result = compile_program(program, build_dir, *options, input_data=input_data or "")
     if capture_native_output and result.returncode == 0:
         return subprocess.run(
             [str(build_dir / "program")],
@@ -127,7 +142,7 @@ def instrument_asan_ir(source: Path, tmp_path: Path) -> Path:
     )
     assert instrumented.returncode == 0, instrumented.stderr
     compiled = subprocess.run(
-        ["llc", str(instrumented_ir), "-filetype=obj", "-o", str(instrumented_object)],
+        ["llc", "-O0", str(instrumented_ir), "-filetype=obj", "-o", str(instrumented_object)],
         cwd=ROOT,
         capture_output=True,
         text=True,

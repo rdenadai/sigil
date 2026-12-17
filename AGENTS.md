@@ -253,9 +253,10 @@ uv run pytest tests --cov=src                                # full + coverage
 
 Every test under `tests/e2e` gets the `e2e` marker from `conftest.py`. Compile
 programs there with `run_program`, `compile_program` or `run_with_asan` from
-`tests/e2e/native_harness.py`: they share one prebuilt copy of the C runtime,
-which otherwise takes most of each test. `test_example_programs.py` keeps the
-shipped `python -m src.main` path covered.
+`tests/e2e/native_harness.py`: they share one loaded compiler, forked for each
+program, and one prebuilt copy of the C runtime. Both otherwise take most of
+each test. `test_example_programs.py` keeps the shipped `python -m src.main`
+path covered.
 
 The example parse gate (`tests/test_examples.py`) is the canonical
 "did parser or grammar regress?" smoke test. Run it after any change to
