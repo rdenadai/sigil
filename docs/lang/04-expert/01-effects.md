@@ -50,6 +50,9 @@ A handler can also `abort` the handled computation with a compatible value
 instead of resuming it. Synchronous continuations are multi-shot: a handler
 can resume the same operation more than once, cloning suspended locals while
 sharing heap objects. The handler stays active during each resumed branch.
+A clause can use the value a `resume` returns, also inside a larger
+expression or a loop, for example to keep the best result of several resumed
+branches.
 See [`20-effects.sl`](../../examples/04-expert/20-effects.sl) for abort and
 multi-shot examples, and
 [`20b-effects-result-catch.sl`](../../examples/04-expert/20b-effects-result-catch.sl)

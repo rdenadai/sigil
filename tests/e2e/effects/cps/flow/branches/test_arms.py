@@ -933,3 +933,74 @@ fn main() -> None:
         f"{base + extra}\n",
         input_data=f"{answer}\n",
     )
+
+
+@pytest.mark.parametrize(
+    ("arm", "looped", "expected"),
+    [
+        ("total := total + perform Choice.pick()", False, "15\n"),
+        ("total := perform Choice.pick()", False, "7\n"),
+        ("total := total + perform Choice.pick()", True, "15\n"),
+        ("total := perform Choice.pick()", True, "6\n"),
+    ],
+)
+def test_match_arm_assignment_performs(tmp_path: Path, arm: str, looped: bool, expected: str) -> None:
+    # docs/examples/04-expert/20-effects.sl: a match arm may assign a performed value.
+    body = (
+        """    for item in 0..3:
+        match item:
+            1 => ARM
+            _ => total := total + 1
+"""
+        if looped
+        else """    match 1:
+        1 => ARM
+        _ => total := total + 1
+    total := total + 2
+"""
+    )
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn pick() -> int32:
+        ...
+
+fn choose() -> int32 & {Choice}:
+    let total: int32 = 8
+BODY    return total
+
+fn main() -> None:
+    let result: int32 = handle choose():
+        effect Choice.pick() => resume 5
+    print(result)
+""".replace("BODY", body).replace("ARM", arm),
+        expected,
+    )
+
+
+def test_match_assignment_releases_arm_string(tmp_path: Path) -> None:
+    # docs/examples/04-expert/20-effects.sl: a match value assigned in an effectful function is owned once.
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn pick() -> int32:
+        ...
+
+fn choose() -> string & {Choice}:
+    let n: int32 = perform Choice.pick()
+    let v: string = `none`
+    v := match n:
+        1 => `{n}!`
+        _ => `other`
+    return v
+
+fn main() -> None:
+    let result: string = handle choose():
+        effect Choice.pick():
+            let first: string = resume 1
+            print(first)
+            return resume 2
+    print(result)
+""",
+        "1!\nother\n",
+    )
