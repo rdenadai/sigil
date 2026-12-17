@@ -271,6 +271,7 @@ class PrimaryExpressionParserMixin(CallableParserMixin, NumericLiteralParserMixi
                     TokenKeyword.SELF,
                     TokenKeyword.SUPER,
                     TokenKeyword.PERFORM,
+                    TokenKeyword.RESUME,
                 }:
                     segments.append(self._expression())
                 elif token_s.type == TokenLiteral.STRING_TEMPLATE:
