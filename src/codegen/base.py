@@ -203,6 +203,7 @@ class CodegenBase:
             node.value.name: node for node in body if node.type == ASTType.FUNCTION_DECLARATION
         }
         self._effect_reaching_perform = None
+        self._cps_rewrite_effect_surface(body)  # type: ignore[attr-defined]
         for declaration in body:
             if declaration.type != ASTType.CLASS_DECLARATION or id(declaration) not in self._decorator_chains:
                 continue

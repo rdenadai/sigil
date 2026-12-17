@@ -1,0 +1,206 @@
+"""Rewrite effectful surface forms into shapes the CPS lowering already handles.
+
+A ternary whose branch performs becomes a `match` on its condition, so only
+the chosen branch runs. A `match` subject that performs and that its statement
+evaluates first is bound to a local before the statement. A string template
+that performs binds its interpolations to locals before the statement that uses
+it, in their order, so the lowering sees a plain template of locals.
+"""
+
+from itertools import count
+
+from src.analyzer.types import BOOL, BYTE, FLOAT32, FLOAT64, INT8, INT32, INT64, STRING
+from src.parser.schema import ASTDeclaration, ASTNode, ASTType
+
+_NAMES = count()
+_LITERALS = {
+    ASTType.INTEGER_LITERAL,
+    ASTType.FLOAT_LITERAL,
+    ASTType.BOOLEAN_LITERAL,
+    ASTType.STRING_LITERAL,
+    ASTType.CHAR_LITERAL,
+    ASTType.BYTE_LITERAL,
+}
+_ARMS = {ASTType.IF_STATEMENT, ASTType.ELSE_IF_STATEMENT, ASTType.ELSE_STATEMENT}
+_BLOCKS = {ASTType.FUNCTION_DECLARATION, ASTType.LOOP_STATEMENT, ASTType.HANDLER_CLAUSE, *_ARMS}
+_TEMPLATE_STATEMENTS = {
+    ASTType.VARIABLE_DECLARATION,
+    ASTType.CONSTANT_DECLARATION,
+    ASTType.RETURN_STATEMENT,
+    ASTType.ASSIGNMENT_EXPRESSION,
+    ASTType.CALL_EXPRESSION,
+}
+
+
+class SurfaceCPSCodegenMixin:
+    def _cps_rewrite_effect_surface(self, nodes):
+        for node in nodes:
+            self._cps_surface_node(node)
+
+    def _cps_surface_node(self, node):
+        # Statements first: a ternary that is a statement value becomes branches, whose blocks are visited below.
+        start = len(node.value) + 1 if node.type == ASTType.FOR_STATEMENT else 0 if node.type in _BLOCKS else None
+        if start is not None:
+            node.children[start:] = [
+                rewritten for statement in node.children[start:] for rewritten in self._cps_surface_statement(statement)
+            ]
+        for index, child in enumerate(node.children):
+            if isinstance(child, ASTNode):
+                self._cps_surface_node(child)
+                node.children[index] = self._cps_surface_expression(child)
+        if isinstance(node.value, ASTNode):
+            self._cps_surface_node(node.value)
+            node.value = self._cps_surface_expression(node.value)
+
+    def _cps_surface_expression(self, node):
+        if node.type == ASTType.TERNARY_EXPRESSION and len(node.children) == 3:
+            condition, taken, skipped = node.children
+            if not (self._handle_computation_is_pure(taken) and self._handle_computation_is_pure(skipped)):
+                return self._cps_surface_bool_match(node, condition, taken, skipped)
+        return node
+
+    def _cps_surface_bool_match(self, node, condition, taken, skipped):
+        kind = self._node_semantic_type(node)
+        arms = [
+            ASTNode(ASTType.MATCH_ARM, children=[self._cps_surface_bool(node, "true"), taken], token=node.token),
+            ASTNode(
+                ASTType.MATCH_ARM,
+                children=[ASTNode(ASTType.WILDCARD_PATTERN, token=node.token), skipped],
+                token=node.token,
+            ),
+        ]
+        match = ASTNode(ASTType.MATCH_EXPRESSION, condition, arms, node.token, dict(node.metadata))
+        self._analysis["node_types"][id(match)] = kind
+        return match
+
+    def _cps_surface_bool(self, node, value):
+        literal = ASTNode(ASTType.BOOLEAN_LITERAL, value, token=node.token)
+        self._analysis["node_types"][id(literal)] = BOOL
+        return literal
+
+    def _cps_surface_statement(self, statement):
+        """Bind what a statement evaluates first when the lowering needs it in a local."""
+        branches = self._cps_surface_ternary_statement(statement)
+        if branches is not None:
+            return branches
+        prefix = []
+        if statement.type == ASTType.CONDITIONAL_STATEMENT and isinstance(statement.children[0].value, ASTNode):
+            arm = statement.children[0]
+            arm.value = self._cps_surface_leading(self._cps_surface_expression(arm.value), prefix)
+        elif statement.type in _TEMPLATE_STATEMENTS - {ASTType.CALL_EXPRESSION}:
+            start = 1 if statement.type == ASTType.ASSIGNMENT_EXPRESSION else 0
+            if len(statement.children) > start:
+                value = self._cps_surface_expression(statement.children[start])
+                statement.children[start] = self._cps_surface_leading(value, prefix)
+        if statement.type in _TEMPLATE_STATEMENTS:
+            self._cps_surface_templates(statement, prefix)
+        return [*prefix, statement]
+
+    def _cps_surface_ternary_statement(self, statement):
+        """Lower `return c ? a : b`, `v := c ? a : b` and `let v = c ? a : b` to branches when a branch performs."""
+        index = 1 if statement.type == ASTType.ASSIGNMENT_EXPRESSION else 0
+        if statement.type not in _TEMPLATE_STATEMENTS - {ASTType.CALL_EXPRESSION} or len(statement.children) <= index:
+            return None
+        value = statement.children[index]
+        if (
+            value.type != ASTType.TERNARY_EXPRESSION
+            or len(value.children) != 3
+            or all(self._handle_computation_is_pure(branch) for branch in value.children[1:])
+        ):
+            return None
+        condition, taken, skipped = value.children
+        prefix = []
+        if statement.type == ASTType.RETURN_STATEMENT:
+            bodies = [
+                ASTNode(ASTType.RETURN_STATEMENT, statement.value, [branch], statement.token)
+                for branch in (taken, skipped)
+            ]
+        else:
+            if statement.type == ASTType.ASSIGNMENT_EXPRESSION:
+                target = statement.children[0]
+                if target.type != ASTType.IDENTIFIER:
+                    return None
+                operator, kind, token = statement.value, self._node_semantic_type(target), statement.token
+            else:
+                kind = self._node_semantic_type(statement)
+                zero = self._cps_surface_zero(kind, value)
+                if zero is None:
+                    return None
+                statement.children[0] = zero
+                prefix.append(statement)
+                target, operator, token = None, None, None
+            bodies = []
+            for branch in (taken, skipped):
+                identifier = ASTNode(
+                    ASTType.IDENTIFIER, target.value if target else statement.value.name, token=branch.token
+                )
+                # The assignment operator is read from its token.
+                assignment = ASTNode(ASTType.ASSIGNMENT_EXPRESSION, operator, [identifier, branch], token)
+                for item in (identifier, assignment):
+                    self._analysis["node_types"][id(item)] = kind
+                bodies.append(assignment)
+        conditional = ASTNode(
+            ASTType.CONDITIONAL_STATEMENT,
+            children=[
+                ASTNode(ASTType.IF_STATEMENT, condition, [bodies[0]], value.token),
+                ASTNode(ASTType.ELSE_STATEMENT, children=[bodies[1]], token=value.token),
+            ],
+            token=value.token,
+        )
+        return [*prefix, *self._cps_surface_statement(conditional)]
+
+    def _cps_surface_zero(self, kind, node):
+        """Return a literal to declare a local of `kind` before the branch that assigns it, or None."""
+        literals = {
+            BOOL: (ASTType.BOOLEAN_LITERAL, "false"),
+            STRING: (ASTType.STRING_LITERAL, ""),
+            **{integer: (ASTType.INTEGER_LITERAL, "0") for integer in (BYTE, INT8, INT32, INT64)},
+            **{real: (ASTType.FLOAT_LITERAL, "0.0") for real in (FLOAT32, FLOAT64)},
+        }
+        if kind not in literals:
+            return None
+        literal_type, text = literals[kind]
+        literal = ASTNode(literal_type, text, token=node.token)
+        self._analysis["node_types"][id(literal)] = kind
+        return literal
+
+    def _cps_surface_leading(self, value, prefix):
+        """Bind the subject of a `match` that a statement evaluates first, when the subject performs."""
+        if (
+            value.type == ASTType.MATCH_EXPRESSION
+            and isinstance(value.value, ASTNode)
+            and not self._handle_computation_is_pure(value.value)
+        ):
+            value.value = self._cps_surface_bind(value.value, prefix)
+        return value
+
+    def _cps_surface_templates(self, statement, prefix):
+        """Bind the interpolations of an effectful template that is the value or an argument of `statement`."""
+        start = 1 if statement.type == ASTType.ASSIGNMENT_EXPRESSION else 0
+        for index in range(start, len(statement.children)):
+            template = statement.children[index]
+            if template.type != ASTType.STRING_TEMPLATE or self._handle_computation_is_pure(template):
+                continue
+            if any(not self._handle_computation_is_pure(child) for child in statement.children[start:index]):
+                # An earlier operand performs too; moving this template ahead of it would reorder the effects.
+                return
+            impure = [i for i, part in enumerate(template.children) if not self._handle_computation_is_pure(part)]
+            if not impure:
+                continue
+            parts = [
+                part if i > impure[-1] or part.type in _LITERALS else self._cps_surface_bind(part, prefix)
+                for i, part in enumerate(template.children)
+            ]
+            rebuilt = ASTNode(template.type, template.value, parts, template.token, dict(template.metadata))
+            self._analysis["node_types"][id(rebuilt)] = STRING
+            statement.children[index] = rebuilt
+
+    def _cps_surface_bind(self, expression, prefix):
+        kind = self._node_semantic_type(expression)
+        name = f".sigil.effect.surface.{next(_NAMES)}"
+        binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [expression], expression.token)
+        identifier = ASTNode(ASTType.IDENTIFIER, name, token=expression.token)
+        self._analysis["node_types"][id(binding)] = kind
+        self._analysis["node_types"][id(identifier)] = kind
+        prefix.extend(self._cps_surface_statement(binding))
+        return identifier
