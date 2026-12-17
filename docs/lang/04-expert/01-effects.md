@@ -61,6 +61,27 @@ multi-shot examples, and
 for interaction with `Result` recovery.
 
 Each completed clone and the discarded original run their due `finally` once.
+This also holds when a clause aborts after an outer clause has resumed more
+than once: `finally` runs once per continuation copy. Below, `guarded` prints
+its cleanup line in a `finally`, and `Limit.check` is performed only when the
+picked value is 2. The first resumed branch completes and prints the line.
+The second branch reaches `Limit.check`, whose clause aborts; the abort
+discards that branch and the original frame, and each prints the line too. The
+line appears three times, then `-2`:
+
+```sigil
+let stopped: int32 = handle guarded():
+    effect Choice.pick():
+        let first: int32 = resume 1
+        let second: int32 = resume 2
+        return first + second
+    effect Limit.check(value) => abort -value
+print(stopped)
+```
+
+The full program is in
+[`20-effects.sl`](../../examples/04-expert/20-effects.sl).
+
 Cleanup cannot `perform` or call a function with user effects; pure calls such
 as `print()` remain valid.
 In synchronous code, `input()` and helpers carrying only `Blocking` may run in

@@ -107,6 +107,11 @@ resumes through a `finally`, that `finally` therefore runs three times: once
 per clone and once for the abandoned original. It sees shared heap state as
 left by earlier branches. `abort` is terminal and discards the original plus
 any still-active clones, running each frame's due cleanup exactly once.
+This is the intended contract when a clause aborts after an outer clause has
+already resumed: `finally` runs once per continuation copy. A resumed clone
+that completed ran it when it completed; the abort runs it for each clone
+still active and for the original frame.
+[`20-effects.sl`](../examples/04-expert/20-effects.sl) shows the order.
 
 Synchronous `finally` cleanup cannot suspend. A direct `perform` or a call
 whose effective effects include a user-declared effect is rejected in a
