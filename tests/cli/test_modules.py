@@ -92,6 +92,31 @@ def test_check_resolves_local_exported_function(
     assert not build_dir.exists()
 
 
+def test_check_rejects_nested_imported_generic_print_specialization(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "library.sl").write_text("""fn show[T](value: T) -> None:
+    print(...(), ...(value,))
+
+export fn relay[T](value: T) -> None:
+    show[T](value)
+""")
+    source = tmp_path / "main.sl"
+    source.write_text("""import library
+fn main() -> None:
+    let value: Option[int32] = 5
+    library.relay[Option[int32]](value)
+""")
+    build_dir = tmp_path / "build"
+
+    payload = check_program(monkeypatch, capsys, source, build_dir)
+    [diagnostic] = payload["diagnostics"]
+    assert diagnostic["stage"] == "analyzer"
+    assert diagnostic["message"] == "print does not support argument type 'Option[int32]'"
+    assert (diagnostic["file"], diagnostic["line"]) == ("main.sl", 4)
+    assert not build_dir.exists()
+
+
 @pytest.mark.parametrize("recursive", [False, True])
 def test_check_module_specializations_without_llvm(tmp_path: Path, recursive: bool) -> None:
     body = "return self.grow[list[T]]([value])" if recursive else "return identity[int32](1)"

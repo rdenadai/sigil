@@ -187,6 +187,26 @@ def test_check_rejects_unprintable_value(
     assert not build_dir.exists()
 
 
+def test_check_rejects_unprintable_generic_specialization(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = tmp_path / "specialized.sl"
+    source.write_text("""fn show[T](value: T) -> None:
+    print(value)
+fn main() -> None:
+    let value: Option[int32] = 5
+    show[Option[int32]](value)
+""")
+    build_dir = tmp_path / "build"
+
+    run_main(monkeypatch, str(source), "--build-dir", str(build_dir), "--check", "--format=json")
+    [diagnostic] = json.loads(capsys.readouterr().out)["diagnostics"]
+    assert diagnostic["stage"] == "analyzer"
+    assert diagnostic["message"] == "print does not support argument type 'Option[int32]'"
+    assert (diagnostic["file"], diagnostic["line"]) == ("specialized.sl", 5)
+    assert not build_dir.exists()
+
+
 def test_check_json_returns_envelope_for_clean_program(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
