@@ -135,7 +135,7 @@ def instrument_asan_ir(source: Path, tmp_path: Path) -> Path:
     )
     assert instrumented.returncode == 0, instrumented.stderr
     compiled = subprocess.run(
-        ["llc", str(instrumented_ir), "-filetype=obj", "-o", str(instrumented_object)],
+        ["llc", "-O0", str(instrumented_ir), "-filetype=obj", "-o", str(instrumented_object)],
         cwd=ROOT,
         capture_output=True,
         text=True,
