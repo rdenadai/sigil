@@ -743,3 +743,30 @@ fn main() -> None:
         analyzer.analyze()
     assert any(message in str(error) for error in exc.value.exceptions)
     assert all(not scope.contains_local("first") and not scope.contains_local("second") for scope in analyzer.scopes)
+
+
+@pytest.mark.parametrize(
+    ("clause", "error"),
+    [
+        ("let (label, count) = resume 'a'\n            return (label, count)", None),
+        ("let (label, count) = (resume 'a', resume 'b')\n            return label", None),
+        ("let (label, count, extra) = resume 'a'\n            return (label, count)", "Tuple pattern does not match"),
+    ],
+)
+def test_handler_clause_destructures_resumed_values(parse, clause, error):
+    ast = parse(f"""effect Ask:
+    fn text() -> string:
+        ...
+fn run() -> tuple[string, int32] & {{Ask}}:
+    return (perform Ask.text(), 1)
+fn main() -> None:
+    let result = handle run():
+        effect Ask.text():
+            {clause}
+""")
+    if error is None:
+        SemanticAnalyzer(ast).analyze()
+        return
+    with pytest.raises((ExceptionGroup, SemanticError)) as raised:
+        SemanticAnalyzer(ast).analyze()
+    assert error in str(raised.value) or any(error in str(item) for item in raised.value.exceptions)
