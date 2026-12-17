@@ -1436,6 +1436,7 @@ class EffectsAnalyzerMixin:
             self._function_return_types.append(result)
             try:
                 aborted = False
+                clause.children = self._hoist_resumed_patterns(clause.children)  # type: ignore[attr-defined]
                 for statement in clause.children:
                     if aborted:
                         self._raise_error("abort is terminal within a handler clause", statement)

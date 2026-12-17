@@ -188,3 +188,55 @@ fn main() -> None:
         expected,
         input_data="hello\n",
     )
+
+
+CHAIN_PROGRAM = """effect Ask:
+    fn first() -> Option[string]:
+        ...
+    fn second() -> Option[string]:
+        ...
+    fn last() -> string:
+        ...
+fn choose() -> string & {Ask}:
+    STATEMENT
+fn main() -> None:
+    let result = handle choose():
+        effect Ask.first():
+            let absent = resume None
+            let present = resume `a{1}`
+            return `{absent}|{present}`
+        effect Ask.second():
+            print('second')
+            return SECOND
+        effect Ask.last():
+            print('last')
+            return LAST
+    print(result)
+"""
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "return perform Ask.first() ?? perform Ask.second() ?? perform Ask.last()",
+        "let value = perform Ask.first() ?? perform Ask.second() ?? perform Ask.last()\n    return value",
+        "let value = `old{0}`\n    value := perform Ask.first() ?? perform Ask.second() ?? perform Ask.last()\n"
+        "    return value",
+        "let (value, _) = (perform Ask.first() ?? perform Ask.second() ?? perform Ask.last(), 1)\n    return value",
+    ],
+)
+@pytest.mark.parametrize(
+    ("second", "last", "expected"),
+    [
+        ("resume `b{2}`", "resume 'unused'", "second\nb2|a1\n"),
+        ("resume None", "resume `c{3}`", "second\nlast\nc3|a1\n"),
+        ("resume None", "abort `stop{4}`", "second\nlast\nstop4\n"),
+        ("abort `halt{5}`", "resume 'unused'", "second\nhalt5\n"),
+    ],
+)
+def test_coalesce_chain_suspends_in_every_operand(
+    tmp_path: Path, statement: str, second: str, last: str, expected: str
+) -> None:
+    # docs/examples/02-intermediate/18-destructuring.sl: each fallback runs only after a None.
+    source = CHAIN_PROGRAM.replace("STATEMENT", statement).replace("SECOND", second).replace("LAST", last)
+    run_with_asan(tmp_path, source, expected)

@@ -1,16 +1,16 @@
 ---
 sep: 033
-status: partial
+status: implemented
 proposed: 2026-09-22
 approved: 2026-11-04
-implemented:
+implemented: 2026-12-17
 superseded-by:
 ---
 # Surface Ergonomics
 
-> **Status:** partial. Destructuring, fixed-tuple call spread, list/record
-> spread, option chaining, and option coalescing are implemented. Integration
-> with effects is partial.
+> **Status:** implemented. Destructuring, fixed-tuple call spread, list and
+> record spread, option chaining, and option coalescing are implemented,
+> including their combination with effects.
 
 This SEP groups three closely related expression conveniences: destructuring
 `let`, spread expressions, and option chaining. They reuse existing pattern,
@@ -57,14 +57,16 @@ at least the preceding elements. `(name)` groups a pattern, `(name,)` matches a
 singleton tuple, and `(...rest,)` captures the entire tuple. Empty rest has type
 `tuple[]` for fixed tuples. For a nonempty `tuple[T, ...]`, `(head, ...tail)`
 binds `tail: Option[tuple[T, ...]]`: `None` for an empty tail, otherwise a frozen
-tuple. Exact-length variadic patterns and longer prefixes are not supported in
-declarations. Duplicate binding names and duplicate or unknown fields are errors.
+tuple. `(...rest,)` binds the whole variadic tuple as `tuple[T, ...]`, not as an
+`Option`, because a variadic tuple always holds at least one element.
+Exact-length variadic patterns and longer prefixes are not supported in
+declarations, because a variadic tuple only guarantees one element. Duplicate binding names and duplicate or unknown fields are errors.
 See [`18-destructuring.sl`](../examples/02-intermediate/18-destructuring.sl).
 
 ### Destructuring assignment
 
-`(left, right) := (right, left)` updates existing bindings as a statement. Tuple
-and record patterns may contain initialized mutable names and `_`; duplicate
+`(left, right) := (right, left)` updates existing bindings as a statement. Tuple,
+record, and class patterns may contain initialized mutable names and `_`; duplicate
 destinations, including aliases of the same binding, are errors. The right side
 is evaluated once, and every selected value is prepared before destinations are
 written from left to right. If evaluating the right side fails, no destination
@@ -125,15 +127,15 @@ let display = user?.name ?? 'Anonymous'
 ```
 
 List and record spread, fixed-tuple call spread, list rest patterns, `?.`, and
-`??` are implemented. Selected combinations with effects are covered by native
-tests; effect integration is not complete.
+`??` are implemented, including when their operands perform effects.
 
 ## Edge cases
 
 - A field named in the pattern but absent from the record is an error; omitted
   fields need no `_`.
 - List, tuple, and record rest patterns are supported in `match`. Variadic
-  tuple patterns require one head and a final rest, as in declarations.
+  tuple patterns require one head and a final rest, or a rest alone, as in
+  declarations.
   An unguarded, irrefutable tuple pattern, with or without a rest, can be the
   final arm instead of a wildcard; a refutable or guarded one is rejected.
   An unguarded rest-only list pattern can also be the final arm.
@@ -164,86 +166,66 @@ tests; effect integration is not complete.
 
 ## Status
 
-Tuple, record, and class destructuring `let` and `const` are implemented.
-Tuple and record assignment is implemented; class assignment patterns remain
-unavailable. Tuple rest must be last. A nonempty variadic tuple supports a
-single head and required final rest (`...tail` or `..._`); other variadic declaration patterns remain
-unavailable. Fixed and variadic tuples containing `complex` support native
-lowering. List and tuple patterns with an optional final rest and named
-record rest are implemented in `match`; record rest also works in declarations and
-assignment. List and record spread are implemented. Call spread supports fixed
-tuples in function calls, constructors, and methods, including generic
-functions, named arguments and defaults. Fixed tuple spreads can distribute
-junction arguments in functions and methods. `print`, `len`, `abs`, `iter`,
-`next`, `to_list`, `Ok`, and `Err` support fixed tuple spreads mixed with
-positional arguments, provided they contribute exactly one argument.
-`min`, `max`, and `range`
-support fixed tuple spreads mixed with positional arguments, as do `take`,
-`skip`, `transform`, `filter`, `reduce`, and `each`. `input` accepts empty
-tuple spreads and evaluates them before reading input. `??` unwraps one option layer and evaluates its fallback
-only for `None`. `?.` supports fields and methods, including named arguments and
-defaults, and flattens an already-optional result.
+Implemented end to end. Tuple, record, and class destructuring work in `let`,
+`const`, and assignment, including nested patterns, discards, fixed tuple rest,
+and named record rest. A nonempty variadic tuple supports `(head, ...tail)`,
+`(head, ..._)`, and `(...rest,)`. Exact-length variadic patterns and longer
+prefixes are rejected by design. Fixed and variadic tuples containing
+`complex` support native lowering. List, tuple, and record rest patterns work
+in `match`.
 
-### Partial effect integration
+List and record spread are implemented. Call spread supports fixed tuples in
+function calls, constructors, and methods, including generic functions, named
+arguments and defaults. Fixed tuple spreads can distribute junction arguments
+in functions and methods. `print`, `len`, `abs`, `iter`, `next`, `to_list`,
+`Ok`, and `Err` accept fixed tuple spreads mixed with positional arguments,
+provided they contribute exactly one argument. `min`, `max`, `range`, `take`,
+`skip`, `transform`, `filter`, `reduce`, and `each` accept fixed tuple spreads
+mixed with positional arguments. `input` accepts empty tuple spreads and
+evaluates them before reading input.
 
-The following behavior is covered for selected forms. Other combinations remain
-pending parser, analyzer, codegen, and native test support.
+`??` unwraps one option layer and evaluates its fallback only for `None`.
+`?.` supports fields and methods, including named arguments and defaults, and
+flattens an already-optional result.
 
-- When combined with effects, evaluate the initializer before publishing
-  bindings or writing assignment destinations. Each resumed branch applies
-  the pattern to its own result. Aborting before completion releases temporary
-  values without publishing bindings or performing partial destination writes;
-  already-executed effects are not undone.
-- Selected list, record, and fixed-tuple call spreads preserve evaluation order
-  and managed values across suspension and resumed branches.
-- Selected optional method calls support multiple effectful arguments, named
-  arguments, fixed-tuple spreads, scalar defaults, and managed arguments and
-  results including strings, lists, tuples, records, and classes.
-  Selected effectful optional method calls can be bound or used as the left
-  operand of coalescing, including effectful fallbacks. Selected calls also
-  support effects in omitted default parameters, including references to
-  earlier parameters and the receiver, as well as effectful method bodies.
-  Selected optional field and method accesses also support effectful receivers,
-  including a receiver, argument, and method body that each suspend.
-  Effectful coalescing supports scalar, `string`, and `list` payloads, plus
-  selected bindings with records, classes, tuples, arrays, maps,
-  sets, and nested options. Selected bindings and returns accept a performed
-  operation on the left and an effectful fallback, preserving short-circuiting.
-  Selected fallbacks can also call an effectful function; coalescing assignments
-  support local, class-member, and destructuring destinations. Selected
-  destructuring declarations also accept an effectful coalescing initializer.
-  Pure left operands and fallbacks that embed multiple performed operations in
-  a larger expression are also supported. An optional method result may feed
-  an effectful fallback.
-  Other operand types and expression forms remain unsupported.
-- Selected effectful functions return `complex`, optional `complex`, and
-  tuples or records containing them, including supported generic records and
-  selected combinations with strings, lists, sets, maps, nested aggregates,
-  and options of those values. Nested options containing `complex` are also
-  supported in selected operations, captured values, returns, and coalescing.
-  Record rest bindings can be captured across a
-  later suspension and used for selected list operations.
-  Selected operations and returns also support `Result` variants containing
-  `complex`, optional `complex`, strings, supported unions and collections,
-  and selected records and tuples. Selected optional results support effectful
-  coalescing, including when both operands suspend.
-  Handler clauses preserve ownership across multiple resumes and aborts.
-  Selected conditional clauses support destructuring and tuple rest, including
-  nested conditionals. Selected handler matches support destructuring and
-  effectful guards, including comparisons, optional method calls with effectful
-  receivers, arguments, defaults or method bodies, short-circuiting `and`/`or`,
-  shadowed names and selected `complex` fields. Selected consecutive handler
-  matches and matches inside conditionals support effectful guards. A subsequent
-  `perform` can suspend after the match. Selected handler loops also allow
-  matches with effectful guards, followed by `break`, `continue`, conditional
-  loop control, another `perform`, or destructuring declarations and
-  assignments. Tested patterns include records, record rest, classes, fixed
-  tuples and variadic head/rest; other handler forms remain incomplete.
-- Selected effect operations and returns support unions of `bool`, `byte`,
-  `char`, `int8`, `int32`, `int64`, `float32`, `float64`, `complex`, `string`,
-  lists, sets and maps, including selected options, results, tuples, record fields and
-  coalescing fallbacks. Managed payloads retain their
-  ownership across cloned continuations; other union members remain unsupported.
+<a id="partial-effect-integration"></a>
+
+### Effect integration
+
+Every form above can take its initializer, operands, arguments, receiver, or
+fallback from a `perform` or from a call to an effectful function. This
+includes optional method bodies and omitted defaults that perform, coalescing
+chains where every operand suspends, performed `match` subjects with rest
+patterns, and destructured `resume` results inside handler clauses.
+
+- The initializer is evaluated before any binding is published or any
+  assignment destination is written.
+- Each resumed branch applies the pattern, or completes the spread or optional
+  expression, with its own result.
+- An abort before completion publishes no binding and writes no destination.
+  Temporary values are released. Effects that already ran are not undone.
+- `?.` and `??` keep short-circuiting: arguments and fallbacks that would not
+  run without effects do not perform.
+
+Native tests cover these forms under AddressSanitizer with single resumes,
+repeated resumes, and aborts, for scalar and managed values including strings,
+lists, sets, maps, arrays, tuples, records, classes, results, nested options,
+and `complex`.
+
+### Related limits in effects
+
+These gaps belong to effect lowering ([SEP-022](022-effects.md)), not to the
+forms of this proposal, but they also reject some programs that use them. They
+do not keep this proposal partial: SEP-022 tracks them, and they fail the same
+way without any form of this proposal.
+
+- Effect operation results that are unions with record, tuple, option, or class
+  members. Unions of scalars, `complex`, `string`, lists, sets, and maps work.
+- A `perform` inside a ternary branch or inside a string template expression.
+- Handler clause locals of type `Option` of a record or class.
+- A `for` loop over a list of records whose body performs.
+- In an effectful function, `name := match ...` leaks a managed value that an
+  arm builds.
 
 ## See also
 

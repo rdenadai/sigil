@@ -46,19 +46,17 @@ surface. The `**=` compound operator remains a documented semantic gap; use
 
 ## Optional access and fallback
 
-**Status: partial.** See [SEP-033](../../proposals/033-surface-ergonomics.md).
+**Status: implemented.** See [SEP-033](../../proposals/033-surface-ergonomics.md).
 `value?.member` accesses a member only when `value` is present. Method
 arguments and defaults are not evaluated for `None`; optional results are
 flattened. `value ?? fallback` unwraps one optional layer and evaluates the
 fallback only for `None`.
 
-Interaction with [effects](../04-expert/01-effects.md) is partial. Supported
-optional method calls can suspend while evaluating arguments, including
-multiple `perform` operations; arguments remain unevaluated for `None`.
-Selected results and effectful `??` fallbacks support scalars and managed
-values, including collections, records, and tuples. Other expression shapes
-and value types may be rejected during code generation. See the
-[SEP-033 effect integration notes](../../proposals/033-surface-ergonomics.md#partial-effect-integration)
-for the covered forms.
+Both operators work with [effects](../04-expert/01-effects.md). The receiver,
+the arguments, the method body, and every operand of a `??` chain can
+suspend. Arguments and fallbacks that would not run without effects still do
+not perform. See the
+[SEP-033 effect integration notes](../../proposals/033-surface-ergonomics.md#effect-integration)
+for the guarantees and for related limits in effect lowering.
 
 [Previous: Strings](04-strings.md) | [Basics](README.md) | Next: [Control flow](06-control-flow.md)

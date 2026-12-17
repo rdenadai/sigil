@@ -155,6 +155,11 @@ def _cps_coalesce_fallback_supported(self, fallback):
         return True
     if fallback.type == ASTType.MATCH_EXPRESSION and self._cps_embedded_conditional(fallback):
         return True
+    if fallback.type == ASTType.COALESCE_EXPRESSION:
+        return all(
+            self._handle_computation_is_pure(item) or self._cps_coalesce_fallback_supported(item)
+            for item in fallback.children
+        )
     performed = self._cps_performed_expression(fallback)
     if performed is not None:
         return all(self._handle_computation_is_pure(argument) for argument in performed.children)
@@ -184,7 +189,13 @@ def _cps_coalesce_fallback_plan(self, template, fallback, position):
             statements = self._cps_normalize_statement(returned, position)
             return statements is not None, statements
         return True, None
-    if fallback.type == ASTType.MATCH_EXPRESSION and self._cps_embedded_conditional(fallback):
+    if (
+        fallback.type == ASTType.MATCH_EXPRESSION
+        and self._cps_embedded_conditional(fallback)
+        or fallback.type == ASTType.COALESCE_EXPRESSION
+        and self._cps_coalesce_fallback_supported(fallback)
+        and not self._handle_computation_is_pure(fallback)
+    ):
         candidate = ASTNode(template.type, template.value, [fallback], template.token, dict(template.metadata))
         self._synthetic_node_types[id(candidate)] = self._node_semantic_type(template)
         self._analysis["node_types"][id(candidate)] = self._node_semantic_type(template)
