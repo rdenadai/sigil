@@ -6,13 +6,17 @@ from typing import Any
 
 from llvmlite import ir  # type: ignore[import-untyped]
 
+from src.analyzer.expressions.builtin_members import SORTABLE_ELEMENTS
 from src.analyzer.types import (
     BOOL,
     BYTE,
     INT64,
+    STRING,
     ArrayType,
     CollectionType,
     MapType,
+    OptionType,
+    PrimitiveType,
     ResultType,
     SemanticType,
 )
@@ -30,10 +34,12 @@ class BuiltinMemberCodegenMixin:
         node: ASTNode,
         member: ASTNode,
         receiver: ir.Value,
-        receiver_type: ArrayType | CollectionType | MapType,
+        receiver_type: ArrayType | CollectionType | MapType | PrimitiveType,
     ) -> ir.Value:
-        """Call the runtime for a method of an array, list, set, or map."""
+        """Call the runtime for a method of an array, list, set, map, or string."""
         arguments = member.metadata.get("bound_arguments", member.children)
+        if isinstance(receiver_type, PrimitiveType):
+            return self._emit_string_member(node, member, receiver, arguments)
         if isinstance(receiver_type, ArrayType):
             owner = "array"
         elif isinstance(receiver_type, MapType):
@@ -51,27 +57,63 @@ class BuiltinMemberCodegenMixin:
             found = self._builder.call(runtime, (receiver, slot))
             self._release_collection_operand(arguments[0], value, element)
             return self._builder.icmp_unsigned("!=", found, ir.Constant(_FLAG, 0), name=f"{owner}_contains")
-        if member.value == "get":
-            index = self._emit_member_index(arguments[0])
-            slot = self._builder.alloca(self._collection_element_llvm_type(element), name=f"{owner}_get_value")
-            runtime = self._builtin_member_runtime(f"sigil_{owner}_get", _FLAG, _POINTER, _LENGTH, _POINTER)
-            found = self._builder.call(runtime, (receiver, index, self._void_pointer(slot)), name=f"{owner}_get_found")
-            self._trap_on_runtime_failure(found, f"{owner}_get")
+        if owner == "set" and member.value in {"add", "remove"}:
+            name = "set_discard" if member.value == "remove" else "set_add"
+            value, slot = self._emit_member_operand(arguments[0], element, f"{name}_value")
+            status = self._emit_checked_member(name, receiver, slot)
+            self._release_collection_operand(arguments[0], value, element)
+            return self._builder.icmp_unsigned("==", status, ir.Constant(_FLAG, 1), name=f"{name}_changed")
+        if member.value in {"get", "remove"}:
+            name = "list_pop" if member.value == "remove" else f"{owner}_get"
+            slot = self._entry_alloca(self._collection_element_llvm_type(element), f"{name}_value")
+            self._emit_checked_member(name, receiver, self._emit_member_index(arguments[0]), self._void_pointer(slot))
             return self._load_member_element(slot, element)
         if member.value == "append":
-            runtime = self._builtin_member_runtime("sigil_list_append", _FLAG, _POINTER, _POINTER)
             value, slot = self._emit_member_operand(arguments[0], element, "list_append_value")
-            self._trap_on_runtime_failure(self._builder.call(runtime, (receiver, slot)), "list_append")
+            self._emit_checked_member("list_append", receiver, slot)
             self._release_collection_operand(arguments[0], value, element)
-            return ir.Constant(ir.IntType(1), 0)
-        if member.value == "set":
+        elif member.value in {"set", "insert"}:
             index = self._emit_member_index(arguments[0])
-            runtime = self._builtin_member_runtime("sigil_array_set", _FLAG, _POINTER, _LENGTH, _POINTER)
-            value, slot = self._emit_member_operand(arguments[1], element, "array_set_value")
-            self._trap_on_runtime_failure(self._builder.call(runtime, (receiver, index, slot)), "array_set")
+            value, slot = self._emit_member_operand(arguments[1], element, f"{owner}_{member.value}_value")
+            self._emit_checked_member(f"{owner}_{member.value}", receiver, index, slot)
             self._release_collection_operand(arguments[1], value, element)
-            return ir.Constant(ir.IntType(1), 0)
-        raise self._error(f"Unknown {owner} member '{member.value}'")
+        elif member.value == "pop":
+            slot = self._entry_alloca(self._collection_element_llvm_type(element), "list_pop_value")
+            status = self._emit_checked_member("list_pop_last", receiver, self._void_pointer(slot))
+            return self._emit_member_option(node, status, slot, element)
+        elif member.value == "sort":
+            self._emit_checked_member("list_sort", receiver, ir.Constant(_FLAG, SORTABLE_ELEMENTS.index(element)))
+        elif member.value in {"reverse", "clear"}:
+            self._emit_checked_member(f"{owner}_{member.value}", receiver)
+        else:
+            raise self._error(f"Unknown {owner} member '{member.value}'")
+        return ir.Constant(ir.IntType(1), 0)
+
+    def _emit_string_member(
+        self: Any, node: ASTNode, member: ASTNode, receiver: ir.Value, arguments: list[ASTNode]
+    ) -> ir.Value:
+        method = str(member.value)
+        kind = CollectionType("list", STRING) if method == "join" else STRING
+        values = [self._emit_expression(argument, kind) for argument in arguments]
+        operands = [receiver, *values]
+        if method == "split":
+            operands.append(self._void_pointer(self._type_ops_descriptor(STRING)))
+        predicate = method in {"contains", "starts_with", "ends_with"}
+        returns = _FLAG if predicate else _LENGTH if method == "find" else _POINTER
+        runtime = self._builtin_member_runtime(f"sigil_string_{method}", returns, *(value.type for value in operands))
+        result = self._builder.call(runtime, operands, name=f"string_{method}")
+        if method in {"split", "replace"}:
+            self._trap_on_runtime_failure(self._builder.ptrtoint(result, _LENGTH), f"string_{method}")
+        for argument, value in zip(arguments, values, strict=True):
+            self._release_collection_operand(argument, value, kind)
+        if predicate:
+            return self._builder.icmp_unsigned("!=", result, ir.Constant(_FLAG, 0), name=method)
+        if method != "find":
+            return result
+        found = self._builder.icmp_signed(">=", result, ir.Constant(_LENGTH, 0), name="found")
+        position = self._builder.select(found, result, ir.Constant(_LENGTH, 0), name="position")
+        option = self._builder.insert_value(ir.Constant(self._llvm_type(OptionType(INT64)), None), found, 0)
+        return self._builder.insert_value(option, position, 1)
 
     def _emit_map_member(
         self: Any,
@@ -83,13 +125,33 @@ class BuiltinMemberCodegenMixin:
     ) -> ir.Value:
         key_type, value_type = receiver_type.key, receiver_type.value
         if member.value == "set":
-            runtime = self._builtin_member_runtime("sigil_map_set", _FLAG, _POINTER, _POINTER, _POINTER)
             key, key_slot = self._emit_member_operand(arguments[0], key_type, "map_set_key")
             value, value_slot = self._emit_member_operand(arguments[1], value_type, "map_set_value")
-            self._trap_on_runtime_failure(self._builder.call(runtime, (receiver, key_slot, value_slot)), "map_set")
+            self._emit_checked_member("map_set", receiver, key_slot, value_slot)
             self._release_collection_operand(arguments[0], key, key_type)
             self._release_collection_operand(arguments[1], value, value_type)
             return ir.Constant(ir.IntType(1), 0)
+        if member.value == "len":
+            runtime = self._builtin_member_runtime("sigil_map_len", _LENGTH, _POINTER)
+            return self._builder.call(runtime, (receiver,), name="length")
+        if member.value == "clear":
+            self._emit_checked_member("map_clear", receiver)
+            return ir.Constant(ir.IntType(1), 0)
+        if member.value in {"keys", "values"}:
+            runtime = self._builtin_member_runtime(f"sigil_map_{member.value}", _POINTER, _POINTER)
+            return self._mark_owned_typeops_result(node, self._builder.call(runtime, (receiver,), name="column"))
+        if member.value == "contains":
+            runtime = self._builtin_member_runtime("sigil_map_contains", _FLAG, _POINTER, _POINTER)
+            key, key_slot = self._emit_member_operand(arguments[0], key_type, "map_contains_key")
+            found = self._builder.call(runtime, (receiver, key_slot))
+            self._release_collection_operand(arguments[0], key, key_type)
+            return self._builder.icmp_unsigned("!=", found, ir.Constant(_FLAG, 0), name="map_contains")
+        if member.value == "remove":
+            slot = self._entry_alloca(self._collection_element_llvm_type(value_type), "map_remove_value")
+            key, key_slot = self._emit_member_operand(arguments[0], key_type, "map_remove_key")
+            status = self._emit_checked_member("map_take", receiver, key_slot, self._void_pointer(slot))
+            self._release_collection_operand(arguments[0], key, key_type)
+            return self._emit_member_option(node, status, slot, value_type)
         if member.value != "get":
             raise self._error(f"Unknown map member '{member.value}'")
         runtime = self._builtin_member_runtime("sigil_map_get", _FLAG, _POINTER, _POINTER, _POINTER)
@@ -109,18 +171,30 @@ class BuiltinMemberCodegenMixin:
         value_slot = self._store_member_operand(fallback, value_type, "map_get_value")
         self._builder.call(runtime, (receiver, key_slot, self._void_pointer(value_slot)))
         self._release_collection_operand(arguments[0], key, key_type)
-        value = self._load_member_element(value_slot, value_type)
-        if self._managed_runtime(value_type, "release") is not None or self._managed_value_needs_traversal(value_type):
-            node.metadata["owned_typeops_result"] = True
-            self._track_expression_temporary(value, value_type)
-        else:
-            node.metadata.pop("owned_typeops_result", None)
-        return value
+        return self._mark_owned_typeops_result(node, self._load_member_element(value_slot, value_type))
 
     def _builtin_member_runtime(self: Any, name: str, returns: ir.Type, *parameters: ir.Type) -> ir.Function:
         return self.module.globals.get(name) or ir.Function(
             self.module, ir.FunctionType(returns, parameters), name=name
         )
+
+    def _emit_checked_member(self: Any, name: str, *arguments: ir.Value) -> ir.Value:
+        """Call a runtime method that reports its status, and trap when it failed."""
+        runtime = self._builtin_member_runtime(f"sigil_{name}", _FLAG, *(argument.type for argument in arguments))
+        status = self._builder.call(runtime, arguments, name=f"{name}_status")
+        self._trap_on_runtime_failure(status, name)
+        return status
+
+    def _emit_member_option(
+        self: Any, node: ASTNode, status: ir.Value, slot: ir.Value, element: SemanticType
+    ) -> ir.Value:
+        """Build `Some(element)` when the runtime removed one, and `None` otherwise."""
+        present = self._builder.icmp_unsigned("==", status, ir.Constant(_FLAG, 1), name="present")
+        value = self._load_member_element(slot, element)
+        payload = self._builder.select(present, value, ir.Constant(value.type, None), name="payload")
+        option = ir.Constant(self._llvm_type(OptionType(element)), None)
+        option = self._builder.insert_value(option, present, 0)
+        return self._mark_owned_typeops_result(node, self._builder.insert_value(option, payload, 1))
 
     def _emit_member_index(self: Any, argument: ASTNode) -> ir.Value:
         index = self._emit_expression(argument, INT64)
@@ -132,7 +206,7 @@ class BuiltinMemberCodegenMixin:
     def _store_member_operand(self: Any, value: ir.Value, kind: SemanticType, name: str) -> ir.Value:
         """Store a value with the layout that the collection runtime reads."""
         layout = self._collection_element_llvm_type(kind)
-        slot = self._builder.alloca(layout, name=name)
+        slot = self._entry_alloca(layout, name)
         self._builder.store(self._builder.zext(value, layout, name="bool_value") if kind == BOOL else value, slot)
         return slot
 

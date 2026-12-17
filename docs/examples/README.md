@@ -29,6 +29,7 @@ docs/examples/
 | `01-basics/03-primitive-types.sl` | int, float, byte, bool, string, complex | passing |
 | `01-basics/04-operators.sl` | Compound assignment, walrus, bitwise, postfix | passing |
 | `01-basics/05-strings-and-interpolation.sl` | Strings and backtick templates | passing |
+| `01-basics/05b-string-methods.sl` | String methods that search, split, replace, trim, and join | passing |
 | `01-basics/06-control-flow.sl` | `if`, `loop`, `break`, `continue`, ternary | passing |
 | `01-basics/07-functions.sl` | `fn`, `function`, lambdas | passing |
 | `01-basics/07b-named-and-default-arguments.sl` | Named and default parameters | passing |
@@ -40,6 +41,9 @@ docs/examples/
 | `02-intermediate/08a-collection-operations.sl` | Current array, list, set, and map operations | passing |
 | `02-intermediate/08c-collection-lifetimes.sl` | Collection aliases and returned values | passing |
 | `02-intermediate/08d-collection-conversions.sl` | Collections converted by copying to a wider element type | passing |
+| `02-intermediate/08e-list-methods.sl` | List methods that replace, remove, search, and sort elements | passing |
+| `02-intermediate/08f-set-methods.sl` | Set methods that report whether they changed the set | passing |
+| `02-intermediate/08g-map-methods.sl` | Map methods that query and remove entries | passing |
 | `02-intermediate/08b-collection-iteration-and-control-flow.sl` | Collection iteration with `for`, `break`, `continue` | passing |
 | `02-intermediate/09-ranges.sl` | `..`, `..=`, indexed `for` | passing |
 | `02-intermediate/10-pipe-operator.sl` | `\|>`, `f`, `f(a)`, `_` | passing |

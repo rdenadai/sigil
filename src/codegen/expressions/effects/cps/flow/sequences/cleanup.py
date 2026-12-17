@@ -214,7 +214,7 @@ def _cps_cleanup_statements_supported(self, statements, available_types, *, in_l
                 or not self._cps_cleanup_operand_supported(statement.children[0], available_types)
             ):
                 return False
-        elif not self._effect_list_append_is_pure(statement, available_types):
+        elif not self._effect_builtin_statement_is_pure(statement, available_types):
             return False
     return True
 

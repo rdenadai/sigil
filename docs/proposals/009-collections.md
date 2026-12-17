@@ -193,13 +193,23 @@ let tags: set[string] = {'sigil', 'language', 'parser'}
 let empty: set[string] = {}
 ```
 
-The current LLVM runtime also lowers `set[int32]`, `set[float64]`, and
-`set[bool]`.
+Element types must be hashable. A set keeps one copy of each value, in the order
+in which the values were first added; a repeated value in a literal has no
+effect. Direct and lazy iteration use this order, so refactoring a loop does not
+silently change observable output.
 
-Set literals contain values only. Duplicate handling, membership operations,
-ordering, and mutation semantics are not defined by the parser. The proposed
-iterator contract uses insertion order for both direct and lazy iteration so
-refactoring a loop does not silently change observable output.
+| Method | Return | Notes |
+|---|---|---|
+| `len()` | `int64` | returns the current element count |
+| `contains(value)` | `bool` | reports whether the set has `value` |
+| `add(value)` | `bool` | adds `value` at the end; `true` when it was not in the set |
+| `remove(value)` | `bool` | removes `value`; `true` when it was in the set |
+| `clear()` | `None` | removes every element |
+
+`remove` keeps the order of the other elements. The methods that change a set
+trap when the set is frozen. `add` of a present value, `remove` of an absent one,
+and `clear` of an empty set keep [active iterators](#iterator-invalidation)
+valid. See [`08f-set-methods.sl`](../examples/02-intermediate/08f-set-methods.sl).
 
 ## Maps
 
@@ -219,14 +229,12 @@ let scores: map[string, int32] = {
 let empty: map[string, int32] = {}
 ```
 
-The current LLVM runtime also lowers homogeneous primitive maps:
-`map[int32, int32]`, `map[int64, int64]`, `map[float64, float64]`, and
-`map[bool, bool]`.
-
-The key and value types are independent. Key uniqueness, lookup behavior, and
-map ordering belong to later compiler stages. The runtime map API is
-documented under [Map operations](#map-operations). Lazy map iteration yields
-immutable `Entry[K, V]` values in insertion order under SEP 028.
+The key and value types are independent, and every storable value type is
+supported. Key types must be hashable. Each key occurs once; when a literal
+repeats a key, the last value is kept. A map keeps the order in which its keys
+were first added. The methods are documented under
+[Map operations](#map-operations). Lazy map iteration yields immutable
+`Entry[K, V]` values in insertion order under SEP 028.
 
 ### Iterator invalidation
 
@@ -245,47 +253,75 @@ to mutate nested collections.
 
 ## List operations
 
-Three list methods are lowered by the current codegen:
-
 | Method | Return | Notes |
 |---|---|---|
-| `append(value)` | `None` | appends `value` to the end of the list |
+| `append(value)` | `None` | adds `value` to the end of the list |
 | `len()` | `int64` | returns the current element count |
-| `get(index)` | `T` | returns the element at `index`; out-of-range traps |
+| `get(index)` | `T` | returns the element at `index`; an invalid index traps |
+| `set(index, value)` | `None` | replaces the element at `index`; an invalid index traps |
+| `insert(index, value)` | `None` | adds `value` before `index`; accepts `0` to `len()` and traps for other indexes |
+| `remove(index)` | `T` | removes and returns the element at `index`; an invalid index traps |
+| `pop()` | `Option[T]` | removes and returns the last element; `None` when the list is empty |
+| `contains(value)` | `bool` | accepts the same element types as `array.contains` |
+| `sort()` | `None` | sorts in place, in ascending order; equal elements keep their order |
+| `reverse()` | `None` | reverses the elements in place |
+| `clear()` | `None` | removes every element |
 
-The codegen supports element types `int32`, `int64`, `float32`, `float64`,
-and `bool`. Other element types are not lowered and produce a codegen error
-at runtime. The runtime source is `src/runtime/lists.c`; the e2e suite in
-`tests/codegen/test_list_operations.py` covers all three methods.
+`index` is an `int64`. Every element type that a list can store is supported,
+with two exceptions. `contains` accepts primitive and class elements. `sort`
+accepts `byte`, `int8`, `int32`, `int64`, `float32`, `float64`, `char`, and
+`string`; other element types are an analyzer error. `char` and `string` sort by
+code point. In a floating-point list, NaN values come after all numbers.
+
+The methods that change a list trap when the list is frozen, which is the case
+for a list reachable through a tuple. `set` with an equal value, and `sort`,
+`reverse`, or `clear` on a list that already has the resulting elements, do not
+change the list and so keep its [active iterators](#iterator-invalidation)
+valid.
+
+The runtime source is `src/runtime/lists.c`. See
+[`08e-list-methods.sl`](../examples/02-intermediate/08e-list-methods.sl).
 
 ```sigil
-let values: list[int32] = [1, 2, 3]
+let values: list[int32] = [3, 1, 2]
 values.append(4)
-print(values.len())          # 4
-print(values.get(0))         # 1
+values.sort()
+print(values)                # [1, 2, 3, 4]
+print(values.remove(0))      # 1
+print(values.pop() ?? 0)     # 4
+print(values.len())          # 2
 ```
 
 ## Map operations
 
-Two map methods are lowered by the current codegen:
-
 | Method | Return | Notes |
 |---|---|---|
-| `get(key, fallback)` | `V` | returns the value for `key`, or `fallback` if absent |
-| `set(key, value)` | `None` | stores `value` under `key`, replacing any prior value |
+| `get(key, fallback)` | `V` | returns the value of `key`, or `fallback` when the key is absent |
+| `set(key, value)` | `None` | stores `value` under `key`; a present key keeps its position |
+| `contains(key)` | `bool` | reports whether the map has `key` |
+| `remove(key)` | `Option[V]` | removes `key` and returns its value; `None` when the key is absent |
+| `keys()` | `list[K]` | returns a new list with the keys, in insertion order |
+| `values()` | `list[V]` | returns a new list with the values, in insertion order |
+| `len()` | `int64` | returns the current entry count |
+| `clear()` | `None` | removes every entry |
 
-The codegen currently supports only `map[string, int32]` and
-`map[int32, int32]`. Other key/value combinations produce the codegen error
-`Only map[string, int32] and map[int32, int32] operations are lowered`
-(cite `src/codegen/expressions.py`). The runtime source is `src/runtime/maps.c`;
-`tests/codegen/test_maps.py` and `tests/codegen/test_numeric_maps.py` exercise
-both methods.
+`keys` and `values` copy the entries that exist when they run, so a later change
+of the map does not change the lists, and a loop over `keys()` can change the
+map. `remove` keeps the order of the other entries.
+
+The methods that change a map trap when the map is frozen. `set` with an equal
+value, `remove` of an absent key, and `clear` of an empty map keep
+[active iterators](#iterator-invalidation) valid. The runtime source is
+`src/runtime/maps.c`. See
+[`08g-map-methods.sl`](../examples/02-intermediate/08g-map-methods.sl).
 
 ```sigil
 let counts: map[string, int32] = {'ana': 1, 'bia': 2}
 counts.set('caio', 3)
-print(counts.get('caio', 0))   # 3
-print(counts.get('zzz', 0))     # 0 (fallback)
+print(counts.get('caio', 0))       # 3
+print(counts.get('zzz', 0))        # 0 (fallback)
+print(counts.remove('ana') ?? 0)   # 1
+print(counts.keys())               # [bia, caio]
 ```
 
 ## Implicit Conversion

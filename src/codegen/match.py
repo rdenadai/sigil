@@ -244,16 +244,10 @@ class MatchCodegenMixin(ListPatternCodegenMixin):
         return False
 
     def _match_subject_is_owned(self, node: ASTNode) -> bool:
-        if node.type == ASTType.CLASS_MEMBER_ACCESS:
-            return bool(node.children and node.children[0].type == ASTType.CALL_EXPRESSION)
-        return node.type not in {ASTType.IDENTIFIER, ASTType.ASSIGNMENT_EXPRESSION}
+        return not self._operand_is_borrowed(node)  # type: ignore[attr-defined]
 
     def _match_result_is_borrowed(self, node: ASTNode) -> bool:
-        if node.type in {ASTType.IDENTIFIER, ASTType.ASSIGNMENT_EXPRESSION}:
-            return True
-        return node.type == ASTType.CLASS_MEMBER_ACCESS and not (
-            node.children and node.children[0].type == ASTType.CALL_EXPRESSION
-        )
+        return self._operand_is_borrowed(node)  # type: ignore[attr-defined]
 
     def _owned_match_binding(self, pattern, name, value, semantic_type):
         if pattern.type == ASTType.OR_PATTERN:

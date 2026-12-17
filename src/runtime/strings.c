@@ -1,4 +1,4 @@
-#include "runtime_internal.h"
+#include "lists_internal.h"
 
 #include <stdio.h>
 
@@ -288,4 +288,125 @@ sigil_string *sigil_string_concat(const sigil_string *const *values, uint64_t co
         offset += values[index]->byte_length;
     }
     return string_handle(joined, bytes, scalars, 1);
+}
+
+/* UTF-8 text never matches inside a scalar value, so byte positions found here are scalar boundaries. */
+static const uint8_t *find_bytes(const uint8_t *bytes, uint64_t length, const sigil_string *text) {
+    if (text->byte_length == 0) return bytes;
+    while (length >= text->byte_length) {
+        const uint8_t *start = memchr(bytes, text->bytes[0], (size_t)(length - text->byte_length + 1));
+        if (start == NULL) return NULL;
+        if (memcmp(start, text->bytes, (size_t)text->byte_length) == 0) return start;
+        length -= (uint64_t)(start - bytes) + 1;
+        bytes = start + 1;
+    }
+    return NULL;
+}
+
+uint8_t sigil_string_starts_with(const sigil_string *value, const sigil_string *text) {
+    return text->byte_length == 0 || (text->byte_length <= value->byte_length &&
+                                      memcmp(value->bytes, text->bytes, (size_t)text->byte_length) == 0);
+}
+
+uint8_t sigil_string_ends_with(const sigil_string *value, const sigil_string *text) {
+    return text->byte_length == 0 ||
+           (text->byte_length <= value->byte_length &&
+            memcmp(value->bytes + (value->byte_length - text->byte_length), text->bytes, (size_t)text->byte_length) == 0);
+}
+
+int64_t sigil_string_find(const sigil_string *value, const sigil_string *text) {
+    if (text->byte_length == 0) return 0;
+    const uint8_t *start = find_bytes(value->bytes, value->byte_length, text);
+    return start == NULL ? -1 : (int64_t)count_scalars(value->bytes, (uint64_t)(start - value->bytes));
+}
+
+sigil_list *sigil_string_split(const sigil_string *value, const sigil_string *separator, const sigil_type_ops *ops) {
+    if (separator->byte_length == 0) return NULL;
+    sigil_list *parts = sigil_list_new(ops, NULL, 0);
+    if (parts == NULL) sigil_abort_oom();
+    const uint8_t *bytes = value->bytes;
+    uint64_t length = value->byte_length;
+    const uint8_t *next;
+    do {
+        next = find_bytes(bytes, length, separator);
+        uint64_t size = next == NULL ? length : (uint64_t)(next - bytes);
+        sigil_string *part = sigil_string_new(bytes, size, UINT64_MAX);
+        if (!sigil_list_append(parts, &part)) sigil_abort_oom();
+        sigil_string_release(part);
+        if (next != NULL) {
+            bytes = next + separator->byte_length;
+            length -= size + separator->byte_length;
+        }
+    } while (next != NULL);
+    return parts;
+}
+
+sigil_string *sigil_string_replace(const sigil_string *value, const sigil_string *old, const sigil_string *replacement) {
+    if (old->byte_length == 0) return NULL;
+    uint64_t count = 0;
+    const uint8_t *bytes = value->bytes;
+    uint64_t length = value->byte_length;
+    for (const uint8_t *next; (next = find_bytes(bytes, length, old)) != NULL; ++count) {
+        length -= (uint64_t)(next - bytes) + old->byte_length;
+        bytes = next + old->byte_length;
+    }
+    uint64_t kept = value->byte_length - count * old->byte_length;
+    if (replacement->byte_length != 0 && count > (SIZE_MAX - kept) / replacement->byte_length) sigil_abort_oom();
+    uint64_t total = kept + count * replacement->byte_length;
+    uint8_t *result = malloc((size_t)(total == 0 ? 1 : total));
+    if (result == NULL) sigil_abort_oom();
+    uint8_t *target = result;
+    bytes = value->bytes;
+    length = value->byte_length;
+    for (uint64_t index = 0; index < count; ++index) {
+        uint64_t size = (uint64_t)(find_bytes(bytes, length, old) - bytes);
+        memcpy(target, bytes, (size_t)size);
+        target += size;
+        if (replacement->byte_length != 0) memcpy(target, replacement->bytes, (size_t)replacement->byte_length);
+        target += replacement->byte_length;
+        bytes += size + old->byte_length;
+        length -= size + old->byte_length;
+    }
+    if (length != 0) memcpy(target, bytes, (size_t)length);
+    uint64_t scalars = value->scalar_length - count * old->scalar_length + count * replacement->scalar_length;
+    return string_handle(result, total, scalars, 1);
+}
+
+/* The Unicode White_Space property. */
+static int is_white_space(uint32_t scalar) {
+    return (scalar >= 0x09 && scalar <= 0x0D) || scalar == 0x20 || scalar == 0x85 || scalar == 0xA0 ||
+           scalar == 0x1680 || (scalar >= 0x2000 && scalar <= 0x200A) || scalar == 0x2028 || scalar == 0x2029 ||
+           scalar == 0x202F || scalar == 0x205F || scalar == 0x3000;
+}
+
+sigil_string *sigil_string_trim(const sigil_string *value) {
+    uint64_t start = 0;
+    uint64_t end = 0;
+    uint64_t offset = 0;
+    uint32_t scalar;
+    uint8_t found = 0;
+    while (decode_scalar(value->bytes, value->byte_length, &offset, &scalar) > 0) {
+        if (is_white_space(scalar)) {
+            if (!found) start = offset;
+        } else {
+            found = 1;
+            end = offset;
+        }
+    }
+    return found ? sigil_string_new(value->bytes + start, end - start, UINT64_MAX) : sigil_string_new(NULL, 0, 0);
+}
+
+sigil_string *sigil_string_join(const sigil_string *separator, const sigil_list *parts) {
+    uint64_t length = sigil_list_len(parts);
+    if (length == 0) return sigil_string_new(NULL, 0, 0);
+    if (length > SIZE_MAX / (2 * sizeof(sigil_string *))) sigil_abort_oom();
+    const sigil_string **pieces = malloc((size_t)(length * 2 - 1) * sizeof(*pieces));
+    if (pieces == NULL) sigil_abort_oom();
+    for (uint64_t index = 0; index < length; ++index) {
+        if (index != 0) pieces[index * 2 - 1] = separator;
+        pieces[index * 2] = *(sigil_string *const *)sigil_list_at(parts, index);
+    }
+    sigil_string *joined = sigil_string_concat(pieces, length * 2 - 1);
+    free(pieces);
+    return joined;
 }

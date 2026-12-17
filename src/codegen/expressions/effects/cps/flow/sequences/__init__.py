@@ -377,11 +377,7 @@ class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPS
             if statement.type == ASTType.ASSERT_STATEMENT:
                 self._emit_assert(statement)
                 continue
-            if statement.type == ASTType.CALL_EXPRESSION or (
-                statement.type == ASTType.CLASS_MEMBER_ACCESS
-                and statement.children
-                and statement.children[0].type == ASTType.CALL_EXPRESSION
-            ):
+            if self._member_access_returns_call(statement) or self._effect_builtin_statement_is_pure(statement):
                 if self._cps_effectful_call(statement) is not None:
                     self._emit_cps_call_stage(
                         statement,
@@ -394,8 +390,7 @@ class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPS
                         on_continue,
                     )
                     return
-                value = self._emit_expression(statement)
-                self._release_managed(value, self._node_semantic_type(statement))
+                self._emit_effect_discarded(statement)
                 continue
             if statement.type == ASTType.MATCH_STATEMENT:
                 self._emit_cps_match_statement(

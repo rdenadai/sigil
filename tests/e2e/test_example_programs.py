@@ -18,6 +18,7 @@ EXPECTED_EXIT_CODES = {
     "01-basics/02-variables.sl": 0,
     "01-basics/03-primitive-types.sl": 0,
     "01-basics/04-operators.sl": 0,
+    "01-basics/05b-string-methods.sl": 0,
     "01-basics/06-control-flow.sl": 0,
     "01-basics/07-functions.sl": 42,
     "01-basics/07b-named-and-default-arguments.sl": 52,
@@ -27,6 +28,9 @@ EXPECTED_EXIT_CODES = {
     "02-intermediate/08a-collection-operations.sl": 42,
     "02-intermediate/08c-collection-lifetimes.sl": 42,
     "02-intermediate/08d-collection-conversions.sl": 0,
+    "02-intermediate/08e-list-methods.sl": 0,
+    "02-intermediate/08f-set-methods.sl": 0,
+    "02-intermediate/08g-map-methods.sl": 0,
     "02-intermediate/09-ranges.sl": 0,
     "02-intermediate/10-pipe-operator.sl": 0,
     "02-intermediate/11-classes.sl": 0,
@@ -51,6 +55,10 @@ EXPECTED_EXIT_CODES = {
 
 EXPECTED_OUTPUTS = {
     "01-basics/05-strings-and-interpolation.sl": "Hello, Ana!\ncount=3, doubled=6\n🙂\n3\né\n",
+    "01-basics/05b-string-methods.sl": (
+        "[São Paulo, Recife, Olinda]\ntrue\nfalse\ntrue\n4\n-1\n"
+        "Olinda > Recife > São Paulo\nSão Paulo/Recife/Olinda\n"
+    ),
     "01-basics/07-functions.sl": "42\n",
     "01-basics/06-control-flow.sl": (
         "positive\npositive (else branch)\nLoop: 3\nLoop: 2\nLoop: 1\nStopped at: 1\n0\n1\n2\n"
@@ -63,6 +71,11 @@ EXPECTED_OUTPUTS = {
     "01-basics/10-temperature-alert.sl": "Alert: 29 C exceeds 28 C\n",
     "02-intermediate/08a-collection-operations.sl": "7\n35\n7\n35\n40\ntrue\n20\n",
     "02-intermediate/08d-collection-conversions.sl": "[3, 4]\n[3, 4, 5]\n12\n2\n[3, 4, 6]\n4\n",
+    "02-intermediate/08e-list-methods.sl": (
+        "true\n[Ana, Bruna, Caio, Davi]\n[Davi, Caio, Bruna, Ana]\nDavi\nAna\nempty\n0\n[-1, 0.25, 2.5]\n"
+    ),
+    "02-intermediate/08f-set-methods.sl": "true\nfalse\ntrue\nfalse\n{sigil, runtime}\n0\n",
+    "02-intermediate/08g-map-methods.sl": "true\n3\n20\n0\n[ana, caio]\n[10, 30]\n{}\n",
     "02-intermediate/08-collections.sl": "[2, 3, 5, 7]\n[10, 20, 30]\n[10, 20]\n",
     "02-intermediate/09-ranges.sl": "0\n1\n2\n0\n1\n2\n3\n3\n2\n1\n0\n1\n2\n2\n3\n4\n10\n8\n6\n4\n2\n0\n10\n1\n20\n2\n30\n",
     "02-intermediate/10-pipe-operator.sl": "20\n-5\n5\n18\n",

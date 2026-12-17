@@ -4,14 +4,12 @@ from __future__ import annotations
 
 from llvmlite import ir
 
+from src.analyzer.expressions.builtin_members import has_builtin_methods
 from src.analyzer.types import (
-    ArrayType,
     ClassType,
-    CollectionType,
     EntryType,
     GenericType,
     JunctionType,
-    MapType,
     NONE,
     RecordType,
     SemanticType,
@@ -91,7 +89,7 @@ class JunctionMethodCallsCodegenMixin(JunctionFieldCallsCodegenMixin):
                 and not (isinstance(member_type, GenericType) and isinstance(member_type.base, RecordType))
                 and not self._protocol_value_type(member_type)
                 and not isinstance(member_type, JunctionType)
-                and not (is_method and isinstance(member_type, (ArrayType, CollectionType, MapType)))
+                and not (is_method and has_builtin_methods(member_type))
                 and not (not is_method and isinstance(member_type, EntryType))
                 for member_type in receiver_type.members
             )
@@ -340,7 +338,7 @@ class JunctionMethodCallsCodegenMixin(JunctionFieldCallsCodegenMixin):
                         parameter_member_types,
                         runtime_order,
                     )
-                elif isinstance(member_type, (ArrayType, CollectionType, MapType)):
+                elif has_builtin_methods(member_type):
                     callback = self._emit_junction_collection_method_callback(
                         member_type, analyzed_call, runtime_member_types, parameter_types, output_type, runtime_order
                     )

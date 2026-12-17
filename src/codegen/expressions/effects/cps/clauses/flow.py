@@ -97,7 +97,7 @@ class ClauseFlowCPSCodegenMixin(
         return (
             self._cps_clause_pure_assert(statement)
             or self._cps_clause_scalar_assignment(statement)
-            or self._effect_list_append_is_pure(statement)
+            or self._effect_builtin_statement_is_pure(statement)
             or statement.type == ASTType.CALL_EXPRESSION
             and self._handle_computation_is_pure(statement)
         )
@@ -137,8 +137,7 @@ class ClauseFlowCPSCodegenMixin(
         elif statement.type == ASTType.LOOP_STATEMENT:
             self._emit_loop(statement, self._builder.function.name)
         else:
-            value = self._emit_expression(statement)
-            self._release_managed(value, self._node_semantic_type(statement))
+            self._emit_effect_discarded(statement)
 
     def _cps_clause_operation_layouts(self, signature, clause):
         """Describe every operation that can be pending when a clause resumes.

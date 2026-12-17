@@ -283,15 +283,11 @@ def _cps_sequence_supported(
             ):
                 return False
             continue
-        if statement.type == ASTType.CALL_EXPRESSION or (
-            statement.type == ASTType.CLASS_MEMBER_ACCESS
-            and statement.children
-            and statement.children[0].type == ASTType.CALL_EXPRESSION
-        ):
+        if self._member_access_returns_call(statement) or self._effect_builtin_statement_is_pure(statement, types):
             if (
                 not self._handle_computation_is_pure(statement)
                 and not self._cps_sequence_pure_expression(statement, types)
-                and not self._effect_list_append_is_pure(statement, types)
+                and not self._effect_builtin_statement_is_pure(statement, types)
                 and self._cps_effectful_call(statement) is None
             ):
                 return False

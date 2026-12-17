@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from llvmlite import ir
 
+from src.analyzer.expressions.builtin_members import has_builtin_methods
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, VariableSymbol
 from src.analyzer.types import (
     BOOL,
@@ -310,7 +311,7 @@ class CallsCodegenMixin:
             else:
                 raise self._error(f"Cannot lower unresolved class receiver '{node.value}'")
         if (
-            isinstance(receiver_type, (ArrayType, CollectionType, MapType))
+            has_builtin_methods(receiver_type)
             and member.type == ASTType.CALL_EXPRESSION
             and any(child.type == ASTType.SPREAD_EXPRESSION for child in member.children)
         ):
@@ -441,7 +442,7 @@ class CallsCodegenMixin:
             field_name = str(member.value)
             field_index = 0 if field_name == "key" else 1
             return self._builder.extract_value(receiver, field_index, name=f"entry_{field_name}")
-        if isinstance(receiver_type, (ArrayType, CollectionType, MapType)) and member.type == ASTType.CALL_EXPRESSION:
+        if has_builtin_methods(receiver_type) and member.type == ASTType.CALL_EXPRESSION:
             return self._emit_builtin_member(node, member, receiver, receiver_type)  # type: ignore[attr-defined]
 
         if isinstance(receiver_type, (RecordType, GenericType)) and (

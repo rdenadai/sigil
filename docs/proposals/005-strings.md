@@ -109,6 +109,39 @@ The runtime must reject out-of-range scalar indexes with the language's normal
 bounds failure. It must never return a partial UTF-8 byte or split a scalar
 value.
 
+## Operations
+
+A string has these methods. None of them changes the receiver.
+
+| Method | Return | Notes |
+|---|---|---|
+| `contains(text)` | `bool` | reports whether `text` occurs in the string |
+| `starts_with(text)` | `bool` | reports whether the string begins with `text` |
+| `ends_with(text)` | `bool` | reports whether the string ends with `text` |
+| `find(text)` | `Option[int64]` | returns the scalar-value index of the first occurrence, or `None` |
+| `split(separator)` | `list[string]` | returns the parts between the separators |
+| `replace(old, new)` | `string` | replaces every occurrence of `old` with `new` |
+| `trim()` | `string` | removes the white space at both ends |
+| `join(parts)` | `string` | joins a `list[string]`, with the receiver between the parts |
+
+The methods compare exact scalar-value sequences, so they follow the same rule
+as string equality. Occurrences are found from left to right and do not overlap.
+Embedded NUL values are data.
+
+`contains`, `starts_with`, and `ends_with` return `true` for an empty `text`, and
+`find` returns `0`. `split` and `replace` trap when the separator or `old` is
+empty, because an empty string occurs everywhere.
+
+`split` keeps empty parts: `',a,'` split at `','` gives `''`, `'a'`, and `''`, and
+an empty string gives one empty part. For a non-empty separator,
+`separator.join(text.split(separator))` returns the original text. `join` of an
+empty list returns an empty string.
+
+`trim` removes the scalar values that have the Unicode `White_Space` property.
+That includes the line endings and `U+00A0`, but not `U+200B` or `U+FEFF`.
+
+See [`05b-string-methods.sl`](../examples/01-basics/05b-string-methods.sl).
+
 ## Iteration
 
 Strings are immutable iterator sources:

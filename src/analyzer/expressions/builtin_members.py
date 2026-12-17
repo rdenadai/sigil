@@ -8,17 +8,29 @@ from src.analyzer.schema import TypeMismatchError
 from src.analyzer.symbols import VariableSymbol
 from src.analyzer.types import (
     BOOL,
+    BYTE,
+    CHAR,
+    FLOAT32,
+    FLOAT64,
+    INT8,
+    INT32,
     INT64,
     NONE,
+    STRING,
     ArrayType,
     ClassType,
     CollectionType,
     FunctionType,
     MapType,
+    OptionType,
     PrimitiveType,
     SemanticType,
 )
 from src.parser.schema import ASTNode, ASTType
+
+# Element types that `list.sort` orders, at the positions that src/runtime/lists.c gives them.
+SORTABLE_ELEMENTS = (BYTE, INT8, INT32, INT64, FLOAT32, FLOAT64, CHAR, STRING)
+MUTATING_METHODS = {"add", "append", "clear", "insert", "pop", "remove", "reverse", "set", "sort"}
 
 
 def _methods(owner: str, **signatures: tuple[dict[str, SemanticType], SemanticType]) -> dict[str, FunctionType]:
@@ -28,12 +40,40 @@ def _methods(owner: str, **signatures: tuple[dict[str, SemanticType], SemanticTy
     }
 
 
+_STRING_METHODS = _methods(
+    "string",
+    contains=({"text": STRING}, BOOL),
+    starts_with=({"text": STRING}, BOOL),
+    ends_with=({"text": STRING}, BOOL),
+    find=({"text": STRING}, OptionType(INT64)),
+    split=({"separator": STRING}, CollectionType("list", STRING)),
+    replace=({"old": STRING, "new": STRING}, STRING),
+    trim=({}, STRING),
+    join=({"parts": CollectionType("list", STRING)}, STRING),
+)
+
+
+def has_builtin_methods(receiver: object) -> bool:
+    """Report whether the compiler provides the methods of a type."""
+    return receiver == STRING or isinstance(receiver, (ArrayType, CollectionType, MapType))
+
+
 def builtin_methods(receiver: SemanticType) -> tuple[str, dict[str, FunctionType]] | None:
     """Return what to call a builtin receiver in errors and the signatures of its methods."""
+    if receiver == STRING:
+        return "string", _STRING_METHODS
     if isinstance(receiver, MapType):
         key, value = receiver.key, receiver.value
         return "map", _methods(
-            "map", get=({"key": key, "default": value}, value), set=({"key": key, "value": value}, NONE)
+            "map",
+            get=({"key": key, "default": value}, value),
+            set=({"key": key, "value": value}, NONE),
+            contains=({"key": key}, BOOL),
+            remove=({"key": key}, OptionType(value)),
+            keys=({}, CollectionType("list", key)),
+            values=({}, CollectionType("list", value)),
+            len=({}, INT64),
+            clear=({}, NONE),
         )
     if isinstance(receiver, ArrayType):
         element = receiver.element
@@ -48,15 +88,31 @@ def builtin_methods(receiver: SemanticType) -> tuple[str, dict[str, FunctionType
         element = receiver.element
         length = _methods("collection", len=({}, INT64))
         if receiver.name.startswith("set["):
-            return "collection", length | _methods("set", contains=({"value": element}, BOOL))
+            return "collection", length | _methods(
+                "set",
+                contains=({"value": element}, BOOL),
+                add=({"value": element}, BOOL),
+                remove=({"value": element}, BOOL),
+                clear=({}, NONE),
+            )
         return "collection", length | _methods(
-            "list", append=({"value": element}, NONE), get=({"index": INT64}, element)
+            "list",
+            append=({"value": element}, NONE),
+            get=({"index": INT64}, element),
+            set=({"index": INT64, "value": element}, NONE),
+            insert=({"index": INT64, "value": element}, NONE),
+            remove=({"index": INT64}, element),
+            pop=({}, OptionType(element)),
+            contains=({"value": element}, BOOL),
+            sort=({}, NONE),
+            reverse=({}, NONE),
+            clear=({}, NONE),
         )
     return None
 
 
 class BuiltinMemberAnalyzerMixin:
-    """Resolve the methods of arrays, lists, sets, and maps."""
+    """Resolve the methods of arrays, lists, sets, maps, and strings."""
 
     def _visit_builtin_member(
         self: Any, node: ASTNode, receiver: object, receiver_type: SemanticType
@@ -71,10 +127,11 @@ class BuiltinMemberAnalyzerMixin:
         if signature is None:
             return self._raise_error(f"Unknown {owner} member '{member.value}'", member)
         self._visit_member_arguments(member, dict(zip(signature.parameter_names, signature.parameters, strict=True)))
-        if (
-            signature.name == "array.contains"
-            and isinstance(receiver_type, ArrayType)
+        if isinstance(receiver_type, (ArrayType, CollectionType)) and (
+            signature.name in {"array.contains", "list.contains"}
             and not isinstance(receiver_type.element, (PrimitiveType, ClassType))
+            or signature.name == "list.sort"
+            and receiver_type.element not in SORTABLE_ELEMENTS
         ):
             self._raise_error(
                 f"{signature.name} does not support element type {receiver_type.element}", member, TypeMismatchError
@@ -85,6 +142,7 @@ class BuiltinMemberAnalyzerMixin:
             self._check_call(member, signature, bound=False)
         elif member.children:
             self._raise_error(f"{signature.name} expects no arguments", member)
+        member.metadata["builtin_member"] = signature.name
         self._record_type(member, signature.returns)
         self._record_type(node, signature.returns)
         return node

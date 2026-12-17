@@ -45,4 +45,32 @@ For example, the full program prints `3` for `len('A\u{0000}B')`: the escaped
 NUL is one value in the string, not a terminator. See the SEP for escaping,
 Unicode, and byte conversion rules.
 
+## Methods
+
+**Status: implemented.** See [SEP-005](../../proposals/005-strings.md#operations).
+
+| To | Use |
+|---|---|
+| Search | `contains(text)`, `starts_with(text)`, `ends_with(text)`, `find(text)` |
+| Take apart and put together | `split(separator)`, `join(parts)` |
+| Make a changed copy | `replace(old, new)`, `trim()` |
+
+Strings never change, so `replace` and `trim` return a new string. `find` returns
+an `Option`: the position in characters, or `None` when the text does not occur.
+
+```sigil
+fn main() -> None:
+    let line: string = ' ana, bia '
+    let names: list[string] = line.trim().split(', ')
+    let dash: string = '-'
+    print(dash.join(names))
+    print(line.find('bia') ?? -1)
+```
+
+This prints `ana-bia` and `6`. `join` is a method of the separator. Give the
+separator a name first, because a method cannot follow a literal directly. Calls
+to `split` and `replace` with an empty separator or an empty `old` stop the
+program. See
+[`05b-string-methods.sl`](../../examples/01-basics/05b-string-methods.sl).
+
 [Previous: Values](03-values.md) | [Basics](README.md) | Next: [Operators](05-operators.md)

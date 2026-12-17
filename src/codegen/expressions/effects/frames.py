@@ -413,11 +413,11 @@ class EffectFrameCodegenMixin:
                     self._local_semantic_types[statement.value.name] = semantic_type
                     suffix_locals.append((statement.value.name, semantic_type))
                 elif statement.type == ASTType.CALL_EXPRESSION and self._handle_computation_is_pure(statement):
-                    self._emit_expression(statement)
+                    self._emit_effect_discarded(statement)  # type: ignore[attr-defined]
                 elif statement.type == ASTType.PERFORM_EXPRESSION and self._node_semantic_type(statement) == NONE:
                     self._emit_expression(statement)
-                elif self._effect_list_append_is_pure(statement):
-                    self._emit_expression(statement)
+                elif self._effect_builtin_statement_is_pure(statement):  # type: ignore[attr-defined]
+                    self._emit_effect_discarded(statement)  # type: ignore[attr-defined]
                 else:
                     raise self._error("Continuation lowering does not support this suffix statement")
             else:

@@ -1,0 +1,253 @@
+"""List methods, for docs/examples/02-intermediate/08e-list-methods.sl."""
+
+import pytest
+
+from tests.e2e.builtin_methods.programs import PRELUDE, iterating_program, main_program
+from tests.e2e.native_harness import E2E_SKIP, run_asan, run_program
+
+pytestmark = [
+    pytest.mark.e2e,
+    E2E_SKIP,
+]
+
+
+def test_methods_change_the_elements(tmp_path) -> None:
+    run_asan(
+        tmp_path,
+        main_program(
+            "let values: list[int32] = [1, 2, 3]",
+            "values.set(1, 20)",
+            "values.insert(0, 10)",
+            "values.insert(values.len(), 40)",
+            "print(values)",
+            "print(values.remove(1))",
+            "print(values.remove(index=0))",
+            "values.insert(value=7, index=1)",
+            "print(values)",
+            "values.reverse()",
+            "print(values)",
+            "print(values.contains(7))",
+            "print(values.contains(8))",
+            "print(values.pop() ?? 0)",
+            "values.clear()",
+            "print(values.pop() ?? -1)",
+            "print(values.len())",
+            "values.append(5)",
+            "print(values)",
+        ),
+        "[10, 1, 20, 3, 40]\n1\n10\n[20, 7, 3, 40]\n[40, 3, 7, 20]\ntrue\nfalse\n20\n-1\n0\n[5]\n",
+    )
+
+
+@pytest.mark.parametrize(
+    ("element", "values", "expected"),
+    [
+        pytest.param("byte", "[b'c', b'a', b'b']", ["97", "98", "99"], id="byte"),
+        pytest.param("int8", "[int8(3), int8(-100), int8(100)]", ["-100", "3", "100"], id="int8"),
+        pytest.param("int32", "[3, -7, 2, 3, 0, 9]", ["-7", "0", "2", "3", "3", "9"], id="int32"),
+        pytest.param("int64", "[3, -5000000000, 5000000000]", ["-5000000000", "3", "5000000000"], id="int64"),
+        pytest.param("float32", "[2.5, -1.5, 0.5]", ["-1.5", "0.5", "2.5"], id="float32"),
+        pytest.param("float64", "[2.5, -1.5, 0.5]", ["-1.5", "0.5", "2.5"], id="float64"),
+        pytest.param("char", "[c'z', c'\u00e9', c'a']", ["a", "z", "\u00e9"], id="char"),
+        pytest.param(
+            "string",
+            "['b', '\u00e9', 'ab', '', 'a', 'a\\0b', '\\u{1F600}', '\\u{FFFD}']",
+            ["", "a", "a\0b", "ab", "b", "\u00e9", "\ufffd", "\U0001f600"],
+            id="string",
+        ),
+    ],
+)
+def test_sort_orders_each_element_type(tmp_path, element: str, values: str, expected: list[str]) -> None:
+    run_asan(
+        tmp_path,
+        main_program(
+            f"let values: list[{element}] = {values}", "values.sort()", "for value in values:", "    print(value)"
+        ),
+        "".join(f"{line}\n" for line in expected),
+    )
+
+
+def test_sort_is_stable_and_places_nan_last(tmp_path) -> None:
+    run_asan(
+        tmp_path,
+        main_program(
+            "let zero: float64 = 0.0",
+            "let one: float64 = 1.0",
+            "let minus = zero * (zero - one)",
+            "let nan = zero / zero",
+            "let values: list[float64] = [nan, 1.0, zero, minus, nan, -2.0, minus]",
+            "values.sort()",
+            "for value in values:",
+            "    print(value == value ? `{value} {one / value}` : 'nan')",
+        ),
+        "-2 -0.5\n0 inf\n-0 -inf\n-0 -inf\n1 1\nnan\nnan\n",
+    )
+
+
+def test_sort_orders_a_long_list(tmp_path) -> None:
+    run_asan(
+        tmp_path,
+        main_program(
+            "let values: list[int32] = []",
+            "let next: int32 = 1",
+            "for i in 0..1000:",
+            "    next := (next * 137 + 29) % 1009",
+            "    values.append(next)",
+            "values.sort()",
+            "let previous: int32 = -1",
+            "let ordered = true",
+            "for value in values:",
+            "    if value < previous:",
+            "        ordered := false",
+            "    previous := value",
+            "print(ordered)",
+            "print(values.len())",
+        ),
+        "true\n1000\n",
+    )
+
+
+@pytest.mark.parametrize(
+    ("element", "make"),
+    [
+        pytest.param("string", "text({})", id="string"),
+        pytest.param("Entry", "entry({})", id="record"),
+        pytest.param("Node", "Node(text({}))", id="class"),
+        pytest.param("list[string]", "[text({})]", id="list"),
+        pytest.param("map[string, string]", "{{text({}): 'v'}}", id="map"),
+        pytest.param("tuple[string, int32]", "(text({}), 1)", id="tuple"),
+        pytest.param("int32", "{}", id="scalar"),
+    ],
+)
+def test_methods_own_each_element_once(tmp_path, element: str, make: str) -> None:
+    one, two, three, four = (make.format(n) for n in (1, 2, 3, 4))
+    run_asan(
+        tmp_path,
+        main_program(
+            f"let values: list[{element}] = [{one}, {two}, {three}]",
+            f"let kept = {four}",
+            "values.set(0, kept)",
+            f"values.set(1, {four})",
+            "values.set(0, values.get(2))",
+            "values.set(0, values.get(0))",
+            "for i in 0..10:",
+            "    values.insert(1, kept)",
+            "values.insert(0, values.remove(1))",
+            "let removed = values.remove(0)",
+            "values.remove(0)",
+            "values.append(removed)",
+            "let last = values.pop()",
+            "values.pop()",
+            f"let fallback = values.pop() ?? {one}",
+            "values.reverse()",
+            "print(values.len())",
+            "values.clear()",
+            "print(values.len())",
+            f"let missing = values.pop() ?? {one}",
+            "values.append(missing)",
+        ),
+        "9\n0\n",
+    )
+
+
+def test_receivers_and_arguments(tmp_path) -> None:
+    run_asan(
+        tmp_path,
+        f"""{PRELUDE}class Store:
+    items: list[string]
+
+    fn new(items: list[string]):
+        self.items = items
+
+fn same(items: list[string]) -> list[string]:
+    return items
+
+fn take_last[T](items: list[T], fallback: T) -> T:
+    items.insert(0, fallback)
+    return items.pop() ?? fallback
+
+fn main() -> None:
+    let store = Store([text(1), text(2), text(3)])
+    store.items.insert(0, text(0))
+    print(store.items.remove(1))
+    same(store.items).reverse()
+    print(store.items)
+    let maybe: Option[list[string]] = store.items
+    print(maybe?.remove(0) ?? 'none')
+    print(maybe?.pop() ?? 'none')
+    maybe?.sort()
+    print(maybe?.contains('t2') ?? false)
+    let pair: tuple[int64, string] = (0, text(9))
+    store.items.set(...pair)
+    print(store.items)
+    print(take_last(store.items, text(5)))
+    print(take_last([1, 2], 3))
+    let nested: list[Option[string]] = [text(7), None]
+    let inner = nested.pop()
+    print(nested.len())
+""",
+        "t1\n[t3, t2, t0]\nt3\nt0\ntrue\n[t9]\nt9\n2\n1\n",
+    )
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "values.set(2, 1)",
+        "values.set(-1, 1)",
+        "values.insert(3, 1)",
+        "values.insert(-1, 1)",
+        "values.remove(2)",
+        "values.remove(-1)",
+    ],
+)
+def test_invalid_indexes_trap(tmp_path, line: str) -> None:
+    result = run_program(tmp_path, main_program("let values: list[int32] = [1, 2]", line, "print('unreachable')"))
+
+    assert result.returncode != 0
+    assert "unreachable" not in result.stdout
+
+
+@pytest.mark.parametrize("call", ["set(0, 1)", "insert(0, 1)", "remove(0)", "pop()", "sort()", "reverse()", "clear()"])
+def test_frozen_lists_trap(tmp_path, call: str) -> None:
+    result = run_program(
+        tmp_path,
+        main_program("let frozen: tuple[list[int32], int32] = ([1], 1)", "let (values, _) = frozen", f"values.{call}")
+        + "    print('unreachable')\n",
+    )
+
+    assert result.returncode != 0
+    assert "unreachable" not in result.stdout
+
+
+ITERATED = [
+    "let empty: list[int32] = []",
+    "let values: list[int32] = [1, 2, 2, 1]",
+    "let ordered: list[int32] = [1, 2, 3]",
+]
+
+
+@pytest.mark.parametrize("line", ["values.set(0, 1)", "values.reverse()", "ordered.sort()", "empty.clear()"])
+def test_calls_without_effect_keep_iterators_valid(tmp_path, line: str) -> None:
+    result = run_program(tmp_path, iterating_program(ITERATED, line))
+
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "values.set(0, 5)",
+        "values.insert(0, 1)",
+        "values.remove(0)",
+        "values.pop()",
+        "values.sort()",
+        "ordered.reverse()",
+        "values.clear()",
+    ],
+)
+def test_changes_invalidate_iterators(tmp_path, line: str) -> None:
+    result = run_program(tmp_path, iterating_program(ITERATED, line))
+
+    assert result.returncode != 0
+    assert "source_mutated" in result.stderr

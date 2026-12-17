@@ -47,10 +47,61 @@ new list from a filter.
 | Type | Available now | Current limitation |
 |---|---|---|
 | `array[T, N]` | `len()`, `get(index)`, `set(index, value)`, `contains(value)`, direct iteration | Length is fixed at compile time. |
-| `list[T]` | `append(value)`, `len()`, `get(index)`, direct iteration | Operation matrix is still expanding. |
-| `set[T]` | `len()`, `contains(value)`, direct iteration | Do not rely on list-style members such as `append` or `get`. |
-| `map[K, V]` | `get(key, fallback)`, `set(key, value)`, `len(value)`, `iter(value)` | Iteration yields insertion-ordered `Entry[K, V]` values. |
+| `list[T]` | `append(value)`, `len()`, `get(index)`, `set(index, value)`, `insert(index, value)`, `remove(index)`, `pop()`, `contains(value)`, `sort()`, `reverse()`, `clear()`, direct iteration | `sort` needs numbers, characters, or strings. |
+| `set[T]` | `len()`, `contains(value)`, `add(value)`, `remove(value)`, `clear()`, direct iteration | Elements have no index, so there is no `get` or `append`. |
+| `map[K, V]` | `get(key, fallback)`, `set(key, value)`, `contains(key)`, `remove(key)`, `keys()`, `values()`, `len()`, `clear()`, `iter(value)` | Iteration yields insertion-ordered `Entry[K, V]` values. |
 | `tuple[...]` | Fixed tuples include `()`, `(value,)`, and [destructuring with `...rest`](../../proposals/033-surface-ergonomics.md); nonempty variadic tuples support `(head, ...tail)` and `iter(value)` | A variadic tail has type `Option[tuple[T, ...]]`; direct iteration of fixed tuples is incomplete. |
+
+### List Methods
+
+`pop` returns an `Option`, because the list can be empty. The methods that take
+an index stop the program when the index is out of range.
+
+```sigil
+fn main() -> None:
+    let names: list[string] = ['Bia', 'Ana']
+    names.insert(1, 'Caio')
+    names.sort()
+    print(names)
+    print(names.remove(0))
+    print(names.pop() ?? 'empty')
+```
+
+This prints `[Ana, Bia, Caio]`, `Ana`, and `Caio`. See
+[`08e-list-methods.sl`](../../examples/02-intermediate/08e-list-methods.sl).
+
+### Set Methods
+
+`add` and `remove` return whether they changed the set, so a program can count
+the new values without a separate `contains`:
+
+```sigil
+fn main() -> None:
+    let seen: set[string] = {}
+    for word in ['a', 'b', 'a']:
+        if seen.add(word):
+            print(word)
+```
+
+This prints `a` and `b`. A set keeps the order in which its values were added. See
+[`08f-set-methods.sl`](../../examples/02-intermediate/08f-set-methods.sl).
+
+### Map Methods
+
+`remove` returns the value that the key had, or `None` when the key was absent.
+`keys` and `values` return new lists, so a loop over `keys()` can change the map:
+
+```sigil
+fn main() -> None:
+    let stock: map[string, int32] = {'pen': 0, 'ink': 4, 'pad': 0}
+    for name in stock.keys():
+        if stock.get(name, 0) == 0:
+            stock.remove(name)
+    print(stock)
+```
+
+This prints `{ink: 4}`. See
+[`08g-map-methods.sl`](../../examples/02-intermediate/08g-map-methods.sl).
 
 ## Conversion
 
