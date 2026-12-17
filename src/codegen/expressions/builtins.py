@@ -31,9 +31,10 @@ from src.analyzer.types import (
 from src.parser.schema import ASTNode, ASTType
 from src.codegen.expressions.numeric import NumericBuiltinsCodegenMixin
 from src.codegen.expressions.pipelines import PipelineTerminalsCodegenMixin
+from src.codegen.expressions.printing import CollectionPrintingCodegenMixin
 
 
-class BuiltinsCodegenMixin(NumericBuiltinsCodegenMixin, PipelineTerminalsCodegenMixin):
+class BuiltinsCodegenMixin(CollectionPrintingCodegenMixin, NumericBuiltinsCodegenMixin, PipelineTerminalsCodegenMixin):
     def _emit_builtin_iter(self, node: ASTNode) -> ir.Value:
         source_type = self._analysis["node_types"].get(id(node.children[0]))
         valid_array = isinstance(source_type, ArrayType)
@@ -510,35 +511,11 @@ class BuiltinsCodegenMixin(NumericBuiltinsCodegenMixin, PipelineTerminalsCodegen
             raise self._error("print requires exactly one argument")
         argument = node.children[0]
         semantic_type = self._substitute_type(self._node_semantic_type(argument), self._type_substitutions)  # type: ignore[attr-defined]
+        if isinstance(semantic_type, (ArrayType, CollectionType, MapType, TupleType)):
+            return self._emit_collection_print(argument, semantic_type)
         suffix = builtin_print_suffix(semantic_type)
         if suffix is None:
             raise self._error(f"print does not support argument type '{semantic_type}'")
-        if isinstance(semantic_type, (ArrayType, CollectionType, MapType)):
-            value = self._emit_expression(argument, semantic_type)
-            runtime = self._print_runtime(suffix, ir.IntType(8).as_pointer())
-            result = self._builder.call(runtime, (value,))
-            if not self._junction_expression_is_borrowed(argument):
-                self._release_expression_temporary(value, semantic_type)  # type: ignore[attr-defined]
-            return result
-        if isinstance(semantic_type, TupleType):
-            value = self._emit_expression(argument, semantic_type)
-            slot = self._builder.alloca(value.type, name="print_tuple")
-            self._builder.store(value, slot)
-            runtime = self.module.globals.get(f"sigil_print_{suffix}") or ir.Function(
-                self.module,
-                ir.FunctionType(ir.VoidType(), (ir.IntType(8).as_pointer(), ir.IntType(64))),
-                name=f"sigil_print_{suffix}",
-            )
-            result = self._builder.call(
-                runtime,
-                (
-                    self._builder.bitcast(slot, ir.IntType(8).as_pointer()),
-                    ir.Constant(ir.IntType(64), len(semantic_type.elements)),
-                ),
-                name="print_tuple",
-            )
-            self._release_call_temporaries([])
-            return result
         if semantic_type == COMPLEX:
             value = self._emit_expression(argument)
             function_type = ir.FunctionType(ir.VoidType(), [ir.DoubleType(), ir.DoubleType()])

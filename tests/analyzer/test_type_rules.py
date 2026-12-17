@@ -140,10 +140,11 @@ def test_specialized_generic_function_value_rejects_unprintable_argument() -> No
     print(value)
 
 fn main() -> None:
-    let display = show[list[list[int32]]]
-    display([[1]])
+    let values: list[Option[int32]] = [1]
+    let display = show[list[Option[int32]]]
+    display(values)
 """,
-        "print does not support argument type 'list[list[int32]]'",
+        "print does not support argument type 'list[Option[int32]]'",
     )
 
 

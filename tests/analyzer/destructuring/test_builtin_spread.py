@@ -39,11 +39,11 @@ def test_print_spread_rejects_wrong_argument_count(parse, arguments):
     ("value", "expected_type"),
     [
         (": Option[int32] = None", "Option[int32]"),
-        (" = [[1]]", "list[list[int32]]"),
+        (": list[Option[int32]] = [1]", "list[Option[int32]]"),
         (" = iter(range(1, 3))", "Iterator[int32]"),
-        (": tuple[int32, ...] = (1, 2)", "tuple[int32, ...]"),
+        (": map[string, Option[int32]] = {'a': 1}", "map[string, Option[int32]]"),
         (" = range(1, 3)", "range[int32]"),
-        (" = (1, 'word')", "tuple[int32, string]"),
+        (" = (1, range(1, 3))", "tuple[int32, range[int32]]"),
     ],
 )
 def test_print_rejects_concrete_unsupported_types(parse, argument, value, expected_type):

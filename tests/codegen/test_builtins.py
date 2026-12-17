@@ -108,8 +108,8 @@ def test_codegen_prints_specialized_collection_and_tuple_arguments() -> None:
             show([1, 2], (3, 4))
         """
     )
-    assert 'call void @"sigil_print_i32_list"' in ir_text
-    assert 'call void @"sigil_print_i32_values"' in ir_text
+    assert 'call void @".sigil.print.list[int32]"' in ir_text
+    assert 'call void @".sigil.print.tuple[int32, int32]"' in ir_text
 
 
 @pytest.mark.parametrize("argument", ["value", "...(value,)", "...(), ...(value,)"])

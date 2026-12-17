@@ -1,7 +1,5 @@
 #include "lists_internal.h"
 
-#include <stdio.h>
-#include <inttypes.h>
 #include <stdbool.h>
 
 static void sigil_value_copy(const sigil_type_ops *ops, void *destination, const void *source) {
@@ -220,70 +218,6 @@ uint64_t sigil_list_version(const sigil_list *list) {
     return list == NULL ? 0 : list->mutation_version;
 }
 
-void sigil_print_i32_list(const sigil_list *list) {
-    if (list == NULL) {
-        puts("[]");
-        return;
-    }
-    sigil_print_i32_values(list->data, list->length);
-}
-
-void sigil_print_byte_list(const sigil_list *list) {
-    if (list == NULL) {
-        puts("[]");
-        return;
-    }
-    sigil_print_byte_values(list->data, list->length);
-}
-
-void sigil_print_char_list(const sigil_list *list) {
-    if (list == NULL) {
-        puts("[]");
-        return;
-    }
-    sigil_print_char_values(list->data, list->length);
-}
-
-void sigil_print_string_list(const sigil_list *list) {
-    if (list == NULL) {
-        puts("[]");
-        return;
-    }
-    sigil_print_string_values(list->data, list->length);
-}
-
-void sigil_print_i64_list(const sigil_list *list) {
-    if (list == NULL) {
-        puts("[]");
-        return;
-    }
-    sigil_print_i64_values(list->data, list->length);
-}
-
-void sigil_print_f64_list(const sigil_list *list) {
-    if (list == NULL) {
-        puts("[]");
-        return;
-    }
-    sigil_print_f64_values(list->data, list->length);
-}
-
-void sigil_print_f32_list(const sigil_list *list) {
-    if (list == NULL) {
-        puts("[]");
-        return;
-    }
-    sigil_print_f32_values(list->data, list->length);
-}
-
-void sigil_print_bool_list(const sigil_list *list) {
-    if (list == NULL) {
-        puts("[]");
-        return;
-    }
-    sigil_print_bool_values(list->data, list->length);
-}
-
 uint8_t sigil_list_get(const sigil_list *list, uint64_t index, void *destination) {
     if (list == NULL || destination == NULL || index >= list->length) {
         return 0;
@@ -348,6 +282,11 @@ uint8_t sigil_list_freeze(sigil_list *list) {
     }
     list->frozen = 1;
     return 1;
+}
+
+void sigil_print_list(const sigil_list *list, sigil_value_printer print) {
+    sigil_print_items('[', ']', list == NULL ? NULL : list->data, list == NULL ? 0 : list->length,
+                      list == NULL ? 0 : list->ops.size, print);
 }
 
 static uint8_t sigil_value_unchanged(const sigil_type_ops *ops, const void *stored, const void *value) {

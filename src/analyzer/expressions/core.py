@@ -53,8 +53,8 @@ from src.analyzer.types import (
     TupleType,
     TypeParameterType,
     UnknownType,
-    builtin_print_suffix,
     can_assign,
+    is_printable,
     promote_numeric,
 )
 from src.lexer.token import TokenAnnotationTypes, TokenOperator
@@ -819,7 +819,7 @@ class ExpressionAnalyzerMixin(
 
     def _validate_print_argument_type(self, argument_type: SemanticType, node: ASTNode) -> bool:
         """Check a print argument, or return True when its type depends on specialization."""
-        if isinstance(argument_type, UnknownType) or builtin_print_suffix(argument_type) is not None:
+        if isinstance(argument_type, UnknownType) or is_printable(argument_type):
             return False
         if self._contains_type_parameter(argument_type) or self._unbound_associated_type(argument_type) is not None:
             return True
