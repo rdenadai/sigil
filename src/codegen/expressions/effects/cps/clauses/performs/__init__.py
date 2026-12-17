@@ -28,6 +28,7 @@ class ClausePerformCPSCodegenMixin:
             and (
                 self._node_semantic_type(statement.children[0]) == self._node_semantic_type(statement)
                 or self._cps_clause_wraps_option(statement)
+                or self._cps_clause_binds_none(statement)
                 # The analyzer already checked that the value fits one of the union's members.
                 or isinstance(self._node_semantic_type(statement), UnionType)
             )
@@ -42,6 +43,13 @@ class ClausePerformCPSCodegenMixin:
         kind = self._node_semantic_type(statement)
         return isinstance(kind, OptionType) and self._node_semantic_type(statement.children[0]) == kind.inner
 
+    def _cps_clause_binds_none(self, statement):
+        """Report `let p: Option[Point] = None`, whose literal has its own type in a match arm."""
+        return (
+            isinstance(self._node_semantic_type(statement), OptionType)
+            and statement.children[0].type == ASTType.NONE_LITERAL
+        )
+
     def _emit_cps_clause_pure_binding(self, statement):
         kind = self._node_semantic_type(statement)
         if self._type_substitutions:
@@ -51,7 +59,8 @@ class ClausePerformCPSCodegenMixin:
         else:
             source = self._node_semantic_type(statement.children[0])
             union = isinstance(kind, UnionType) and source != kind
-            value = self._emit_expression(statement.children[0], kind if union else None)
+            expected = kind if union or self._cps_clause_binds_none(statement) else None
+            value = self._emit_expression(statement.children[0], expected)
             if self._cps_owned_value_type(source) and self._effect_value_is_borrowed(statement.children[0]):
                 self._retain_managed(value, kind if union else source)
             if self._cps_clause_wraps_option(statement):

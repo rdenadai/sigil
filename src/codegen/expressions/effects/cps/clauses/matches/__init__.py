@@ -253,9 +253,10 @@ class ClauseMatchCPSCodegenMixin(ClauseMatchValueCPSCodegenMixin):
         guard = arms[0].children[1] if len(arms[0].children) == 3 else None
         if returned and action.type != ASTType.ABORT_EXPRESSION:
             action = ASTNode(ASTType.RETURN_STATEMENT, children=[action], token=action.token)
+        body = action.children[0].children if action.metadata.get("cps_clause_arm") else [action]
         if pattern.type == ASTType.WILDCARD_PATTERN:
             if guard is None:
-                return [action]
+                return body
             condition = guard
         else:
             self._synthetic_node_types[id(pattern)] = self._node_semantic_type(subject)
@@ -268,7 +269,7 @@ class ClauseMatchCPSCodegenMixin(ClauseMatchValueCPSCodegenMixin):
                     ASTNode(ASTType.TERNARY_EXPRESSION, children=[condition, guard, missed], token=guard.token)
                 )
         later = self._cps_clause_match_branches(subject, arms[1:], returned)
-        taken = ASTNode(ASTType.IF_STATEMENT, condition, [action], arms[0].token)
+        taken = ASTNode(ASTType.IF_STATEMENT, condition, body, arms[0].token)
         skipped = ASTNode(ASTType.ELSE_STATEMENT, children=later)
         return [ASTNode(ASTType.CONDITIONAL_STATEMENT, children=[taken, skipped], token=arms[0].token)]
 
@@ -288,6 +289,7 @@ class ClauseMatchCPSCodegenMixin(ClauseMatchValueCPSCodegenMixin):
                 self._cps_clause_perform_statement_supported(arm.children[-1])
                 or not self._handle_computation_is_pure(arm.children[-1])
                 and self._cps_clause_arm_steps(arm.children[-1], "arm") is not None
+                or arm.children[-1].metadata.get("cps_clause_arm")
                 for arm in statements[position].children
             )
             and not any(self._cps_clause_guard_performs(arm) for arm in statements[position].children)
@@ -313,6 +315,17 @@ class ClauseMatchCPSCodegenMixin(ClauseMatchValueCPSCodegenMixin):
             return False
         handled = self._effect_symbol(str(clause.metadata.get("resolved_effect", clause.value[0])))
         operation_type = handled.operations[clause.value[1]][1]
+        bound = set(clause.metadata.get("cps_bound_names", ())) | {
+            statement.value.name
+            for statement in statements[:position]
+            if statement.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}
+        }
+
+        def arm_block_supported(arm):
+            # An arm that runs a statement with its own value, then the rest of the block.
+            steps = arm.children[-1].children[0].children
+            names = bound | set(self._pattern_binding_names(arm.children[0]))
+            return self._cps_clause_branch_flow_supported(clause, steps, signature, operation_type, names)
 
         def match_supported(matched):
             return (
@@ -328,6 +341,8 @@ class ClauseMatchCPSCodegenMixin(ClauseMatchValueCPSCodegenMixin):
                     and (
                         self._cps_clause_perform_statement_supported(arm.children[-1])
                         or self._cps_clause_arm_steps(arm.children[-1], "arm") is not None
+                        or arm.children[-1].metadata.get("cps_clause_arm")
+                        and arm_block_supported(arm)
                         or arm.children[-1].type == ASTType.RESUME_EXPRESSION
                         and self._cps_clause_value_supported(arm.children[-1].children[0], operation_type)
                         or arm.children[-1].type == ASTType.ABORT_EXPRESSION
@@ -487,7 +502,10 @@ class ClauseMatchCPSCodegenMixin(ClauseMatchValueCPSCodegenMixin):
             arm_options["owned_names"] = arm_options.get("owned_names", frozenset()) | set(names)
             scope_exit = ASTNode(ASTType.RETURN_STATEMENT, metadata={"cps_match_scope_exit": (names, aliases)})
             action = arm.children[-1]
-            steps = self._cps_clause_arm_steps(action, f"arm.{len(self.module.globals)}")
+            if action.metadata.get("cps_clause_arm"):
+                steps = action.children[0].children
+            else:
+                steps = self._cps_clause_arm_steps(action, f"arm.{len(self.module.globals)}")
             if steps is None and action.type not in {
                 ASTType.CALL_EXPRESSION,
                 ASTType.PERFORM_EXPRESSION,

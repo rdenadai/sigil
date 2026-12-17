@@ -243,7 +243,10 @@ class ClauseLoopSupportCPSCodegenMixin:
         effect = self._effect_symbol(str(clause.metadata.get("resolved_effect", clause.value[0])))
         operation_type = effect.operations[clause.value[1]][1]
         if not any(
-            child.type in {ASTType.MATCH_STATEMENT, ASTType.RESUME_EXPRESSION} for child in statement.children
+            child.type == ASTType.RESUME_EXPRESSION
+            or child.type == ASTType.MATCH_STATEMENT
+            and not self._cps_clause_arm_block_match(child)
+            for child in statement.children
         ) and any(self._cps_clause_staged_performs(child) for child in statement.children):
             if self._cps_clause_staged_steps_supported(statement.children, bound):
                 return True
@@ -317,8 +320,16 @@ class ClauseLoopSupportCPSCodegenMixin:
             for index, child in enumerate(statement.children)
         )
 
+    def _cps_clause_arm_block_match(self, statement):
+        """Report a match whose arms each run a block, as a match value that performs becomes in a clause."""
+        return statement.type == ASTType.MATCH_STATEMENT and all(
+            arm.children[-1].metadata.get("cps_clause_arm") for arm in statement.children
+        )
+
     def _cps_clause_staged_performs(self, statement):
         """Report a loop body statement that binds a perform, directly or in a branch."""
+        if self._cps_clause_arm_block_match(statement):
+            return True
         if statement.type != ASTType.CONDITIONAL_STATEMENT:
             return self._cps_clause_perform_binding_supported(statement)
         arms = self._cps_conditional_arms(statement)
@@ -342,6 +353,10 @@ class ClauseLoopSupportCPSCodegenMixin:
                 ):
                     return False
                 continue
+            if self._cps_clause_arm_block_match(child):
+                if not self._cps_clause_staged_match_supported(child, bound):
+                    return False
+                continue
             if not (
                 self._cps_clause_perform_binding_supported(child)
                 or self._cps_clause_perform_statement_supported(child)
@@ -356,6 +371,24 @@ class ClauseLoopSupportCPSCodegenMixin:
             if child.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}:
                 bound.add(child.value.name)
         return True
+
+    def _cps_clause_staged_match_supported(self, statement, bound):
+        return (
+            self._cps_supported_operation_result(self._node_semantic_type(statement.value))
+            and self._handle_computation_is_pure(statement.value)
+            and all(
+                self._handle_computation_is_pure(arm.children[0])
+                and (
+                    len(arm.children) == 2
+                    or self._node_semantic_type(arm.children[1]) == BOOL
+                    and self._handle_computation_is_pure(arm.children[1])
+                )
+                and self._cps_clause_staged_steps_supported(
+                    arm.children[-1].children[0].children, bound | set(self._pattern_binding_names(arm.children[0]))
+                )
+                for arm in statement.children
+            )
+        )
 
     def _cps_clause_returned_resume(self, statement):
         return (
@@ -458,9 +491,12 @@ class ClauseLoopSupportCPSCodegenMixin:
                 dict(statement.metadata),
             )
             return self._cps_clause_loop_flow_supported(loop, clause, bound)
-        if not any(child.type in {ASTType.MATCH_STATEMENT, ASTType.RESUME_EXPRESSION} for child in body) and any(
-            self._cps_clause_staged_performs(child) for child in body
-        ):
+        if not any(
+            child.type == ASTType.RESUME_EXPRESSION
+            or child.type == ASTType.MATCH_STATEMENT
+            and not self._cps_clause_arm_block_match(child)
+            for child in body
+        ) and any(self._cps_clause_staged_performs(child) for child in body):
             loop = ASTNode(ASTType.LOOP_STATEMENT, children=body)
             if self._cps_clause_pure_loop(
                 statement, operation_type, bound, allow_match=True

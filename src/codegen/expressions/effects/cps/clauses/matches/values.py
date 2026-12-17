@@ -2,8 +2,9 @@
 
 from itertools import count
 
+from src.analyzer.types import BOOL
 from src.lexer import TokenKeyword
-from src.parser.schema import ASTDeclaration, ASTNode, ASTType
+from src.parser.schema import ASTNode, ASTType
 
 _NAMES = count()
 # Operands whose value a suspension to the outer handler cannot change; a clause local changes only by its own
@@ -44,38 +45,49 @@ _TEMPLATE_STATEMENTS = {
 
 class ClauseMatchValueCPSCodegenMixin:
     def _cps_clause_value_matches(self, statements):
-        """Rewrite the matches of a clause block whose arms perform into literal branches.
+        """Rewrite the matches of a clause block whose arms perform into statements the clause lowering stages.
 
-        The clause lowering stages a perform in a branch, but not one in a match arm: a match value becomes a
-        match statement that assigns a local, and a match statement becomes branches, which are normalized
-        like any other branch.
+        The clause lowering stages a perform in a branch, but not one in a match arm. A statement that uses a
+        match value becomes a match statement whose arms run the statement with their own value, then the rest
+        of the block, so the value needs no local of its type. A literal match statement becomes branches,
+        which are normalized like any other branch.
         """
         lowered = []
-        for statement in statements:
-            if statement.type in _TEMPLATE_STATEMENTS:
-                # An arm reaches the block only now; bind the effectful parts of its templates as the surface pass
-                # does for a clause statement.
-                saved = self._cps_surface_clause_depth
-                self._cps_surface_clause_depth = saved + 1
-                try:
-                    self._cps_surface_templates(statement, lowered)
-                finally:
-                    self._cps_surface_clause_depth = saved
-            spilled = self._cps_clause_spill_match(statement)
-            if spilled is None and self._cps_clause_effectful_match(statement):
-                branches = self._cps_clause_lower_matches([statement])
-                spilled = None if branches[0] is statement else branches
+        for index, statement in enumerate(statements):
+            statement = self._cps_clause_bind_templates(statement, lowered)
+            spilled = self._cps_clause_spill_match(statement, statements[index + 1 :])
             if spilled is not None:
-                lowered.extend(self._cps_clause_value_matches(spilled))
-                continue
+                # The arms took the rest of the block.
+                return [*lowered, *spilled]
+            if statement.type == ASTType.MATCH_STATEMENT and any(
+                not self._handle_computation_is_pure(arm.children[-1]) for arm in statement.children
+            ):
+                branches = self._cps_clause_lower_matches([statement])
+                if branches[0] is not statement:
+                    lowered.extend(self._cps_clause_value_matches(branches))
+                    continue
             lowered.append(self._cps_clause_value_blocks(statement))
         return lowered
 
-    def _cps_clause_effectful_match(self, statement):
-        matched = statement.children[0] if self._cps_clause_return_match(statement) else statement
-        return matched.type in {ASTType.MATCH_STATEMENT, ASTType.MATCH_EXPRESSION} and any(
-            not self._handle_computation_is_pure(arm.children[-1]) for arm in matched.children
-        )
+    def _cps_clause_bind_templates(self, statement, prefix):
+        """Bind the effectful parts of the templates of `statement`, as the surface pass does for a clause.
+
+        An arm reaches the block only now. The statement is copied first: a block an arm runs is shared by
+        every arm.
+        """
+        if statement.type not in _TEMPLATE_STATEMENTS or all(
+            child.type != ASTType.STRING_TEMPLATE or self._handle_computation_is_pure(child)
+            for child in statement.children
+        ):
+            return statement
+        statement = self._cps_clause_rebuilt(statement, list(statement.children))
+        saved = self._cps_surface_clause_depth
+        self._cps_surface_clause_depth = saved + 1
+        try:
+            self._cps_surface_templates(statement, prefix)
+        finally:
+            self._cps_surface_clause_depth = saved
+        return statement
 
     def _cps_clause_value_blocks(self, statement):
         if statement.type == ASTType.CONDITIONAL_STATEMENT:
@@ -97,38 +109,53 @@ class ClauseMatchValueCPSCodegenMixin:
             return ASTNode(statement.type, statement.value, children, statement.token, statement.metadata)
         return statement
 
-    def _cps_clause_spill_match(self, statement):
-        """Assign an effectful match that `statement` evaluates to a local first, then use the local."""
-        if self._cps_clause_return_match(statement):
-            return None
+    def _cps_clause_spill_match(self, statement, rest):
+        """Run `statement` and the `rest` of its block in each arm of an effectful match the statement evaluates."""
         path = self._cps_clause_match_path(statement)
         if not path:
             return None
         matched = statement
         for index in path:
             matched = matched.children[index]
-        kind = self._node_semantic_type(matched)
-        zero = self._cps_surface_zero(kind, matched)
-        if zero is None:
-            return None
-        name = f".sigil.effect.clause.match.{next(_NAMES)}"
-        declaration = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [zero], matched.token)
         arms = []
         for arm in matched.children:
-            target = ASTNode(ASTType.IDENTIFIER, name, token=arm.token)
-            # The assignment operator is read from its token; without one it is a plain assignment.
-            assignment = ASTNode(ASTType.ASSIGNMENT_EXPRESSION, None, [target, arm.children[-1]])
-            for node in (target, assignment):
-                self._cps_clause_value_type(node, kind)
-            arms.append(ASTNode(arm.type, arm.value, [*arm.children[:-1], assignment], arm.token, arm.metadata))
-        local = ASTNode(ASTType.IDENTIFIER, name, token=matched.token)
-        for node in (zero, declaration, local):
-            self._cps_clause_value_type(node, kind)
-        assigned = ASTNode(ASTType.MATCH_STATEMENT, matched.value, arms, matched.token, matched.metadata)
-        return [declaration, assigned, self._cps_clause_replace(statement, path, local)]
+            value = arm.children[-1]
+            # `return match` ends the clause; an arm that aborts already does.
+            ended = statement.type == ASTType.RETURN_STATEMENT and path == [0]
+            if ended and value.type == ASTType.ABORT_EXPRESSION:
+                arm_statement = value
+            else:
+                arm_statement = self._cps_clause_replace(statement, path, value)
+            steps = self._cps_clause_value_matches(
+                [arm_statement, *(self._cps_clause_rebuilt(item, list(item.children)) for item in rest)]
+            )
+            block = self._cps_clause_arm_block(steps, arm.token)
+            arms.append(ASTNode(arm.type, arm.value, [*arm.children[:-1], block], arm.token, arm.metadata))
+        branched = ASTNode(ASTType.MATCH_STATEMENT, matched.value, arms, matched.token, matched.metadata)
+        lowered = self._cps_clause_lower_matches([branched])
+        if lowered[0] is branched:
+            # Other patterns keep their match; its stage runs an arm block as its steps, so normalize them now.
+            for arm in arms:
+                block = arm.children[-1].children[0]
+                block.children[:] = self._cps_clause_normalize_steps(block.children, f"match.{next(_NAMES)}")
+        return lowered
+
+    def _cps_clause_arm_block(self, steps, token):
+        """Wrap the steps of an arm as `if true:` so the arm holds one node, marked for the stages to unwrap."""
+        condition = ASTNode(ASTType.BOOLEAN_LITERAL, "true", token=token)
+        self._cps_clause_value_type(condition, BOOL)
+        taken = ASTNode(ASTType.IF_STATEMENT, condition, steps, token)
+        return ASTNode(ASTType.CONDITIONAL_STATEMENT, children=[taken], token=token, metadata={"cps_clause_arm": True})
+
+    def _cps_clause_normalize_steps(self, steps, path):
+        return [
+            lowered
+            for index, node in enumerate(self._cps_normalize_block(steps, path)[0])
+            for lowered in self._cps_clause_normalize_nested_assignments(node, f"{path}.{index}")
+        ]
 
     def _cps_clause_match_path(self, node):
-        """Return the child indexes from `node` to an effectful match it evaluates unconditionally.
+        """Return the child indexes from `node` to an effectful match it evaluates unconditionally, or None.
 
         Moving the match ahead of its statement must not reorder effects, so only stable operands may run
         before it.
@@ -140,6 +167,9 @@ class ClauseMatchValueCPSCodegenMixin:
             and not (node.type == ASTType.LOGICAL_EXPRESSION and node.value not in {TokenKeyword.AND, TokenKeyword.OR})
             or any(child.type in {ASTType.NAMED_ARGUMENT, ASTType.SPREAD_EXPRESSION} for child in node.children)
             or any(node.metadata.get("bound_argument_defaults", ()))
+            # The target of an assignment is not an operand to bind.
+            or node.type == ASTType.ASSIGNMENT_EXPRESSION
+            and node.children[0].type != ASTType.IDENTIFIER
         ):
             return None
         for index, child in enumerate(node.children):
@@ -153,18 +183,19 @@ class ClauseMatchValueCPSCodegenMixin:
     def _cps_clause_replace(self, node, path, replacement):
         if not path:
             return replacement
-        index = path[0]
         children = list(node.children)
-        children[index] = self._cps_clause_replace(children[index], path[1:], replacement)
+        children[path[0]] = self._cps_clause_replace(children[path[0]], path[1:], replacement)
+        return self._cps_clause_rebuilt(node, children)
+
+    def _cps_clause_rebuilt(self, node, children):
         rebuilt = ASTNode(node.type, node.value, children, node.token, dict(node.metadata))
         kind = self._node_semantic_type(node)
         if kind is not None:
             self._cps_clause_value_type(rebuilt, kind)
         bound = node.metadata.get("bound_arguments")
         if bound is not None:
-            rebuilt.metadata["bound_arguments"] = [
-                children[index] if item is node.children[index] else item for item in bound
-            ]
+            replacements = dict(zip(map(id, node.children), children, strict=True))
+            rebuilt.metadata["bound_arguments"] = [replacements.get(id(item), item) for item in bound]
         return rebuilt
 
     def _cps_clause_value_type(self, node, kind):

@@ -127,6 +127,28 @@ return `{size}`""",
     3 => perform Outer.word()
     _ => `other`
 return abort `{label}?`""",
+    "return-guarded-match": """return match len(text):
+    n if n > 2 => perform Outer.word()
+    _ => `other`""",
+    "loop-guarded-match": """let size: int32 = 0
+for i in 0..2:
+    let label: string = match i:
+        n if n == 0 => perform Outer.word()
+        _ => `ab`
+    size := size + len(label)
+return resume size""",
+    "two-matches": """let first: string = match len(text):
+    3 => perform Outer.word()
+    _ => `o`
+let second: string = match len(first):
+    1 => perform Outer.word()
+    _ => `long`
+return resume len(first) * 10 + len(second)""",
+    "call-statement-match": """print(match len(text):
+    3 => perform Outer.word()
+    _ => `other`
+)
+return resume 0""",
     "no-resume": """let label: string = match len(text):
     3 => perform Outer.word()
     _ => `other`
@@ -158,6 +180,10 @@ EXPECTED = {
     "while-branch": "11|13",
     "loop-branch-resume": "1|1",
     "abort-after": "w?|xyz?",
+    "return-guarded-match": "w|xyz",
+    "loop-guarded-match": "3|5",
+    "two-matches": "11|13|34",
+    "call-statement-match": "w\nxyz\n0|0",
     "no-resume": "w!|xyz!",
     "two-resumes": "1,10|3,10",
 }
@@ -169,3 +195,112 @@ def test_clause_performs_to_outer_handler(tmp_path: Path, name: str) -> None:
     # outer resume continues the clause from that arm with its own string.
     clause = "\n".join(f"            {line}" for line in CLAUSES[name].splitlines())
     run_with_asan(tmp_path, PROGRAM.replace("CLAUSE", clause), f"{EXPECTED[name]}\n")
+
+
+TYPED_PROGRAM = """record Pair:
+    name: string
+    size: int32
+
+class Box:
+    label: string
+
+    fn new(label: string) -> Box:
+        self.label = label
+        return self
+
+effect Ask:
+    fn note(text: string) -> int32:
+        ...
+
+effect Outer:
+    fn word() -> string:
+        ...
+
+fn describe() -> string & {Ask}:
+    let first: int32 = perform Ask.note('abc')
+    return `{first}`
+
+fn width(value: tuple[string, int32]) -> int32:
+    let (name, size) = value
+    return len(name) + size
+
+fn total(items: list[string]) -> int32:
+    let size: int32 = 0
+    for item in items:
+        size += len(item)
+    return size
+
+fn route() -> string & {Outer}:
+    let total: string = handle describe():
+        effect Ask.note(text):
+CLAUSE
+    return total
+
+fn main() -> None:
+    let result: string = handle route():
+        effect Outer.word():
+            let short: string = resume `w`
+            let long: string = resume `xyz`
+            return `{short}|{long}`
+    print(result)
+"""
+
+# Match values of types without a literal zero. The outer handler resumes every clause twice, with `w` and `xyz`.
+TYPED_CLAUSES = {
+    "option-let": """let found: Option[string] = match len(text):
+    3 => perform Outer.word()
+    _ => None
+return resume len(found ?? `none`)""",
+    "option-guarded-binding": """let found: Option[string] = match len(text):
+    n if n > 2 => perform Outer.word()
+    _ => None
+return resume len(found ?? `none`)""",
+    "record-assign": """let pair: Pair = Pair { name: `p`, size: 0 }
+pair := match len(text):
+    3 => Pair { name: perform Outer.word(), size: 1 }
+    _ => Pair { name: `other`, size: 2 }
+return resume len(pair.name) + pair.size""",
+    "record-two-resumes": """let pair: Pair = match len(text):
+    3 => Pair { name: perform Outer.word(), size: 1 }
+    _ => Pair { name: `other`, size: 2 }
+let first: string = resume len(pair.name)
+let second: string = resume pair.size
+return `{first},{second}`""",
+    "tuple-resume": """return resume width(match len(text):
+    3 => (perform Outer.word(), 1)
+    _ => (`other`, 2)
+)""",
+    "list-let": """let items: list[string] = match len(text):
+    3 => [perform Outer.word(), `a`]
+    _ => [`other`]
+return resume total(items)""",
+    "loop-record": """let size: int32 = 0
+for i in 0..2:
+    let pair: Pair = match i:
+        0 => Pair { name: perform Outer.word(), size: 1 }
+        _ => Pair { name: `ab`, size: 2 }
+    size := size + len(pair.name) + pair.size
+return resume size""",
+    "class-let": """let box: Box = match len(text):
+    3 => Box(perform Outer.word())
+    _ => Box(`other`)
+return resume len(box.label)""",
+}
+TYPED_EXPECTED = {
+    "option-let": "1|3",
+    "option-guarded-binding": "1|3",
+    "record-assign": "2|4",
+    "record-two-resumes": "1,1|3,1",
+    "tuple-resume": "2|4",
+    "list-let": "2|4",
+    "loop-record": "6|8",
+    "class-let": "1|3",
+}
+
+
+@pytest.mark.parametrize("name", TYPED_CLAUSES)
+def test_clause_match_values_of_any_type(tmp_path: Path, name: str) -> None:
+    # docs/examples/04-expert/20-effects.sl: a match value of any type that performs in a clause arm continues the
+    # clause once for each outer resume.
+    clause = "\n".join(f"            {line}" for line in TYPED_CLAUSES[name].splitlines())
+    run_with_asan(tmp_path, TYPED_PROGRAM.replace("CLAUSE", clause), f"{TYPED_EXPECTED[name]}\n")
