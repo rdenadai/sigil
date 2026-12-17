@@ -430,16 +430,44 @@ fn main() -> None:
         SemanticAnalyzer(ast).analyze()
 
 
-def test_class_pattern_assignment_is_not_supported(parse):
+def test_class_pattern_assignment_writes_existing_bindings(parse):
     ast = parse("""class Point:
     pub x: int32 = 1
 fn main() -> None:
     let x = 0
     Point { x } := Point()
 """)
+    SemanticAnalyzer(ast).analyze()
+
+
+@pytest.mark.parametrize(
+    ("source", "message"),
+    [
+        (
+            "class Point:\n    pub x: int32 = 1\nfn main() -> None:\n    const x = 0\n    Point { x } := Point()\n",
+            "Cannot assign to constant variable 'x'",
+        ),
+        (
+            "class Point:\n    pub x: int32 = 1\nfn main() -> None:\n    let x = ''\n    Point { x } := Point()\n",
+            "Cannot assign int32 to string",
+        ),
+        (
+            "class Base:\n    pub x: int32 = 1\nclass Point(Base):\n    pub y: int32 = 2\n"
+            "fn read(value: Base) -> None:\n    let y = 0\n    Point { y } := value\n",
+            "Class pattern does not match subject",
+        ),
+        (
+            "class Box:\n    pub value: int32\n    fn new(value: int32):\n        let before = 0\n"
+            "        Box { value: before } := self\n        self.value = value\n",
+            "read before constructor initialization",
+        ),
+    ],
+)
+def test_class_pattern_assignment_rejects_invalid_destinations(parse, source, message):
     with pytest.raises((ExceptionGroup, SemanticError)) as error:
-        SemanticAnalyzer(ast).analyze()
-    assert "Class patterns are not supported in destructuring assignment" in str(error.value)
+        SemanticAnalyzer(parse(source)).analyze()
+    errors = error.value.exceptions if isinstance(error.value, ExceptionGroup) else (error.value,)
+    assert any(message in str(item) for item in errors), errors
 
 
 @pytest.mark.parametrize(
@@ -655,7 +683,8 @@ def test_grouped_numeric_literals_reject_out_of_range_values(parse, value):
 
 
 @pytest.mark.parametrize(
-    "binding", ["(value,) = (9223372036854775808,)", "(...value,) = (9223372036854775808,)", "((value,),) = ((3.5e39,),)"]
+    "binding",
+    ["(value,) = (9223372036854775808,)", "(...value,) = (9223372036854775808,)", "((value,),) = ((3.5e39,),)"],
 )
 def test_tuple_numeric_literals_reject_out_of_range_values(parse, binding):
     ast = parse(f"fn main() -> None:\n    let {binding}\n")

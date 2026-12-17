@@ -241,12 +241,7 @@ class DestructuringAnalyzerMixin:
         self._validate_destructuring_literals(value, node)
         bindings: dict[str, tuple[SemanticType, ASTNode]] = {}
         self._destructuring_bindings(pattern, self._node_type(value), bindings)
-        pending = [pattern]
-        while pending:
-            current = pending.pop()
-            if current.metadata.get("class_pattern"):
-                self._raise_error("Class patterns are not supported in destructuring assignment", current)
-            pending.extend(current.children)
+        self._check_constructor_pattern_reads(pattern, value)
         seen: set[int] = set()
         targets = []
         constants = self._destructuring_constant_values(pattern, value)
