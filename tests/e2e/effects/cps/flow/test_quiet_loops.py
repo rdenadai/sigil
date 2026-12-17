@@ -10,6 +10,8 @@ from tests.e2e.native_harness import E2E_SKIP, run_with_asan
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
 ITERATIONS = 200000
+# Doubling builds the long string in a few steps; appending one letter at a time copies it quadratically.
+STRING_DOUBLINGS = 18
 
 EFFECT = """effect Choice:
     fn pick() -> int32:
@@ -150,15 +152,15 @@ def test_quiet_string_iterations_do_not_grow_the_stack(tmp_path: Path) -> None:
     return total
 
 fn main() -> None:
-    let text: string = 'b'
-    for item in 0..ITERATIONS:
-        text := `{text}a`
-    let result: int32 = handle choose(text):
+    let tail: string = 'a'
+    for item in 0..DOUBLINGS:
+        tail := `{tail}{tail}`
+    let result: int32 = handle choose(`b{tail}`):
         effect Choice.pick() => resume 5
     print(result)
-""".replace("ITERATIONS", str(ITERATIONS))
+""".replace("DOUBLINGS", str(STRING_DOUBLINGS))
     )
-    run_with_asan(tmp_path, source, f"{ITERATIONS + 5}\n")
+    run_with_asan(tmp_path, source, f"{2**STRING_DOUBLINGS + 5}\n")
 
 
 def test_quiet_iterations_after_multishot_resume(tmp_path: Path) -> None:
