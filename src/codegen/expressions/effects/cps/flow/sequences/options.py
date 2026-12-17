@@ -248,6 +248,7 @@ def _emit_coalesce_binding(
     pending_tails = None
     if names is not None:
         pending_tails = [] if pending_join_tails is None else pending_join_tails
+    quiet = self._cps_quiet_loop
     tail, names = self._emit_cps_conditional_tail(
         suffix,
         function,
@@ -258,15 +259,14 @@ def _emit_coalesce_binding(
         on_continue,
         names=names,
         pending_tails=pending_tails,
+        quiet=quiet,
     )
 
     def after_binding(frame):
         arguments = (frame if frame is not None else ir.Constant(pointer, None),) + tuple(
             self._locals[name] for name in names
         )
-        result = self._builder.call(tail, arguments)
-        self._release_cps_managed_locals()
-        self._builder.ret(result)
+        self._cps_return_join(tail, arguments, frame, quiet)
 
     after_binding(parent_frame)
     self._locals, self._local_semantic_types = saved_locals, saved_types
@@ -331,6 +331,7 @@ def _emit_safe_member(
                 live = self._cps_straight_tail_names(suffix)
             if live is not None:
                 pending_tails = [] if pending_join_tails is None else pending_join_tails
+            quiet = self._cps_quiet_loop
             tail, names = self._emit_cps_conditional_tail(
                 suffix,
                 function,
@@ -341,6 +342,7 @@ def _emit_safe_member(
                 on_continue,
                 names=live,
                 pending_tails=pending_tails,
+                quiet=quiet,
             )
         finally:
             self._locals, self._local_semantic_types = previous_locals, previous_types
@@ -352,9 +354,7 @@ def _emit_safe_member(
             arguments = (frame if frame is not None else ir.Constant(pointer, None),) + tuple(
                 self._locals[result_slot_name if name == binding_name else name] for name in names
             )
-            result = self._builder.call(tail, arguments)
-            self._release_cps_managed_locals()
-            self._builder.ret(result)
+            self._cps_return_join(tail, arguments, frame, quiet)
 
     receiver, call, performed = safe
     receiver_type = self._node_semantic_type(receiver)

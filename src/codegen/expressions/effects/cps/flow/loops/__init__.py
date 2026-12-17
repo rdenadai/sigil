@@ -173,11 +173,11 @@ class LoopCPSCodegenMixin(SequenceLoopCPSCodegenMixin):
                 self._local_semantic_types[name] = BOOL if name == inclusive_name else element
             self._locals[cursor_name] = index_slot
             self._local_semantic_types[cursor_name] = INT32 if element in {BYTE, INT8} else element
-            condition_block = loop_function.append_basic_block("effect_loop_condition") if inline_call else None
-            if condition_block is not None:
-                self._builder.branch(condition_block)
-                self._builder.position_at_end(condition_block)
-            cursor = self._builder.load(index_slot) if inline_call else loop_function.args[0]
+            carried = dict(self._locals)
+            condition_block = loop_function.append_basic_block("effect_loop_condition")
+            self._builder.branch(condition_block)
+            self._builder.position_at_end(condition_block)
+            cursor = self._builder.load(index_slot)
             condition = self._builder.select(
                 self._builder.icmp_signed(">", loop_function.args[2], zero),
                 self._builder.select(
@@ -271,10 +271,7 @@ class LoopCPSCodegenMixin(SequenceLoopCPSCodegenMixin):
                 self._restore_managed_tracking(saved_tracking)
                 self._locals = saved_names
                 self._local_semantic_types = saved_types
-                if condition_block is not None and self._builder.function is loop_function:
-                    self._release_tracked_since(iteration_tracking, clear=True)
-                    self._builder.store(following, index_slot)
-                    self._builder.branch(condition_block)
+                if self._cps_loop_branch_back(quiet, active_parent, ((cursor_name, following),)):
                     return
                 arguments = (
                     following,
@@ -290,6 +287,9 @@ class LoopCPSCodegenMixin(SequenceLoopCPSCodegenMixin):
 
             previous_inline_loop = getattr(self, "_cps_inline_loop", None)
             self._cps_inline_loop = loop_function if inline_call else None
+            previous, quiet = self._cps_enter_quiet_loop(
+                loop_function, condition_block, loop_function.args[4], carried, iteration_tracking
+            )
             try:
                 self._emit_cps_sequence(
                     body_statements,
@@ -301,6 +301,7 @@ class LoopCPSCodegenMixin(SequenceLoopCPSCodegenMixin):
                 )
             finally:
                 self._cps_inline_loop = previous_inline_loop
+                self._cps_quiet_loop = previous
         finally:
             if inherited:
                 pending.pop(id(loop_function.args[4]), None)
@@ -348,6 +349,10 @@ class LoopCPSCodegenMixin(SequenceLoopCPSCodegenMixin):
                 self._local_semantic_types[name] = semantic_type
                 self._retain_managed(value, semantic_type)
                 self._track_managed_local(slot, semantic_type)
+            carried = dict(self._locals)
+            head = loop_function.append_basic_block("effect_loop_head")
+            self._builder.branch(head)
+            self._builder.position_at_end(head)
             body = loop_function.append_basic_block("effect_loop_body")
             completed = loop_function.append_basic_block("effect_loop_done")
             if loop.value is None:
@@ -374,8 +379,11 @@ class LoopCPSCodegenMixin(SequenceLoopCPSCodegenMixin):
             self._locals = loop_locals
             self._local_semantic_types = loop_types
             self._restore_managed_tracking(loop_tracking)
+            iteration_tracking = self._cleanup_snapshot()
 
             def repeat(active_parent):
+                if self._cps_loop_branch_back(quiet, active_parent):
+                    return
                 arguments = (active_parent,) + tuple(self._builder.load(self._locals[name]) for name in names)
                 result = self._builder.call(loop_function, arguments)
                 self._release_cps_managed_locals()
@@ -392,15 +400,21 @@ class LoopCPSCodegenMixin(SequenceLoopCPSCodegenMixin):
                     on_continue=on_continue,
                 )
 
-            self._emit_cps_sequence(
-                loop.children,
-                function,
-                repeat,
-                cleanup=cleanup,
-                parent_frame=loop_function.args[0],
-                on_break=break_loop,
-                on_continue=repeat,
+            previous, quiet = self._cps_enter_quiet_loop(
+                loop_function, head, loop_function.args[0], carried, iteration_tracking
             )
+            try:
+                self._emit_cps_sequence(
+                    loop.children,
+                    function,
+                    repeat,
+                    cleanup=cleanup,
+                    parent_frame=loop_function.args[0],
+                    on_break=break_loop,
+                    on_continue=repeat,
+                )
+            finally:
+                self._cps_quiet_loop = previous
         finally:
             if inherited:
                 pending.pop(id(loop_function.args[0]), None)

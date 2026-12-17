@@ -5,6 +5,8 @@ from llvmlite import ir
 from src.codegen.expressions.effects.worklist import CLONE, RELEASE
 
 COMPLETED, SUSPENDED, ABORTED, RESUMING = (ir.Constant(ir.IntType(8), tag) for tag in range(4))
+# Reported by a join function to the loop function that called it; see flow/loops/quiet.py.
+REPEATING = ir.Constant(ir.IntType(8), 4)
 
 # Fields of a pending resume. The resumed outcome is read once, when it is pushed.
 NEXT, COPIED, REQUEST, ENVIRONMENT, CONTINUATION, RESUMED = range(6)
