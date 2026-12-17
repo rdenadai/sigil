@@ -40,13 +40,14 @@ def test_complex_float_union_typeops_preserve_float_bits(kind, fmt: str) -> None
     engine.finalize_object()
 
     class UnionValue(ctypes.Structure):
-        _fields_ = [("tag", ctypes.c_uint8), ("payload", ctypes.c_uint64)]
+        _fields_ = [("tag", ctypes.c_uint8), ("payload", ctypes.c_uint64), ("complex", ComplexValue)]
 
     copy = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_void_p)(engine.get_function_address(callbacks[0].name))
     equal = ctypes.CFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)(
         engine.get_function_address(callbacks[4].name)
     )
     hash_value = ctypes.CFUNCTYPE(ctypes.c_uint64, ctypes.c_void_p)(engine.get_function_address(callbacks[5].name))
+
     def bits(value: float) -> int:
         return int.from_bytes(struct.pack("=" + fmt, value), "little")
 
@@ -66,7 +67,8 @@ def test_complex_union_typeops_copy_and_compare_active_arm() -> None:
     analysis = SemanticAnalyzer(Parser(Lexer("effects.sl", source.splitlines()).tokenize()).parse()).analyze()
     generator = CodeGenerator(analysis)
     kind = UnionType((INT32, COMPLEX))
-    assert generator._type_ops_size(kind) == 16
+    # The complex member sits inline after the scalar payload, so the union owns no pointer.
+    assert generator._type_ops_size(kind) == 32
     assert generator._type_ops_alignment(kind) == 8
     assert generator._type_ops_llvm_type(kind) == generator._llvm_type(kind)
     callbacks = generator._emit_union_type_ops(kind)
@@ -78,28 +80,23 @@ def test_complex_union_typeops_copy_and_compare_active_arm() -> None:
     engine.finalize_object()
 
     class UnionValue(ctypes.Structure):
-        _fields_ = [("tag", ctypes.c_uint8), ("payload", ctypes.c_uint64)]
+        _fields_ = [("tag", ctypes.c_uint8), ("payload", ctypes.c_uint64), ("complex", ComplexValue)]
 
     copy = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_void_p)(engine.get_function_address(callbacks[0].name))
     release = ctypes.CFUNCTYPE(None, ctypes.c_void_p)(engine.get_function_address(callbacks[2].name))
     equal = ctypes.CFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)(
         engine.get_function_address(callbacks[4].name)
     )
-    original = ComplexValue(1.0, 2.0)
     complex_tag = kind.members.index(COMPLEX)
-    first = UnionValue(complex_tag, ctypes.addressof(original))
+    first = UnionValue(complex_tag, 0, ComplexValue(1.0, 2.0))
     second = UnionValue()
     copy(ctypes.byref(second), ctypes.byref(first))
-    assert second.payload != first.payload
+    assert (second.tag, second.complex.real, second.complex.imaginary) == (complex_tag, 1.0, 2.0)
     assert equal(ctypes.byref(first), ctypes.byref(second))
     integer = UnionValue(kind.members.index(INT32), 7)
     assert not equal(ctypes.byref(first), ctypes.byref(integer))
-    original.real = 9.0
+    first.complex.real = 9.0
     assert not equal(ctypes.byref(first), ctypes.byref(second))
-    release(ctypes.byref(second))
-    empty = UnionValue(complex_tag, 0)
-    copy(ctypes.byref(second), ctypes.byref(empty))
-    assert (second.tag, second.payload) == (complex_tag, 0)
     release(ctypes.byref(second))
     integer = UnionValue(kind.members.index(INT32), ctypes.c_uint64(-7).value)
     copy(ctypes.byref(second), ctypes.byref(integer))

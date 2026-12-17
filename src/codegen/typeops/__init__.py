@@ -90,7 +90,7 @@ class TypeOpsCodegenMixin(
             or (
                 isinstance(semantic_type, UnionType)
                 and all(
-                    member in {BOOL, BYTE, CHAR, INT8, INT32, INT64, FLOAT32, FLOAT64}
+                    member in {BOOL, BYTE, CHAR, INT8, INT32, INT64, FLOAT32, FLOAT64, COMPLEX}
                     or self._union_member_managed_handle(member)
                     or union_member_inline(member)
                     and self._type_ops_supported(member, seen)
@@ -310,7 +310,9 @@ class TypeOpsCodegenMixin(
         if isinstance(semantic_type, UnionType):
             offset = 16
             for member in semantic_type.members:
-                if union_member_inline(member):
+                if member == COMPLEX:
+                    offset = self._round_up(offset, 8) + 16
+                elif union_member_inline(member):
                     offset = self._round_up(offset, self._type_ops_alignment(member)) + self._type_ops_size(member)
             return self._round_up(offset, 8)
         if self._protocol_value_type(semantic_type):

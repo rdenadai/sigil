@@ -345,7 +345,8 @@ class CoreCodegenMixin:
             raise self._error(f"Unsupported logical operator '{operator}'")
         left_semantic_type = self._node_semantic_type(node.children[0])
         right_semantic_type = self._node_semantic_type(node.children[1])
-        if operator in {"==", "!="} and (left_semantic_type == COMPLEX or right_semantic_type == COMPLEX):
+        union = comparison_union(left_semantic_type, right_semantic_type) if operator in {"==", "!="} else None
+        if union is None and operator in {"==", "!="} and COMPLEX in {left_semantic_type, right_semantic_type}:
             if not self._is_complex_value(left):
                 left = self._promote_to_complex(left, node.children[0])
             if not self._is_complex_value(right):
@@ -355,7 +356,6 @@ class CoreCodegenMixin:
             compare = self._builder.fcmp_unordered if operator == "!=" else self._builder.fcmp_ordered
             return compare(predicate, left, right, name="comparison")
         if operator in {"==", "!="}:
-            union = comparison_union(left_semantic_type, right_semantic_type)
             if union is not None:
                 result = emit_union_equality(self, node, left, right, union)  # type: ignore[arg-type]
                 return self._builder.xor(result, ir.Constant(ir.IntType(1), 1)) if operator == "!=" else result  # type: ignore[attr-defined]
