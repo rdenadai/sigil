@@ -702,7 +702,10 @@ class ExpressionAnalyzerMixin(
                 symbol = self.current_scope.lookup(value_type.name)
                 if not isinstance(symbol, ClassSymbol) or not _has_stringable_method(symbol):
                     self._raise_error(
-                        f"class '{value_type.name}' must implement Stringable.to_string() for interpolation", child
+                        f"class '{value_type.name}' must implement Stringable.to_string() for interpolation",
+                        child,
+                        code="E0305",
+                        help=f"Add 'fn to_string(self) -> string' to class '{value_type.name}'",
                     )
                 self._check_effects(symbol.methods["to_string"].type.effects, child)
                 continue

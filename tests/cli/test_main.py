@@ -547,6 +547,7 @@ _SUPER_CALL = (
         ("fn main() -> None:\n    let value = 1\n    let out: list[int32] = [...value]\n", "E0300"),
         ("fn main() -> None:\n    for item in 5:\n        print(item)\n", "E0300"),
         ("fn main() -> None:\n    let words = ['a']\n    let out = [1, ...words]\n", "E0300"),
+        ("class Foo:\n    x: int32 = 0\nfn main() -> None:\n    let foo = Foo()\n    print(`{foo}`)\n", "E0305"),
     ],
 )
 def test_check_json_uses_stable_type_diagnostic_codes(
