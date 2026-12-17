@@ -349,7 +349,11 @@ class DestructuringCodegenMixin:
             if member is None:
                 raise self._error(f"Cannot convert '{source_type}' to '{target_type}'")
             payload = self._prepare_destructuring_assignment_value(value, source_type, member)
-            return self._box_union_value(payload, member, target_type)
+            boxed = self._box_union_value(payload, member, target_type)
+            if member == COMPLEX:
+                # The union copies the parts of its own complex reference.
+                self._release_typeops_value(payload, COMPLEX)
+            return boxed
         if self._protocol_value_type(target_type) and (
             isinstance(source_type, RecordType)
             or isinstance(source_type, GenericType)

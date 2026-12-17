@@ -21,7 +21,8 @@ __all__ = ["UnionTypeOpsCodegenMixin", "union_inline_index", "union_member_for_v
 def union_member_inline(member: SemanticType) -> bool:
     """Return whether a member is stored as a value after the scalar payload."""
     return (
-        isinstance(member, (OptionType, RecordType))
+        member == COMPLEX
+        or isinstance(member, (OptionType, RecordType))
         or isinstance(member, TupleType)
         and not member.variadic
         or isinstance(member, GenericType)
@@ -38,17 +39,33 @@ def union_inline_index(union: UnionType, member: SemanticType) -> int | None:
 
 
 class UnionTypeOpsCodegenMixin:
+    def _union_inline_llvm_type(self, member):
+        """Return the stored type of an inline member; complex keeps its two parts, not a pointer."""
+        return self._complex_type if member == COMPLEX else self._llvm_type(member)
+
     def _union_member_value(self, builder, value, union, member):
         index = union_inline_index(union, member)
-        if index is not None:
-            return builder.extract_value(value, index)
-        return self._decode_union_payload(builder, builder.extract_value(value, 1), self._llvm_type(member))
+        if index is None:
+            return self._decode_union_payload(builder, builder.extract_value(value, 1), self._llvm_type(member))
+        stored = builder.extract_value(value, index)
+        if member != COMPLEX:
+            return stored
+        # Complex values are pointers; this one borrows a slot that the union does not own.
+        slot = (
+            self._entry_alloca(self._complex_type, "union_complex")
+            if builder is getattr(self, "_builder", None)
+            else builder.alloca(self._complex_type, name="union_complex")
+        )
+        builder.store(stored, slot)
+        return slot
 
     def _union_with_member(self, builder, value, union, member, member_value):
         index = union_inline_index(union, member)
-        if index is not None:
-            return builder.insert_value(value, member_value, index)
-        return builder.insert_value(value, self._encode_union_payload(builder, member_value, member), 1)
+        if index is None:
+            return builder.insert_value(value, self._encode_union_payload(builder, member_value, member), 1)
+        if member == COMPLEX:
+            member_value = builder.load(member_value, name="union_complex_value")
+        return builder.insert_value(value, member_value, index)
 
     @staticmethod
     def _encode_union_payload(builder, value, kind):
@@ -138,17 +155,15 @@ class UnionTypeOpsCodegenMixin:
                 block = function.append_basic_block(f"member_{index}")
                 switch.add_case(ir.Constant(tag.type, index), block)
                 builder.position_at_end(block)
+                if kind == COMPLEX and operation in {"copy", "retain", "release"}:
+                    # The two parts are stored inline, so the plain value copy above already owns them.
+                    builder.branch(done)
+                    continue
                 slot = builder.alloca(member_type)
                 member_value = self._union_member_value(builder, value, semantic_type, kind)
                 builder.store(member_value, slot)
                 encoded_slot = builder.bitcast(slot, pointer)
                 if operation == "copy":
-                    if kind == COMPLEX:
-                        present = function.append_basic_block("complex_present")
-                        builder.cbranch(
-                            builder.icmp_unsigned("!=", member_value, ir.Constant(member_type, None)), present, done
-                        )
-                        builder.position_at_end(present)
                     destination = builder.alloca(member_type)
                     builder.call(callbacks[0], (builder.bitcast(destination, pointer), encoded_slot))
                     copied = builder.load(destination)

@@ -64,5 +64,7 @@ A union field or class field also accepts a narrower union. A nested union such
 as `Union[int32, Union[string, bool]]` is the same type as
 `Union[bool, int32, string]`, and a union cannot include `None`; use `Option`
 for an absent value. `Union[...]` needs no parentheses as a return type.
+A union stores a `complex` member by value, so such a union can also be a
+list element, set element, or map key.
 
 [Advanced](README.md) | Next: [Protocols](02-protocols.md)

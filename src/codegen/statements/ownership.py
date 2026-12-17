@@ -411,10 +411,33 @@ class OwnershipCodegenMixin:
 
     def _union_member_owned(self, semantic_type) -> bool:
         return self._union_member_managed_handle(semantic_type) or (
-            union_member_inline(semantic_type) and self._managed_value_needs_traversal(semantic_type)
+            semantic_type != COMPLEX
+            and union_member_inline(semantic_type)
+            and self._managed_value_needs_traversal(semantic_type)
         )
 
     def _dispatch_union_managed(self, value, semantic_type, operation, builder) -> None:
+        if any(self._union_member_owned(member) for member in semantic_type.members):
+            builder.call(self._union_managed_helper(semantic_type, operation), (value,))
+
+    def _union_managed_helper(self, semantic_type, operation):
+        """Emit one shared function per union and operation, so each cleanup site stays a single call."""
+        function = self._new_type_ops_function(
+            f".sigil.union.{semantic_type}.{operation}", ir.VoidType(), (self._llvm_type(semantic_type),)
+        )
+        if function.blocks:
+            return function
+        builder = ir.IRBuilder(function.append_basic_block("entry"))
+        saved = self._builder
+        self._builder = builder
+        try:
+            self._emit_union_managed_chain(function.args[0], semantic_type, operation, builder)
+            builder.ret_void()
+        finally:
+            self._builder = saved
+        return function
+
+    def _emit_union_managed_chain(self, value, semantic_type, operation, builder) -> None:
         tag = builder.extract_value(value, 0)
         payload = builder.extract_value(value, 1)
         for index, member in enumerate(semantic_type.members):
