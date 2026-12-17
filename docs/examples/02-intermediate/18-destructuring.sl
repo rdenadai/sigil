@@ -23,6 +23,11 @@ fn count_head(values: tuple[int32, ...]) -> int32:
         return head
     return head + 1
 
+fn whole_head(values: tuple[int32, ...]) -> int32:
+    let (...whole,) = values
+    let (head, ..._) = whole
+    return head
+
 fn list_score(values: list[int32]) -> int32:
     return match values:
         [] => 0
@@ -56,6 +61,8 @@ fn handled_pair_score() -> int32:
 
 fn main() -> int32:
     const Marker { value: bonus } = Marker()
+    let marked = 0
+    Marker { value: marked } := Marker()
     let Point { x, y: vertical } = Point { x: width, y: height }
     let (first, ...remaining) = (x, vertical, 5)
     let (second, third, ...empty) = remaining
@@ -67,4 +74,4 @@ fn main() -> int32:
     let missing: Option[int32] = None
     let optional_point: Option[Point] = Point { x: 1, y: 2 }
     let updated = Point { ...Point { x: 1, y: 2 }, x: 3 }
-    return first + 2 * second + 3 * third + 4 * origin_x + 5 * origin_y + scale + offset + bonus + count_head((8,)) + count_head((8, 9)) + list_score([10, ...extra]) + point_score(Point { x: 1, y: 2 }) + tuple_score((1, 2)) + updated.x + add_pair(...pair) + (missing ?? 3) + (optional_point?.x ?? 0) + handled_pair_score() - 3
+    return first + 2 * second + 3 * third + 4 * origin_x + 5 * origin_y + scale + offset + bonus + count_head((8,)) + count_head((8, 9)) + list_score([10, ...extra]) + point_score(Point { x: 1, y: 2 }) + tuple_score((1, 2)) + updated.x + add_pair(...pair) + (missing ?? 3) + (optional_point?.x ?? 0) + handled_pair_score() + marked + whole_head((1, 2)) - 8

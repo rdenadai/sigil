@@ -21,7 +21,8 @@ from src.analyzer.types import (
     TupleType,
 )
 from src.analyzer.schema import SemanticError, TypeMismatchError
-from src.parser.schema import ASTNode, ASTType
+from src.lexer.token import TokenAnnotationTypes
+from src.parser.schema import ASTDeclaration, ASTNode, ASTType
 
 if TYPE_CHECKING:
     from src.analyzer.analyzer import SemanticAnalyzer
@@ -231,6 +232,39 @@ class DestructuringAnalyzerMixin:
             self._track_receiver_aliases([(symbol, source)])
         node.metadata["destructuring_names"] = tuple(bindings)
 
+    @staticmethod
+    def _hoist_resumed_patterns(statements: list[ASTNode], prefix: str = "") -> list[ASTNode]:
+        """Bind resumed values before destructuring them, so a clause sees a plain resumed local."""
+        hoisted: list[ASTNode] = []
+        for position, statement in enumerate(statements):
+            if statement.type == ASTType.CONDITIONAL_STATEMENT:
+                for arm, branch in enumerate(statement.children):
+                    branch.children = DestructuringAnalyzerMixin._hoist_resumed_patterns(
+                        branch.children, f"{prefix}{position}.{arm}."
+                    )
+            if statement.type not in {ASTType.DESTRUCTURING_DECLARATION, ASTType.DESTRUCTURING_ASSIGNMENT}:
+                hoisted.append(statement)
+                continue
+            source = statement.children[0]
+            items = source.children if source.type == ASTType.TUPLE_LITERAL else [source]
+            resumed = [index for index, item in enumerate(items) if item.type == ASTType.RESUME_EXPRESSION]
+            if not resumed:
+                hoisted.append(statement)
+                continue
+            # Hoist every item up to the last resume to keep left-to-right evaluation.
+            references = []
+            for index, item in enumerate(items[: resumed[-1] + 1]):
+                name = f"resumed.{prefix}{position}.{index}"
+                declaration = ASTDeclaration(name, TokenAnnotationTypes.NONE)
+                hoisted.append(ASTNode(ASTType.VARIABLE_DECLARATION, declaration, [item], item.token))
+                references.append(ASTNode(ASTType.IDENTIFIER, name, token=item.token))
+            if source.type == ASTType.TUPLE_LITERAL:
+                source.children = [*references, *items[resumed[-1] + 1 :]]
+            else:
+                statement.children[0] = references[0]
+            hoisted.append(statement)
+        return hoisted
+
     def _visit_DestructuringAssignment(self: SemanticAnalyzer, node: ASTNode) -> None:  # type: ignore[misc]
         value, pattern = node.children
         errors_before = len(self.diagnostics)
@@ -247,12 +281,7 @@ class DestructuringAnalyzerMixin:
         self._validate_destructuring_literals(value, node)
         bindings: dict[str, tuple[SemanticType, ASTNode]] = {}
         self._destructuring_bindings(pattern, self._node_type(value), bindings)
-        pending = [pattern]
-        while pending:
-            current = pending.pop()
-            if current.metadata.get("class_pattern"):
-                self._raise_error("Class patterns are not supported in destructuring assignment", current)
-            pending.extend(current.children)
+        self._check_constructor_pattern_reads(pattern, value)
         seen: set[int] = set()
         targets = []
         constants = self._destructuring_constant_values(pattern, value)
@@ -382,6 +411,9 @@ class DestructuringAnalyzerMixin:
         if pattern.type == ASTType.TUPLE_PATTERN:
             rest = bool(pattern.children and pattern.children[-1].type == ASTType.REST_PATTERN)
             prefix = len(pattern.children) - int(rest)
+            if isinstance(subject_type, TupleType) and subject_type.variadic and rest and prefix == 0:
+                self._destructuring_bindings(pattern.children[0], subject_type, bindings)
+                return
             if isinstance(subject_type, TupleType) and subject_type.variadic and rest and prefix == 1:
                 self._destructuring_bindings(pattern.children[0], subject_type.elements[0], bindings)
                 self._destructuring_bindings(pattern.children[-1], OptionType(subject_type), bindings)
