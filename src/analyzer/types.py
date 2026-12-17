@@ -476,6 +476,8 @@ def can_assign(target: SemanticType, value: SemanticType) -> bool:
         return can_assign(target.element, value.element)
     if isinstance(target, OptionType):
         return can_assign(target.inner, value)
+    if isinstance(target, UnionType) and isinstance(value, UnionType):
+        return all(can_assign(target, member) for member in value.members)
     if isinstance(target, UnionType):
         return any(can_assign(member, value) for member in target.members)
     if isinstance(value, UnionType):

@@ -331,6 +331,57 @@ fn main() -> None:
     )
 
 
+def test_class_fields_and_containers_accept_a_narrower_union(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        DECLARATIONS
+        + """fn narrow(n: int32) -> (Union[int32, string]):
+    if n > 0:
+        return `n{n}`
+    return n
+
+record Shape:
+    at: Union[int32, string, Point]
+
+class Holder:
+    value: Union[int32, string, Point]
+    other: Union[bool, int32, string] = true
+
+    fn new(value: Union[int32, string, Point]):
+        let small = narrow(0)
+        self.value = small
+        self.other := narrow(1)
+
+    fn update(self, value: Union[int32, string]) -> None:
+        self.value := value
+
+fn main() -> None:
+    let n = narrow(1)
+    let h = Holder(n)
+    h.value := narrow(2)
+    h.other := n
+    h.update(narrow(3))
+    h.update(n)
+    let items: list[Union[int32, string, Point]] = [n]
+    items.set(0, narrow(3))
+    let named: map[string, Union[int32, string, Point]] = {}
+    named.set('a', n)
+    let s = Shape { at: n }
+    let t = Shape { ...s, at: narrow(5) }
+    let w: Union[int32, string, Point] = 0
+    w := n
+    w := narrow(6)
+    let same: Union[int32, string, Point] = 'n1'
+    print(h.value == same)
+    let other: Union[bool, int32, string] = 'n1'
+    print(h.other == other)
+    print(t.at != s.at)
+    print(len(items) + len(named))
+""",
+        "true\ntrue\ntrue\n2\n",
+    )
+
+
 def test_generic_class_and_record_members(tmp_path: Path) -> None:
     run_with_asan(
         tmp_path,
@@ -354,3 +405,4 @@ fn main() -> None:
 """,
         "true\ntrue\n",
     )
+
