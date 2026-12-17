@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from llvmlite import ir
 
+from src.analyzer.types import BYTE
 from src.parser.schema import ASTNode
 
 
@@ -12,6 +13,8 @@ class NumericBuiltinsCodegenMixin:
         if len(node.children) != 1:
             raise self._error("abs requires exactly one argument")
         value = self._emit_expression(node.children[0])
+        if self._node_semantic_type(node.children[0]) == BYTE:  # type: ignore[attr-defined]
+            return value
         llvm_type = value.type
         if isinstance(llvm_type, ir.IntType):
             width = llvm_type.width
@@ -53,25 +56,29 @@ class NumericBuiltinsCodegenMixin:
     def _emit_builtin_minmax(self, node: ASTNode, *, take_min: bool) -> ir.Value:
         spread_arguments = node.metadata.get("builtin_spread_arguments")
         if spread_arguments is not None:
+            arguments = spread_arguments
             values, temporaries = self._emit_call_arguments(  # type: ignore[attr-defined]
                 node.children,
-                spread_arguments,
-                argument_types=tuple(self._node_semantic_type(item) for item in spread_arguments),
-                source_indices=list(range(len(spread_arguments))),
+                arguments,
+                argument_types=tuple(self._node_semantic_type(item) for item in arguments),
+                source_indices=list(range(len(arguments))),
             )
             left, right = values
             self._release_call_temporaries(temporaries)
         elif len(node.children) != 2:
             raise self._error("min/max require exactly two arguments")
         else:
-            left = self._emit_expression(node.children[0])
-            right = self._emit_expression(node.children[1])
+            arguments = node.children
+            left = self._emit_expression(arguments[0])
+            right = self._emit_expression(arguments[1])
         if left.type != right.type:
             raise self._error("min/max arguments must share a type")
         llvm_type = left.type
         predicate = "<" if take_min else ">"
         if isinstance(llvm_type, ir.IntType):
-            cmp = self._builder.icmp_signed(predicate, left, right, name="cmp")
+            is_byte = self._node_semantic_type(arguments[0]) == BYTE  # type: ignore[attr-defined]
+            compare = self._builder.icmp_unsigned if is_byte else self._builder.icmp_signed
+            cmp = compare(predicate, left, right, name="cmp")
             return self._builder.select(cmp, left, right, name="minmax")
         if isinstance(llvm_type, ir.FloatType):
             intrinsic_name = ("llvm.minnum" if take_min else "llvm.maxnum") + ".f32"

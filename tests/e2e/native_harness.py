@@ -69,12 +69,19 @@ def compile_program(program: Path, build_dir: Path, *options: str, **arguments) 
 
 
 def run_program(
-    tmp_path: Path, source: str, *, capture_native_output: bool = False, input_data: str | None = None
+    tmp_path: Path,
+    source: str,
+    *,
+    capture_native_output: bool = False,
+    input_data: str | None = None,
+    optimize: bool = False,
 ) -> subprocess.CompletedProcess[str]:
     program = tmp_path / "program.sl"
     build_dir = tmp_path / "build"
     program.write_text(source)
-    options = () if capture_native_output else ("--run",)
+    options = ("--optimize",) if optimize else ()
+    if not capture_native_output:
+        options += ("--run",)
     result = compile_program(program, build_dir, *options, input=input_data if input_data is not None else "")
     if capture_native_output and result.returncode == 0:
         return subprocess.run(
@@ -154,6 +161,7 @@ def run_with_asan(tmp_path: Path, source: str, expected: str, *, input_data: str
             str(instrumented_object),
             *(str((runtime / source).with_suffix(".o")) for source in RUNTIME_SOURCES),
             "-no-pie",
+            "-lm",
             "-o",
             str(output),
         ],

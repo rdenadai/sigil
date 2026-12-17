@@ -32,6 +32,19 @@ def test_codegen_lowers_input_call() -> None:
     assert 'call i8* @"sigil_input_line"' in ir_text
 
 
+def test_codegen_lowers_char_identity_without_parsing() -> None:
+    ir_text = _generate(
+        """
+        fn copy(value: char) -> char:
+            return char(value)
+
+        fn main() -> None:
+            print(copy(c'é'))
+        """
+    )
+    assert "sigil_string_to_scalar" not in ir_text
+
+
 def test_codegen_lowers_numeric_widening() -> None:
     ir_text = _generate(
         """

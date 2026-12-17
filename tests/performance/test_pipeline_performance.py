@@ -42,6 +42,31 @@ def assert_under(seconds: float, limit: float, stage: str) -> None:
 
 
 @pytest.mark.performance
+def test_parser_token_reads_grow_linearly_across_functions() -> None:
+    class CountingTokens(list[Token]):
+        reads = 0
+
+        def __getitem__(self, index):
+            result = super().__getitem__(index)
+            self.reads += len(result) if isinstance(result, list) else 1
+            return result
+
+        def __iter__(self):
+            for token in super().__iter__():
+                self.reads += 1
+                yield token
+
+    def token_reads(function_count: int) -> int:
+        source = "".join(f"fn f{i}():\n    if true:\n        return 1\n    return 0\n" for i in range(function_count))
+        tokens = CountingTokens(lex_source(source))
+        ast = parse_tokens(tokens)
+        assert len(ast["body"]) == function_count
+        return tokens.reads
+
+    assert token_reads(128) < 2.5 * token_reads(64)
+
+
+@pytest.mark.performance
 def test_list_or_pattern_binding_ir_growth() -> None:
     # docs/examples/02-intermediate/18-destructuring.sl: select each alternative once.
     def ir_size(count: int) -> int:
@@ -240,7 +265,7 @@ def test_codegen_medium_program_work_budget(medium_ast: dict[str, Any]) -> None:
 
 
 @pytest.mark.performance
-def test_full_pipeline_medium_program_performance(medium_source: str) -> None:
+def test_single_module_lowering_medium_program_performance(medium_source: str) -> None:
     start = perf_counter()
     tokens = lex_source(medium_source)
     ast = parse_tokens(tokens)
@@ -249,12 +274,12 @@ def test_full_pipeline_medium_program_performance(medium_source: str) -> None:
     elapsed = perf_counter() - start
 
     assert "target triple" in ir_text
-    assert_under(elapsed, 1.0, "full pipeline")
+    assert_under(elapsed, 1.0, "lex through single-module lowering")
 
 
 @pytest.mark.performance
 @pytest.mark.slow
-def test_full_pipeline_large_program_performance() -> None:
+def test_single_module_lowering_large_program_performance() -> None:
     start = perf_counter()
     tokens = lex_source(make_program(LARGE_DECLARATIONS))
     ast = parse_tokens(tokens)
@@ -263,4 +288,4 @@ def test_full_pipeline_large_program_performance() -> None:
     elapsed = perf_counter() - start
 
     assert "target triple" in ir_text
-    assert_under(elapsed, 4.0, "large full pipeline")
+    assert_under(elapsed, 4.0, "lex through single-module lowering")
