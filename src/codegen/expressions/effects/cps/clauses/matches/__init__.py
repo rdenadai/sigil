@@ -7,6 +7,8 @@ from src.analyzer.types import BOOL, NONE, FunctionType
 from src.lexer.token import TokenKeyword, TokenOperator
 from src.parser.schema import ASTDeclaration, ASTFunctionDeclaration, ASTNode, ASTType, ASTTypeValue
 
+from .values import ClauseMatchValueCPSCodegenMixin
+
 LITERAL_PATTERNS = {
     ASTType.INTEGER_LITERAL,
     ASTType.BOOLEAN_LITERAL,
@@ -15,7 +17,7 @@ LITERAL_PATTERNS = {
 }
 
 
-class ClauseMatchCPSCodegenMixin:
+class ClauseMatchCPSCodegenMixin(ClauseMatchValueCPSCodegenMixin):
     def _cps_clause_match_tail(self, statements, runner, request, layouts, options):
         names = tuple(self._locals)
         kinds = {name: self._local_semantic_types[name] for name in names}
@@ -251,9 +253,10 @@ class ClauseMatchCPSCodegenMixin:
         guard = arms[0].children[1] if len(arms[0].children) == 3 else None
         if returned and action.type != ASTType.ABORT_EXPRESSION:
             action = ASTNode(ASTType.RETURN_STATEMENT, children=[action], token=action.token)
+        body = action.children[0].children if action.metadata.get("cps_clause_arm") else [action]
         if pattern.type == ASTType.WILDCARD_PATTERN:
             if guard is None:
-                return [action]
+                return body
             condition = guard
         else:
             self._synthetic_node_types[id(pattern)] = self._node_semantic_type(subject)
@@ -266,7 +269,7 @@ class ClauseMatchCPSCodegenMixin:
                     ASTNode(ASTType.TERNARY_EXPRESSION, children=[condition, guard, missed], token=guard.token)
                 )
         later = self._cps_clause_match_branches(subject, arms[1:], returned)
-        taken = ASTNode(ASTType.IF_STATEMENT, condition, [action], arms[0].token)
+        taken = ASTNode(ASTType.IF_STATEMENT, condition, body, arms[0].token)
         skipped = ASTNode(ASTType.ELSE_STATEMENT, children=later)
         return [ASTNode(ASTType.CONDITIONAL_STATEMENT, children=[taken, skipped], token=arms[0].token)]
 
@@ -283,7 +286,11 @@ class ClauseMatchCPSCodegenMixin:
             position is None
             or not any(self._cps_clause_perform_binding_supported(statement) for statement in statements[:position])
             and not any(
-                self._cps_clause_perform_statement_supported(arm.children[-1]) for arm in statements[position].children
+                self._cps_clause_perform_statement_supported(arm.children[-1])
+                or not self._handle_computation_is_pure(arm.children[-1])
+                and self._cps_clause_arm_steps(arm.children[-1], "arm") is not None
+                or arm.children[-1].metadata.get("cps_clause_arm")
+                for arm in statements[position].children
             )
             and not any(self._cps_clause_guard_performs(arm) for arm in statements[position].children)
         ):
@@ -308,6 +315,19 @@ class ClauseMatchCPSCodegenMixin:
             return False
         handled = self._effect_symbol(str(clause.metadata.get("resolved_effect", clause.value[0])))
         operation_type = handled.operations[clause.value[1]][1]
+        bound = set(clause.metadata.get("cps_bound_names", ())) | {
+            statement.value.name
+            for statement in statements[:position]
+            if statement.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}
+        }
+
+        def arm_block_supported(arm):
+            # An arm runs its steps, then the statements after the match, checked below, unless the steps end.
+            steps = arm.children[-1].children[0].children
+            if not self._cps_clause_block_terminates(steps):
+                steps = [*steps, self._cps_clause_fallthrough()]
+            names = bound | set(self._pattern_binding_names(arm.children[0]))
+            return self._cps_clause_branch_flow_supported(clause, steps, signature, operation_type, names)
 
         def match_supported(matched):
             return (
@@ -322,6 +342,9 @@ class ClauseMatchCPSCodegenMixin:
                     )
                     and (
                         self._cps_clause_perform_statement_supported(arm.children[-1])
+                        or self._cps_clause_arm_steps(arm.children[-1], "arm") is not None
+                        or arm.children[-1].metadata.get("cps_clause_arm")
+                        and arm_block_supported(arm)
                         or arm.children[-1].type == ASTType.RESUME_EXPRESSION
                         and self._cps_clause_value_supported(arm.children[-1].children[0], operation_type)
                         or arm.children[-1].type == ASTType.ABORT_EXPRESSION
@@ -337,7 +360,8 @@ class ClauseMatchCPSCodegenMixin:
             )
 
         return match_supported(statements[position]) and all(
-            statement.type == ASTType.MATCH_STATEMENT
+            statement.metadata.get("cps_clause_fallthrough")
+            or statement.type == ASTType.MATCH_STATEMENT
             and match_supported(statement)
             or self._cps_clause_perform_binding_supported(statement)
             or self._cps_clause_perform_statement_supported(statement)
@@ -381,6 +405,17 @@ class ClauseMatchCPSCodegenMixin:
             )
             for statement in statements[position + 1 :]
         )
+
+    def _cps_clause_arm_steps(self, action, position):
+        """Return the steps of an arm that assigns a local, binding a value that performs first, or None."""
+        if action.type != ASTType.ASSIGNMENT_EXPRESSION or action.children[0].type != ASTType.IDENTIFIER:
+            return None
+        if self._handle_computation_is_pure(action.children[1]):
+            return [action]
+        steps = self._cps_clause_normalize_assignment(action, position)
+        if steps is None or not all(self._cps_clause_perform_binding_supported(step) for step in steps[:-1]):
+            return None
+        return steps
 
     def _emit_cps_clause_stage(self, statements, runner, request, layouts, *, owns_request, **options):
         if not statements or statements[0].type != ASTType.MATCH_STATEMENT:
@@ -470,7 +505,11 @@ class ClauseMatchCPSCodegenMixin:
             arm_options["owned_names"] = arm_options.get("owned_names", frozenset()) | set(names)
             scope_exit = ASTNode(ASTType.RETURN_STATEMENT, metadata={"cps_match_scope_exit": (names, aliases)})
             action = arm.children[-1]
-            if action.type not in {
+            if action.metadata.get("cps_clause_arm"):
+                steps = action.children[0].children
+            else:
+                steps = self._cps_clause_arm_steps(action, f"arm.{len(self.module.globals)}")
+            if steps is None and action.type not in {
                 ASTType.CALL_EXPRESSION,
                 ASTType.PERFORM_EXPRESSION,
                 ASTType.RESUME_EXPRESSION,
@@ -483,13 +522,14 @@ class ClauseMatchCPSCodegenMixin:
                 )
                 self._synthetic_node_types[id(binding)] = self._node_semantic_type(action)
                 action = binding
+            steps = steps or [action]
             if len(arm.children) == 3:
                 if self._cps_clause_guard_performs(arm):
                     name = f".sigil.effect.clause.guard.{len(self.module.globals)}"
                     fallback = ASTNode(ASTType.RETURN_STATEMENT, metadata={"cps_clause_match_tail": tail})
                     staged = self._cps_clause_guard_stages(
                         arm.children[1],
-                        [action, scope_exit, *statements[1:]],
+                        [*steps, scope_exit, *statements[1:]],
                         [scope_exit, fallback],
                         name,
                     )
@@ -508,7 +548,7 @@ class ClauseMatchCPSCodegenMixin:
                     self._builder.branch(skipped)
                     self._builder.position_at_end(guarded)
                     value = self._emit_cps_clause_stage(
-                        [action, scope_exit, *statements[1:]],
+                        [*steps, scope_exit, *statements[1:]],
                         runner,
                         request,
                         layouts,
@@ -517,7 +557,7 @@ class ClauseMatchCPSCodegenMixin:
                     )
             else:
                 value = self._emit_cps_clause_stage(
-                    [action, scope_exit, *statements[1:]],
+                    [*steps, scope_exit, *statements[1:]],
                     runner,
                     request,
                     layouts,

@@ -234,6 +234,8 @@ class ClauseFlowCPSCodegenMixin(
             else:
                 bound.add(statement.value.name)
         returned = statements[-1]
+        if returned.metadata.get("cps_clause_fallthrough"):
+            return True
         if not returned.children:
             return False
         if returned.type == ASTType.ABORT_EXPRESSION:
