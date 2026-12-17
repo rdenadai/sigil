@@ -103,9 +103,9 @@ class DirectEffectCodegenMixin:
                     if (
                         statement.type == ASTType.CALL_EXPRESSION
                         and self._handle_computation_is_pure(statement)
-                        or self._effect_builtin_statement_is_pure(statement)
+                        or self._effect_builtin_statement_is_pure(statement)  # type: ignore[attr-defined]
                     ):
-                        self._emit_effect_discarded(statement)
+                        self._emit_effect_discarded(statement)  # type: ignore[attr-defined]
                     elif statement.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}:
                         initial = statement.children[0]
                         semantic_type = self._analysis["node_types"][id(statement)]

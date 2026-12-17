@@ -83,8 +83,11 @@ uint64_t sigil_string_byte_length(const sigil_string *value);
 const uint8_t *sigil_string_bytes(const sigil_string *value);
 char *sigil_string_to_cstr(const sigil_string *value);
 uint64_t sigil_string_scalar_length(const sigil_string *value);
+/* Start at byte offset 0; a return value of 0 means no scalar was decoded. */
+uint64_t sigil_string_next_scalar(const sigil_string *value, uint64_t byte_offset, uint32_t *scalar);
 uint8_t sigil_string_scalar_at(const sigil_string *value, uint64_t index, uint32_t *scalar);
 uint8_t sigil_string_equals(const sigil_string *left, const sigil_string *right);
+uint8_t sigil_string_contains(const sigil_string *text, const sigil_string *needle);
 uint64_t sigil_string_hash(const sigil_string *value);
 sigil_string *sigil_string_concat(const sigil_string *const *values, uint64_t count);
 
@@ -234,6 +237,7 @@ void sigil_list_release(sigil_list *list);
 uint64_t sigil_list_len(const sigil_list *list);
 uint64_t sigil_list_version(const sigil_list *list);
 uint8_t sigil_list_get(const sigil_list *list, uint64_t index, void *destination);
+uint8_t sigil_list_contains(const sigil_list *list, const void *value);
 uint8_t sigil_list_pop(sigil_list *list, uint64_t index, void *destination);
 uint8_t sigil_list_append(sigil_list *list, const void *value);
 uint8_t sigil_list_extend(sigil_list *list, const sigil_list *source);
@@ -245,12 +249,10 @@ enum { SIGIL_MEMBER_FAILED = 0, SIGIL_MEMBER_CHANGED = 1, SIGIL_MEMBER_UNCHANGED
 uint8_t sigil_list_set(sigil_list *list, uint64_t index, const void *value);
 uint8_t sigil_list_insert(sigil_list *list, uint64_t index, const void *value);
 uint8_t sigil_list_pop_last(sigil_list *list, void *destination);
-uint8_t sigil_list_contains(const sigil_list *list, const void *value);
 uint8_t sigil_list_sort(sigil_list *list, uint8_t element);
 uint8_t sigil_list_reverse(sigil_list *list);
 uint8_t sigil_list_clear(sigil_list *list);
 
-uint8_t sigil_string_contains(const sigil_string *value, const sigil_string *text);
 uint8_t sigil_string_starts_with(const sigil_string *value, const sigil_string *text);
 uint8_t sigil_string_ends_with(const sigil_string *value, const sigil_string *text);
 int64_t sigil_string_find(const sigil_string *value, const sigil_string *text);
@@ -325,6 +327,8 @@ void sigil_map_release(sigil_map *map);
 uint64_t sigil_map_len(const sigil_map *map);
 uint64_t sigil_map_version(const sigil_map *map);
 uint8_t sigil_map_get(const sigil_map *map, const void *key, void *value_destination);
+uint8_t sigil_map_key_contains(const sigil_map *map, const void *key);
+uint8_t sigil_map_value_contains(const sigil_map *map, const void *value);
 uint8_t sigil_map_remove(sigil_map *map, const void *key, void *key_destination, void *value_destination);
 uint8_t sigil_map_set(sigil_map *map, const void *key, const void *value);
 uint8_t sigil_map_freeze(sigil_map *map);

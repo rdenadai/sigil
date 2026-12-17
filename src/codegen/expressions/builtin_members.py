@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from llvmlite import ir
+from llvmlite import ir  # type: ignore[import-untyped]
 
 from src.analyzer.expressions.builtin_members import SORTABLE_ELEMENTS
 from src.analyzer.types import (
@@ -16,6 +16,7 @@ from src.analyzer.types import (
     CollectionType,
     MapType,
     OptionType,
+    PrimitiveType,
     ResultType,
     SemanticType,
 )
@@ -29,11 +30,15 @@ _LENGTH = ir.IntType(64)
 
 class BuiltinMemberCodegenMixin:
     def _emit_builtin_member(
-        self: Any, node: ASTNode, member: ASTNode, receiver: ir.Value, receiver_type: SemanticType
+        self: Any,
+        node: ASTNode,
+        member: ASTNode,
+        receiver: ir.Value,
+        receiver_type: ArrayType | CollectionType | MapType | PrimitiveType,
     ) -> ir.Value:
         """Call the runtime for a method of an array, list, set, map, or string."""
         arguments = member.metadata.get("bound_arguments", member.children)
-        if receiver_type == STRING:
+        if isinstance(receiver_type, PrimitiveType):
             return self._emit_string_member(node, member, receiver, arguments)
         if isinstance(receiver_type, ArrayType):
             owner = "array"

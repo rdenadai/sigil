@@ -21,6 +21,7 @@ from src.analyzer.types import (
     UnknownType,
     common_type,
 )
+from src.lexer.scanners import decode_integer_literal
 from src.lexer.token import TokenKeyword, TokenOperator
 from src.parser.schema import ASTNode, ASTType
 
@@ -31,7 +32,11 @@ NUMERIC_TYPES = {BYTE, INT8, INT32, INT64, FLOAT32, FLOAT64, COMPLEX}
 def signed_integer_literal(node: ASTNode) -> int | None:
     """Return the value of an integer literal behind any number of signs."""
     if node.type == ASTType.INTEGER_LITERAL:
-        return int(str(node.value).replace("_", ""), 0)
+        try:
+            return decode_integer_literal(str(node.value))
+        except ValueError:
+            # The integer visitor reports overflow when it visits this literal.
+            return None
     if node.type != ASTType.UNARY_EXPRESSION or node.value not in {TokenOperator.MINUS, TokenOperator.PLUS}:
         return None
     value = signed_integer_literal(node.children[0])
@@ -142,7 +147,8 @@ class UnaryTernaryAnalyzerMixin:
             if target.type == ASTType.IDENTIFIER and isinstance(symbol, VariableSymbol):
                 node.metadata["postfix_integer"] = symbol.compile_time_integer
                 if symbol.compile_time_integer is not None:
-                    symbol.compile_time_integer += 1 if node.value == TokenOperator.INCREMENT else -1
+                    delta = 1 if node.value == TokenOperator.INCREMENT else -1
+                    self._set_compile_time_integer(symbol, symbol.compile_time_integer + delta)  # type: ignore[attr-defined]
             result_type = operand_type
         elif node.value == TokenKeyword.NOT:
             if operand_type != BOOL:
@@ -168,7 +174,7 @@ class UnaryTernaryAnalyzerMixin:
         true_value = self._safe_visit(node.children[1])
         after_true = [symbol.compile_time_integer for symbol in variables]
         for symbol, value in zip(variables, before, strict=True):
-            symbol.compile_time_integer = value
+            self._set_compile_time_integer(symbol, value)  # type: ignore[attr-defined]
         false_value = self._safe_visit(node.children[2])
         after_false = [symbol.compile_time_integer for symbol in variables]
         if condition.type == ASTType.BOOLEAN_LITERAL:
@@ -176,7 +182,7 @@ class UnaryTernaryAnalyzerMixin:
         else:
             selected = [left if left == right else None for left, right in zip(after_true, after_false, strict=True)]
         for symbol, value in zip(variables, selected, strict=True):
-            symbol.compile_time_integer = value
+            self._set_compile_time_integer(symbol, value)  # type: ignore[attr-defined]
         return true_value, false_value
 
     def _visit_TernaryExpression(self, node: ASTNode) -> ASTNode:

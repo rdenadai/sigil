@@ -127,6 +127,15 @@ def test_text_renderer_keeps_unlocated_diagnostics_serializable() -> None:
     assert rendered == "error[E0305]: Protocol conformance failed\n"
 
 
+def test_text_renderer_names_imported_file_even_without_a_line() -> None:
+    exc = SemanticError("Protocol conformance failed")
+    exc.filename = "pkg/library.sl"
+
+    rendered = diagnostics.render_text([exc], file="main.sl")
+
+    assert "--> pkg/library.sl" in rendered
+
+
 def test_lexer_message_with_file_line_column_regex() -> None:
     exc = SyntaxError(
         "Invalid casing for reserved word 'Int' at foo.sl:4:7",

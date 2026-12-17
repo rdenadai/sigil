@@ -48,6 +48,14 @@ uint8_t sigil_list_equals(const sigil_list *left, const sigil_list *right) {
     return sigil_list_compare(left, right, 0);
 }
 
+uint8_t sigil_list_contains(const sigil_list *list, const void *value) {
+    if (list == NULL || value == NULL) return 0;
+    for (uint64_t index = 0; index < list->length; ++index) {
+        if (sigil_value_equals(&list->ops, sigil_list_at(list, index), value)) return 1;
+    }
+    return 0;
+}
+
 uint8_t sigil_list_content_equals(const sigil_list *left, const sigil_list *right) {
     return sigil_list_compare(left, right, 1);
 }
@@ -381,14 +389,6 @@ uint8_t sigil_list_pop_last(sigil_list *list, void *destination) {
     if (list == NULL || list->frozen) return SIGIL_MEMBER_FAILED;
     if (list->length == 0) return SIGIL_MEMBER_UNCHANGED;
     return sigil_list_pop(list, list->length - 1, destination) ? SIGIL_MEMBER_CHANGED : SIGIL_MEMBER_FAILED;
-}
-
-uint8_t sigil_list_contains(const sigil_list *list, const void *value) {
-    if (list == NULL || value == NULL) return 0;
-    for (uint64_t i = 0; i < list->length; ++i) {
-        if (sigil_value_equals(&list->ops, sigil_list_at(list, i), value)) return 1;
-    }
-    return 0;
 }
 
 uint8_t sigil_list_clear(sigil_list *list) {

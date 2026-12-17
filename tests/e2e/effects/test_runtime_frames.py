@@ -141,166 +141,46 @@ def _preflight_script() -> str:
     return re.sub(r"^ +", "", preflight.split("run: |", 1)[1], flags=re.MULTILINE)
 
 
-def _isolated_bin(tmp_path: Path, *tools: str) -> Path:
-    """Build a PATH directory that exposes only the requested host tools."""
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir(exist_ok=True)
-    for tool in tools:
-        target = shutil.which(tool)
-        assert target is not None, tool
-        (bin_dir / tool).symlink_to(target)
-    return bin_dir
-
-
-def test_asan_ci_preflight_links_versioned_llvm_tools(tmp_path: Path) -> None:
-    # docs/examples/04-expert/20-effects.sl: versioned LLVM tools are selected together.
-    script = _preflight_script()
-    prefix = tmp_path / "lib"
-    binaries = prefix / "llvm-14" / "bin"
-    binaries.mkdir(parents=True)
-    _write_fake_tool(binaries / "opt", 'touch "$MARKER_OPT"\nprintf "LLVM version 14.0.0\\n"')
-    _write_fake_tool(binaries / "llc", 'touch "$MARKER_LLC"\nprintf "LLVM version 14.0.0\\n"')
+@pytest.mark.parametrize(
+    ("scenario", "error"),
+    [
+        ("pinned", None),
+        ("missing-opt", "expected opt at"),
+        ("shadowed-llc", "expected llc at"),
+        ("wrong-version", "expected opt from LLVM 14"),
+        ("missing-asan", "AddressSanitizer runtime is unavailable"),
+    ],
+)
+def test_asan_ci_preflight_requires_pinned_llvm_and_runtime(tmp_path: Path, scenario: str, error: str | None) -> None:
+    # docs/examples/04-expert/20-effects.sl: CI requires the pinned LLVM toolchain and ASan.
+    pinned = tmp_path / "llvm-14" / "bin"
+    pinned.mkdir(parents=True)
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    if scenario != "missing-opt":
+        opt_version = 15 if scenario == "wrong-version" else 14
+        _write_fake_tool(pinned / "opt", f"printf 'Ubuntu LLVM version {opt_version}.0.0\\n'")
+    _write_fake_tool(pinned / "llc", "printf 'Ubuntu LLVM version 14.0.0\\n'")
+    if scenario == "shadowed-llc":
+        _write_fake_tool(tools / "llc", "printf 'LLVM version 14.0.0\\n'")
     runtime = tmp_path / "libasan.so"
-    runtime.touch()
-    compiler = tmp_path / "cc"
-    _write_fake_tool(compiler, 'printf "%s\\n" "$ASAN_RUNTIME"')
-    bin_dir = _isolated_bin(tmp_path, "sed", "head", "touch")
-    (bin_dir / "cc").symlink_to(compiler)
+    if scenario != "missing-asan":
+        runtime.touch()
+    _write_fake_tool(tools / "cc", 'printf "%s\\n" "$ASAN_RUNTIME"')
     result = subprocess.run(
-        ["/bin/bash", "-c", script],
-        env={
-            **os.environ,
-            "ASAN_RUNTIME": str(runtime),
-            "LLVM_PREFIX": str(prefix),
-            "PATH": str(bin_dir),
-            "MARKER_OPT": str(tmp_path / "opt-called"),
-            "MARKER_LLC": str(tmp_path / "llc-called"),
-            "GITHUB_PATH": str(tmp_path / "github-path"),
-        },
+        ["/bin/bash", "--noprofile", "--norc", "-euo", "pipefail", "-c", _preflight_script()],
+        env={"PATH": f"{tools}{os.pathsep}{pinned}", "LLVM_BIN": str(pinned), "ASAN_RUNTIME": str(runtime)},
         capture_output=True,
         text=True,
         check=False,
     )
-    assert result.returncode == 0, result.stderr
-    assert (tmp_path / "opt-called").exists(), "the preflight did not use the versioned opt"
-    assert (tmp_path / "llc-called").exists(), "the preflight did not use the versioned llc"
-    assert (tmp_path / "github-path").read_text().splitlines() == [str(binaries)]
-
-
-def test_asan_ci_preflight_replaces_mixed_llvm_versions(tmp_path: Path) -> None:
-    # docs/examples/04-expert/20-effects.sl: mismatched tools are replaced by one matched pair.
-    script = _preflight_script()
-    prefix = tmp_path / "lib"
-    binaries = prefix / "llvm-14" / "bin"
-    binaries.mkdir(parents=True)
-    _write_fake_tool(binaries / "opt", 'printf "LLVM version 14.0.0\\n"')
-    _write_fake_tool(binaries / "llc", 'printf "LLVM version 14.0.0\\n"')
-    runtime = tmp_path / "libasan.so"
-    runtime.touch()
-    compiler = tmp_path / "cc"
-    _write_fake_tool(compiler, 'printf "%s\\n" "$ASAN_RUNTIME"')
-    bin_dir = _isolated_bin(tmp_path, "sed", "head")
-    (bin_dir / "cc").symlink_to(compiler)
-    _write_fake_tool(bin_dir / "opt", 'printf "LLVM version 16.0.0\\n"')
-    result = subprocess.run(
-        ["/bin/bash", "-c", script],
-        env={
-            **os.environ,
-            "ASAN_RUNTIME": str(runtime),
-            "LLVM_PREFIX": str(prefix),
-            "PATH": str(bin_dir),
-            "GITHUB_PATH": str(tmp_path / "github-path"),
-        },
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert result.returncode == 0, result.stderr
-
-
-def test_asan_ci_preflight_replaces_old_llvm_pair(tmp_path: Path) -> None:
-    # docs/examples/04-expert/20-effects.sl: select a supported installed pair.
-    binaries = tmp_path / "lib" / "llvm-16" / "bin"
-    binaries.mkdir(parents=True)
-    for tool in ("opt", "llc"):
-        _write_fake_tool(binaries / tool, 'printf "LLVM version 16.0.0\\n"')
-    bin_dir = _isolated_bin(tmp_path, "sed", "head")
-    for tool in ("opt", "llc"):
-        _write_fake_tool(bin_dir / tool, 'printf "LLVM version 13.0.0\\n"')
-    runtime = tmp_path / "libasan.so"
-    runtime.touch()
-    _write_fake_tool(bin_dir / "cc", f'printf "%s\\n" "{runtime}"')
-    path_file = tmp_path / "github-path"
-    result = subprocess.run(
-        ["/bin/bash", "-c", _preflight_script()],
-        env={**os.environ, "PATH": str(bin_dir), "LLVM_PREFIX": str(tmp_path / "lib"), "GITHUB_PATH": str(path_file)},
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert result.returncode == 0, result.stderr
-    assert path_file.read_text().splitlines() == [str(binaries)]
-
-
-def test_asan_ci_preflight_rejects_incompatible_llvm(tmp_path: Path) -> None:
-    # docs/examples/04-expert/20-effects.sl: sanitizer and codegen use matching LLVM tools.
-    workflow = (ROOT / ".forgejo/workflows/python-tests.yml").read_text()
-    preflight = workflow.split("- name: Verify native ASan prerequisites", 1)[1].split("- name:", 1)[0]
-    script = re.sub(r"^ +", "", preflight.split("run: |", 1)[1], flags=re.MULTILINE)
-    runtime = tmp_path / "libasan.so"
-    runtime.touch()
-    for name, body in {
-        "opt": 'printf "LLVM version %s.0.0\\n" "$OPT_VERSION"',
-        "llc": 'printf "LLVM version %s.0.0\\n" "$LLC_VERSION"',
-        "cc": 'printf "%s\\n" "$ASAN_RUNTIME"',
-    }.items():
-        executable = tmp_path / name
-        executable.write_text(f"#!/bin/sh\n{body}\n")
-        executable.chmod(0o755)
-    script = f'PATH="{tmp_path}:$PATH"\n' + script
-    for opt, llc, succeeds in (("14", "14", True), ("13", "13", False), ("15", "14", False)):
-        result = subprocess.run(
-            ["bash", "-l", "-c", script],
-            env={
-                **os.environ,
-                "ASAN_RUNTIME": str(runtime),
-                "OPT_VERSION": opt,
-                "LLC_VERSION": llc,
-                "LLVM_PREFIX": str(tmp_path / "empty"),
-                "GITHUB_PATH": str(tmp_path / "github-path"),
-            },
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        assert (result.returncode == 0) == succeeds, result.stderr
-
-
-def test_asan_ci_preflight_fails_when_runtime_is_missing(tmp_path: Path) -> None:
-    workflow = (ROOT / ".forgejo/workflows/python-tests.yml").read_text()
-    preflight = workflow.split("- name: Verify native ASan prerequisites", 1)[1].split("- name:", 1)[0]
-    script = preflight.split("run: |", 1)[1]
-    script = re.sub(r"^ +", "", script, flags=re.MULTILINE)
-    for name, body in {
-        "opt": "printf 'LLVM version 14.0.0\\n'",
-        "llc": "printf 'LLVM version 14.0.0\\n'",
-        "cc": 'printf "%s\\n" "$ASAN_RUNTIME"',
-    }.items():
-        executable = tmp_path / name
-        executable.write_text(f"#!/bin/sh\n{body}\n")
-        executable.chmod(0o755)
-    runtime = tmp_path / "libasan.so"
-    runtime.touch()
-    script = f'PATH="{tmp_path}:$PATH"\n' + script
-    for path, expected in ((runtime, 0), (tmp_path / "missing", 1)):
-        result = subprocess.run(
-            ["bash", "-l", "-c", script],
-            env={**os.environ, "ASAN_RUNTIME": str(path), "GITHUB_PATH": str(tmp_path / "github-path")},
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        assert (result.returncode == 0) == (expected == 0), result.stderr
+    if error is None:
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.count("LLVM version 14.0.0") == 2
+        assert f"native ASan runtime: {runtime}" in result.stdout
+    else:
+        assert result.returncode != 0, result.stdout
+        assert error in result.stderr, result.stderr
 
 
 def test_asan_instruments_generated_sigil_code(tmp_path: Path) -> None:

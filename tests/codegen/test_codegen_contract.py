@@ -31,6 +31,69 @@ def test_codegen_emits_typed_main() -> None:
     assert "target triple" in ir_text
 
 
+@pytest.mark.parametrize(("kind", "instruction"), [("byte", "zext"), ("int8", "sext")])
+@pytest.mark.parametrize("nested", [False, True])
+def test_codegen_widens_main_status_to_i32(kind: str, instruction: str, nested: bool) -> None:
+    body = "    if true:\n        return status\n    return 0" if nested else "    return status"
+    ir_text = CodeGenerator(analyze(f"fn main() -> int32:\n    let status = {kind}(5)\n{body}\n")).generate()
+    binding.parse_assembly(ir_text).verify()
+    assert re.search(rf"\b{instruction} i8 .* to i32", ir_text)
+
+
+@pytest.mark.parametrize(
+    "source",
+    ["[1, 2]", "![1, 2]", "'é'"],
+    ids=["list", "array", "string"],
+)
+def test_codegen_lowers_main_result_return_inside_for(source: str) -> None:
+    ir_text = CodeGenerator(
+        analyze(
+            f"""
+            fn main() -> Result[None, PipelineError]:
+                for value in {source}:
+                    return Ok(None)
+                return Ok(None)
+            """
+        )
+    ).generate()
+    binding.parse_assembly(ir_text).verify()
+
+
+@pytest.mark.parametrize(
+    ("source", "iterable"),
+    [
+        ("[1, 2]", "iter(values)"),
+        ("[1, 2]", "values"),
+        ("![1, 2]", "values"),
+        ("'é'", "values"),
+    ],
+    ids=["iterator", "list", "array", "string"],
+)
+def test_codegen_reuses_fixed_stack_slots_in_nested_for(source: str, iterable: str) -> None:
+    ir_text = CodeGenerator(
+        analyze(
+            f"""
+            fn main() -> Result[None, PipelineError]:
+                let values = {source}
+                for outer in 0..2:
+                    for index, value in {iterable}:
+                        let doubled = index + index
+                        print(doubled)
+                return Ok(None)
+            """
+        )
+    ).generate()
+    llvm = binding.parse_assembly(ir_text)
+    llvm.verify()
+    alloca_blocks = {
+        block.name
+        for block in llvm.get_function("main").blocks
+        for instruction in block.instructions
+        if instruction.opcode == "alloca"
+    }
+    assert alloca_blocks == {"entry"}
+
+
 def test_codegen_emits_verifiable_llvm() -> None:
     ir_text = CodeGenerator(
         analyze(
@@ -44,6 +107,40 @@ def test_codegen_emits_verifiable_llvm() -> None:
         )
     ).generate()
 
+    binding.parse_assembly(ir_text).verify()
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "        loop:\n            break\n",
+        "        for value in 0..1:\n            break\n",
+        "        if false:\n            break\n",
+        "        if flag:\n            continue\n        else:\n            return 1\n        break\n",
+    ],
+    ids=["inner-loop", "inner-for", "constant-false", "unreachable"],
+)
+def test_codegen_accepts_unconditional_loop_without_reachable_outer_break(body: str) -> None:
+    source = f"fn choose(flag: bool) -> int32:\n    loop:\n{body}        return 1\n"
+    ir_text = CodeGenerator(analyze(source)).generate()
+    binding.parse_assembly(ir_text).verify()
+    assert re.search(r"(?m)^loop_exit:\n  unreachable$", ir_text)
+
+
+def test_codegen_accepts_return_after_unconditional_loop_break() -> None:
+    ir_text = CodeGenerator(
+        analyze(
+            """
+            fn choose(flag: bool) -> int32:
+                loop:
+                    if flag:
+                        break
+                    else:
+                        return 1
+                return 2
+            """
+        )
+    ).generate()
     binding.parse_assembly(ir_text).verify()
 
 

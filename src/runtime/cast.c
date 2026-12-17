@@ -7,6 +7,10 @@
 #include <strings.h>
 #include <string.h>
 
+static int at_numeric_end(const char *end) {
+    return *end == '\0' || (*end == '\n' && end[1] == '\0');
+}
+
 static int parse_int32(const char *text, int32_t *out) {
     if (text == NULL || *text == '\0') {
         return 0;
@@ -14,7 +18,7 @@ static int parse_int32(const char *text, int32_t *out) {
     char *end = NULL;
     errno = 0;
     long long value = strtoll(text, &end, 10);
-    if (errno != 0 || end == text || (*end != '\0' && *end != '\n')) {
+    if (errno != 0 || end == text || !at_numeric_end(end)) {
         return 0;
     }
     if (value < INT32_MIN || value > INT32_MAX) {
@@ -31,7 +35,7 @@ static int parse_int64(const char *text, int64_t *out) {
     char *end = NULL;
     errno = 0;
     long long value = strtoll(text, &end, 10);
-    if (errno != 0 || end == text || (*end != '\0' && *end != '\n')) {
+    if (errno != 0 || end == text || !at_numeric_end(end)) {
         return 0;
     }
     *out = (int64_t)value;
@@ -45,7 +49,7 @@ static int parse_double(const char *text, double *out) {
     char *end = NULL;
     errno = 0;
     double value = strtod(text, &end);
-    if (errno != 0 || end == text || (*end != '\0' && *end != '\n')) {
+    if (errno != 0 || end == text || !at_numeric_end(end)) {
         return 0;
     }
     *out = value;

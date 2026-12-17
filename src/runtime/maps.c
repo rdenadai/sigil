@@ -67,6 +67,16 @@ static uint8_t sigil_map_key_equals(const sigil_map *map, uint64_t index, const 
     return map->key_ops.equals != NULL ? map->key_ops.equals(stored, key) : memcmp(stored, key, (size_t)map->key_ops.size) == 0;
 }
 
+uint8_t sigil_map_value_contains(const sigil_map *map, const void *value) {
+    if (map == NULL || value == NULL) return 0;
+    for (uint64_t index = 0; index < map->length; ++index) {
+        const void *stored = sigil_map_at(map->values, index, &map->value_ops);
+        if (map->value_ops.equals != NULL ? map->value_ops.equals(stored, value)
+                                           : memcmp(stored, value, (size_t)map->value_ops.size) == 0) return 1;
+    }
+    return 0;
+}
+
 uint64_t sigil_map_hash(const sigil_map *map) {
     if (map == NULL) return 0;
     uint64_t hash = 0;
@@ -339,6 +349,13 @@ uint8_t sigil_map_iterator_get(const sigil_map *map, uint64_t index, void *desti
     if (map->key_ops.retain != NULL && !map->key_ops.copy_owns) map->key_ops.retain(entry + key_offset);
     if (map->value_ops.retain != NULL && !map->value_ops.copy_owns) map->value_ops.retain(entry + value_offset);
     return 1;
+}
+
+uint8_t sigil_map_key_contains(const sigil_map *map, const void *key) {
+    if (map == NULL || key == NULL) return 0;
+    uint8_t found;
+    sigil_map_slot(map, key, &found);
+    return found;
 }
 
 uint8_t sigil_map_get(const sigil_map *map, const void *key, void *value_destination) {
