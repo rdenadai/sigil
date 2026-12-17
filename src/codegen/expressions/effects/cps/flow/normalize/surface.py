@@ -154,14 +154,19 @@ class SurfaceCPSCodegenMixin:
         if statement.type == ASTType.CONDITIONAL_STATEMENT and isinstance(statement.children[0].value, ASTNode):
             arm = statement.children[0]
             arm.value = self._cps_surface_leading(self._cps_surface_tree(arm.value), prefix)
+            arm.value = self._cps_surface_spill_handles(arm.value, prefix) or arm.value
         elif statement.type in _TEMPLATE_STATEMENTS - {ASTType.CALL_EXPRESSION}:
             start = 1 if statement.type == ASTType.ASSIGNMENT_EXPRESSION else 0
             if len(statement.children) > start:
                 value = self._cps_surface_tree(statement.children[start])
                 value = self._cps_surface_leading(value, prefix)
-                if value.type != ASTType.HANDLE_EXPRESSION:
+                if value.type not in {ASTType.HANDLE_EXPRESSION, ASTType.STRING_TEMPLATE}:
                     value = self._cps_surface_spill_handles(value, prefix) or value
                 statement.children[start] = value
+        elif statement.type == ASTType.CALL_EXPRESSION and any(
+            child.type != ASTType.STRING_TEMPLATE and self._cps_surface_spills(child) for child in statement.children
+        ):
+            statement = self._cps_surface_spill_handles(statement, prefix) or statement
         if statement.type in _TEMPLATE_STATEMENTS:
             self._cps_surface_templates(statement, prefix)
         return [*prefix, statement]
@@ -265,15 +270,24 @@ class SurfaceCPSCodegenMixin:
         loop.value = None
         loop.children[:0] = [*prefix, exit]
 
-    def _cps_surface_spill_handles(self, node, prefix):
-        """Bind each `handle` nested in an eagerly evaluated `node`, and the operands evaluated before it.
+    def _cps_surface_spills(self, node):
+        """Report a `handle` or an effectful string template evaluated as part of `node`."""
+        return _contains_handle(node) or any(
+            not self._handle_computation_is_pure(template) for template in _templates(node)
+        )
 
-        A handler clause may assign locals of this function, so an operand read before the `handle` is bound
-        too. Returns None when the `handle` sits under an operator that does not evaluate all its operands.
+    def _cps_surface_spill_handles(self, node, prefix):
+        """Bind each `handle` or effectful template nested in an eagerly evaluated `node`, and the operands
+        evaluated before it.
+
+        The lowering reaches a template's interpolations only when the template is a statement value, so a
+        nested one is bound to a local first. A handler clause may assign locals of this function, so an
+        operand read before the `handle` is bound too. Returns None when the `handle` or template sits under an
+        operator that does not evaluate all its operands.
         """
-        if not _contains_handle(node):
+        if not self._cps_surface_spills(node):
             return node
-        if node.type == ASTType.HANDLE_EXPRESSION:
+        if node.type == ASTType.HANDLE_EXPRESSION or node.type == ASTType.STRING_TEMPLATE:
             return self._cps_surface_bind(node, prefix)
         if (
             node.type not in _EAGER
@@ -282,7 +296,7 @@ class SurfaceCPSCodegenMixin:
             or any(node.metadata.get("bound_argument_defaults", ()))
         ):
             return None
-        last = max(index for index, child in enumerate(node.children) if _contains_handle(child))
+        last = max(index for index, child in enumerate(node.children) if self._cps_surface_spills(child))
         children = []
         for index, child in enumerate(node.children):
             if index < last and child.type not in _LITERALS:
@@ -322,7 +336,7 @@ class SurfaceCPSCodegenMixin:
                 for i, part in enumerate(template.children)
             ]
             rebuilt = ASTNode(template.type, template.value, parts, template.token, dict(template.metadata))
-            self._analysis["node_types"][id(rebuilt)] = STRING
+            self._cps_surface_type(rebuilt, STRING)
             statement.children[index] = rebuilt
 
     def _cps_surface_bind(self, expression, prefix):
@@ -330,15 +344,38 @@ class SurfaceCPSCodegenMixin:
         name = f".sigil.effect.surface.{next(_NAMES)}"
         binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [expression], expression.token)
         identifier = ASTNode(ASTType.IDENTIFIER, name, token=expression.token)
-        self._analysis["node_types"][id(binding)] = kind
-        self._analysis["node_types"][id(identifier)] = kind
+        self._cps_surface_type(binding, kind)
+        self._cps_surface_type(identifier, kind)
         prefix.extend(self._cps_surface_statement(binding))
         return identifier
+
+    def _cps_surface_type(self, node, kind):
+        """Record the type of a node this pass creates.
+
+        The synthetic table is read first. Lowering may rebuild nodes after this pass, so a stale entry left
+        there by a collected node with the same id must not shadow this one.
+        """
+        self._synthetic_node_types[id(node)] = kind
+        self._analysis["node_types"][id(node)] = kind
 
 
 def _contains_handle(node):
     """Report a `handle` evaluated as part of `node`; a lambda body runs later."""
     return _contains(node, {ASTType.HANDLE_EXPRESSION}, skip={ASTType.LAMBDA_EXPRESSION})
+
+
+def _templates(node):
+    """Yield the string templates evaluated as part of `node`; a lambda body runs later."""
+    pending = [node]
+    while pending:
+        current = pending.pop()
+        if current.type == ASTType.STRING_TEMPLATE:
+            yield current
+            continue
+        if current.type == ASTType.LAMBDA_EXPRESSION:
+            continue
+        nested = current.value if isinstance(current.value, ASTNode) else None
+        pending.extend(child for child in (nested, *current.children) if isinstance(child, ASTNode))
 
 
 def _contains(node, types, skip=frozenset()):
