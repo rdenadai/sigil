@@ -358,3 +358,25 @@ fn main() -> None:
 """,
         "true\ntrue\nfalse\ntrue\n",
     )
+
+
+def test_complex_member_binds_and_narrows(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """fn show(value: Union[int32, complex, float64]) -> None:
+    match value:
+        n: int32 => print(n)
+        c: complex => print(c)
+        f: float64 => print(f)
+
+fn main() -> None:
+    show(1)
+    let c = 1 + 2i
+    show(c)
+    show(2.5)
+    let u: Union[int32, complex, float64] = c
+    if u is complex:
+        print(u)
+""",
+        "1\n1+2i\n2.5\n1+2i\n",
+    )
