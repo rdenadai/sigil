@@ -7,9 +7,30 @@ from src.parser.schema import ASTDeclaration, ASTNode, ASTType
 
 
 class MatchCPSCodegenMixin:
+    def _cps_match_arm_statements(self, statement, position):
+        """Normalize an arm statement, first binding the interpolations of an effectful template it uses.
+
+        The surface pass binds such interpolations before a statement, but an arm result or a guard only
+        becomes a statement here. The rewrite works on a copy, so normalizing the same arm again binds again.
+        """
+        copy = ASTNode(
+            statement.type, statement.value, list(statement.children), statement.token, dict(statement.metadata)
+        )
+        kind = self._node_semantic_type(statement)
+        self._synthetic_node_types[id(copy)] = kind
+        self._analysis["node_types"][id(copy)] = kind
+        statements = self._cps_surface_statement(copy)
+        if len(statements) == 1:
+            return self._cps_normalize_statement(statement, position)
+        return [
+            normalized
+            for index, item in enumerate(statements)
+            for normalized in (self._cps_normalize_statement(item, f"{position}.{index}") or [item])
+        ]
+
     def _cps_match_statement_body(self, result, position):
         if result.type in {ASTType.PERFORM_EXPRESSION, ASTType.CALL_EXPRESSION, ASTType.ASSIGNMENT_EXPRESSION}:
-            return self._cps_normalize_statement(result, position) or [result]
+            return self._cps_match_arm_statements(result, position) or [result]
         if self._handle_computation_is_pure(result):
             return None
         name = f".sigil.effect.match.discard.{position}"
@@ -17,7 +38,7 @@ class MatchCPSCodegenMixin:
         kind = self._node_semantic_type(result)
         self._synthetic_node_types[id(binding)] = kind
         self._analysis["node_types"][id(binding)] = kind
-        return self._cps_normalize_statement(binding, position)
+        return self._cps_match_arm_statements(binding, position)
 
     def _cps_match_binding_statement(self, statement, name):
         expression = statement.children[0]
@@ -29,7 +50,7 @@ class MatchCPSCodegenMixin:
             self._analysis["node_types"][id(identifier)] = kind
             assignment = ASTNode(ASTType.ASSIGNMENT_EXPRESSION, children=[identifier, arm.children[-1]])
             guarded = len(arm.children) == 3
-            body = self._cps_normalize_statement(assignment, f"{name}.arm.{index}") or [assignment]
+            body = self._cps_match_arm_statements(assignment, f"{name}.arm.{index}") or [assignment]
             if len(body) == 1 and body[0] is assignment and not self._handle_computation_is_pure(arm.children[-1]):
                 temporary = f"{name}.arm.{index}"
                 reference = ASTNode(ASTType.IDENTIFIER, temporary, token=arm.token)
@@ -106,6 +127,28 @@ class MatchCPSCodegenMixin:
                 and all(self._handle_computation_is_pure(argument) for argument in guard.children)
                 or self._cps_embedded_conditional(guard)
                 or self._cps_normalized_operands(guard) is not None
+                or self._cps_spilled_guard_supported(guard)
+            )
+        )
+
+    def _cps_spilled_guard_supported(self, guard):
+        """Report a guard whose effectful templates can be bound to locals before it is tested."""
+        if not self._cps_surface_spills(guard):
+            return False
+        prefix = []
+        tested = self._cps_surface_spill_handles(guard, prefix)
+        return (
+            tested is not None
+            and self._handle_computation_is_pure(tested)
+            and all(
+                item.type == ASTType.VARIABLE_DECLARATION
+                and (
+                    self._handle_computation_is_pure(item.children[0])
+                    or item.children[0].type == ASTType.PERFORM_EXPRESSION
+                    and all(self._handle_computation_is_pure(argument) for argument in item.children[0].children)
+                    or self._cps_effectful_call(item.children[0]) is not None
+                )
+                for item in prefix
             )
         )
 
@@ -122,7 +165,7 @@ class MatchCPSCodegenMixin:
         self._analysis["node_types"][id(remaining)] = self._node_semantic_type(node)
         chosen = ASTNode(ASTType.RETURN_STATEMENT, children=[arm.children[-1]], token=arm.token)
         position = f"match.arm.{node.token.line if node.token else 0}.{node.token.column if node.token else 0}.{index}"
-        chosen_body = self._cps_normalize_statement(chosen, position) or [chosen]
+        chosen_body = self._cps_match_arm_statements(chosen, position) or [chosen]
         fallback = ASTNode(ASTType.RETURN_STATEMENT, children=[remaining], token=arm.token)
         if tail is not None:
             fallback.metadata["cps_match_tail"] = tail
@@ -133,7 +176,7 @@ class MatchCPSCodegenMixin:
                 ASTNode(ASTType.ELSE_STATEMENT, children=[fallback]),
             ],
         )
-        staged = self._cps_normalize_statement(binding, name) or [binding]
+        staged = self._cps_match_arm_statements(binding, name) or [binding]
         self._emit_cps_sequence([*staged, conditional], function, cleanup=cleanup, parent_frame=parent_frame)
 
     def _emit_cps_guarded_match_statement_arm(
@@ -171,7 +214,7 @@ class MatchCPSCodegenMixin:
             else [remaining, *suffix],
         )
         conditional = ASTNode(ASTType.CONDITIONAL_STATEMENT, children=[chosen, fallback])
-        staged = self._cps_normalize_statement(binding, name) or [binding]
+        staged = self._cps_match_arm_statements(binding, name) or [binding]
         self._emit_cps_sequence(
             [*staged, conditional],
             function,
@@ -486,7 +529,7 @@ class MatchCPSCodegenMixin:
             position = (
                 f"match.arm.{node.token.line if node.token else 0}.{node.token.column if node.token else 0}.{index}"
             )
-            statements = self._cps_normalize_statement(returned, position) or [returned]
+            statements = self._cps_match_arm_statements(returned, position) or [returned]
             if not self._cps_sequence_supported(
                 statements, names | set(self._pattern_binding_names(pattern)), result_type=result_type
             ):
@@ -590,7 +633,7 @@ class MatchCPSCodegenMixin:
             position = (
                 f"match.arm.{node.token.line if node.token else 0}.{node.token.column if node.token else 0}.{index}"
             )
-            statements = self._cps_normalize_statement(returned, position) or [returned]
+            statements = self._cps_match_arm_statements(returned, position) or [returned]
             self._emit_cps_sequence(statements, function, cleanup=cleanup, parent_frame=parent_frame)
             self._locals, self._local_semantic_types = saved_locals, saved_types
             self._option_locals, self._list_locals, self._class_locals = saved_options, saved_lists, saved_classes
