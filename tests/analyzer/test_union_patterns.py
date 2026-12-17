@@ -344,3 +344,16 @@ def test_type_pattern_heads_check_their_member() -> None:
         "E0322",
         "matches no member",
     )
+
+
+@pytest.mark.parametrize(
+    ("body", "help_text"),
+    [
+        ("    return v\n", "Take the int32 member out with `match` or an `is int32` test"),
+        ("    let n: int32 = v\n    return n\n", "Take the int32 member out"),
+        ("    let n: int32 = 0\n    n := v\n    return n\n", "Take the int32 member out"),
+        ("    let n: bool = v\n    return 0\n", "Provide a value of type bool"),
+    ],
+)
+def test_union_used_as_a_member_suggests_match_or_is(body: str, help_text: str) -> None:
+    assert_error("fn f(v: Union[int32, string]) -> int32:\n" + body, "E0300", help_text)

@@ -55,6 +55,16 @@ def display_member(member: SemanticType) -> str:
     return "None" if member == NONE else str(member)
 
 
+def union_use_help(source: object, target: object, default: str | None) -> str | None:
+    """Suggest taking a member out when a union is used where one of its members is expected."""
+    if not isinstance(source, UnionType):
+        return default
+    wanted = target.members if isinstance(target, UnionType) else (target,)
+    if not set(wanted) <= set(source.members):
+        return default
+    return f"Take the {target} member out with `match` or an `is {target}` test"
+
+
 class UnionMemberMixin(AnalyzerBase):
     """Resolve the type in ``n: T`` and ``e is T`` against the subject's members."""
 

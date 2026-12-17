@@ -3,6 +3,7 @@
 from src.analyzer.base import AnalyzerBase
 from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ProtocolSymbol, VariableSymbol
+from src.analyzer.unions.members import union_use_help
 from src.analyzer.types import (
     ArrayType,
     ClassType,
@@ -289,7 +290,7 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
                 node,
                 TypeMismatchError,
                 code="E0300",
-                help=f"Provide a value of type {attr_type}",
+                help=union_use_help(value_type, attr_type, f"Provide a value of type {attr_type}"),
             )
         if value is not None and not synthetic_none:
             if (
