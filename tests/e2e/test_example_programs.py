@@ -83,6 +83,7 @@ EXPECTED_OUTPUTS = {
     "02-intermediate/14-match.sl": "one or two\neven in [3, 10]\nodd in [3, 10]\nother\nmatched even\n3\n",
     "02-intermediate/19-temperature-series.sl": "Alerts:\n[29, 34]\n",
     "03-advanced/15-records.sl": "Ana: 30\nBia: 0\ntrue\n",
+    "03-advanced/15e-union-members.sl": "true\n2\ntrue\ntrue\ntrue\n",
     "03-advanced/17-result-and-try.sl": (
         "quantity: 3\nerror: quantity must be positive\nerror: no room for a spare item\n"
         "finished\nquantity: 2\nfinished\nquantity: 0\n"
