@@ -8,7 +8,7 @@ from src.parser.schema import ASTDeclaration, ASTNode, ASTType
 
 class MatchCPSCodegenMixin:
     def _cps_match_statement_body(self, result, position):
-        if result.type in {ASTType.PERFORM_EXPRESSION, ASTType.CALL_EXPRESSION}:
+        if result.type in {ASTType.PERFORM_EXPRESSION, ASTType.CALL_EXPRESSION, ASTType.ASSIGNMENT_EXPRESSION}:
             return self._cps_normalize_statement(result, position) or [result]
         if self._handle_computation_is_pure(result):
             return None
