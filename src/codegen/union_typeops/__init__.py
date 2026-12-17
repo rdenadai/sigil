@@ -2,7 +2,40 @@
 
 from llvmlite import ir
 
-from src.analyzer.types import COMPLEX, FLOAT32, FLOAT64, INT8, INT32, INT64, SemanticType, UnionType, can_assign
+from src.analyzer.types import (
+    COMPLEX,
+    FLOAT32,
+    FLOAT64,
+    INT8,
+    INT32,
+    INT64,
+    GenericType,
+    OptionType,
+    RecordType,
+    SemanticType,
+    TupleType,
+    UnionType,
+    can_assign,
+)
+
+
+def union_member_inline(member: SemanticType) -> bool:
+    """Return whether a member is stored as a value after the scalar payload."""
+    return (
+        isinstance(member, (OptionType, RecordType))
+        or isinstance(member, TupleType)
+        and not member.variadic
+        or isinstance(member, GenericType)
+        and isinstance(member.base, RecordType)
+    )
+
+
+def union_inline_index(union: UnionType, member: SemanticType) -> int | None:
+    """Return the struct field holding an inline member, after the tag and scalar payload."""
+    if not union_member_inline(member):
+        return None
+    inline = [kind for kind in union.members if union_member_inline(kind)]
+    return 2 + inline.index(member)
 
 
 def union_member_for_value(source: SemanticType, target: UnionType) -> SemanticType | None:
@@ -14,11 +47,23 @@ def union_member_for_value(source: SemanticType, target: UnionType) -> SemanticT
             for kind in (INT32, INT64, FLOAT32, FLOAT64, COMPLEX)
             if kind in target.members and can_assign(kind, source)
         ),
-        None,
+        next((kind for kind in target.members if can_assign(kind, source)), None),
     )
 
 
 class UnionTypeOpsCodegenMixin:
+    def _union_member_value(self, builder, value, union, member):
+        index = union_inline_index(union, member)
+        if index is not None:
+            return builder.extract_value(value, index)
+        return self._decode_union_payload(builder, builder.extract_value(value, 1), self._llvm_type(member))
+
+    def _union_with_member(self, builder, value, union, member, member_value):
+        index = union_inline_index(union, member)
+        if index is not None:
+            return builder.insert_value(value, member_value, index)
+        return builder.insert_value(value, self._encode_union_payload(builder, member_value, member), 1)
+
     @staticmethod
     def _encode_union_payload(builder, value, kind):
         integer = ir.IntType(64)
@@ -46,7 +91,6 @@ class UnionTypeOpsCodegenMixin:
     def _map_union_value(self, value, source_type, target_type, convert):
         builder = self._builder
         tag = builder.extract_value(value, 0)
-        payload = builder.extract_value(value, 1)
         entry = builder.block
         done = builder.function.append_basic_block("union_convert_done")
         switch = builder.switch(tag, done)
@@ -56,8 +100,7 @@ class UnionTypeOpsCodegenMixin:
             block = builder.function.append_basic_block("union_convert_member")
             switch.add_case(ir.Constant(tag.type, index), block)
             builder.position_at_end(block)
-            decoded = self._decode_union_payload(builder, payload, self._llvm_type(member))
-            converted = convert(decoded, member)
+            converted = convert(self._union_member_value(builder, value, source_type, member), member)
             incoming.append((converted, builder.block))
             builder.branch(done)
         builder.position_at_end(done)
@@ -69,8 +112,7 @@ class UnionTypeOpsCodegenMixin:
     def _box_union_value(self, value, member, union):
         result = ir.Constant(self._llvm_type(union), None)
         tag = ir.Constant(ir.IntType(8), union.members.index(member))
-        payload = self._encode_union_payload(self._builder, value, member)
-        return self._builder.insert_value(self._builder.insert_value(result, tag, 0), payload, 1)
+        return self._union_with_member(self._builder, self._builder.insert_value(result, tag, 0), union, member, value)
 
     def _emit_union_type_ops(self, semantic_type):
         pointer = ir.IntType(8).as_pointer()
@@ -79,7 +121,8 @@ class UnionTypeOpsCodegenMixin:
         members = [(kind, self._llvm_type(kind), self._emit_type_ops_callbacks(kind)) for kind in semantic_type.members]
         if any(
             not isinstance(member_type, (ir.IntType, ir.PointerType, ir.FloatType, ir.DoubleType))
-            for _, member_type, _ in members
+            and not union_member_inline(kind)
+            for kind, member_type, _ in members
         ):
             raise self._error(f"TypeOps does not support '{semantic_type}' yet")
         functions = []
@@ -98,7 +141,6 @@ class UnionTypeOpsCodegenMixin:
             source_arg = function.args[1] if operation == "copy" else function.args[0]
             value = builder.load(builder.bitcast(source_arg, union_type.as_pointer()))
             tag = builder.extract_value(value, 0)
-            payload = builder.extract_value(value, 1)
             result = None if isinstance(result_type, ir.VoidType) else builder.alloca(result_type)
             if result is not None:
                 builder.store(ir.Constant(result_type, 0), result)
@@ -111,7 +153,7 @@ class UnionTypeOpsCodegenMixin:
                 switch.add_case(ir.Constant(tag.type, index), block)
                 builder.position_at_end(block)
                 slot = builder.alloca(member_type)
-                member_value = self._decode_union_payload(builder, payload, member_type)
+                member_value = self._union_member_value(builder, value, semantic_type, kind)
                 builder.store(member_value, slot)
                 encoded_slot = builder.bitcast(slot, pointer)
                 if operation == "copy":
@@ -124,9 +166,8 @@ class UnionTypeOpsCodegenMixin:
                     destination = builder.alloca(member_type)
                     builder.call(callbacks[0], (builder.bitcast(destination, pointer), encoded_slot))
                     copied = builder.load(destination)
-                    encoded = self._encode_union_payload(builder, copied, kind)
                     builder.store(
-                        builder.insert_value(value, encoded, 1),
+                        self._union_with_member(builder, value, semantic_type, kind, copied),
                         builder.bitcast(function.args[0], union_type.as_pointer()),
                     )
                 elif operation in {"retain", "release", "freeze", "hash"}:
@@ -140,10 +181,8 @@ class UnionTypeOpsCodegenMixin:
                     compare = function.append_basic_block(f"compare_{index}")
                     builder.cbranch(same_tag, compare, done)
                     builder.position_at_end(compare)
-                    other_payload = builder.extract_value(other, 1)
                     other_slot = builder.alloca(member_type)
-                    other_value = self._decode_union_payload(builder, other_payload, member_type)
-                    builder.store(other_value, other_slot)
+                    builder.store(self._union_member_value(builder, other, semantic_type, kind), other_slot)
                     equal = builder.call(callbacks[4], (encoded_slot, builder.bitcast(other_slot, pointer)))
                     builder.store(equal, result)
                 builder.branch(done)
