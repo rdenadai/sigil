@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import errno
 import json
 import subprocess
 import sys
@@ -8,6 +9,7 @@ from pathlib import Path
 import pytest
 
 import src.main as main_module
+from src import module_graph
 
 
 def test_match_branch_does_not_publish_unexecuted_assignment(tmp_path, monkeypatch, capsys):
@@ -53,6 +55,115 @@ def check_program(
     )
     assert main_module.main() == 0
     return json.loads(capsys.readouterr().out)
+
+
+def test_check_imports_std_math_without_writing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # docs/examples/02-intermediate/12b-standard-math.sl: named exports can be aliased.
+    source = tmp_path / "main.sl"
+    source.write_text("from std.math import clamp as limit\nfn main() -> None:\n    print(limit(x=7, low=0, high=5))\n")
+    assert check_program(monkeypatch, capsys, source, tmp_path / "build")["diagnostics"] == []
+    assert list(tmp_path.iterdir()) == [source]
+
+
+def test_check_reports_std_semantic_error_without_installation_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # docs/examples/02-intermediate/12b-standard-math.sl: errors name the bundled source.
+    shipped = tmp_path / "shipped"
+    shipped.mkdir()
+    (shipped / "math.sl").write_text("module std.math\nexport const invalid: int32 = 'text'\n")
+    monkeypatch.setattr(module_graph, "STD_MODULE_ROOT", shipped)
+    source = tmp_path / "main.sl"
+    source.write_text("import std.math\n")
+
+    errors = check_program(monkeypatch, capsys, source, tmp_path / "build")["diagnostics"]
+    assert len(errors) == 1
+    assert errors[0]["file"] == "<std>/math.sl"
+    assert str(shipped) not in str(errors)
+
+
+def test_check_reports_unknown_standard_module_when_local_hint_is_unavailable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # docs/examples/02-intermediate/12b-standard-math.sl: only bundled modules are searched.
+    source = tmp_path / "main.sl"
+    source.write_text("import std.unknown\n")
+    local = tmp_path.resolve() / "std/unknown.sl"
+    is_file = Path.is_file
+
+    def check_file(path: Path, *, follow_symlinks: bool = True) -> bool:
+        if path == local:
+            raise PermissionError("local path is inaccessible")
+        return is_file(path, follow_symlinks=follow_symlinks)
+
+    monkeypatch.setattr(Path, "is_file", check_file)
+    build_dir = tmp_path / "build"
+    diagnostics = check_program(monkeypatch, capsys, source, build_dir)["diagnostics"]
+
+    assert len(diagnostics) == 1
+    assert diagnostics[0]["file"] == source.name
+    assert diagnostics[0]["line"] == 1
+    assert "unknown standard module 'std.unknown'; available: std.math" in diagnostics[0]["message"]
+    assert not build_dir.exists()
+
+
+@pytest.mark.parametrize("probe", ["is_symlink", "stat"])
+def test_check_reports_std_path_errors_without_installation_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], probe: str
+) -> None:
+    # docs/examples/02-intermediate/12b-standard-math.sl: report bundled path failures at the import.
+    shipped = tmp_path / "shipped"
+    shipped.mkdir()
+    module = shipped / "math.sl"
+    module.write_text("module std.math\n")
+    monkeypatch.setattr(module_graph, "STD_MODULE_ROOT", shipped)
+    original = getattr(Path, probe)
+
+    def inspect_path(path: Path, **options):
+        if path == module:
+            raise PermissionError(errno.EACCES, "Permission denied", str(module))
+        return original(path, **options)
+
+    monkeypatch.setattr(Path, probe, inspect_path)
+    source = tmp_path / "main.sl"
+    source.write_text("import std.math\n")
+
+    diagnostics = check_program(monkeypatch, capsys, source, tmp_path / "build")["diagnostics"]
+    assert len(diagnostics) == 1
+    assert diagnostics[0]["file"] == source.name
+    assert diagnostics[0]["line"] == 1
+    assert "std.math" in diagnostics[0]["message"]
+    assert "Permission denied" in diagnostics[0]["message"]
+    assert str(shipped) not in str(diagnostics)
+
+
+def test_check_lists_only_available_standard_modules(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # docs/examples/02-intermediate/12b-standard-math.sl: the availability hint is optional.
+    shipped = tmp_path / "shipped"
+    shipped.mkdir()
+    (shipped / "math.sl").write_text("module std.math\n")
+    blocked = shipped / "blocked.sl"
+    blocked.write_text("module std.blocked\n")
+    monkeypatch.setattr(module_graph, "STD_MODULE_ROOT", shipped)
+    is_file = Path.is_file
+
+    def check_file(path: Path, *, follow_symlinks: bool = True) -> bool:
+        if path == blocked:
+            raise PermissionError(errno.EACCES, "Permission denied", str(blocked))
+        return is_file(path, follow_symlinks=follow_symlinks)
+
+    monkeypatch.setattr(Path, "is_file", check_file)
+    source = tmp_path / "main.sl"
+    source.write_text("import std.unknown\n")
+
+    diagnostics = check_program(monkeypatch, capsys, source, tmp_path / "build")["diagnostics"]
+    assert len(diagnostics) == 1
+    assert diagnostics[0]["file"] == source.name
+    assert diagnostics[0]["message"] == "unknown standard module 'std.unknown'; available: std.math"
 
 
 def test_check_rejects_forward_callable_with_imported_blocking_protocol(

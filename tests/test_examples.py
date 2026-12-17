@@ -107,7 +107,7 @@ def test_example_parses(path: Path) -> None:
 def test_example_analyzes(path: Path) -> None:
     graph = _example_graph(path)
     try:
-        analyze_module_graph(graph, path.parent.resolve())
+        analyze_module_graph(graph)
     except (SemanticError, ExceptionGroup) as errors:
         if path.relative_to(EXAMPLES_DIR).as_posix() in SEMANTIC_FAILURES and (
             isinstance(errors, SemanticError) or errors.split(SemanticError)[1] is None
@@ -119,7 +119,7 @@ def test_example_analyzes(path: Path) -> None:
 @pytest.mark.parametrize("path", _example_cases(stage="codegen"))
 def test_example_compiles_to_verified_llvm(path: Path) -> None:
     graph = _example_graph(path)
-    analyses = analyze_module_graph(graph, path.parent.resolve())
+    analyses = analyze_module_graph(graph)
     try:
         llvm_ir = compile_module_graph(graph, analyses)
     except CodegenError as error:

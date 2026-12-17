@@ -34,7 +34,7 @@ def test_function_integer_isolation_does_not_rescan_globals(tmp_path, monkeypatc
         ast = Parser(Lexer(filename=entry.name, lines=source.splitlines()).tokenize()).parse()
         graph = load_module_graph(entry, ast, 10 * 1024 * 1024)
         scanned = 0
-        symbols = analyze_module_graph(graph, tmp_path)[graph.root_name]["symbols"]
+        symbols = analyze_module_graph(graph)[graph.root_name]["symbols"]
         assert all(symbols[f"size{i}"].compile_time_integer == i for i in range(width))
         return scanned
 
