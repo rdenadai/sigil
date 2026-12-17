@@ -107,6 +107,7 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
                 return node
             if not isinstance(symbol, ModuleSymbol):
                 member.metadata["receiver_type"] = symbol.type
+                member.metadata["receiver_symbol"] = symbol
                 self._visit_ClassMemberAccess(member)
                 node.metadata["module_value_access"] = member
                 node.metadata["module_value_symbol"] = symbol
@@ -262,6 +263,7 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
             attribute_type = self._substitute_type(attribute.type, bindings)
             if member.children:
                 member.metadata["receiver_type"] = attribute_type
+                member.metadata["receiver_symbol"] = attribute
                 self._safe_visit(member)
                 attribute_type = self._node_type(member)
             self._record_type(member, attribute_type)
@@ -304,6 +306,7 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
             attribute_type = self._substitute_type(attribute.type, bindings)
             if member.children:
                 member.metadata["receiver_type"] = attribute_type
+                member.metadata["receiver_symbol"] = attribute
                 self._safe_visit(member)
                 attribute_type = self._node_type(member)
             self._record_type(member, attribute_type)
@@ -340,6 +343,7 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
                 return self._call_indexed_junction_field(node, member)
             if member.children:
                 member.metadata["receiver_type"] = attribute_type
+                member.metadata["receiver_symbol"] = attribute
                 self._safe_visit(member)
                 attribute_type = self._node_type(member)
             self._record_type(member, attribute_type)
@@ -405,6 +409,7 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
         attribute_type = self._member_type(class_symbol, receiver_type, member_name)
         if member.children:
             member.metadata["receiver_type"] = attribute_type
+            member.metadata["receiver_symbol"] = attribute
             self._safe_visit(member)
             attribute_type = self._node_type(member)
         self._record_type(member, attribute_type)

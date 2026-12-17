@@ -134,10 +134,7 @@ class JunctionCodegenMixin(JunctionMemberWriteCodegenMixin, JunctionOperatorCode
             else:
                 self._locals[name] = previous_slot
                 self._local_semantic_types[name] = previous_type
-        leaf = source_node
-        while leaf.type == ASTType.CLASS_MEMBER_ACCESS and leaf.children:
-            leaf = leaf.children[0]
-        if leaf.type == ASTType.CALL_EXPRESSION or self._junction_member_expression_owned(source_node):
+        if not self._junction_expression_is_borrowed(source_node):
             if not any(value is source for value, _ in getattr(self, "_expression_temporaries", ())):
                 self._track_expression_temporary(source, source_type)
         if self._member_access_returns_call(node):

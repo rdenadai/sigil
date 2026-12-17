@@ -216,6 +216,7 @@ class DestructuringAnalyzerMixin:
                 value=value.value if pattern.type == ASTType.IDENTIFIER_PATTERN else None,
                 compile_time_integer=constants.get(name),
                 is_mutable=not node.metadata.get("is_const", False),
+                is_const=node.metadata.get("is_const", False),
                 is_initialized=True,
             )
             if not self._function_return_types:

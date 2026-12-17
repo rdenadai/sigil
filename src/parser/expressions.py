@@ -67,9 +67,6 @@ class ExpressionParserMixin(PrimaryExpressionParserMixin):
             if (current := self._current_token()) and current.type == TokenOperator.SAFE_DOT:
                 node = self._safe_member_expression(node)  # type: ignore[attr-defined]
                 continue
-            last_member = node
-            while last_member.type == ASTType.CLASS_MEMBER_ACCESS and last_member.children:
-                last_member = last_member.children[0]
             if token := self._accept({TokenDelimiter.LBRACKET}):
                 index = self._expression()
                 self._match({TokenDelimiter.RBRACKET})
@@ -90,22 +87,7 @@ class ExpressionParserMixin(PrimaryExpressionParserMixin):
                     metadata={"junction_callable_receiver_expression": node},
                 )
                 continue
-            if (
-                (current := self._current_token())
-                and current.type == TokenDelimiter.DOT
-                and (
-                    node.type
-                    in {
-                        ASTType.JUNCTION_LITERAL,
-                        ASTType.INDEX_EXPRESSION,
-                        ASTType.CALL_EXPRESSION,
-                        ASTType.COALESCE_EXPRESSION,
-                    }
-                    or last_member.type == ASTType.CALL_EXPRESSION
-                    or node.metadata.get("junction_receiver_expression")
-                )
-            ):
-                self._match({TokenDelimiter.DOT})
+            if self._accept({TokenDelimiter.DOT}):
                 member = self._match({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER} | TYPE_ANNOTATIONS)
                 type_arguments: tuple[ASTNode, ...] = ()
                 if (current := self._current_token()) and current.type == TokenDelimiter.LBRACKET:

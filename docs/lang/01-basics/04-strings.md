@@ -62,13 +62,11 @@ an `Option`: the position in characters, or `None` when the text does not occur.
 fn main() -> None:
     let line: string = ' ana, bia '
     let names: list[string] = line.trim().split(', ')
-    let dash: string = '-'
-    print(dash.join(names))
+    print('-'.join(names))
     print(line.find('bia') ?? -1)
 ```
 
-This prints `ana-bia` and `6`. `join` is a method of the separator. Give the
-separator a name first, because a method cannot follow a literal directly. Calls
+This prints `ana-bia` and `6`. `join` is a method of the separator. Calls
 to `split` and `replace` with an empty separator or an empty `old` stop the
 program. See
 [`05b-string-methods.sl`](../../examples/01-basics/05b-string-methods.sl).

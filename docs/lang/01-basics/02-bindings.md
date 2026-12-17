@@ -18,6 +18,13 @@ Constants communicate intent and cannot be reassigned. Scope follows the
 containing function or block. See
 [`02-variables.sl`](../../examples/01-basics/02-variables.sl).
 
+A constant array, list, set or map also keeps its content: a method that changes
+it, such as `append`, does not compile when called on the constant. The same
+applies to a `const` field of a class and to the fields of a record. Another
+name for the same collection can still change it, for example a parameter of a
+function that receives it. A constant that holds a class object only fixes the
+name; the fields of the class follow their own declarations.
+
 `let` bindings are assignable in current programs; `const` expresses a value
 that must not be reassigned. Scalar `:=` is an expression; destructuring `:=`
 is a statement. Reassigning a value with an incompatible type is rejected

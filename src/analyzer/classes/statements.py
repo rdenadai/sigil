@@ -311,6 +311,7 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
             attr_type,
             value=value.value if value is not None else None,
             is_mutable=not declaration.is_const,
+            is_const=declaration.is_const,
             is_initialized=value is not None and not synthetic_none,
             is_pub=declaration.is_pub,
             initializer_effects=initializer_effects,

@@ -320,6 +320,11 @@ class AnalyzerBase(NodeVisitor):
                 body_type = body_types.get(id(body_node), self.node_types.get(id(body_node)))
                 if body_type is not None:
                     self._validate_complex_collection_types(self._substitute_type(body_type, body_bindings), call_node)
+                if (check := body_node.metadata.get("deferred_element_check")) is not None:
+                    method, element = check
+                    element = self._substitute_type(element, body_bindings)  # type: ignore[attr-defined]
+                    if not isinstance(element, TypeParameterType):
+                        self._check_member_element(method, element, call_node)  # type: ignore[attr-defined]
                 print_type = body_node.metadata.get("deferred_print_argument_type")
                 if print_type is not None:
                     self._validate_print_argument_type(self._substitute_type(print_type, body_bindings), call_node)  # type: ignore[attr-defined]
@@ -358,6 +363,8 @@ class AnalyzerBase(NodeVisitor):
                             target_declaration, nested_bindings, call_node, seen_specializations, active_depths
                         )
                 pending_nodes.extend((child, body_bindings) for child in body_node.children)
+                if isinstance(body_node.value, ASTNode):
+                    pending_nodes.append((body_node.value, body_bindings))
         finally:
             active.pop()
             if not active:

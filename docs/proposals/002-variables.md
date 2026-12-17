@@ -68,6 +68,11 @@ length := 3
 - A missing initializer is syntactically accepted by the current parser, even
   though the normative EBNF presents `=` as required.
 - A missing type after `:` is a parse error.
+- A method that changes an array, list, set or map is rejected when the receiver
+  is a `const` binding, a `const` class field or a record field. The check looks
+  at the name that the call uses: an alias declared with `let`, or a parameter,
+  can still change the same collection.
+- A `const` binding of a class object only fixes the name.
 - `_` is a pipe placeholder, not a valid type annotation.
 - Assignment to a literal or other non-target expression is rejected.
 

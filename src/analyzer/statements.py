@@ -212,6 +212,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             value=value.value,
             compile_time_integer=compile_time_integer,
             is_mutable=is_mutable,
+            is_const=not is_mutable,
             is_initialized=True,
             callable_target=callable_target if not is_mutable and isinstance(callable_target, FunctionSymbol) else None,
         )

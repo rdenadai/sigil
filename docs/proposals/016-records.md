@@ -70,8 +70,9 @@ row types.
 The parser, analyzer, and native code generator support records, defaults,
 generic specialization, field access, field-only protocol witnesses,
 immutability, and structural equality. A record protocol witness reads boxed
-fields; writes trap because records are immutable. Records are hashable only
-when every field is hashable. Methods, inheritance, protocol witnesses with
+fields; writes trap because records are immutable. A method that changes a collection
+does not compile on a record field, and traps when called through an alias of the
+field. Records are hashable only when every field is hashable. Methods, inheritance, protocol witnesses with
 methods, and recursive layouts remain deferred.
 
 ## Edge cases

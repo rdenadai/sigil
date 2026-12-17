@@ -25,6 +25,7 @@ from src.analyzer.types import (
     OptionType,
     PrimitiveType,
     SemanticType,
+    TypeParameterType,
 )
 from src.parser.schema import ASTNode, ASTType
 
@@ -127,17 +128,19 @@ class BuiltinMemberAnalyzerMixin:
         if signature is None:
             return self._raise_error(f"Unknown {owner} member '{member.value}'", member)
         self._visit_member_arguments(member, dict(zip(signature.parameter_names, signature.parameters, strict=True)))
-        if isinstance(receiver_type, (ArrayType, CollectionType)) and (
-            signature.name in {"array.contains", "list.contains"}
-            and not isinstance(receiver_type.element, (PrimitiveType, ClassType))
-            or signature.name == "list.sort"
-            and receiver_type.element not in SORTABLE_ELEMENTS
-        ):
-            self._raise_error(
-                f"{signature.name} does not support element type {receiver_type.element}", member, TypeMismatchError
-            )
-        if signature.name == "array.set" and isinstance(receiver, VariableSymbol) and not receiver.is_mutable:
-            self._raise_error(f"Cannot mutate constant array '{node.value}'", node)
+        if isinstance(receiver_type, (ArrayType, CollectionType)) and signature.name in {
+            "array.contains",
+            "list.contains",
+            "list.sort",
+        }:
+            if isinstance(receiver_type.element, TypeParameterType):
+                member.metadata["deferred_element_check"] = signature.name, receiver_type.element
+            else:
+                self._check_member_element(signature.name, receiver_type.element, member)
+        source = node.metadata.get("receiver_symbol", receiver)
+        if member.value in MUTATING_METHODS and isinstance(source, VariableSymbol) and source.is_const:
+            kind = str(receiver_type).partition("[")[0]
+            self._raise_error(f"Cannot mutate constant {kind} '{source.name}'", node)
         if signature.parameters or any(child.type == ASTType.SPREAD_EXPRESSION for child in member.children):
             self._check_call(member, signature, bound=False)
         elif member.children:
@@ -146,6 +149,13 @@ class BuiltinMemberAnalyzerMixin:
         self._record_type(member, signature.returns)
         self._record_type(node, signature.returns)
         return node
+
+    def _check_member_element(self: Any, method: str, element: SemanticType, node: ASTNode) -> None:
+        supported = (
+            element in SORTABLE_ELEMENTS if method == "list.sort" else isinstance(element, (PrimitiveType, ClassType))
+        )
+        if not supported:
+            self._raise_error(f"{method} does not support element type {element}", node, TypeMismatchError)
 
     def _visit_member_arguments(self: Any, member: ASTNode, kinds: dict[str, SemanticType]) -> None:
         """Visit the arguments of a collection member with the types it stores."""

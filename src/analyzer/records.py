@@ -135,6 +135,7 @@ class RecordAnalyzerMixin:
                     field_type,
                     value=default.value if default is not None else None,
                     is_mutable=False,
+                    is_const=True,
                     is_initialized=default is not None,
                     initializer_effects=initializer_effects,
                 )

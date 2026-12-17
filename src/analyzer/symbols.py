@@ -33,6 +33,7 @@ class VariableSymbol(Symbol):
     value: Any = None
     compile_time_integer: int | None = None
     is_mutable: bool = False
+    is_const: bool = False
     is_initialized: bool = False
     is_pub: bool = False
     initializer_effects: frozenset[str] = frozenset()
