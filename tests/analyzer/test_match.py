@@ -698,3 +698,16 @@ fn main() -> int32:
     with pytest.raises(ExceptionGroup) as error:
         SemanticAnalyzer(ast).analyze()
     assert any("Record rest requires a record subject" in str(item) for item in error.value.exceptions)
+
+
+@pytest.mark.parametrize(
+    ("arms", "message"),
+    [
+        ("        1 => 'one'\n", "must end with a bare '_' wildcard arm"),
+        ("        1 => 'one'\n        _ if false => 'other'\n", "must be unguarded"),
+    ],
+)
+def test_analyzer_requires_final_catch_all_for_plain_subjects(arms: str, message: str) -> None:
+    with pytest.raises(ExceptionGroup) as error:
+        analyze("fn main() -> None:\n    let value = 1\n    let out = match value:\n" + arms + "    print(out)\n")
+    assert any(message in str(item) for item in error.value.exceptions)

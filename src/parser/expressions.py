@@ -207,10 +207,42 @@ class ExpressionParserMixin(PrimaryExpressionParserMixin):
             )
         return node
 
+    def _starts_type_test_operand(self) -> bool:
+        """Report whether the operand after ``is`` is written as a type.
+
+        Type keywords other than ``None`` start a type, as do ``Union[...]`` and
+        junction types. A capitalized name applied to type arguments, such as
+        ``Option[int32]`` or ``Box[string]``, is a type when the arguments parse
+        as types. A bare name stays an expression; the analyzer reads it as a
+        type when it resolves to one.
+        """
+        token = self._current_token()
+        following = self._next_token()
+        if token is None:
+            return False
+        if token.type in TYPE_ANNOTATIONS:
+            return token.type != TokenAnnotationTypes.NONE
+        if token.type == TokenKeyword.UNION:
+            return True
+        if token.type in {TokenKeyword.ANY, TokenKeyword.ALL, TokenIdentifier.IDENTIFIER}:
+            if following is None or following.type != TokenDelimiter.LBRACKET:
+                return False
+            if token.type == TokenIdentifier.IDENTIFIER and not str(token.value)[:1].isupper():
+                return False
+            position = self.pos
+            try:
+                self._parse_type(allow_effects=False)  # type: ignore[attr-defined]
+            except ParserError:
+                return False
+            finally:
+                self.pos = position
+            return True
+        return False
+
     def _comparison_expression(self) -> ASTNode:
         """Parses comparison operators."""
         operands = [self._bitwise_or_expression()]
-        operators = []
+        operators: list[object] = []
         operator_tokens = []
 
         while True:
@@ -238,6 +270,19 @@ class ExpressionParserMixin(PrimaryExpressionParserMixin):
                 operator = token.type
             else:
                 break
+            if operator in {"is not", TokenKeyword.IS} and self._starts_type_test_operand():
+                if operators:
+                    raise ParserError(
+                        "A type test cannot be chained", str(token.type), token.value, token.line, token.column
+                    )
+                test_type = self._parse_type(allow_effects=False)  # type: ignore[attr-defined]
+                return ASTNode(
+                    type=ASTType.TYPE_TEST,
+                    value="is not" if operator == "is not" else "is",
+                    children=operands,
+                    token=token,
+                    metadata={"test_type": test_type},
+                )
             right = self._bitwise_or_expression()
             operands.append(right)
             operators.append(operator)

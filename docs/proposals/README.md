@@ -99,7 +99,7 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [040](040-concurrent-executor-and-async-io.md) | Concurrent Executor and Async I/O | proposed | 2026-10-08 |  |  | |
 | [041](041-generators-and-yield.md) | Generators and Yield | proposed | 2026-10-08 |  |  | |
 | [042](042-standard-library-modules.md) | Standard Library Modules | partial | 2026-12-16 | 2026-12-17 |  | |
-| [043](043-union-type-patterns.md) | Union Type Patterns | accepted | 2026-12-17 | 2026-12-17 |  | |
+| [043](043-union-type-patterns.md) | Union Type Patterns | implemented | 2026-12-17 | 2026-12-17 | 2026-12-17 | |
 
 ## Implementation order for effects and async
 

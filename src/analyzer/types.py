@@ -533,6 +533,20 @@ def can_cast(source: SemanticType, target: SemanticType) -> bool:
     return False
 
 
+def union_member_for_value(source: SemanticType, target: UnionType) -> SemanticType | None:
+    """Return the member a value converts into: its own type, the first numeric widening, else the first fit."""
+    if source in target.members:
+        return source
+    return next(
+        (
+            kind
+            for kind in (INT32, INT64, FLOAT32, FLOAT64, COMPLEX)
+            if kind in target.members and can_assign(kind, source)
+        ),
+        next((kind for kind in target.members if can_assign(kind, source)), None),
+    )
+
+
 def common_type(left: SemanticType, right: SemanticType) -> SemanticType:
     """Return a common type for branches or ``Unknown`` when unavailable."""
     if isinstance(left, UnknownType):
@@ -587,6 +601,7 @@ __all__ = [
     "SemanticType",
     "UNKNOWN",
     "UnionType",
+    "union_member_for_value",
     "TupleType",
     "TypeParameterType",
     "UnknownType",

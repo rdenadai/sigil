@@ -4,19 +4,18 @@ from llvmlite import ir
 
 from src.analyzer.types import (
     COMPLEX,
-    FLOAT32,
-    FLOAT64,
     INT8,
     INT32,
-    INT64,
     GenericType,
     OptionType,
     RecordType,
     SemanticType,
     TupleType,
     UnionType,
-    can_assign,
+    union_member_for_value,
 )
+
+__all__ = ["UnionTypeOpsCodegenMixin", "union_inline_index", "union_member_for_value", "union_member_inline"]
 
 
 def union_member_inline(member: SemanticType) -> bool:
@@ -37,19 +36,6 @@ def union_inline_index(union: UnionType, member: SemanticType) -> int | None:
         return None
     inline = [kind for kind in union.members if union_member_inline(kind)]
     return 2 + inline.index(member)
-
-
-def union_member_for_value(source: SemanticType, target: UnionType) -> SemanticType | None:
-    if source in target.members:
-        return source
-    return next(
-        (
-            kind
-            for kind in (INT32, INT64, FLOAT32, FLOAT64, COMPLEX)
-            if kind in target.members and can_assign(kind, source)
-        ),
-        next((kind for kind in target.members if can_assign(kind, source)), None),
-    )
 
 
 class UnionTypeOpsCodegenMixin:
