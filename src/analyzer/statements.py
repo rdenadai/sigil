@@ -684,12 +684,60 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             )
         if node.type != ASTType.CONDITIONAL_STATEMENT:
             if node.type == ASTType.LOOP_STATEMENT and node.value is None:
-                return self._block_guarantees_return(node.children)
+                return not node.metadata["loop_can_break"] and self._block_guarantees_return(node.children)
             return False
         branches = node.children
         if not branches or branches[-1].type != ASTType.ELSE_STATEMENT:
             return False
         return all(self._block_guarantees_return(branch.children) for branch in branches)
+
+    def _loop_body_exits(self, statements: list[ASTNode]) -> set[str | None]:
+        """Collect reachable exits from a block; None means the next statement can run."""
+        exits: set[str | None] = {None}
+        for statement in statements:
+            if None not in exits:
+                break
+            exits.remove(None)
+            exits.update(self._loop_statement_exits(statement))
+        return exits
+
+    def _loop_statement_exits(self, node: ASTNode) -> set[str | None]:
+        if node.type in {
+            ASTType.BREAK_STATEMENT,
+            ASTType.CONTINUE_STATEMENT,
+            ASTType.RETURN_STATEMENT,
+            ASTType.ABORT_EXPRESSION,
+        }:
+            return {node.type}
+        if node.type == ASTType.CONDITIONAL_STATEMENT:
+            exits: set[str | None] = set()
+            for branch in node.children:
+                condition = branch.value
+                if condition is not None and condition.type == ASTType.BOOLEAN_LITERAL:
+                    if str(condition.value).lower() == "false":
+                        continue
+                exits.update(self._loop_body_exits(branch.children))
+                if branch.type == ASTType.ELSE_STATEMENT or (
+                    condition is not None and condition.type == ASTType.BOOLEAN_LITERAL
+                ):
+                    return exits
+            return exits | {None}
+        if node.type == ASTType.TRY_STATEMENT:
+            exits = self._loop_body_exits(node.value)
+            for clause in node.children:
+                clause_exits = self._loop_body_exits(clause.children)
+                if clause.type == ASTType.FINALLY_CLAUSE:
+                    if None not in clause_exits:
+                        return clause_exits
+                    clause_exits.remove(None)
+                exits.update(clause_exits)
+            return exits
+        if node.type == ASTType.MATCH_STATEMENT:
+            return set().union(*(self._loop_statement_exits(arm.children[-1]) for arm in node.children))
+        if node.type == ASTType.LOOP_STATEMENT and node.value is None and not node.metadata["loop_can_break"]:
+            return set()
+        # A break in a nested loop belongs to that loop.
+        return {None}
 
     def _visit_TryStatement(self, node: ASTNode) -> None:
         """Analyze protected, catch, and finally blocks in separate scopes."""
@@ -1019,6 +1067,8 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
         self._loop_depth += 1
         try:
             self._visit_scoped_children(node.children)
+            if node.value is None:
+                node.metadata["loop_can_break"] = ASTType.BREAK_STATEMENT in self._loop_body_exits(node.children)
         finally:
             self._loop_depth -= 1
             for index, symbol in enumerate(symbols):

@@ -252,15 +252,14 @@ class StatementParserMixin(DeclarationStatementParserMixin, MatchParserMixin):
             outer_depth = self._indentation_depth()
             try:
                 self._match({TokenKeyword.LOOP})
-                condition = None
-                if self._current_token() and self._current_token().type != TokenDelimiter.COLON:
-                    condition = self._expression()
+                current = self._current_token()
+                loop_condition = self._expression() if current and current.type != TokenDelimiter.COLON else None
                 self._match({TokenDelimiter.COLON})
                 body = self._get_wrapped_block()
             except ParserError:
                 self._synchronize_nested_block(outer_depth)
                 raise
-            return ASTNode(type=ASTType.LOOP_STATEMENT, value=condition, children=body, token=token)
+            return ASTNode(type=ASTType.LOOP_STATEMENT, value=loop_condition, children=body, token=token)
 
         if token.type == TokenKeyword.FOR:
             outer_depth = self._indentation_depth()

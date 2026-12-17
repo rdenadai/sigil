@@ -280,7 +280,7 @@ class AssignmentsCodegenMixin:
             else self._llvm_type(declared_type, length=length)
         )
         if not managed_slot:
-            slot = self._builder.alloca(llvm_type, name=declaration.name)
+            slot = self._entry_alloca(llvm_type, declaration.name, zero_initialize=False)
         self._builder.store(value, slot)
         self._locals[declaration.name] = slot
         self._local_semantic_types[declaration.name] = declared_type

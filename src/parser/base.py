@@ -6,7 +6,7 @@ mixins compose on top of it; the public ``Parser`` class inherits from
 all three.
 """
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from src.lexer import (
     Token,
@@ -17,7 +17,7 @@ from src.lexer import (
     TokenKeyword,
     TokenLiteral,
 )
-from src.parser.schema import ASTType, ParserError
+from src.parser.schema import ASTNode, ASTType, ParserError
 
 
 class ParserBase:
@@ -27,6 +27,47 @@ class ParserBase:
     composed at runtime via multiple inheritance; the public ``Parser``
     wires the mixins together.
     """
+
+    if TYPE_CHECKING:
+        # Grammar hooks supplied by the composed parser.
+        def _expression(self) -> ASTNode:
+            raise NotImplementedError
+
+        def _unary(self) -> ASTNode:
+            raise NotImplementedError
+
+        def _match_expression(self) -> ASTNode:
+            raise NotImplementedError
+
+        def _try_expression(self) -> ASTNode:
+            raise NotImplementedError
+
+        def _perform_expression(self) -> ASTNode:
+            raise NotImplementedError
+
+        def _handler_expression(self) -> ASTNode:
+            raise NotImplementedError
+
+        def _effect_action(self) -> ASTNode:
+            raise NotImplementedError
+
+        def _parse_type_arguments(self) -> tuple[ASTNode, ...]:
+            raise NotImplementedError
+
+        def _looks_like_direct_type_application(self) -> bool:
+            raise NotImplementedError
+
+        def _looks_like_explicit_application(self) -> bool:
+            raise NotImplementedError
+
+        def _looks_like_multiple_type_arguments(self) -> bool:
+            raise NotImplementedError
+
+        def _looks_like_type_arguments(self) -> bool:
+            raise NotImplementedError
+
+        def _looks_like_valid_type_application(self) -> bool:
+            raise NotImplementedError
 
     def __init__(self, tokens: list[Token]):
         self.tokens = tokens

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import overload
+
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.symbols import ClassSymbol, ProtocolSymbol
 from src.analyzer.types import (
@@ -178,7 +180,14 @@ class GenericAnalyzerMixin:
         bindings = {name: self._type_from_ast(item) for name, item in zip(names, explicit_nodes, strict=True)}
         return self._substitute_type(signature, bindings)
 
-    def _specialize_call(self, node: ASTNode, signature: FunctionType, symbol: object) -> FunctionType:
+    def _specialize_call(
+        self,
+        node: ASTNode,
+        signature: FunctionType,
+        symbol: object,
+        *,
+        receiver_bindings: dict[str, SemanticType] | None = None,
+    ) -> FunctionType:
         type_parameters = getattr(symbol, "type_parameters", ())
         explicit_nodes = node.metadata.get("type_arguments", ())
         if explicit_nodes and len(explicit_nodes) != len(type_parameters):
@@ -216,7 +225,10 @@ class GenericAnalyzerMixin:
         self._validate_complex_collection_types(specialized.returns, node)
         declaration = getattr(symbol, "declaration", None)
         if isinstance(declaration, ASTNode):
-            self._deferred_generic_collection_checks.append((declaration, dict(bindings), node))
+            body_bindings = {**(receiver_bindings or {}), **bindings}
+            self._deferred_generic_collection_checks.append((declaration, body_bindings, node))
+            if receiver_bindings is not None:
+                node.metadata["specialized_method_body"] = (declaration, body_bindings)
         node.metadata["resolved_type_arguments"] = tuple(bindings[name] for name in type_parameters)
         node.metadata["specialized_signature"] = specialized
         return specialized
@@ -366,7 +378,7 @@ class GenericAnalyzerMixin:
             if argument.type == ASTType.SPREAD_EXPRESSION:
                 previous = self._expected_expression_type
                 source = argument.children[0]
-                self._expected_expression_type: SemanticType | None = (
+                self._expected_expression_type = (
                     TupleType(tuple(parameters[position : position + len(source.children)]))
                     if source.type == ASTType.TUPLE_LITERAL
                     else None
@@ -600,4 +612,14 @@ class GenericAnalyzerMixin:
                 self._infer_type_arguments(left, right, bindings, node, error_code=error_code)
             self._infer_type_arguments(expected.returns, actual.returns, bindings, node, error_code=error_code)
 
-    _substitute_type = staticmethod(substitute_type)
+    @overload
+    @staticmethod
+    def _substitute_type(semantic_type: FunctionType, bindings: dict[str, SemanticType]) -> FunctionType: ...
+
+    @overload
+    @staticmethod
+    def _substitute_type(semantic_type: SemanticType, bindings: dict[str, SemanticType]) -> SemanticType: ...
+
+    @staticmethod
+    def _substitute_type(semantic_type: SemanticType, bindings: dict[str, SemanticType]) -> SemanticType:
+        return substitute_type(semantic_type, bindings)

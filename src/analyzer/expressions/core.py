@@ -220,6 +220,8 @@ class ExpressionAnalyzerMixin(
                     self._pop_type_parameters()
                 self._validate_type_parameter_bounds(symbol, bindings, node)
                 signature = self._substitute_type(symbol.type, bindings)
+                if isinstance(symbol.declaration, ASTNode):
+                    self._deferred_generic_collection_checks.append((symbol.declaration, bindings, node))
                 node.metadata["resolved_type_arguments"] = tuple(bindings[name] for name in symbol.type_parameters)
                 node.metadata["specialized_signature"] = signature
                 self._record_type(node, signature)
@@ -600,7 +602,7 @@ class ExpressionAnalyzerMixin(
             number = self._constant_integer(right)
             constant_narrowing = number is not None
             if constant_narrowing:
-                self._validate_literal_range(symbol.type, right, node)
+                self._validate_literal_range(symbol.type, right, node)  # type: ignore[attr-defined]
                 if assignment_operator in {"=", ":="}:
                     constant_narrowing = self._fold_integer(right, symbol.type)
         if not self._is_assignable(symbol.type, assigned_type, node) and not constant_narrowing:
@@ -791,18 +793,10 @@ class ExpressionAnalyzerMixin(
 
         if name == "print":
             argument_type = types[0]
-            if (
-                not isinstance(argument_type, (JunctionType, UnknownType))
-                and builtin_print_suffix(argument_type) is None
-                and not self._contains_type_parameter(argument_type)
-                and self._unbound_associated_type(argument_type) is None
+            if not isinstance(argument_type, JunctionType) and self._validate_print_argument_type(
+                argument_type, arguments[0]
             ):
-                self._raise_error(
-                    f"print does not support argument type '{argument_type}'",
-                    arguments[0],
-                    TypeMismatchError,
-                    code="E0307",
-                )
+                node.metadata["deferred_print_argument_type"] = argument_type
             return
         if name == "len":
             if types and not isinstance(types[0], (ArrayType, CollectionType, MapType)) and types[0] != STRING:
@@ -822,6 +816,22 @@ class ExpressionAnalyzerMixin(
                 self._raise_error(f"{name} expects numeric arguments", node)
             if len(types) == 2 and types[0] != types[1]:
                 self._raise_error(f"{name} expects arguments with the same type", node)
+
+    def _validate_print_argument_type(self, argument_type: SemanticType, node: ASTNode) -> bool:
+        """Check a print argument, or return True when its type depends on specialization."""
+        if isinstance(argument_type, UnknownType) or builtin_print_suffix(argument_type) is not None:
+            return False
+        if self._contains_type_parameter(argument_type) or self._unbound_associated_type(argument_type) is not None:
+            return True
+        if isinstance(argument_type, JunctionType):
+            if self._junction_printable(argument_type):  # type: ignore[attr-defined]
+                return False
+            self._raise_error(
+                f"print does not support junction member type in '{argument_type}'", node, TypeMismatchError
+            )
+        self._raise_error(
+            f"print does not support argument type '{argument_type}'", node, TypeMismatchError, code="E0307"
+        )
 
     def _resolves_to_receiver(self, name: object) -> bool:
         """Check whether a referenced local is an alias of the current receiver."""
