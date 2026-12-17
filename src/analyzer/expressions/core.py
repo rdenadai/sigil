@@ -440,6 +440,10 @@ class ExpressionAnalyzerMixin(
             self._checking_assignment_target = True
             self._safe_visit(left)
             self._checking_assignment_target = previous_target
+            if id(left) in self._error_nodes:
+                # The target already reported its error; checking it again would repeat it.
+                self._record_type(node, self._node_type(left))
+                return node
             if left.metadata.get("module_member"):
                 symbol = left.metadata.get("resolved_symbol")
                 member_name = str(left.children[0].value)

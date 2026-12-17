@@ -625,7 +625,7 @@ def test_check_text_adds_record_field_note_and_help(
     assert "= help: Pass a value of type int32" in rendered
 
 
-def test_check_json_codes_unknown_record_field_assignment(
+def test_check_json_reports_unknown_record_field_assignment_once(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     source = tmp_path / "bad.sl"
@@ -634,7 +634,9 @@ def test_check_json_codes_unknown_record_field_assignment(
     assert run_main(monkeypatch, str(source), "--check", "--format=json") == 0
 
     payload = json.loads(capsys.readouterr().out)
-    assert {diagnostic["code"] for diagnostic in payload["diagnostics"]} == {"E0308"}
+    assert [(item["code"], item["message"]) for item in payload["diagnostics"]] == [
+        ("E0308", "Unknown member 'z' on 'Point'")
+    ]
 
 
 def test_check_text_adds_super_argument_help(
