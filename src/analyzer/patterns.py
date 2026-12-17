@@ -44,15 +44,18 @@ class PatternAnalyzerMixin(AnalyzerBase):
         before = [symbol.compile_time_integer for symbol in written]
         fallthrough = before.copy()
         outcomes = []
+        coverage = self._start_member_coverage(subject_type)  # type: ignore[attr-defined]
         for arm in node.children:
             for symbol, value in zip(written, fallthrough, strict=True):
                 self._set_compile_time_integer(symbol, value)
             previous_scope = self.current_scope
             self._enter_scope()
             pattern = arm.children[0]
-            if previous_irrefutable:
+            if previous_irrefutable and coverage is None:
                 self._raise_error("Match arm is unreachable after an irrefutable pattern", pattern)
             bindings = self._analyze_pattern(pattern, subject_type)
+            if coverage is not None:
+                self._cover_match_arm(coverage, arm)  # type: ignore[attr-defined]
             for name, binding_type in bindings.items():
                 self.current_scope.define(
                     name,
@@ -82,7 +85,10 @@ class PatternAnalyzerMixin(AnalyzerBase):
             self._set_compile_time_integer(
                 symbol, values[0] if values and all(value == values[0] for value in values) else None
             )
-        self._check_final_catch_all(node, previous_irrefutable)
+        if coverage is not None:
+            self._finish_member_coverage(coverage, node, subject_type)  # type: ignore[attr-defined]
+        elif not isinstance(subject_type, UnknownType):
+            self._check_final_catch_all(node, previous_irrefutable)
         if expression and result_types:
             result_type = result_types[0]
             for candidate in result_types[1:]:

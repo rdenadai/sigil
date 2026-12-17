@@ -284,7 +284,7 @@ class ExpressionAnalyzerMixin(
             node,
             TypeMismatchError,
             code="E0300",
-            help="Compare with None or another value; type tests are not supported yet",
+            help="Write the value on the left, as in `value is Type`",
         )
         self._record_type(node, BOOL)
         return True
