@@ -155,3 +155,26 @@ fn main() -> None:
     assert ast["body"][0].children[0].value.fn.effects == ("IO",)
     assert ast["body"][1].children[0].value.fn.effects == ("IO",)
     assert ast["body"][2].children[0].children[0].value.effects == ("IO",)
+
+
+def test_perform_in_template_interpolation(parse: Callable[[str], dict[str, Any]]) -> None:
+    # docs/examples/04-expert/20-effects.sl: an interpolation accepts any expression, including `perform`.
+    ast = parse("fn main() -> None:\n    let text = `a{perform Choice.pick()}b`\n")
+    template = ast["body"][0].children[0].children[0]
+    assert template.type == ASTType.STRING_TEMPLATE
+    assert [part.type for part in template.children] == [
+        ASTType.STRING_LITERAL,
+        ASTType.PERFORM_EXPRESSION,
+        ASTType.STRING_LITERAL,
+    ]
+
+
+def test_resume_in_template_interpolation(parse: Callable[[str], dict[str, Any]]) -> None:
+    # docs/examples/04-expert/20-effects.sl: a clause may interpolate the value of a `resume`.
+    ast = parse("fn main() -> None:\n    let text = `a{resume 1}b`\n")
+    template = ast["body"][0].children[0].children[0]
+    assert [part.type for part in template.children] == [
+        ASTType.STRING_LITERAL,
+        ASTType.RESUME_EXPRESSION,
+        ASTType.STRING_LITERAL,
+    ]

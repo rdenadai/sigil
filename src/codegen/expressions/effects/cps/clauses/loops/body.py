@@ -96,6 +96,10 @@ class ClauseLoopBodyCPSCodegenMixin(ClauseLoopSupportCPSCodegenMixin):
                 self._builder.position_at_end(merge)
                 emit_steps(remaining, target, suffix, owned, scope_start)
                 return
+            if self._cps_clause_returned_resume(child):
+                # The staged return releases the scope's values and leaves the loop.
+                suspend([child], owned)
+                return
             if child.type in {ASTType.BREAK_STATEMENT, ASTType.CONTINUE_STATEMENT}:
                 release_owned(owned)
                 self._builder.branch(done if child.type == ASTType.BREAK_STATEMENT else advance)
@@ -134,6 +138,37 @@ class ClauseLoopBodyCPSCodegenMixin(ClauseLoopSupportCPSCodegenMixin):
                     self._locals, self._local_semantic_types = saved_locals, saved_types
                     return
                 suspend([child, *self._cps_rename_shadowed(remaining), *suffix], owned)
+                return
+            if self._cps_clause_pure_binding(child) and child.value.name not in self._locals:
+                saved_locals, saved_types = self._locals, self._local_semantic_types
+                self._locals, self._local_semantic_types = dict(saved_locals), dict(saved_types)
+                kind = self._emit_cps_clause_pure_binding(child)
+                child_owned = (*owned, child.value.name) if self._cps_clause_owns(kind) else owned
+                emit_steps(remaining, target, suffix, child_owned, scope_start)
+                self._locals, self._local_semantic_types = saved_locals, saved_types
+                return
+            if child.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}:
+                routed = resume(child.children[0])
+                completed = function.append_basic_block("resume_bound")
+                suspended = function.append_basic_block("resume_bind_pending")
+                self._builder.cbranch(
+                    self._builder.icmp_unsigned(
+                        "==", self._builder.extract_value(routed, 0), ir.Constant(ir.IntType(8), 0)
+                    ),
+                    completed,
+                    suspended,
+                )
+                self._builder.position_at_end(suspended)
+                pending([child, *self._cps_rename_shadowed(remaining), *suffix], routed, owned)
+                self._builder.position_at_end(completed)
+                saved_locals, saved_types = self._locals, self._local_semantic_types
+                self._locals, self._local_semantic_types = dict(saved_locals), dict(saved_types)
+                # The completed resume hands its result to the binding, which releases it with its scope.
+                self._cps_bind_iterative_resume(child, routed)
+                kind = self._local_semantic_types[child.value.name]
+                child_owned = (*owned, child.value.name) if self._cps_clause_owns(kind) else owned
+                emit_steps(remaining, target, suffix, child_owned, scope_start)
+                self._locals, self._local_semantic_types = saved_locals, saved_types
                 return
             if child.type == ASTType.ASSIGNMENT_EXPRESSION:
                 self._emit_assignment(child)

@@ -187,7 +187,9 @@ class ClauseIterableLoopCPSCodegenMixin(ClauseLoopBodyCPSCodegenMixin):
             index for index, child in enumerate(loop_body) if self._cps_clause_loop_resume(child) is not None
         ]
         nested_resume = any(self._cps_clause_nested_resume(child) for child in loop_body)
-        iterative = (
+        # A resume at the top level of the body is staged, so the computation it continues runs from the
+        # handler's dispatch loop instead of a native call. A resume nested in a branch still runs in place.
+        iterative = nested_resume and (
             (
                 isinstance(iterable_type, RangeType)
                 or (collection or array or iterator_loop)
@@ -563,7 +565,7 @@ class ClauseIterableLoopCPSCodegenMixin(ClauseLoopBodyCPSCodegenMixin):
                     self._builder.store(following, self._locals[cursor_key])
                     self._builder.branch(condition)
 
-                if iterative and nested_resume:
+                if iterative:
                     advance_loop = function.append_basic_block("loop_advance")
                     break_cleanup = function.append_basic_block("loop_break_cleanup")
 
@@ -594,103 +596,6 @@ class ClauseIterableLoopCPSCodegenMixin(ClauseLoopBodyCPSCodegenMixin):
                     self._emit_cps_iterative_conditional_steps(
                         loop_body, advance_loop, break_cleanup, resume, pending, suspend
                     )
-                    finish_iterative(advance_loop, break_cleanup)
-                elif iterative:
-                    advance_loop = function.append_basic_block("loop_advance")
-                    break_cleanup = function.append_basic_block("loop_break_cleanup")
-                    for index, child in enumerate(loop_body):
-                        if (
-                            child.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}
-                            and self._cps_clause_loop_resume(child) is None
-                        ):
-                            call = child.children[0]
-                            call_step = self._emit_expression(call)
-                            completed = function.append_basic_block("call_completed")
-                            pending_call = function.append_basic_block("call_pending")
-                            self._builder.cbranch(
-                                self._builder.icmp_unsigned(
-                                    "==", self._builder.extract_value(call_step, 0), ir.Constant(ir.IntType(8), 0)
-                                ),
-                                completed,
-                                pending_call,
-                            )
-                            self._builder.position_at_end(pending_call)
-                            result = self._emit_cps_clause_call_stage(
-                                child,
-                                loop_body[index + 1 :],
-                                runner,
-                                function.args[0],
-                                layouts,
-                                owns_request=owns_frame,
-                                handler_environment=environment,
-                                managed_names=body_managed,
-                                owned_names=body_owned,
-                                on_fallthrough=next_iteration,
-                                on_break=break_loop,
-                                loop_keys=(request_key, environment_key),
-                                precomputed_step=call_step,
-                            )
-                            self._builder.ret(result)
-                            self._builder.position_at_end(completed)
-                            result_value = self._builder.extract_value(call_step, 1)
-                            destination = self._node_semantic_type(child)
-                            if result_value.type != self._llvm_type(destination):
-                                result_value = self._coerce_option_payload(
-                                    result_value, destination, source_type=self._node_semantic_type(call)
-                                )
-                            result_slot = self._entry_alloca(result_value.type, child.value.name)
-                            self._builder.store(result_value, result_slot)
-                            self._locals[child.value.name] = result_slot
-                            self._local_semantic_types[child.value.name] = destination
-                            continue
-                        if child.type == ASTType.ASSIGNMENT_EXPRESSION:
-                            self._emit_assignment(child)
-                            continue
-                        if child.type == ASTType.CALL_EXPRESSION:
-                            self._emit_expression(child)
-                            continue
-                        if child.type in {
-                            ASTType.BREAK_STATEMENT,
-                            ASTType.CONTINUE_STATEMENT,
-                            ASTType.CONDITIONAL_STATEMENT,
-                        }:
-                            self._emit_cps_iterative_loop_control(child, break_cleanup, advance_loop)
-                            if self._builder.block.is_terminated:
-                                break
-                            continue
-                        routed = self._emit_cps_iterative_resume(
-                            self._cps_clause_loop_resume(child), runner, function.args[0], environment
-                        )
-                        completed = function.append_basic_block("resume_completed")
-                        pending = function.append_basic_block("resume_pending")
-                        self._builder.cbranch(
-                            self._builder.icmp_unsigned(
-                                "==", self._builder.extract_value(routed, 0), ir.Constant(ir.IntType(8), 0)
-                            ),
-                            completed,
-                            pending,
-                        )
-                        self._builder.position_at_end(pending)
-                        result = self._emit_cps_clause_stage(
-                            loop_body[index:],
-                            runner,
-                            function.args[0],
-                            layouts,
-                            owns_request=owns_frame,
-                            handler_environment=environment,
-                            managed_names=body_managed,
-                            owned_names=body_owned,
-                            on_fallthrough=next_iteration,
-                            on_continue=next_iteration,
-                            on_break=break_loop,
-                            loop_keys=(request_key, environment_key),
-                            precomputed_resume=routed,
-                        )
-                        self._builder.ret(result)
-                        self._builder.position_at_end(completed)
-                        self._cps_bind_iterative_resume(child, routed)
-                    if not self._builder.block.is_terminated:
-                        self._builder.branch(advance_loop)
                     finish_iterative(advance_loop, break_cleanup)
                 else:
                     result = self._emit_cps_clause_stage(
