@@ -90,11 +90,13 @@ class SemanticAnalyzer(
         *,
         modules: dict[str, ModuleSymbol] | None = None,
         module_name: str | None = None,
+        native_functions: tuple[FunctionSymbol, ...] = (),
     ):
         super().__init__(ast)
         self.modules = modules or {}
         self.module_name = module_name or "main"
         self._module_namespace = module_name
+        self._native_functions = native_functions
         self.exported_symbols: dict[str, Any] = {}
         self.numeric_literals: dict[str, NumericLiteralSymbol] = {}
         self.exported_numeric_literals: dict[str, NumericLiteralSymbol] = {}
@@ -477,6 +479,9 @@ class SemanticAnalyzer(
 
     def analyze(self):
         self._register_builtins()
+        for symbol in self._native_functions:
+            self.current_scope.define(symbol.name, symbol)
+            self.exported_symbols[symbol.name] = symbol
         self._predeclare_imports()
         if self.diagnostics:
             return self._finish()

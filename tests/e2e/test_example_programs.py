@@ -104,7 +104,7 @@ EXPECTED_OUTPUTS = {
         "Rejected: too-hot at 86 C is out of range\n"
     ),
     "02-intermediate/12-modules-and-imports.sl": "6\n8\n",
-    "02-intermediate/12b-standard-math.sl": "5\n180\ntrue\n",
+    "02-intermediate/12b-standard-math.sl": "5\n180\ntrue\n4\n2\n2\n",
     "02-intermediate/13-decorators.sl": "called\nregistered\n42\ndefault\n",
     "04-expert/20-effects.sl": "hello, mocked\nfallback\nchoice cleanup\nchoice cleanup\nchoice cleanup\n23\n",
     "04-expert/20b-effects-result-catch.sl": "3\n9\n",

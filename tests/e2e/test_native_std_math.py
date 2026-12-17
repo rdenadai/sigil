@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.e2e.native_harness import E2E_SKIP, run_program
+from tests.e2e.native_harness import E2E_SKIP, run_program, run_with_asan
 
 pytestmark = E2E_SKIP
 
@@ -45,6 +45,97 @@ fn main() -> None:
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout == "42\n"
+
+
+@pytest.mark.parametrize("optimize", [False, True], ids=["default", "optimized"])
+def test_std_math_intrinsics(tmp_path: Path, optimize: bool) -> None:
+    if optimize and shutil.which("opt") is None:
+        pytest.skip("opt is required for optimized native tests")
+    (tmp_path / "bridge.sl").write_text("from std.math import sqrt as root\nexport root\n")
+    result = run_program(
+        tmp_path,
+        """import std.math as math
+from bridge import root
+
+fn main() -> Result[None, PipelineError]:
+    let narrow: float32 = 16.0
+    let zero: float64 = 0.0
+    let negative_zero = -zero
+    let infinity = float64(1) / zero
+    assert(math.sqrt(x=narrow) == float64(4))
+    assert(root(16) == float64(4))
+    assert((16 |> root()) == float64(4))
+    let callback = math.sqrt
+    assert(callback(25) == float64(5))
+    let squares: list[float64] = [9.0, 36.0]
+    for value in transform(squares, root):
+        print(value)
+    assert(math.is_nan(math.sqrt(-1)))
+    assert(math.sqrt(infinity) == infinity)
+    assert(math.floor(-2.5) == float64(-3))
+    assert(math.ceil(-2.5) == float64(-2))
+    assert(math.trunc(-2.5) == float64(-2))
+    assert(math.round(0.5) == zero)
+    assert(math.round(1.5) == float64(2))
+    assert(math.round(-2.5) == float64(-2))
+    assert(math.floor(infinity) == infinity)
+    assert(math.ceil(-infinity) == -infinity)
+    assert(math.is_nan(math.trunc(zero / zero)))
+    assert(float64(1) / math.sqrt(negative_zero) == -infinity)
+    assert(float64(1) / math.floor(negative_zero) == -infinity)
+    assert(float64(1) / math.ceil(-0.5) == -infinity)
+    assert(float64(1) / math.trunc(-0.5) == -infinity)
+    assert(float64(1) / math.round(-0.5) == -infinity)
+    return Ok(None)
+""",
+        capture_native_output=True,
+        optimize=optimize,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "3\n6\n"
+
+
+def test_std_math_in_suspending_function_and_handler(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """import std.math as math
+from std.math import sqrt
+
+effect Input:
+    fn number() -> float64:
+        ...
+
+fn compute() -> float64 & {Input}:
+    return math.sqrt(x=perform Input.number())
+
+fn main() -> None:
+    let root = handle compute():
+        effect Input.number() => resume sqrt(256)
+    print(root)
+""",
+        "4\n",
+    )
+
+
+def test_std_math_callable_stored_at_module_scope(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """from std.math import radians, sqrt
+
+let root = sqrt
+let to_radians = radians
+let alias = root
+
+fn main() -> None:
+    assert(root(16) == float64(4))
+    assert(alias(25) == float64(5))
+    assert(to_radians(0) == float64(0))
+    let root = lambda x: float64 -> float64 => x * float64(2)
+    assert(root(16) == float64(32))
+""",
+        capture_native_output=True,
+    )
+    assert result.returncode == 0, result.stderr
 
 
 @pytest.mark.parametrize(("low", "high"), [("2.0", "1.0"), ("nan", "1.0"), ("0.0", "nan")])

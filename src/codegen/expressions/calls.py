@@ -5,6 +5,7 @@ from __future__ import annotations
 from llvmlite import ir
 
 from src.analyzer.expressions.builtin_members import has_builtin_methods
+from src.codegen.expressions.lowering.intrinsics import emit_native_intrinsic
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, VariableSymbol
 from src.analyzer.types import (
     BOOL,
@@ -193,11 +194,12 @@ class CallsCodegenMixin:
                 result = self._builder.call(callable_function, [environment, *arguments], name="module_callable_call")
                 self._release_call_temporaries(temporaries)
                 return self._mark_owned_typeops_result(node, result)
-            if not isinstance(function, ir.Function) and isinstance(getattr(symbol, "type", None), FunctionType):
+            native_intrinsic = symbol.native_intrinsic if isinstance(symbol, FunctionSymbol) else None
+            if native_intrinsic is None and not isinstance(function, ir.Function):
+                if not isinstance(getattr(symbol, "type", None), FunctionType):
+                    raise self._error(f"Cannot lower unresolved module function '{member.value}'")
                 signature = member.metadata.get("specialized_signature", symbol.type)
                 function = ir.Function(self.module, self._callable_function_type(signature), name=function_name)
-            if not isinstance(function, ir.Function):
-                raise self._error(f"Cannot lower unresolved module function '{member.value}'")
             arguments, temporaries = self._emit_call_arguments(
                 member.children,
                 member.metadata.get("bound_arguments"),
@@ -206,7 +208,11 @@ class CallsCodegenMixin:
                 argument_types=member.metadata.get("bound_argument_types"),
                 source_indices=member.metadata.get("bound_argument_source_indices"),
             )
-            result = self._builder.call(function, [self._null_environment(), *arguments], name="module_call")
+            if native_intrinsic is not None:
+                result = emit_native_intrinsic(self._builder, native_intrinsic, arguments)
+            else:
+                assert isinstance(function, ir.Function)
+                result = self._builder.call(function, [self._null_environment(), *arguments], name="module_call")
             self._release_call_temporaries(temporaries)
             return self._mark_owned_typeops_result(node, result)
         if node.metadata.get("module_member"):
