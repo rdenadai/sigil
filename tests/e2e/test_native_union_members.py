@@ -258,3 +258,29 @@ fn main() -> None:
 """,
         "true\nfalse\n",
     )
+
+
+def test_record_field_copies_and_freezes_the_active_member(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        DECLARATIONS
+        + """record Shape:
+    at: Union[int32, Point]
+    tag: Union[string, tuple[int32, list[int32]], Option[Point]]
+
+fn main() -> None:
+    let items: list[int32] = [1, 2]
+    let at: Union[int32, Point] = Point { x: 1, name: `n` }
+    let shape = Shape { at: at, tag: (1, items) }
+    items.append(3)
+    let other = Shape { at: make(2), tag: Point { x: 3, name: `o` } }
+    let plain = Shape { at: 4, tag: `t` }
+    print(shape == Shape { at: at, tag: (1, [1, 2]) })
+    print(other == plain)
+    let moved = Shape { ...other, at: 5 }
+    print(moved.tag == other.tag)
+    let shapes: list[Shape] = [shape, other, plain, moved]
+    print(len(shapes))
+""",
+        "true\nfalse\ntrue\n4\n",
+    )
