@@ -115,7 +115,7 @@ class ClausePerformCPSCodegenMixin:
                     node.children.append(ASTNode(ASTType.NONE_LITERAL, token=node.token))
                     self._synthetic_node_types[id(node.children[0])] = NONE
             statements = []
-            for position, item in enumerate(clause.children):
+            for position, item in enumerate(self._cps_clause_value_matches(clause.children)):
                 item = self._cps_clause_normalize_terminal_binding(item)
                 resumed = self._cps_clause_normalize_bound_resume(item, position)
                 if resumed is not None:
@@ -196,36 +196,36 @@ class ClausePerformCPSCodegenMixin:
                     statements = [*statements[:position], binding, conditional, *statements[position + 1 :]]
                     break
             if statements:
-                terminal = statements[-1]
-                action = (
-                    terminal.children[0]
-                    if terminal.type == ASTType.RETURN_STATEMENT and terminal.children
-                    else terminal
-                )
-                if (
-                    action.type in {ASTType.RESUME_EXPRESSION, ASTType.ABORT_EXPRESSION}
-                    and action.children
-                    and not self._handle_computation_is_pure(action.children[0])
-                ):
-                    argument = action.children[0]
-                    kind = self._node_semantic_type(argument)
-                    name = f".sigil.effect.clause.argument.{len(self.module.globals)}"
-                    binding = ASTNode(
-                        ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [argument], argument.token
-                    )
-                    identifier = ASTNode(ASTType.IDENTIFIER, name, token=argument.token)
-                    self._synthetic_node_types[id(binding)] = kind
-                    self._synthetic_node_types[id(identifier)] = kind
-                    prefix = self._cps_normalize_block([binding])[0]
-                    lowered = ASTNode(action.type, children=[identifier], token=action.token)
-                    returned = (
-                        ASTNode(ASTType.RETURN_STATEMENT, children=[lowered])
-                        if terminal.type == ASTType.RETURN_STATEMENT
-                        else lowered
-                    )
-                    statements = [*statements[:-1], *prefix, returned]
+                terminal = self._cps_clause_bind_action_argument(statements[-1], "terminal")
+                if terminal is not None:
+                    statements = [*statements[:-1], *terminal]
             clause.metadata["cps_clause_statements"] = self._cps_clause_lower_matches(statements)
         return clause.metadata["cps_clause_statements"]
+
+    def _cps_clause_bind_action_argument(self, terminal, position):
+        """Bind the argument of a `resume` or `abort` that performs, so the action itself does not."""
+        action = terminal.children[0] if terminal.type == ASTType.RETURN_STATEMENT and terminal.children else terminal
+        if (
+            action.type not in {ASTType.RESUME_EXPRESSION, ASTType.ABORT_EXPRESSION}
+            or not action.children
+            or self._handle_computation_is_pure(action.children[0])
+        ):
+            return None
+        argument = action.children[0]
+        kind = self._node_semantic_type(argument)
+        name = f".sigil.effect.clause.argument.{len(self.module.globals)}.{position}"
+        binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [argument], argument.token)
+        identifier = ASTNode(ASTType.IDENTIFIER, name, token=argument.token)
+        self._synthetic_node_types[id(binding)] = kind
+        self._synthetic_node_types[id(identifier)] = kind
+        prefix = self._cps_normalize_block([binding], f"argument.{position}")[0]
+        lowered = ASTNode(action.type, children=[identifier], token=action.token)
+        returned = (
+            ASTNode(ASTType.RETURN_STATEMENT, children=[lowered])
+            if terminal.type == ASTType.RETURN_STATEMENT
+            else lowered
+        )
+        return [*prefix, returned]
 
     def _cps_clause_perform_statement_supported(self, statement):
         if statement.type in {ASTType.CALL_EXPRESSION, ASTType.CLASS_MEMBER_ACCESS}:

@@ -37,6 +37,7 @@ class ClauseCallCPSCodegenMixin:
         return (
             self._cps_clause_normalize_bound_resume(statement, position)
             or self._cps_clause_normalize_assignment(statement, position)
+            or self._cps_clause_bind_action_argument(statement, position)
             or [statement]
         )
 

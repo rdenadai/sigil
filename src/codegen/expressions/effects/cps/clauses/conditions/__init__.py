@@ -80,7 +80,8 @@ class ClauseConditionCPSCodegenMixin:
                         statement.value.name
                         for statement in statements[:position]
                         if statement.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}
-                    },
+                    }
+                    | set(clause.metadata.get("cps_bound_names", ())),
                 )
                 for arm in arms
             )
