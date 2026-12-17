@@ -122,3 +122,37 @@ fn main() -> None:
 """,
         "s11+s12\np21+p22\n",
     )
+
+
+def test_abort_releases_bindings_of_generic_class_and_managed_members(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """class Holder[T]:
+    pub value: T
+
+    fn new(value: T):
+        self.value = value
+
+effect Stop:
+    fn check(text: string) -> int32:
+        ...
+
+fn run(value: Union[int32, string, list[string], Holder[string]]) -> string & {Stop}:
+    match value:
+        s: string => perform Stop.check(s)
+        items: list[string] => perform Stop.check(items.get(0))
+        h: Holder[string] => perform Stop.check(h.value)
+        n: int32 => print(n)
+    if value is not int32:
+        perform Stop.check('again')
+    return 'done'
+
+fn main() -> None:
+    let values: list[Union[int32, string, list[string], Holder[string]]] = [`s{1}`, [`l{1}`], Holder[string](`h{1}`), 3]
+    for value in values:
+        let result: string = handle run(value):
+            effect Stop.check(text) => abort `stopped {text}`
+        print(result)
+""",
+        "stopped s1\nstopped l1\nstopped h1\n3\ndone\n",
+    )
