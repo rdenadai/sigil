@@ -219,7 +219,6 @@ forms of this proposal, but they also reject some programs that use them. They
 do not keep this proposal partial: SEP-022 tracks them, and they fail the same
 way without any form of this proposal.
 
-
 - Effect operation results that are unions with record, tuple, option, or class
   members. Unions of scalars, `complex`, `string`, lists, sets, and maps work.
 - A `perform` inside a ternary branch or inside a string template expression.
