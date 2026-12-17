@@ -583,10 +583,9 @@ fn main() -> None:
     let h = Holder(d)
     h.item := Derived(4)
     let items: list[Base] = [d, Base(1)]
-    let u: Union[Base, Derived] = base
     let v: Union[int32, Base] = d
     print(base.id + h.item.id + up(d).id + len(items))
-    print(u == u and v == v)
+    print(v == v)
 """,
         "12\ntrue\n",
     )

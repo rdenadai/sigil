@@ -1,0 +1,247 @@
+"""Match patterns on union and Option subjects: member selection and per-member coverage."""
+
+from __future__ import annotations
+
+from src.analyzer.schema import SemanticError, TypeMismatchError
+from src.analyzer.symbols import ClassSymbol, RecordSymbol
+from src.analyzer.types import (
+    INT8,
+    INT32,
+    INT64,
+    NONE,
+    CollectionType,
+    GenericType,
+    SemanticType,
+    TupleType,
+    UnionType,
+    UnknownType,
+    can_assign,
+    union_member_for_value,
+)
+from src.analyzer.unary_ternary import signed_integer_literal
+from src.analyzer.unions.members import (
+    UnionMemberMixin,
+    display_member,
+    selected_members,
+    subject_members,
+)
+from src.parser.schema import ASTNode, ASTType
+
+# Patterns that name their member themselves; the rest bind or ignore the whole subject.
+_SELECTING_PATTERNS = {
+    ASTType.STRUCT_PATTERN,
+    ASTType.TUPLE_PATTERN,
+    ASTType.LIST_PATTERN,
+    ASTType.RANGE_PATTERN,
+}
+_SHAPE_NAMES: dict[object, str] = {ASTType.TUPLE_PATTERN: "tuple", ASTType.LIST_PATTERN: "list"}
+
+
+class UnionPatternAnalyzerMixin(UnionMemberMixin):
+    """Type patterns, member selection, and coverage for ``match`` on unions and Options."""
+
+    def _analyze_pattern(self, pattern: ASTNode, subject_type: SemanticType) -> dict[str, SemanticType]:
+        members = subject_members(subject_type)
+        if pattern.type == ASTType.TYPE_PATTERN:
+            if members is None:
+                self._require_member_subject(subject_type, pattern)
+            selected = self._resolve_member_type(pattern.metadata["pattern_type"], subject_type, pattern)
+            pattern.metadata["union_select"] = selected
+            self._record_type(pattern, subject_type)
+            return self._analyze_pattern(pattern.children[0], selected)
+        if members is None or pattern.type in {
+            ASTType.WILDCARD_PATTERN,
+            ASTType.IDENTIFIER_PATTERN,
+            ASTType.BINDING_PATTERN,
+            ASTType.OR_PATTERN,
+        }:
+            return super()._analyze_pattern(pattern, subject_type)  # type: ignore[misc]
+        present = tuple(member for member in members if member != NONE)
+        if pattern.type == ASTType.NONE_LITERAL:
+            if isinstance(subject_type, UnionType):
+                self._reject_none_test_on_union(subject_type, pattern)
+            pattern.metadata["option_absent"] = True
+            self._record_type(pattern, subject_type)
+            return {}
+        if pattern.type == ASTType.RANGE_PATTERN:
+            return self._analyze_member_range(pattern, subject_type, present)
+        if pattern.type in _SELECTING_PATTERNS:
+            member = self._shape_member(pattern, subject_type, present)
+            pattern.metadata["union_select"] = member
+            return super()._analyze_pattern(pattern, member)  # type: ignore[misc]
+        return self._analyze_member_literal(pattern, subject_type, present)
+
+    def _analyze_member_literal(
+        self, pattern: ASTNode, subject_type: SemanticType, present: tuple[SemanticType, ...]
+    ) -> dict[str, SemanticType]:
+        literal_type = self._node_type(self._safe_visit(pattern))
+        if isinstance(literal_type, UnknownType):
+            return {}
+        member = union_member_for_value(literal_type, UnionType(present))
+        if member is None or member in {INT8, INT32, INT64} and literal_type not in {INT8, INT32, INT64}:
+            self._raise_error(
+                f"No member of {subject_type} holds a {literal_type} literal",
+                pattern,
+                TypeMismatchError,
+                code="E0322",
+                note=f"members are {', '.join(map(display_member, subject_members(subject_type) or ()))}",
+                help="Match a literal of one of the members",
+            )
+        if member != literal_type:
+            self._record_type(pattern, member)
+        pattern.metadata["union_select"] = member
+        return {}
+
+    def _analyze_member_range(
+        self, pattern: ASTNode, subject_type: SemanticType, present: tuple[SemanticType, ...]
+    ) -> dict[str, SemanticType]:
+        left, right = pattern.children
+        endpoint_types = {self._node_type(self._safe_visit(left)), self._node_type(self._safe_visit(right))}
+        integers = [member for member in (INT32, INT64, INT8) if member in present]
+        member = next(
+            (kind for kind in integers if all(can_assign(kind, endpoint) for endpoint in endpoint_types)), None
+        )
+        if member is None:
+            self._raise_error(
+                f"No integer member of {subject_type} holds this range",
+                pattern,
+                TypeMismatchError,
+                code="E0322",
+                help="Match a range on an integer member",
+            )
+        left_value, right_value = signed_integer_literal(left), signed_integer_literal(right)
+        if left_value is None or right_value is None:
+            self._raise_error("Match range endpoints must be integer constants", pattern, TypeMismatchError)
+        if left_value > right_value:  # type: ignore[operator]
+            self._raise_error("Match range start must not exceed its end", pattern, TypeMismatchError)
+        for endpoint in (left, right):
+            self._record_type(endpoint, member)  # type: ignore[arg-type]
+        pattern.metadata["union_select"] = member
+        return {}
+
+    def _shape_member(
+        self, pattern: ASTNode, subject_type: SemanticType, present: tuple[SemanticType, ...]
+    ) -> SemanticType:
+        """Select the only member a record, class, tuple, or list pattern can match."""
+        if pattern.type == ASTType.STRUCT_PATTERN:
+            symbol = self.current_scope.lookup(str(pattern.value))
+            if not isinstance(symbol, (RecordSymbol, ClassSymbol)):
+                self._raise_error(f"Unknown record or class '{pattern.value}'", pattern)
+            candidates = [
+                member
+                for member in present
+                if member == symbol.type or isinstance(member, GenericType) and member.base == symbol.type
+            ]
+            shape = str(pattern.value)
+        else:
+            candidates = [member for member in present if self._shape_fits(pattern, member)]
+            shape = f"a {_SHAPE_NAMES[pattern.type]} pattern"
+        if not candidates:
+            self._raise_error(
+                f"{shape} matches no member of {subject_type}",
+                pattern,
+                TypeMismatchError,
+                code="E0322",
+                note=f"members are {', '.join(map(display_member, subject_members(subject_type) or ()))}",
+                help="Match one of the members",
+            )
+        if len(candidates) > 1:
+            self._raise_error(
+                f"{shape} could match more than one member of {subject_type}",
+                pattern,
+                TypeMismatchError,
+                code="E0324",
+                note=f"candidates are {', '.join(map(str, candidates))}",
+                help=f"Annotate the pattern with the member, such as `...: {candidates[0]}`",
+            )
+        return candidates[0]
+
+    @staticmethod
+    def _shape_fits(pattern: ASTNode, member: SemanticType) -> bool:
+        if pattern.type == ASTType.LIST_PATTERN:
+            return isinstance(member, CollectionType) and member.name.startswith("list[")
+        if not isinstance(member, TupleType):
+            return False
+        rest = bool(pattern.children and pattern.children[-1].type == ASTType.REST_PATTERN)
+        prefix = len(pattern.children) - int(rest)
+        if member.variadic:
+            return rest and prefix <= 1
+        return len(member.elements) >= prefix if rest else len(member.elements) == prefix
+
+    def _pattern_coverage(
+        self, pattern: ASTNode, members: tuple[SemanticType, ...]
+    ) -> tuple[frozenset[SemanticType], frozenset[SemanticType]]:
+        """Return the members a pattern can select and the members it matches irrefutably."""
+        everything = frozenset(members)
+        if pattern.type in {ASTType.WILDCARD_PATTERN, ASTType.IDENTIFIER_PATTERN}:
+            return everything, everything
+        if pattern.type == ASTType.BINDING_PATTERN:
+            return self._pattern_coverage(pattern.children[0], members)
+        if pattern.type == ASTType.OR_PATTERN:
+            selects: frozenset[SemanticType] = frozenset()
+            covers: frozenset[SemanticType] = frozenset()
+            for alternative in pattern.children:
+                alternative_selects, alternative_covers = self._pattern_coverage(alternative, members)
+                selects, covers = selects | alternative_selects, covers | alternative_covers
+            return selects, covers
+        if pattern.metadata.get("option_absent"):
+            return frozenset({NONE}), frozenset({NONE})
+        selected = pattern.metadata.get("union_select")
+        if selected is None:
+            return frozenset(), frozenset()
+        chosen = frozenset(selected_members(selected))
+        head = pattern.children[0] if pattern.type == ASTType.TYPE_PATTERN else pattern
+        irrefutable = head.type in {ASTType.STRUCT_PATTERN, ASTType.TUPLE_PATTERN, ASTType.LIST_PATTERN} or (
+            pattern.type == ASTType.TYPE_PATTERN
+        )
+        if irrefutable:
+            irrefutable = self._is_irrefutable_pattern(head, nested_record=True)  # type: ignore[attr-defined]
+        return chosen, chosen if irrefutable else frozenset()
+
+    def _start_member_coverage(self, subject_type: SemanticType) -> dict | None:
+        members = subject_members(subject_type)
+        if members is None:
+            return None
+        return {"members": members, "covered": frozenset()}
+
+    def _cover_match_arm(self, coverage: dict, arm: ASTNode) -> None:
+        pattern = arm.children[0]
+        selects, covers = self._pattern_coverage(pattern, coverage["members"])
+        if selects and selects <= coverage["covered"]:
+            try:
+                self._raise_error(
+                    "Match arm can never match: earlier arms cover every member it selects",
+                    pattern,
+                    TypeMismatchError,
+                    code="E0321",
+                    help="Remove the arm, or move it before the arms that cover its members",
+                )
+            except SemanticError as error:
+                # Keep analyzing the arm so its own errors are reported too.
+                self._record_semantic_error(pattern, error)
+        if len(arm.children) == 2:
+            coverage["covered"] = coverage["covered"] | covers
+
+    def _finish_member_coverage(self, coverage: dict, node: ASTNode, subject_type: SemanticType) -> None:
+        missing = [member for member in coverage["members"] if member not in coverage["covered"]]
+        if not missing:
+            node.metadata["covers_all_members"] = True
+            return
+        example = "None" if missing[0] == NONE else f"{_binding_hint(missing[0])}: {missing[0]}"
+        self._raise_error(
+            f"match does not cover every member of {subject_type}",
+            node,
+            TypeMismatchError,
+            code="E0320",
+            note=f"missing member{'s' if len(missing) > 1 else ''}: {', '.join(map(display_member, missing))}",
+            help=f"Add an arm such as `{example} => ...`, or a final `_` arm",
+        )
+
+
+def _binding_hint(member: SemanticType) -> str:
+    base = member.base if isinstance(member, GenericType) else member
+    text = str(base).split("[", 1)[0]
+    return (text[:1] or "v").lower()
+
+
+__all__ = ["UnionPatternAnalyzerMixin"]

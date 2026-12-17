@@ -1,17 +1,16 @@
 ---
 sep: 043
-status: accepted
+status: implemented
 proposed: 2026-12-17
 approved: 2026-12-17
-implemented:
+implemented: 2026-12-17
 superseded-by:
 ---
 # Union Type Patterns
 
-> **Status:** accepted. The design is settled (see [Decisions](#decisions)).
-> Nothing in this SEP is implemented yet. Today a program can put a value into
-> a `Union[...]`, compare, hash, store, and pass it, but it cannot take a member
-> back out.
+> **Status:** implemented. Type patterns, `is` type tests, exhaustiveness,
+> and narrowing work end to end; see [Status](#status) for known gaps in
+> related features.
 
 ## Motivation
 
@@ -783,9 +782,8 @@ Each stage lands as its own change with tests.
 
 ### Coverage program
 
-`docs/examples/03-advanced/15f-union-patterns.sl` will cover the feature. It
-is not in the corpus yet; it lands in stage 1 as a strict xfail in
-`tests/test_examples.py` and passes at the end of stage 5. Sketch:
+`docs/examples/03-advanced/15f-union-patterns.sl` covers the feature and runs
+natively. The design sketch was:
 
 ```sigil
 record Point:
@@ -827,7 +825,14 @@ fn main() -> None:
 
 ## Status
 
-Accepted on 2026-12-17. No compiler stage implements it yet.
+Implemented on 2026-12-17 in the parser, analyzer, and codegen, with native
+tests under ASan and the coverage program above.
+
+- Arms lower to one tag compare chain per arm, in source order. A single
+  `switch` for runs of unguarded arms is not used.
+- In direct code, entering a narrowed region reads a single member once into
+  a borrowed view. A name narrowed to a smaller union, and any narrowed read in
+  code that continuation lowering rewrites, takes the member where it is read.
 
 ## See also
 

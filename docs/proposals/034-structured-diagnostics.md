@@ -78,6 +78,12 @@ type-oriented codes are:
 | `E0306` | Wrong number of arguments |
 | `E0307` | Wrong argument type |
 | `E0308` | Record field not found |
+| `E0320` | `match` does not cover every member of a union or `Option` subject ([SEP-043](043-union-type-patterns.md)) |
+| `E0321` | Match arm can never match ([SEP-043](043-union-type-patterns.md)) |
+| `E0322` | Type is not a member of the subject ([SEP-043](043-union-type-patterns.md)) |
+| `E0323` | Type test on a subject that is not a union or `Option` ([SEP-043](043-union-type-patterns.md)) |
+| `E0324` | Ambiguous union member pattern ([SEP-043](043-union-type-patterns.md)) |
+| `E0325` | Union with class members related by inheritance ([SEP-043](043-union-type-patterns.md)) |
 
 The first mention of a type is fully printed. Repeated long types may be
 abbreviated. Human-readable notes point to declaration sites when available,
