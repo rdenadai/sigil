@@ -52,6 +52,7 @@ docs/examples/
 | `02-intermediate/11c-generic-abstract-classes.sl` | Generic abstract classes with virtual generic methods | passing |
 | `02-intermediate/11d-c3-next-method-resolution.sl` | C3 next-method resolution when an intermediate base skips the override | passing |
 | `02-intermediate/12-modules-and-imports.sl` | Local module imports, aliases, and qualified paths | passing |
+| `02-intermediate/12b-standard-math.sl` | Standard math constants and Sigil helpers | passing |
 | `02-intermediate/13-decorators.sl` | Function wrappers and class registration decorators | passing |
 | `02-intermediate/14-match.sl` | `match` with patterns and guards | passing |
 | `02-intermediate/15-constructors-and-c3.sl` | Constructors and C3 super delegation | passing |

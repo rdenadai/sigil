@@ -1,15 +1,15 @@
 ---
 sep: 042
-status: proposed
+status: partial
 proposed: 2026-12-16
-approved:
+approved: 2026-12-17
 implemented:
 superseded-by:
 ---
 # Standard Library Modules
 
-> **Status:** proposed. The compiler cannot find any `std` module on its own
-> today.
+> **Status:** partial. The compiler resolves `std.math` and ships its constants
+> and Sigil helpers. Native functions are not yet available.
 
 ## Motivation
 
@@ -81,9 +81,9 @@ is looked up only in the directory of the entry file. The compiler never tries
 one place after the other, so adding a `std` module cannot change the meaning
 of an existing import.
 
-A `std` folder in the entry directory works today. After this change its
-modules cannot be imported, and the program must rename the folder. When an
-import fails and the local file exists, the error says so:
+A local `std` folder can no longer supply imports. Rename it if its modules
+need to be imported. When an import fails and the local file exists, the
+error says so:
 
 ```text
 Error: SemanticError: unknown standard module 'std.tools'; local 'std/tools.sl'
@@ -248,8 +248,8 @@ Written in Sigil. Each is the `float64` nearest to the real value.
 | `hypot(x, y)` | C `hypot` | `sqrt(x*x + y*y)` without overflow in between |
 | `pow(x, y)` | `llvm.pow.f64` | see below |
 
-The `**` operator does not compile for floating-point values today. `pow`
-does not depend on that; a later fix of `**` should use the same lowering.
+The `**` operator already lowers floating-point powers to `llvm.pow`. The
+`pow` function uses the same lowering with the `float64` signature of this module.
 
 ### Rounding
 
@@ -329,8 +329,9 @@ and their last digits can differ. Tests must compare those with a tolerance.
 
 ### Source of the Sigil part
 
-This is the whole `src/std/math.sl`. It compiles with the current compiler
-when it is placed in a local folder:
+This is the shipped [`src/std/math.sl`](../../src/std/math.sl). See the
+[runnable example](../examples/02-intermediate/12b-standard-math.sl) for imports
+and calls:
 
 ```sigil
 module std.math

@@ -2004,7 +2004,7 @@ fn main() -> None:
     ast = Parser(Lexer("main.sl", entry.read_text().splitlines()).tokenize()).parse()
     graph = load_module_graph(entry, ast)
     with pytest.raises(ExceptionGroup):
-        analyze_module_graph(graph, tmp_path)
+        analyze_module_graph(graph)
 
 
 def test_forward_omitted_default_tracks_record_field_effect() -> None:
@@ -2145,7 +2145,7 @@ fn choose() -> int32:
     ast = Parser(Lexer("main.sl", entry.read_text().splitlines()).tokenize()).parse()
     graph = load_module_graph(entry, ast)
     with pytest.raises(ExceptionGroup):
-        analyze_module_graph(graph, tmp_path)
+        analyze_module_graph(graph)
 
 
 @pytest.mark.parametrize(("argument", "effectful"), [("", True), ("1", False)])
@@ -2282,7 +2282,7 @@ fn main() -> None:
     ast = Parser(Lexer("main.sl", source.splitlines()).tokenize()).parse()
     graph = load_module_graph(entry, ast)
 
-    analyses = analyze_module_graph(graph, tmp_path)
+    analyses = analyze_module_graph(graph)
     assert analyses[graph.root_name]["diagnostics"] == []
 
 
@@ -2308,7 +2308,7 @@ fn main() -> None:
     ast = Parser(Lexer("main.sl", entry.read_text().splitlines()).tokenize()).parse()
     graph = load_module_graph(entry, ast)
 
-    analyses = analyze_module_graph(graph, tmp_path)
+    analyses = analyze_module_graph(graph)
     symbols = analyses[graph.root_name]["symbols"]
     assert symbols["wrapper"].type.effects == frozenset({symbols["RemoteIO"].codegen_name})
 
