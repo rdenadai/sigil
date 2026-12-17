@@ -57,6 +57,8 @@ Generic records can be [protocol values](../../examples/03-advanced/15b-generic-
 Records with hashable fields can be [map keys or set elements](../../examples/03-advanced/15c-hashable-record-keys.sl).
 Collection fields are [copied and frozen](../../examples/03-advanced/15d-record-collection-immutability.sl)
 on construction, so mutating the original collection does not change the
-record.
+record. A field can also hold a union whose members are records, tuples, or
+options; construction freezes the active member, as
+[`15e-union-members.sl`](../../examples/03-advanced/15e-union-members.sl) shows.
 
 [Advanced](README.md) | Next: [Protocols](02-protocols.md)

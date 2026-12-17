@@ -92,6 +92,11 @@ class RecordAnalyzerMixin:
             or isinstance(member, MapType)
             or isinstance(member, CollectionType)
             and member.name.startswith(("list[", "set["))
+            or isinstance(member, (OptionType, RecordType))
+            or isinstance(member, TupleType)
+            and not member.variadic
+            or isinstance(member, GenericType)
+            and isinstance(member.base, RecordType)
             for member in semantic_type.members
         )
 

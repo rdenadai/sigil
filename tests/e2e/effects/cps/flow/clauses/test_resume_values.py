@@ -179,3 +179,32 @@ fn main() -> None:
 """,
         expected,
     )
+
+
+TEMPLATES = """effect Choice:
+    fn pick() -> int32:
+        ...
+
+fn choose() -> string & {Choice}:
+    let first: int32 = perform Choice.pick()
+    return `{first}`
+
+fn main() -> None:
+    let result: string = handle choose():
+        effect Choice.pick():
+CLAUSE
+    print(result)
+"""
+
+
+@pytest.mark.parametrize(
+    ("clause", "expected"),
+    [
+        pytest.param("return `{resume 1}|{resume 2}`", "1|2\n", id="return"),
+        pytest.param("let seen: string = `a`\nseen := `{seen}-{resume 1}`\nreturn seen", "a-1\n", id="assignment"),
+        pytest.param("let text: string = `<{resume 3}>`\nreturn text", "<3>\n", id="declaration"),
+    ],
+)
+def test_resume_in_template_interpolation(tmp_path: Path, clause: str, expected: str) -> None:
+    # docs/examples/04-expert/20-effects.sl: interpolated resumes run in order, each on its own clone.
+    run_with_asan(tmp_path, TEMPLATES.replace("CLAUSE", _clause(clause)), expected)

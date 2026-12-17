@@ -35,7 +35,7 @@ from src.analyzer.types import (
 from src.codegen.typeops.aggregates import AggregateTypeOpsCodegenMixin
 from src.codegen.typeops.handles import HandleTypeOpsCodegenMixin
 from src.codegen.typeops.scalars import ScalarTypeOpsCodegenMixin
-from src.codegen.union_typeops import UnionTypeOpsCodegenMixin
+from src.codegen.union_typeops import UnionTypeOpsCodegenMixin, union_member_inline
 
 __all__ = ["TypeOpsCodegenMixin"]
 
@@ -92,6 +92,8 @@ class TypeOpsCodegenMixin(
                 and all(
                     member in {BOOL, BYTE, CHAR, INT8, INT32, INT64, FLOAT32, FLOAT64}
                     or self._union_member_managed_handle(member)
+                    or union_member_inline(member)
+                    and self._type_ops_supported(member, seen)
                     for member in semantic_type.members
                 )
             )
@@ -306,7 +308,11 @@ class TypeOpsCodegenMixin(
 
     def _type_ops_size(self, semantic_type: SemanticType) -> int:
         if isinstance(semantic_type, UnionType):
-            return 16
+            offset = 16
+            for member in semantic_type.members:
+                if union_member_inline(member):
+                    offset = self._round_up(offset, self._type_ops_alignment(member)) + self._type_ops_size(member)
+            return self._round_up(offset, 8)
         if self._protocol_value_type(semantic_type):
             return 16
         if isinstance(semantic_type, FunctionType):

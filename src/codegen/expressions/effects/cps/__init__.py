@@ -1,11 +1,13 @@
 """Runtime dispatch for tagged effectful Callable results."""
 
+from dataclasses import replace
+
 from llvmlite import ir
 
 from src.analyzer.symbols import EffectSymbol
 from src.analyzer.types import INT32
 from src.codegen.expressions.effects.worklist import CLONE, RELEASE
-from src.parser.schema import ASTType
+from src.parser.schema import ASTFunctionDeclaration, ASTNode, ASTType, ASTTypeValue
 
 from .arguments import CPSArgumentBindingsMixin
 from .classes import ClassCPSCodegenMixin
@@ -313,7 +315,7 @@ class RuntimeCPSCodegenMixin(
                 for argument in perform.children
             )
         ):
-            return False
+            return self._emit_lambda_cps_body(node, function, signature)
         pointer = ir.IntType(8).as_pointer()
         result_type = self._result_payload_llvm_type(signature.returns)
         outcome_type = self._effect_outcome_type(signature.returns)
@@ -343,6 +345,48 @@ class RuntimeCPSCodegenMixin(
             )
         self._release_active_lambda_parameters()
         self._builder.ret(step)
+        return True
+
+    def _emit_lambda_cps_body(self, node, function, signature):
+        """Lower an effectful lambda body as a function whose parameters are its captures and its own.
+
+        Continuations outlive the lambda call, so they cannot read the closure environment; passing each
+        capture as a parameter lets the body keep it in its frame like any other local.
+        """
+        captures = sorted(self._active_captures.items())
+        parameters = [*(name for name, _ in captures), *(parameter.name for parameter in node.value.params)]
+        body_signature = replace(
+            signature,
+            parameters=(*(capture_type for _, (_, capture_type, _) in captures), *signature.parameters),
+            parameter_names=(),
+            defaults=(),
+            default_effects=(),
+        )
+        statement = ASTNode(ASTType.RETURN_STATEMENT, None, [node.children[0]], node.token)
+        declaration = ASTNode(
+            ASTType.FUNCTION_DECLARATION,
+            ASTFunctionDeclaration(f"{function.name}.body", [ASTTypeValue(name, None) for name in parameters], None),
+            self._cps_surface_statement(statement),
+            node.token,
+        )
+        body = ir.Function(self.module, self._callable_function_type(body_signature), name=f"{function.name}.body")
+        body.linkage = "private"
+        saved = self._active_captures, self._active_lambda_parameters
+        self._active_captures, self._active_lambda_parameters = {}, []
+        try:
+            self._emit_effect_trap(declaration, body.name, body_signature)
+        finally:
+            self._active_captures, self._active_lambda_parameters = saved
+        arguments = [function.args[0]]
+        for _, (environment, _, index) in captures:
+            field = self._builder.gep(
+                environment, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), index)], inbounds=True
+            )
+            arguments.append(self._builder.load(field))
+        arguments.extend(self._builder.load(self._locals[parameter.name]) for parameter in node.value.params)
+        outcome = self._builder.call(body, arguments, name="lambda_outcome")
+        self._release_active_lambda_parameters()
+        self._builder.ret(outcome)
         return True
 
     def _emit_recursive_runtime_handle(
