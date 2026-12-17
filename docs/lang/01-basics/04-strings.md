@@ -30,7 +30,8 @@ count=3, doubled=6
 
 Inside braces, `name` is a value and `count * 2` is an expression. Sigil
 evaluates each expression and inserts its text representation. The braces
-themselves are not part of the output.
+themselves are not part of the output. A `complex` value appears as `print`
+shows it, such as `1+2i`.
 
 Run [`05-strings-and-interpolation.sl`](../../examples/01-basics/05-strings-and-interpolation.sl)
 for the full program, including escape sequences.
