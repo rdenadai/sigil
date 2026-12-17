@@ -541,6 +541,12 @@ _SUPER_CALL = (
             "    let out = match point:\n        Point { z } => 1\n        _ => 2\n",
             "E0308",
         ),
+        ("fn main() -> None:\n    let value: Option[int32] = None\n    let out = value ?? 'bad'\n", "E0300"),
+        ("fn main() -> None:\n    let value: int32 = 1\n    let out = value ?? 2\n", "E0300"),
+        ("record P:\n    x: int32\nfn main() -> None:\n    let p = P { x: 1 }\n    let out = p?.x\n", "E0300"),
+        ("fn main() -> None:\n    let value = 1\n    let out: list[int32] = [...value]\n", "E0300"),
+        ("fn main() -> None:\n    for item in 5:\n        print(item)\n", "E0300"),
+        ("fn main() -> None:\n    let words = ['a']\n    let out = [1, ...words]\n", "E0300"),
     ],
 )
 def test_check_json_uses_stable_type_diagnostic_codes(
