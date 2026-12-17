@@ -270,6 +270,7 @@ class PrimaryExpressionParserMixin(CallableParserMixin, NumericLiteralParserMixi
                     TokenIdentifier.PLACEHOLDER,
                     TokenKeyword.SELF,
                     TokenKeyword.SUPER,
+                    TokenKeyword.PERFORM,
                 }:
                     segments.append(self._expression())
                 elif token_s.type == TokenLiteral.STRING_TEMPLATE:
