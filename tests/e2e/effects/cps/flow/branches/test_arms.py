@@ -976,3 +976,31 @@ fn main() -> None:
 """.replace("BODY", body).replace("ARM", arm),
         expected,
     )
+
+
+def test_match_assignment_releases_arm_string(tmp_path: Path) -> None:
+    # docs/examples/04-expert/20-effects.sl: a match value assigned in an effectful function is owned once.
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn pick() -> int32:
+        ...
+
+fn choose() -> string & {Choice}:
+    let n: int32 = perform Choice.pick()
+    let v: string = `none`
+    v := match n:
+        1 => `{n}!`
+        _ => `other`
+    return v
+
+fn main() -> None:
+    let result: string = handle choose():
+        effect Choice.pick():
+            let first: string = resume 1
+            print(first)
+            return resume 2
+    print(result)
+""",
+        "1!\nother\n",
+    )
