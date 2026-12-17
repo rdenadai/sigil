@@ -57,7 +57,8 @@ at least the preceding elements. `(name)` groups a pattern, `(name,)` matches a
 singleton tuple, and `(...rest,)` captures the entire tuple. Empty rest has type
 `tuple[]` for fixed tuples. For a nonempty `tuple[T, ...]`, `(head, ...tail)`
 binds `tail: Option[tuple[T, ...]]`: `None` for an empty tail, otherwise a frozen
-tuple. `(...rest,)` binds the whole variadic tuple as `tuple[T, ...]`.
+tuple. `(...rest,)` binds the whole variadic tuple as `tuple[T, ...]`, not as an
+`Option`, because a variadic tuple always holds at least one element.
 Exact-length variadic patterns and longer prefixes are not supported in
 declarations, because a variadic tuple only guarantees one element. Duplicate binding names and duplicate or unknown fields are errors.
 See [`18-destructuring.sl`](../examples/02-intermediate/18-destructuring.sl).
@@ -214,7 +215,10 @@ and `complex`.
 ### Related limits in effects
 
 These gaps belong to effect lowering ([SEP-022](022-effects.md)), not to the
-forms of this proposal, but they also reject some programs that use them:
+forms of this proposal, but they also reject some programs that use them. They
+do not keep this proposal partial: SEP-022 tracks them, and they fail the same
+way without any form of this proposal.
+
 
 - Effect operation results that are unions with record, tuple, option, or class
   members. Unions of scalars, `complex`, `string`, lists, sets, and maps work.
