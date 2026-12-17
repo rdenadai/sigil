@@ -241,6 +241,16 @@ fn count(text: string) -> int32:
 fn add(text: string, size: int32) -> int32:
     return len(text) * 10 + size
 
+fn check(flag: bool) -> bool:
+    print(`check {flag}`)
+    return flag
+
+fn maybe(flag: bool) -> Option[string]:
+    print(`maybe {flag}`)
+    if flag:
+        return `here`
+    return None
+
 fn route() -> string & {Outer}:
     let total: string = handle describe():
         effect Ask.note(text):
@@ -308,6 +318,30 @@ return resume len(box.label)""",
     3 => count(perform Outer.word())
     _ => 0
 )""",
+    "and-left-false": """let ok: bool = check(false) and match len(text):
+    3 => len(perform Outer.word()) > 1
+    _ => true
+return resume ok ? 1 : 0""",
+    "and-left-true": """let ok: bool = check(true) and match len(text):
+    3 => len(perform Outer.word()) > 1
+    _ => true
+return resume ok ? 1 : 0""",
+    "or-left-true": """let ok: bool = check(true) or match len(text):
+    3 => len(perform Outer.word()) > 1
+    _ => true
+return resume ok ? 1 : 0""",
+    "or-left-false": """let ok: bool = check(false) or match len(text):
+    3 => len(perform Outer.word()) > 1
+    _ => true
+return resume ok ? 1 : 0""",
+    "coalesce-present": """let label: string = maybe(true) ?? match len(text):
+    3 => perform Outer.word()
+    _ => `other`
+return resume len(label)""",
+    "coalesce-missing": """let label: string = maybe(false) ?? match len(text):
+    3 => perform Outer.word()
+    _ => `other`
+return resume len(label)""",
 }
 TYPED_EXPECTED = {
     "option-let": "1|3",
@@ -321,6 +355,12 @@ TYPED_EXPECTED = {
     "printing-operand": "tag x\n11|13",
     "printing-product": "count h\n2|4",
     "performing-operand": "count w\ncount xyz\ncount w\ncount xyz\n11|13|31|33",
+    "and-left-false": "check false\n0",
+    "and-left-true": "check true\n0|1",
+    "or-left-true": "check true\n1",
+    "or-left-false": "check false\n0|1",
+    "coalesce-present": "maybe true\n4",
+    "coalesce-missing": "maybe false\n1|3",
 }
 
 

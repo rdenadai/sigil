@@ -114,7 +114,7 @@ class ClauseMatchValueCPSCodegenMixin:
         return statement
 
     def _cps_clause_spill_match(self, statement):
-        """Split off an effectful match that `statement` evaluates.
+        """Split off an effectful match that `statement` evaluates, or the short-circuit operator around it.
 
         Returns the statements that run first and what remains of `statement`, or None. The operands evaluated
         before the match are bound to locals first, in order, so no effect moves.
@@ -124,6 +124,11 @@ class ClauseMatchValueCPSCodegenMixin:
             return None
         prefix = []
         statement = self._cps_clause_bind_operands(statement, path, prefix)
+        for depth in range(len(path)):
+            node = self._cps_clause_node_at(statement, path[:depth])
+            if _short_circuit(node) and path[depth] == 1:
+                value = self._cps_clause_short_circuit(node, prefix)
+                return prefix, self._cps_clause_replace(statement, path[:depth], value)
         matched = self._cps_clause_node_at(statement, path)
         if statement.type == ASTType.RETURN_STATEMENT and path == [0]:
             # `return match` ends the block, so each arm returns its own value; an arm that aborts already ends.
@@ -177,6 +182,48 @@ class ClauseMatchValueCPSCodegenMixin:
                 block.children[:] = self._cps_clause_normalize_steps(block.children, f"match.{next(_NAMES)}")
         return lowered
 
+    def _cps_clause_short_circuit(self, node, prefix):
+        """Lower `left and right`, `left or right` or `left ?? right` to a local that only `if` runs `right` for.
+
+        Returns the expression that reads the result.
+        """
+        left, right = node.children
+        kind = self._node_semantic_type(node)
+        if node.type == ASTType.COALESCE_EXPRESSION:
+            left_kind = self._node_semantic_type(left)
+            local = self._cps_clause_local(left, left_kind, prefix)
+            present = ASTNode(ASTType.IDENTIFIER, local.value, token=node.token, metadata={"cps_option_part": 0})
+            condition = self._cps_clause_not(present)
+            result = local
+            if left_kind != kind:
+                result = ASTNode(ASTType.IDENTIFIER, local.value, token=node.token, metadata={"cps_option_part": 1})
+                self._cps_clause_value_type(result, kind)
+        else:
+            local = self._cps_clause_local(left, BOOL, prefix)
+            condition = local if node.value == TokenKeyword.AND else self._cps_clause_not(local)
+            result = local
+        target = ASTNode(ASTType.IDENTIFIER, local.value, token=node.token)
+        assignment = ASTNode(ASTType.ASSIGNMENT_EXPRESSION, None, [target, right])
+        for item in (target, assignment):
+            self._cps_clause_value_type(item, self._node_semantic_type(local))
+        taken = ASTNode(ASTType.IF_STATEMENT, condition, [assignment], node.token)
+        prefix.extend(self._cps_clause_value_matches([ASTNode(ASTType.CONDITIONAL_STATEMENT, children=[taken])]))
+        return result
+
+    def _cps_clause_short_circuit_supported(self, node):
+        if not _short_circuit(node):
+            return False
+        if node.type != ASTType.COALESCE_EXPRESSION:
+            return True
+        # The left option holds the result, or its payload does.
+        kind, left = self._node_semantic_type(node), self._node_semantic_type(node.children[0])
+        return left == kind or left == OptionType(kind)
+
+    def _cps_clause_not(self, operand):
+        negated = ASTNode(ASTType.UNARY_EXPRESSION, TokenKeyword.NOT, [operand], operand.token)
+        self._cps_clause_value_type(negated, BOOL)
+        return negated
+
     def _cps_clause_local(self, value, kind, prefix):
         """Bind `value` to a new local of `kind` at the end of `prefix`, and return an identifier for it."""
         name = f".sigil.effect.clause.value.{next(_NAMES)}"
@@ -202,12 +249,16 @@ class ClauseMatchValueCPSCodegenMixin:
         ]
 
     def _cps_clause_match_path(self, node):
-        """Return the child indexes from `node` to an effectful match it evaluates unconditionally, or None."""
+        """Return the child indexes from `node` to an effectful match it evaluates, or None.
+
+        The right side of a short-circuit operator runs only when the left side does not decide the result.
+        """
         if node.type == ASTType.MATCH_EXPRESSION:
             return [] if not self._handle_computation_is_pure(node) else None
         if (
             node.type not in _EAGER
             and not (node.type == ASTType.LOGICAL_EXPRESSION and node.value not in {TokenKeyword.AND, TokenKeyword.OR})
+            and not self._cps_clause_short_circuit_supported(node)
             or any(child.type in {ASTType.NAMED_ARGUMENT, ASTType.SPREAD_EXPRESSION} for child in node.children)
             or any(node.metadata.get("bound_argument_defaults", ()))
             # The target of an assignment is not an operand to bind.
@@ -232,7 +283,8 @@ class ClauseMatchValueCPSCodegenMixin:
             operand = children[position]
             if operand.type not in _STABLE:
                 children[position] = self._cps_clause_local(operand, self._node_semantic_type(operand), prefix)
-        children[index] = self._cps_clause_bind_operands(children[index], path[1:], prefix)
+        if not _short_circuit(node) or index == 0:
+            children[index] = self._cps_clause_bind_operands(children[index], path[1:], prefix)
         return self._cps_clause_rebuilt(node, children)
 
     def _cps_clause_node_at(self, node, path):
@@ -262,6 +314,12 @@ class ClauseMatchValueCPSCodegenMixin:
         # The synthetic table is read first, so a stale entry for a reused id must not shadow this type.
         self._synthetic_node_types[id(node)] = kind
         self._analysis["node_types"][id(node)] = kind
+
+
+def _short_circuit(node):
+    return node.type == ASTType.COALESCE_EXPRESSION or (
+        node.type == ASTType.LOGICAL_EXPRESSION and node.value in {TokenKeyword.AND, TokenKeyword.OR}
+    )
 
 
 def _same(statements, original):
