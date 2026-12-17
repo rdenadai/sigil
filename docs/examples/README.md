@@ -5,10 +5,9 @@ independent of SEP IDs in `docs/proposals/`. Start with a passing example below
 or follow the [temperature monitor tutorial](../lang/temperature-monitor.md)
 to run three versions of the same project.
 
-Implemented examples must parse today. Examples listed in
-`tests/test_examples.py::RESERVED_FEATURES` use keywords or syntax that the
-current parser rejects; their design is documented in `docs/proposals/` and re-enabled as
-parser support lands. The expected state is enforced by that test.
+Runnable examples must pass the full compiler pipeline. Reserved examples
+demonstrate syntax the parser does not support yet; see `docs/proposals/`
+for their designs.
 
 ## Layout
 
@@ -86,8 +85,9 @@ The `Status` column mirrors the `RESERVED_FEATURES`,
 `SEMANTIC_FAILURES`, and `CODEGEN_FAILURES` tables in
 `tests/test_examples.py`. `passing` examples parse, analyze, lower to
 LLVM-verified IR, and are launched by the native example suite; their return
-value is part of the program and is not required to be zero. `xfail` examples
-are strict xfails that fail at the corresponding pipeline stage.
+status or stdout must match a recorded expectation. `xfail` examples must
+fail with the expected error family at the listed stage. Later stages are
+checked once that gap is resolved.
 
 ## Running
 

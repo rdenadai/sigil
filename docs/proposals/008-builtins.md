@@ -28,9 +28,9 @@ table and lower to runtime calls or LLVM intrinsics during code generation.
 | `print(value)` | `(T) -> None` | Writes `value` followed by a newline to stdout. Dispatches per type: `i32`, `i64`, `f32`, `f64`, `bool`, `string`, `char`, `byte` (printed as i32), `complex` (formatted as `real+imagi`). |
 | `input()` | `() -> string` | Reads one UTF-8 line. Malformed subsequences become `U+FFFD`; line terminators are stripped and embedded NUL is preserved. EOF returns the empty string. |
 | `len(value)` | `(string \| collection) -> int32` | Unicode scalar-value count for strings; element count for `list`, `set`, and `map`. |
-| `abs(value)` | `(numeric) -> numeric` | Integer uses `llvm.abs.iN`; float uses `llvm.fabs.fN`. Preserves the argument type. |
-| `min(a, b)` | `(T, T) -> T` | Integer uses `icmp + select`; float uses `llvm.minnum`. |
-| `max(a, b)` | `(T, T) -> T` | Integer uses `icmp + select`; float uses `llvm.maxnum`. |
+| `abs(value)` | `(numeric) -> numeric` | Returns a `byte` unchanged. Signed integers use `llvm.abs.iN` and trap on the minimum value; floats use `llvm.fabs.fN`. Preserves the argument type. |
+| `min(a, b)` | `(T, T) -> T` | Uses unsigned ordering for `byte`, signed ordering for other integers, and `llvm.minnum` for floats. |
+| `max(a, b)` | `(T, T) -> T` | Uses unsigned ordering for `byte`, signed ordering for other integers, and `llvm.maxnum` for floats. |
 | `range(stop)` | `() -> range[int32]` | Builds `range {start=0, stop, step=1}`. |
 | `range(start, stop)` | same | Builds `range {start, stop, step=1}`. |
 | `range(start, stop, step)` | same | Builds `range {start, stop, step}`. Step can be negative for descending iteration. |
@@ -87,13 +87,12 @@ the codegen supports is a valid cast.
 
 | Byte operators | Result |
 |---|---|
-| `+`, `-`, `*`, `//`, `%`, `&`, `|`, `^`, `<<`, `>>`, `**` | `int32` |
+| `+`, `-`, `*`, `//`, `%`, `&`, `|`, `^`, `<<`, `>>`, `**` | `int32` or `int64` after numeric promotion |
 | `/` with byte and integer operands | `float32` or `float64` after numeric promotion |
 
-Byte arithmetic promotes operands to `int32`. Bitwise operators use integer
-LLVM operations; shifts are logical for byte-derived values and trap when the
-shift count is negative or at least `32`. Integer `**` uses checked
-exponentiation and traps for negative exponents or overflow.
+These binary byte operators promote operands to at least `int32`. Shifts
+and compound assignments follow [SEP-004](004-operators.md). Integer `**`
+uses checked exponentiation and traps for negative exponents or overflow.
 
 `int(x)` and `float(x)` are type aliases for `int32(x)` and `float32(x)`
 (respectively) and go through the same path. Invalid casts are rejected

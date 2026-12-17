@@ -9,56 +9,89 @@ from pathlib import Path
 import pytest
 from llvmlite import binding
 
+from src.analyzer.schema import SemanticError
+from src.codegen.base import CodegenError
 from src.lexer.lexer import Lexer
 from src.module_compiler import analyze_module_graph, compile_module_graph
 from src.module_graph import load_module_graph
 from src.parser.parser import Parser
+from src.parser.schema import ParserError
 
 EXAMPLES_DIR = Path("docs/examples")
 MODULE_SUPPORT_FILES = {"02-intermediate/app/math.sl"}
 
-# Reserved keywords: parser rejects the feature. xfail until promoted.
-RESERVED_FEATURES: dict[str, str] = {
-    "21-async-await.sl": "docs/examples/04-expert/21-async-await.sl: async/await and Task",
-    "21b-generators.sl": "docs/examples/04-expert/21b-generators.sl: yield/yield from generators",
-    "22-regions-and-defer.sl": "regions and defer",
-    "23-linear-types.sl": "linear and affine types",
-    "24-hot-reload.sl": "hot reload",
-    "25-macros.sl": "macros",
+# Map example paths to the reserved tokens currently rejected by the parser.
+RESERVED_FEATURES: dict[str, set[str]] = {
+    "04-expert/21-async-await.sl": {"ASYNC", "AWAIT"},
+    "04-expert/21b-generators.sl": {"YIELD"},
+    "04-expert/22-regions-and-defer.sl": {"REGION", "DEFER", "ERRDEFER"},
+    "04-expert/23-linear-types.sl": {"LINEAR"},
+    "04-expert/24-hot-reload.sl": {"LIVE", "RELOADABLE"},
+    "04-expert/25-macros.sl": {"MACRO", "QUOTE"},
 }
 
-# Known gaps after parsing. Strict xfail keeps each exception explicit and
-# turns into a CI failure when an example starts passing unexpectedly.
+# Map example paths to reasons for known gaps after parsing.
 SEMANTIC_FAILURES: dict[str, str] = {}
 
 CODEGEN_FAILURES: dict[str, str] = {}
 
 
-def _failure_for_stage(name: str, stage: str) -> tuple[str, str] | None:
-    if name in RESERVED_FEATURES:
-        return "reserved", RESERVED_FEATURES[name]
-    if stage in {"semantic", "codegen"} and name in SEMANTIC_FAILURES:
-        return "semantic", SEMANTIC_FAILURES[name]
-    if stage == "codegen" and name in CODEGEN_FAILURES:
-        return "codegen", CODEGEN_FAILURES[name]
-    return None
+class _ExpectedExampleFailure(Exception):
+    """The classified failure occurred inside its own pipeline stage."""
 
 
 def _example_cases(stage: str) -> list[pytest.param]:
+    failures_by_stage = {
+        "parse": dict.fromkeys(RESERVED_FEATURES, "reserved syntax"),
+        "semantic": SEMANTIC_FAILURES,
+        "codegen": CODEGEN_FAILURES,
+    }
+    stages = list(failures_by_stage)
+    earlier_stages = stages[: stages.index(stage)]
     cases: list[pytest.param] = []
     for path in sorted(EXAMPLES_DIR.rglob("*.sl")):
-        case_id = str(path.relative_to(EXAMPLES_DIR))
-        if case_id in MODULE_SUPPORT_FILES:
+        case_id = path.relative_to(EXAMPLES_DIR).as_posix()
+        if case_id in MODULE_SUPPORT_FILES or any(case_id in failures_by_stage[earlier] for earlier in earlier_stages):
             continue
-        failure = _failure_for_stage(path.name, stage)
-        mark = pytest.mark.xfail(strict=True, reason=f"{failure[0]}: {failure[1]}") if failure else ()
+        failure = failures_by_stage[stage].get(case_id)
+        mark = (
+            pytest.mark.xfail(strict=True, raises=_ExpectedExampleFailure, reason=f"{path} ({stage}): {failure}")
+            if failure is not None
+            else ()
+        )
         cases.append(pytest.param(path, id=case_id, marks=mark))
     return cases
 
 
-def _parse_example(path: Path):
+def _rejects_reserved_token(error: BaseException, tokens: set[str]) -> bool:
+    return isinstance(error, ParserError) and error.message == "Unexpected token in expression" and error.type in tokens
+
+
+def _is_macro_recovery_error(error: BaseException) -> bool:
+    if not isinstance(error, ParserError):
+        return False
+    # Recovery parses the body of a rejected macro as ordinary syntax.
+    return (error.message, error.type, error.value) in (
+        ("Only '$value' is supported in literal declarations", "IDENTIFIER", "condition"),
+        ("Only '$value' is supported in literal declarations", "IDENTIFIER", "name"),
+        ("Unexpected token in expression", ":", ":"),
+    )
+
+
+def _parse_example(path: Path, reserved_tokens: set[str] | None = None):
     src = path.read_text(encoding="utf-8").splitlines()
-    return Parser(Lexer(filename=str(path), lines=src).tokenize()).parse()
+    parser = Parser(Lexer(filename=str(path), lines=src).tokenize())
+    try:
+        return parser.parse()
+    except ExceptionGroup as errors:
+        if reserved_tokens and any(_rejects_reserved_token(error, reserved_tokens) for error in errors.exceptions):
+            if all(
+                _rejects_reserved_token(error, reserved_tokens)
+                or ("MACRO" in reserved_tokens and _is_macro_recovery_error(error))
+                for error in errors.exceptions
+            ):
+                raise _ExpectedExampleFailure from errors
+        raise
 
 
 def _example_graph(path: Path):
@@ -67,28 +100,56 @@ def _example_graph(path: Path):
 
 @pytest.mark.parametrize("path", _example_cases(stage="parse"))
 def test_example_parses(path: Path) -> None:
-    _parse_example(path)
+    _parse_example(path, RESERVED_FEATURES.get(path.relative_to(EXAMPLES_DIR).as_posix()))
 
 
 @pytest.mark.parametrize("path", _example_cases(stage="semantic"))
 def test_example_analyzes(path: Path) -> None:
     graph = _example_graph(path)
-    analyze_module_graph(graph, path.parent.resolve())
+    try:
+        analyze_module_graph(graph, path.parent.resolve())
+    except (SemanticError, ExceptionGroup) as errors:
+        if path.relative_to(EXAMPLES_DIR).as_posix() in SEMANTIC_FAILURES and (
+            isinstance(errors, SemanticError) or errors.split(SemanticError)[1] is None
+        ):
+            raise _ExpectedExampleFailure from errors
+        raise
 
 
 @pytest.mark.parametrize("path", _example_cases(stage="codegen"))
 def test_example_compiles_to_verified_llvm(path: Path) -> None:
     graph = _example_graph(path)
     analyses = analyze_module_graph(graph, path.parent.resolve())
-    llvm_ir = compile_module_graph(graph, analyses)
+    try:
+        llvm_ir = compile_module_graph(graph, analyses)
+    except CodegenError as error:
+        if path.relative_to(EXAMPLES_DIR).as_posix() in CODEGEN_FAILURES:
+            raise _ExpectedExampleFailure from error
+        raise
     binding.parse_assembly(llvm_ir).verify()
 
 
-def test_example_failure_marks_are_scoped_to_pipeline_stage() -> None:
+def test_example_failure_marks_are_scoped_to_pipeline_stage(monkeypatch: pytest.MonkeyPatch) -> None:
+    reserved = "04-expert/21-async-await.sl"
+    semantic_gap = "01-basics/02-variables.sl"
+    codegen_gap = "02-intermediate/08-collections.sl"
+    monkeypatch.setitem(SEMANTIC_FAILURES, semantic_gap, "test semantic gap")
+    monkeypatch.setitem(CODEGEN_FAILURES, codegen_gap, "test codegen gap")
+
     parse_cases = {case.id: case for case in _example_cases(stage="parse")}
+    semantic_cases = {case.id: case for case in _example_cases(stage="semantic")}
     codegen_cases = {case.id: case for case in _example_cases(stage="codegen")}
 
-    assert not parse_cases["01-basics/02-variables.sl"].marks
-    assert not codegen_cases["02-intermediate/08-collections.sl"].marks
-    assert not codegen_cases["01-basics/02-variables.sl"].marks
+    for cases, case_id in [(parse_cases, reserved), (semantic_cases, semantic_gap), (codegen_cases, codegen_gap)]:
+        (mark,) = cases[case_id].marks
+        assert mark.name == "xfail"
+        assert mark.kwargs["strict"] is True
+        assert mark.kwargs["raises"] is _ExpectedExampleFailure
+
+    assert not parse_cases[semantic_gap].marks
+    assert not parse_cases[codegen_gap].marks
+    assert not semantic_cases[codegen_gap].marks
+    assert reserved not in semantic_cases
+    assert reserved not in codegen_cases
+    assert semantic_gap not in codegen_cases
     assert "02-intermediate/app/math.sl" not in parse_cases

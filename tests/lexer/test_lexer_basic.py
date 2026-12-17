@@ -227,10 +227,9 @@ def test_lexer_integer_literal_failed_trailing_underscores(int_value: str):
         lexer.tokenize()
     assert any(isinstance(e, SyntaxError) for e in excinfo.value.exceptions)
     assert str(excinfo.value).startswith("Lexing errors occurred")
-    assert any(
-        f"Invalid numeric literal: '{int_value}' at integer_literal_failed_trailing_underscores.sl:1:9" in str(e)
-        for e in excinfo.value.exceptions
-    )
+    error = next(error for error in excinfo.value.exceptions if isinstance(error, SyntaxError))
+    assert error.msg == f"Invalid numeric literal: '{int_value}'"
+    assert (error.filename, error.lineno, error.offset) == ("integer_literal_failed_trailing_underscores.sl", 1, 9)
 
 
 @pytest.mark.parametrize(

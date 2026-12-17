@@ -2,17 +2,17 @@
 
 from __future__ import annotations
 
-
 from llvmlite import ir
 
 
 class OperatorsCodegenMixin:
-    def _guard_nonzero(self, value: ir.Value) -> None:
-        zero = ir.Constant(value.type, 0)
-        is_zero = self._builder.icmp_signed("==", value, zero, name="division_by_zero")
-        trap_block = self._builder.function.append_basic_block("trap_division_by_zero")
-        continue_block = self._builder.function.append_basic_block("after_division_guard")
-        self._builder.cbranch(is_zero, trap_block, continue_block)
+    _builder: ir.IRBuilder
+    module: ir.Module
+
+    def _trap_if(self, condition: ir.Value, reason: str) -> None:
+        trap_block = self._builder.function.append_basic_block(f"trap_{reason}")
+        continue_block = self._builder.function.append_basic_block(f"after_{reason}_guard")
+        self._builder.cbranch(condition, trap_block, continue_block)
         trap_builder = ir.IRBuilder(trap_block)
         trap = self.module.globals.get("llvm.trap") or ir.Function(
             self.module, ir.FunctionType(ir.VoidType(), ()), name="llvm.trap"
@@ -21,24 +21,86 @@ class OperatorsCodegenMixin:
         trap_builder.unreachable()
         self._builder.position_at_end(continue_block)
 
-    def _guard_shift_count(self, value: ir.Value, width: int) -> None:
-        zero = ir.Constant(value.type, 0)
-        limit = ir.Constant(value.type, width)
-        invalid = self._builder.or_(
-            self._builder.icmp_signed("<", value, zero, name="negative_shift"),
-            self._builder.icmp_signed(">=", value, limit, name="large_shift"),
-            name="invalid_shift",
+    def _emit_integer_division(
+        self, operator: str, left: ir.Value, right: ir.Value, *, signed: bool = True
+    ) -> ir.Value:
+        zero = ir.Constant(right.type, 0)
+        self._trap_if(self._builder.icmp_signed("==", right, zero), "division_by_zero")
+        if not signed:
+            operation = self._builder.urem if operator == "%" else self._builder.udiv
+            return operation(left, right, name="value")
+
+        one = ir.Constant(right.type, 1)
+        negative_one = self._builder.icmp_signed("==", right, ir.Constant(right.type, -1))
+        if operator == "%":
+            # Every multiple of -1 has remainder zero. Use +1 to avoid LLVM's
+            # undefined MIN % -1 without evaluating that instruction on the pair.
+            right = self._builder.select(negative_one, one, right, name="remainder_divisor")
+        else:
+            minimum = ir.Constant(left.type, -(1 << (left.type.width - 1)))
+            is_minimum = self._builder.icmp_signed("==", left, minimum)
+            self._trap_if(self._builder.and_(is_minimum, negative_one), "quotient_overflow")
+            quotient = self._builder.sdiv(left, right, name="truncated_quotient")
+            if operator == "/":
+                return quotient
+
+        # Truncation differs from floor only when the division leaves a
+        # nonzero remainder with a sign opposite to the divisor.
+        remainder = self._builder.srem(left, right, name="truncated_remainder")
+        nonzero = self._builder.icmp_signed("!=", remainder, zero)
+        opposite_signs = self._builder.icmp_signed("<", self._builder.xor(remainder, right), zero)
+        adjust = self._builder.and_(nonzero, opposite_signs, name="floor_adjust")
+        if operator == "%":
+            return self._builder.add(remainder, self._builder.select(adjust, right, zero), name="floor_remainder")
+        return self._builder.sub(quotient, self._builder.zext(adjust, left.type), name="floor_quotient")
+
+    def _emit_integer_shift(self, operator: str, left: ir.Value, right: ir.Value, *, width: int) -> ir.Value:
+        # The unsigned comparison also rejects negative signed counts.
+        invalid = self._builder.icmp_unsigned(">=", right, ir.Constant(right.type, width), name="invalid_shift")
+        self._trap_if(invalid, "invalid_shift")
+        if left.type.width < width:
+            # A byte destination supplies its unpromoted value.
+            left = self._builder.zext(left, ir.IntType(width), name="promoted_byte")
+        if right.type.width < left.type.width:
+            right = self._builder.zext(right, left.type, name="shift_count")
+        elif right.type.width > left.type.width:
+            right = self._builder.trunc(right, left.type, name="shift_count")
+        if operator == "<<":
+            return self._builder.shl(left, right, name="value")
+        return self._builder.lshr(left, right, name="value")
+
+    def _emit_float_operation(self, operator: str, left: ir.Value, right: ir.Value) -> ir.Value:
+        operations = {
+            "+": self._builder.fadd,
+            "-": self._builder.fsub,
+            "*": self._builder.fmul,
+            "/": self._builder.fdiv,
+        }
+        if operator in operations:
+            return operations[operator](left, right, name="value")
+        if operator == "//":
+            quotient = self._builder.fdiv(left, right, name="quotient")
+            floor = self.module.declare_intrinsic("llvm.floor", [left.type])
+            return self._builder.call(floor, (quotient,), name="value")
+        if operator == "**":
+            power = self.module.declare_intrinsic("llvm.pow", [left.type])
+            return self._builder.call(power, (left, right), name="value")
+        if operator != "%":
+            raise self._error(f"Unsupported floating-point operator '{operator}'")  # type: ignore[attr-defined]
+
+        remainder = self._builder.frem(left, right, name="truncated_remainder")
+        zero = ir.Constant(left.type, 0.0)
+        nonzero = self._builder.fcmp_ordered("!=", remainder, zero)
+        remainder_negative = self._builder.fcmp_ordered("<", remainder, zero)
+        divisor_negative = self._builder.fcmp_ordered("<", right, zero)
+        opposite_signs = self._builder.xor(remainder_negative, divisor_negative)
+        fabs = self.module.declare_intrinsic("llvm.fabs", [right.type])
+        magnitude = self._builder.call(fabs, (right,), name="divisor_magnitude")
+        finite_divisor = self._builder.fcmp_ordered("<", magnitude, ir.Constant(right.type, float("inf")))
+        adjust = self._builder.and_(self._builder.and_(nonzero, opposite_signs), finite_divisor)
+        return self._builder.select(
+            adjust, self._builder.fadd(remainder, right, name="floor_remainder"), remainder, name="value"
         )
-        trap_block = self._builder.function.append_basic_block("trap_invalid_shift")
-        continue_block = self._builder.function.append_basic_block("after_shift_guard")
-        self._builder.cbranch(invalid, trap_block, continue_block)
-        trap_builder = ir.IRBuilder(trap_block)
-        trap = self.module.globals.get("llvm.trap") or ir.Function(
-            self.module, ir.FunctionType(ir.VoidType(), ()), name="llvm.trap"
-        )
-        trap_builder.call(trap, ())
-        trap_builder.unreachable()
-        self._builder.position_at_end(continue_block)
 
     def _emit_integer_power(self, base: ir.Value, exponent: ir.Value) -> ir.Value:
         function = self._builder.function
