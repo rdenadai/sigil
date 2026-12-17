@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from src.analyzer.symbols import ClassSymbol, ProtocolSymbol, RecordSymbol, VariableSymbol
+from src.analyzer.symbols import ClassSymbol, ProtocolSymbol, RecordSymbol
 from src.analyzer.types import BOOL, OptionType, SemanticType, UnionType, UnknownType
 from src.analyzer.unions.members import UnionMemberMixin, remaining_type
 from src.parser.schema import ASTNode, ASTType
@@ -69,7 +69,3 @@ class TypeTestAnalyzerMixin(UnionMemberMixin):
         if node.value == "is not":
             positive, negative = negative, positive
         node.metadata["narrow_test"] = (str(subject.value), root, positive, negative)
-
-    @staticmethod
-    def _is_local_variable(symbol: object) -> bool:
-        return isinstance(symbol, VariableSymbol)
