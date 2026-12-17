@@ -198,9 +198,7 @@ def test_async_and_await(parse: Callable[[str], dict[str, Any]]) -> None:
     )
     assert len(ast["body"]) == 2
     assert all(
-        "Async" in str(node.type)
-        or node.metadata.get("is_async")
-        or getattr(node.value, "is_async", False)
+        "Async" in str(node.type) or node.metadata.get("is_async") or getattr(node.value, "is_async", False)
         for node in ast["body"]
     )
     awaits = find_all(ast, "AwaitExpression")
@@ -211,9 +209,7 @@ def test_async_and_await(parse: Callable[[str], dict[str, Any]]) -> None:
 @future("docs/examples/04-expert/21b-generators.sl: yield and yield from")
 def test_generator_yield_and_delegation(parse: Callable[[str], dict[str, Any]]) -> None:
     ast = parse(
-        "fn counter(start: int32) -> Iterator[int32]:\n"
-        "    yield start\n"
-        "    yield from [start + 1, start + 2]\n"
+        "fn counter(start: int32) -> Iterator[int32]:\n    yield start\n    yield from [start + 1, start + 2]\n"
     )
     assert find_first(ast, "YieldStatement") is not None
     delegation = find_first(ast, "YieldFromStatement")
@@ -311,9 +307,7 @@ def test_export_literal_declaration_parses(parse: Callable[[str], dict[str, Any]
 
 
 @pytest.mark.parametrize("suffix", ["_m", "🙂"])
-def test_literal_suffix_must_start_with_identifier_letter(
-    parse: Callable[[str], dict[str, Any]], suffix: str
-) -> None:
+def test_literal_suffix_must_start_with_identifier_letter(parse: Callable[[str], dict[str, Any]], suffix: str) -> None:
     with pytest.raises(ExceptionGroup) as error:
         parse(f"literal {suffix}: float64 = $value\n")
 
@@ -454,10 +448,10 @@ def _match_parser_errors(parse: Callable[[str], dict[str, Any]], source: str) ->
     return [str(e) for e in exc_info.value.exceptions]
 
 
-def test_match_requires_final_wildcard(parse: Callable[[str], dict[str, Any]]) -> None:
-    """A match block without a final `_ => ...` arm is rejected with the spec-aligned message."""
-    messages = _match_parser_errors(parse, "match value:\n    1 => 1\n")
-    assert any("bare '_' wildcard arm" in msg for msg in messages)
+def test_match_leaves_final_wildcard_to_analyzer(parse: Callable[[str], dict[str, Any]]) -> None:
+    """The analyzer checks the final catch-all arm, because union subjects can be covered by type patterns."""
+    ast = parse("match value:\n    1 => 1\n")
+    assert find_first(ast, ASTType.MATCH_STATEMENT) is not None
 
 
 def test_match_rejects_wildcard_inside_or_pattern(parse: Callable[[str], dict[str, Any]]) -> None:
@@ -478,10 +472,10 @@ def test_match_rejects_wildcard_inside_binding(parse: Callable[[str], dict[str, 
     assert any("only valid as the final arm" in msg for msg in messages)
 
 
-def test_match_rejects_guarded_final_wildcard(parse: Callable[[str], dict[str, Any]]) -> None:
-    """A guard on the final wildcard defeats the catch-all; the parser rejects it."""
-    messages = _match_parser_errors(parse, "match value:\n    _ if false => 1\n")
-    assert any("must be unguarded" in msg for msg in messages)
+def test_match_parses_guarded_final_wildcard(parse: Callable[[str], dict[str, Any]]) -> None:
+    """A guard on the final wildcard defeats the catch-all; the analyzer rejects it."""
+    ast = parse("match value:\n    _ if false => 1\n")
+    assert find_first(ast, ASTType.MATCH_ARM) is not None
 
 
 def test_match_rejects_grouped_final_wildcard(parse: Callable[[str], dict[str, Any]]) -> None:
@@ -492,10 +486,10 @@ def test_match_rejects_grouped_final_wildcard(parse: Callable[[str], dict[str, A
 
 def test_match_rejects_empty_arm_block(parse: Callable[[str], dict[str, Any]]) -> None:
     """An indented match block with no arms triggers a non-fatal parser error."""
-    source = "fn main() -> None:\n    match x:\n        1 => 1\n"
+    source = "fn main() -> None:\n    match x:\n\n    print(1)\n"
     with pytest.raises(ExceptionGroup) as exc_info:
         parse(source)
-    assert any("bare '_' wildcard arm" in str(e) for e in exc_info.value.exceptions)
+    assert exc_info.value.exceptions
 
 
 # ----- Tuple trailing comma -----

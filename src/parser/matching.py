@@ -12,10 +12,35 @@ from src.parser.base import ParserBase
 from src.parser.schema import ASTNode, ASTType, ParserError
 
 
+# A head followed by ``:`` is a type pattern such as ``n: int32`` or ``Point { x }: Point``.
+TYPE_PATTERN_HEADS = {
+    ASTType.IDENTIFIER_PATTERN,
+    ASTType.WILDCARD_PATTERN,
+    ASTType.TUPLE_PATTERN,
+    ASTType.LIST_PATTERN,
+    ASTType.STRUCT_PATTERN,
+}
+
+
 class MatchParserMixin(ParserBase):
     """Parse match arms and patterns, including patterns shared with catch."""
 
-    def _match_pattern_atom(self) -> ASTNode:
+    def _match_pattern_atom(self, *, allow_type: bool = True) -> ASTNode:
+        head = self._match_pattern_head()
+        if (
+            allow_type
+            and head.type in TYPE_PATTERN_HEADS
+            and (colon := self._accept({TokenDelimiter.COLON})) is not None
+        ):
+            return ASTNode(
+                type=ASTType.TYPE_PATTERN,
+                children=[head],
+                token=head.token or colon,
+                metadata={"pattern_type": self._parse_type(allow_effects=False)},  # type: ignore[attr-defined]
+            )
+        return head
+
+    def _match_pattern_head(self) -> ASTNode:
         token = self._current_token()
         if token is None:
             raise ParserError("Match pattern expected before end of input", None, None, None, None)
@@ -57,8 +82,9 @@ class MatchParserMixin(ParserBase):
 
         return self._unary()
 
-    def _match_pattern(self) -> ASTNode:
-        left = self._match_pattern_atom()
+    def _match_pattern(self, *, allow_type: bool = True) -> ASTNode:
+        """Parse a pattern; ``allow_type=False`` keeps a following colon for the caller, as in ``catch e:``."""
+        left = self._match_pattern_atom(allow_type=allow_type)
         operator = None
         if (operator := self._current_token()) and operator.type in {
             TokenOperator.RANGE,
@@ -70,7 +96,7 @@ class MatchParserMixin(ParserBase):
 
         alternatives = [left]
         while self._accept({TokenKeyword.OR}):
-            alternatives.append(self._match_pattern_atom())
+            alternatives.append(self._match_pattern_atom(allow_type=allow_type))
             if (op2 := self._current_token()) and op2.type in {
                 TokenOperator.RANGE,
                 TokenOperator.RANGE_INCLUSIVE,
@@ -94,7 +120,7 @@ class MatchParserMixin(ParserBase):
     def _match_pattern_has_wildcard(self, pattern: ASTNode) -> bool:
         if pattern.type == ASTType.WILDCARD_PATTERN:
             return True
-        if pattern.type == ASTType.LIST_PATTERN:
+        if pattern.type in {ASTType.LIST_PATTERN, ASTType.TYPE_PATTERN}:
             return False
         if pattern.type == ASTType.TUPLE_PATTERN and any(
             child.type == ASTType.REST_PATTERN for child in pattern.children
@@ -132,33 +158,6 @@ class MatchParserMixin(ParserBase):
             if not arms:
                 raise ParserError(
                     "Match block requires at least one arm", token.type, token.value, token.line, token.column
-                )
-            final_arm = arms[-1]
-            final_pattern = final_arm.children[0]
-            rest_pattern = final_pattern
-            while rest_pattern.type == ASTType.BINDING_PATTERN:
-                rest_pattern = rest_pattern.children[0]
-            tuple_pattern = rest_pattern.type == ASTType.TUPLE_PATTERN
-            list_rest = (
-                rest_pattern.type == ASTType.LIST_PATTERN
-                and len(rest_pattern.children) == 1
-                and rest_pattern.children[0].type == ASTType.REST_PATTERN
-            )
-            if final_pattern.type != ASTType.WILDCARD_PATTERN and not tuple_pattern and not list_rest:
-                raise ParserError(
-                    "Match block must end with a bare '_' wildcard arm",
-                    token.type,
-                    token.value,
-                    token.line,
-                    token.column,
-                )
-            if len(final_arm.children) == 3:
-                raise ParserError(
-                    "Match wildcard '_' must be unguarded to act as the catch-all arm",
-                    token.type,
-                    token.value,
-                    token.line,
-                    token.column,
                 )
             for arm in arms[:-1]:
                 if self._match_pattern_has_wildcard(arm.children[0]):

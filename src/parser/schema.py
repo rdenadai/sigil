@@ -119,6 +119,8 @@ class ASTType(StrEnum):
     DECORATOR = "Decorator"
     MATCH_STATEMENT = "MatchStatement"
     RESULT_PATTERN = "ResultPattern"
+    TYPE_PATTERN = "TypePattern"
+    TYPE_TEST = "TypeTest"
     TRY_STATEMENT = "TryStatement"
     EFFECT_DECLARATION = "EffectDeclaration"
     EFFECT_OPERATION = "EffectOperation"

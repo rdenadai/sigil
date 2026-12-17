@@ -82,12 +82,7 @@ class PatternAnalyzerMixin(AnalyzerBase):
             self._set_compile_time_integer(
                 symbol, values[0] if values and all(value == values[0] for value in values) else None
             )
-        if (
-            node.children
-            and node.children[-1].children[0].type != ASTType.WILDCARD_PATTERN
-            and not previous_irrefutable
-        ):
-            self._raise_error("Final tuple pattern must be irrefutable", node.children[-1].children[0])
+        self._check_final_catch_all(node, previous_irrefutable)
         if expression and result_types:
             result_type = result_types[0]
             for candidate in result_types[1:]:
@@ -100,6 +95,30 @@ class PatternAnalyzerMixin(AnalyzerBase):
         else:
             self._record_type(node, subject_type)
         return node
+
+    def _check_final_catch_all(self, node: ASTNode, previous_irrefutable: bool) -> None:
+        """Require a final catch-all arm: a bare ``_``, an irrefutable tuple, or a rest-only list."""
+        if not node.children:
+            return
+        final_arm = node.children[-1]
+        final = final_arm.children[0]
+        while final.type == ASTType.BINDING_PATTERN:
+            final = final.children[0]
+        list_rest = (
+            final.type == ASTType.LIST_PATTERN
+            and len(final.children) == 1
+            and final.children[0].type == ASTType.REST_PATTERN
+        )
+        if (
+            final_arm.children[0].type != ASTType.WILDCARD_PATTERN
+            and final.type != ASTType.TUPLE_PATTERN
+            and not list_rest
+        ):
+            self._raise_error("Match block must end with a bare '_' wildcard arm", node)
+        elif len(final_arm.children) == 3:
+            self._raise_error("Match wildcard '_' must be unguarded to act as the catch-all arm", node)
+        elif final_arm.children[0].type != ASTType.WILDCARD_PATTERN and not previous_irrefutable:
+            self._raise_error("Final tuple pattern must be irrefutable", final_arm.children[0])
 
     def _analyze_pattern(self, pattern: ASTNode, subject_type: SemanticType) -> dict[str, SemanticType]:
         if pattern.type == ASTType.RESULT_PATTERN:
