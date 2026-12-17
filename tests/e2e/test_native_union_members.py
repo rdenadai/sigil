@@ -531,3 +531,23 @@ fn main() -> None:
 """,
         "true\ntrue\ntrue\ntrue\ntrue\n2\n",
     )
+
+
+def test_generic_record_specialized_only_as_a_union_member(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """record Box[T]:
+    item: T
+
+record Pair[T]:
+    left: T
+
+fn main() -> None:
+    let u: Union[int32, Box[string]] = 1
+    let v: Union[int32, Box[string]] = 1
+    print(u == v)
+    let maybe: Option[Union[int32, Pair[int64]]] = None
+    print(maybe is None)
+""",
+        "true\ntrue\n",
+    )

@@ -185,15 +185,16 @@ class RecordCodegenMixin:
     def _record_specializations(self, record_name: str) -> set[tuple[SemanticType, ...]]:
         specializations: set[tuple[SemanticType, ...]] = set(self._extra_record_specializations.get(record_name, ()))
         for node in self._nodes(self._ast):
-            semantic_type = self._analysis["node_types"].get(id(node))
-            if (
-                isinstance(semantic_type, GenericType)
-                and isinstance(semantic_type.base, RecordType)
-                and semantic_type.base.name == record_name
-            ):
-                arguments = tuple(semantic_type.arguments)
-                if not any(isinstance(argument, TypeParameterType) for argument in arguments):
-                    specializations.add(arguments)
+            # A specialization may appear only inside another type, such as a union member.
+            for semantic_type in _component_types(self._analysis["node_types"].get(id(node))):
+                if (
+                    isinstance(semantic_type, GenericType)
+                    and isinstance(semantic_type.base, RecordType)
+                    and semantic_type.base.name == record_name
+                ):
+                    arguments = tuple(semantic_type.arguments)
+                    if not any(isinstance(argument, TypeParameterType) for argument in arguments):
+                        specializations.add(arguments)
             arguments = node.metadata.get("resolved_type_arguments")
             if node.type == ASTType.RECORD_LITERAL and node.value == record_name and arguments:
                 if not any(isinstance(argument, TypeParameterType) for argument in arguments):
@@ -584,3 +585,26 @@ class RecordCodegenMixin:
         if index is None:
             raise self._error(f"Unknown record field '{field_name}'")
         return self._builder.extract_value(receiver, index, name=field_name)
+
+
+def _component_types(semantic_type: object):
+    """Yield a type and every type nested in its members, elements, and arguments."""
+    if semantic_type is None:
+        return
+    yield semantic_type
+    if isinstance(semantic_type, GenericType):
+        children: tuple[object, ...] = tuple(semantic_type.arguments)
+    elif isinstance(semantic_type, (UnionType, TupleType)):
+        children = semantic_type.members if isinstance(semantic_type, UnionType) else semantic_type.elements
+    elif isinstance(semantic_type, OptionType):
+        children = (semantic_type.inner,)
+    elif isinstance(semantic_type, (CollectionType, ArrayType)):
+        children = (semantic_type.element,)
+    elif isinstance(semantic_type, MapType):
+        children = (semantic_type.key, semantic_type.value)
+    elif isinstance(semantic_type, ResultType):
+        children = (semantic_type.success, semantic_type.error)
+    else:
+        children = ()
+    for child in children:
+        yield from _component_types(child)
