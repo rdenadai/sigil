@@ -411,7 +411,9 @@ class OwnershipCodegenMixin:
 
     def _union_member_owned(self, semantic_type) -> bool:
         return self._union_member_managed_handle(semantic_type) or (
-            union_member_inline(semantic_type) and self._managed_value_needs_traversal(semantic_type)
+            semantic_type != COMPLEX
+            and union_member_inline(semantic_type)
+            and self._managed_value_needs_traversal(semantic_type)
         )
 
     def _dispatch_union_managed(self, value, semantic_type, operation, builder) -> None:

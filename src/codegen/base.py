@@ -697,7 +697,11 @@ class CodegenBase:
             error = self._result_payload_llvm_type(semantic_type.error)
             return ir.LiteralStructType([ir.IntType(8), success, error])
         if isinstance(semantic_type, UnionType):
-            inline = [self._llvm_type(member) for member in semantic_type.members if union_member_inline(member)]
+            inline = [
+                self._union_inline_llvm_type(member)  # type: ignore[attr-defined]
+                for member in semantic_type.members
+                if union_member_inline(member)
+            ]
             return ir.LiteralStructType([ir.IntType(8), ir.IntType(64), *inline])
         raise CodegenError(f"Unsupported LLVM type: {semantic_type}")
 

@@ -222,7 +222,11 @@ class AnalyzerBase(NodeVisitor):
                 semantic_type.value, seen_records
             )
         if isinstance(semantic_type, UnionType):
-            return any(self._contains_complex_value(member, seen_records) for member in semantic_type.members)
+            # A union stores a complex member inline by value, so only nested complex values count.
+            return any(
+                member != COMPLEX and self._contains_complex_value(member, seen_records)
+                for member in semantic_type.members
+            )
         record_type = (
             semantic_type.base
             if isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, RecordType)

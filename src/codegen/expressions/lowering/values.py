@@ -118,7 +118,7 @@ def emit_union(codegen: CoreCodegenMixin, node: ASTNode, semantic_type: UnionTyp
     elif actual_type == BOOL:
         boolean = codegen._emit_expression(node)
         payload = codegen._builder.zext(boolean, ir.IntType(64), name="union_boolean_payload")
-    elif actual_type == COMPLEX or codegen._union_member_managed_handle(actual_type):
+    elif codegen._union_member_managed_handle(actual_type):
         handle = codegen._emit_expression(node)
         if node.metadata.get("owned_typeops_result"):
             owned_handle = handle
@@ -135,7 +135,8 @@ def emit_union(codegen: CoreCodegenMixin, node: ASTNode, semantic_type: UnionTyp
     elif union_member_inline(actual_type):
         member_value = codegen._emit_expression(node, actual_type)
         boxed = codegen._box_union_value(member_value, actual_type, semantic_type)  # type: ignore[attr-defined]
-        if node.metadata.get("owned_typeops_result"):
+        # The union copies a complex value's parts, so the source keeps its own cleanup.
+        if node.metadata.get("owned_typeops_result") and actual_type != COMPLEX:
             codegen._forget_expression_temporary(member_value)  # type: ignore[attr-defined]
             codegen._track_expression_temporary(boxed, semantic_type)  # type: ignore[attr-defined]
         return boxed
