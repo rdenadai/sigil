@@ -78,7 +78,7 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [019](019-junctions.md) | Junctions | implemented | 2026-09-11 | 2026-10-06 | 2026-10-22 | |
 | [020](020-custom-numeric-literals.md) | Custom Numeric Literals | implemented | 2026-09-11 | 2026-10-07 | 2026-10-07 | |
 | [021](021-generics.md) | Generics | implemented | 2026-09-15 | 2026-09-15 | 2026-09-22 | |
-| [022](022-effects.md) | Algebraic Effects | partial | 2026-09-11 | 2026-10-08 |  | |
+| [022](022-effects.md) | Algebraic Effects | implemented | 2026-09-11 | 2026-10-08 | 2026-12-17 | |
 | [023](023-async-await.md) | Async and Await | accepted | 2026-09-11 | 2026-10-08 |  | |
 | [024](024-regions.md) | Regions and Cleanup | reserved | 2026-09-11 |  |  | |
 | [025](025-linear-types.md) | Linear and Affine Values | reserved | 2026-09-11 |  |  | |
