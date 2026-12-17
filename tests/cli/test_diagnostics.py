@@ -73,7 +73,7 @@ def test_type_mismatch_error_uses_structured_code() -> None:
     assert diag["code"] == "type-mismatch"
 
 
-def test_explicit_diagnostic_metadata_keeps_json_v1_fields() -> None:
+def test_explicit_diagnostic_metadata_adds_optional_v1_fields() -> None:
     exc = TypeMismatchError(
         "Cannot assign string to int32",
         line=1,
@@ -86,6 +86,8 @@ def test_explicit_diagnostic_metadata_keeps_json_v1_fields() -> None:
     diag = diagnostics.build_diagnostic(exc, default_file="bad.sl")
 
     assert diag["code"] == "E0303"
+    assert diag["note"] == "Field 'count' is declared as int32"
+    assert diag["help"] == "Pass an int32 value"
     assert set(diag) == {
         "stage",
         "severity",
@@ -96,7 +98,32 @@ def test_explicit_diagnostic_metadata_keeps_json_v1_fields() -> None:
         "column",
         "endLine",
         "endColumn",
+        "note",
+        "help",
     }
+
+
+def test_diagnostic_without_note_or_help_serializes_nulls() -> None:
+    diag = diagnostics.build_diagnostic(SemanticError("Undefined variable 'x'"), default_file="bad.sl")
+
+    assert (diag["note"], diag["help"]) == (None, None)
+    assert json.loads(json.dumps(diag)) == diag
+
+
+def test_semantic_error_end_span_is_serialized() -> None:
+    exc = SemanticError("Undefined variable 'name'", line=2, column=5, end_line=2, end_column=9)
+
+    diag = diagnostics.build_diagnostic(exc, default_file="bad.sl")
+
+    assert (diag["endLine"], diag["endColumn"]) == (2, 9)
+
+
+def test_text_renderer_underlines_the_whole_span() -> None:
+    exc = SemanticError("Undefined variable 'name'", line=1, column=5, end_line=1, end_column=9, code="E0300")
+
+    rendered = diagnostics.render_text([exc], file="bad.sl", source="let name = 1\n")
+
+    assert "   |     ^^^^\n" in rendered
 
 
 def test_text_renderer_shows_code_source_note_and_help() -> None:

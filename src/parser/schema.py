@@ -16,6 +16,7 @@ class ParserError(Exception):
         value: Token value that caused the error, if available.
         line: 1-based line number, if available.
         column: 1-based column number, if available.
+        end_line, end_column: exclusive end of the offending token, if known.
     """
 
     message: str
@@ -23,6 +24,8 @@ class ParserError(Exception):
     value: Any | None
     line: int | None
     column: int | None
+    end_line: int | None = None
+    end_column: int | None = None
 
     def __init__(
         self,

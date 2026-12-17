@@ -289,8 +289,20 @@ class ParserBase:
                 self._errors.append(error)
                 self._synchronize()
         if self._errors:
+            self._locate_error_ends()
             raise ExceptionGroup("Parsing errors occurred", self._errors)
         return self._ast
+
+    def _locate_error_ends(self) -> None:
+        """Give each error the end of the token it was reported at; only runs on failure."""
+        tokens: dict[tuple[int | None, int | None], Token] = {
+            (token.line, token.column): token for token in self.tokens
+        }
+        for error in self._errors:
+            token = tokens.get((error.line, error.column))
+            if token is not None and token.end_column is not None:
+                error.end_line = token.line
+                error.end_column = token.end_column
 
 
 __all__ = ["ParserBase"]

@@ -68,7 +68,7 @@ class CollectionAnalyzerMixin(AnalyzerBase):
             if child.type == ASTType.SPREAD_EXPRESSION:
                 source = self._node_type(self._visit_declared(child.children[0], declared))
                 if not isinstance(source, CollectionType) or not source.name.startswith("list["):
-                    self._raise_error("List spread requires a list source", child, TypeMismatchError)
+                    self._raise_error("List spread requires a list source", child, TypeMismatchError, code="E0300")
                     source = CollectionType("list", UnknownType())
                 self._record_type(child, source)
                 elements.append(source.element)
@@ -88,7 +88,9 @@ class CollectionAnalyzerMixin(AnalyzerBase):
                     and spread_type.element != element_type
                     and (isinstance(element_type, UnionType) or not can_assign(element_type, spread_type.element))
                 ):
-                    self._raise_error("List spread element type must match the result", child, TypeMismatchError)
+                    self._raise_error(
+                        "List spread element type must match the result", child, TypeMismatchError, code="E0300"
+                    )
         self._reject_complex_collection_element(element_type, node)
         self._record_type(node, CollectionType("list", element_type))
         self._convert_storage(node, CollectionType("list", element_type))

@@ -15,12 +15,16 @@ tooling (VS Code, etc.). The envelope is a single JSON object on stdout:
                 "line": 3,
                 "column": 5,
                 "endLine": null,
-                "endColumn": null
+                "endColumn": null,
+                "note": null,
+                "help": null
             }
         ]
     }
 
 The schema version lets clients reject unknown versions without parsing.
+``note`` and ``help`` are optional v1 additions: clients must tolerate keys
+they do not know, and a missing key means null.
 """
 
 from __future__ import annotations
@@ -84,6 +88,11 @@ def _message(exc: BaseException) -> str:
     return str(exc)
 
 
+def _optional_text(exc: BaseException, name: str) -> str | None:
+    value = getattr(exc, name, None)
+    return value if isinstance(value, str) and value else None
+
+
 def build_diagnostic(exc: BaseException, default_file: str) -> dict[str, Any]:
     line = exc.lineno if isinstance(exc, SyntaxError) else getattr(exc, "line", None)
     column = exc.offset if isinstance(exc, SyntaxError) else getattr(exc, "column", None)
@@ -111,8 +120,10 @@ def build_diagnostic(exc: BaseException, default_file: str) -> dict[str, Any]:
         "file": file,
         "line": line,
         "column": column,
-        "endLine": None,
-        "endColumn": None,
+        "endLine": getattr(exc, "end_line", None),
+        "endColumn": getattr(exc, "end_column", None),
+        "note": _optional_text(exc, "note"),
+        "help": _optional_text(exc, "help"),
     }
 
 
@@ -147,11 +158,13 @@ def render_text(exceptions: list[BaseException], file: str, source: str | None =
                 source_line = source_lines[line - 1]
                 gutter_width = max(2, len(str(max(line, len(source_lines)))))
                 separator = f"{'':>{gutter_width}} |"
+                end_column = diagnostic["endColumn"] if diagnostic["endLine"] == line else None
+                width = max(1, min(end_column or 0, len(source_line) + 1) - column)
                 rendered.extend(
                     (
                         separator,
                         f"{line:>{gutter_width}} | {source_line}",
-                        f"{separator} {' ' * (column - 1)}^",
+                        f"{separator} {' ' * (column - 1)}{'^' * width}",
                     )
                 )
             note = getattr(exc, "note", None)
