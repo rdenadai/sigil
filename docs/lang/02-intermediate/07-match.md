@@ -64,4 +64,12 @@ tuple pattern or an unguarded rest-only list pattern. See
 [the monitor's error handling](../temperature-monitor.md#3-validate-each-sensor-reading)
 for a `match` on `Ok` and `Err`.
 
+## Match a Union Member
+
+**Status: proposed.** Taking a member back out of a `Union[...]` is not
+available yet. [SEP-043](../../proposals/043-union-type-patterns.md) proposes
+type patterns such as `n: int32 => ...` and `Point { x, y } => ...`, a
+`value is T` test that narrows a local name, and a check that every member is
+handled.
+
 [Previous: Decorators](06-decorators.md) | [Intermediate](README.md) | Next: [Advanced](../03-advanced/README.md)
