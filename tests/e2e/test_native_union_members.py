@@ -551,3 +551,42 @@ fn main() -> None:
 """,
         "true\ntrue\n",
     )
+
+
+def test_subclass_with_own_fields_converts_to_base_and_unions(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """class Base:
+    id: int32
+
+    fn new(id: int32):
+        self.id = id
+
+class Derived(Base):
+    name: string = `d`
+
+    fn new(id: int32):
+        super(id)
+
+class Holder:
+    item: Base
+
+    fn new(item: Base):
+        self.item = item
+
+fn up(d: Derived) -> Base:
+    return d
+
+fn main() -> None:
+    let d = Derived(3)
+    let base: Base = d
+    let h = Holder(d)
+    h.item := Derived(4)
+    let items: list[Base] = [d, Base(1)]
+    let u: Union[Base, Derived] = base
+    let v: Union[int32, Base] = d
+    print(base.id + h.item.id + up(d).id + len(items))
+    print(u == u and v == v)
+""",
+        "12\ntrue\n",
+    )

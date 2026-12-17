@@ -78,6 +78,15 @@ class CoreCodegenMixin:
             return value
         return self._coerce_option_payload(value, target_type, source_type=source_type)
 
+    def _upcast_class(self, value: ir.Value, expected_type: object | None) -> ir.Value:
+        """Point a subclass instance at the base class layout that receives it."""
+        if not isinstance(expected_type, ClassType) or not isinstance(value.type, ir.PointerType):
+            return value
+        target = self._llvm_type(expected_type)  # type: ignore[attr-defined]
+        if value.type == target or not isinstance(target, ir.PointerType):
+            return value
+        return self._builder.bitcast(value, target, name="base_instance")  # type: ignore[attr-defined]
+
     def _emit_expression(self, node: ASTNode, expected_type: object | None = None) -> ir.Value:
         """Emit LLVM for an expression node."""
         if node.type == ASTType.PERFORM_EXPRESSION and node is getattr(self, "_active_effect_node", None):
