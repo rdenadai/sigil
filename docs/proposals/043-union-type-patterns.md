@@ -1,16 +1,17 @@
 ---
 sep: 043
-status: proposed
+status: accepted
 proposed: 2026-12-17
-approved:
+approved: 2026-12-17
 implemented:
 superseded-by:
 ---
 # Union Type Patterns
 
-> **Status:** proposed. Nothing in this SEP is implemented. Today a program can
-> put a value into a `Union[...]`, compare, hash, store, and pass it, but it
-> cannot take a member back out.
+> **Status:** accepted. The design is settled (see [Decisions](#decisions)).
+> Nothing in this SEP is implemented yet. Today a program can put a value into
+> a `Union[...]`, compare, hash, store, and pass it, but it cannot take a member
+> back out.
 
 ## Motivation
 
@@ -268,8 +269,8 @@ analysis today and then fails to link, so no working program depends on the
 identity reading.
 
 **`if let n: int32 = value:`** (Rust, Swift). Rejected for now. It duplicates
-`match`, and narrowing covers the common case of a local name. See the open
-question about `value is T as name`.
+`match`, and narrowing covers the common case of a local name. `value is T as
+name` is not added either (see [Decisions](#decisions)).
 
 ## Semantics
 
@@ -279,14 +280,14 @@ Union members follow these rules:
 
 - Nested unions flatten: `Union[int32, Union[string, bool]]` is
   `Union[bool, int32, string]`. This applies to written types, substituted
-  type parameters, and inferred types. Today the analyzer does not flatten:
-  it rejects a `Union[int32, Union[string, bool]]` value where
-  `Union[bool, int32, string]` is expected, and codegen fails on the nested
-  layout. Flattening is a
-  [prerequisite](#prerequisites-and-related-gaps).
+  type parameters, and inferred types (PR #116).
 - Duplicates merge. `Union[string, string]` has one member.
-- `Option[T]`, `None`, and generic applications are ordinary members.
+- `Option[T]` and generic applications are ordinary members.
   `Option[Union[A, B]]` stays an `Option`; it does not flatten into the union.
+- `None` is never a member. `Union[int32, None]` is error `E0300` ("Union
+  cannot include None"); `Option` expresses absence.
+- Two class members related by inheritance are never members of one union
+  (`E0325`, see [Overlapping members](#overlapping-members)).
 
 A type pattern or type test is resolved against the **subject member set**:
 
@@ -315,9 +316,15 @@ Arms are tried in source order. An arm matches when:
 The guard runs after the bindings, as today. The subject runs once.
 
 On an `Option` subject, the `None` literal pattern matches absence, and a type
-pattern for `T` matches presence. On a union subject, `None` matches the
-`None` member only. An empty `Option[T]` member is matched by
-`o: Option[T]`, not by `None`; the two absences are different members.
+pattern for `T` matches presence. On a union subject, a `None` pattern is
+error `E0322`: a union has no `None` member. An empty `Option[T]` member is
+matched by `o: Option[T]`, and the arm tests `o` inside:
+
+```sigil
+match value:                           # Union[Option[int32], string]
+    o: Option[int32] => o is None ? 'missing' : 'number'
+    s: string => s
+```
 
 ### Exhaustiveness
 
@@ -331,7 +338,7 @@ member of the subject member set. Coverage is per member, not per value:
   member, a bare name, and `_`. An OR pattern covers what its alternatives
   cover.
 - Literal, range, and guarded arms never cover a member, with one exception:
-  `None` covers absence and the `None` member, its only value. `true` and
+  on an `Option` subject, `None` covers absence, its only value. `true` and
   `false` arms do not cover `bool`; write `b: bool` or `_`.
 - A missing member is error `E0320`, which lists every missing member. A
   final `_` arm covers all remaining members.
@@ -353,21 +360,21 @@ member it could also fit. So:
   value stored as `int32`, even a small one. The literal `5` is stored as
   `int32` because `int32` is a member. Programs that need "any integer" write
   `n: Union[int32, int64]`.
-- **`Option[T]` and `None`.** In `Union[Option[int32], None]`, `None` and an
-  empty `Option[int32]` are different members, as described in
-  [Matching](#matching). Such unions are legal but redundant; a linter
-  ([SEP-036](036-linter.md)) may flag them.
 - **`Option[T]` and `T`.** In `Union[Option[int32], int32]`, an `int32` value
   is stored as `int32` (exact member), and an `Option[int32]` value as the
   option.
 - **Base and derived classes.** In `Union[Base, string]`, a `Derived` object
   is stored under `Base`, and `b: Base` matches it with static type `Base`.
-  When a union has two class members related by inheritance, such as
-  `Union[Base, Derived]`, the tag records only the static type at the point of
-  conversion: a `Derived` object held in a `Base` variable is stored as
-  `Base`. A type test could not tell the user's intent, so a type pattern or
-  type test on such a union is error `E0325`. The union itself stays legal.
-  See the open question on dynamic class tests.
+  A union with two class members related by inheritance, such as
+  `Union[Base, Derived]`, is error `E0325` wherever the type is written or
+  inferred: annotations, parameters, return types, fields, type arguments,
+  and the result of flattening or substitution. This includes generic class
+  instantiations, such as `Union[Box[int32], SpecialBox[int32]]` when
+  `SpecialBox[T]` extends `Box[T]`. The tag records only the static type at
+  the point of conversion, so a `Derived` object held in a `Base` variable
+  would be stored as `Base`, and no test could tell the user's intent. Write
+  the base class alone, or use separate unrelated classes. Dynamic class tests
+  are [future work](#future-work).
 - **Generic members.** `Union[Box[int32], Box[string]]` has two members. The
   pattern `Box { value }` is ambiguous there (`E0324`); write
   `Box { value }: Box[int32]`.
@@ -404,10 +411,12 @@ released when the arm ends, on every exit: fallthrough, `return`, `break`,
 - On an `Option` subject, `o is T` is `true` when the option is present and
   its value is `T` (or, for `Option[Union[...]]`, when its active member is
   `T`).
-- `e is None` keeps its SEP-004 meaning on every type: absence on an
-  `Option`, the `None` member on a union, and `false` for a value that cannot
-  be `None`. It is not an error on a union without a `None` member, because
-  such programs compile today.
+- `e is None` and `e is not None` keep their SEP-004 meaning on an `Option`
+  subject: they test absence. On a union subject, including a union with
+  `Option` members, they are error `E0322`: a union cannot hold `None`. The
+  help text points at matching the `Option` member (`o: Option[T] => ...`)
+  and testing `o` inside the arm. On other types they keep their SEP-004
+  meaning.
 - A junction subject is error `E0323` (see [Junctions](#junctions)).
 - A subject whose static type is not a union or an `Option` is error `E0323`.
   The answer would be known at compile time, and inside a generic body the
@@ -456,10 +465,10 @@ Narrowing ends:
 - **Effects.** A `perform` inside the region does not end narrowing. A
   handler cannot assign the caller's locals, and resumption restores them.
 
-Narrowing on `x is None` and `x is not None` applies only when `x` is a
-union. It does not apply to `Option` subjects: today `if o is not None:` does
-not narrow, and narrowing it would change the type of `o` in existing
-programs, for example what `print(o)` shows. See the open questions.
+`x is None` and `x is not None` never narrow. On a union they are errors.
+On an `Option` subject, `if o is not None:` does not narrow `o` today, and
+narrowing it would change the type of `o` in existing programs, for example
+what `print(o)` shows. That change is [future work](#future-work).
 
 Narrowing is a static fact. It does not copy or retain anything; a use of a
 narrowed name reads the member from the union in place.
@@ -547,10 +556,10 @@ a free block so that other work on `E0309` and later does not collide.
 |---|---|
 | `E0320` | `match` does not cover every member of a union or `Option` subject |
 | `E0321` | Arm can never match: earlier arms cover every member it selects |
-| `E0322` | Type is not a member of the subject |
+| `E0322` | Type is not a member of the subject; also `is None`, `is not None`, and a `None` pattern on a union subject |
 | `E0323` | Type test on a subject that is not a union or `Option` (includes junctions and type parameters) |
 | `E0324` | Ambiguous member: annotate the tuple, list, or generic record pattern |
-| `E0325` | Union has class members related by inheritance; their tags cannot be tested |
+| `E0325` | Union has two class members related by inheritance, wherever the type is written or inferred |
 
 A plain use of a union where a member is expected stays `E0300`. Its help
 text should suggest `match` or `is`. Two examples:
@@ -575,6 +584,26 @@ error[E0322]: int64 is not a member of Union[int32, string]
    = help: test for one of the members
 ```
 
+```text
+error[E0322]: None is not a member of Union[Option[int32], string]
+  --> load.sl:6:8
+   |
+ 6 |     if value is None:
+   |        ^^^^^^^^^^^^^
+   = note: a union cannot hold None; absence lives in its Option members
+   = help: match the Option member, `o: Option[int32] => ...`, and test `o is None` inside it
+```
+
+```text
+error[E0325]: Union[Base, Derived] has class members related by inheritance
+  --> zoo.sl:9:14
+   |
+ 9 |     let pet: Union[Base, Derived] = Derived()
+   |              ^^^^^^^^^^^^^^^^^^^^
+   = note: Derived extends Base
+   = help: use Base alone, or members that are not related by inheritance
+```
+
 ## Runtime model
 
 No new runtime ABI is needed beyond the layout of PR #113.
@@ -591,7 +620,7 @@ No new runtime ABI is needed beyond the layout of PR #113.
   inner tag.
 - **Class members.** Only the tag is read. There is no vtable access, because
   patterns select members and never downcast. Unions with related class
-  members are rejected (`E0325`), so the tag is always enough.
+  members do not exist (`E0325`), so the tag is always enough.
 - **Generics.** Each specialization has its own concrete union and tag
   numbers; members that merge share one tag.
 - **Cost.** One byte load and one compare per tested arm, or one `switch`.
@@ -625,9 +654,12 @@ No program that compiles and runs today changes meaning:
 - The final catch-all rule moves from the parser to the analyzer with the
   same message. It is relaxed only for union and `Option` subjects whose arms
   cover every member.
-- `x is None` keeps its meaning, including `false` on a union without a
-  `None` member. It gains narrowing only on unions, which had no narrowing to
-  change.
+- `x is None` keeps its meaning on `Option` and non-union subjects. On a
+  union subject it becomes error `E0322`. It was always `false` there,
+  because a union cannot hold `None`, so the test was a bug.
+- A union with two class members related by inheritance becomes error
+  `E0325`. Such programs passed `--check` but crashed codegen when a
+  `Derived` value converted into the union.
 - Flattening nested unions accepts assignments that were rejected and changes
   how such types print in diagnostics. Nested unions failed in codegen.
 - Member selection on conversion into a union does not change.
@@ -645,34 +677,48 @@ No program that compiles and runs today changes meaning:
 - **Dynamic class tests** through an ancestry table in each vtable, so that
   `d: Derived` matches a `Derived` object stored as `Base`. Rejected for this
   SEP: it changes the vtable layout of every class, and it is a downcast,
-  which Sigil does not have elsewhere. See the open questions.
+  which Sigil does not have elsewhere. See [Future work](#future-work).
 - **Value-based numeric matching** (`n: int64` also matches an `int32` member
   that fits). Rejected: it hides which member is stored and breaks the rule
   that one arm selects one tag.
-- **Absence semantics for `None` on unions** (`None` also matches an empty
-  `Option` member). Rejected as the default: `u is None` on a union with an
-  `Option` member returns `false` today (with PR #113), and this would change
-  it.
+- **`None` as a union member**, or `None` matching an empty `Option`
+  member. Rejected: a union cannot hold `None` (PR #116), and `Option`
+  expresses absence. Two spellings of absence in one value would make `None`
+  patterns ambiguous.
 - **Warnings instead of `E0320`.** Rejected: a missing member is a bug that
   the type system can prove, and a final `_` states the intent to ignore it.
 
-## Open questions
+## Decisions
 
-1. **Downcasts.** Should a later SEP add dynamic class tests (`x is Derived`
-   on a `Base` value, and in unions with related class members)? This needs
-   class ancestry at runtime, a vtable layout change.
-2. **`is` with a binding.** Should `e is T as name` bind a name for
-   expressions that cannot be narrowed (fields, calls)? It adds a second
-   binding form next to `match`.
-3. **Narrowing on `Option`.** Should `if o is not None:` narrow `o` to `T`?
-   It is the most requested form, but it changes the type of `o` inside
-   existing `if` blocks, so it needs its own compatibility review.
-4. **`None` and empty `Option` members.** Keep them distinct (this SEP), or
-   make `None` match both and accept the change for unions with `Option`
-   members?
-5. **Related class members.** Should `Union[Base, Derived]` itself become an
-   error, instead of only its type tests (`E0325`)? It would reject programs
-   that pass `--check` today.
+The open questions were settled on 2026-12-17:
+
+1. **Downcasts.** Deferred to a future SEP. Type patterns and type tests read
+   the stored tag only.
+2. **`e is T as name`.** Not added. Use `match` with a type pattern, or bind
+   the expression to a local name first. It can be added later without
+   breaking programs.
+3. **Narrowing on `Option`.** Out of scope. `if o is not None:` does not
+   narrow `o`, because narrowing would change the type of `o` in existing
+   blocks. It needs its own change with a compatibility review.
+4. **`None` in unions.** `None` is never a union member, and `Option` covers
+   absence. `e is None`, `e is not None`, and a `None` pattern on a union
+   subject, including one with `Option` members, are error `E0322`, with help
+   to match the `Option` member and test inside it. On `Option` subjects,
+   `is None` and the `None` pattern keep their meaning.
+5. **Related class members.** A union with two class members related by
+   inheritance, including generic class instantiations, is error `E0325`
+   wherever the type is written or inferred, not only where it is tested.
+
+No open questions remain.
+
+## Future work
+
+- **Downcasts:** dynamic class tests (`x is Derived` on a `Base` value) with
+  class ancestry at runtime. This changes the vtable layout.
+- **Narrowing on `Option`:** `if o is not None:` narrowing `o` to `T`, after a
+  compatibility review.
+- **`e is T as name`:** a binding form for expressions that cannot be
+  narrowed, if `match` proves too heavy in practice.
 
 ## Prerequisites and related gaps
 
@@ -681,14 +727,12 @@ prerequisite land first, in their own changes.
 
 - **Prerequisite:** PR #113, native storage for record, generic record,
   tuple, option, class, and generic class members.
-- **Prerequisite:** flatten nested unions in the analyzer and codegen.
-- **Prerequisite:** a native layout for the `None` member. Today
-  `Union[int32, None]` passes analysis and fails in codegen
-  ("Unsupported Union payload type").
+- **Prerequisite:** flatten nested unions in the analyzer and codegen, and
+  reject `None` as a union member (PR #116).
 - Unions with class members related by inheritance crash codegen when a
   `Derived` value converts to `Union[Base, Derived]` (llvmlite store type
-  mismatch, seen on PR #113). Needs a fix whatever the answer to open
-  question 5.
+  mismatch, seen on PR #113). `E0325` rejects these unions in the analyzer,
+  so codegen never sees them.
 - A union member that is a generic record specialization constructed nowhere
   else in the program crashes codegen (`KeyError` on the layout name, seen on
   PR #113).
@@ -783,7 +827,7 @@ fn main() -> None:
 
 ## Status
 
-Proposed. No compiler stage implements it.
+Accepted on 2026-12-17. No compiler stage implements it yet.
 
 ## See also
 
