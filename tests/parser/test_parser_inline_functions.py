@@ -46,17 +46,17 @@ def test_parser_simple_inline_function():
                     ],
                     return_type=TokenAnnotationTypes.INT32,
                 ),
-                token=Token("simple_inline_function.sigil", 2, 0, TokenKeyword.FN, "fn"),
+                token=Token("simple_inline_function.sigil", 2, 1, TokenKeyword.FN, "fn"),
                 children=[
                     ASTNode(
                         type=ASTType.RETURN_STATEMENT,
                         value=TokenKeyword.RETURN,
-                        token=Token("simple_inline_function.sigil", 3, 4, TokenKeyword.RETURN, "return"),
+                        token=Token("simple_inline_function.sigil", 3, 5, TokenKeyword.RETURN, "return"),
                         children=[
                             ASTNode(
                                 type=ASTType.BINARY_EXPRESSION,
                                 value=TokenOperator.PLUS,
-                                token=Token("simple_inline_function.sigil", 3, 13, TokenOperator.PLUS, "+"),
+                                token=Token("simple_inline_function.sigil", 3, 14, TokenOperator.PLUS, "+"),
                                 children=[
                                     ASTNode(
                                         type=ASTType.IDENTIFIER,
@@ -64,7 +64,7 @@ def test_parser_simple_inline_function():
                                         token=Token(
                                             "simple_inline_function.sigil",
                                             3,
-                                            11,
+                                            12,
                                             TokenIdentifier.IDENTIFIER,
                                             "a",
                                         ),
@@ -75,7 +75,7 @@ def test_parser_simple_inline_function():
                                         token=Token(
                                             "simple_inline_function.sigil",
                                             3,
-                                            15,
+                                            16,
                                             TokenIdentifier.IDENTIFIER,
                                             "b",
                                         ),
@@ -93,7 +93,7 @@ def test_parser_simple_inline_function():
                     params=[],
                     return_type=TokenAnnotationTypes.NONE,
                 ),
-                token=Token("simple_inline_function.sigil", 5, 0, TokenKeyword.FN, "fn"),
+                token=Token("simple_inline_function.sigil", 5, 1, TokenKeyword.FN, "fn"),
                 children=[
                     ASTNode(
                         type=ASTType.VARIABLE_DECLARATION,
@@ -101,7 +101,7 @@ def test_parser_simple_inline_function():
                         token=Token(
                             "simple_inline_function.sigil",
                             6,
-                            8,
+                            9,
                             TokenIdentifier.IDENTIFIER,
                             "total",
                         ),
@@ -112,7 +112,7 @@ def test_parser_simple_inline_function():
                                 token=Token(
                                     "simple_inline_function.sigil",
                                     6,
-                                    23,
+                                    24,
                                     TokenIdentifier.IDENTIFIER,
                                     "sum",
                                 ),
@@ -123,7 +123,7 @@ def test_parser_simple_inline_function():
                                         token=Token(
                                             "simple_inline_function.sigil",
                                             6,
-                                            27,
+                                            28,
                                             TokenLiteral.INTEGER,
                                             "3",
                                         ),
@@ -134,7 +134,7 @@ def test_parser_simple_inline_function():
                                         token=Token(
                                             "simple_inline_function.sigil",
                                             6,
-                                            30,
+                                            31,
                                             TokenLiteral.INTEGER,
                                             "3",
                                         ),
@@ -176,17 +176,17 @@ def test_parser_inline_function_no_params():
                     params=[],
                     return_type=TokenAnnotationTypes.INT32,
                 ),
-                token=Token("inline_function_no_params.sigil", 2, 0, TokenKeyword.FN, "fn"),
+                token=Token("inline_function_no_params.sigil", 2, 1, TokenKeyword.FN, "fn"),
                 children=[
                     ASTNode(
                         type=ASTType.RETURN_STATEMENT,
                         value=TokenKeyword.RETURN,
-                        token=Token("inline_function_no_params.sigil", 3, 4, TokenKeyword.RETURN, "return"),
+                        token=Token("inline_function_no_params.sigil", 3, 5, TokenKeyword.RETURN, "return"),
                         children=[
                             ASTNode(
                                 type=ASTType.INTEGER_LITERAL,
                                 value="5",
-                                token=Token("inline_function_no_params.sigil", 3, 11, TokenLiteral.INTEGER, "5"),
+                                token=Token("inline_function_no_params.sigil", 3, 12, TokenLiteral.INTEGER, "5"),
                             ),
                         ],
                     ),
@@ -199,7 +199,7 @@ def test_parser_inline_function_no_params():
                     params=[],
                     return_type=TokenAnnotationTypes.NONE,
                 ),
-                token=Token("inline_function_no_params.sigil", 4, 0, TokenKeyword.FN, "fn"),
+                token=Token("inline_function_no_params.sigil", 4, 1, TokenKeyword.FN, "fn"),
                 children=[
                     ASTNode(
                         type=ASTType.VARIABLE_DECLARATION,
@@ -207,7 +207,7 @@ def test_parser_inline_function_no_params():
                         token=Token(
                             "inline_function_no_params.sigil",
                             5,
-                            8,
+                            9,
                             TokenIdentifier.IDENTIFIER,
                             "value",
                         ),
@@ -219,7 +219,7 @@ def test_parser_inline_function_no_params():
                                 token=Token(
                                     "inline_function_no_params.sigil",
                                     5,
-                                    23,
+                                    24,
                                     TokenIdentifier.IDENTIFIER,
                                     "get_five",
                                 ),
@@ -265,12 +265,12 @@ def test_parser_inline_function_complex_types():
                     ],
                     return_type=TokenAnnotationTypes.COMPLEX,
                 ),
-                token=Token("inline_function_complex_types.sigil", 2, 0, TokenKeyword.FN, "fn"),
+                token=Token("inline_function_complex_types.sigil", 2, 1, TokenKeyword.FN, "fn"),
                 children=[
                     ASTNode(
                         type=ASTType.RETURN_STATEMENT,
                         value=TokenKeyword.RETURN,
-                        token=Token("inline_function_complex_types.sigil", 3, 4, TokenKeyword.RETURN, "return"),
+                        token=Token("inline_function_complex_types.sigil", 3, 5, TokenKeyword.RETURN, "return"),
                         children=[
                             ASTNode(
                                 type=ASTType.CALL_EXPRESSION,
@@ -278,7 +278,7 @@ def test_parser_inline_function_complex_types():
                                 token=Token(
                                     "inline_function_complex_types.sigil",
                                     3,
-                                    11,
+                                    12,
                                     TokenIdentifier.IDENTIFIER,
                                     "complex_new",
                                 ),
@@ -289,7 +289,7 @@ def test_parser_inline_function_complex_types():
                                         token=Token(
                                             "inline_function_complex_types.sigil",
                                             3,
-                                            23,
+                                            24,
                                             TokenIdentifier.IDENTIFIER,
                                             "real",
                                         ),
@@ -300,7 +300,7 @@ def test_parser_inline_function_complex_types():
                                         token=Token(
                                             "inline_function_complex_types.sigil",
                                             3,
-                                            29,
+                                            30,
                                             TokenIdentifier.IDENTIFIER,
                                             "imag",
                                         ),
@@ -318,12 +318,12 @@ def test_parser_inline_function_complex_types():
                     params=[],
                     return_type=TokenAnnotationTypes.NONE,
                 ),
-                token=Token("inline_function_complex_types.sigil", 5, 0, TokenKeyword.FN, "fn"),
+                token=Token("inline_function_complex_types.sigil", 5, 1, TokenKeyword.FN, "fn"),
                 children=[
                     ASTNode(
                         type=ASTType.VARIABLE_DECLARATION,
                         value=ASTDeclaration(name="c", var_type=TokenAnnotationTypes.COMPLEX),
-                        token=Token("inline_function_complex_types.sigil", 6, 8, TokenIdentifier.IDENTIFIER, "c"),
+                        token=Token("inline_function_complex_types.sigil", 6, 9, TokenIdentifier.IDENTIFIER, "c"),
                         children=[
                             ASTNode(
                                 type=ASTType.CALL_EXPRESSION,
@@ -331,7 +331,7 @@ def test_parser_inline_function_complex_types():
                                 token=Token(
                                     "inline_function_complex_types.sigil",
                                     6,
-                                    21,
+                                    22,
                                     TokenIdentifier.IDENTIFIER,
                                     "create_complex",
                                 ),
@@ -340,14 +340,14 @@ def test_parser_inline_function_complex_types():
                                         type=ASTType.FLOAT_LITERAL,
                                         value="1.0",
                                         token=Token(
-                                            "inline_function_complex_types.sigil", 6, 36, TokenLiteral.FLOAT, "1.0"
+                                            "inline_function_complex_types.sigil", 6, 37, TokenLiteral.FLOAT, "1.0"
                                         ),
                                     ),
                                     ASTNode(
                                         type=ASTType.FLOAT_LITERAL,
                                         value="2.0",
                                         token=Token(
-                                            "inline_function_complex_types.sigil", 6, 41, TokenLiteral.FLOAT, "2.0"
+                                            "inline_function_complex_types.sigil", 6, 42, TokenLiteral.FLOAT, "2.0"
                                         ),
                                     ),
                                 ],
@@ -357,14 +357,14 @@ def test_parser_inline_function_complex_types():
                     ASTNode(
                         type=ASTType.CONDITIONAL_STATEMENT,
                         value=None,
-                        token=Token("inline_function_complex_types.sigil", 7, 4, TokenKeyword.IF, "if"),
+                        token=Token("inline_function_complex_types.sigil", 7, 5, TokenKeyword.IF, "if"),
                         children=[
                             ASTNode(
                                 type=ASTType.IF_STATEMENT,
                                 value=ASTNode(
                                     type=ASTType.LOGICAL_EXPRESSION,
                                     value=TokenKeyword.AND,
-                                    token=Token("inline_function_complex_types.sigil", 7, 21, TokenKeyword.AND, "and"),
+                                    token=Token("inline_function_complex_types.sigil", 7, 22, TokenKeyword.AND, "and"),
                                     children=[
                                         ASTNode(
                                             type=ASTType.LOGICAL_EXPRESSION,
@@ -372,7 +372,7 @@ def test_parser_inline_function_complex_types():
                                             token=Token(
                                                 "inline_function_complex_types.sigil",
                                                 7,
-                                                14,
+                                                15,
                                                 TokenOperator.EQUAL_EQUAL,
                                                 "==",
                                             ),
@@ -383,7 +383,7 @@ def test_parser_inline_function_complex_types():
                                                     token=Token(
                                                         "inline_function_complex_types.sigil",
                                                         7,
-                                                        7,
+                                                        8,
                                                         TokenIdentifier.IDENTIFIER,
                                                         "c",
                                                     ),
@@ -394,7 +394,7 @@ def test_parser_inline_function_complex_types():
                                                             token=Token(
                                                                 "inline_function_complex_types.sigil",
                                                                 7,
-                                                                9,
+                                                                10,
                                                                 TokenIdentifier.IDENTIFIER,
                                                                 "real",
                                                             ),
@@ -407,7 +407,7 @@ def test_parser_inline_function_complex_types():
                                                     token=Token(
                                                         "inline_function_complex_types.sigil",
                                                         7,
-                                                        17,
+                                                        18,
                                                         TokenLiteral.FLOAT,
                                                         "1.0",
                                                     ),
@@ -420,7 +420,7 @@ def test_parser_inline_function_complex_types():
                                             token=Token(
                                                 "inline_function_complex_types.sigil",
                                                 7,
-                                                32,
+                                                33,
                                                 TokenOperator.EQUAL_EQUAL,
                                                 "==",
                                             ),
@@ -431,7 +431,7 @@ def test_parser_inline_function_complex_types():
                                                     token=Token(
                                                         "inline_function_complex_types.sigil",
                                                         7,
-                                                        25,
+                                                        26,
                                                         TokenIdentifier.IDENTIFIER,
                                                         "c",
                                                     ),
@@ -442,7 +442,7 @@ def test_parser_inline_function_complex_types():
                                                             token=Token(
                                                                 "inline_function_complex_types.sigil",
                                                                 7,
-                                                                27,
+                                                                28,
                                                                 TokenIdentifier.IDENTIFIER,
                                                                 "imag",
                                                             ),
@@ -455,7 +455,7 @@ def test_parser_inline_function_complex_types():
                                                     token=Token(
                                                         "inline_function_complex_types.sigil",
                                                         7,
-                                                        35,
+                                                        36,
                                                         TokenLiteral.FLOAT,
                                                         "2.0",
                                                     ),
@@ -464,7 +464,7 @@ def test_parser_inline_function_complex_types():
                                         ),
                                     ],
                                 ),
-                                token=Token("inline_function_complex_types.sigil", 7, 4, TokenKeyword.IF, "if"),
+                                token=Token("inline_function_complex_types.sigil", 7, 5, TokenKeyword.IF, "if"),
                                 children=[
                                     ASTNode(
                                         type=ASTType.CALL_EXPRESSION,
@@ -472,7 +472,7 @@ def test_parser_inline_function_complex_types():
                                         token=Token(
                                             "inline_function_complex_types.sigil",
                                             8,
-                                            8,
+                                            9,
                                             TokenIdentifier.IDENTIFIER,
                                             "print",
                                         ),
@@ -483,7 +483,7 @@ def test_parser_inline_function_complex_types():
                                                 token=Token(
                                                     "inline_function_complex_types.sigil",
                                                     8,
-                                                    14,
+                                                    15,
                                                     TokenLiteral.STRING,
                                                     "Complex number created successfully!",
                                                 ),
@@ -527,7 +527,7 @@ def test_parser_simple_lambda_function(lambda_symbol: str):
             ASTNode(
                 type=ASTType.CONSTANT_DECLARATION,
                 value=ASTDeclaration(name="sum", var_type=TokenAnnotationTypes.NONE),
-                token=Token("simple_lambda_function.sigil", 2, 6, TokenIdentifier.IDENTIFIER, "sum"),
+                token=Token("simple_lambda_function.sigil", 2, 7, TokenIdentifier.IDENTIFIER, "sum"),
                 children=[
                     ASTNode(
                         type=ASTType.LAMBDA_EXPRESSION,
@@ -539,13 +539,13 @@ def test_parser_simple_lambda_function(lambda_symbol: str):
                             ],
                             return_type=TokenAnnotationTypes.NONE,
                         ),
-                        token=Token("simple_lambda_function.sigil", 2, 12, lambda_token_type, lambda_symbol),
+                        token=Token("simple_lambda_function.sigil", 2, 13, lambda_token_type, lambda_symbol),
                         children=[
                             ASTNode(
                                 type=ASTType.BINARY_EXPRESSION,
                                 value=TokenOperator.PLUS,
                                 token=Token(
-                                    "simple_lambda_function.sigil", 2, 24 + lambda_offset, TokenOperator.PLUS, "+"
+                                    "simple_lambda_function.sigil", 2, 25 + lambda_offset, TokenOperator.PLUS, "+"
                                 ),
                                 children=[
                                     ASTNode(
@@ -554,7 +554,7 @@ def test_parser_simple_lambda_function(lambda_symbol: str):
                                         token=Token(
                                             "simple_lambda_function.sigil",
                                             2,
-                                            22 + lambda_offset,
+                                            23 + lambda_offset,
                                             TokenIdentifier.IDENTIFIER,
                                             "x",
                                         ),
@@ -565,7 +565,7 @@ def test_parser_simple_lambda_function(lambda_symbol: str):
                                         token=Token(
                                             "simple_lambda_function.sigil",
                                             2,
-                                            26 + lambda_offset,
+                                            27 + lambda_offset,
                                             TokenIdentifier.IDENTIFIER,
                                             "y",
                                         ),
@@ -583,27 +583,27 @@ def test_parser_simple_lambda_function(lambda_symbol: str):
                     params=[],
                     return_type=TokenAnnotationTypes.NONE,
                 ),
-                token=Token("simple_lambda_function.sigil", 4, 0, TokenKeyword.FN, "fn"),
+                token=Token("simple_lambda_function.sigil", 4, 1, TokenKeyword.FN, "fn"),
                 children=[
                     ASTNode(
                         type=ASTType.CONSTANT_DECLARATION,
                         value=ASTDeclaration(name="total", var_type=TokenAnnotationTypes.NONE),
-                        token=Token("simple_lambda_function.sigil", 5, 10, TokenIdentifier.IDENTIFIER, "total"),
+                        token=Token("simple_lambda_function.sigil", 5, 11, TokenIdentifier.IDENTIFIER, "total"),
                         children=[
                             ASTNode(
                                 type=ASTType.CALL_EXPRESSION,
                                 value="sum",
-                                token=Token("simple_lambda_function.sigil", 5, 18, TokenIdentifier.IDENTIFIER, "sum"),
+                                token=Token("simple_lambda_function.sigil", 5, 19, TokenIdentifier.IDENTIFIER, "sum"),
                                 children=[
                                     ASTNode(
                                         type=ASTType.INTEGER_LITERAL,
                                         value="2",
-                                        token=Token("simple_lambda_function.sigil", 5, 22, TokenLiteral.INTEGER, "2"),
+                                        token=Token("simple_lambda_function.sigil", 5, 23, TokenLiteral.INTEGER, "2"),
                                     ),
                                     ASTNode(
                                         type=ASTType.INTEGER_LITERAL,
                                         value="2",
-                                        token=Token("simple_lambda_function.sigil", 5, 25, TokenLiteral.INTEGER, "2"),
+                                        token=Token("simple_lambda_function.sigil", 5, 26, TokenLiteral.INTEGER, "2"),
                                     ),
                                 ],
                             ),
@@ -644,7 +644,7 @@ def test_parser_lambda_function(lambda_symbol: str):
             ASTNode(
                 type=ASTType.CONSTANT_DECLARATION,
                 value=ASTDeclaration(name="sum", var_type=TokenAnnotationTypes.NONE),
-                token=Token("lambda_function.sigil", 2, 6, TokenIdentifier.IDENTIFIER, "sum"),
+                token=Token("lambda_function.sigil", 2, 7, TokenIdentifier.IDENTIFIER, "sum"),
                 children=[
                     ASTNode(
                         type=ASTType.LAMBDA_EXPRESSION,
@@ -656,13 +656,13 @@ def test_parser_lambda_function(lambda_symbol: str):
                             ],
                             return_type=TokenAnnotationTypes.INT32,
                         ),
-                        token=Token("lambda_function.sigil", 2, 12, lambda_token_type, lambda_symbol),
+                        token=Token("lambda_function.sigil", 2, 13, lambda_token_type, lambda_symbol),
                         children=[
                             ASTNode(
                                 type=ASTType.BINARY_EXPRESSION,
                                 value=TokenOperator.PLUS,
                                 token=Token(
-                                    "lambda_function.sigil", 2, 47 + lambda_offset, TokenOperator.PLUS, "+"
+                                    "lambda_function.sigil", 2, 48 + lambda_offset, TokenOperator.PLUS, "+"
                                 ),  # Adjusted column
                                 children=[
                                     ASTNode(
@@ -671,7 +671,7 @@ def test_parser_lambda_function(lambda_symbol: str):
                                         token=Token(
                                             "lambda_function.sigil",
                                             2,
-                                            45 + lambda_offset,
+                                            46 + lambda_offset,
                                             TokenIdentifier.IDENTIFIER,
                                             "x",
                                         ),  # Adjusted column
@@ -682,7 +682,7 @@ def test_parser_lambda_function(lambda_symbol: str):
                                         token=Token(
                                             "lambda_function.sigil",
                                             2,
-                                            49 + lambda_offset,
+                                            50 + lambda_offset,
                                             TokenIdentifier.IDENTIFIER,
                                             "y",
                                         ),  # Adjusted column
@@ -700,27 +700,27 @@ def test_parser_lambda_function(lambda_symbol: str):
                     params=[],
                     return_type=TokenAnnotationTypes.NONE,
                 ),
-                token=Token("lambda_function.sigil", 4, 0, TokenKeyword.FN, "fn"),
+                token=Token("lambda_function.sigil", 4, 1, TokenKeyword.FN, "fn"),
                 children=[
                     ASTNode(
                         type=ASTType.CONSTANT_DECLARATION,
                         value=ASTDeclaration(name="total", var_type=TokenAnnotationTypes.NONE),
-                        token=Token("lambda_function.sigil", 5, 10, TokenIdentifier.IDENTIFIER, "total"),
+                        token=Token("lambda_function.sigil", 5, 11, TokenIdentifier.IDENTIFIER, "total"),
                         children=[
                             ASTNode(
                                 type=ASTType.CALL_EXPRESSION,
                                 value="sum",
-                                token=Token("lambda_function.sigil", 5, 18, TokenIdentifier.IDENTIFIER, "sum"),
+                                token=Token("lambda_function.sigil", 5, 19, TokenIdentifier.IDENTIFIER, "sum"),
                                 children=[
                                     ASTNode(
                                         type=ASTType.INTEGER_LITERAL,
                                         value="2",
-                                        token=Token("lambda_function.sigil", 5, 22, TokenLiteral.INTEGER, "2"),
+                                        token=Token("lambda_function.sigil", 5, 23, TokenLiteral.INTEGER, "2"),
                                     ),
                                     ASTNode(
                                         type=ASTType.INTEGER_LITERAL,
                                         value="2",
-                                        token=Token("lambda_function.sigil", 5, 25, TokenLiteral.INTEGER, "2"),
+                                        token=Token("lambda_function.sigil", 5, 26, TokenLiteral.INTEGER, "2"),
                                     ),
                                 ],
                             ),

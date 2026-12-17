@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from typing import overload
 
 from llvmlite import ir
 
@@ -347,8 +348,8 @@ class ClassCodegenMixin:
             method_name = f"{owner_class_name}.{call.value}.{self._specialized_function_suffix(method_type_arguments)}"
             if isinstance(self.module.globals.get(method_name), ir.Function):
                 continue
-            parameters = signature.parameters if method.is_static else signature.parameters[1:]
-            argument_types = [self._result_payload_llvm_type(parameter) for parameter in parameters]
+            method_parameters = signature.parameters if method.is_static else signature.parameters[1:]
+            argument_types = [self._result_payload_llvm_type(parameter) for parameter in method_parameters]
             if not method.is_static:
                 argument_types.insert(0, self._class_types[owner_class_name].as_pointer())
             ir.Function(
@@ -862,7 +863,17 @@ class ClassCodegenMixin:
                     defaults[field_name] = default
         return defaults
 
-    _substitute_type = staticmethod(substitute_type)
+    @overload
+    @staticmethod
+    def _substitute_type(semantic_type: FunctionType, substitutions: dict[str, SemanticType]) -> FunctionType: ...
+
+    @overload
+    @staticmethod
+    def _substitute_type(semantic_type: SemanticType, substitutions: dict[str, SemanticType]) -> SemanticType: ...
+
+    @staticmethod
+    def _substitute_type(semantic_type: SemanticType, substitutions: dict[str, SemanticType]) -> SemanticType:
+        return substitute_type(semantic_type, substitutions)
 
     def _emit_other_base_defaults(
         self,
@@ -1025,7 +1036,7 @@ class ClassCodegenMixin:
             if is_constructor
             else None
         )
-        effectful_constructor = is_constructor and bool(constructor_signature.effects - {"Blocking"})
+        effectful_constructor = constructor_signature is not None and bool(constructor_signature.effects - {"Blocking"})
         return_type = (
             self._effect_outcome_type(ClassType(layout_name))
             if effectful_constructor

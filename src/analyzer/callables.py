@@ -104,7 +104,9 @@ class CallableAnalyzerMixin:
             node.metadata["codegen_name"] = symbol.codegen_name
         if isinstance(symbol, VariableSymbol) and isinstance(symbol.type, PrimitiveType) and symbol.type == CALLABLE:
             self._raise_error(f"Callable '{node.value}' is missing a signature", node, TypeMismatchError)
-        signature = symbol.type if isinstance(symbol.type, FunctionType) else symbol.signature
+        signature = symbol.type
+        if not isinstance(signature, FunctionType) and isinstance(symbol, FunctionSymbol):
+            signature = symbol.signature
         if not isinstance(signature, FunctionType):
             self._raise_error(f"'{node.value}' is not callable", node)
         expected_result = self._nested_result_context(self._expected_expression_type)

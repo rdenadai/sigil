@@ -48,13 +48,13 @@ def test_parser_simple_strings():
                             ASTNode(
                                 type=ASTType.STRING_LITERAL,
                                 value="Hello, World!",
-                                token=Token("simple_strings.sigil", 3, 27, TokenLiteral.STRING, "Hello, World!"),
+                                token=Token("simple_strings.sigil", 3, 28, TokenLiteral.STRING, "Hello, World!"),
                             ),
                         ],
-                        token=Token("simple_strings.sigil", 3, 8, TokenIdentifier.IDENTIFIER, "greeting"),
+                        token=Token("simple_strings.sigil", 3, 9, TokenIdentifier.IDENTIFIER, "greeting"),
                     ),
                 ],
-                token=Token("simple_strings.sigil", 2, 0, TokenKeyword.FN, "fn"),
+                token=Token("simple_strings.sigil", 2, 1, TokenKeyword.FN, "fn"),
             ),
         ],
     }
@@ -94,10 +94,10 @@ def test_parser_empty_string():
                             ASTNode(
                                 type=ASTType.STRING_LITERAL,
                                 value="",
-                                token=Token("empty_string.sigil", 3, 24, TokenLiteral.STRING, ""),
+                                token=Token("empty_string.sigil", 3, 25, TokenLiteral.STRING, ""),
                             ),
                         ],
-                        token=Token("empty_string.sigil", 3, 8, TokenIdentifier.IDENTIFIER, "empty"),
+                        token=Token("empty_string.sigil", 3, 9, TokenIdentifier.IDENTIFIER, "empty"),
                     ),
                     ASTNode(
                         type=ASTType.RETURN_STATEMENT,
@@ -106,13 +106,13 @@ def test_parser_empty_string():
                             ASTNode(
                                 type=ASTType.IDENTIFIER,
                                 value="empty",
-                                token=Token("empty_string.sigil", 4, 11, TokenIdentifier.IDENTIFIER, "empty"),
+                                token=Token("empty_string.sigil", 4, 12, TokenIdentifier.IDENTIFIER, "empty"),
                             ),
                         ],
-                        token=Token("empty_string.sigil", 4, 4, TokenKeyword.RETURN, "return"),
+                        token=Token("empty_string.sigil", 4, 5, TokenKeyword.RETURN, "return"),
                     ),
                 ],
-                token=Token("empty_string.sigil", 2, 0, TokenKeyword.FN, "fn"),
+                token=Token("empty_string.sigil", 2, 1, TokenKeyword.FN, "fn"),
             ),
         ],
     }
@@ -151,13 +151,13 @@ def test_parser_return_string_literal():
                             ASTNode(
                                 type=ASTType.STRING_LITERAL,
                                 value="Direct return",
-                                token=Token("return_literal.sigil", 3, 11, TokenLiteral.STRING, "Direct return"),
+                                token=Token("return_literal.sigil", 3, 12, TokenLiteral.STRING, "Direct return"),
                             ),
                         ],
-                        token=Token("return_literal.sigil", 3, 4, TokenKeyword.RETURN, "return"),
+                        token=Token("return_literal.sigil", 3, 5, TokenKeyword.RETURN, "return"),
                     ),
                 ],
-                token=Token("return_literal.sigil", 2, 0, TokenKeyword.FN, "fn"),
+                token=Token("return_literal.sigil", 2, 1, TokenKeyword.FN, "fn"),
             ),
         ],
     }
