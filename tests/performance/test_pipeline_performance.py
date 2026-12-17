@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from collections.abc import Iterator
 import cProfile
+import gc
 from pathlib import Path
 import shutil
 import subprocess
@@ -178,6 +180,14 @@ fn run(provider: Provider) -> tuple[int32, int32]:
         entry.callcount for entry in profile.getstats() if getattr(entry.code, "co_name", None) == "expression_calls"
     )
     assert 0 < visits < 500
+
+
+@pytest.fixture(autouse=True)
+def collected_tests_outside_gc() -> Iterator[None]:
+    """Keep the thousands of collected tests out of garbage collections, which the time limits would include."""
+    gc.freeze()
+    yield
+    gc.unfreeze()
 
 
 @pytest.fixture(scope="module")
