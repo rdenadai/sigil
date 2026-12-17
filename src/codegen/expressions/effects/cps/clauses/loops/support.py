@@ -447,7 +447,6 @@ class ClauseLoopSupportCPSCodegenMixin:
                 or child.type in {ASTType.BREAK_STATEMENT, ASTType.CONTINUE_STATEMENT}
                 and index > first_resume
                 or child.type == ASTType.CONDITIONAL_STATEMENT
-                and index > first_resume
                 and self._cps_clause_loop_control_supported(child, bound)
                 for index, child in enumerate(body)
             )
