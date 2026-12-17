@@ -251,6 +251,12 @@ fn maybe(flag: bool) -> Option[string]:
         return `here`
     return None
 
+fn pick(first: string, second: int32 = 5) -> int32:
+    return len(first) * 10 + second
+
+fn pick3(first: string, second: int32, third: string) -> int32:
+    return len(first) * 100 + second * 10 + len(third)
+
 fn route() -> string & {Outer}:
     let total: string = handle describe():
         effect Ask.note(text):
@@ -342,6 +348,18 @@ return resume len(label)""",
     3 => perform Outer.word()
     _ => `other`
 return resume len(label)""",
+    "named-arguments": """return resume pick(second = count(`n`), first = match len(text):
+    3 => perform Outer.word()
+    _ => `other`
+)""",
+    "default-argument": """return resume pick(match len(text):
+    3 => perform Outer.word()
+    _ => `other`
+)""",
+    "spread-argument": """return resume pick3(...(tag(`s`), 1), match len(text):
+    3 => perform Outer.word()
+    _ => `other`
+)""",
 }
 TYPED_EXPECTED = {
     "option-let": "1|3",
@@ -361,6 +379,9 @@ TYPED_EXPECTED = {
     "or-left-false": "check false\n0|1",
     "coalesce-present": "maybe true\n4",
     "coalesce-missing": "maybe false\n1|3",
+    "named-arguments": "count n\n11|31",
+    "default-argument": "15|35",
+    "spread-argument": "tag s\n111|113",
 }
 
 

@@ -21,6 +21,8 @@ _STABLE = {
 }
 # Nodes that evaluate every child, left to right, before their own work.
 _EAGER = {
+    ASTType.NAMED_ARGUMENT,
+    ASTType.SPREAD_EXPRESSION,
     ASTType.VARIABLE_DECLARATION,
     ASTType.CONSTANT_DECLARATION,
     ASTType.ASSIGNMENT_EXPRESSION,
@@ -252,6 +254,7 @@ class ClauseMatchValueCPSCodegenMixin:
         """Return the child indexes from `node` to an effectful match it evaluates, or None.
 
         The right side of a short-circuit operator runs only when the left side does not decide the result.
+        Omitted arguments take their defaults at the call, after the arguments, so the rewrite keeps their order.
         """
         if node.type == ASTType.MATCH_EXPRESSION:
             return [] if not self._handle_computation_is_pure(node) else None
@@ -259,8 +262,6 @@ class ClauseMatchValueCPSCodegenMixin:
             node.type not in _EAGER
             and not (node.type == ASTType.LOGICAL_EXPRESSION and node.value not in {TokenKeyword.AND, TokenKeyword.OR})
             and not self._cps_clause_short_circuit_supported(node)
-            or any(child.type in {ASTType.NAMED_ARGUMENT, ASTType.SPREAD_EXPRESSION} for child in node.children)
-            or any(node.metadata.get("bound_argument_defaults", ()))
             # The target of an assignment is not an operand to bind.
             or node.type == ASTType.ASSIGNMENT_EXPRESSION
             and node.children[0].type != ASTType.IDENTIFIER
@@ -281,7 +282,13 @@ class ClauseMatchValueCPSCodegenMixin:
         start = 1 if node.type == ASTType.ASSIGNMENT_EXPRESSION else 0
         for position in range(start, index):
             operand = children[position]
-            if operand.type not in _STABLE:
+            if operand.type in {ASTType.NAMED_ARGUMENT, ASTType.SPREAD_EXPRESSION}:
+                if operand.children[0].type not in _STABLE:
+                    value = self._cps_clause_local(
+                        operand.children[0], self._node_semantic_type(operand.children[0]), prefix
+                    )
+                    children[position] = self._cps_clause_rebuilt(operand, [value])
+            elif operand.type not in _STABLE:
                 children[position] = self._cps_clause_local(operand, self._node_semantic_type(operand), prefix)
         if not _short_circuit(node) or index == 0:
             children[index] = self._cps_clause_bind_operands(children[index], path[1:], prefix)
@@ -306,9 +313,25 @@ class ClauseMatchValueCPSCodegenMixin:
             self._cps_clause_value_type(rebuilt, kind)
         bound = node.metadata.get("bound_arguments")
         if bound is not None:
-            replacements = dict(zip(map(id, node.children), children, strict=True))
-            rebuilt.metadata["bound_arguments"] = [replacements.get(id(item), item) for item in bound]
+            replacements = {}
+            for original, child in zip(node.children, children, strict=True):
+                replacements[id(original)] = child
+                if original.type in {ASTType.NAMED_ARGUMENT, ASTType.SPREAD_EXPRESSION}:
+                    # A named argument binds its value, and the items of a spread read their source.
+                    replacements[id(original.children[0])] = child.children[0]
+            rebuilt.metadata["bound_arguments"] = [self._cps_clause_bound_item(item, replacements) for item in bound]
         return rebuilt
+
+    def _cps_clause_bound_item(self, item, replacements):
+        if item is None:
+            return None
+        source = item.metadata.get("spread_source")
+        if source is None or id(source) not in replacements:
+            return replacements.get(id(item), item)
+        copied = ASTNode(item.type, item.value, item.children, item.token, dict(item.metadata))
+        copied.metadata["spread_source"] = replacements[id(source)]
+        self._cps_clause_value_type(copied, self._node_semantic_type(item))
+        return copied
 
     def _cps_clause_value_type(self, node, kind):
         # The synthetic table is read first, so a stale entry for a reused id must not shadow this type.
