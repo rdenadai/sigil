@@ -280,7 +280,7 @@ class AssignmentsCodegenMixin:
             else self._llvm_type(declared_type, length=length)
         )
         if not managed_slot:
-            slot = self._builder.alloca(llvm_type, name=declaration.name)
+            slot = self._entry_alloca(llvm_type, declaration.name, zero_initialize=False)
         self._builder.store(value, slot)
         self._locals[declaration.name] = slot
         self._local_semantic_types[declaration.name] = declared_type
@@ -364,9 +364,7 @@ class AssignmentsCodegenMixin:
                 read_callee = self._builder.bitcast(self._builder.load(read_pointer), read_type.as_pointer())
                 current = self._builder.call(read_callee, (data,), name="protocol_field_read")
                 if operator not in {"=", ":="}:
-                    right_type = field_type.inner if isinstance(field_type, OptionType) else field_type
-                    right = self._emit_expression(node.children[1], right_type)
-                    value = self._emit_compound_value(operator, current, right, field_type)
+                    value = self._emit_compound_assignment_value(operator, current, node.children[1], field_type)
                 else:
                     value = self._emit_expression(node.children[1], field_type)
                 retyped = False
@@ -406,9 +404,7 @@ class AssignmentsCodegenMixin:
             operator = node.token.value if node.token is not None else "="
             if operator not in {"=", ":="}:
                 current = self._builder.load(field_pointer, name="field_value")
-                right_type = field_type.inner if isinstance(field_type, OptionType) else field_type
-                right = self._emit_expression(node.children[1], right_type)
-                value = self._emit_compound_value(operator, current, right, field_type)
+                value = self._emit_compound_assignment_value(operator, current, node.children[1], field_type)
             else:
                 value = self._emit_expression(node.children[1], field_type)
             retyped = False
@@ -467,9 +463,7 @@ class AssignmentsCodegenMixin:
         operator = node.token.value if node.token is not None else "="
         if operator not in {"=", ":="}:
             current = self._builder.load(slot, name="current_value")
-            right_type = target_type.inner if isinstance(target_type, OptionType) else target_type
-            right = self._emit_expression(node.children[1], right_type)
-            value = self._emit_compound_value(operator, current, right, target_type)
+            value = self._emit_compound_assignment_value(operator, current, node.children[1], target_type)
         else:
             value = self._emit_expression(node.children[1], target_type)
         retyped = False
@@ -523,9 +517,7 @@ class AssignmentsCodegenMixin:
         operator = node.token.value if node.token is not None else "="
         if operator not in {"=", ":="}:
             current = self._builder.load(slot, name="current_value")
-            right_type = target_type.inner if isinstance(target_type, OptionType) else target_type
-            right = self._emit_expression(node.children[1], right_type)
-            value = self._emit_compound_value(operator, current, right, target_type)
+            value = self._emit_compound_assignment_value(operator, current, node.children[1], target_type)
         else:
             value = self._emit_expression(node.children[1], target_type)
         retyped = False
@@ -569,7 +561,18 @@ class AssignmentsCodegenMixin:
             )
         )
 
-    def _emit_compound_value(self, operator, left, right, semantic_type):
+    def _emit_compound_assignment_value(self, operator, left, right_node, target_type):
+        payload_type = target_type.inner if isinstance(target_type, OptionType) else target_type
+        right_type = self._node_semantic_type(right_node)
+        if right_type is not None and self._type_substitutions:
+            right_type = self._substitute_type(right_type, self._type_substitutions)
+        preserve_right_type = operator in {"/=", "//=", "%=", "<<=", ">>="} and isinstance(
+            self._llvm_type(payload_type), ir.IntType
+        )
+        right = self._emit_expression(right_node, None if preserve_right_type else payload_type)
+        return self._emit_compound_value(operator, left, right, target_type, right_type)
+
+    def _emit_compound_value(self, operator, left, right, semantic_type, right_type):
         """Emit the result of a compound assignment."""
         if isinstance(semantic_type, OptionType):
             present = self._builder.extract_value(left, 0, name="compound_option_present")
@@ -580,7 +583,7 @@ class AssignmentsCodegenMixin:
             self._builder.cbranch(present, present_block, none_block)
 
             self._builder.position_at_end(present_block)
-            payload_result = self._emit_scalar_compound_value(operator, payload, right, semantic_type.inner)
+            payload_result = self._emit_scalar_compound_value(operator, payload, right, semantic_type.inner, right_type)
             present_value = self._builder.insert_value(
                 ir.Constant(self._llvm_type(semantic_type), None),
                 ir.Constant(ir.IntType(1), 1),
@@ -601,35 +604,53 @@ class AssignmentsCodegenMixin:
             result = self._builder.phi(self._llvm_type(semantic_type), name="compound_option_value")
             result.add_incoming(present_value, present_exit)
             return result
-        return self._emit_scalar_compound_value(operator, left, right, semantic_type)
+        return self._emit_scalar_compound_value(operator, left, right, semantic_type, right_type)
 
-    def _emit_scalar_compound_value(self, operator, left, right, semantic_type):
+    def _emit_scalar_compound_value(self, operator, left, right, semantic_type, right_type):
         """Emit compound arithmetic for an initialized payload."""
         operator = operator[:-1]
         if isinstance(left.type, ir.IntType) and operator in {"+", "-", "*"}:
             return self._checked_integer_operation(operator, left, right, signed=semantic_type != BYTE)
         if isinstance(left.type, ir.IntType):
             if operator in {"/", "//", "%"}:
-                self._guard_nonzero(right)
-                return (
-                    self._builder.srem(left, right, name="compound_value")
-                    if operator == "%"
-                    else self._builder.sdiv(left, right, name="compound_value")
-                )
+                return self._emit_compound_integer_division(operator, left, right, semantic_type, right_type)
+            if operator in {"<<", ">>"}:
+                is_byte = semantic_type == BYTE
+                value = self._emit_integer_shift(operator, left, right, width=32 if is_byte else left.type.width)
+                if is_byte:
+                    self._guard_int_to_byte(value)
+                    return self._builder.trunc(value, left.type, name="compound_byte_shift")
+                return value
             operations = {
                 "&": self._builder.and_,
                 "|": self._builder.or_,
                 "^": self._builder.xor,
-                "<<": self._builder.shl,
-                ">>": self._builder.lshr if semantic_type == BYTE else self._builder.ashr,
             }
             operation = operations.get(operator)
             if operation is not None:
                 return operation(left, right, name="compound_value")
-        operations = {"+": self._builder.fadd, "-": self._builder.fsub, "*": self._builder.fmul}
-        if isinstance(left.type, (ir.FloatType, ir.DoubleType)) and operator == "/":
-            return self._builder.fdiv(left, right, name="compound_value")
-        operation = operations.get(operator)
-        if operation is None:
-            raise self._error(f"Unsupported compound assignment operator '{operator}'")
-        return operation(left, right, name="compound_value")
+        if isinstance(left.type, (ir.FloatType, ir.DoubleType)):
+            return self._emit_float_operation(operator, left, right)
+        raise self._error(f"Unsupported compound assignment operator '{operator}'")
+
+    def _emit_compound_integer_division(self, operator, left, right, left_type, right_type):
+        if left_type == right_type or (left.type == right.type and BYTE not in {left_type, right_type}):
+            return self._emit_integer_division(operator, left, right, signed=left_type != BYTE)
+
+        # Mixed byte and signed operands keep their own ranges in the calculation.
+        target = left.type
+        calculation_type = ir.IntType(max(32, left.type.width, right.type.width))
+        if left.type != calculation_type:
+            extend = self._builder.zext if left_type == BYTE else self._builder.sext
+            left = extend(left, calculation_type)
+        if right.type != calculation_type:
+            extend = self._builder.zext if right_type == BYTE else self._builder.sext
+            right = extend(right, calculation_type)
+        value = self._emit_integer_division(operator, left, right)
+        if value.type == target:
+            return value
+        narrowed = self._builder.trunc(value, target, name="compound_narrowed")
+        extend = self._builder.zext if left_type == BYTE else self._builder.sext
+        overflow = self._builder.icmp_signed("!=", value, extend(narrowed, calculation_type))
+        self._trap_if(overflow, "compound_division_overflow")
+        return narrowed

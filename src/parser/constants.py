@@ -38,7 +38,6 @@ TERM_OPERATORS = {
     TokenOperator.MULTIPLY,
     TokenOperator.DIVIDE,
     TokenOperator.FLOOR_DIV,
-    TokenOperator.POWER,
     TokenOperator.MOD,
 }
 TOKEN_INDENTATION_TYPES = {TokenIndentation.NEWLINE}

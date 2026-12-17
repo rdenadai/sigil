@@ -442,7 +442,7 @@ class CallsCodegenMixin:
             field_index = 0 if field_name == "key" else 1
             return self._builder.extract_value(receiver, field_index, name=f"entry_{field_name}")
         if isinstance(receiver_type, (ArrayType, CollectionType, MapType)) and member.type == ASTType.CALL_EXPRESSION:
-            return self._emit_builtin_member(node, member, receiver, receiver_type)
+            return self._emit_builtin_member(node, member, receiver, receiver_type)  # type: ignore[attr-defined]
 
         if isinstance(receiver_type, (RecordType, GenericType)) and (
             isinstance(receiver_type, RecordType) or isinstance(receiver_type.base, RecordType)

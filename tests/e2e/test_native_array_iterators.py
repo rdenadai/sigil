@@ -51,7 +51,9 @@ def test_native_compiler_invalidates_array_iterator_after_set(tmp_path: Path) ->
         capture_native_output=True,
     )
 
-    assert result.returncode != 0
+    assert (tmp_path / "build/program").is_file(), result.stderr
+    assert result.returncode == 1, result.stderr
+    assert "pipeline error [source_mutated]: source mutated during iteration" in result.stderr
 
 
 @E2E_SKIP
@@ -77,7 +79,9 @@ fn main() -> Result[None, PipelineError]:
         capture_native_output=True,
     )
 
-    assert result.returncode != 0
+    assert (tmp_path / "build/program").is_file(), result.stderr
+    assert result.returncode == 1, result.stderr
+    assert "pipeline error [source_mutated]: source mutated during iteration" in result.stderr
 
 
 @E2E_SKIP
