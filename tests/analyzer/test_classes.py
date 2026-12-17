@@ -2,10 +2,11 @@ from pathlib import Path
 
 import pytest
 
+from conftest import find_all
 from src.analyzer import SemanticAnalyzer
 from src.analyzer.schema import SemanticError
 from src.lexer import Lexer
-from src.parser import Parser
+from src.parser import ASTType, Parser
 
 
 def test_documented_classes_example_analyzes() -> None:
@@ -275,3 +276,21 @@ class Invalid(Base):
     with pytest.raises(ExceptionGroup) as excinfo:
         SemanticAnalyzer(ast).analyze()
     assert "incompatible signature" in str(excinfo.value.exceptions[0])
+
+
+def test_collection_field_default_counts_as_a_default() -> None:
+    # docs/examples/02-intermediate/11-classes.sl: a list default is a default like a scalar one.
+    source = """class Shelf:
+    items: list[int32] = []
+    names: list[string] = ['a']
+
+fn main() -> None:
+    let shelf: Shelf = Shelf()
+"""
+    ast = Parser(Lexer("shelf.sl", source.splitlines()).tokenize()).parse()
+
+    result = SemanticAnalyzer(ast).analyze()
+
+    assert result["diagnostics"] == []
+    empty = next(node for node in find_all(ast, ASTType.LIST_LITERAL) if not node.children)
+    assert str(result["node_types"][id(empty)]) == "list[int32]"

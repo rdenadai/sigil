@@ -4,9 +4,12 @@ from src.analyzer.base import AnalyzerBase
 from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ProtocolSymbol, VariableSymbol
 from src.analyzer.types import (
+    ArrayType,
     ClassType,
+    CollectionType,
     FunctionType,
     GenericType,
+    MapType,
     NONE,
     OptionType,
     SemanticType,
@@ -289,6 +292,12 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
                 help=f"Provide a value of type {attr_type}",
             )
         if value is not None and not synthetic_none:
+            if (
+                value.type in {ASTType.SET_LITERAL, ASTType.LIST_LITERAL, ASTType.MAP_LITERAL, ASTType.ARRAY_LITERAL}
+                and not value.children
+                and isinstance(attr_type, (ArrayType, CollectionType, MapType))
+            ):
+                self._record_type(value, attr_type)
             self._convert_storage(value, attr_type)
         inherited = next(
             (
