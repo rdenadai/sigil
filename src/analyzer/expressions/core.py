@@ -800,22 +800,22 @@ class ExpressionAnalyzerMixin(
             return
         if name == "len":
             if types and not isinstance(types[0], (ArrayType, CollectionType, MapType)) and types[0] != STRING:
-                self._raise_error(f"len does not support argument type {types[0]}", node)
+                self._raise_error(f"len does not support argument type {types[0]}", node, code="E0307")
             return
         if name == "range":
             for argument, argument_type in zip(arguments, types):
                 if argument_type != INT32:
-                    self._raise_error(f"range expects int32 arguments, got {argument_type}", argument)
+                    self._raise_error(f"range expects int32 arguments, got {argument_type}", argument, code="E0307")
             return
         if name == "abs":
             if types and types[0] not in NUMERIC_TYPES - {COMPLEX}:
-                self._raise_error(f"abs expects a numeric argument, got {types[0]}", node)
+                self._raise_error(f"abs expects a numeric argument, got {types[0]}", node, code="E0307")
             return
         if name in {"min", "max"} and types:
             if any(value not in NUMERIC_TYPES - {COMPLEX} for value in types):
-                self._raise_error(f"{name} expects numeric arguments", node)
+                self._raise_error(f"{name} expects numeric arguments", node, code="E0307")
             if len(types) == 2 and types[0] != types[1]:
-                self._raise_error(f"{name} expects arguments with the same type", node)
+                self._raise_error(f"{name} expects arguments with the same type", node, code="E0307")
 
     def _validate_print_argument_type(self, argument_type: SemanticType, node: ASTNode) -> bool:
         """Check a print argument, or return True when its type depends on specialization."""

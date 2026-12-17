@@ -435,6 +435,13 @@ def test_check_json_rejects_members_without_type_ops(
     assert not build_dir.exists()
 
 
+_SUPER_CALL = (
+    "class Left:\n    left: int32\n    fn new(left: int32):\n        self.left = left\n"
+    "class Right:\n    right: int32\n    fn new(right: int32):\n        self.right = right\n"
+    "class Both(Left, Right):\n    fn new(left: int32, right: int32):\n        super({})\n"
+)
+
+
 @pytest.mark.parametrize(
     ("source_text", "expected_code"),
     [
@@ -519,6 +526,15 @@ def test_check_json_rejects_members_without_type_ops(
             "fn main() -> None:\n    let point = Point { x: 1 }\n    print(point.z)\n",
             "E0308",
         ),
+        ("fn f() -> Result[int32, string]:\n    return Ok(1, 2)\n", "E0306"),
+        ("fn main() -> None:\n    let values = [1]\n    print(values.len(1))\n", "E0306"),
+        (_SUPER_CALL.format("left=left"), "E0306"),
+        (_SUPER_CALL.format("left=left, right='bad'"), "E0307"),
+        ("fn main() -> None:\n    print(len(5))\n", "E0307"),
+        ("fn main() -> None:\n    let values = range('a')\n", "E0307"),
+        ("fn main() -> None:\n    print(abs('bad'))\n", "E0307"),
+        ("fn main() -> None:\n    print(min('a', 'b'))\n", "E0307"),
+        ("fn main() -> None:\n    let wide: int64 = 1\n    print(max(1, wide))\n", "E0307"),
     ],
 )
 def test_check_json_uses_stable_type_diagnostic_codes(
@@ -553,6 +569,21 @@ def test_check_text_adds_record_field_note_and_help(
     assert "error[E0303]: Cannot assign string to int32" in rendered
     assert "= note: Record field 'x' is declared as int32" in rendered
     assert "= help: Pass a value of type int32" in rendered
+
+
+def test_check_text_adds_super_argument_help(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = tmp_path / "bad.sl"
+    source.write_text(_SUPER_CALL.format("left=left"))
+
+    rc = run_main(monkeypatch, str(source), "--check")
+
+    assert rc == 0
+    rendered = capsys.readouterr().err
+    assert "error[E0306]: Missing required super argument 'right'" in rendered
+    assert "--> bad.sl:11:" in rendered
+    assert "= help: Provide argument 'right'" in rendered
 
 
 def test_ternary_value_constraint_keeps_legacy_type_mismatch_code(
