@@ -32,6 +32,8 @@ from src.analyzer.unary_ternary import signed_integer_literal
 from src.lexer.token import TokenKeyword, TokenOperator
 from src.parser.schema import ASTNode, ASTType
 from src.lexer.scanners import decode_char_literal, decode_integer_literal
+from src.analyzer.expressions.comparisons import comparison_union
+from src.codegen.expressions.comparisons import emit_union_equality
 from src.codegen.expressions.lowering.calls import emit_identifier, emit_named_call, emit_pipe
 from src.codegen.expressions.lowering.effects import emit_handle
 from src.codegen.expressions.lowering.operators import emit_binary, emit_logical
@@ -344,6 +346,10 @@ class CoreCodegenMixin:
             compare = self._builder.fcmp_unordered if operator == "!=" else self._builder.fcmp_ordered
             return compare(predicate, left, right, name="comparison")
         if operator in {"==", "!="}:
+            union = comparison_union(left_semantic_type, right_semantic_type)
+            if union is not None:
+                result = emit_union_equality(self, node, left, right, union)  # type: ignore[arg-type]
+                return self._builder.xor(result, ir.Constant(ir.IntType(1), 1)) if operator == "!=" else result  # type: ignore[attr-defined]
             record_type = left_semantic_type
             if (
                 isinstance(record_type, RecordType)

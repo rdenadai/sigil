@@ -9,6 +9,7 @@ from src.analyzer.conversions import stores_elements, stores_key
 from src.analyzer.expressions.comparisons import (
     IDENTITY_OPERATORS,
     MEMBERSHIP_OPERATORS,
+    comparison_union,
     membership_targets,
     supports_identity,
 )
@@ -337,7 +338,11 @@ class ExpressionAnalyzerMixin(
                 )
             return BOOL
         if operator in {"==", "!="}:
-            if left != right and not (left == COMPLEX and right in numeric or right == COMPLEX and left in numeric):
+            if (
+                left != right
+                and not (left == COMPLEX and right in numeric or right == COMPLEX and left in numeric)
+                and comparison_union(left, right) is None
+            ):
                 self._raise_error(f"Cannot compare {left} with {right}", node, TypeMismatchError, code="E0300")
             return BOOL
         if operator in MEMBERSHIP_OPERATORS:

@@ -406,3 +406,64 @@ fn main() -> None:
         "true\ntrue\n",
     )
 
+
+def test_union_compares_with_member_values(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        DECLARATIONS
+        + """fn word(n: int32) -> (Union[int32, string]):
+    if n > 0:
+        return `s{n}`
+    return n
+
+fn main() -> None:
+    let u: Union[int32, string] = 3
+    let s: Union[int32, string] = `s{1}`
+    let text = `s{1}`
+    print(u == 3)
+    print(3 == u)
+    print(u != 3)
+    print(3 != u)
+    print(u == 4)
+    print(u == 's1')
+    print(s == text)
+    print(text != s)
+    print(word(1) == `s{1}`)
+    print(`s{2}` != word(2))
+    print(word(0) == 0)
+    let big: Union[int64, string] = 3
+    print(big == 3)
+    let p: Union[int32, Point] = Point { x: 1, name: `p` }
+    print(p == Point { x: 1, name: 'p' })
+    print(Point { x: 2, name: 'p' } == p)
+    let wide: Union[bool, int32, string] = 3
+    print(wide == u)
+    print(s != wide)
+    let counter = Counter(1)
+    let held: Union[int32, Counter] = counter
+    let pair: Union[int32, tuple[int32, string]] = (1, `a`)
+    let maybe: Union[string, Option[int32]] = None
+    print(held == counter and pair == (1, 'a') and maybe == None)
+""",
+        "true\ntrue\nfalse\nfalse\nfalse\nfalse\ntrue\nfalse\ntrue\nfalse\ntrue\ntrue\ntrue\nfalse\ntrue\ntrue\ntrue\n",
+    )
+
+
+def test_union_collections_find_member_values(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """fn main() -> None:
+    let items: list[Union[int32, string]] = [1, `two`]
+    let keys: set[Union[int32, string]] = {1, `k`}
+    let named: map[string, Union[int32, string]] = {'a': 1}
+    let wide: list[Union[bool, int32, string]] = [true, `two`]
+    let narrow: Union[int32, string] = `two`
+    print(1 in items)
+    print(`two` in items)
+    print('three' not in items)
+    print(`k` in keys)
+    print(1 in named)
+    print(narrow in wide)
+""",
+        "true\ntrue\ntrue\ntrue\ntrue\ntrue\n",
+    )
