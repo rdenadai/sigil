@@ -569,6 +569,21 @@ def test_check_json_uses_stable_type_diagnostic_codes(
     assert [diagnostic["code"] for diagnostic in payload["diagnostics"]] == [expected_code]
 
 
+def test_check_json_adds_record_field_note_and_help(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = tmp_path / "bad.sl"
+    source.write_text("record Point:\n    x: int32\nfn main() -> None:\n    let point = Point { x: 'bad' }\n")
+
+    assert run_main(monkeypatch, str(source), "--check", "--format=json") == 0
+
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["schema"] == "sigilc.diagnostics/1"
+    [diagnostic] = payload["diagnostics"]
+    assert diagnostic["note"] == "Record field 'x' is declared as int32"
+    assert diagnostic["help"] == "Pass a value of type int32"
+
+
 def test_check_text_adds_record_field_note_and_help(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
