@@ -380,3 +380,38 @@ fn main() -> None:
 """,
         "1\n1+2i\n2.5\n1+2i\n",
     )
+
+
+def test_catch_selects_an_error_union_member(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """record ParseError:
+    line: int32
+
+record IoError:
+    path: string
+
+fn load(n: int32) -> Result[int32, Union[IoError, ParseError]]:
+    if n == 0:
+        return Err(ParseError { line: 3 })
+    if n == 1:
+        return Err(IoError { path: `p{n}` })
+    return Ok(n)
+
+fn run(n: int32) -> Result[int32, Union[IoError, ParseError]]:
+    try:
+        let value = try load(n)
+        print(value)
+    catch (e: ParseError):
+        print(`parse {e.line}`)
+    catch (e: IoError):
+        print(`io {e.path}`)
+    return Ok(0)
+
+fn main() -> None:
+    let a = run(0)
+    let b = run(1)
+    let c = run(2)
+""",
+        "parse 3\nio p1\n2\n",
+    )
