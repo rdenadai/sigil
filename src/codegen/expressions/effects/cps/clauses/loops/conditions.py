@@ -43,8 +43,10 @@ class ClauseConditionLoopCPSCodegenMixin(ClauseLoopBodyCPSCodegenMixin):
         ]
         nested_resume = any(self._cps_clause_nested_resume(child) for child in statement.children)
         immediate_condition = statement.value is not None and self._cps_clause_immediate_condition(statement.value)
+        # As in clause loops over an iterable, only a nested resume or an immediate condition runs in place.
         iterative = (
-            (
+            (nested_resume or immediate_condition)
+            and (
                 statement.value is None
                 and nested_resume
                 or statement.value is not None
