@@ -440,6 +440,10 @@ class ExpressionAnalyzerMixin(
             self._checking_assignment_target = True
             self._safe_visit(left)
             self._checking_assignment_target = previous_target
+            if id(left) in self._error_nodes:
+                # The target already reported its error; checking it again would repeat it.
+                self._record_type(node, self._node_type(left))
+                return node
             if left.metadata.get("module_member"):
                 symbol = left.metadata.get("resolved_symbol")
                 member_name = str(left.children[0].value)
@@ -475,7 +479,13 @@ class ExpressionAnalyzerMixin(
                 if isinstance(record, RecordSymbol) and left.children:
                     field_name = str(left.children[0].value)
                     if field_name not in record.fields:
-                        self._raise_error(f"Unknown record field '{field_name}'", left)
+                        self._raise_error(
+                            f"Unknown record field '{field_name}'",
+                            left,
+                            code="E0308",
+                            note=f"Record '{record.name}' does not declare a field named '{field_name}'",
+                            help="Use one of the record's declared fields",
+                        )
                     self._raise_error(f"Cannot assign to immutable record field '{field_name}'", left)
             if isinstance(receiver_type, TypeParameterType):
                 receiver_type = self._type_parameter_bound_type(receiver_type.name) or receiver_type
@@ -696,7 +706,10 @@ class ExpressionAnalyzerMixin(
                 symbol = self.current_scope.lookup(value_type.name)
                 if not isinstance(symbol, ClassSymbol) or not _has_stringable_method(symbol):
                     self._raise_error(
-                        f"class '{value_type.name}' must implement Stringable.to_string() for interpolation", child
+                        f"class '{value_type.name}' must implement Stringable.to_string() for interpolation",
+                        child,
+                        code="E0305",
+                        help=f"Add 'fn to_string(self) -> string' to class '{value_type.name}'",
                     )
                 self._check_effects(symbol.methods["to_string"].type.effects, child)
                 continue
@@ -800,22 +813,22 @@ class ExpressionAnalyzerMixin(
             return
         if name == "len":
             if types and not isinstance(types[0], (ArrayType, CollectionType, MapType)) and types[0] != STRING:
-                self._raise_error(f"len does not support argument type {types[0]}", node)
+                self._raise_error(f"len does not support argument type {types[0]}", node, code="E0307")
             return
         if name == "range":
             for argument, argument_type in zip(arguments, types):
                 if argument_type != INT32:
-                    self._raise_error(f"range expects int32 arguments, got {argument_type}", argument)
+                    self._raise_error(f"range expects int32 arguments, got {argument_type}", argument, code="E0307")
             return
         if name == "abs":
             if types and types[0] not in NUMERIC_TYPES - {COMPLEX}:
-                self._raise_error(f"abs expects a numeric argument, got {types[0]}", node)
+                self._raise_error(f"abs expects a numeric argument, got {types[0]}", node, code="E0307")
             return
         if name in {"min", "max"} and types:
             if any(value not in NUMERIC_TYPES - {COMPLEX} for value in types):
-                self._raise_error(f"{name} expects numeric arguments", node)
+                self._raise_error(f"{name} expects numeric arguments", node, code="E0307")
             if len(types) == 2 and types[0] != types[1]:
-                self._raise_error(f"{name} expects arguments with the same type", node)
+                self._raise_error(f"{name} expects arguments with the same type", node, code="E0307")
 
     def _validate_print_argument_type(self, argument_type: SemanticType, node: ASTNode) -> bool:
         """Check a print argument, or return True when its type depends on specialization."""

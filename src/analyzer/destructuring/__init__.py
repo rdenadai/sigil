@@ -32,7 +32,7 @@ class DestructuringAnalyzerMixin:
         receiver, member = node.children
         receiver_type = self._node_type(self._safe_visit(receiver))
         if not isinstance(receiver_type, OptionType):
-            self._raise_error("Receiver of ?. must be Option", node, TypeMismatchError)
+            self._raise_error("Receiver of ?. must be Option", node, TypeMismatchError, code="E0300")
         access = ASTNode(
             type=ASTType.CLASS_MEMBER_ACCESS,
             value="$safe_receiver",
@@ -65,7 +65,7 @@ class DestructuringAnalyzerMixin:
                 left_type = self._node_type(self._safe_visit(left))
                 if not isinstance(left_type, OptionType):
                     try:
-                        self._raise_error("Left operand of ?? must be Option", current, TypeMismatchError)
+                        self._raise_error("Left operand of ?? must be Option", current, TypeMismatchError, code="E0300")
                     except SemanticError as error:
                         if current is node:
                             raise
@@ -91,7 +91,13 @@ class DestructuringAnalyzerMixin:
                         if symbol.compile_time_integer != original:
                             self._set_compile_time_integer(symbol, None)
                     if not self._is_assignable(kind, self._node_type(right), right):
-                        self._raise_error("Fallback type of ?? must match Option payload", right, TypeMismatchError)
+                        self._raise_error(
+                            "Fallback type of ?? must match Option payload",
+                            right,
+                            TypeMismatchError,
+                            code="E0300",
+                            note=f"The Option payload is {kind}",
+                        )
                     self._convert_storage(right, kind)
                     self._record_type(current, kind)
                 except SemanticError as error:
@@ -451,7 +457,13 @@ class DestructuringAnalyzerMixin:
                 seen.add(name)
                 attribute = record.fields.get(name)
                 if attribute is None:
-                    self._raise_error(f"Unknown record field '{name}'", field)
+                    self._raise_error(
+                        f"Unknown record field '{name}'",
+                        field,
+                        code="E0308",
+                        note=f"Record '{record.name}' does not declare a field named '{name}'",
+                        help="Use one of the record's declared fields",
+                    )
                     continue
                 self._destructuring_bindings(
                     field.children[0], self._substitute_type(attribute.type, substitutions), bindings

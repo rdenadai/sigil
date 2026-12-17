@@ -37,6 +37,34 @@ def test_token_columns_point_to_source_characters() -> None:
     ]
 
 
+def test_token_end_columns_cover_the_source_text() -> None:
+    line = "let s = 'ab' + b'c' + c'd' + 10_000 + `x{ y }`"
+    tokens = Lexer(filename="span.sl", lines=[line]).tokenize()
+
+    spans = [(token.value, token.column, token.end_column) for token in tokens[:-2]]
+
+    for value, column, end_column in spans:
+        assert end_column is not None and end_column > column or value == ""
+    assert [line[column - 1 : end_column - 1] for _, column, end_column in spans] == [
+        "let",
+        "s",
+        "=",
+        "'ab'",
+        "+",
+        "b'c'",
+        "+",
+        "c'd'",
+        "+",
+        "10_000",
+        "+",
+        "`",
+        "x{ y }",
+        "x",
+        "y",
+        "`",
+    ]
+
+
 # ----- Operator matching -----
 
 

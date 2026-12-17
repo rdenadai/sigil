@@ -90,7 +90,7 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [031](031-numeric-literal-separators.md) | Numeric Literal Separators | implemented | 2026-09-22 | 2026-09-23 | 2026-09-28 | |
 | [032](032-chained-comparisons.md) | Chained Comparisons | implemented | 2026-09-22 | 2026-10-05 | 2026-10-05 | |
 | [033](033-surface-ergonomics.md) | Surface Ergonomics | partial | 2026-09-22 | 2026-11-04 |  | |
-| [034](034-structured-diagnostics.md) | Structured Type Diagnostics | partial | 2026-09-22 | 2026-09-23 |  | |
+| [034](034-structured-diagnostics.md) | Structured Type Diagnostics | implemented | 2026-09-22 | 2026-09-23 | 2026-12-17 | |
 | [035](035-formatter.md) | Built-in Formatter | proposed | 2026-09-22 |  |  | |
 | [036](036-linter.md) | Built-in Linter | proposed | 2026-09-22 |  |  | |
 | [037](037-test-runner.md) | Built-in Test Runner | proposed | 2026-09-22 |  |  | |

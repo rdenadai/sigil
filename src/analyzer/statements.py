@@ -1118,7 +1118,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             else:
                 bindings = (CHAR,)
         else:
-            self._raise_error("Value is not iterable", iterable, TypeMismatchError)
+            self._raise_error("Value is not iterable", iterable, TypeMismatchError, code="E0300")
         if len(iterators) not in {1, 2}:
             self._raise_error("for requires one or two bindings", node)
         if len(iterators) == 2 and len(bindings) != 2:

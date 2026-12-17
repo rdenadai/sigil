@@ -1,15 +1,16 @@
 ---
 sep: 034
-status: partial
+status: implemented
 proposed: 2026-09-22
 approved: 2026-09-23
-implemented:
+implemented: 2026-12-17
 superseded-by:
 ---
 # Structured Type Diagnostics
 
-> **Status:** partial. The CLI exposes a stable JSON diagnostics envelope and
-> human-readable type errors; structured type codes are adopted incrementally.
+> **Status:** implemented. The CLI exposes a stable JSON diagnostics envelope
+> with codes, notes, help, and end spans, and human-readable type errors.
+> E0301 waits for row types; structured fix edits wait for a v2 schema.
 
 ## Motivation
 
@@ -33,15 +34,32 @@ error[E0300]: type mismatch
   = help: pass a record with that field
 ```
 
-Machine-readable output continues to use `sigilc.diagnostics/1`, already
-defined by `src/diagnostics.py`. The current envelope contains stage, severity,
-code, message, and source location fields. It does not yet contain structured
-notes, help text, end spans, or fix edits; adding those fields requires a
-versioned schema decision.
+Machine-readable output continues to use `sigilc.diagnostics/1`, defined by
+`src/diagnostics.py`. Each diagnostic has these keys:
 
-Human-readable output may show a source line, start-column underline, note, and
-help text when the analyzer has reliable data. The JSON renderer does not add
-fields for note or help, preserving the v1 envelope.
+| Key | Value |
+|---|---|
+| `stage` | `lexer`, `parser`, or `analyzer` |
+| `severity` | `error` or `warning` |
+| `code` | stable code such as `E0300`, a legacy code, or null |
+| `message` | human message |
+| `file`, `line`, `column` | start of the span; line and column are 1-based |
+| `endLine`, `endColumn` | end of the span; `endColumn` is exclusive |
+| `note` | note text, or null |
+| `help` | help text, or null |
+
+`note` and `help` were added to v1 as optional fields, and `endLine` and
+`endColumn` now carry values where they used to be always null. These are
+additive changes, so the schema id stays `sigilc.diagnostics/1`. Clients must
+ignore keys they do not know and treat a missing optional key as null.
+Location keys are null when the compiler does not know them. The span covers
+the token the error is reported at; lexer errors have no end.
+
+Structured fix edits are not part of v1. They need a new schema version,
+`sigilc.diagnostics/2`, when the compiler starts to produce them.
+
+Human-readable output shows the source line, an underline under the reported
+token, and note and help text when the analyzer has them.
 
 ## Semantics
 
@@ -89,7 +107,7 @@ SEP does not prematurely specify behavior for reserved features.
 = help: pass a record that contains `name`
 ```
 
-The human renderer may show these sections before the machine schema grows.
+The JSON envelope carries the same text in its `note` and `help` keys.
 
 ## Edge cases
 
@@ -101,17 +119,32 @@ The human renderer may show these sections before the machine schema grows.
 ## Open questions
 
 - Exact assignment of codes for future analyzer error categories.
-- Whether fix suggestions should expose structured edits in a later diagnostics
-  schema version.
+- The shape of structured fix edits for `sigilc.diagnostics/2`. They are
+  left for that version because nothing produces them yet.
 
 ## Status
 
-The JSON envelope remains `sigilc.diagnostics/1`. The analyzer assigns the
-initial E0300 and E0302-E0308 codes to general mismatches, record fields,
-generic bounds, protocol conformance, and call arguments. E0301 remains reserved
-for row types. Text output renders coded errors with source locations and
-optional notes/help; uncategorized errors retain legacy rendering. Structured
-notes, help, end spans, and fix edits in JSON remain future versioned work.
+Implemented. The JSON envelope remains `sigilc.diagnostics/1`, with the
+optional `note` and `help` keys and filled `endLine` and `endColumn`. The
+analyzer assigns E0300 and E0302-E0308 to general mismatches, record fields,
+generic bounds, protocol conformance, and call arguments. Text output renders
+coded errors with the source line, an underline under the token, and notes and
+help. Notes name the declaration that sets the expectation.
+
+Coded errors include:
+
+- E0300 for Option operators (`?.`, `??`), list spreads, and loops over
+  values that are not iterable.
+- E0302 and E0308 for record fields in every path: literals, field reads,
+  field writes, destructuring, and match patterns.
+- E0305 for interpolating a class without `to_string()`.
+- E0306 and E0307 for builtin calls (`Ok`, `Err`, `len`, `range`, `abs`,
+  `min`, `max`, builtin methods) and `super(...)` arguments.
+
+Junction, effect, and other uncategorized errors keep the legacy `semantic`
+and `type-mismatch` codes, as this SEP allows. Deferred by design: E0301 waits
+for row types (SEP 030), effect and linear codes wait for SEP 022 and SEP 025,
+and structured fix edits wait for `sigilc.diagnostics/2`.
 
 ## See also
 
