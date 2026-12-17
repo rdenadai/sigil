@@ -1,6 +1,6 @@
 """Loops over strings and materialized collections, carrying live locals."""
 
-from llvmlite import ir
+from llvmlite import ir  # type: ignore[import-untyped]
 
 from src.analyzer.types import BOOL, CHAR, INT32, INT64, NONE, STRING, ArrayType, CollectionType
 from src.parser.schema import ASTType
