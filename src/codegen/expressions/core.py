@@ -349,16 +349,16 @@ class CoreCodegenMixin:
                 isinstance(record_type, RecordType)
                 or (isinstance(record_type, GenericType) and isinstance(record_type.base, RecordType))
                 or isinstance(record_type, OptionType)
-                or isinstance(record_type, ResultType)
+                or isinstance(record_type, (ResultType, UnionType))
                 or record_type == STRING
                 or isinstance(record_type, ClassType)
                 or (isinstance(record_type, GenericType) and isinstance(record_type.base, ClassType))
             ):
                 result = self._emit_typeops_equality(left, right, record_type)
-                if record_type == STRING:
+                if record_type == STRING or isinstance(record_type, UnionType):
                     for child, value in zip(node.children, (left, right), strict=True):
                         if child.metadata.get("owned_typeops_result") or not self._effect_value_is_borrowed(child):
-                            self._release_expression_temporary(value, STRING)
+                            self._release_expression_temporary(value, record_type)
                 return (
                     self._builder.xor(result, ir.Constant(ir.IntType(1), 1), name="tagged_not_equal")
                     if operator == "!="

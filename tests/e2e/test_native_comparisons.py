@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.e2e.native_harness import E2E_SKIP, run_program
+from tests.e2e.native_harness import E2E_SKIP, run_program, run_with_asan
 
 
 # Coverage: docs/examples/01-basics/09-chained-comparisons.sl
@@ -95,7 +95,7 @@ fn main() -> None:
 def test_native_chained_comparison_as_call_argument_pipe(tmp_path: Path) -> None:
     result = run_program(
         tmp_path,
-"""fn report(value: bool) -> None:
+        """fn report(value: bool) -> None:
     print(value)
     return None
 
@@ -165,3 +165,26 @@ fn main() -> None:
     assert result.stdout.splitlines() == [
         "false", "true", "true", "true", "false", "true", "true", "false", "false", "false", "false", "false", "junction",
     ]  # fmt: skip
+
+
+def test_unions_compare_by_member_and_release_temporaries(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """fn pick(n: int32) -> (Union[int32, string]):
+    if n > 0:
+        return `s{n}`
+    return n
+
+fn main() -> None:
+    let text = pick(2)
+    let number = pick(-2)
+    print(text == pick(2))
+    print(pick(2) == pick(3))
+    print(text != number)
+    print(number == pick(-2))
+    let left: Union[int32, float64] = 1
+    let right: Union[int32, float64] = 1.0
+    print(left == right)
+""",
+        "true\nfalse\ntrue\ntrue\nfalse\n",
+    )
