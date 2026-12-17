@@ -91,6 +91,19 @@ def _program(body: str, handler: str = " => resume 5") -> str:
             ITERATIONS + 4,
             id="coalesce",
         ),
+        pytest.param(
+            """fn choose() -> int32 & {Choice}:
+    let total: int32 = 0
+    for item in 0..ITERATIONS:
+        match item:
+            7 => total := total + perform Choice.pick()
+            _ => total := total + 1
+        total := total + 0
+    return total
+""",
+            ITERATIONS + 4,
+            id="match",
+        ),
     ],
 )
 def test_quiet_iterations_do_not_grow_the_stack(tmp_path: Path, body: str, expected: int) -> None:

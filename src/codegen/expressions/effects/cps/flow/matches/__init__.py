@@ -54,14 +54,12 @@ class MatchCPSCodegenMixin:
         return ASTNode(ASTType.MATCH_STATEMENT, expression.value, arms, expression.token)
 
     def _emit_cps_match_tail(self, tail, parent_frame):
-        function, names, aliases = tail
+        function, names, aliases, *quiet = tail
         pointer = ir.IntType(8).as_pointer()
         arguments = (parent_frame if parent_frame is not None else ir.Constant(pointer, None),) + tuple(
             self._locals[aliases.get(name, name)] for name in names
         )
-        result = self._builder.call(function, arguments)
-        self._release_cps_managed_locals()
-        self._builder.ret(result)
+        self._cps_return_join(function, arguments, parent_frame, quiet[0] if quiet else None)
 
     def _cps_match_suffix_liveness(self, suffix):
         """Prune captures only when every lookup in the suffix is explicit."""
@@ -315,6 +313,7 @@ class MatchCPSCodegenMixin:
                 start = positions[id(suffix[0])]
                 if start > last_opaque:
                     live = tuple(name for name in live if last_reads.get(name, -1) >= start)
+            quiet = self._cps_quiet_loop
             post_match, names = self._emit_cps_conditional_tail(
                 suffix,
                 function,
@@ -326,6 +325,7 @@ class MatchCPSCodegenMixin:
                 names=live,
                 pending_tails=pending_tails,
                 match_suffix_liveness=suffix_liveness,
+                quiet=quiet,
             )
             shadowed = {
                 name
@@ -337,7 +337,9 @@ class MatchCPSCodegenMixin:
             for name, alias in aliases.items():
                 saved_locals[alias] = saved_locals[name]
                 saved_types[alias] = saved_types[name]
-            suffix = [ASTNode(ASTType.RETURN_STATEMENT, metadata={"cps_match_tail": (post_match, names, aliases)})]
+            suffix = [
+                ASTNode(ASTType.RETURN_STATEMENT, metadata={"cps_match_tail": (post_match, names, aliases, quiet)})
+            ]
         for index, arm in enumerate(node.children):
             pattern = arm.children[0]
             guarded = arm.metadata.get("cps_guarded") if arm.metadata.get("cps_arm") else len(arm.children) == 3
