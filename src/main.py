@@ -18,12 +18,13 @@ Two non-codegen modes are also supported:
 import subprocess
 import sys
 from argparse import ArgumentParser
+from dataclasses import fields, is_dataclass
 from pathlib import Path
-from pprint import pprint
+from pprint import pformat, pprint
+from reprlib import Repr
 
 from src import diagnostics
 from src.analyzer.schema import SemanticError, TypeMismatchError
-from src.codegen.base import CodegenError
 from src.lexer import Lexer
 from src.module_graph import load_module_graph, read_module_bytes
 from src.module_compiler import analyze_module_graph, compile_module_graph
@@ -40,6 +41,7 @@ RUNTIME_SOURCES = (
     "effects.c",
     "arrays.c",
     "lists.c",
+    "sets.c",
     "tuples.c",
     "maps.c",
     "iterator.c",
@@ -51,7 +53,7 @@ RUNTIME_SOURCES = (
 
 
 def runtime_inputs() -> list[str]:
-    """Returns the runtime files to pass to the C compiler when linking."""
+    """Return the C runtime sources; tests can supply prebuilt objects instead."""
     runtime_dir = Path(__file__).with_name("runtime")
     return [str(runtime_dir / source) for source in RUNTIME_SOURCES]
 
@@ -65,7 +67,9 @@ def c_compiler() -> str:
     return "cc"
 
 
-def run_command(command: list[str], capture_output: bool = True, timeout: int = 60, check: bool = True):
+def run_command(
+    command: list[str], capture_output: bool = True, timeout: int = 60, check: bool = True
+) -> subprocess.CompletedProcess[str]:
     """Run a subprocess with captured output and timeout defaults."""
     try:
         result = subprocess.run(
@@ -91,6 +95,30 @@ def run_command(command: list[str], capture_output: bool = True, timeout: int = 
             print(exc.stderr, file=sys.stderr)
         raise SystemExit(exc.returncode) from exc
     return result
+
+
+class _BoundedDump(Repr):
+    def repr1(self, value: object, level: int) -> str:
+        if isinstance(value, dict):
+            # AnalysisResult is a dict subclass.
+            return self.repr_dict(value, level)
+        if is_dataclass(value) and not isinstance(value, type):
+            if level <= 0:
+                return self.fillvalue
+            contents = ", ".join(
+                f"{field.name}={self.repr1(getattr(value, field.name), level - 1)}"
+                for field in fields(value)
+                if field.repr
+            )
+            return f"{type(value).__name__}({contents})"
+        return super().repr1(value, level)
+
+
+def _dump(value: object, *, pretty: bool = False) -> str:
+    try:
+        return pformat(value) if pretty else repr(value)
+    except RecursionError:
+        return _BoundedDump(maxlevel=16).repr(value)
 
 
 def main():
@@ -230,8 +258,8 @@ def main():
         if args.verbose:
             print("\nAST:")
             print("-" * 20)
-            pprint(ast)
-        ast_path.write_text(repr(ast))
+            print(_dump(ast, pretty=True))
+        ast_path.write_text(_dump(ast))
 
     module_graph = None
     if not errors and ast is not None:
@@ -254,7 +282,7 @@ def main():
         if args.verbose:
             print("\nSemantic Analysis:")
             print("-" * 20)
-            pprint(analysis)
+            print(_dump(analysis, pretty=True))
 
     if args.check:
         if args.format == "json":
@@ -269,6 +297,8 @@ def main():
 
     if module_graph is None or module_analyses is None:
         raise RuntimeError("Module analysis is missing after successful semantic analysis")
+    from src.codegen.base import CodegenError
+
     try:
         llvm_ir = compile_module_graph(module_graph, module_analyses)
     except (CodegenError, RuntimeError) as error:
@@ -287,13 +317,21 @@ def main():
 
     output_ll = ll_path
     if args.optimize:
-        run_command(["opt", "-O3", str(ll_path), "-o", str(opt_ll_path)], timeout=120)
+        run_command(["opt", "-O3", "-S", str(ll_path), "-o", str(opt_ll_path)], timeout=120)
         output_ll = opt_ll_path
 
     run_command(["llc", str(output_ll), "-filetype=obj", "-o", str(obj_path)], timeout=60)
-    link_command = [c_compiler(), str(obj_path), *runtime_inputs()]
+    from src.runtime_build import cached_runtime_inputs
+
+    compiler = c_compiler()
+    try:
+        runtime_objects = cached_runtime_inputs(runtime_inputs(), build_dir, compiler, run_command)
+    except OSError as error:
+        print(f"Error preparing C runtime: {error}", file=sys.stderr)
+        return 1
+    link_command = [compiler, str(obj_path), *runtime_objects]
     if sys.platform.startswith("linux"):
-        link_command.append("-no-pie")
+        link_command.extend(["-no-pie", "-lm"])
     link_command.extend(["-o", str(exec_path)])
     run_command(link_command, timeout=60)
 

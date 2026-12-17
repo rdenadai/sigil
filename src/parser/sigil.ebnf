@@ -54,7 +54,7 @@ declaration = variable_declaration
 
 variable_declaration = [ ownership_qualifier ], [ "live" ],
                        ( "let" | "const" ), identifier,
-                       [ colon, type ], equal, expression
+                       [ colon, type ], [ equal, expression ]
                      | ( "let" | "const" ), ( binding_group | binding_tuple | binding_record ), equal, expression;
 declaration_pattern = identifier | placeholder | binding_group | binding_tuple | binding_record;
 binding_group = lparen, declaration_pattern, rparen;
@@ -234,8 +234,9 @@ expression = assignment_expression;
 assignment_expression = pipe_expression, [ walrus, expression ];
 pipe_expression = ternary_expression, { pipe, pipe_rhs };
 pipe_rhs = identifier | call_expression | placeholder_expression;
-ternary_expression = logical_or_expression,
+ternary_expression = range_expression,
                      [ question, expression, colon, expression ];
+range_expression = logical_or_expression, { range_operator, logical_or_expression };
 logical_or_expression = logical_and_expression, { ( "or" | "∨" ), logical_and_expression };
 logical_and_expression = coalesce_expression, { ( "and" | "∧" ), coalesce_expression };
 coalesce_expression = comparison_expression, [ "??", coalesce_expression ];

@@ -1,6 +1,7 @@
 """Execute compiler examples that are not marked as strict xfails."""
 
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 
@@ -51,43 +52,69 @@ EXPECTED_EXIT_CODES = {
 EXPECTED_OUTPUTS = {
     "01-basics/05-strings-and-interpolation.sl": "Hello, Ana!\ncount=3, doubled=6\n🙂\n3\né\n",
     "01-basics/07-functions.sl": "42\n",
-    "01-basics/07b-named-and-default-arguments.sl": "308\nHello\n",
+    "01-basics/06-control-flow.sl": (
+        "positive\npositive (else branch)\nLoop: 3\nLoop: 2\nLoop: 1\nStopped at: 1\n0\n1\n2\n"
+    ),
+    "01-basics/07b-named-and-default-arguments.sl": "20\n120\n30\n308\nHello\n",
     "01-basics/08-builtins-and-casts.sl": (
         "2\n2\n2\n2\n7\n7\n35\n1\n3\narray element evaluated\n1\n35\n42\n7\ntrue\n65\n2+3i\n"
     ),
+    "01-basics/09-chained-comparisons.sl": "middle\ntrue\ntrue\nfalse\n",
+    "01-basics/10-temperature-alert.sl": "Alert: 29 C exceeds 28 C\n",
     "02-intermediate/08a-collection-operations.sl": "7\n35\n7\n35\n40\ntrue\n20\n",
     "02-intermediate/08d-collection-conversions.sl": "[3, 4]\n[3, 4, 5]\n12\n2\n[3, 4, 6]\n4\n",
     "02-intermediate/08-collections.sl": "[2, 3, 5, 7]\n[10, 20, 30]\n[10, 20]\n",
     "02-intermediate/09-ranges.sl": "0\n1\n2\n0\n1\n2\n3\n3\n2\n1\n0\n1\n2\n2\n3\n4\n10\n8\n6\n4\n2\n0\n10\n1\n20\n2\n30\n",
+    "02-intermediate/10-pipe-operator.sl": "20\n-5\n5\n18\n",
     "02-intermediate/11-classes.sl": "15\ndefault\n3.14\n",
-    "03-advanced/17-result-and-try.sl": "true\ntrue\nfinished\ntrue\n",
+    "02-intermediate/14-match.sl": "one or two\neven in [3, 10]\nodd in [3, 10]\nother\nmatched even\n3\n",
+    "02-intermediate/19-temperature-series.sl": "Alerts:\n[29, 34]\n",
+    "03-advanced/15-records.sl": "Ana: 30\nBia: 0\ntrue\n",
+    "03-advanced/17-result-and-try.sl": (
+        "quantity: 3\nerror: quantity must be positive\nerror: no room for a spare item\n"
+        "finished\nquantity: 2\nfinished\nquantity: 0\n"
+    ),
     "03-advanced/18-junctions.sl": (
-        "true\ntrue\nany(1, 3)\nall(-2)\nany(1, -2, 3)\nall(1, 2, 3)\n"
+        "true\nfalse\ntrue\nany(1, 3)\nall(-2)\nany(1, -2, 3)\nall(1, 2, 3)\n"
         "any(1, 'x')\nany(all(1, 2), 3)\nany()\nany(11, 21, 12, 22)\nany(2, 3)\nany(1, 2)\n"
         "any(2, 3)\nany(1, 3)\nany(all(1, 2), 3)\nany(all(5, 5), 5)\n"
         "any(1, 2)\nany(2, 3)\nany(9, 9)\nany(all(2, 3), 4)\n"
         "any(all(1, 3))\nany([1, 'x'], [2, 'y'])\nany(true)\nany(true)\nany(true)\nany(true)\nany(5)\n"
     ),
     "03-advanced/19-custom-numeric-literals.sl": "10\n-10\n3.5\n40\n60\n-10\n10\n-10\n",
+    "03-advanced/21-temperature-monitor.sl": (
+        "Alert: roof at 29 C\n"
+        "Rejected: freezer at 120 C is out of range\n"
+        "Alert: greenhouse at 34 C\n"
+        "Rejected: cold-room at -41 C is out of range\n"
+        "Alert: hot-limit at 85 C\n"
+        "Rejected: too-hot at 86 C is out of range\n"
+    ),
     "02-intermediate/12-modules-and-imports.sl": "6\n8\n",
     "02-intermediate/13-decorators.sl": "called\nregistered\n42\ndefault\n",
     "04-expert/20-effects.sl": "hello, mocked\nfallback\nchoice cleanup\nchoice cleanup\nchoice cleanup\n23\n",
     "04-expert/20b-effects-result-catch.sl": "3\n9\n",
+    "04-expert/20c-effect-input.sl": "Request: name?\nHello, Ada!\n",
+    "04-expert/26-iterators.sl": "1\n2\n2\n3\n",
+    "04-expert/27-lazy-pipeline.sl": "Pipeline ready\nScaling 1\nScaling 2\n[10, 20]\n",
 }
 
 
 def _passing_examples() -> list[object]:
     cases = []
     included = set()
+    excluded = MODULE_SUPPORT_FILES | RESERVED_FEATURES.keys() | SEMANTIC_FAILURES.keys() | CODEGEN_FAILURES.keys()
     for path in sorted(EXAMPLES_DIR.rglob("*.sl")):
-        if str(path.relative_to(EXAMPLES_DIR)) in MODULE_SUPPORT_FILES:
+        example = path.relative_to(EXAMPLES_DIR).as_posix()
+        if example in excluded:
             continue
-        if path.name in RESERVED_FEATURES | SEMANTIC_FAILURES | CODEGEN_FAILURES:
-            continue
-        included.add(str(path.relative_to(EXAMPLES_DIR)))
-        cases.append(pytest.param(path, id=str(path.relative_to(EXAMPLES_DIR))))
-    missing = (EXPECTED_OUTPUTS.keys() | EXPECTED_EXIT_CODES.keys()) - included
+        included.add(example)
+        cases.append(pytest.param(path, id=example))
+    expected = EXPECTED_OUTPUTS.keys() | EXPECTED_EXIT_CODES.keys()
+    missing = expected - included
     assert not missing, f"Expected runnable examples missing or excluded: {sorted(missing)}"
+    uncovered = included - expected
+    assert not uncovered, f"Runnable examples without an output or exit code expectation: {sorted(uncovered)}"
     return cases
 
 
@@ -100,9 +127,14 @@ def test_missing_expected_example_fails_collection(monkeypatch: pytest.MonkeyPat
         _passing_examples()
 
 
-@pytest.mark.parametrize("path", _passing_examples())
-def test_passing_example_executes(path: Path, tmp_path: Path) -> None:
-    build_dir = tmp_path / "build"
+def test_runnable_example_without_expectation_fails_collection(monkeypatch: pytest.MonkeyPatch) -> None:
+    example = "01-basics/01-comments-and-layout.sl"
+    monkeypatch.delitem(EXPECTED_EXIT_CODES, example)
+    with pytest.raises(AssertionError, match=example):
+        _passing_examples()
+
+
+def _compile_and_run(path: Path, build_dir: Path, *options: str) -> subprocess.CompletedProcess[str]:
     compile_result = subprocess.run(
         [
             sys.executable,
@@ -111,6 +143,7 @@ def test_passing_example_executes(path: Path, tmp_path: Path) -> None:
             str(path),
             "--build-dir",
             str(build_dir),
+            *options,
         ],
         cwd=ROOT,
         capture_output=True,
@@ -119,22 +152,36 @@ def test_passing_example_executes(path: Path, tmp_path: Path) -> None:
         timeout=30,
     )
 
-    assert compile_result.returncode == 0, f"{path}:\n{compile_result.stdout}\n{compile_result.stderr}"
+    assert compile_result.returncode == 0, f"{path} {options}:\n{compile_result.stdout}\n{compile_result.stderr}"
 
     executable = build_dir / path.stem
-    run_result = subprocess.run(
+    return subprocess.run(
         [str(executable)],
         cwd=ROOT,
         capture_output=True,
         text=True,
+        input="",
         check=False,
         timeout=30,
     )
 
-    relative_path = str(path.relative_to(EXAMPLES_DIR))
+
+@pytest.mark.parametrize("path", _passing_examples())
+def test_passing_example_executes(path: Path, tmp_path: Path) -> None:
+    build_dir = tmp_path / "build"
+    run_result = _compile_and_run(path, build_dir)
+    relative_path = path.relative_to(EXAMPLES_DIR).as_posix()
     expected_exit_code = EXPECTED_EXIT_CODES.get(relative_path, 0)
     assert run_result.returncode == expected_exit_code, (
         f"{path}: expected exit {expected_exit_code}, got {run_result.returncode}"
     )
     if relative_path in EXPECTED_OUTPUTS:
         assert run_result.stdout == EXPECTED_OUTPUTS[relative_path]
+
+    if shutil.which("opt") is not None:
+        optimized = _compile_and_run(path, build_dir, "--optimize")
+        assert (optimized.returncode, optimized.stdout, optimized.stderr) == (
+            run_result.returncode,
+            run_result.stdout,
+            run_result.stderr,
+        )

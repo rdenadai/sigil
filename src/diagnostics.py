@@ -56,7 +56,7 @@ def _from_lexer_message(message: str) -> tuple[str | None, int | None, int | Non
 
 def _stage_and_code(exc: BaseException) -> tuple[str, str | None]:
     name = type(exc).__name__
-    if name in {"LexerError", "SyntaxError"}:
+    if isinstance(exc, SyntaxError) or name == "LexerError":
         return "lexer", None
     if name == "ParserError":
         return "parser", None
@@ -78,15 +78,15 @@ def _flatten(exc: BaseException) -> Iterable[BaseException]:
 
 def _message(exc: BaseException) -> str:
     """Return the bare message without class prefixes or location suffixes."""
-    raw = getattr(exc, "message", None)
+    raw = exc.msg if isinstance(exc, SyntaxError) else getattr(exc, "message", None)
     if isinstance(raw, str):
         return raw
     return str(exc)
 
 
 def build_diagnostic(exc: BaseException, default_file: str) -> dict[str, Any]:
-    line = getattr(exc, "line", None)
-    column = getattr(exc, "column", None)
+    line = exc.lineno if isinstance(exc, SyntaxError) else getattr(exc, "line", None)
+    column = exc.offset if isinstance(exc, SyntaxError) else getattr(exc, "column", None)
     file = getattr(exc, "filename", None) or default_file
     stage, code = _stage_and_code(exc)
     code = getattr(exc, "code", None) or code
@@ -124,27 +124,36 @@ def render_text(exceptions: list[BaseException], file: str, source: str | None =
         for exc in _flatten(exception):
             diagnostic = build_diagnostic(exc, file)
             code = diagnostic["code"]
-            if code in {None, "semantic", "type-mismatch"}:
-                rendered.append(f"Error: {exc}")
-                continue
-
-            rendered.append(f"error[{code}]: {diagnostic['message']}")
             line = diagnostic["line"]
             column = diagnostic["column"]
             diagnostic_file = diagnostic["file"]
-            if line is not None and column is not None:
-                rendered.append(f"  --> {diagnostic_file}:{line}:{column}")
-                if diagnostic_file == file and 1 <= line <= len(source_lines):
-                    source_line = source_lines[line - 1]
-                    gutter_width = max(2, len(str(max(line, len(source_lines)))))
-                    separator = f"{'':>{gutter_width}} |"
-                    rendered.extend(
-                        (
-                            separator,
-                            f"{line:>{gutter_width}} | {source_line}",
-                            f"{separator} {' ' * (column - 1)}^",
-                        )
+            uncoded = code in {None, "semantic", "type-mismatch"}
+            located_lexer_error = isinstance(exc, SyntaxError) and exc.lineno is not None
+            if uncoded:
+                message = diagnostic["message"] if located_lexer_error else str(exc)
+                rendered.append(f"Error: {message}")
+            else:
+                rendered.append(f"error[{code}]: {diagnostic['message']}")
+            if diagnostic_file != file or (line is not None and (not uncoded or located_lexer_error)):
+                location = diagnostic_file
+                if line is not None:
+                    location += f":{line}"
+                    if column is not None:
+                        location += f":{column}"
+                rendered.append(f"  --> {location}")
+            if uncoded:
+                continue
+            if column is not None and diagnostic_file == file and line is not None and 1 <= line <= len(source_lines):
+                source_line = source_lines[line - 1]
+                gutter_width = max(2, len(str(max(line, len(source_lines)))))
+                separator = f"{'':>{gutter_width}} |"
+                rendered.extend(
+                    (
+                        separator,
+                        f"{line:>{gutter_width}} | {source_line}",
+                        f"{separator} {' ' * (column - 1)}^",
                     )
+                )
             note = getattr(exc, "note", None)
             if note:
                 rendered.append(f"   = note: {note}")

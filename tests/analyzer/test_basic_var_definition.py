@@ -120,7 +120,7 @@ def test_simple_analyzer_const_declaration_no_type():
                 let a: int8 = 300
             """
             ),
-            "SemanticError: Value 300 out of range for int8 at line 2, column 8",
+            "SemanticError: Value 300 out of range for int8 at line 2, column 9",
         ),
         (
             dedent(
@@ -129,7 +129,7 @@ def test_simple_analyzer_const_declaration_no_type():
                 let a: int32 = 3000000000
             """
             ),
-            "SemanticError: Value 3000000000 out of range for int32 at line 2, column 8",
+            "SemanticError: Value 3000000000 out of range for int32 at line 2, column 9",
         ),
         (
             dedent(
@@ -138,7 +138,7 @@ def test_simple_analyzer_const_declaration_no_type():
                 let a: int64 = 10000000000000000000
             """
             ),
-            "SemanticError: Value 10000000000000000000 out of range for int64 at line 2, column 19",
+            "SemanticError: Value 10000000000000000000 out of range for int64 at line 2, column 20",
         ),
         (
             dedent(
@@ -147,7 +147,7 @@ def test_simple_analyzer_const_declaration_no_type():
                 let a: int32 = 3.5
             """
             ),
-            "TypeMismatchError: Cannot assign float32 to int32 at line 2, column 8",
+            "TypeMismatchError: Cannot assign float32 to int32 at line 2, column 9",
         ),
     ],
 )
@@ -175,7 +175,7 @@ def test_simple_analyzer_var_declaration_check_types(code, error_message):
                 let a: int32 = 3.5
             """
             ),
-            "TypeMismatchError: Cannot assign float32 to int32 at line 2, column 8",
+            "TypeMismatchError: Cannot assign float32 to int32 at line 2, column 9",
         ),
         (
             dedent(
@@ -184,7 +184,7 @@ def test_simple_analyzer_var_declaration_check_types(code, error_message):
                 let a: int8 = 3.5
             """
             ),
-            "TypeMismatchError: Cannot assign float32 to int8 at line 2, column 8",
+            "TypeMismatchError: Cannot assign float32 to int8 at line 2, column 9",
         ),
         (
             dedent(
@@ -193,7 +193,7 @@ def test_simple_analyzer_var_declaration_check_types(code, error_message):
                 let a: float64 = 1.8e309
             """
             ),
-            "SemanticError: Value 1.8e309 out of range for float64 at line 2, column 8",
+            "SemanticError: Value 1.8e309 out of range for float64 at line 2, column 9",
         ),
         (
             dedent(
@@ -202,7 +202,7 @@ def test_simple_analyzer_var_declaration_check_types(code, error_message):
                 let a: float32 = 3.5e39
             """
             ),
-            "SemanticError: Value 3.5e39 out of range for float32 at line 2, column 8",
+            "SemanticError: Value 3.5e39 out of range for float32 at line 2, column 9",
         ),
     ],
 )
@@ -278,7 +278,7 @@ def test_simple_analyzer_var_declaration_sample_var_more_than_one_error():
     with pytest.raises(Exception) as excinfo:
         analyzer.analyze()
 
-    assert str(excinfo.value) == "SemanticError: Variable 'a' already declared in this scope at line 3, column 8"
+    assert str(excinfo.value) == "SemanticError: Variable 'a' already declared in this scope at line 3, column 9"
 
 
 def test_simple_analyzer_const_declaration_assign_after_declaration_error():
@@ -302,7 +302,7 @@ def test_simple_analyzer_const_declaration_assign_after_declaration_error():
     with pytest.raises(Exception) as excinfo:
         analyzer.analyze()
 
-    assert str(excinfo.value) == "SemanticError: Cannot assign to constant variable 'a' at line 3, column 4"
+    assert str(excinfo.value) == "SemanticError: Cannot assign to constant variable 'a' at line 3, column 5"
 
 
 def test_range_in_for_types_loop_var_as_int32() -> None:

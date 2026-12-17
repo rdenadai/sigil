@@ -1,0 +1,99 @@
+"""Semantic analysis for the methods that the compiler provides on builtin types."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from src.analyzer.schema import TypeMismatchError
+from src.analyzer.symbols import VariableSymbol
+from src.analyzer.types import (
+    BOOL,
+    INT64,
+    NONE,
+    ArrayType,
+    ClassType,
+    CollectionType,
+    FunctionType,
+    MapType,
+    PrimitiveType,
+    SemanticType,
+)
+from src.parser.schema import ASTNode, ASTType
+
+
+def _methods(owner: str, **signatures: tuple[dict[str, SemanticType], SemanticType]) -> dict[str, FunctionType]:
+    return {
+        name: FunctionType(f"{owner}.{name}", tuple(parameters.values()), returns, parameter_names=tuple(parameters))
+        for name, (parameters, returns) in signatures.items()
+    }
+
+
+def builtin_methods(receiver: SemanticType) -> tuple[str, dict[str, FunctionType]] | None:
+    """Return what to call a builtin receiver in errors and the signatures of its methods."""
+    if isinstance(receiver, MapType):
+        key, value = receiver.key, receiver.value
+        return "map", _methods(
+            "map", get=({"key": key, "default": value}, value), set=({"key": key, "value": value}, NONE)
+        )
+    if isinstance(receiver, ArrayType):
+        element = receiver.element
+        return "array", _methods(
+            "array",
+            contains=({"value": element}, BOOL),
+            get=({"index": INT64}, element),
+            set=({"index": INT64, "value": element}, NONE),
+            len=({}, INT64),
+        )
+    if isinstance(receiver, CollectionType):
+        element = receiver.element
+        length = _methods("collection", len=({}, INT64))
+        if receiver.name.startswith("set["):
+            return "collection", length | _methods("set", contains=({"value": element}, BOOL))
+        return "collection", length | _methods(
+            "list", append=({"value": element}, NONE), get=({"index": INT64}, element)
+        )
+    return None
+
+
+class BuiltinMemberAnalyzerMixin:
+    """Resolve the methods of arrays, lists, sets, and maps."""
+
+    def _visit_builtin_member(
+        self: Any, node: ASTNode, receiver: object, receiver_type: SemanticType
+    ) -> ASTNode | None:
+        """Analyze a method call on a builtin type, or return None for any other receiver."""
+        builtin = builtin_methods(receiver_type) if node.children else None
+        if builtin is None:
+            return None
+        owner, methods = builtin
+        member = node.children[0]
+        signature = methods.get(str(member.value)) if member.type == ASTType.CALL_EXPRESSION else None
+        if signature is None:
+            return self._raise_error(f"Unknown {owner} member '{member.value}'", member)
+        self._visit_member_arguments(member, dict(zip(signature.parameter_names, signature.parameters, strict=True)))
+        if (
+            signature.name == "array.contains"
+            and isinstance(receiver_type, ArrayType)
+            and not isinstance(receiver_type.element, (PrimitiveType, ClassType))
+        ):
+            self._raise_error(
+                f"{signature.name} does not support element type {receiver_type.element}", member, TypeMismatchError
+            )
+        if signature.name == "array.set" and isinstance(receiver, VariableSymbol) and not receiver.is_mutable:
+            self._raise_error(f"Cannot mutate constant array '{node.value}'", node)
+        if signature.parameters or any(child.type == ASTType.SPREAD_EXPRESSION for child in member.children):
+            self._check_call(member, signature, bound=False)
+        elif member.children:
+            self._raise_error(f"{signature.name} expects no arguments", member)
+        self._record_type(member, signature.returns)
+        self._record_type(node, signature.returns)
+        return node
+
+    def _visit_member_arguments(self: Any, member: ASTNode, kinds: dict[str, SemanticType]) -> None:
+        """Visit the arguments of a collection member with the types it stores."""
+        ordered = tuple(kinds.values())
+        for index, child in enumerate(member.children):
+            if child.type == ASTType.NAMED_ARGUMENT:
+                self._visit_declared(child, kinds.get(str(child.value)))
+            else:
+                self._visit_declared(child, ordered[index] if index < len(ordered) else None)

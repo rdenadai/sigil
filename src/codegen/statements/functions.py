@@ -10,6 +10,7 @@ from src.analyzer.types import (
     ClassType,
     FunctionType,
     INT8,
+    INT32,
     IteratorType,
     JunctionType,
     NONE,
@@ -99,12 +100,10 @@ class FunctionsCodegenMixin:
             if signature.returns != NONE:
                 raise self._error(f"Function '{declaration.name}' has no supported return")
             self._release_lists()
-            if not signature.effects - {"Blocking"}:
+            if signature.effects - {"Blocking"}:
+                self._builder.ret(ir.Constant(self._effect_outcome_type(NONE), None))
+            else:
                 self._builder.ret_void()
-                return
-            outcome_type = self._effect_outcome_type(NONE)
-            outcome = self._builder.insert_value(ir.Constant(outcome_type, None), ir.Constant(ir.IntType(8), 0), 0)
-            self._builder.ret(self._builder.insert_value(outcome, ir.Constant(ir.IntType(8), 0), 1))
 
     def _emit_loop_exit(self, kind: str) -> None:
         if not self._loop_targets:
@@ -206,10 +205,14 @@ class FunctionsCodegenMixin:
                     )
                 retyped = False
                 if statement.children:
-                    value = self._widen_scalar(statement.children[0], value, current_return_type)
                     source_type = self._substitute_type(
                         self._node_semantic_type(statement.children[0]), self._type_substitutions
                     )
+                    if is_main and current_return_type is None and source_type == NONE:
+                        value = ir.Constant(ir.IntType(32), 0)
+                    else:
+                        target_type = INT32 if is_main and current_return_type is None else current_return_type
+                        value = self._widen_scalar(statement.children[0], value, target_type)
                     if (
                         isinstance(source_type, JunctionType)
                         and isinstance(current_return_type, JunctionType)

@@ -1,0 +1,146 @@
+"""Lowering for the methods that the compiler provides on builtin types."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from llvmlite import ir  # type: ignore[import-untyped]
+
+from src.analyzer.types import (
+    BOOL,
+    BYTE,
+    INT64,
+    ArrayType,
+    CollectionType,
+    MapType,
+    ResultType,
+    SemanticType,
+)
+from src.parser.schema import ASTNode
+
+
+_POINTER = ir.IntType(8).as_pointer()
+_FLAG = ir.IntType(8)
+_LENGTH = ir.IntType(64)
+
+
+class BuiltinMemberCodegenMixin:
+    def _emit_builtin_member(
+        self: Any,
+        node: ASTNode,
+        member: ASTNode,
+        receiver: ir.Value,
+        receiver_type: ArrayType | CollectionType | MapType,
+    ) -> ir.Value:
+        """Call the runtime for a method of an array, list, set, or map."""
+        arguments = member.metadata.get("bound_arguments", member.children)
+        if isinstance(receiver_type, ArrayType):
+            owner = "array"
+        elif isinstance(receiver_type, MapType):
+            return self._emit_map_member(node, member, receiver, receiver_type, arguments)
+        else:
+            owner = "set" if receiver_type.name.startswith("set[") else "list"
+        element = receiver_type.element
+        if member.value == "len":
+            return self._builder.call(
+                self._builtin_member_runtime(f"sigil_{owner}_len", _LENGTH, _POINTER), (receiver,), name="length"
+            )
+        if member.value == "contains":
+            runtime = self._builtin_member_runtime(f"sigil_{owner}_contains", _FLAG, _POINTER, _POINTER)
+            value, slot = self._emit_member_operand(arguments[0], element, f"{owner}_contains_value")
+            found = self._builder.call(runtime, (receiver, slot))
+            self._release_collection_operand(arguments[0], value, element)
+            return self._builder.icmp_unsigned("!=", found, ir.Constant(_FLAG, 0), name=f"{owner}_contains")
+        if member.value == "get":
+            index = self._emit_member_index(arguments[0])
+            slot = self._builder.alloca(self._collection_element_llvm_type(element), name=f"{owner}_get_value")
+            runtime = self._builtin_member_runtime(f"sigil_{owner}_get", _FLAG, _POINTER, _LENGTH, _POINTER)
+            found = self._builder.call(runtime, (receiver, index, self._void_pointer(slot)), name=f"{owner}_get_found")
+            self._trap_on_runtime_failure(found, f"{owner}_get")
+            return self._load_member_element(slot, element)
+        if member.value == "append":
+            runtime = self._builtin_member_runtime("sigil_list_append", _FLAG, _POINTER, _POINTER)
+            value, slot = self._emit_member_operand(arguments[0], element, "list_append_value")
+            self._trap_on_runtime_failure(self._builder.call(runtime, (receiver, slot)), "list_append")
+            self._release_collection_operand(arguments[0], value, element)
+            return ir.Constant(ir.IntType(1), 0)
+        if member.value == "set":
+            index = self._emit_member_index(arguments[0])
+            runtime = self._builtin_member_runtime("sigil_array_set", _FLAG, _POINTER, _LENGTH, _POINTER)
+            value, slot = self._emit_member_operand(arguments[1], element, "array_set_value")
+            self._trap_on_runtime_failure(self._builder.call(runtime, (receiver, index, slot)), "array_set")
+            self._release_collection_operand(arguments[1], value, element)
+            return ir.Constant(ir.IntType(1), 0)
+        raise self._error(f"Unknown {owner} member '{member.value}'")
+
+    def _emit_map_member(
+        self: Any,
+        node: ASTNode,
+        member: ASTNode,
+        receiver: ir.Value,
+        receiver_type: MapType,
+        arguments: list[ASTNode],
+    ) -> ir.Value:
+        key_type, value_type = receiver_type.key, receiver_type.value
+        if member.value == "set":
+            runtime = self._builtin_member_runtime("sigil_map_set", _FLAG, _POINTER, _POINTER, _POINTER)
+            key, key_slot = self._emit_member_operand(arguments[0], key_type, "map_set_key")
+            value, value_slot = self._emit_member_operand(arguments[1], value_type, "map_set_value")
+            self._trap_on_runtime_failure(self._builder.call(runtime, (receiver, key_slot, value_slot)), "map_set")
+            self._release_collection_operand(arguments[0], key, key_type)
+            self._release_collection_operand(arguments[1], value, value_type)
+            return ir.Constant(ir.IntType(1), 0)
+        if member.value != "get":
+            raise self._error(f"Unknown map member '{member.value}'")
+        runtime = self._builtin_member_runtime("sigil_map_get", _FLAG, _POINTER, _POINTER, _POINTER)
+        key, key_slot = self._emit_member_operand(arguments[0], key_type, "map_get_key")
+        fallback_type = self._substitute_type(self._node_semantic_type(arguments[1]), self._type_substitutions)
+        if isinstance(fallback_type, ResultType) and isinstance(value_type, ResultType) and fallback_type != value_type:
+            source = self._emit_expression(arguments[1])
+            fallback = self._prepare_destructuring_assignment_value(source, fallback_type, value_type)
+            if arguments[1].metadata.get("owned_typeops_result"):
+                self._release_expression_temporary(source, fallback_type)
+        else:
+            fallback = self._emit_expression(arguments[1], value_type)
+            if self._collection_operand_is_borrowed(arguments[1]):
+                self._retain_managed(fallback, value_type)
+            elif arguments[1].metadata.get("owned_typeops_result"):
+                self._forget_expression_temporary(fallback)
+        value_slot = self._store_member_operand(fallback, value_type, "map_get_value")
+        self._builder.call(runtime, (receiver, key_slot, self._void_pointer(value_slot)))
+        self._release_collection_operand(arguments[0], key, key_type)
+        value = self._load_member_element(value_slot, value_type)
+        if self._managed_runtime(value_type, "release") is not None or self._managed_value_needs_traversal(value_type):
+            node.metadata["owned_typeops_result"] = True
+            self._track_expression_temporary(value, value_type)
+        else:
+            node.metadata.pop("owned_typeops_result", None)
+        return value
+
+    def _builtin_member_runtime(self: Any, name: str, returns: ir.Type, *parameters: ir.Type) -> ir.Function:
+        return self.module.globals.get(name) or ir.Function(
+            self.module, ir.FunctionType(returns, parameters), name=name
+        )
+
+    def _emit_member_index(self: Any, argument: ASTNode) -> ir.Value:
+        index = self._emit_expression(argument, INT64)
+        if index.type.width == 64:
+            return index
+        extend = self._builder.zext if self._node_semantic_type(argument) == BYTE else self._builder.sext
+        return extend(index, _LENGTH, name="index")
+
+    def _store_member_operand(self: Any, value: ir.Value, kind: SemanticType, name: str) -> ir.Value:
+        """Store a value with the layout that the collection runtime reads."""
+        layout = self._collection_element_llvm_type(kind)
+        slot = self._builder.alloca(layout, name=name)
+        self._builder.store(self._builder.zext(value, layout, name="bool_value") if kind == BOOL else value, slot)
+        return slot
+
+    def _emit_member_operand(self: Any, argument: ASTNode, kind: SemanticType, name: str) -> tuple[ir.Value, ir.Value]:
+        """Emit an element or key argument and return its value and the address the runtime reads."""
+        value = self._emit_expression(argument, kind)
+        return value, self._void_pointer(self._store_member_operand(value, kind, name))
+
+    def _load_member_element(self: Any, slot: ir.Value, kind: SemanticType) -> ir.Value:
+        value = self._builder.load(slot, name="element")
+        return self._builder.trunc(value, ir.IntType(1), name="bool_element") if kind == BOOL else value

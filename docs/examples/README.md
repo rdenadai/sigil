@@ -1,23 +1,23 @@
 # Examples
 
-Runnable Sigil examples organized from basics to expert. Example numbers are
-independent of SEP IDs in `docs/proposals/`; the `Path` column below maps each
-example to its nearest user-guide topic.
+Sigil programs organized from basics to expert. Example numbers are
+independent of SEP IDs in `docs/proposals/`. Start with a passing example below
+or follow the [temperature monitor tutorial](../lang/temperature-monitor.md)
+to run three versions of the same project.
 
-Implemented examples must parse today. Examples listed in
-`tests/test_examples.py::RESERVED_FEATURES` use keywords or syntax that the
-current parser rejects; their design is documented in `docs/proposals/` and re-enabled as
-parser support lands. The expected state is enforced by that test.
+Runnable examples must pass the full compiler pipeline. Reserved examples
+demonstrate syntax the parser does not support yet; see `docs/proposals/`
+for their designs.
 
 ## Layout
 
 ```
 docs/examples/
   README.md
-  01-basics/        (01-09, plus 07b and 07c)
-  02-intermediate/  (08-17)
-  03-advanced/      (15-20)
-  04-expert/        (20-26; 20 is shared with advanced)
+  01-basics/
+  02-intermediate/
+  03-advanced/
+  04-expert/
 ```
 
 ## Index
@@ -35,6 +35,7 @@ docs/examples/
 | `01-basics/07c-local-functions-captures-and-generics.sl` | Local functions: captures, recursion, generic local calls | passing |
 | `01-basics/08-builtins-and-casts.sl` | Built-ins, primitive casts, and complex values | passing |
 | `01-basics/09-chained-comparisons.sl` | Ordered comparison chains with single evaluation and short-circuiting | passing |
+| [`01-basics/10-temperature-alert.sl`](01-basics/10-temperature-alert.sl) | Monitor stage 1: function, conditional, and interpolation | passing |
 | `02-intermediate/08-collections.sl` | Lists, arrays, tuples, sets, maps | passing |
 | `02-intermediate/08a-collection-operations.sl` | Current array, list, set, and map operations | passing |
 | `02-intermediate/08c-collection-lifetimes.sl` | Collection aliases and returned values | passing |
@@ -53,6 +54,7 @@ docs/examples/
 | `02-intermediate/16-implicit-self-and-positional-super.sl` | Implicit `self`; positional `super` for single inheritance; `Self` keyword | passing |
 | `02-intermediate/17-managed-fields-and-main-status.sl` | Managed field destruction; `Option[T]` field default; `main() -> int32` | passing |
 | `02-intermediate/18-destructuring.sl` | Tuple, record, and class bindings; assignment and rest | passing |
+| [`02-intermediate/19-temperature-series.sl`](02-intermediate/19-temperature-series.sl) | Monitor stage 2: filter and collect readings with a pipe | passing |
 | `03-advanced/15-records.sl` | Records | passing |
 | `03-advanced/15b-generic-records-as-protocol-values.sl` | Generic records used as field-only protocol values | passing |
 | `03-advanced/15c-hashable-record-keys.sl` | Records as hashable map keys and deduplicated set values | passing |
@@ -63,15 +65,18 @@ docs/examples/
 | `03-advanced/18-junctions.sl` | Junction values, distribution, collapse, narrowing, and printing | passing |
 | `03-advanced/19-custom-numeric-literals.sl` | Numeric suffix declarations, conversion, signed payloads, and arithmetic | passing |
 | `03-advanced/20-generics.sl` | Generic functions, classes, and bounds | passing |
+| [`03-advanced/21-temperature-monitor.sl`](03-advanced/21-temperature-monitor.sl) | Monitor stage 3: records, validation, and per-reading error handling | passing |
 | `04-expert/20-effects.sl` | Effects and handlers | passing |
 | `04-expert/20b-effects-result-catch.sl` | Effects and Result recovery | passing |
+| [`04-expert/20c-effect-input.sl`](04-expert/20c-effect-input.sl) | Answer an input request with a synchronous effect handler | passing |
 | `04-expert/21-async-await.sl` | Cold Tasks, async main, spawn, and await | xfail reserved |
 | `04-expert/21b-generators.sl` | Pure `yield` and `yield from` iterators | xfail reserved |
 | `04-expert/22-regions-and-defer.sl` | `region`, `defer`, `errdefer` | xfail reserved |
 | `04-expert/23-linear-types.sl` | `linear`, `affine` | xfail reserved |
 | `04-expert/24-hot-reload.sl` | `live`, `reloadable` | xfail reserved |
 | `04-expert/25-macros.sl` | Hygienic macros | xfail reserved |
-| `04-expert/26-iterators.sl` | Tuple, list, set, and range iterators | implemented |
+| `04-expert/26-iterators.sl` | List and range iterators | passing |
+| [`04-expert/27-lazy-pipeline.sl`](04-expert/27-lazy-pipeline.sl) | Observe when a lazy pipeline runs and where `take` stops it | passing |
 
 `02-intermediate/app/math.sl` is a support module imported by the runnable
 modules example; it is not executed as a standalone program.
@@ -80,8 +85,9 @@ The `Status` column mirrors the `RESERVED_FEATURES`,
 `SEMANTIC_FAILURES`, and `CODEGEN_FAILURES` tables in
 `tests/test_examples.py`. `passing` examples parse, analyze, lower to
 LLVM-verified IR, and are launched by the native example suite; their return
-value is part of the program and is not required to be zero. `xfail` examples
-are strict xfails that fail at the corresponding pipeline stage.
+status or stdout must match a recorded expectation. `xfail` examples must
+fail with the expected error family at the listed stage. Later stages are
+checked once that gap is resolved.
 
 ## Running
 
@@ -90,6 +96,7 @@ uv run pytest tests/test_examples.py -q
 uv run pytest tests/e2e/test_example_programs.py -q
 ```
 
-Use `uv run python -m src.main <example>` to inspect tokens, AST, and
-analyzer output. Expert examples remain reserved syntax and are not expected
-to pass the current parser; implemented examples can continue through codegen.
+From the repository root, use `uv run python -m src.main <example> --run` to
+compile and execute a `passing` example. Add `--verbose` to inspect tokens,
+the AST, semantic analysis, and LLVM IR. Examples marked `xfail reserved`
+illustrate syntax the current parser intentionally rejects.

@@ -10,7 +10,7 @@ any change is done.
 uv run ruff format --check ./src && \
 uv run ruff check ./src ./tests && \
 uv run pytest tests -q -m "not e2e and not performance" && \
-uv run mypy src 2>&1 | tail -40
+uv run python .forgejo/ci/check-mypy.py
 ```
 
 Notes on the block:
@@ -25,10 +25,8 @@ Notes on the block:
   change unless needed to investigate a failure.
 - Run performance tests when changes may affect compilation cost or LLVM IR
   size.
-- `mypy` is currently best-effort: it reports 816+ pre-existing errors
-  across `src/`. It always exits non-zero, so it sits **last** in the
-  block. After running, check whether any new error mentions a file you
-  touched; ignore the rest. See "Known state" below.
+- The mypy gate permits existing diagnostics from the reviewed baseline.
+  See [Python CI](.forgejo/ci/README.md) for updating the baseline.
 - Stop on first failure. While iterating, rerun only the failing tool.
 
 ## Layout
@@ -43,7 +41,7 @@ src/
   diagnostics.py structured JSON envelope (schema sigilc.diagnostics/1)
 tests/
   lexer/  parser/  analyzer/  codegen/  cli/  e2e/  performance/
-  test_examples.py  parse-every-example gate; 15-25 are xfail strict
+  test_examples.py  example pipeline gate; known gaps are strict xfails
 docs/
   lang/        user-facing language guide; current and proposed language behavior
   proposals/   every SEP, including implemented and incomplete designs
@@ -75,9 +73,8 @@ filesystem.
 7. Codegen / runtime changes: keep `src/runtime/` C helpers
    self-contained; the linker pulls them in (`ownership.c`, `lists.c`,
    `maps.c`).
-8. Do not promote `docs/examples/15-25` out of xfail without parser
-   support to back it. The reservation table lives in
-   `tests/test_examples.py::RESERVED_FEATURES`.
+8. Promote reserved examples out of xfail only when their syntax parses.
+   The reservation table lives in `tests/test_examples.py::RESERVED_FEATURES`.
 9. File size and folder structure:
    - Hard ceiling: **800 lines per file**. Exceeding it is a code smell,
      not a style preference.
@@ -175,8 +172,10 @@ language documentation and may describe current and proposed behavior.
 `docs/examples/` is the compiler example corpus, not a promise that every
 feature is implemented. Keep `RESERVED_FEATURES`, `SEMANTIC_FAILURES`, and
 `CODEGEN_FAILURES` in `tests/test_examples.py`; each incomplete example must
-remain covered by an explicit `xfail(strict=True)` at the failing pipeline
-stage. Update or remove a failure classification when implementation advances.
+remain covered by a strict xfail for its expected error family at the failing
+pipeline stage. Update or remove a failure classification when implementation
+advances. Every runnable example needs an exit status or stdout expectation
+in `tests/e2e/test_example_programs.py`.
 
 `docs/lang/` is explanatory language documentation. It may describe implemented,
 partial, reserved, and proposed features, but each page must label availability
@@ -206,34 +205,24 @@ end-to-end behavior into `docs/lang/` separately as user documentation.
 
 ## Known state (do not fix opportunistically)
 
-mypy currently reports **816 errors across 17 files** in `src/`. They are
-out of scope for any unrelated PR. Address in dedicated, scoped PRs (one
-mixin or module at a time). Do not silently expand scope to clear them.
-
-The noise is concentrated in:
-
-- `src/codegen/expressions.py` (~80 errors) -- `ExpressionCodegenMixin`
-  attribute forwarding from `_builder`, `_analysis`, `_locals`, etc.
-- `src/parser/statements.py` and `src/parser/expressions.py` -- same
-  pattern: `StatementParserMixin`/`ExpressionParserMixin` referencing
-  parser-base attributes that mypy cannot follow through the mixin chain.
-- `src/analyzer/{statements,expressions,patterns,base}.py` -- union-attr
-  and SemanticType/PrimitiveType mismatches.
-
-When working in those files, scope your mypy run to the touched module:
-`uv run mypy src/<pkg>/<file>.py` and check whether your change adds new
-lines to the count.
+Raw mypy still reports existing typing issues in `src/`, especially across
+mixin boundaries. Use `uv run mypy src/<pkg>/<file>.py` for local diagnosis
+and the baseline gate for verification. Fix unrelated typing debt in
+dedicated, scoped changes.
 
 ## Build / run quick refs
 
 Run as a module (`-m src.main`), not as a script, so `import src` resolves:
 
 ```sh
-# Compile to native executable (artifacts under build/)
+# Compile to native executable (artifacts in build/ next to the source)
 uv run python -m src.main docs/examples/01-basics/02-variables.sl
 
 # Compile and execute
 uv run python -m src.main <file.sl> --run
+
+# Compile and print tokens, AST, semantic analysis, and LLVM IR
+uv run python -m src.main <file.sl> --verbose
 
 # Optimize at -O3 (experimental; emits *_opt.ll)
 uv run python -m src.main <file.sl> --optimize --run
@@ -246,10 +235,8 @@ uv run python -m src.main <file.sl> --check
 uv run python -m src.main <file.sl> --check --format=json
 ```
 
-`--run` may fail on examples whose statements are not yet supported by
-codegen (e.g. `ConstantDeclaration` in `02-variables.sl`). That is
-codegen debt, not a CLI bug; `--check` succeeds on every example whose
-parser accepts it.
+See `docs/examples/README.md` for example status. `--check` reports parser
+and semantic errors without compiling; it does not cover codegen or execution.
 
 ## Testing quick refs
 
@@ -258,7 +245,7 @@ uv run pytest tests -q                                       # all
 uv run pytest tests/lexer -q                                 # one stage
 uv run pytest tests/analyzer/test_assignment.py -q           # one file
 uv run pytest tests -q -m "not e2e and not performance"      # fast loop
-uv run pytest tests -q -m e2e -n auto                        # native tests, in parallel
+uv run pytest tests -q -m "e2e and not performance" -n auto  # native tests, in parallel
 uv run pytest tests -q -m performance                        # alone: they have time limits
 uv run pytest tests/test_examples.py -q                      # examples parse gate
 uv run pytest tests --cov=src                                # full + coverage
@@ -266,9 +253,10 @@ uv run pytest tests --cov=src                                # full + coverage
 
 Every test under `tests/e2e` gets the `e2e` marker from `conftest.py`. Compile
 programs there with `run_program`, `compile_program` or `run_with_asan` from
-`tests/e2e/native_harness.py`: they share one prebuilt copy of the C runtime,
-which otherwise takes most of each test. `test_example_programs.py` keeps the
-shipped `python -m src.main` path covered.
+`tests/e2e/native_harness.py`: they share one loaded compiler, forked for each
+program, and one prebuilt copy of the C runtime. Both otherwise take most of
+each test. `test_example_programs.py` keeps the shipped `python -m src.main`
+path covered.
 
 The example parse gate (`tests/test_examples.py`) is the canonical
 "did parser or grammar regress?" smoke test. Run it after any change to

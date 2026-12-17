@@ -5,6 +5,19 @@ import pytest
 from src.analyzer import SemanticAnalyzer
 
 
+@pytest.mark.parametrize("arguments", ["1", "observe()", "value=observe()"])
+def test_input_rejects_direct_arguments(parse, arguments):
+    ast = parse(f"""fn observe() -> int32:
+    print('side effect')
+    return 1
+fn main() -> None:
+    input({arguments})
+""")
+    with pytest.raises(ExceptionGroup) as error:
+        SemanticAnalyzer(ast).analyze()
+    assert any("input expects 0 arguments" in str(item) for item in error.value.exceptions)
+
+
 @pytest.mark.parametrize("arguments", ["...(1,)", "...(), 1", "...(), ...(1,)"])
 def test_input_spread_rejects_nonzero_argument_count(parse, arguments):
     ast = parse(f"fn main() -> None:\n    input({arguments})\n")
@@ -19,6 +32,39 @@ def test_print_spread_rejects_wrong_argument_count(parse, arguments):
     with pytest.raises(ExceptionGroup) as error:
         SemanticAnalyzer(ast).analyze()
     assert any("print expects 1 argument(s)" in str(item) for item in error.value.exceptions)
+
+
+@pytest.mark.parametrize("argument", ["value", "...(value,)", "...(), ...(value,)", "...(), value"])
+@pytest.mark.parametrize(
+    ("value", "expected_type"),
+    [
+        (": Option[int32] = None", "Option[int32]"),
+        (" = [[1]]", "list[list[int32]]"),
+        (" = iter(range(1, 3))", "Iterator[int32]"),
+        (": tuple[int32, ...] = (1, 2)", "tuple[int32, ...]"),
+        (" = range(1, 3)", "range[int32]"),
+        (" = (1, 'word')", "tuple[int32, string]"),
+    ],
+)
+def test_print_rejects_concrete_unsupported_types(parse, argument, value, expected_type):
+    ast = parse(f"""fn main() -> None:
+    let value{value}
+    print({argument})
+""")
+    with pytest.raises(ExceptionGroup) as error:
+        SemanticAnalyzer(ast).analyze()
+    assert any(
+        f"print does not support argument type '{expected_type}'" in str(item) for item in error.value.exceptions
+    )
+
+
+def test_print_rejects_unsupported_result_of_expression_containing_junction(parse):
+    ast = parse("fn main() -> None:\n    print([any(1, 2)])\n")
+    with pytest.raises(ExceptionGroup) as error:
+        SemanticAnalyzer(ast).analyze()
+    assert any(
+        "print does not support argument type 'list[any[int32, int32]]'" in str(item) for item in error.value.exceptions
+    )
 
 
 @pytest.mark.parametrize("name", ["len", "abs", "iter", "next", "to_list", "Ok", "Err"])
