@@ -2,7 +2,7 @@
 
 from llvmlite import ir
 
-from src.analyzer.types import BOOL, NONE
+from src.analyzer.types import BOOL, NONE, OptionType
 from src.parser.schema import ASTDeclaration, ASTNode, ASTType
 
 
@@ -25,12 +25,20 @@ class ClausePerformCPSCodegenMixin:
             statement.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}
             and bool(statement.children)
             and self._cps_supported_operation_result(self._node_semantic_type(statement))
-            and self._node_semantic_type(statement.children[0]) == self._node_semantic_type(statement)
+            and (
+                self._node_semantic_type(statement.children[0]) == self._node_semantic_type(statement)
+                or self._cps_clause_wraps_option(statement)
+            )
             and (
                 self._cps_cleanup_expression_is_synchronous(statement.children[0])
                 or self._cps_pure_record_literal(statement.children[0])
             )
         )
+
+    def _cps_clause_wraps_option(self, statement):
+        """Report a binding such as `let p: Option[Point] = Point { ... }` that wraps its value."""
+        kind = self._node_semantic_type(statement)
+        return isinstance(kind, OptionType) and self._node_semantic_type(statement.children[0]) == kind.inner
 
     def _emit_cps_clause_pure_binding(self, statement):
         kind = self._node_semantic_type(statement)
@@ -40,8 +48,11 @@ class ClausePerformCPSCodegenMixin:
             value = self._cps_resume_value(statement.children[0], kind)
         else:
             value = self._emit_expression(statement.children[0])
-            if self._cps_owned_value_type(kind) and self._effect_value_is_borrowed(statement.children[0]):
-                self._retain_managed(value, kind)
+            source = self._node_semantic_type(statement.children[0])
+            if self._cps_owned_value_type(source) and self._effect_value_is_borrowed(statement.children[0]):
+                self._retain_managed(value, source)
+            if self._cps_clause_wraps_option(statement):
+                value = self._coerce_option_payload(value, kind, source_type=source)
         slot = self._entry_alloca(value.type, statement.value.name)
         self._builder.store(value, slot)
         self._locals[statement.value.name] = slot
