@@ -7,6 +7,22 @@ from src.lexer import Lexer, TokenAnnotationTypes
 from src.parser import Parser
 
 
+@pytest.mark.parametrize("target", ["compute", "Counter"])
+def test_assignment_requires_a_variable(parse, target: str) -> None:
+    ast = parse(f"""fn compute() -> int32:
+    return 1
+class Counter:
+    value: int32 = 0
+fn main() -> None:
+    {target} := 2
+""")
+
+    with pytest.raises(ExceptionGroup) as error:
+        SemanticAnalyzer(ast).analyze()
+
+    assert any(f"Cannot assign to non-variable '{target}'" in str(item) for item in error.value.exceptions)
+
+
 def test_grouped_scalar_assignment_matches_bare_assignment(parse):
     ast = parse("""fn main() -> None:
     let wide: int64 = 0
@@ -100,6 +116,22 @@ def test_match_preserves_constant_shared_by_all_outcomes(parse):
         _ => 0
     let (n,) = (size,)
     let values: array[int32, n] = ![42]
+""")
+    SemanticAnalyzer(ast).analyze()
+
+
+def test_nested_function_restores_enclosing_integer_facts(parse):
+    ast = parse("""let global_size = 3
+fn first() -> None:
+    global_size := 1
+    let size = 3
+    fn nested() -> int32:
+        return size++
+    let (length,) = (size,)
+    let values: array[int32, length] = ![1, 2, 3]
+fn second() -> None:
+    let (length,) = (global_size,)
+    let values: array[int32, length] = ![1, 2, 3]
 """)
     SemanticAnalyzer(ast).analyze()
 
@@ -402,7 +434,7 @@ def test_simple_analyzer_assignment_to_undefined_variable_error():
     with pytest.raises(Exception) as excinfo:
         analyzer.analyze()
 
-    assert str(excinfo.value) == "SemanticError: Undefined variable 'a' at line 2, column 4"
+    assert str(excinfo.value) == "SemanticError: Undefined variable 'a' at line 2, column 5"
 
 
 def test_simple_analyzer_assignment_add_int_operation():
@@ -554,7 +586,7 @@ def test_analyzer_var_declaration_and_add_int_float_operation_requires_cast_2():
             a := a + b
         """
             ),
-            "TypeMismatchError: Cannot perform operation '+' between int8 and string at line 4, column 11",
+            "TypeMismatchError: Cannot perform operation '+' between int8 and string at line 4, column 12",
         ),
         (
             dedent(
@@ -565,7 +597,7 @@ def test_analyzer_var_declaration_and_add_int_float_operation_requires_cast_2():
             a := a + b
         """
             ),
-            "TypeMismatchError: Cannot perform operation '+' between int32 and string at line 4, column 11",
+            "TypeMismatchError: Cannot perform operation '+' between int32 and string at line 4, column 12",
         ),
         (
             dedent(
@@ -576,7 +608,7 @@ def test_analyzer_var_declaration_and_add_int_float_operation_requires_cast_2():
             a := a + b
         """
             ),
-            "TypeMismatchError: Cannot perform operation '+' between int64 and string at line 4, column 11",
+            "TypeMismatchError: Cannot perform operation '+' between int64 and string at line 4, column 12",
         ),
     ],
 )
@@ -609,7 +641,7 @@ def test_analyzer_multi_var_declaration_concat_int_types_with_string_failure(cod
             a = a - b
         """
             ),
-            "TypeMismatchError: Cannot perform operation '-' between float32 and string at line 4, column 10",
+            "TypeMismatchError: Cannot perform operation '-' between float32 and string at line 4, column 11",
         ),
         (
             dedent(
@@ -620,7 +652,7 @@ def test_analyzer_multi_var_declaration_concat_int_types_with_string_failure(cod
             a = a - b
         """
             ),
-            "TypeMismatchError: Cannot perform operation '-' between float64 and string at line 4, column 10",
+            "TypeMismatchError: Cannot perform operation '-' between float64 and string at line 4, column 11",
         ),
     ],
 )
@@ -654,7 +686,7 @@ def test_analyzer_multi_var_declaration_concat_float_types_with_string_failure(c
             a := a + b + c
         """
             ),
-            "TypeMismatchError: Cannot perform operation '+' between int32 and float32 at line 5, column 11",
+            "TypeMismatchError: Cannot perform operation '+' between int32 and float32 at line 5, column 12",
         ),
         (
             dedent("""\
@@ -664,7 +696,7 @@ def test_analyzer_multi_var_declaration_concat_float_types_with_string_failure(c
             let c = None
             a := (a + b) + c
         """),
-            "TypeMismatchError: Cannot perform operation '+' between float32 and int32 at line 5, column 12",
+            "TypeMismatchError: Cannot perform operation '+' between float32 and int32 at line 5, column 13",
         ),
     ],
 )

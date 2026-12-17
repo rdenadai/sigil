@@ -265,7 +265,7 @@ def test_codegen_medium_program_work_budget(medium_ast: dict[str, Any]) -> None:
 
 
 @pytest.mark.performance
-def test_full_pipeline_medium_program_performance(medium_source: str) -> None:
+def test_single_module_lowering_medium_program_performance(medium_source: str) -> None:
     start = perf_counter()
     tokens = lex_source(medium_source)
     ast = parse_tokens(tokens)
@@ -274,12 +274,12 @@ def test_full_pipeline_medium_program_performance(medium_source: str) -> None:
     elapsed = perf_counter() - start
 
     assert "target triple" in ir_text
-    assert_under(elapsed, 1.0, "full pipeline")
+    assert_under(elapsed, 1.0, "lex through single-module lowering")
 
 
 @pytest.mark.performance
 @pytest.mark.slow
-def test_full_pipeline_large_program_performance() -> None:
+def test_single_module_lowering_large_program_performance() -> None:
     start = perf_counter()
     tokens = lex_source(make_program(LARGE_DECLARATIONS))
     ast = parse_tokens(tokens)
@@ -288,4 +288,4 @@ def test_full_pipeline_large_program_performance() -> None:
     elapsed = perf_counter() - start
 
     assert "target triple" in ir_text
-    assert_under(elapsed, 4.0, "large full pipeline")
+    assert_under(elapsed, 4.0, "lex through single-module lowering")

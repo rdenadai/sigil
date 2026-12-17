@@ -11,7 +11,7 @@ on:
 
 defaults:
   run:
-    shell: bash -l {0}
+    shell: bash --noprofile --norc -euo pipefail {0}
 
 jobs:
   test:
@@ -21,25 +21,55 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.13"]
+        python-version: ["3.13.18"]
 
     container:
-      image: ubuntu:22.04
+      image: ubuntu:22.04@sha256:f8094bc50f643efc04935a4bc01e4050c7e117cfaefc6653c8215aa876f7762f
+
+    env:
+      LLVM_BIN: /usr/lib/llvm-14/bin
 
     steps:
-      - name: Install Node.js (required for JS-based actions)
+      - name: Install CI toolchain
         run: |
-          apt-get update -y
-          apt-get install -y --no-install-recommends curl ca-certificates gnupg build-essential llvm
-          curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
-          apt-get install -y --no-install-recommends nodejs
-          rm -rf /var/lib/apt/lists/*
+          node_version=v22.24.0
+          case "$(dpkg --print-architecture)" in
+            amd64)
+              llvm_version=1:14.0.0-1ubuntu1.1
+              node_arch=x64
+              node_sha256=d97f6cf3dcda8aac8401ffc168b0e6b6debb387a10816752e40e4bc88de33fa2
+              ;;
+            arm64)
+              llvm_version=1:14.0.0-1ubuntu1
+              node_arch=arm64
+              node_sha256=2c80687029b236cb3db838be270e061391b6cee0bf32ac9aa303a3f15c405152
+              ;;
+            *)
+              echo "No pinned CI toolchain for $(dpkg --print-architecture)" >&2
+              exit 1
+              ;;
+          esac
+          apt-get -o APT::Update::Error-Mode=any update
+          apt-get install -y --no-install-recommends \
+            build-essential ca-certificates curl git "llvm-14=$llvm_version" xz-utils
+          printf '%s\n' "$LLVM_BIN" >> "$GITHUB_PATH"
+
+          node_release="node-${node_version}-linux-${node_arch}"
+          archive=$(mktemp)
+          trap 'rm -f -- "$archive"' EXIT
+          curl --proto '=https' -fsSL --retry 3 \
+            "https://nodejs.org/dist/${node_version}/${node_release}.tar.xz" -o "$archive"
+          printf '%s  %s\n' "$node_sha256" "$archive" | sha256sum --check
+          tar -xJf "$archive" -C /usr/local/bin --strip-components=2 "${node_release}/bin/node"
+          test "$(node --version)" = "$node_version"
 
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0 (node20)
+        with:
+          persist-credentials: false
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0 (node20)
         with:
           python-version: ${{ matrix.python-version }}
 
@@ -59,53 +89,43 @@ jobs:
         run: |
           uv run ruff check ./src ./tests
 
+      - name: Check for mypy regressions
+        run: |
+          uv run python .forgejo/ci/check-mypy.py
+
       - name: Verify native ASan prerequisites
         run: |
-          set -euo pipefail
-          llvm_major() {
-            "$1" --version 2>/dev/null | sed -nE 's/.*LLVM version ([0-9]+).*/\1/p' | head -n 1 || true
-          }
-          opt_major=$(llvm_major opt)
-          llc_major=$(llvm_major llc)
-          if [[ ! "$opt_major" =~ ^[0-9]+$ || ! "$llc_major" =~ ^[0-9]+$ || "$opt_major" != "$llc_major" ]] || (( opt_major < 14 )); then
-            for candidate in "${LLVM_PREFIX:-/usr/lib}"/llvm-*/bin; do
-              if [[ -x "$candidate/opt" && -x "$candidate/llc" ]]; then
-                candidate_opt=$(llvm_major "$candidate/opt")
-                candidate_llc=$(llvm_major "$candidate/llc")
-                if [[ "$candidate_opt" =~ ^[0-9]+$ && "$candidate_opt" == "$candidate_llc" ]] && (( candidate_opt >= 14 )); then
-                  export PATH="$candidate:$PATH"
-                  printf '%s\n' "$candidate" >> "$GITHUB_PATH"
-                  break
-                fi
-              fi
-            done
+          for tool in opt llc; do
+            if [[ "$(command -v "$tool")" != "$LLVM_BIN/$tool" ]]; then
+              printf 'expected %s at %s/%s\n' "$tool" "$LLVM_BIN" "$tool" >&2
+              exit 1
+            fi
+            version=$("$tool" --version)
+            if [[ ! "$version" =~ LLVM[[:space:]]version[[:space:]]14\. ]]; then
+              printf 'expected %s from LLVM 14; got %s\n' "$tool" "$version" >&2
+              exit 1
+            fi
+            printf '%s\n' "$version"
+          done
+          asan=$(cc -print-file-name=libasan.so)
+          if [[ ! -f "$asan" ]]; then
+            printf 'AddressSanitizer runtime is unavailable: %s\n' "$asan" >&2
+            exit 1
           fi
-          command -v opt
-          command -v llc
-          command -v cc
-          test -f "$(cc -print-file-name=libasan.so)"
-          opt_major=$(llvm_major opt)
-          llc_major=$(llvm_major llc)
-          [[ "$opt_major" =~ ^[0-9]+$ && "$llc_major" =~ ^[0-9]+$ ]]
-          (( opt_major >= 14 && opt_major == llc_major ))
-          printf 'native ASan toolchain: opt=%s llc=%s major=%s asan=%s\n' \
-            "$(command -v opt)" "$(command -v llc)" "$opt_major" "$(cc -print-file-name=libasan.so)"
+          printf 'native ASan runtime: %s\n' "$asan"
 
-      # These three selections add up to the whole suite.
+      # Fast, native, and the two performance selections cover the whole suite.
       - name: Run fast tests
         run: |
-          uv run pytest tests -m "not e2e and not performance"
+          COVERAGE_FILE=.coverage.fast uv run pytest tests -m "not e2e and not performance" \
+            --cov-config=.forgejo/ci/coverage.ini --cov-report= --cov
 
       - name: Run native tests
         run: |
           echo "CPUs: $(nproc)"
-          SIGIL_ASAN_LOG=asan-runs.log uv run pytest tests -m e2e -n auto --maxprocesses=8 \
-            --durations=20 --junitxml=effects.xml
-
-      # Time limits fail when other tests compete for the CPU, so these run alone.
-      - name: Run performance tests
-        run: |
-          uv run pytest tests -m "performance and not e2e"
+          COVERAGE_FILE=.coverage.native SIGIL_ASAN_LOG=asan-runs.log \
+            uv run pytest tests -m "e2e and not performance" -n auto --maxprocesses=8 --durations=20 --junitxml=effects.xml \
+            --cov-config=.forgejo/ci/coverage.ini --cov-report= --cov
 
       - name: Verify effects test execution
         run: |
@@ -146,3 +166,40 @@ jobs:
           ]
           assert not unknown, f"AddressSanitizer runs are not collected effects tests: {unknown[:5]}"
           PY
+
+      - name: Verify native Python subprocess coverage
+        run: |
+          uv run python - <<'PY'
+          import ast
+          from pathlib import Path
+
+          from coverage import CoverageData
+
+          cli = Path("src/main.py")
+          entry = next(
+              (
+                  node
+                  for node in ast.parse(cli.read_text(encoding="utf-8")).body
+                  if isinstance(node, ast.If) and ast.unparse(node.test) == "__name__ == '__main__'"
+              ),
+              None,
+          )
+          data = CoverageData(basename=".coverage.native")
+          data.read()
+          if entry is None or entry.body[0].lineno not in (data.lines(cli.as_posix()) or []):
+              raise SystemExit("Native coverage did not record the python -m src.main subprocess entry point")
+          PY
+
+      - name: Report combined Python coverage
+        run: |
+          uv run coverage combine --rcfile=.forgejo/ci/coverage.ini .coverage.fast .coverage.native
+          uv run coverage report --rcfile=.forgejo/ci/coverage.ini
+
+      # Time limits fail when other tests compete for the CPU, so these run alone without coverage.
+      - name: Run compiler performance tests
+        run: |
+          uv run pytest tests -m "performance and not e2e"
+
+      - name: Run native execution performance tests
+        run: |
+          uv run pytest tests -m "performance and e2e"

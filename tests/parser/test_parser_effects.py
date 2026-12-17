@@ -65,7 +65,7 @@ def test_invalid_signature_stub_has_source_location(parse: Callable[[str], dict[
     # docs/examples/04-expert/20-effects.sl: invalid signature diagnostics point to source.
     with pytest.raises(ExceptionGroup) as error:
         parse(f"{declaration}:\n    fn read() -> int32:\n        return 0\n")
-    assert (error.value.exceptions[0].line, error.value.exceptions[0].column) == (3, 8)
+    assert (error.value.exceptions[0].line, error.value.exceptions[0].column) == (3, 9)
 
 
 def test_effect_operation_requires_explicit_return(parse: Callable[[str], dict[str, Any]]) -> None:
