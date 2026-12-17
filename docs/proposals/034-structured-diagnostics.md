@@ -10,6 +10,7 @@ superseded-by:
 
 > **Status:** partial. The CLI exposes a stable JSON diagnostics envelope and
 > human-readable type errors; structured type codes are adopted incrementally.
+> Notes, help, end spans, and fix edits are not in the JSON envelope yet.
 
 ## Motivation
 
@@ -110,8 +111,25 @@ The JSON envelope remains `sigilc.diagnostics/1`. The analyzer assigns the
 initial E0300 and E0302-E0308 codes to general mismatches, record fields,
 generic bounds, protocol conformance, and call arguments. E0301 remains reserved
 for row types. Text output renders coded errors with source locations and
-optional notes/help; uncategorized errors retain legacy rendering. Structured
-notes, help, end spans, and fix edits in JSON remain future versioned work.
+optional notes/help; uncategorized errors retain legacy rendering.
+
+Coded errors include:
+
+- E0300 for Option operators (`?.`, `??`), list spreads, and loops over
+  values that are not iterable.
+- E0302 and E0308 for record fields in every path: literals, field reads,
+  field writes, destructuring, and match patterns. A record used before its
+  declaration reports the same codes.
+- E0305 for interpolating a class without `to_string()`.
+- E0306 and E0307 for builtin calls (`Ok`, `Err`, `len`, `range`, `abs`,
+  `min`, `max`, builtin methods) and `super(...)` arguments.
+
+Junction, effect, and other uncategorized errors keep the legacy `semantic`
+and `type-mismatch` codes.
+
+Still missing: structured notes, help, end spans, and fix edits in JSON. The
+v1 envelope does not carry them, and this SEP does not yet decide between a
+new schema version and optional fields in v1.
 
 ## See also
 
