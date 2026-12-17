@@ -525,7 +525,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             self._constructor_initialized_fields = {
                 name
                 for name, field in self._class_stack[-1].attributes.items()
-                if field.value is not None or isinstance(field.type, OptionType)
+                if field.is_initialized or isinstance(field.type, OptionType)
             }
             self._constructor_assigned_fields = {
                 name for name, field in self._class_stack[-1].attributes.items() if field.value is not None
@@ -601,7 +601,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                     if not isinstance(ancestor, ClassSymbol):
                         continue
                     for field_name, field in ancestor.attributes.items():
-                        if field.value is None and not isinstance(field.type, OptionType):
+                        if not field.is_initialized and not isinstance(field.type, OptionType):
                             self._raise_error(
                                 f"Constructor must call super(...) for required parent field '{field_name}'", node
                             )
