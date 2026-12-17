@@ -144,7 +144,7 @@ class BuiltinMemberAnalyzerMixin:
         if signature.parameters or any(child.type == ASTType.SPREAD_EXPRESSION for child in member.children):
             self._check_call(member, signature, bound=False)
         elif member.children:
-            self._raise_error(f"{signature.name} expects no arguments", member)
+            self._raise_error(f"{signature.name} expects no arguments", member, code="E0306")
         member.metadata["builtin_member"] = signature.name
         self._record_type(member, signature.returns)
         self._record_type(node, signature.returns)

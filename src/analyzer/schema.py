@@ -13,6 +13,7 @@ class SemanticError(Exception):
         message: Human-readable description of the error.
         line: 1-based line number, if available.
         column: 1-based column number, if available.
+        end_line, end_column: exclusive end of the reported span, if known.
     """
 
     message: str
@@ -28,11 +29,15 @@ class SemanticError(Exception):
         code: str | None = None,
         note: str | None = None,
         help: str | None = None,
+        end_line: int | None = None,
+        end_column: int | None = None,
     ):
         super().__init__(message)
         self.message = message
         self.line = line
         self.column = column
+        self.end_line = end_line
+        self.end_column = end_column
         self.code = code
         self.note = note
         self.help = help

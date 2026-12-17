@@ -522,3 +522,47 @@ def test_record_literal_checks_inferred_type_parameter_bounds() -> None:
         """,
         "does not conform to protocol 'Sized'",
     )
+
+
+# Coverage program: docs/examples/02-intermediate/15-records.sl
+@pytest.mark.parametrize(
+    "source",
+    [
+        """
+        let point = Point { x: 1 }
+        record Point:
+            x: int32
+        """,
+        """
+        record Outer:
+            inner: Inner = Inner { x: 1 }
+        record Inner:
+            x: int32
+        """,
+        """
+        fn make() -> Point:
+            return Point { x: 1 }
+        record Point:
+            x: int32
+        fn main() -> int32:
+            return make().x
+        """,
+    ],
+    ids=["top-level-value", "field-default", "function-body"],
+)
+def test_record_can_be_used_before_its_declaration(source: str) -> None:
+    result = analyze(source)
+
+    record = result["symbols"].get("Point") or result["symbols"]["Inner"]
+    assert record.fields["x"].type == INT32
+
+
+def test_record_used_before_its_declaration_still_checks_fields() -> None:
+    rejects(
+        """
+        let point = Point { x: 'bad' }
+        record Point:
+            x: int32
+        """,
+        "Cannot assign string to int32",
+    )
