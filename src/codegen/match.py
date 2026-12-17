@@ -273,6 +273,8 @@ class MatchCodegenMixin(ListPatternCodegenMixin):
                 self._release_list_pattern_element(element, semantic_type.element)
                 return result
         if pattern.type == ASTType.TUPLE_PATTERN:
+            if semantic_type.variadic and len(pattern.children) == 1:
+                return self._acquire_value(value, semantic_type)  # type: ignore[attr-defined]
             if semantic_type.variadic:
                 head, rest = pattern.children
                 if str(rest.value) == name:
@@ -397,6 +399,8 @@ class MatchCodegenMixin(ListPatternCodegenMixin):
         if pattern.type == ASTType.TUPLE_PATTERN:
             if not isinstance(semantic_type, TupleType):
                 raise self._error("Tuple match pattern requires a tuple value")
+            if semantic_type.variadic and len(pattern.children) == 1:
+                return ir.Constant(ir.IntType(1), 1)
             if semantic_type.variadic:
                 element = self._variadic_match_head(value, semantic_type.elements[0])  # type: ignore[attr-defined]
                 result = self._emit_match_pattern(pattern.children[0], element, semantic_type.elements[0])
@@ -550,6 +554,10 @@ class MatchCodegenMixin(ListPatternCodegenMixin):
             self._emit_list_match_bindings(pattern, value, semantic_type)
             return
         if pattern.type == ASTType.TUPLE_PATTERN:
+            if semantic_type.variadic and len(pattern.children) == 1:
+                if pattern.children[0].value != "_":
+                    self._define_match_binding(str(pattern.children[0].value), value, semantic_type)
+                return
             if semantic_type.variadic:
                 head, rest = pattern.children
                 if self._pattern_binding_names(head):
@@ -706,6 +714,8 @@ class MatchCodegenMixin(ListPatternCodegenMixin):
                     if child.type == ASTType.REST_PATTERN:
                         return (
                             OptionType(semantic_type)
+                            if semantic_type.variadic and index
+                            else semantic_type
                             if semantic_type.variadic
                             else TupleType(semantic_type.elements[index:])
                         )

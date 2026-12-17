@@ -371,6 +371,9 @@ class DestructuringAnalyzerMixin:
         if pattern.type == ASTType.TUPLE_PATTERN:
             rest = bool(pattern.children and pattern.children[-1].type == ASTType.REST_PATTERN)
             prefix = len(pattern.children) - int(rest)
+            if isinstance(subject_type, TupleType) and subject_type.variadic and rest and prefix == 0:
+                self._destructuring_bindings(pattern.children[0], subject_type, bindings)
+                return
             if isinstance(subject_type, TupleType) and subject_type.variadic and rest and prefix == 1:
                 self._destructuring_bindings(pattern.children[0], subject_type.elements[0], bindings)
                 self._destructuring_bindings(pattern.children[-1], OptionType(subject_type), bindings)

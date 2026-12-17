@@ -144,6 +144,10 @@ class PatternAnalyzerMixin(AnalyzerBase):
         if pattern.type == ASTType.TUPLE_PATTERN:
             rest = bool(pattern.children and pattern.children[-1].type == ASTType.REST_PATTERN)
             prefix = len(pattern.children) - int(rest)
+            if isinstance(subject_type, TupleType) and subject_type.variadic and rest and prefix == 0:
+                whole = pattern.children[0]
+                self._record_type(whole, subject_type)
+                return {} if whole.value == "_" else {str(whole.value): subject_type}
             if isinstance(subject_type, TupleType) and subject_type.variadic:
                 if not rest or prefix != 1:
                     self._raise_error("Variadic tuple match requires one head and a rest", pattern, TypeMismatchError)

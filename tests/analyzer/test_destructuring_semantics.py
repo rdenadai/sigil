@@ -97,7 +97,7 @@ def test_list_match_rejects_invalid_bindings_and_subjects(parse, pattern, subjec
         SemanticAnalyzer(ast).analyze()
 
 
-@pytest.mark.parametrize("pattern", ["(first, second)", "(first, second, ...tail)", "(...tail,)"])
+@pytest.mark.parametrize("pattern", ["(first, second)", "(first, second, ...tail)", "(first,)"])
 def test_variadic_tuple_match_rejects_unsupported_shapes(parse, pattern):
     ast = parse(f"""fn inspect(values: tuple[int32, ...]) -> None:
     match values:
@@ -493,6 +493,23 @@ fn main() -> None:
     SemanticAnalyzer(ast).analyze()
 
 
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "let (...whole,) = values",
+        "let whole = values\n    (...whole,) := values",
+        "let whole = match values:\n        (...rest,) => rest",
+    ],
+)
+def test_variadic_rest_only_pattern_binds_whole_tuple(parse, statement):
+    ast = parse(f"""fn inspect(values: tuple[int32, ...]) -> tuple[int32, ...]:
+    {statement}
+    let (..._,) = whole
+    return whole
+""")
+    SemanticAnalyzer(ast).analyze()
+
+
 @pytest.mark.parametrize("fields", ["other: int32", "port: string", "port: int32\n    extra: int32"])
 def test_record_rest_rejects_destination_with_wrong_fields_or_types(parse, fields):
     ast = parse(f"""record Config:
@@ -508,7 +525,7 @@ fn main() -> None:
     assert "exactly the remaining fields and types" in str(error.value)
 
 
-@pytest.mark.parametrize("pattern", ["(a, b)", "(a, b, ...rest)", "(...rest,)"])
+@pytest.mark.parametrize("pattern", ["(a, b)", "(a, b, ...rest)", "(a,)"])
 def test_variadic_declaration_rejects_patterns_without_guaranteed_shape(parse, pattern):
     ast = parse(f"""fn inspect(values: tuple[int32, ...]) -> None:
     let {pattern} = values
