@@ -322,8 +322,10 @@ class ClauseMatchCPSCodegenMixin(ClauseMatchValueCPSCodegenMixin):
         }
 
         def arm_block_supported(arm):
-            # An arm that runs a statement with its own value, then the rest of the block.
+            # An arm runs its steps, then the statements after the match, checked below, unless the steps end.
             steps = arm.children[-1].children[0].children
+            if not self._cps_clause_block_terminates(steps):
+                steps = [*steps, self._cps_clause_fallthrough()]
             names = bound | set(self._pattern_binding_names(arm.children[0]))
             return self._cps_clause_branch_flow_supported(clause, steps, signature, operation_type, names)
 
@@ -358,7 +360,8 @@ class ClauseMatchCPSCodegenMixin(ClauseMatchValueCPSCodegenMixin):
             )
 
         return match_supported(statements[position]) and all(
-            statement.type == ASTType.MATCH_STATEMENT
+            statement.metadata.get("cps_clause_fallthrough")
+            or statement.type == ASTType.MATCH_STATEMENT
             and match_supported(statement)
             or self._cps_clause_perform_binding_supported(statement)
             or self._cps_clause_perform_statement_supported(statement)

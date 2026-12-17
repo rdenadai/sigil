@@ -10,7 +10,19 @@ from src.parser.schema import ASTNode, ASTType
 
 
 class ClauseConditionCPSCodegenMixin:
+    def _cps_clause_fallthrough(self):
+        """Return a mark that ends a branch whose statements fall through, for support checks only.
+
+        The statements after the branch are checked once on their own, instead of once per branch, which
+        multiplied with each conditional in a row.
+        """
+        value = ASTNode(ASTType.NONE_LITERAL)
+        self._synthetic_node_types[id(value)] = NONE
+        return ASTNode(ASTType.RETURN_STATEMENT, children=[value], metadata={"cps_clause_fallthrough": True})
+
     def _cps_clause_branch_flow_supported(self, clause, statements, signature, operation_type, bound):
+        if len(statements) == 1 and statements[0].metadata.get("cps_clause_fallthrough"):
+            return True
         if len(statements) == 1 and statements[0].type == ASTType.RETURN_STATEMENT and statements[0].children:
             action = statements[0].children[0]
             if self._cps_clause_return_perform_supported(statements[0], signature.returns):
@@ -43,11 +55,20 @@ class ClauseConditionCPSCodegenMixin:
                 for parameters, returned in effect.operations.values()
             ):
                 return False
+        declared = {
+            statement.value.name
+            for statement in statements[:position]
+            if statement.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}
+        }
+        bound = (
+            set(clause.value[2]) | set(clause.metadata.get("cps_bound_names", ())) | set(self._locals or {}) | declared
+        )
         prefix = all(
             self._cps_clause_discarded_or_bound_resume(statement)
             or self._cps_clause_perform_binding_supported(statement)
             or self._cps_clause_pure_binding(statement)
             or self._cps_clause_pure_step(statement)
+            or self._cps_clause_assignment_supported(statement, bound)
             for statement in statements[:position]
         )
         effect = self._effect_symbol(str(clause.metadata.get("resolved_effect", clause.value[0])))
@@ -58,33 +79,24 @@ class ClauseConditionCPSCodegenMixin:
         remainder = statements[position + 1 :]
         if self._cps_clause_conditional_supported(conditional, signature.returns, operation_type, remainder):
             return True
-        arms = self._cps_clause_conditional_arms(conditional, remainder)
-        return (
-            arms is not None
-            and self._handle_computation_is_pure(arms[0].value)
-            and all(
-                self._cps_clause_branch_flow_supported(
-                    clause,
-                    [
-                        *arm.children,
-                        *(
-                            ()
-                            if arm.children
-                            and arm.children[-1].type in {ASTType.RETURN_STATEMENT, ASTType.ABORT_EXPRESSION}
-                            else remainder
-                        ),
-                    ],
-                    signature,
-                    operation_type,
-                    {
-                        statement.value.name
-                        for statement in statements[:position]
-                        if statement.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}
-                    }
-                    | set(clause.metadata.get("cps_bound_names", ())),
-                )
-                for arm in arms
+        # An empty `else` falls through to the remainder, which is checked once below.
+        arms = self._cps_conditional_arms(conditional)
+        if arms is None or not self._handle_computation_is_pure(arms[0].value):
+            return False
+        names = declared | set(clause.metadata.get("cps_bound_names", ()))
+        ending = {ASTType.RETURN_STATEMENT, ASTType.ABORT_EXPRESSION}
+        falling = [arm for arm in arms if not arm.children or arm.children[-1].type not in ending]
+        return all(
+            self._cps_clause_branch_flow_supported(
+                clause,
+                [*arm.children, self._cps_clause_fallthrough()] if arm in falling else arm.children,
+                signature,
+                operation_type,
+                names,
             )
+            for arm in arms
+        ) and (
+            not falling or self._cps_clause_branch_flow_supported(clause, remainder, signature, operation_type, names)
         )
 
     def _cps_clause_discarded_or_bound_resume(self, statement):

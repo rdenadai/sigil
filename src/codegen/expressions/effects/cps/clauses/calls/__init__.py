@@ -2,6 +2,8 @@
 
 from llvmlite import ir
 
+from src.analyzer.types import NONE, OptionType
+
 from src.parser.schema import ASTDeclaration, ASTNode, ASTType
 
 
@@ -78,9 +80,15 @@ class ClauseCallCPSCodegenMixin:
                 and statement.children[0].value in bound
                 or statement.children[0].type == ASTType.CLASS_MEMBER_ACCESS
             )
-            and self._node_semantic_type(statement.children[0]) == self._node_semantic_type(statement.children[1])
+            and self._cps_clause_assignable(
+                self._node_semantic_type(statement.children[0]), self._node_semantic_type(statement.children[1])
+            )
             and self._handle_computation_is_pure(statement.children[1])
         )
+
+    def _cps_clause_assignable(self, target, value):
+        """Report a value of the target's type, or one an option target wraps."""
+        return target == value or isinstance(target, OptionType) and value in {target.inner, NONE}
 
     def _cps_clause_call_statement_supported(self, statement):
         return self._cps_clause_perform_statement_supported(statement) or (
