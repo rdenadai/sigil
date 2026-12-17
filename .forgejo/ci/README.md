@@ -8,8 +8,8 @@ official release's `SHASUMS256.txt`. For action updates, resolve the public
 release tag to a commit and check that Forgejo's action mirror has it.
 
 Fast and native tests write separate Python coverage data files. Coverage.py
-instruments spawned Python compiler processes, including those launched by
-native-test workers. Before combining the data, CI checks that native coverage
+instruments spawned Python compiler processes, including those launched and
+forked by native-test workers. Before combining the data, CI checks that native coverage
 recorded the `python -m src.main` entry point, which importing `src.main` does
 not execute. CI reports combined Python coverage in the job log. Compiler
 and native execution performance tests run in separate steps without
