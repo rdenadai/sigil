@@ -535,6 +535,12 @@ _SUPER_CALL = (
         ("fn main() -> None:\n    print(abs('bad'))\n", "E0307"),
         ("fn main() -> None:\n    print(min('a', 'b'))\n", "E0307"),
         ("fn main() -> None:\n    let wide: int64 = 1\n    print(max(1, wide))\n", "E0307"),
+        ("record Point:\n    x: int32\nfn main() -> None:\n    let Point { z } = Point { x: 1 }\n", "E0308"),
+        (
+            "record Point:\n    x: int32\nfn main() -> None:\n    let point = Point { x: 1 }\n"
+            "    let out = match point:\n        Point { z } => 1\n        _ => 2\n",
+            "E0308",
+        ),
     ],
 )
 def test_check_json_uses_stable_type_diagnostic_codes(
@@ -569,6 +575,18 @@ def test_check_text_adds_record_field_note_and_help(
     assert "error[E0303]: Cannot assign string to int32" in rendered
     assert "= note: Record field 'x' is declared as int32" in rendered
     assert "= help: Pass a value of type int32" in rendered
+
+
+def test_check_json_codes_unknown_record_field_assignment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = tmp_path / "bad.sl"
+    source.write_text("record Point:\n    x: int32\nfn main() -> None:\n    let point = Point { x: 1 }\n    point.z = 2\n")
+
+    assert run_main(monkeypatch, str(source), "--check", "--format=json") == 0
+
+    payload = json.loads(capsys.readouterr().out)
+    assert {diagnostic["code"] for diagnostic in payload["diagnostics"]} == {"E0308"}
 
 
 def test_check_text_adds_super_argument_help(

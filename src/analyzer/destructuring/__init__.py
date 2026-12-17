@@ -451,7 +451,13 @@ class DestructuringAnalyzerMixin:
                 seen.add(name)
                 attribute = record.fields.get(name)
                 if attribute is None:
-                    self._raise_error(f"Unknown record field '{name}'", field)
+                    self._raise_error(
+                        f"Unknown record field '{name}'",
+                        field,
+                        code="E0308",
+                        note=f"Record '{record.name}' does not declare a field named '{name}'",
+                        help="Use one of the record's declared fields",
+                    )
                     continue
                 self._destructuring_bindings(
                     field.children[0], self._substitute_type(attribute.type, substitutions), bindings

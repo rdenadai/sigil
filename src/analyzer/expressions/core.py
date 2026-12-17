@@ -475,7 +475,13 @@ class ExpressionAnalyzerMixin(
                 if isinstance(record, RecordSymbol) and left.children:
                     field_name = str(left.children[0].value)
                     if field_name not in record.fields:
-                        self._raise_error(f"Unknown record field '{field_name}'", left)
+                        self._raise_error(
+                            f"Unknown record field '{field_name}'",
+                            left,
+                            code="E0308",
+                            note=f"Record '{record.name}' does not declare a field named '{field_name}'",
+                            help="Use one of the record's declared fields",
+                        )
                     self._raise_error(f"Cannot assign to immutable record field '{field_name}'", left)
             if isinstance(receiver_type, TypeParameterType):
                 receiver_type = self._type_parameter_bound_type(receiver_type.name) or receiver_type
