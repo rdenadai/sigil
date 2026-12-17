@@ -230,6 +230,17 @@ fn total(items: list[string]) -> int32:
         size += len(item)
     return size
 
+fn tag(text: string) -> string:
+    print(`tag {text}`)
+    return text
+
+fn count(text: string) -> int32:
+    print(`count {text}`)
+    return len(text)
+
+fn add(text: string, size: int32) -> int32:
+    return len(text) * 10 + size
+
 fn route() -> string & {Outer}:
     let total: string = handle describe():
         effect Ask.note(text):
@@ -245,7 +256,8 @@ fn main() -> None:
     print(result)
 """
 
-# Match values of types without a literal zero. The outer handler resumes every clause twice, with `w` and `xyz`.
+# Match values of types without a literal zero, and operands evaluated before the match. The outer handler
+# resumes every clause twice, with `w` and `xyz`.
 TYPED_CLAUSES = {
     "option-let": """let found: Option[string] = match len(text):
     3 => perform Outer.word()
@@ -285,6 +297,17 @@ return resume size""",
     3 => Box(perform Outer.word())
     _ => Box(`other`)
 return resume len(box.label)""",
+    "printing-operand": """return resume add(tag(`x`), match len(text):
+    3 => len(perform Outer.word())
+    _ => 0
+)""",
+    "printing-product": """return resume 1 + count(`h`) * match len(text):
+    3 => len(perform Outer.word())
+    _ => 0""",
+    "performing-operand": """return resume add(perform Outer.word(), match len(text):
+    3 => count(perform Outer.word())
+    _ => 0
+)""",
 }
 TYPED_EXPECTED = {
     "option-let": "1|3",
@@ -295,12 +318,15 @@ TYPED_EXPECTED = {
     "list-let": "2|4",
     "loop-record": "6|8",
     "class-let": "1|3",
+    "printing-operand": "tag x\n11|13",
+    "printing-product": "count h\n2|4",
+    "performing-operand": "count w\ncount xyz\ncount w\ncount xyz\n11|13|31|33",
 }
 
 
 @pytest.mark.parametrize("name", TYPED_CLAUSES)
 def test_clause_match_values_of_any_type(tmp_path: Path, name: str) -> None:
-    # docs/examples/04-expert/20-effects.sl: a match value of any type that performs in a clause arm continues the
-    # clause once for each outer resume.
+    # docs/examples/04-expert/20-effects.sl: a match value of any type that performs in a clause arm, with the
+    # operands before it evaluated first, continues the clause once for each outer resume.
     clause = "\n".join(f"            {line}" for line in TYPED_CLAUSES[name].splitlines())
     run_with_asan(tmp_path, TYPED_PROGRAM.replace("CLAUSE", clause), f"{TYPED_EXPECTED[name]}\n")

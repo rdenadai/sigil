@@ -4,7 +4,7 @@ from itertools import count
 
 from src.analyzer.types import BOOL
 from src.lexer import TokenKeyword
-from src.parser.schema import ASTNode, ASTType
+from src.parser.schema import ASTDeclaration, ASTNode, ASTType
 
 _NAMES = count()
 # Operands whose value a suspension to the outer handler cannot change; a clause local changes only by its own
@@ -110,10 +110,15 @@ class ClauseMatchValueCPSCodegenMixin:
         return statement
 
     def _cps_clause_spill_match(self, statement, rest):
-        """Run `statement` and the `rest` of its block in each arm of an effectful match the statement evaluates."""
+        """Run `statement` and the `rest` of its block in each arm of an effectful match the statement evaluates.
+
+        The operands evaluated before the match are bound to locals first, in order, so no effect moves.
+        """
         path = self._cps_clause_match_path(statement)
         if not path:
             return None
+        prefix = []
+        statement = self._cps_clause_bind_operands(statement, path, prefix)
         matched = statement
         for index in path:
             matched = matched.children[index]
@@ -138,7 +143,7 @@ class ClauseMatchValueCPSCodegenMixin:
             for arm in arms:
                 block = arm.children[-1].children[0]
                 block.children[:] = self._cps_clause_normalize_steps(block.children, f"match.{next(_NAMES)}")
-        return lowered
+        return [*prefix, *lowered]
 
     def _cps_clause_arm_block(self, steps, token):
         """Wrap the steps of an arm as `if true:` so the arm holds one node, marked for the stages to unwrap."""
@@ -155,11 +160,7 @@ class ClauseMatchValueCPSCodegenMixin:
         ]
 
     def _cps_clause_match_path(self, node):
-        """Return the child indexes from `node` to an effectful match it evaluates unconditionally, or None.
-
-        Moving the match ahead of its statement must not reorder effects, so only stable operands may run
-        before it.
-        """
+        """Return the child indexes from `node` to an effectful match it evaluates unconditionally, or None."""
         if node.type == ASTType.MATCH_EXPRESSION:
             return [] if not self._handle_computation_is_pure(node) else None
         if (
@@ -176,9 +177,29 @@ class ClauseMatchValueCPSCodegenMixin:
             path = self._cps_clause_match_path(child)
             if path is not None:
                 return [index, *path]
-            if child.type not in _STABLE:
-                return None
         return None
+
+    def _cps_clause_bind_operands(self, node, path, prefix):
+        """Bind each operand that `node` evaluates before the match at `path` to a local, in order."""
+        if not path:
+            return node
+        index = path[0]
+        children = list(node.children)
+        start = 1 if node.type == ASTType.ASSIGNMENT_EXPRESSION else 0
+        for position in range(start, index):
+            operand = children[position]
+            if operand.type in _STABLE:
+                continue
+            kind = self._node_semantic_type(operand)
+            name = f".sigil.effect.clause.operand.{next(_NAMES)}"
+            binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [operand], operand.token)
+            local = ASTNode(ASTType.IDENTIFIER, name, token=operand.token)
+            for item in (binding, local):
+                self._cps_clause_value_type(item, kind)
+            prefix.append(binding)
+            children[position] = local
+        children[index] = self._cps_clause_bind_operands(children[index], path[1:], prefix)
+        return self._cps_clause_rebuilt(node, children)
 
     def _cps_clause_replace(self, node, path, replacement):
         if not path:
