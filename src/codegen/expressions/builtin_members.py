@@ -4,13 +4,14 @@ from __future__ import annotations
 
 from typing import Any
 
-from llvmlite import ir
+from llvmlite import ir  # type: ignore[import-untyped]
 
 from src.analyzer.types import (
     BOOL,
     BYTE,
     INT64,
     ArrayType,
+    CollectionType,
     MapType,
     ResultType,
     SemanticType,
@@ -25,7 +26,11 @@ _LENGTH = ir.IntType(64)
 
 class BuiltinMemberCodegenMixin:
     def _emit_builtin_member(
-        self: Any, node: ASTNode, member: ASTNode, receiver: ir.Value, receiver_type: SemanticType
+        self: Any,
+        node: ASTNode,
+        member: ASTNode,
+        receiver: ir.Value,
+        receiver_type: ArrayType | CollectionType | MapType,
     ) -> ir.Value:
         """Call the runtime for a method of an array, list, set, or map."""
         arguments = member.metadata.get("bound_arguments", member.children)
