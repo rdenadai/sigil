@@ -222,6 +222,13 @@ the C3 constructor chain to evaluate a parent's default. Derived construction
 cannot hide `Blocking` from an inherited default; a supplied argument does not
 evaluate that default (SEP-007/012).
 
+Defaults belong to the function declaration, not to the `Callable` type. A
+call through a callable binding that may be reassigned must therefore pass
+every argument, and the compiler rejects omitted defaults there by design. The
+same holds for a qualified write on an imported callable member and for an
+immutable alias of a reassigned binding. This keeps the immediate effects of
+omitted defaults visible and never runs a stale target's defaults.
+
 Class field initializers selected for the concrete layout after C3 and field
 redeclarations run before the `new` body. Construction carries only those
 initializers' effective effects: a replaced or removed inherited initializer
@@ -304,23 +311,13 @@ over lists of them, clause loops, and multi-shot clones. A request that the clau
 returned a `resume`, runs its `finally` when its resume completes or when the
 handler suspends to an outer handler, whichever comes first. A clause with code
 left to run keeps its request until that code completes.
-Calls through mutable callable bindings
-that may be reassigned require explicit arguments: the compiler rejects
-omitted defaults rather than using a stale target's defaults. This is the
-callable-defaults rule, not an effects gap: it keeps the immediate effects of
-omitted defaults visible, as required above, and SEP-022 does not require
-defaults through reassigned bindings. Supporting them would need a
-`Callable` value to carry its target's defaults, and the effects of every
-target a binding may hold, including writes from other modules that are
-analyzed after the call. The same rule applies to qualified writes on imported callable
-members and to immutable aliases of a reassigned binding. Operations
+Calls through callable bindings that may be reassigned require explicit
+arguments by design, because defaults belong to the declaration and not to the
+`Callable` type; see Semantics. Operations
 and returns support `complex` and unions, including nested `Option`,
 `Result`, tuple, and record payloads, using clone-safe CPS representations.
 A failing iterator inside a handler clause
 releases the values owned by that clause before the error propagates. Async Task integration belongs to SEP-023.
-
-One limit is outside this SEP: omitted defaults through reassigned callable
-bindings are rejected by the callable-defaults rule above.
 
 ## Edge Cases
 
