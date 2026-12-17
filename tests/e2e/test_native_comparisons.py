@@ -127,3 +127,41 @@ fn main() -> None:
 
     assert result.returncode == 0, result.stderr
     assert result.stdout == "element\ntrue\n"
+
+
+@pytest.mark.parametrize("kind", ["float32", "float64"])
+def test_nan_differs_from_every_number(tmp_path: Path, kind: str) -> None:
+    """Covers docs/examples/01-basics/04-operators.sl."""
+    result = run_program(
+        tmp_path,
+        f"""fn differs(left: {kind}, right: {kind}) -> bool:
+    if left != right:
+        return true
+    return false
+
+fn main() -> None:
+    let zero: {kind} = 0.0
+    let one: {kind} = 1.0
+    let nan: {kind} = zero / zero
+    let both: any[{kind}] = any(nan, one)
+    print(nan == nan)
+    print(nan != nan)
+    print(nan != one)
+    print(one != nan)
+    print(one != one)
+    print(one != zero)
+    print(differs(nan, nan))
+    print(differs(one, one))
+    print(nan < one)
+    print(nan >= one)
+    print(bool(nan))
+    print(bool(zero))
+    if both != one:
+        print('junction')
+""",
+        capture_native_output=True,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines() == [
+        "false", "true", "true", "true", "false", "true", "true", "false", "false", "false", "false", "false", "junction",
+    ]  # fmt: skip
