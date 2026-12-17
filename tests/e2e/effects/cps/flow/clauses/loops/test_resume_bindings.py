@@ -143,3 +143,49 @@ return best""",
 def test_clause_loop_binds_resume_value(tmp_path: Path, kind: tuple[str, str, str], clause: str, expected: str) -> None:
     # docs/examples/04-expert/20-effects.sl: each resumed value is owned by its binding until the iteration ends.
     run_with_asan(tmp_path, _program(kind, clause), expected)
+
+
+@pytest.mark.parametrize(
+    ("clause", "expected"),
+    [
+        pytest.param(
+            """let seen: string = `>`
+for k in 1..4:
+    if k == 2:
+        seen := `{seen}a{resume k},`
+    else if k == 3:
+        let value: string = resume k
+        seen := `{seen}b{value},`
+    else:
+        seen := `{seen}c,`
+return seen""",
+            ">c,a>c,a252,b253,,b>c,a352,b353,,\n",
+            id="arms",
+        ),
+        pytest.param(
+            """let seen: string = `>`
+let k: int32 = 0
+loop k < 3:
+    k := k + 1
+    if k != 2:
+        let value: string = resume k
+        seen := `{seen}{value},`
+return seen""",
+            ">>151,153,,>351,353,,\n",
+            id="condition-loop",
+        ),
+        pytest.param(
+            """let best: int32 = 0
+for k in 1..4:
+    if k > 1:
+        best := best + resume k
+return best""",
+            "1210\n",
+            id="scalar",
+        ),
+    ],
+)
+def test_clause_loop_binds_resume_value_in_branch(tmp_path: Path, clause: str, expected: str) -> None:
+    # docs/examples/04-expert/20-effects.sl: a branch may bind a resume value; the value lives until the branch ends.
+    kind = STRING if "string" in clause else ("int32", "first * 100 + extra * 10 + second", "result")
+    run_with_asan(tmp_path, _program(kind, clause), expected)

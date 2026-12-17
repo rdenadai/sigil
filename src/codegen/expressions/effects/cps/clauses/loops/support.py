@@ -320,8 +320,8 @@ class ClauseLoopSupportCPSCodegenMixin:
         )
 
     def _cps_clause_nested_loop_step_supported(self, child, operation_type, bound):
-        if child.type == ASTType.RESUME_EXPRESSION:
-            return self._cps_clause_value_supported(child.children[0], operation_type)
+        if (resumed := self._cps_clause_loop_resume(child)) is not None:
+            return self._cps_clause_value_supported(resumed.children[0], operation_type)
         if child.type == ASTType.CONDITIONAL_STATEMENT:
             arms = self._cps_conditional_arms(child)
             return (
@@ -372,7 +372,7 @@ class ClauseLoopSupportCPSCodegenMixin:
             return False
         arms = self._cps_conditional_arms(statement)
         return arms is not None and any(
-            child.type == ASTType.RESUME_EXPRESSION or self._cps_clause_nested_resume(child)
+            self._cps_clause_loop_resume(child) is not None or self._cps_clause_nested_resume(child)
             for arm in arms
             for child in arm.children
         )
