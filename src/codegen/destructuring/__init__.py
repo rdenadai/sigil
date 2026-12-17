@@ -558,6 +558,8 @@ class DestructuringCodegenMixin:
         if pattern.type == ASTType.TUPLE_PATTERN:
             if not isinstance(semantic_type, TupleType):
                 raise self._error("Tuple destructuring requires a fixed tuple")
+            if semantic_type.variadic and len(pattern.children) == 1:
+                return self._bind_destructuring(pattern.children[0], value, semantic_type, slots, assignment=assignment)
             if semantic_type.variadic:
                 self._bind_variadic_tuple(pattern, value, semantic_type, slots, assignment=assignment)
                 return value

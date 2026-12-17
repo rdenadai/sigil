@@ -97,7 +97,7 @@ def test_list_match_rejects_invalid_bindings_and_subjects(parse, pattern, subjec
         SemanticAnalyzer(ast).analyze()
 
 
-@pytest.mark.parametrize("pattern", ["(first, second)", "(first, second, ...tail)", "(...tail,)"])
+@pytest.mark.parametrize("pattern", ["(first, second)", "(first, second, ...tail)", "(first,)"])
 def test_variadic_tuple_match_rejects_unsupported_shapes(parse, pattern):
     ast = parse(f"""fn inspect(values: tuple[int32, ...]) -> None:
     match values:
@@ -430,16 +430,44 @@ fn main() -> None:
         SemanticAnalyzer(ast).analyze()
 
 
-def test_class_pattern_assignment_is_not_supported(parse):
+def test_class_pattern_assignment_writes_existing_bindings(parse):
     ast = parse("""class Point:
     pub x: int32 = 1
 fn main() -> None:
     let x = 0
     Point { x } := Point()
 """)
+    SemanticAnalyzer(ast).analyze()
+
+
+@pytest.mark.parametrize(
+    ("source", "message"),
+    [
+        (
+            "class Point:\n    pub x: int32 = 1\nfn main() -> None:\n    const x = 0\n    Point { x } := Point()\n",
+            "Cannot assign to constant variable 'x'",
+        ),
+        (
+            "class Point:\n    pub x: int32 = 1\nfn main() -> None:\n    let x = ''\n    Point { x } := Point()\n",
+            "Cannot assign int32 to string",
+        ),
+        (
+            "class Base:\n    pub x: int32 = 1\nclass Point(Base):\n    pub y: int32 = 2\n"
+            "fn read(value: Base) -> None:\n    let y = 0\n    Point { y } := value\n",
+            "Class pattern does not match subject",
+        ),
+        (
+            "class Box:\n    pub value: int32\n    fn new(value: int32):\n        let before = 0\n"
+            "        Box { value: before } := self\n        self.value = value\n",
+            "read before constructor initialization",
+        ),
+    ],
+)
+def test_class_pattern_assignment_rejects_invalid_destinations(parse, source, message):
     with pytest.raises((ExceptionGroup, SemanticError)) as error:
-        SemanticAnalyzer(ast).analyze()
-    assert "Class patterns are not supported in destructuring assignment" in str(error.value)
+        SemanticAnalyzer(parse(source)).analyze()
+    errors = error.value.exceptions if isinstance(error.value, ExceptionGroup) else (error.value,)
+    assert any(message in str(item) for item in errors), errors
 
 
 @pytest.mark.parametrize(
@@ -465,6 +493,23 @@ fn main() -> None:
     SemanticAnalyzer(ast).analyze()
 
 
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "let (...whole,) = values",
+        "let whole = values\n    (...whole,) := values",
+        "let whole = match values:\n        (...rest,) => rest",
+    ],
+)
+def test_variadic_rest_only_pattern_binds_whole_tuple(parse, statement):
+    ast = parse(f"""fn inspect(values: tuple[int32, ...]) -> tuple[int32, ...]:
+    {statement}
+    let (..._,) = whole
+    return whole
+""")
+    SemanticAnalyzer(ast).analyze()
+
+
 @pytest.mark.parametrize("fields", ["other: int32", "port: string", "port: int32\n    extra: int32"])
 def test_record_rest_rejects_destination_with_wrong_fields_or_types(parse, fields):
     ast = parse(f"""record Config:
@@ -480,7 +525,7 @@ fn main() -> None:
     assert "exactly the remaining fields and types" in str(error.value)
 
 
-@pytest.mark.parametrize("pattern", ["(a, b)", "(a, b, ...rest)", "(...rest,)"])
+@pytest.mark.parametrize("pattern", ["(a, b)", "(a, b, ...rest)", "(a,)"])
 def test_variadic_declaration_rejects_patterns_without_guaranteed_shape(parse, pattern):
     ast = parse(f"""fn inspect(values: tuple[int32, ...]) -> None:
     let {pattern} = values
@@ -655,7 +700,8 @@ def test_grouped_numeric_literals_reject_out_of_range_values(parse, value):
 
 
 @pytest.mark.parametrize(
-    "binding", ["(value,) = (9223372036854775808,)", "(...value,) = (9223372036854775808,)", "((value,),) = ((3.5e39,),)"]
+    "binding",
+    ["(value,) = (9223372036854775808,)", "(...value,) = (9223372036854775808,)", "((value,),) = ((3.5e39,),)"],
 )
 def test_tuple_numeric_literals_reject_out_of_range_values(parse, binding):
     ast = parse(f"fn main() -> None:\n    let {binding}\n")
@@ -697,3 +743,30 @@ fn main() -> None:
         analyzer.analyze()
     assert any(message in str(error) for error in exc.value.exceptions)
     assert all(not scope.contains_local("first") and not scope.contains_local("second") for scope in analyzer.scopes)
+
+
+@pytest.mark.parametrize(
+    ("clause", "error"),
+    [
+        ("let (label, count) = resume 'a'\n            return (label, count)", None),
+        ("let (label, count) = (resume 'a', resume 'b')\n            return label", None),
+        ("let (label, count, extra) = resume 'a'\n            return (label, count)", "Tuple pattern does not match"),
+    ],
+)
+def test_handler_clause_destructures_resumed_values(parse, clause, error):
+    ast = parse(f"""effect Ask:
+    fn text() -> string:
+        ...
+fn run() -> tuple[string, int32] & {{Ask}}:
+    return (perform Ask.text(), 1)
+fn main() -> None:
+    let result = handle run():
+        effect Ask.text():
+            {clause}
+""")
+    if error is None:
+        SemanticAnalyzer(ast).analyze()
+        return
+    with pytest.raises((ExceptionGroup, SemanticError)) as raised:
+        SemanticAnalyzer(ast).analyze()
+    assert error in str(raised.value) or any(error in str(item) for item in raised.value.exceptions)

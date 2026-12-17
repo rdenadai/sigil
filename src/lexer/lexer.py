@@ -59,8 +59,8 @@ class Lexer:
         # KEYWORD_LEXEMES, TYPE_LEXEMES), referenced directly; no per-instance
         # rebuild.
 
-    def _add_token(self, token_type: TokenType, value: str, index: int):
-        """Append a token at a zero-based index in the source line."""
+    def _add_token(self, token_type: TokenType, value: str, index: int, end: int | None = None):
+        """Append a token at a zero-based index; ``end`` is the exclusive end when ``value`` is not the source text."""
         self._tokens.append(
             Token(
                 filename=self._filename,
@@ -68,6 +68,7 @@ class Lexer:
                 column=index + 1,
                 type=token_type,
                 value=value,
+                end_column=(index + len(value) if end is None else end) + 1,
             )
         )
 
@@ -239,7 +240,7 @@ class Lexer:
                     self._record_scanner_error(exc, column_offset)
                     i = L
                     continue
-                self._add_token(TokenLiteral.STRING, lexeme, column_offset + i)
+                self._add_token(TokenLiteral.STRING, lexeme, column_offset + i, column_offset + new_i)
                 i = new_i
                 continue
 
@@ -254,7 +255,7 @@ class Lexer:
                     self._record_scanner_error(exc, column_offset)
                     i = L
                     continue
-                self._add_token(TokenLiteral.BYTE, lexeme, column_offset + i)
+                self._add_token(TokenLiteral.BYTE, lexeme, column_offset + i, column_offset + new_i)
                 i = new_i
                 continue
 
@@ -265,7 +266,7 @@ class Lexer:
                     self._record_scanner_error(exc, column_offset)
                     i = L
                     continue
-                self._add_token(TokenLiteral.CHAR, lexeme, column_offset + i)
+                self._add_token(TokenLiteral.CHAR, lexeme, column_offset + i, column_offset + new_i)
                 i = new_i
                 continue
 
@@ -279,7 +280,7 @@ class Lexer:
                     continue
                 if num_result:
                     token_type, lexeme, new_i = num_result
-                    self._add_token(token_type, lexeme, column_offset + i)
+                    self._add_token(token_type, lexeme, column_offset + i, column_offset + new_i)
                     i = new_i
                     continue
 
