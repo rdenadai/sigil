@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import overload
+
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.symbols import ClassSymbol, ProtocolSymbol
 from src.analyzer.types import (
@@ -25,8 +27,8 @@ from src.analyzer.types import (
     SemanticType,
     TupleType,
     TypeParameterType,
-    UnionType,
     UnknownType,
+    substitute_type,
 )
 from src.parser.schema import ASTNode, ASTType
 
@@ -178,7 +180,14 @@ class GenericAnalyzerMixin:
         bindings = {name: self._type_from_ast(item) for name, item in zip(names, explicit_nodes, strict=True)}
         return self._substitute_type(signature, bindings)
 
-    def _specialize_call(self, node: ASTNode, signature: FunctionType, symbol: object) -> FunctionType:
+    def _specialize_call(
+        self,
+        node: ASTNode,
+        signature: FunctionType,
+        symbol: object,
+        *,
+        receiver_bindings: dict[str, SemanticType] | None = None,
+    ) -> FunctionType:
         type_parameters = getattr(symbol, "type_parameters", ())
         explicit_nodes = node.metadata.get("type_arguments", ())
         if explicit_nodes and len(explicit_nodes) != len(type_parameters):
@@ -216,7 +225,10 @@ class GenericAnalyzerMixin:
         self._validate_complex_collection_types(specialized.returns, node)
         declaration = getattr(symbol, "declaration", None)
         if isinstance(declaration, ASTNode):
-            self._deferred_generic_collection_checks.append((declaration, dict(bindings), node))
+            body_bindings = {**(receiver_bindings or {}), **bindings}
+            self._deferred_generic_collection_checks.append((declaration, body_bindings, node))
+            if receiver_bindings is not None:
+                node.metadata["specialized_method_body"] = (declaration, body_bindings)
         node.metadata["resolved_type_arguments"] = tuple(bindings[name] for name in type_parameters)
         node.metadata["specialized_signature"] = specialized
         return specialized
@@ -366,7 +378,7 @@ class GenericAnalyzerMixin:
             if argument.type == ASTType.SPREAD_EXPRESSION:
                 previous = self._expected_expression_type
                 source = argument.children[0]
-                self._expected_expression_type: SemanticType | None = (
+                self._expected_expression_type = (
                     TupleType(tuple(parameters[position : position + len(source.children)]))
                     if source.type == ASTType.TUPLE_LITERAL
                     else None
@@ -600,61 +612,14 @@ class GenericAnalyzerMixin:
                 self._infer_type_arguments(left, right, bindings, node, error_code=error_code)
             self._infer_type_arguments(expected.returns, actual.returns, bindings, node, error_code=error_code)
 
-    def _substitute_type(self, semantic_type: SemanticType, bindings: dict[str, SemanticType]) -> SemanticType:
-        if isinstance(semantic_type, TypeParameterType):
-            return bindings.get(semantic_type.name, semantic_type)
-        if isinstance(semantic_type, AssociatedType):
-            return bindings.get(semantic_type.name, semantic_type)
-        if isinstance(semantic_type, FunctionType):
-            return FunctionType(
-                semantic_type.name,
-                tuple(self._substitute_type(item, bindings) for item in semantic_type.parameters),
-                self._substitute_type(semantic_type.returns, bindings),
-                semantic_type.parameter_names,
-                semantic_type.defaults,
-                semantic_type.effects,
-                semantic_type.default_effects,
-            )
-        if isinstance(semantic_type, ClassValueType):
-            return ClassValueType(self._substitute_type(semantic_type.instance, bindings))
-        if isinstance(semantic_type, JunctionType):
-            return JunctionType(
-                semantic_type.mode,
-                tuple(self._substitute_type(member, bindings) for member in semantic_type.members),
-            )
-        if isinstance(semantic_type, ArrayType):
-            return ArrayType(self._substitute_type(semantic_type.element, bindings), semantic_type.length)
-        if isinstance(semantic_type, CollectionType):
-            return CollectionType(
-                semantic_type.name.split("[", 1)[0], self._substitute_type(semantic_type.element, bindings)
-            )
-        if isinstance(semantic_type, MapType):
-            return MapType(
-                self._substitute_type(semantic_type.key, bindings), self._substitute_type(semantic_type.value, bindings)
-            )
-        if isinstance(semantic_type, OptionType):
-            return OptionType(self._substitute_type(semantic_type.inner, bindings))
-        if isinstance(semantic_type, ResultType):
-            return ResultType(
-                self._substitute_type(semantic_type.success, bindings),
-                self._substitute_type(semantic_type.error, bindings),
-            )
-        if isinstance(semantic_type, IteratorType):
-            return IteratorType(self._substitute_type(semantic_type.element, bindings))
-        if isinstance(semantic_type, TupleType):
-            return TupleType(
-                tuple(self._substitute_type(item, bindings) for item in semantic_type.elements), semantic_type.variadic
-            )
-        if isinstance(semantic_type, GenericType):
-            return GenericType(
-                semantic_type.base,
-                tuple(self._substitute_type(item, bindings) for item in semantic_type.arguments),
-                tuple(
-                    (name, self._substitute_type(value, bindings)) for name, value in semantic_type.associated_bindings
-                ),
-            )
-        if isinstance(semantic_type, RangeType):
-            return RangeType(self._substitute_type(semantic_type.element, bindings), semantic_type.inclusive)
-        if isinstance(semantic_type, UnionType):
-            return UnionType(tuple(self._substitute_type(item, bindings) for item in semantic_type.members))
-        return semantic_type
+    @overload
+    @staticmethod
+    def _substitute_type(semantic_type: FunctionType, bindings: dict[str, SemanticType]) -> FunctionType: ...
+
+    @overload
+    @staticmethod
+    def _substitute_type(semantic_type: SemanticType, bindings: dict[str, SemanticType]) -> SemanticType: ...
+
+    @staticmethod
+    def _substitute_type(semantic_type: SemanticType, bindings: dict[str, SemanticType]) -> SemanticType:
+        return substitute_type(semantic_type, bindings)

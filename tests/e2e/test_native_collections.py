@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.e2e.native_harness import E2E_SKIP, run_program
+from tests.e2e.native_harness import E2E_SKIP, run_program, run_with_asan
 
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
@@ -47,6 +47,27 @@ def test_native_compiler_executes_nested_list_access(tmp_path: Path) -> None:
     )
 
     assert result.returncode == 35, result.stderr
+
+
+def test_native_nested_for_reuses_slots_across_continue_and_break(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """fn main() -> None:
+    let rows: list[list[int32]] = [[4], [5], [6]]
+    let total = 0
+    for round in 0..1000:
+        for index, row in rows:
+            let value = row.get(0)
+            let adjusted: list[int32] = [value + round]
+            if index == 0:
+                continue
+            total += adjusted.get(0) - round
+            if index == 2:
+                break
+    print(total)
+""",
+        "11000\n",
+    )
 
 
 def test_native_compiler_executes_float32_list_operations(tmp_path: Path) -> None:

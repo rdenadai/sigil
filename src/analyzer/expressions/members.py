@@ -380,13 +380,16 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
                 self._raise_error(f"Static method '{member_name}' must be called on its class", member)
             bindings = self._class_type_bindings(receiver_type, class_symbol)
             signature = self._method_signature(class_symbol, receiver_type, member_name, method.type, bindings)
-            member.metadata["resolved_method_owner"] = self._method_owner(class_symbol, member_name)
+            method_owner = self._method_owner(class_symbol, member_name)
+            member.metadata["resolved_method_owner"] = method_owner
             member.metadata["receiver_class"] = class_name
             member.metadata["receiver_type"] = receiver_type
             if method.type_parameters:
                 for argument in member.children:
                     self._safe_visit(argument.children[0] if argument.type == ASTType.NAMED_ARGUMENT else argument)
-                signature = self._specialize_call(member, signature, method)
+                if method_owner is not None and method_owner != class_symbol.name:
+                    bindings = self._base_type_bindings(class_symbol, method_owner, receiver_type)  # type: ignore[attr-defined]
+                signature = self._specialize_call(member, signature, method, receiver_bindings=bindings)
                 member.metadata["virtual_slot_root"] = self._virtual_method_root(class_symbol, member_name)
             self._check_call(member, signature, bound=not method.is_static)
             self._check_effects(signature.effects, member)

@@ -3,8 +3,8 @@ from textwrap import dedent
 import pytest
 
 from src.analyzer import SemanticAnalyzer
-from src.analyzer.symbols import FunctionSymbol, ModuleSymbol, qualified_codegen_name
-from src.analyzer.types import ClassType, FunctionType, INT32
+from src.analyzer.symbols import FunctionSymbol, ModuleSymbol, VariableSymbol, qualified_codegen_name
+from src.analyzer.types import ClassType, FunctionType, INT32, OptionType
 from src.lexer import Lexer
 from src.parser import Parser
 
@@ -84,3 +84,27 @@ def test_missing_imported_base_keeps_unknown_export_diagnostic() -> None:
 
 def test_module_codegen_names_do_not_collide_across_dotted_paths() -> None:
     assert qualified_codegen_name("a.b", "run") != qualified_codegen_name("a__b", "run")
+
+
+@pytest.mark.parametrize("value", ["2", "'bad'"])
+@pytest.mark.parametrize("target", ["counter", "pkg.state.counter", "state.counter"])
+def test_option_compound_assignment_validates_payload(parse, target: str, value: str) -> None:
+    prefix, argument = {
+        "counter": ("let counter: Option[int32] = 1\n", ""),
+        "pkg.state.counter": ("import pkg.state\n", ""),
+        "state.counter": ("protocol State:\n    counter: Option[int32]\n", "state: State"),
+    }[target]
+    state = ModuleSymbol(
+        "pkg.state",
+        ClassType("module.pkg.state"),
+        members={"counter": VariableSymbol("counter", OptionType(INT32), is_mutable=True, is_initialized=True)},
+    )
+    ast = parse(f"{prefix}fn update({argument}) -> None:\n    {target} += {value}\n")
+    analyzer = SemanticAnalyzer(ast, modules={"pkg.state": state})
+
+    if value == "2":
+        analyzer.analyze()
+    else:
+        with pytest.raises(ExceptionGroup) as error:
+            analyzer.analyze()
+        assert any("between int32 and string" in str(item) for item in error.value.exceptions)

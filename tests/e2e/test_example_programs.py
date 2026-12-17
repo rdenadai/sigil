@@ -1,6 +1,7 @@
 """Execute compiler examples that are not marked as strict xfails."""
 
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 
@@ -58,6 +59,7 @@ EXPECTED_OUTPUTS = {
     "01-basics/08-builtins-and-casts.sl": (
         "2\n2\n2\n2\n7\n7\n35\n1\n3\narray element evaluated\n1\n35\n42\n7\ntrue\n65\n2+3i\n"
     ),
+    "01-basics/09-chained-comparisons.sl": "middle\ntrue\ntrue\nfalse\n",
     "01-basics/10-temperature-alert.sl": "Alert: 29 C exceeds 28 C\n",
     "02-intermediate/08a-collection-operations.sl": "7\n35\n7\n35\n40\ntrue\n20\n",
     "02-intermediate/08d-collection-conversions.sl": "[3, 4]\n[3, 4, 5]\n12\n2\n[3, 4, 6]\n4\n",
@@ -93,6 +95,7 @@ EXPECTED_OUTPUTS = {
     "04-expert/20-effects.sl": "hello, mocked\nfallback\nchoice cleanup\nchoice cleanup\nchoice cleanup\n23\n",
     "04-expert/20b-effects-result-catch.sl": "3\n9\n",
     "04-expert/20c-effect-input.sl": "Request: name?\nHello, Ada!\n",
+    "04-expert/26-iterators.sl": "1\n2\n2\n3\n",
     "04-expert/27-lazy-pipeline.sl": "Pipeline ready\nScaling 1\nScaling 2\n[10, 20]\n",
 }
 
@@ -100,15 +103,18 @@ EXPECTED_OUTPUTS = {
 def _passing_examples() -> list[object]:
     cases = []
     included = set()
+    excluded = MODULE_SUPPORT_FILES | RESERVED_FEATURES.keys() | SEMANTIC_FAILURES.keys() | CODEGEN_FAILURES.keys()
     for path in sorted(EXAMPLES_DIR.rglob("*.sl")):
-        if str(path.relative_to(EXAMPLES_DIR)) in MODULE_SUPPORT_FILES:
+        example = path.relative_to(EXAMPLES_DIR).as_posix()
+        if example in excluded:
             continue
-        if path.name in RESERVED_FEATURES | SEMANTIC_FAILURES | CODEGEN_FAILURES:
-            continue
-        included.add(str(path.relative_to(EXAMPLES_DIR)))
-        cases.append(pytest.param(path, id=str(path.relative_to(EXAMPLES_DIR))))
-    missing = (EXPECTED_OUTPUTS.keys() | EXPECTED_EXIT_CODES.keys()) - included
+        included.add(example)
+        cases.append(pytest.param(path, id=example))
+    expected = EXPECTED_OUTPUTS.keys() | EXPECTED_EXIT_CODES.keys()
+    missing = expected - included
     assert not missing, f"Expected runnable examples missing or excluded: {sorted(missing)}"
+    uncovered = included - expected
+    assert not uncovered, f"Runnable examples without an output or exit code expectation: {sorted(uncovered)}"
     return cases
 
 
@@ -121,9 +127,14 @@ def test_missing_expected_example_fails_collection(monkeypatch: pytest.MonkeyPat
         _passing_examples()
 
 
-@pytest.mark.parametrize("path", _passing_examples())
-def test_passing_example_executes(path: Path, tmp_path: Path) -> None:
-    build_dir = tmp_path / "build"
+def test_runnable_example_without_expectation_fails_collection(monkeypatch: pytest.MonkeyPatch) -> None:
+    example = "01-basics/01-comments-and-layout.sl"
+    monkeypatch.delitem(EXPECTED_EXIT_CODES, example)
+    with pytest.raises(AssertionError, match=example):
+        _passing_examples()
+
+
+def _compile_and_run(path: Path, build_dir: Path, *options: str) -> subprocess.CompletedProcess[str]:
     compile_result = subprocess.run(
         [
             sys.executable,
@@ -132,6 +143,7 @@ def test_passing_example_executes(path: Path, tmp_path: Path) -> None:
             str(path),
             "--build-dir",
             str(build_dir),
+            *options,
         ],
         cwd=ROOT,
         capture_output=True,
@@ -140,22 +152,36 @@ def test_passing_example_executes(path: Path, tmp_path: Path) -> None:
         timeout=30,
     )
 
-    assert compile_result.returncode == 0, f"{path}:\n{compile_result.stdout}\n{compile_result.stderr}"
+    assert compile_result.returncode == 0, f"{path} {options}:\n{compile_result.stdout}\n{compile_result.stderr}"
 
     executable = build_dir / path.stem
-    run_result = subprocess.run(
+    return subprocess.run(
         [str(executable)],
         cwd=ROOT,
         capture_output=True,
         text=True,
+        input="",
         check=False,
         timeout=30,
     )
 
-    relative_path = str(path.relative_to(EXAMPLES_DIR))
+
+@pytest.mark.parametrize("path", _passing_examples())
+def test_passing_example_executes(path: Path, tmp_path: Path) -> None:
+    build_dir = tmp_path / "build"
+    run_result = _compile_and_run(path, build_dir)
+    relative_path = path.relative_to(EXAMPLES_DIR).as_posix()
     expected_exit_code = EXPECTED_EXIT_CODES.get(relative_path, 0)
     assert run_result.returncode == expected_exit_code, (
         f"{path}: expected exit {expected_exit_code}, got {run_result.returncode}"
     )
     if relative_path in EXPECTED_OUTPUTS:
         assert run_result.stdout == EXPECTED_OUTPUTS[relative_path]
+
+    if shutil.which("opt") is not None:
+        optimized = _compile_and_run(path, build_dir, "--optimize")
+        assert (optimized.returncode, optimized.stdout, optimized.stderr) == (
+            run_result.returncode,
+            run_result.stdout,
+            run_result.stderr,
+        )

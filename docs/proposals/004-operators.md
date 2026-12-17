@@ -83,10 +83,61 @@ arithmetic representation. Prefix `~` accepts `int8`, `int32`, and `int64`;
 `byte` is intentionally rejected. Postfix updates return the old value, then
 store the checked integer or floating-point increment/decrement.
 
+`in` and `∈` search strings for a substring, lists, sets and arrays for an
+equal element, and maps for an equal key or value. Range membership respects
+the bounds, direction, inclusivity, and step. `not in` negates the result.
+Needles may use the same type as the stored element, a supported numeric
+widening, or promotion into an optional element. Other type combinations
+are rejected during analysis.
+
+`is` compares reference identity for class instances, collections, iterators
+and ranges. It compares equal-typed primitive values by value. `x is None`
+checks for absence when `x` is optional; a non-optional, non-`None` value is
+never `None`. `is not` negates the result. Other identity comparisons are
+rejected during analysis.
+
 Ternaries evaluate only their selected branch. Branches must produce one
 representable result type after existing numeric promotion; `none` and
 `Union[...]` results are rejected. Generic Union lowering and heterogeneous
 ternaries are planned separately.
+
+### Quotient, remainder, and power
+
+- Integer `//` rounds the exact quotient down. Integer `%` returns the
+  corresponding remainder: `a = (a // b) * b + a % b` in exact arithmetic.
+  A nonzero remainder has the divisor's sign. For example, `-7 // 2` is
+  `-4` and `-7 % 2` is `1`. `//=` and `%=` use the same rules.
+- Integer `//`, `%`, and integer `/=` trap on a zero divisor. Dividing a
+  signed type's minimum by `-1` traps when the quotient cannot fit; the
+  remainder by `-1` is always zero, including at that minimum. Constant
+  folding uses the expression's own integer width before any result widening.
+- Binary `/` on real operands returns a floating-point quotient without
+  rounding to an integer. Integer `/=` retains an integer result by rounding
+  toward zero. `byte` operands are unsigned; compound division and remainder
+  trap if the result cannot fit the destination.
+- For `float32` and `float64`, `//` floors the floating-point result of `/`.
+  `%` starts with the floating-point truncated remainder and adds the divisor
+  if it is finite and the nonzero remainder has the opposite sign. An exact
+  zero remainder keeps the dividend's sign. Floating-point rounding applies
+  to each step. `//=` and `%=` follow the same rules as the binary operators.
+- Floating-point `**` uses real power (`powf` or `pow`), including fractional
+  and negative exponents and the usual NaN or infinity results outside the
+  finite real domain. At runtime, floating-point division by zero produces
+  an infinity or NaN; floating-point `%` by zero produces NaN. Binary
+  division and remainder still reject direct zero literals as divisors.
+
+### Shifts
+
+`>>` and `>>=` are logical right shifts: they zero-fill for both signed
+integers and bytes. For example, `int32(-4) >> 1` is `2147483646`.
+A binary shift involving a `byte` allows counts from `0` through `31`
+(see [SEP-003](003-primitive-types.md)). A compound shift on a `byte`
+zero-extends the value to 32 bits, accepts the same counts, and traps if
+the shifted result cannot fit in `byte`. For example, `byte(255)` shifted
+right in place by `8` becomes `0`, and `byte(1)` shifted left in place by
+`8` traps. Other shifts require counts from `0` through one less than the
+width of the shifted value. Invalid counts trap before the shift. Left
+shifts discard bits shifted out of the computation width.
 
 ## Examples
 

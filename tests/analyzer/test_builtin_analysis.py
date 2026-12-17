@@ -120,16 +120,22 @@ def test_builtin_rejects_invalid_argument_types(expression: str, expected_type: 
     assert any(expected_type in str(item) for item in error.value.exceptions)
 
 
-def test_range_rejects_zero_step() -> None:
+@pytest.mark.parametrize("step", ["0", "0x0", "0b0", "0o0"])
+def test_range_rejects_zero_step(step: str) -> None:
     with pytest.raises(ExceptionGroup) as error:
         analyze(
-            """
+            f"""
             fn main() -> None:
-                for value in range(0, 3, 0):
+                for value in range(0, 3, {step}):
                     print(value)
             """
         )
     assert any("step" in str(item) for item in error.value.exceptions)
+
+
+@pytest.mark.parametrize("step", ["0x2", "0b10", "0o2"])
+def test_range_accepts_prefixed_nonzero_step(step: str) -> None:
+    analyze(f"let numbers = range(0, 10, {step})")
 
 
 @pytest.mark.parametrize("expression", ("string(complex(1.0, 2.0))", "bool(complex(1.0, 2.0))"))
@@ -161,7 +167,7 @@ def test_string_iteration_binds_single_value_as_char() -> None:
         """
         fn main() -> None:
             for value in 'abc':
-            let scalar: char = value
+                let scalar: char = value
         """
     )
 

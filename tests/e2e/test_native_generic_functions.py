@@ -28,6 +28,27 @@ fn main() -> int32:
     assert result.returncode == 41, result.stderr
 
 
+def test_native_compiler_prints_specialized_types(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn show[T](value: T) -> None:
+    print(value)
+    print(...(value,))
+    print(...(), ...(value,))
+    return None
+fn main() -> None:
+    show(byte(255))
+    show(c'é')
+    show(int8(-1))
+    show('text')
+    show([1, 2])
+""",
+        capture_native_output=True,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == ("255\n" * 3 + "é\n" * 3 + "-1\n" * 3 + "text\n" * 3 + "[1, 2]\n" * 3)
+
+
 def test_native_compiler_executes_specialized_generic_class_field_read(tmp_path: Path) -> None:
     result = run_program(
         tmp_path,

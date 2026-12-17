@@ -7,7 +7,7 @@ and stderr. The answer is the exit status of the compiler.
 Starting Python and compiling the C runtime took most of the time of a native
 test. This process does both once, and forks for each program, so a compilation
 never sees the state of another one. ``test_example_programs.py`` covers the
-shipped compiler, which builds the runtime from source.
+shipped compiler and its own runtime builds.
 """
 
 import gc
@@ -18,6 +18,7 @@ import sys
 import traceback
 from pathlib import Path
 
+import src.codegen  # noqa: F401 (the compiler imports it on demand, which would repeat in each fork)
 from src import main
 
 COMPILE_TIMEOUT = 60

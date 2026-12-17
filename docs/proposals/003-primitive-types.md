@@ -81,7 +81,7 @@ let callback: Callable[int32, int32] = lambda value: int32 -> int32 => value
 
 A primitive type name followed by a parenthesised expression is a numeric
 cast. The parser produces a `CAST_EXPRESSION` node (see
-`src/parser/expressions.py`). The supported cast spellings are:
+`src/parser/primary_expressions.py`). The supported cast spellings are:
 
 | Cast | Accepts |
 |---|---|
@@ -97,11 +97,13 @@ as `float64`. A complex value cannot be cast to a real, string, or boolean
 type.
 
 Conversions to `byte` trap when the value is negative, at least `256`, NaN,
-or otherwise outside the byte range. They never wrap modulo `256`. Arithmetic
-with a `byte` promotes it to `int32` using zero-extension. Integer bitwise
-operations and shifts use the promoted `int32` value; right shifts are logical
-and shift counts outside `0..31` trap. Integer power rejects negative
-exponents and traps on overflow.
+or otherwise outside the byte range. They never wrap modulo `256`. Binary
+integer arithmetic with a `byte` zero-extends it to `int32` or to `int64`
+when the other operand is `int64`. Right shifts zero-fill. Binary shifts
+involving a `byte` and compound shifts on a `byte` trap for counts outside
+`0..31`. Compound shifts on a `byte` compute in 32 bits and trap if the
+result is outside `0..255`. Integer power rejects negative exponents and
+traps on overflow. See [SEP-004](004-operators.md) for operator semantics.
 
 ```sigil
 let pi: float64 = 3.14

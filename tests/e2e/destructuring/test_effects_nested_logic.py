@@ -729,6 +729,8 @@ fn main() -> None:
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout == "9\n7\n"
+    optimized_ir = (tmp_path / "build/optimized_opt.ll").read_text()
+    assert "define" in optimized_ir
 
 
 def test_nested_effectful_call_in_match_guard(tmp_path: Path) -> None:
