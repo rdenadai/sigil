@@ -329,6 +329,33 @@ def test_record_accepts_float_union_payload() -> None:
     assert result["diagnostics"] == []
 
 
+def test_record_accepts_record_tuple_and_option_union_members() -> None:
+    result = analyze(
+        """
+        record Point:
+            x: int32
+
+        record Valid:
+            value: union[int32, Point, tuple[int32, string], Option[Point]]
+        """
+    )
+
+    assert result["diagnostics"] == []
+
+
+def test_record_rejects_union_with_class_member() -> None:
+    rejects(
+        """
+        class Counter:
+            count: int32 = 0
+
+        record Invalid:
+            value: union[int32, Counter]
+        """,
+        "Record field cannot store unsupported value ABI",
+    )
+
+
 def test_record_rejects_union_with_unsupported_result_payload() -> None:
     rejects(
         """

@@ -64,6 +64,7 @@ docs/examples/
 | `03-advanced/15b-generic-records-as-protocol-values.sl` | Generic records used as field-only protocol values | passing |
 | `03-advanced/15c-hashable-record-keys.sl` | Records as hashable map keys and deduplicated set values | passing |
 | `03-advanced/15d-record-collection-immutability.sl` | Records deep-copy and freeze collection fields | passing |
+| `03-advanced/15e-union-members.sl` | Unions with record, tuple, option, and class members | passing |
 | `03-advanced/16-protocols.sl` | Protocols | passing |
 | `03-advanced/16b-generic-protocol-specializations.sl` | Generic protocol with distinct witness specializations | passing |
 | `03-advanced/17-result-and-try.sl` | `Result`, `try`, `try expr` | passing |

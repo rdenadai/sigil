@@ -23,6 +23,7 @@ from src.analyzer.types import (
     IteratorType,
 )
 from src.parser.schema import ASTNode
+from src.codegen.union_typeops import union_inline_index, union_member_inline
 
 
 class OwnershipCodegenMixin:
@@ -402,22 +403,37 @@ class OwnershipCodegenMixin:
             or isinstance(semantic_type, MapType)
             or isinstance(semantic_type, CollectionType)
             and semantic_type.name.startswith(("list[", "set["))
+            or isinstance(semantic_type, ClassType)
+            and semantic_type.name != "PipelineError"
+            or isinstance(semantic_type, GenericType)
+            and isinstance(semantic_type.base, ClassType)
+        )
+
+    def _union_member_owned(self, semantic_type) -> bool:
+        return self._union_member_managed_handle(semantic_type) or (
+            union_member_inline(semantic_type) and self._managed_value_needs_traversal(semantic_type)
         )
 
     def _dispatch_union_managed(self, value, semantic_type, operation, builder) -> None:
         tag = builder.extract_value(value, 0)
         payload = builder.extract_value(value, 1)
         for index, member in enumerate(semantic_type.members):
-            if not self._union_member_managed_handle(member):
+            if not self._union_member_owned(member):
                 continue
-            runtime = self._managed_runtime(member, operation)
             active = builder.function.append_basic_block(f"union_managed_{operation}")
             done = builder.function.append_basic_block(f"union_managed_{operation}_done")
             matches = builder.icmp_unsigned("==", tag, ir.Constant(tag.type, index))
             builder.cbranch(matches, active, done)
             builder.position_at_end(active)
-            pointer = builder.inttoptr(payload, ir.IntType(8).as_pointer())
-            builder.call(runtime, (pointer,))
+            if union_member_inline(member):
+                child = builder.extract_value(value, union_inline_index(semantic_type, member))
+                if operation == "retain":
+                    self._retain_managed(child, member, builder)
+                else:
+                    self._release_managed(child, member)
+            else:
+                pointer = builder.inttoptr(payload, ir.IntType(8).as_pointer())
+                builder.call(self._managed_runtime(member, operation), (pointer,))
             builder.branch(done)
             builder.position_at_end(done)
 
@@ -600,7 +616,7 @@ class OwnershipCodegenMixin:
 
     def _managed_value_needs_traversal(self, semantic_type) -> bool:
         if isinstance(semantic_type, UnionType):
-            return any(self._union_member_managed_handle(member) for member in semantic_type.members)
+            return any(self._union_member_owned(member) for member in semantic_type.members)
         if isinstance(semantic_type, OptionType):
             return self._managed_runtime(
                 semantic_type.inner, "release"

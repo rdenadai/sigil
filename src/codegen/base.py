@@ -43,6 +43,7 @@ from src.analyzer.types import (
 )
 from src.codegen.expressions.lowering.effects import handled_functions_first
 from src.parser.schema import ASTNode, ASTType
+from src.codegen.union_typeops import union_member_inline
 from src.specialization.discovery import SpecializationDiscovery, class_symbol_by_name, iter_class_symbols
 from src.specialization.nodes import walk_nodes
 
@@ -695,7 +696,8 @@ class CodegenBase:
             error = self._result_payload_llvm_type(semantic_type.error)
             return ir.LiteralStructType([ir.IntType(8), success, error])
         if isinstance(semantic_type, UnionType):
-            return ir.LiteralStructType([ir.IntType(8), ir.IntType(64)])
+            inline = [self._llvm_type(member) for member in semantic_type.members if union_member_inline(member)]
+            return ir.LiteralStructType([ir.IntType(8), ir.IntType(64), *inline])
         raise CodegenError(f"Unsupported LLVM type: {semantic_type}")
 
     def _result_payload_llvm_type(self, semantic_type: object) -> ir.Type:

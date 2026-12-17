@@ -47,11 +47,13 @@ a record with a blocking omitted default is invalid in async code.
 
 Records accept primitives, strings, records, tuples, options, arrays,
 results, and collections when all nested values are record-storable. Union
-fields support boolean, byte, character, numeric, string, list, set, and map
-members, subject to the same nested storage rules. Other union payload layouts
-are unsupported. Classes, protocol values, functions, closures, and recursive
-record values are rejected. Record construction deep-copies and freezes
-supported nested values, including the active payload of a union. See
+fields support boolean, byte, character, numeric, string, list, set, map,
+record, tuple, and option members, subject to the same nested storage rules.
+Union fields with `Result` members are unsupported. Classes, protocol values,
+functions, closures, and recursive record values are rejected. Record
+construction deep-copies and freezes supported nested values, including the
+active member of a union, as shown in
+[`15e-union-members.sl`](../examples/03-advanced/15e-union-members.sl). See
 [SEP-033](033-surface-ergonomics.md) for the narrower synchronous effect coverage.
 
 Open row types are a separate proposed type notation defined by
@@ -72,8 +74,9 @@ generic specialization, field access, field-only protocol witnesses,
 immutability, and structural equality. A record protocol witness reads boxed
 fields; writes trap because records are immutable. A method that changes a collection
 does not compile on a record field, and traps when called through an alias of the
-field. Records are hashable only when every field is hashable. Methods, inheritance, protocol witnesses with
-methods, and recursive layouts remain deferred.
+field. Records are hashable only when every field is hashable. Union fields
+store record, tuple, and option members by value. Methods, inheritance,
+protocol witnesses with methods, and recursive layouts remain deferred.
 
 ## Edge cases
 
