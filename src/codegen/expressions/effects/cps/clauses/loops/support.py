@@ -244,18 +244,12 @@ class ClauseLoopSupportCPSCodegenMixin:
         operation_type = effect.operations[clause.value[1]][1]
         if not any(
             child.type in {ASTType.MATCH_STATEMENT, ASTType.RESUME_EXPRESSION} for child in statement.children
-        ) and any(self._cps_clause_perform_binding_supported(child) for child in statement.children):
-            return all(
-                self._cps_clause_perform_binding_supported(child)
-                or self._cps_clause_perform_statement_supported(child)
-                or self._cps_clause_pure_binding(child)
-                or self._cps_clause_simple_destructuring(child)
-                or self._cps_clause_loop_assignment(child, bound)
-                or child.type in {ASTType.BREAK_STATEMENT, ASTType.CONTINUE_STATEMENT}
-                or child.type == ASTType.CALL_EXPRESSION
-                and self._handle_computation_is_pure(child)
-                for child in statement.children
-            )
+        ) and any(self._cps_clause_staged_performs(child) for child in statement.children):
+            if self._cps_clause_staged_steps_supported(statement.children, bound):
+                return True
+            # A branch that resumes after its perform takes the nested resume path below.
+            if not any(self._cps_clause_nested_resume(child) for child in statement.children):
+                return False
         if any(
             child.type == ASTType.MATCH_STATEMENT
             and any(self._cps_clause_guard_performs(arm) for arm in child.children)
@@ -322,6 +316,46 @@ class ClauseLoopSupportCPSCodegenMixin:
             and self._cps_clause_loop_control_supported(child, bound)
             for index, child in enumerate(statement.children)
         )
+
+    def _cps_clause_staged_performs(self, statement):
+        """Report a loop body statement that binds a perform, directly or in a branch."""
+        if statement.type != ASTType.CONDITIONAL_STATEMENT:
+            return self._cps_clause_perform_binding_supported(statement)
+        arms = self._cps_conditional_arms(statement)
+        return arms is not None and any(
+            self._cps_clause_staged_performs(child) or self._cps_clause_perform_statement_supported(child)
+            for arm in arms
+            for child in arm.children
+        )
+
+    def _cps_clause_staged_steps_supported(self, statements, bound):
+        """Report whether a staged loop body, or a branch in it, runs only steps the clause stage suspends in."""
+        bound = set(bound)
+        for child in statements:
+            if child.type == ASTType.CONDITIONAL_STATEMENT:
+                arms = self._cps_conditional_arms(child)
+                if (
+                    arms is None
+                    or self._node_semantic_type(arms[0].value) != BOOL
+                    or not self._handle_computation_is_pure(arms[0].value)
+                    or not all(self._cps_clause_staged_steps_supported(arm.children, bound) for arm in arms)
+                ):
+                    return False
+                continue
+            if not (
+                self._cps_clause_perform_binding_supported(child)
+                or self._cps_clause_perform_statement_supported(child)
+                or self._cps_clause_pure_binding(child)
+                or self._cps_clause_simple_destructuring(child)
+                or self._cps_clause_loop_assignment(child, bound)
+                or child.type in {ASTType.BREAK_STATEMENT, ASTType.CONTINUE_STATEMENT}
+                or child.type == ASTType.CALL_EXPRESSION
+                and self._handle_computation_is_pure(child)
+            ):
+                return False
+            if child.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}:
+                bound.add(child.value.name)
+        return True
 
     def _cps_clause_returned_resume(self, statement):
         return (
@@ -425,7 +459,7 @@ class ClauseLoopSupportCPSCodegenMixin:
             )
             return self._cps_clause_loop_flow_supported(loop, clause, bound)
         if not any(child.type in {ASTType.MATCH_STATEMENT, ASTType.RESUME_EXPRESSION} for child in body) and any(
-            self._cps_clause_perform_binding_supported(child) for child in body
+            self._cps_clause_staged_performs(child) for child in body
         ):
             loop = ASTNode(ASTType.LOOP_STATEMENT, children=body)
             if self._cps_clause_pure_loop(

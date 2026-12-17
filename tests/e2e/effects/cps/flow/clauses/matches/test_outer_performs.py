@@ -66,6 +66,13 @@ return resume 0""",
     return resume 0
 else:
     return resume len(perform Outer.word())""",
+    "loop-match": """let size: int32 = 0
+for i in 0..2:
+    let label: string = match i:
+        0 => perform Outer.word()
+        _ => `ab`
+    size := size + len(label)
+return resume size""",
     "template-arm": """let label: string = match len(text):
     3 => `<{perform Outer.word()}>`
     _ => `other`
@@ -94,6 +101,28 @@ if len(text) > 1:
     if len(text) == 3:
         label := perform Outer.word()
 return resume len(label)""",
+    "loop-branch": """let size: int32 = 0
+let label: string = `ab`
+for i in 0..2:
+    if i == 0:
+        label := perform Outer.word()
+    size := size + len(label)
+return resume size""",
+    "while-branch": """let size: int32 = 0
+loop size < 4:
+    if size == 0:
+        let label: string = perform Outer.word()
+        size := size + len(label)
+    else:
+        size := size + 10
+return resume size""",
+    "loop-branch-resume": """let size: int32 = 0
+for i in 0..2:
+    if i == 0:
+        let label: string = perform Outer.word()
+        let result: string = resume len(label)
+        size := size + len(result)
+return `{size}`""",
     "abort-after": """let label: string = match len(text):
     3 => perform Outer.word()
     _ => `other`
@@ -118,12 +147,16 @@ EXPECTED = {
     "resume-ternary": "1|3",
     "if-resume-perform": "1|3",
     "else-resume-perform": "1|3",
+    "loop-match": "3|5",
     "template-arm": "3|5",
     "nested-match": "1|3",
     "range-pattern": "1|3",
     "guarded-binding": "1|3",
     "range-statement-assign": "1|3",
     "nested-if-assign": "1|3",
+    "loop-branch": "2|6",
+    "while-branch": "11|13",
+    "loop-branch-resume": "1|1",
     "abort-after": "w?|xyz?",
     "no-resume": "w!|xyz!",
     "two-resumes": "1,10|3,10",
