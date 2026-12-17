@@ -5,9 +5,8 @@ defines the design. Synchronous handlers run natively with multi-shot and
 ownership coverage. Operation values may be `complex` or unions of any members,
 including records, tuples, options, and classes. Async Task integration is
 specified in [SEP-023](../../proposals/023-async-await.md). The
-[SEP-022 status](../../proposals/022-effects.md#status) lists two limits outside
-the design: a `resume` in a branch of a clause loop grows the native stack, and
-calls through reassigned callable bindings need explicit arguments.
+[SEP-022 status](../../proposals/022-effects.md#status) lists one limit outside
+the design: calls through reassigned callable bindings need explicit arguments.
 
 Use an effect when one function should describe an operation and its caller
 should decide how to provide it. A greeting can request a name without

@@ -286,8 +286,9 @@ arms of a branch, and may return a `resume` from a branch. A handler keeps its p
 use `finally`, call other functions, forward operations, and suspend without
 exhausting the native stack. Iterations of an effectful loop that do not
 perform run in place, so 200,000 quiet iterations complete. A clause loop that
-resumes at the top level of its body while the computation itself loops also
-waits on the heap; see the
+resumes while the computation itself loops also waits on the heap, whether the
+resume is at the top level of its body, inside a branch, or in a loop whose
+condition calls an effectful function; see the
 [stack-bounded dispatch plan](../plans/2026-12-15-effects-stack-bounded-dispatch.md).
 A `perform` may appear in a ternary branch, a string template interpolation,
 either operand of `and` and `or`, and a loop condition, with the usual
@@ -318,13 +319,8 @@ and returns support `complex` and unions, including nested `Option`,
 A failing iterator inside a handler clause
 releases the values owned by that clause before the error propagates. Async Task integration belongs to SEP-023.
 
-Two limits are outside this SEP. A `resume` nested in a branch of a handler
-clause loop body, or in a loop whose condition calls an effectful function,
-still enters the loop through a nested native call, so each such iteration
-grows the native stack; see the
-[stack-bounded dispatch plan](../plans/2026-12-15-effects-stack-bounded-dispatch.md).
-Omitted defaults through reassigned callable bindings are rejected by the
-callable-defaults rule above.
+One limit is outside this SEP: omitted defaults through reassigned callable
+bindings are rejected by the callable-defaults rule above.
 
 ## Edge Cases
 
