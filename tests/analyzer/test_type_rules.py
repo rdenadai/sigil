@@ -547,6 +547,26 @@ def test_union_comparison_rejects_values_outside_the_union() -> None:
     )
 
 
+@pytest.mark.parametrize("comparison", ("c is Counter", "Counter is not c", "p is Point", "u is Point"))
+def test_identity_rejects_a_type_operand(comparison: str) -> None:
+    rejects(
+        f"""
+        record Point:
+            x: int32
+        class Counter:
+            count: int32
+            fn new(count: int32):
+                self.count = count
+        fn main() -> None:
+            let c = Counter(1)
+            let p = Point {{ x: 1 }}
+            let u: Union[int32, Point] = p
+            let result = {comparison}
+        """,
+        "cannot test a value against a type",
+    )
+
+
 def test_ternary_rejects_none_result() -> None:
     rejects("let value = true ? None : None", "Ternary result cannot be none")
 
