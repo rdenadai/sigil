@@ -30,6 +30,22 @@ _EAGER = {
     ASTType.LIST_LITERAL,
     ASTType.CALL_EXPRESSION,
 }
+# Nodes that may perform or hold code that performs. A subtree without them has nothing to rewrite. The check
+# is syntactic because record and class layouts are not registered yet when this pass runs.
+_ACTIVE = {
+    ASTType.PERFORM_EXPRESSION,
+    ASTType.RESUME_EXPRESSION,
+    ASTType.ABORT_EXPRESSION,
+    ASTType.HANDLE_EXPRESSION,
+    ASTType.HANDLER_CLAUSE,
+    ASTType.LAMBDA_EXPRESSION,
+    ASTType.CALL_EXPRESSION,
+    ASTType.SAFE_MEMBER_EXPRESSION,
+    ASTType.PIPE_EXPRESSION,
+    ASTType.STRING_TEMPLATE,
+    ASTType.RECORD_LITERAL,
+    ASTType.CUSTOM_NUMERIC_LITERAL,
+}
 _ARMS = {ASTType.IF_STATEMENT, ASTType.ELSE_IF_STATEMENT, ASTType.ELSE_STATEMENT}
 _BLOCKS = {ASTType.FUNCTION_DECLARATION, ASTType.LOOP_STATEMENT, ASTType.HANDLER_CLAUSE, *_ARMS}
 _TEMPLATE_STATEMENTS = {
@@ -67,12 +83,16 @@ class SurfaceCPSCodegenMixin:
                 rewritten for statement in node.children[start:] for rewritten in self._cps_surface_statement(statement)
             ]
         for index, child in enumerate(node.children):
-            if isinstance(child, ASTNode):
+            if isinstance(child, ASTNode) and not self._cps_surface_inert(child):
                 self._cps_surface_node(child)
                 node.children[index] = self._cps_surface_expression(child)
-        if isinstance(node.value, ASTNode):
+        if isinstance(node.value, ASTNode) and not self._cps_surface_inert(node.value):
             self._cps_surface_node(node.value)
             node.value = self._cps_surface_expression(node.value)
+
+    def _cps_surface_inert(self, node):
+        """Report a subtree with nothing to rewrite, without walking it recursively when it is deep."""
+        return not _contains(node, _ACTIVE)
 
     def _cps_surface_tree(self, node):
         """Rewrite an expression and everything below it."""
@@ -314,12 +334,17 @@ class SurfaceCPSCodegenMixin:
 
 def _contains_handle(node):
     """Report a `handle` evaluated as part of `node`; a lambda body runs later."""
+    return _contains(node, {ASTType.HANDLE_EXPRESSION}, skip={ASTType.LAMBDA_EXPRESSION})
+
+
+def _contains(node, types, skip=frozenset()):
+    """Report a node of one of `types` in `node`, without entering nodes of a `skip` type."""
     pending = [node]
     while pending:
         current = pending.pop()
-        if current.type == ASTType.HANDLE_EXPRESSION:
+        if current.type in types:
             return True
-        if current.type == ASTType.LAMBDA_EXPRESSION:
+        if current.type in skip:
             continue
         nested = current.value if isinstance(current.value, ASTNode) else None
         pending.extend(child for child in (nested, *current.children) if isinstance(child, ASTNode))
