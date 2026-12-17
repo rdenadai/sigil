@@ -135,6 +135,14 @@ class ClauseLoopBodyCPSCodegenMixin(ClauseLoopSupportCPSCodegenMixin):
                     return
                 suspend([child, *self._cps_rename_shadowed(remaining), *suffix], owned)
                 return
+            if self._cps_clause_pure_binding(child) and child.value.name not in self._locals:
+                saved_locals, saved_types = self._locals, self._local_semantic_types
+                self._locals, self._local_semantic_types = dict(saved_locals), dict(saved_types)
+                kind = self._emit_cps_clause_pure_binding(child)
+                child_owned = (*owned, child.value.name) if self._cps_clause_owns(kind) else owned
+                emit_steps(remaining, target, suffix, child_owned, scope_start)
+                self._locals, self._local_semantic_types = saved_locals, saved_types
+                return
             if child.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}:
                 routed = resume(child.children[0])
                 completed = function.append_basic_block("resume_bound")

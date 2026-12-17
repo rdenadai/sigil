@@ -106,6 +106,17 @@ return seen""",
             id="interpolated",
         ),
         pytest.param(
+            STRING,
+            """let seen: string = `>`
+for k in 1..3:
+    let tag: string = `t{k}`
+    let value: string = resume k
+    seen := `{seen}{tag}{value}`
+return seen""",
+            ">t1>t1151t2152t2>t1251t2252\n",
+            id="pure-binding",
+        ),
+        pytest.param(
             ("int64", "first * 100 + extra * 10 + second", "result"),
             """let total: int64 = 0
 for k in 1..3:

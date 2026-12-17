@@ -194,6 +194,8 @@ class ClauseLoopSupportCPSCodegenMixin:
             return self._node_semantic_type(statement) == NONE and self._handle_computation_is_pure(statement)
         if allow_control and statement.type in {ASTType.BREAK_STATEMENT, ASTType.CONTINUE_STATEMENT}:
             return True
+        if allow_nested_resume and self._cps_clause_pure_binding(statement):
+            return str(statement.value.name) not in self._locals
         if allow_control and statement.type == ASTType.CONDITIONAL_STATEMENT:
             arms = self._cps_conditional_arms(statement)
             return (
@@ -336,6 +338,7 @@ class ClauseLoopSupportCPSCodegenMixin:
             )
         return (
             child.type in {ASTType.BREAK_STATEMENT, ASTType.CONTINUE_STATEMENT}
+            or self._cps_clause_pure_binding(child)
             or self._cps_clause_perform_binding_supported(child)
             or self._cps_clause_perform_statement_supported(child)
             or self._cps_clause_loop_assignment(child, bound)
@@ -441,6 +444,7 @@ class ClauseLoopSupportCPSCodegenMixin:
                 child.type in {ASTType.CALL_EXPRESSION, ASTType.RESUME_EXPRESSION, ASTType.ASSIGNMENT_EXPRESSION}
                 or self._cps_clause_loop_resume(child) is not None
                 or self._cps_clause_perform_binding_supported(child)
+                or self._cps_clause_pure_binding(child)
                 or child.type in {ASTType.BREAK_STATEMENT, ASTType.CONTINUE_STATEMENT}
                 and index > first_resume
                 or child.type == ASTType.CONDITIONAL_STATEMENT
@@ -494,8 +498,7 @@ class ClauseLoopSupportCPSCodegenMixin:
                 and body.type == ASTType.MATCH_STATEMENT
                 or allow_match
                 and self._cps_clause_perform_statement_supported(body)
-                or allow_match
-                and self._cps_clause_pure_binding(body)
+                or self._cps_clause_pure_binding(body)
                 or allow_match
                 and self._cps_clause_simple_destructuring(body)
                 for body in statement.children[len(statement.value) + 1 :]
