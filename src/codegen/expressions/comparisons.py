@@ -1,4 +1,4 @@
-"""Lower membership, identity, and widened union equality comparisons."""
+"""Lower membership, identity, aggregate equality, and widened union equality comparisons."""
 
 from __future__ import annotations
 
@@ -15,6 +15,31 @@ if TYPE_CHECKING:
 
 
 def emit_membership_or_identity(codegen: CodeGenerator, node: ASTNode, operator: str) -> ir.Value:
+    values, types, temporaries = _emit_owned_operands(codegen, node)
+    left, right = values
+    left_type, right_type = types
+    if operator in MEMBERSHIP_OPERATORS:
+        result = _emit_membership(codegen, left, right, left_type, right_type)
+    else:
+        result = _emit_identity(codegen, left, right, left_type, right_type)
+    codegen._release_expression_temporaries(temporaries)
+    if operator in {"not in", "is not"}:
+        result = codegen._builder.not_(result, name="negated_comparison")
+    return result
+
+
+def emit_owned_equality(codegen: CodeGenerator, node: ASTNode, operator: str) -> ir.Value:
+    """Compare tuples (element by element), records, classes, or options through TypeOps equality."""
+    values, types, temporaries = _emit_owned_operands(codegen, node)
+    result = codegen._emit_typeops_equality(values[0], values[1], types[0])
+    codegen._release_expression_temporaries(temporaries)
+    return codegen._builder.not_(result, name="not_equal") if operator == "!=" else result
+
+
+def _emit_owned_operands(
+    codegen: CodeGenerator, node: ASTNode
+) -> tuple[list[ir.Value], list[SemanticType], list[tuple[ir.Value, SemanticType]]]:
+    """Emit both operands, each holding a reference of its own that the caller releases."""
     temporaries = []
     types = []
     values = []
@@ -33,17 +58,7 @@ def emit_membership_or_identity(codegen: CodeGenerator, node: ASTNode, operator:
             temporaries.append((value, kind))
         values.append(value)
         types.append(kind)
-
-    left, right = values
-    left_type, right_type = types
-    if operator in MEMBERSHIP_OPERATORS:
-        result = _emit_membership(codegen, left, right, left_type, right_type)
-    else:
-        result = _emit_identity(codegen, left, right, left_type, right_type)
-    codegen._release_expression_temporaries(temporaries)
-    if operator in {"not in", "is not"}:
-        result = codegen._builder.not_(result, name="negated_comparison")
-    return result
+    return values, types, temporaries
 
 
 def _emit_membership(
