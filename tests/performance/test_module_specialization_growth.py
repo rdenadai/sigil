@@ -47,7 +47,7 @@ def test_generic_discovery_runs_once_for_the_provider(tmp_path, monkeypatch, wid
         return collect(self)
 
     monkeypatch.setattr(SpecializationDiscovery, "collect_generic_function_specializations", count_builds)
-    analyses = analyze_module_graph(graph, tmp_path)
+    analyses = analyze_module_graph(graph)
     assert set(analyses["provider"]["module_generic_specializations"]) == {f"wrap{i}" for i in range(width)}
     assert builds == 1
 
@@ -74,7 +74,7 @@ def test_record_metadata_walks_each_declaration_once(tmp_path, monkeypatch, widt
         return walk(ast)
 
     monkeypatch.setattr(specialization_graph, "_walk_ast_nodes", count_record_walks)
-    analyses = analyze_module_graph(graph, tmp_path)
+    analyses = analyze_module_graph(graph)
     assert len(record_type_ids) == width
     assert visits == width
     assert record_type_ids <= analyses[graph.root_name]["node_types"].keys()

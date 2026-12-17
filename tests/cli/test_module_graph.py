@@ -7,6 +7,7 @@ import sys
 
 import pytest
 
+from src import module_graph
 from src.analyzer.schema import SemanticError
 from src.lexer import Lexer
 from src.module_graph import MAX_MODULE_COUNT, load_module_graph
@@ -15,6 +16,146 @@ from src.parser import Parser
 
 def parse(path: Path, source: str) -> dict[str, object]:
     return Parser(Lexer(str(path), source.splitlines()).tokenize()).parse()
+
+
+# Standard-module lookup for docs/examples/02-intermediate/12b-standard-math.sl.
+def test_standard_and_local_math_have_separate_roots(tmp_path: Path) -> None:
+    local = tmp_path / "math.sl"
+    local.write_text("export const value: int32 = 1\n")
+    (tmp_path / "std").mkdir()
+    (tmp_path / "std/math.sl").write_text("this isn't a module\n")
+    entry = tmp_path / "std.sl"
+    source = "import math\nimport std.math as standard\n"
+    entry.write_text(source)
+
+    graph = load_module_graph(entry, parse(entry, source))
+
+    assert graph.initialization_order == ("math", "std.math", graph.root_name)
+    assert graph.modules["math"].path == local
+    assert graph.modules["std.math"].filename == "<std>/math.sl"
+
+
+@pytest.mark.parametrize(
+    ("source", "message"),
+    [
+        ("import std\n", "'std' is not a module"),
+        ("from std import math\n", "'std' is not a module"),
+        ("import std.tools\n", "local 'std/tools.sl' is not searched"),
+        ("import std.maths\n", "available: std.math"),
+    ],
+)
+def test_std_imports_never_fall_back_to_local_files(tmp_path: Path, source: str, message: str) -> None:
+    local_std = tmp_path / "std"
+    local_std.mkdir()
+    (local_std / "tools.sl").write_text("export const value: int32 = 1\n")
+    entry = tmp_path / "main.sl"
+    entry.write_text(source)
+
+    with pytest.raises(SemanticError, match=message):
+        load_module_graph(entry, parse(entry, source))
+
+
+@pytest.mark.parametrize(
+    ("module_source", "message"),
+    [
+        ("module std.math\nimport helper\n", "cannot import local"),
+        ("module std.math\nfn main() -> None:\n    return\n", "only the entry module can declare main"),
+        ("module std.math\nimport std.math\n", "cyclic module imports"),
+        ("export const value: int32 = 1\n", "standard module must declare"),
+    ],
+)
+def test_shipped_module_is_validated(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, module_source: str, message: str
+) -> None:
+    shipped = tmp_path / "shipped"
+    shipped.mkdir()
+    (shipped / "math.sl").write_text(module_source)
+    monkeypatch.setattr(module_graph, "STD_MODULE_ROOT", shipped)
+    entry = tmp_path / "main.sl"
+    source = "import std.math\n"
+    entry.write_text(source)
+    (tmp_path / "helper.sl").write_text("export const value: int32 = 1\n")
+
+    with pytest.raises(SemanticError, match=message) as exc:
+        load_module_graph(entry, parse(entry, source))
+    assert exc.value.filename == "<std>/math.sl"
+
+
+def test_std_module_can_import_another_std_module(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    shipped = tmp_path / "shipped"
+    shipped.mkdir()
+    (shipped / "math.sl").write_text("module std.math\nimport std.helper\n")
+    (shipped / "helper.sl").write_text("module std.helper\n")
+    monkeypatch.setattr(module_graph, "STD_MODULE_ROOT", shipped)
+    entry = tmp_path / "main.sl"
+    source = "import std.math\n"
+    entry.write_text(source)
+
+    graph = load_module_graph(entry, parse(entry, source))
+
+    assert graph.initialization_order == ("std.helper", "std.math", graph.root_name)
+    assert graph.modules["std.helper"].filename == "<std>/helper.sl"
+
+
+def test_std_modules_share_graph_limits(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    shipped = tmp_path / "shipped"
+    shipped.mkdir()
+    (shipped / "math.sl").write_text("module std.math\n")
+    monkeypatch.setattr(module_graph, "STD_MODULE_ROOT", shipped)
+    helper = tmp_path / "helper.sl"
+    helper.write_text("module helper\n")
+    entry = tmp_path / "main.sl"
+    source = "import helper\nimport std.math\n"
+    entry.write_text(source)
+    ast = parse(entry, source)
+
+    with pytest.raises(SemanticError, match="module count exceeds the graph limit"):
+        load_module_graph(entry, ast, max_modules=2)
+    with pytest.raises(SemanticError, match="total module source exceeds the graph size limit") as exc:
+        load_module_graph(entry, ast, max_graph_bytes=entry.stat().st_size + helper.stat().st_size)
+    assert exc.value.filename == "<std>/math.sl"
+
+
+def test_std_module_has_a_per_file_size_limit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    shipped = tmp_path / "shipped"
+    shipped.mkdir()
+    (shipped / "math.sl").write_text("module std.math\nexport const value: int32 = 1\n")
+    monkeypatch.setattr(module_graph, "STD_MODULE_ROOT", shipped)
+    entry = tmp_path / "main.sl"
+    source = "import std.math\n"
+    entry.write_text(source)
+
+    with pytest.raises(SemanticError, match="module 'std.math' exceeds the source size limit"):
+        load_module_graph(entry, parse(entry, source), max_bytes=entry.stat().st_size)
+
+
+@pytest.mark.parametrize("directory", [False, True], ids=["file", "directory"])
+def test_std_rejects_symlinked_module_paths(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, directory: bool) -> None:
+    shipped = tmp_path / "shipped"
+    shipped.mkdir()
+    if directory:
+        target = tmp_path / "outside"
+        target.mkdir()
+        (target / "math.sl").write_text("module std.nested.math\n")
+        link = shipped / "nested"
+        source = "import std.nested.math\n"
+        message = "module paths cannot contain symlinks"
+    else:
+        target = tmp_path / "outside.sl"
+        target.write_text("module std.math\n")
+        link = shipped / "math.sl"
+        source = "import std.math\n"
+        message = "module files cannot be symlinks"
+    try:
+        link.symlink_to(target, target_is_directory=directory)
+    except OSError as error:
+        pytest.skip(f"symlink creation is unavailable: {error}")
+    monkeypatch.setattr(module_graph, "STD_MODULE_ROOT", shipped)
+    entry = tmp_path / "main.sl"
+    entry.write_text(source)
+
+    with pytest.raises(SemanticError, match=message):
+        load_module_graph(entry, parse(entry, source))
 
 
 def test_module_graph_orders_dependencies_before_entry(tmp_path: Path) -> None:
