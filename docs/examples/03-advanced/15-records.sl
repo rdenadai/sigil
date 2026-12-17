@@ -13,3 +13,7 @@ fn main() -> None:
 
     fn greet(person: Person) -> string:
         return person.name
+
+    print(`{greet(p)}: {p.age}`)
+    print(`{greet(q)}: {q.age}`)
+    print(q == Person { name: 'Bia', age: 0, active: true })

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -116,6 +117,7 @@ class SymbolTable:
 
     def __init__(self, enclosing_scope: SymbolTable | None = None) -> None:
         self._symbols: dict[str, Symbol] = {}
+        self._variable_bindings: Counter[int] = Counter()
         self.enclosing_scope = enclosing_scope
         self.is_function = False
 
@@ -124,7 +126,25 @@ class SymbolTable:
         return self._symbols
 
     def define(self, name: str, value: Symbol) -> None:
+        previous = self._symbols.get(name)
+        if isinstance(previous, VariableSymbol):
+            previous_id = id(previous)
+            self._variable_bindings[previous_id] -= 1
+            if not self._variable_bindings[previous_id]:
+                del self._variable_bindings[previous_id]
         self._symbols[name] = value
+        if isinstance(value, VariableSymbol):
+            self._variable_bindings[id(value)] += 1
+
+    def contains_variable(self, variable: VariableSymbol) -> bool:
+        """Check identity across enclosing bindings, including aliases and shadowed names."""
+        scope: SymbolTable | None = self
+        identity = id(variable)
+        while scope is not None:
+            if identity in scope._variable_bindings:
+                return True
+            scope = scope.enclosing_scope
+        return False
 
     def contains_local(self, name: str) -> bool:
         return name in self._symbols

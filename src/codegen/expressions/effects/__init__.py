@@ -444,7 +444,7 @@ class EffectsCodegenMixin(
         """Emit an expression statement and release the result that nothing reads."""
         value = self._emit_expression(statement)
         if statement.metadata.get("owned_typeops_result"):
-            self._release_expression_temporary(value, self._node_semantic_type(statement))
+            self._release_expression_temporary(value, self._node_semantic_type(statement))  # type: ignore[attr-defined]
         elif not self._effect_value_is_borrowed(statement):
             self._release_managed(value, self._node_semantic_type(statement))
 

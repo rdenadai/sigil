@@ -226,6 +226,12 @@ char *sigil_string_to_cstr(const sigil_string *value) {
 
 uint64_t sigil_string_scalar_length(const sigil_string *value) { return value == NULL ? 0 : value->scalar_length; }
 
+uint64_t sigil_string_next_scalar(const sigil_string *value, uint64_t byte_offset, uint32_t *scalar) {
+    if (value == NULL || scalar == NULL) return 0;
+    if (decode_scalar(value->bytes, value->byte_length, &byte_offset, scalar) != 1) return 0;
+    return byte_offset;
+}
+
 uint8_t sigil_string_scalar_at(const sigil_string *value, uint64_t index, uint32_t *scalar) {
     uint64_t offset = 0;
     if (value == NULL || scalar == NULL || index >= value->scalar_length) return 0;
@@ -239,6 +245,17 @@ uint8_t sigil_string_equals(const sigil_string *left, const sigil_string *right)
     if (left == NULL || right == NULL) return left == right;
     return left->byte_length == right->byte_length &&
            memcmp(left->bytes, right->bytes, (size_t)left->byte_length) == 0;
+}
+
+uint8_t sigil_string_contains(const sigil_string *text, const sigil_string *needle) {
+    uint64_t length = sigil_string_byte_length(text);
+    uint64_t size = sigil_string_byte_length(needle);
+    if (size == 0) return 1;
+    if (size > length) return 0;
+    for (uint64_t index = 0; index <= length - size; ++index) {
+        if (memcmp(text->bytes + index, needle->bytes, (size_t)size) == 0) return 1;
+    }
+    return 0;
 }
 
 uint64_t sigil_string_hash(const sigil_string *value) {
@@ -284,10 +301,6 @@ static const uint8_t *find_bytes(const uint8_t *bytes, uint64_t length, const si
         bytes = start + 1;
     }
     return NULL;
-}
-
-uint8_t sigil_string_contains(const sigil_string *value, const sigil_string *text) {
-    return text->byte_length == 0 || find_bytes(value->bytes, value->byte_length, text) != NULL;
 }
 
 uint8_t sigil_string_starts_with(const sigil_string *value, const sigil_string *text) {

@@ -9,38 +9,6 @@ struct sigil_array {
     uint8_t *data;
 };
 
-void sigil_print_i32_array(const sigil_array *array) {
-    sigil_print_i32_values(array == NULL ? NULL : array->data, array == NULL ? 0 : array->length);
-}
-
-void sigil_print_byte_array(const sigil_array *array) {
-    sigil_print_byte_values(array == NULL ? NULL : array->data, array == NULL ? 0 : array->length);
-}
-
-void sigil_print_char_array(const sigil_array *array) {
-    sigil_print_char_values(array == NULL ? NULL : array->data, array == NULL ? 0 : array->length);
-}
-
-void sigil_print_string_array(const sigil_array *array) {
-    sigil_print_string_values(array == NULL ? NULL : array->data, array == NULL ? 0 : array->length);
-}
-
-void sigil_print_i64_array(const sigil_array *array) {
-    sigil_print_i64_values(array == NULL ? NULL : array->data, array == NULL ? 0 : array->length);
-}
-
-void sigil_print_f64_array(const sigil_array *array) {
-    sigil_print_f64_values(array == NULL ? NULL : array->data, array == NULL ? 0 : array->length);
-}
-
-void sigil_print_f32_array(const sigil_array *array) {
-    sigil_print_f32_values(array == NULL ? NULL : array->data, array == NULL ? 0 : array->length);
-}
-
-void sigil_print_bool_array(const sigil_array *array) {
-    sigil_print_bool_values(array == NULL ? NULL : array->data, array == NULL ? 0 : array->length);
-}
-
 static uint8_t *array_at(const sigil_array *array, uint64_t index) {
     return array->data + index * array->ops.size;
 }
@@ -197,4 +165,9 @@ uint8_t sigil_array_freeze(sigil_array *array) {
     }
     array->frozen = 1;
     return 1;
+}
+
+void sigil_print_array(const sigil_array *array, sigil_value_printer print) {
+    sigil_print_items('[', ']', array == NULL ? NULL : array->data, array == NULL ? 0 : array->length,
+                      array == NULL ? 0 : array->ops.size, print);
 }

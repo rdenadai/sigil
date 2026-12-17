@@ -8,51 +8,30 @@ void sigil_print_i32(int32_t value) {
     printf("%" PRId32 "\n", value);
 }
 
-void sigil_print_i32_values(const void *values, uint64_t length) {
-    const int32_t *items = values;
-    putchar('[');
-    for (uint64_t index = 0; index < length; ++index) {
-        if (index != 0) printf(", ");
-        printf("%" PRId32, items[index]);
-    }
-    puts("]");
-}
-
-void sigil_print_byte_values(const void *values, uint64_t length) {
+void sigil_print_items(char open, char close, const void *values, uint64_t length, uint64_t size,
+                       sigil_value_printer print) {
     const uint8_t *items = values;
-    putchar('[');
+    putchar(open);
     for (uint64_t index = 0; index < length; ++index) {
-        if (index != 0) printf(", ");
-        printf("%" PRIu8, items[index]);
+        if (index != 0) fputs(", ", stdout);
+        print(items + index * size);
     }
-    puts("]");
+    putchar(close);
 }
 
-void sigil_print_char_values(const void *values, uint64_t length) {
-    const uint32_t *items = values;
-    putchar('[');
-    for (uint64_t index = 0; index < length; ++index) {
-        if (index != 0) printf(", ");
-        uint32_t value = items[index];
-        if (value == '\n') printf("'\\n'");
-        else if (value == '\r') printf("'\\r'");
-        else if (value == '\t') printf("'\\t'");
-        else if (value == '\\') printf("'\\\\'");
-        else if (value == '\'') printf("'\\''");
-        else if (value >= 0x20 && value <= 0x7E) printf("'%c'", (char)value);
-        else printf("U+%04" PRIX32, value);
-    }
-    puts("]");
+void sigil_print_char_item(const void *item) {
+    uint32_t value = *(const uint32_t *)item;
+    if (value == '\n') printf("'\\n'");
+    else if (value == '\r') printf("'\\r'");
+    else if (value == '\t') printf("'\\t'");
+    else if (value == '\\') printf("'\\\\'");
+    else if (value == '\'') printf("'\\''");
+    else if (value >= 0x20 && value <= 0x7E) printf("'%c'", (char)value);
+    else printf("U+%04" PRIX32, value);
 }
 
-void sigil_print_string_values(const void *values, uint64_t length) {
-    sigil_string *const *items = values;
-    putchar('[');
-    for (uint64_t index = 0; index < length; ++index) {
-        if (index != 0) printf(", ");
-        sigil_print_string_value(items[index]);
-    }
-    puts("]");
+void sigil_print_string_item(const void *item) {
+    sigil_print_string_value(*(sigil_string *const *)item);
 }
 
 void sigil_print_string_value(const sigil_string *value) {
@@ -61,46 +40,6 @@ void sigil_print_string_value(const sigil_string *value) {
         return;
     }
     fwrite(sigil_string_bytes(value), 1, (size_t)sigil_string_byte_length(value), stdout);
-}
-
-void sigil_print_i64_values(const void *values, uint64_t length) {
-    const int64_t *items = values;
-    putchar('[');
-    for (uint64_t index = 0; index < length; ++index) {
-        if (index != 0) printf(", ");
-        printf("%" PRId64, items[index]);
-    }
-    puts("]");
-}
-
-void sigil_print_f64_values(const void *values, uint64_t length) {
-    const double *items = values;
-    putchar('[');
-    for (uint64_t index = 0; index < length; ++index) {
-        if (index != 0) printf(", ");
-        printf("%g", items[index]);
-    }
-    puts("]");
-}
-
-void sigil_print_f32_values(const void *values, uint64_t length) {
-    const float *items = values;
-    putchar('[');
-    for (uint64_t index = 0; index < length; ++index) {
-        if (index != 0) printf(", ");
-        printf("%g", (double)items[index]);
-    }
-    puts("]");
-}
-
-void sigil_print_bool_values(const void *values, uint64_t length) {
-    const uint8_t *items = values;
-    putchar('[');
-    for (uint64_t index = 0; index < length; ++index) {
-        if (index != 0) printf(", ");
-        printf("%s", items[index] ? "true" : "false");
-    }
-    puts("]");
 }
 
 void sigil_print_char(uint32_t value) {

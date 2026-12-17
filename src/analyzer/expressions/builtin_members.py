@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.symbols import VariableSymbol
 from src.analyzer.types import (
@@ -113,7 +115,9 @@ def builtin_methods(receiver: SemanticType) -> tuple[str, dict[str, FunctionType
 class BuiltinMemberAnalyzerMixin:
     """Resolve the methods of arrays, lists, sets, maps, and strings."""
 
-    def _visit_builtin_member(self, node: ASTNode, receiver: object, receiver_type: SemanticType) -> ASTNode | None:
+    def _visit_builtin_member(
+        self: Any, node: ASTNode, receiver: object, receiver_type: SemanticType
+    ) -> ASTNode | None:
         """Analyze a method call on a builtin type, or return None for any other receiver."""
         builtin = builtin_methods(receiver_type) if node.children else None
         if builtin is None:
@@ -122,9 +126,13 @@ class BuiltinMemberAnalyzerMixin:
         member = node.children[0]
         signature = methods.get(str(member.value)) if member.type == ASTType.CALL_EXPRESSION else None
         if signature is None:
-            self._raise_error(f"Unknown {owner} member '{member.value}'", member)
+            return self._raise_error(f"Unknown {owner} member '{member.value}'", member)
         self._visit_member_arguments(member, dict(zip(signature.parameter_names, signature.parameters, strict=True)))
-        if signature.name in {"array.contains", "list.contains", "list.sort"}:
+        if isinstance(receiver_type, (ArrayType, CollectionType)) and signature.name in {
+            "array.contains",
+            "list.contains",
+            "list.sort",
+        }:
             if isinstance(receiver_type.element, TypeParameterType):
                 member.metadata["deferred_element_check"] = signature.name, receiver_type.element
             else:
@@ -142,14 +150,14 @@ class BuiltinMemberAnalyzerMixin:
         self._record_type(node, signature.returns)
         return node
 
-    def _check_member_element(self, method: str, element: SemanticType, node: ASTNode) -> None:
+    def _check_member_element(self: Any, method: str, element: SemanticType, node: ASTNode) -> None:
         supported = (
             element in SORTABLE_ELEMENTS if method == "list.sort" else isinstance(element, (PrimitiveType, ClassType))
         )
         if not supported:
             self._raise_error(f"{method} does not support element type {element}", node, TypeMismatchError)
 
-    def _visit_member_arguments(self, member: ASTNode, kinds: dict[str, SemanticType]) -> None:
+    def _visit_member_arguments(self: Any, member: ASTNode, kinds: dict[str, SemanticType]) -> None:
         """Visit the arguments of a collection member with the types it stores."""
         ordered = tuple(kinds.values())
         for index, child in enumerate(member.children):

@@ -6,12 +6,18 @@ import ast
 from copy import deepcopy
 from src.analyzer.base import LITERAL_TYPES, AnalyzerBase
 from src.analyzer.conversions import stores_elements, stores_key
+from src.analyzer.expressions.comparisons import (
+    IDENTITY_OPERATORS,
+    MEMBERSHIP_OPERATORS,
+    membership_targets,
+    supports_identity,
+)
 from src.analyzer.expressions.numeric_literals import NumericLiteralAnalyzerMixin
-from src.lexer.scanners import decode_char_literal, decode_string_value
+from src.lexer.scanners import decode_char_literal, decode_integer_literal, decode_string_value
 from src.analyzer.expressions.members import MemberExpressionAnalyzerMixin
 from src.analyzer.callables import CallableAnalyzerMixin
 from src.analyzer.schema import TypeMismatchError
-from src.analyzer.unary_ternary import UnaryTernaryAnalyzerMixin
+from src.analyzer.unary_ternary import UnaryTernaryAnalyzerMixin, signed_integer_literal
 from src.analyzer.symbols import (
     ClassSymbol,
     FunctionSymbol,
@@ -37,6 +43,7 @@ from src.analyzer.types import (
     AssociatedType,
     CHAR,
     ClassType,
+    JunctionType,
     MapType,
     OptionType,
     ProtocolType,
@@ -47,6 +54,7 @@ from src.analyzer.types import (
     TypeParameterType,
     UnknownType,
     can_assign,
+    is_printable,
     promote_numeric,
 )
 from src.lexer.token import TokenAnnotationTypes, TokenOperator
@@ -125,7 +133,7 @@ class ExpressionAnalyzerMixin(
             component = str(node.value)[:-1].replace("_", "")
             if component.lower().startswith(("0x", "0o", "0b")):
                 try:
-                    float(int(component, 0))
+                    float(decode_integer_literal(component))
                 except OverflowError:
                     self._raise_error(
                         "Complex literal component is out of range for float64",
@@ -155,7 +163,11 @@ class ExpressionAnalyzerMixin(
         if declared is not None:
             return self._record_type(node, declared) and node
         if not -(2**63) <= number < 2**63 and not node.metadata.get("signed_literal_operand"):
-            self._raise_error(f"Value {number} out of range for {INT64}", node)
+            try:
+                description = f"Value {number}"
+            except ValueError:
+                description = "Integer literal"
+            self._raise_error(f"{description} out of range for {INT64}", node)
         return self._record_type(node, INT64) and node
 
     _visit_BooleanLiteral = _visit_literal
@@ -208,6 +220,8 @@ class ExpressionAnalyzerMixin(
                     self._pop_type_parameters()
                 self._validate_type_parameter_bounds(symbol, bindings, node)
                 signature = self._substitute_type(symbol.type, bindings)
+                if isinstance(symbol.declaration, ASTNode):
+                    self._deferred_generic_collection_checks.append((symbol.declaration, bindings, node))
                 node.metadata["resolved_type_arguments"] = tuple(bindings[name] for name in symbol.type_parameters)
                 node.metadata["specialized_signature"] = signature
                 self._record_type(node, signature)
@@ -222,6 +236,9 @@ class ExpressionAnalyzerMixin(
             node.metadata["codegen_name"] = symbol.codegen_name
             if getattr(self, "_literal_expansion_stack", ()) and not node.metadata.get("local_function"):
                 node.metadata["numeric_literal_source_binding"] = True
+        owned_nodes = self._option_inference_nodes.get(id(symbol))
+        if owned_nodes is not None:
+            owned_nodes.add(id(node))
         self._record_type(node, symbol.type)
         return node
 
@@ -242,12 +259,7 @@ class ExpressionAnalyzerMixin(
         operator = node.value
         operator_name = operator.value if isinstance(operator, TokenOperator) else str(operator)
         operator_name = operator_name.lower()
-        if (
-            operator_name in {"/", "//", "%"}
-            and right.type in {ASTType.INTEGER_LITERAL, ASTType.FLOAT_LITERAL}
-            and float(str(right.value).replace("_", "")) == 0
-        ):
-            self._raise_error("Division by zero", node, TypeMismatchError)
+        self._validate_literal_divisor(operator_name, right, node)
         result_type = self._binary_result(operator_name, left_type, right_type, node)
         result = ASTNode(
             type=ASTType.BINARY_EXPRESSION,
@@ -258,6 +270,17 @@ class ExpressionAnalyzerMixin(
         self._record_type(node, result_type)
         self._record_type(result, result_type)
         return result
+
+    def _validate_literal_divisor(self, operator: str, divisor: ASTNode, node: ASTNode) -> None:
+        if operator not in {"/", "//", "%"}:
+            return
+        value = (
+            float(str(divisor.value).replace("_", ""))
+            if divisor.type == ASTType.FLOAT_LITERAL
+            else signed_integer_literal(divisor)
+        )
+        if value == 0:
+            self._raise_error("Division by zero", node, TypeMismatchError)
 
     def _visit_ChainedComparisonExpression(self, node: ASTNode) -> ASTNode:
         previous_expected = self._expected_expression_type
@@ -275,7 +298,7 @@ class ExpressionAnalyzerMixin(
                 if before is not None:
                     for symbol, original in zip(variables, before, strict=True):
                         if continuation is False or symbol.compile_time_integer != original:
-                            symbol.compile_time_integer = original if continuation is False else None
+                            self._set_compile_time_integer(symbol, original if continuation is False else None)
                 if index:
                     comparison = self._known_ordered_comparison(previous, current, node.value[index - 1])  # type: ignore[attr-defined]
                     continuation = (
@@ -317,13 +340,17 @@ class ExpressionAnalyzerMixin(
             if left != right and not (left == COMPLEX and right in numeric or right == COMPLEX and left in numeric):
                 self._raise_error(f"Cannot compare {left} with {right}", node, TypeMismatchError, code="E0300")
             return BOOL
-        if operator == "in":
-            if not self._is_membership(left, right):
+        if operator in MEMBERSHIP_OPERATORS:
+            if not membership_targets(left, right):
                 self._raise_error(
                     f"Cannot check membership of {left} in {right}", node, TypeMismatchError, code="E0300"
                 )
             return BOOL
-        if operator in {"is", "is not"}:
+        if operator in IDENTITY_OPERATORS:
+            if not supports_identity(left, right):
+                self._raise_error(
+                    f"Cannot compare identity of {left} with {right}", node, TypeMismatchError, code="E0300"
+                )
             return BOOL
         if operator in {"<", "<=", ">", ">="}:
             if left != right or left not in integers | {FLOAT32, FLOAT64}:
@@ -371,19 +398,6 @@ class ExpressionAnalyzerMixin(
             if left == INT64:
                 return FLOAT64
         return left
-
-    def _is_membership(self, item: SemanticType, container: SemanticType) -> bool:
-        from src.analyzer.types import ArrayType, CollectionType, MapType, RangeType
-
-        if container == STRING:
-            return item == STRING
-        if isinstance(container, (CollectionType, ArrayType)):
-            return can_assign(container.element, item)
-        if isinstance(container, MapType):
-            return can_assign(container.key, item) or can_assign(container.value, item)
-        if isinstance(container, RangeType):
-            return can_assign(container.element, item)
-        return False
 
     def _visit_LogicalExpression(self, node: ASTNode) -> ASTNode:
         return self._visit_BinaryExpression(node)
@@ -438,12 +452,7 @@ class ExpressionAnalyzerMixin(
                     self._raise_error("Cannot initialize an initialized variable with '='", node)
                 if assignment_operator == ":=" and not symbol.is_initialized:
                     self._raise_error("Cannot reassign an uninitialized variable with ':='", node)
-                assigned_type = right_type
-                if assignment_operator not in {"=", ":="}:
-                    if assignment_operator == "**=":
-                        self._raise_error("Compound operator '**=' is not supported", node)
-                    self._binary_result(assignment_operator[:-1], symbol.type, right_type, node)
-                    assigned_type = symbol.type
+                assigned_type = self._compound_assignment_type(assignment_operator, symbol.type, right_type, node)
                 if not self._is_assignable(symbol.type, assigned_type, node):
                     self._raise_error(
                         f"Cannot assign {right_type} to {symbol.type}",
@@ -502,12 +511,8 @@ class ExpressionAnalyzerMixin(
                 if isinstance(receiver_type, GenericType):
                     bindings.update(dict(receiver_type.associated_bindings))
                 attribute_type = self._substitute_type(attribute.type, bindings)
-                if assignment_operator not in {"=", ":="}:
-                    if assignment_operator == "**=":
-                        self._raise_error("Compound operator '**=' is not supported", node)
-                    self._binary_result(assignment_operator[:-1], attribute_type, right_type, node)
-                    right_type = attribute_type
-                if not self._is_assignable(attribute_type, right_type, node):
+                assigned_type = self._compound_assignment_type(assignment_operator, attribute_type, right_type, node)
+                if not self._is_assignable(attribute_type, assigned_type, node):
                     self._raise_error(
                         f"Cannot assign {self._node_type(right)} to {attribute_type}",
                         node,
@@ -547,15 +552,9 @@ class ExpressionAnalyzerMixin(
                         and field_name not in assigned_fields
                     ):
                         self._raise_error(f"Cannot apply '{assignment_operator}' to an uninitialized member", node)
-                    assigned_type = right_type
-                    if assignment_operator not in {"=", ":="}:
-                        if assignment_operator == "**=":
-                            self._raise_error("Compound operator '**=' is not supported", node)
-                        payload_type = (
-                            attribute_type.inner if isinstance(attribute_type, OptionType) else attribute_type
-                        )
-                        self._binary_result(assignment_operator[:-1], payload_type, right_type, node)
-                        assigned_type = attribute_type
+                    assigned_type = self._compound_assignment_type(
+                        assignment_operator, attribute_type, right_type, node
+                    )
                     if not can_assign(attribute_type, assigned_type):
                         self._raise_error(
                             f"Cannot assign {right_type} to {attribute_type}",
@@ -575,11 +574,12 @@ class ExpressionAnalyzerMixin(
         symbol = self.current_scope.lookup(left.value)
         if symbol is None:
             self._raise_error(f"Undefined variable '{left.value}'", left)
+        if not isinstance(symbol, VariableSymbol):
+            self._raise_error(f"Cannot assign to non-variable '{left.value}'", left)
         left.metadata["resolved_symbol"] = symbol
-        if isinstance(symbol, VariableSymbol) and not symbol.is_mutable:
+        if not symbol.is_mutable:
             self._raise_error(f"Cannot assign to constant variable '{left.value}'", left)
-        if isinstance(symbol, VariableSymbol):
-            symbol.reassigned = True
+        symbol.reassigned = True
         self._reject_captured_assignment(str(left.value), left)
         if getattr(symbol, "codegen_name", None) is not None:
             left.metadata["codegen_name"] = symbol.codegen_name
@@ -588,43 +588,43 @@ class ExpressionAnalyzerMixin(
             self._raise_error("Cannot initialize an initialized variable with '='", node)
         if assignment_operator == ":=" and not symbol.is_initialized:
             self._raise_error("Cannot reassign an uninitialized variable with ':='", node)
-        if isinstance(symbol, VariableSymbol):
-            self._track_receiver_aliases([(symbol, right)])
-        right_type = self._node_type(right)
-        if (
-            isinstance(symbol, VariableSymbol)
-            and isinstance(symbol.type, OptionType)
-            and isinstance(symbol.type.inner, UnknownType)
-        ):
+        self._track_receiver_aliases([(symbol, right)])
+        if isinstance(symbol.type, OptionType) and isinstance(symbol.type.inner, UnknownType):
+            original_type = symbol.type
             symbol.type = OptionType(right_type)
-            for node_id, semantic_type in self.node_types.items():
-                if isinstance(semantic_type, OptionType) and isinstance(semantic_type.inner, UnknownType):
+            for node_id in self._option_inference_nodes.pop(id(symbol), ()):
+                if self.node_types.get(node_id) is original_type:
                     self.node_types[node_id] = symbol.type
         self._record_type(left, symbol.type)
-        assigned_type = right_type
-        assignment_operator = node.token.value if node.token is not None else "="
-        if assignment_operator not in {"=", ":="}:
-            if assignment_operator == "**=":
-                self._raise_error("Compound operator '**=' is not supported", node)
-            payload_type = symbol.type.inner if isinstance(symbol.type, OptionType) else symbol.type
-            self._binary_result(assignment_operator[:-1], payload_type, right_type, node)
-            assigned_type = symbol.type
+        assigned_type = self._compound_assignment_type(assignment_operator, symbol.type, right_type, node)
         constant_narrowing = False
         if symbol.type in {INT8, INT32, INT64} and right_type in {INT8, INT32, INT64}:
             number = self._constant_integer(right)
             constant_narrowing = number is not None
             if constant_narrowing:
-                self._validate_literal_range(symbol.type, right, node)
+                self._validate_literal_range(symbol.type, right, node)  # type: ignore[attr-defined]
                 if assignment_operator in {"=", ":="}:
                     constant_narrowing = self._fold_integer(right, symbol.type)
         if not self._is_assignable(symbol.type, assigned_type, node) and not constant_narrowing:
             self._raise_error(f"Cannot assign {right_type} to {symbol.type}", node, TypeMismatchError, code="E0300")
-        if isinstance(symbol, VariableSymbol):
-            symbol.is_initialized = True
-            symbol.compile_time_integer = self._constant_integer(right) if assignment_operator in {"=", ":="} else None
+        symbol.is_initialized = True
+        self._set_compile_time_integer(
+            symbol, self._constant_integer(right) if assignment_operator in {"=", ":="} else None
+        )
         self._record_type(node, symbol.type)
         self._convert_storage(right, symbol.type)
         return node
+
+    def _compound_assignment_type(
+        self, operator: str, target_type: SemanticType, value_type: SemanticType, node: ASTNode
+    ) -> SemanticType:
+        if operator in {"=", ":="}:
+            return value_type
+        if operator == "**=":
+            self._raise_error("Compound operator '**=' is not supported", node)
+        payload_type = target_type.inner if isinstance(target_type, OptionType) else target_type
+        self._binary_result(operator[:-1], payload_type, value_type, node)
+        return target_type
 
     def _visit_CastExpression(self, node: ASTNode) -> ASTNode:
         from src.analyzer.types import can_cast
@@ -792,6 +792,11 @@ class ExpressionAnalyzerMixin(
         types = [self._node_type(argument) for argument in arguments]
 
         if name == "print":
+            argument_type = types[0]
+            if not isinstance(argument_type, JunctionType) and self._validate_print_argument_type(
+                argument_type, arguments[0]
+            ):
+                node.metadata["deferred_print_argument_type"] = argument_type
             return
         if name == "len":
             if types and not isinstance(types[0], (ArrayType, CollectionType, MapType)) and types[0] != STRING:
@@ -801,8 +806,6 @@ class ExpressionAnalyzerMixin(
             for argument, argument_type in zip(arguments, types):
                 if argument_type != INT32:
                     self._raise_error(f"range expects int32 arguments, got {argument_type}", argument)
-            if len(arguments) == 3 and arguments[2].type == ASTType.INTEGER_LITERAL and int(arguments[2].value) == 0:
-                self._raise_error("range step cannot be zero", arguments[2])
             return
         if name == "abs":
             if types and types[0] not in NUMERIC_TYPES - {COMPLEX}:
@@ -813,6 +816,22 @@ class ExpressionAnalyzerMixin(
                 self._raise_error(f"{name} expects numeric arguments", node)
             if len(types) == 2 and types[0] != types[1]:
                 self._raise_error(f"{name} expects arguments with the same type", node)
+
+    def _validate_print_argument_type(self, argument_type: SemanticType, node: ASTNode) -> bool:
+        """Check a print argument, or return True when its type depends on specialization."""
+        if isinstance(argument_type, UnknownType) or is_printable(argument_type):
+            return False
+        if self._contains_type_parameter(argument_type) or self._unbound_associated_type(argument_type) is not None:
+            return True
+        if isinstance(argument_type, JunctionType):
+            if self._junction_printable(argument_type):  # type: ignore[attr-defined]
+                return False
+            self._raise_error(
+                f"print does not support junction member type in '{argument_type}'", node, TypeMismatchError
+            )
+        self._raise_error(
+            f"print does not support argument type '{argument_type}'", node, TypeMismatchError, code="E0307"
+        )
 
     def _resolves_to_receiver(self, name: object) -> bool:
         """Check whether a referenced local is an alias of the current receiver."""

@@ -120,6 +120,7 @@ class AnalyzerBase(NodeVisitor):
         self.diagnostics: list[SemanticError] = []
         self._function_return_types: list[SemanticType] = []
         self._function_body_stack: list[ASTNode] = []
+        self._function_integer_snapshot: tuple[SymbolTable, dict[int, tuple[VariableSymbol, int | None]]] | None = None
         self._callable_binding_bodies: dict[int, ASTNode] = {}
         self._current_function_name: str | None = None
         self._main_returns_status = False
@@ -135,12 +136,16 @@ class AnalyzerBase(NodeVisitor):
         self._predeclared_imports: set[int] = set()
         self._type_parameters: list[dict[str, TypeParameterType]] = []
         self._expected_expression_type: SemanticType | None = None
+        self._option_inference_nodes: dict[int, set[int]] = {}
         self._protocol_self_type: SemanticType | None = None
         self._protocol_associated_types: tuple[str, ...] = ()
         self._top_level_compile_time_values: dict[str, int] = {}
         self._signature_constants: dict[str, int] | None = None
         self._deferred_generic_collection_checks: list[tuple[ASTNode, dict[str, SemanticType], ASTNode]] = []
         self._deferred_generic_class_checks: list[tuple[ClassSymbol, dict[str, SemanticType], ASTNode]] = []
+        self._deferred_generic_class_annotations: dict[
+            tuple[int, tuple[SemanticType, ...]], tuple[ClassSymbol, dict[str, SemanticType], ASTNode]
+        ] = {}
         self._effect_operations: dict[str, dict[str, tuple[tuple[SemanticType, ...], SemanticType]]] = {}
         self._effect_handlers: list[dict[str, set[str]]] = []
         self._effect_clauses: list[tuple[SemanticType, SemanticType]] = []
@@ -317,9 +322,12 @@ class AnalyzerBase(NodeVisitor):
                     self._validate_complex_collection_types(self._substitute_type(body_type, body_bindings), call_node)
                 if (check := body_node.metadata.get("deferred_element_check")) is not None:
                     method, element = check
-                    element = self._substitute_type(element, body_bindings)
+                    element = self._substitute_type(element, body_bindings)  # type: ignore[attr-defined]
                     if not isinstance(element, TypeParameterType):
-                        self._check_member_element(method, element, call_node)
+                        self._check_member_element(method, element, call_node)  # type: ignore[attr-defined]
+                print_type = body_node.metadata.get("deferred_print_argument_type")
+                if print_type is not None:
+                    self._validate_print_argument_type(self._substitute_type(print_type, body_bindings), call_node)  # type: ignore[attr-defined]
                 if body_node.type == ASTType.CALL_EXPRESSION or (
                     body_node.type in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}
                     and isinstance(body_node.metadata.get("resolved_symbol"), FunctionSymbol)
@@ -328,7 +336,15 @@ class AnalyzerBase(NodeVisitor):
                     type_arguments = tuple(body_node.metadata.get("resolved_type_arguments", ()))
                     target_declaration = getattr(target, "declaration", None)
                     target_parameters = getattr(target, "type_parameters", ())
-                    if isinstance(target_declaration, ASTNode) and type_arguments:
+                    nested_bindings = None
+                    method_body = body_node.metadata.get("specialized_method_body")
+                    if method_body is not None:
+                        target_declaration, method_bindings = method_body
+                        nested_bindings = {
+                            name: self._substitute_type(kind, body_bindings)  # type: ignore[attr-defined]
+                            for name, kind in method_bindings.items()
+                        }
+                    elif isinstance(target_declaration, ASTNode) and type_arguments:
                         nested_bindings = {
                             name: value for name, value in body_bindings.items() if name not in target_parameters
                         }
@@ -336,6 +352,7 @@ class AnalyzerBase(NodeVisitor):
                             self._substitute_type(argument, body_bindings) for argument in type_arguments
                         )
                         nested_bindings.update(zip(target_parameters, concrete_arguments, strict=True))
+                    if nested_bindings is not None and isinstance(target_declaration, ASTNode):
                         signature = body_node.metadata.get("specialized_signature")
                         if isinstance(signature, FunctionType):
                             specialized_signature = self._substitute_type(signature, body_bindings)
@@ -674,8 +691,12 @@ class AnalyzerBase(NodeVisitor):
             for argument, argument_node in zip(args, positional_nodes, strict=True):
                 if isinstance(argument, UnknownType) and argument_node.type == ASTType.IDENTIFIER:
                     self._raise_error(f"Unknown type '{argument_node.value}'", argument_node)
-            self._validate_type_parameter_bounds(symbol, dict(zip(symbol.type_parameters, args, strict=True)), node)
-            return GenericType(symbol.type, args, named_associated)
+            bindings = dict(zip(symbol.type_parameters, args, strict=True))
+            self._validate_type_parameter_bounds(symbol, bindings, node)
+            result = GenericType(symbol.type, args, named_associated)
+            if not self._contains_type_parameter(result) and not self._contains_unknown(result):
+                self._deferred_generic_class_annotations.setdefault((id(symbol), args), (symbol, bindings, node))
+            return result
         if isinstance(symbol, ProtocolSymbol):
             expected = len(symbol.type_parameters)
             if len(args) != expected:
@@ -1307,6 +1328,17 @@ class AnalyzerBase(NodeVisitor):
     def _leave_scope(self, previous_scope: SymbolTable) -> None:
         self.current_scope = previous_scope
 
+    def _set_compile_time_integer(self, symbol: VariableSymbol, value: int | None) -> None:
+        original = symbol.compile_time_integer
+        if original == value:
+            return
+        if self._function_integer_snapshot is not None:
+            scope, writes = self._function_integer_snapshot
+            identity = id(symbol)
+            if identity not in writes and scope.contains_variable(symbol):
+                writes[identity] = (symbol, original)
+        symbol.compile_time_integer = value
+
     def _finish(self) -> AnalysisResult:
         if self.diagnostics:
             raise SemanticExceptionGroup("Semantic analysis errors occurred", self.diagnostics)
@@ -1321,7 +1353,13 @@ class AnalyzerBase(NodeVisitor):
     def analyze(self) -> AnalysisResult:
         for node in self._ast.get("body", []):
             self._safe_visit(node)
-        for symbol, bindings, call_node in self._deferred_generic_class_checks:
+        constructed = {
+            (id(symbol), tuple(bindings.values())) for symbol, bindings, _ in self._deferred_generic_class_checks
+        }
+        annotation_checks = (
+            request for key, request in self._deferred_generic_class_annotations.items() if key not in constructed
+        )
+        for symbol, bindings, call_node in (*self._deferred_generic_class_checks, *annotation_checks):
             try:
                 self._validate_specialized_generic_class(symbol, bindings, call_node)
             except SemanticError as error:

@@ -47,7 +47,7 @@ class DestructuringAnalyzerMixin:
         self._merge_optional_constructor_fields(constructor_fields)
         for symbol, original in zip(variables, before, strict=True):
             if symbol.compile_time_integer != original:
-                symbol.compile_time_integer = None
+                self._set_compile_time_integer(symbol, None)
         member_type = self._node_type(access)
         node.metadata["safe_member_access"] = access
         self._record_type(node, member_type if isinstance(member_type, OptionType) else OptionType(member_type))
@@ -89,7 +89,7 @@ class DestructuringAnalyzerMixin:
                     self._merge_optional_constructor_fields(fields)
                     for symbol, original in zip(variables, before, strict=True):
                         if symbol.compile_time_integer != original:
-                            symbol.compile_time_integer = None
+                            self._set_compile_time_integer(symbol, None)
                     if not self._is_assignable(kind, self._node_type(right), right):
                         self._raise_error("Fallback type of ?? must match Option payload", right, TypeMismatchError)
                     self._convert_storage(right, kind)
@@ -278,7 +278,7 @@ class DestructuringAnalyzerMixin:
         self._track_destructured_receivers(targets, pattern, value)
         for name, symbol in targets:
             symbol.reassigned = True
-            symbol.compile_time_integer = constants.get(name)
+            self._set_compile_time_integer(symbol, constants.get(name))
 
     def _contextualize_assignment_literals(self: SemanticAnalyzer, pattern: ASTNode, value: ASTNode) -> None:  # type: ignore[misc]
         if pattern.type == ASTType.TUPLE_PATTERN and value.type == ASTType.TUPLE_LITERAL:

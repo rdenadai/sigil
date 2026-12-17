@@ -1,20 +1,11 @@
 # Collections
 
-List literals support spread from lists: `[first, ...more, last]` creates a new
-list, evaluating and copying each contribution from left to right. Spread
-sources must have compatible element types. Compatible elements can be
-converted, such as when spreading `list[int32]` and `list[int64]` into the
-same literal or into an annotated `list[int64]`. See
-[SEP-033](../../proposals/033-surface-ergonomics.md) and
-[`18-destructuring.sl`](../../examples/02-intermediate/18-destructuring.sl).
-
 **Status: implemented.** See [SEP-009](../../proposals/009-collections.md).
 
-Sigil provides lists, fixed-size arrays, tuples, sets, and maps. Collection
-element types are explicit or inferred from their values. Collections can be
-nested and can be iterated with `for`.
-
-Fixed and variadic tuples containing `complex` support native lowering.
+Choose a collection based on how the program finds an item: by position in a
+list, by key in a map, or by membership in a set. Use an array when the length
+belongs in the type or a tuple when positions can hold different types. Sigil
+can infer element types from values, and collections can hold other collections.
 
 | Collection | Shape | Typical literal |
 |---|---|---|
@@ -24,17 +15,32 @@ Fixed and variadic tuples containing `complex` support native lowering.
 | Set | Unique values | `{1, 2, 3}` with `set[int32]` |
 | Map | Key/value association | `{1: 'one'}` with `map[int32, string]` |
 
+Empty collection literals usually need annotations. For example, `{}` has no
+elements to tell the compiler whether you want a set or a map. Map keys and
+set elements must be hashable; records can be keys when their fields are
+hashable.
+
+## Look Up a Position or a Key
+
 ```sigil
 fn main() -> None:
-    let numbers: list[int32] = [1, 2, 3]
-    for number in numbers:
-        print(number)
+    let values: list[int32] = [7]
+    values.append(35)
+    let counts: map[int32, int32] = {1: 10}
+    counts.set(2, 20)
+    print(values.get(0))
+    print(values.get(1))
+    print(counts.get(2, 0))
 ```
 
-Use `array` when length is part of the type. Empty collection literals usually
-need annotations because `{}` can represent a set or map. Map keys and set
-values must satisfy the current hashability rules; records can be keys when
-their fields are hashable.
+These calls print `7`, `35`, and `20` on separate lines. `append` adds `35` at
+position 1, because the first list position is 0. The map call uses `2` as a
+key; the second argument, `0`, is the value to return if the key is missing.
+
+See [`08a-collection-operations.sl`](../../examples/02-intermediate/08a-collection-operations.sl)
+for both operations, or the
+[temperature series](../temperature-monitor.md#2-filter-a-series) to build a
+new list from a filter.
 
 ## Current Operations
 
@@ -123,31 +129,31 @@ number. Convert each key with an explicit cast, such as `float64(key)`.
 
 ## Printing and Iteration
 
-`print` supports homogeneous primitive collections for numeric, boolean, byte,
-character, and string values. Supported map forms include homogeneous numeric
-and boolean maps plus `map[string, int32]` and `map[int32, string]`. Heterogeneous
-aggregate formatting is still incomplete.
+`print` accepts arrays, lists, sets, maps and tuples, nested to any depth, when
+the innermost values are numbers, booleans, characters or strings. For example,
+`map[string, list[int32]]` prints as `{a: [1, 2]}`. A collection of records,
+classes, options or results does not compile in a `print`.
+Fixed and variadic tuples containing `complex` support native lowering.
 
 Arrays, lists, and sets can be consumed by `for`; arrays also support
 `iter(array)`. Ranges and strings have their own iteration rules; maps support
 `iter(map)` and yield immutable entries. The runtime manages collection values across aliases and returns, but source-level
 `linear`, `affine`, regions, moves, and borrow syntax are not available.
 
-```sigil
-fn main() -> int32:
-    let values: list[int32] = [7]
-    values.append(35)
-    let counts: map[int32, int32] = {1: 10}
-    counts.set(2, 20)
-    let total = values.get(0) + values.get(1)
-    return total + counts.get(1, 0) - 10
-```
+See [`08c-collection-lifetimes.sl`](../../examples/02-intermediate/08c-collection-lifetimes.sl)
+for aliases and returned collections, and
+[`08-collections.sl`](../../examples/02-intermediate/08-collections.sl)
+for examples of each collection literal.
 
-See the focused runnable programs
-[`08a-collection-operations.sl`](../../examples/02-intermediate/08a-collection-operations.sl)
-and [`08c-collection-lifetimes.sl`](../../examples/02-intermediate/08c-collection-lifetimes.sl),
-as well as the original type-shape corpus
-[`08-collections.sl`](../../examples/02-intermediate/08-collections.sl).
+## Combine Lists
+
+List spread inserts the elements of another list instead of adding that list
+as one nested element. In `[first, ...more, last]`, Sigil evaluates and copies
+each contribution into the new list from left to right. Spread sources must
+have compatible element types, such as `list[int32]` and `list[int64]` in a
+`list[int64]` destination. See
+[SEP-033](../../proposals/033-surface-ergonomics.md) and
+[`18-destructuring.sl`](../../examples/02-intermediate/18-destructuring.sl).
 
 ## Ownership Direction
 

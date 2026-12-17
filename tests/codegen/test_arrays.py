@@ -34,7 +34,7 @@ def test_codegen_releases_temporary_array_after_print() -> None:
     analysis = SemanticAnalyzer(Parser(tokens).parse()).analyze()
     ir_text = CodeGenerator(analysis).generate()
 
-    print_call = ir_text.index('call void @"sigil_print_i32_array"')
+    print_call = ir_text.index('call void @".sigil.print.array[int32, 3]"')
     release_call = ir_text.index('call void @"sigil_array_release"', print_call)
     assert print_call < release_call
 

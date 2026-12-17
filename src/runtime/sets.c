@@ -1,8 +1,6 @@
 #include "lists_internal.h"
 
-#include <inttypes.h>
 #include <stdbool.h>
-#include <stdio.h>
 
 struct sigil_set {
     uint64_t refcount;
@@ -131,72 +129,6 @@ void sigil_set_release(sigil_set *set) {
 uint64_t sigil_set_len(const sigil_set *set) { return set == NULL ? 0 : sigil_list_len(set->list); }
 uint64_t sigil_set_version(const sigil_set *set) { return set == NULL ? 0 : sigil_list_version(set->list); }
 
-void sigil_print_i32_set(const sigil_set *set) {
-    if (set == NULL) {
-        puts("{}");
-        return;
-    }
-    putchar('{');
-    for (uint64_t index = 0; index < set->list->length; ++index) {
-        if (index != 0) printf(", ");
-        printf("%" PRId32, *(int32_t *)sigil_list_at(set->list, index));
-    }
-    puts("}");
-}
-
-void sigil_print_f64_set(const sigil_set *set) {
-    if (set == NULL) {
-        puts("{}");
-        return;
-    }
-    putchar('{');
-    for (uint64_t index = 0; index < set->list->length; ++index) {
-        if (index != 0) printf(", ");
-        printf("%g", *(double *)sigil_list_at(set->list, index));
-    }
-    puts("}");
-}
-
-void sigil_print_i64_set(const sigil_set *set) {
-    if (set == NULL) {
-        puts("{}");
-        return;
-    }
-    putchar('{');
-    for (uint64_t index = 0; index < set->list->length; ++index) {
-        if (index != 0) printf(", ");
-        printf("%" PRId64, *(int64_t *)sigil_list_at(set->list, index));
-    }
-    puts("}");
-}
-
-void sigil_print_bool_set(const sigil_set *set) {
-    if (set == NULL) {
-        puts("{}");
-        return;
-    }
-    putchar('{');
-    for (uint64_t index = 0; index < set->list->length; ++index) {
-        if (index != 0) printf(", ");
-        printf("%s", *(uint8_t *)sigil_list_at(set->list, index) ? "true" : "false");
-    }
-    puts("}");
-}
-
-void sigil_print_string_set(const sigil_set *set) {
-    if (set == NULL) {
-        puts("{}");
-        return;
-    }
-    putchar('{');
-    for (uint64_t index = 0; index < set->list->length; ++index) {
-        if (index != 0) printf(", ");
-        sigil_string *value = *(sigil_string **)sigil_list_at(set->list, index);
-        sigil_print_string_value(value);
-    }
-    puts("}");
-}
-
 uint8_t sigil_set_get(const sigil_set *set, uint64_t index, void *destination) {
     return set == NULL ? 0 : sigil_list_get(set->list, index, destination);
 }
@@ -272,6 +204,12 @@ uint64_t sigil_set_hash(const sigil_set *set) {
         hash += value ^ (value >> 29);
     }
     return hash ^ set->list->length;
+}
+
+void sigil_print_set(const sigil_set *set, sigil_value_printer print) {
+    const sigil_list *list = set == NULL ? NULL : set->list;
+    sigil_print_items('{', '}', list == NULL ? NULL : list->data, list == NULL ? 0 : list->length,
+                      list == NULL ? 0 : list->ops.size, print);
 }
 
 uint8_t sigil_set_add(sigil_set *set, const void *value) {

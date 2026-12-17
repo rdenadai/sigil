@@ -128,6 +128,8 @@ class CastCodegenMixin:
         if target_type == STRING:
             return self._cast_to_string(source, node)
         if target_type == CHAR:
+            if self._node_semantic_type(node.children[0]) == CHAR:  # type: ignore[attr-defined]
+                return source
             runtime = self.module.globals.get("sigil_string_to_scalar") or ir.Function(
                 self.module,
                 ir.FunctionType(ir.IntType(8), (ir.IntType(8).as_pointer(), ir.IntType(32).as_pointer())),

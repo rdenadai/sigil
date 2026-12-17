@@ -16,7 +16,9 @@
 ## Language Documentation
 
 The user-facing reference is organized by feature complexity in
-[`docs/lang/`](docs/lang/README.md). Runnable examples live in
+the [language guide](docs/lang/README.md). To see how the features fit
+together, [build a temperature monitor](docs/lang/temperature-monitor.md)
+in three runnable stages. More standalone examples live in
 [`docs/examples/`](docs/examples/README.md); future, partial, reserved, and
 rejected features live in [`docs/proposals/`](docs/proposals/README.md),
 indexed in the [proposal index](docs/proposals/README.md#sep-index).
@@ -97,15 +99,23 @@ The Sigil compiler is built with a modular architecture, following a classic mul
 ## How to Run
 
 Use the [`bin/sigilc`](bin/sigilc) wrapper, or `uv run python -m src.main`
-directly. Examples live in `docs/examples/`; build artifacts land in
-`build/`. Paths in the CLI are resolved relative to the repo root, so the
-same command works from any subdir.
+directly. The wrapper runs from the checkout root; direct invocation resolves
+relative source paths from the current directory. Build artifacts default to
+`build/` next to the source file. A relative `--build-dir` also resolves from
+the source file's directory. On POSIX, native builds reuse C runtime objects
+in `.sigil-runtime/` inside the build directory.
+
+See the [example index](docs/examples/README.md) for runnable examples and
+examples that demonstrate reserved syntax.
 
 **Compile:**
 
 ```sh
 bin/sigilc docs/examples/01-basics/02-variables.sl
 ```
+
+Add `--verbose` when compiling to print tokens, AST, semantic analysis, and
+LLVM IR to stdout.
 
 **Compile and run:**
 
@@ -115,10 +125,9 @@ bin/sigilc docs/examples/01-basics/02-variables.sl --run
 
 **Compile with optimizations:**
 
-To enable LLVM optimizations at the `-O3` level, use the `--optimize` flag.
-This flag is experimental and currently only effective once code generation
-produces real LLVM IR; other optimization levels are not available. `--optm`
-is kept as a temporary alias.
+The experimental `--optimize` flag runs LLVM optimizations at `-O3` and saves
+textual LLVM IR as `<name>_opt.ll` in the build directory. `--optm` is kept as
+a temporary alias.
 
 ```sh
 bin/sigilc docs/examples/01-basics/02-variables.sl --optimize --run

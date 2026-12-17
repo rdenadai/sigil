@@ -67,6 +67,16 @@ static uint8_t sigil_map_key_equals(const sigil_map *map, uint64_t index, const 
     return map->key_ops.equals != NULL ? map->key_ops.equals(stored, key) : memcmp(stored, key, (size_t)map->key_ops.size) == 0;
 }
 
+uint8_t sigil_map_value_contains(const sigil_map *map, const void *value) {
+    if (map == NULL || value == NULL) return 0;
+    for (uint64_t index = 0; index < map->length; ++index) {
+        const void *stored = sigil_map_at(map->values, index, &map->value_ops);
+        if (map->value_ops.equals != NULL ? map->value_ops.equals(stored, value)
+                                           : memcmp(stored, value, (size_t)map->value_ops.size) == 0) return 1;
+    }
+    return 0;
+}
+
 uint64_t sigil_map_hash(const sigil_map *map) {
     if (map == NULL) return 0;
     uint64_t hash = 0;
@@ -236,96 +246,6 @@ void sigil_map_release(sigil_map *map) {
 uint64_t sigil_map_len(const sigil_map *map) { return map == NULL ? 0 : map->length; }
 uint64_t sigil_map_version(const sigil_map *map) { return map == NULL ? 0 : map->mutation_version; }
 
-void sigil_print_i32_map(const sigil_map *map) {
-    if (map == NULL) {
-        puts("{}");
-        return;
-    }
-    putchar('{');
-    for (uint64_t index = 0; index < map->length; ++index) {
-        if (index != 0) printf(", ");
-        printf("%" PRId32 ": %" PRId32,
-               *(int32_t *)sigil_map_at(map->keys, index, &map->key_ops),
-               *(int32_t *)sigil_map_at(map->values, index, &map->value_ops));
-    }
-    puts("}");
-}
-
-void sigil_print_i64_map(const sigil_map *map) {
-    if (map == NULL) {
-        puts("{}");
-        return;
-    }
-    putchar('{');
-    for (uint64_t index = 0; index < map->length; ++index) {
-        if (index != 0) printf(", ");
-        printf("%" PRId64 ": %" PRId64,
-               *(int64_t *)sigil_map_at(map->keys, index, &map->key_ops),
-               *(int64_t *)sigil_map_at(map->values, index, &map->value_ops));
-    }
-    puts("}");
-}
-
-void sigil_print_f64_map(const sigil_map *map) {
-    if (map == NULL) {
-        puts("{}");
-        return;
-    }
-    putchar('{');
-    for (uint64_t index = 0; index < map->length; ++index) {
-        if (index != 0) printf(", ");
-        printf("%g: %g",
-               *(double *)sigil_map_at(map->keys, index, &map->key_ops),
-               *(double *)sigil_map_at(map->values, index, &map->value_ops));
-    }
-    puts("}");
-}
-
-void sigil_print_bool_map(const sigil_map *map) {
-    if (map == NULL) {
-        puts("{}");
-        return;
-    }
-    putchar('{');
-    for (uint64_t index = 0; index < map->length; ++index) {
-        if (index != 0) printf(", ");
-        const uint8_t *key = sigil_map_at(map->keys, index, &map->key_ops);
-        const uint8_t *value = sigil_map_at(map->values, index, &map->value_ops);
-        printf("%s: %s", *key ? "true" : "false", *value ? "true" : "false");
-    }
-    puts("}");
-}
-
-void sigil_print_string_i32_map(const sigil_map *map) {
-    if (map == NULL) {
-        puts("{}");
-        return;
-    }
-    putchar('{');
-    for (uint64_t index = 0; index < map->length; ++index) {
-        if (index != 0) printf(", ");
-        sigil_string *key = *(sigil_string **)sigil_map_at(map->keys, index, &map->key_ops);
-        sigil_print_string_value(key);
-        printf(": %" PRId32, *(int32_t *)sigil_map_at(map->values, index, &map->value_ops));
-    }
-    puts("}");
-}
-
-void sigil_print_i32_string_map(const sigil_map *map) {
-    if (map == NULL) {
-        puts("{}");
-        return;
-    }
-    putchar('{');
-    for (uint64_t index = 0; index < map->length; ++index) {
-        if (index != 0) printf(", ");
-        sigil_string *value = *(sigil_string **)sigil_map_at(map->values, index, &map->value_ops);
-        printf("%" PRId32 ": ", *(int32_t *)sigil_map_at(map->keys, index, &map->key_ops));
-        sigil_print_string_value(value);
-    }
-    puts("}");
-}
-
 uint8_t sigil_map_iterator_get(const sigil_map *map, uint64_t index, void *destination, uint64_t key_offset,
                                uint64_t value_offset) {
     if (map == NULL || destination == NULL || index >= map->length) return 0;
@@ -339,6 +259,13 @@ uint8_t sigil_map_iterator_get(const sigil_map *map, uint64_t index, void *desti
     if (map->key_ops.retain != NULL && !map->key_ops.copy_owns) map->key_ops.retain(entry + key_offset);
     if (map->value_ops.retain != NULL && !map->value_ops.copy_owns) map->value_ops.retain(entry + value_offset);
     return 1;
+}
+
+uint8_t sigil_map_key_contains(const sigil_map *map, const void *key) {
+    if (map == NULL || key == NULL) return 0;
+    uint8_t found;
+    sigil_map_slot(map, key, &found);
+    return found;
 }
 
 uint8_t sigil_map_get(const sigil_map *map, const void *key, void *value_destination) {
@@ -452,6 +379,17 @@ uint8_t sigil_map_freeze(sigil_map *map) {
     }
     map->frozen = 1;
     return 1;
+}
+
+void sigil_print_map(const sigil_map *map, sigil_value_printer print_key, sigil_value_printer print_value) {
+    putchar('{');
+    for (uint64_t index = 0; map != NULL && index < map->length; ++index) {
+        if (index != 0) fputs(", ", stdout);
+        print_key(sigil_map_at(map->keys, index, &map->key_ops));
+        fputs(": ", stdout);
+        print_value(sigil_map_at(map->values, index, &map->value_ops));
+    }
+    putchar('}');
 }
 
 uint8_t sigil_map_contains(const sigil_map *map, const void *key) {
