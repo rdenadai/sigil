@@ -197,6 +197,7 @@ class CodegenBase:
                 self._decorator_declaration_indices[id(declaration)] = len(self._decorator_declaration_indices)
             body.append(declaration)
         self._ast["body"] = body
+        self._cps_hoist_clause_resumes(body)  # type: ignore[attr-defined]
         self._generic_specialization_index = None
         self._effect_function_sources = {
             node.value.name: node for node in body if node.type == ASTType.FUNCTION_DECLARATION
