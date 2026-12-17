@@ -1,5 +1,6 @@
 """Composed expression lowering mixin."""
 
+from src.codegen.expressions.builtin_members import BuiltinMemberCodegenMixin
 from src.codegen.expressions.builtins import BuiltinsCodegenMixin
 from src.codegen.expressions.calls import CallsCodegenMixin
 from src.codegen.expressions.core import CoreCodegenMixin
@@ -18,6 +19,7 @@ class ExpressionCodegenMixin(
     MatchCodegenMixin,
     ResultCodegenMixin,
     CallsCodegenMixin,
+    BuiltinMemberCodegenMixin,
     OperatorsCodegenMixin,
     LambdasCodegenMixin,
     BuiltinsCodegenMixin,
