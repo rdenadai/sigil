@@ -284,3 +284,48 @@ fn main() -> None:
 """,
         "true\nfalse\ntrue\n4\n",
     )
+
+
+def test_narrow_union_converts_to_a_wider_union(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        DECLARATIONS
+        + """fn widen(value: Union[int32, string, Point]) -> (Union[int32, string, Point]):
+    return value
+
+fn narrow(n: int32) -> (Union[int32, string, Point]):
+    return make(n)
+
+record Shape:
+    at: Union[int32, string, Point]
+
+class Holder:
+    value: Union[int32, string, Point]
+
+    fn new(value: Union[int32, string, Point]):
+        self.value = value
+
+fn main() -> None:
+    let text: Union[int32, string] = `t{1}`
+    let wide_text: Union[int32, string, bool] = text
+    let same_text: Union[int32, string, bool] = 't1'
+    print(wide_text == same_text)
+    let point = make(1)
+    let wide: Union[int32, string, Point] = point
+    let copy = wide
+    wide := make(-2)
+    wide := point
+    print(widen(point) == copy)
+    print(narrow(2) == widen(make(2)))
+    let shapes = [Shape { at: point }, Shape { at: make(2) }]
+    let holder = Holder(make(3))
+    let items: list[Union[int32, string, Point]] = []
+    items.append(point)
+    items.append(make(4))
+    let named: map[string, Union[int32, string, Point]] = {}
+    named.set(`a`, point)
+    named.set(`b`, make(5))
+    print(len(shapes) + len(items) + len(named))
+""",
+        "true\ntrue\ntrue\n6\n",
+    )

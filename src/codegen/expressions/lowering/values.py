@@ -92,6 +92,17 @@ def emit_option(
 
 def emit_union(codegen: CoreCodegenMixin, node: ASTNode, semantic_type: UnionType, llvm_type: ir.Type) -> ir.Value:
     source_type = codegen._node_semantic_type(node)
+    if isinstance(source_type, UnionType):
+        # The conversion returns its own reference, so release an owned source.
+        source = codegen._emit_expression(node)
+        result = codegen._prepare_destructuring_assignment_value(source, source_type, semantic_type)  # type: ignore[attr-defined]
+        if node.metadata.get("owned_typeops_result"):
+            codegen._release_expression_temporary(source, source_type)  # type: ignore[attr-defined]
+        elif not codegen._junction_expression_is_borrowed(node):  # type: ignore[attr-defined]
+            codegen._release_managed(source, source_type)  # type: ignore[attr-defined]
+        node.metadata["owned_typeops_result"] = True
+        codegen._track_expression_temporary(result, semantic_type)  # type: ignore[attr-defined]
+        return result
     actual_type = union_member_for_value(source_type, semantic_type)
     if actual_type is None:
         raise codegen._error("Union literal does not match any member")
