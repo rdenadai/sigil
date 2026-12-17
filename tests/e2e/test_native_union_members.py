@@ -491,3 +491,43 @@ def test_mixed_literals_widen_members_and_unions(tmp_path: Path) -> None:
 """,
         "10\n2\n2\ntrue\ntrue\n",
     )
+
+
+def test_union_annotations_without_parentheses(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """record Tagged:
+    at: Union[int32, string]
+
+class Box:
+    value: Union[int32, string]
+
+    fn new(value: Union[int32, string]):
+        self.value = value
+
+    fn get(self) -> Union[int32, string]:
+        return self.value
+
+protocol Named:
+    fn name(self) -> Union[int32, string]
+
+fn pick(x: int32) -> Union[int32, string]:
+    if x > 0:
+        return `p{x}`
+    return x
+
+fn same[T](x: T) -> Union[T, string]:
+    return x
+
+fn main() -> None:
+    let echo = lambda x: Union[int32, string] -> Union[int32, string] => x
+    let items: list[Union[int32, string]] = [pick(1), pick(0)]
+    print(pick(1) == 'p1')
+    print(Box(pick(2)).get() == 'p2')
+    print(same[int32](3) == 3)
+    print(echo(4) == 4)
+    print(Tagged { at: pick(5) }.at == pick(5))
+    print(len(items))
+""",
+        "true\ntrue\ntrue\ntrue\ntrue\n2\n",
+    )
