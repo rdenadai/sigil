@@ -73,6 +73,40 @@ def test_nested_union_annotation_names_the_flat_union() -> None:
     )
 
 
+@pytest.mark.parametrize(
+    "statement",
+    (
+        "let value: Union[int32, None] = None",
+        "let values = [1, None]",
+        "let values = {'a': None, 'b': 1}",
+        "let value = match 2:\n                    0 => None\n                    _ => 1",
+    ),
+)
+def test_union_rejects_a_none_member(statement: str) -> None:
+    with pytest.raises(ExceptionGroup) as error:
+        analyze(
+            f"""
+            fn main() -> None:
+                {statement}
+            """
+        )
+    assert any("Union cannot include None" in str(item) for item in error.value.exceptions)
+
+
+def test_declared_option_elements_accept_none() -> None:
+    analyze(
+        """
+        fn pick(n: int32) -> Option[int32]:
+            return match n:
+                0 => None
+                _ => n
+        fn main() -> None:
+            let values: list[Option[int32]] = [1, None]
+            let named: map[string, Option[int32]] = {'a': None, 'b': 1}
+        """
+    )
+
+
 def test_range_rejects_non_integer_bound() -> None:
     with pytest.raises(ExceptionGroup) as error:
         analyze(
