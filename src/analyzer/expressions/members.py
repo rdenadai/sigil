@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from src.analyzer.expressions.builtin_members import BuiltinMemberAnalyzerMixin
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.symbols import (
     ClassSymbol,
@@ -15,17 +16,9 @@ from src.analyzer.symbols import (
     qualified_codegen_name,
 )
 from src.analyzer.types import (
-    BOOL,
-    INT64,
-    NONE,
-    ArrayType,
-    ClassType,
     EntryType,
-    FunctionType,
     GenericType,
     JunctionType,
-    MapType,
-    PrimitiveType,
     ProtocolType,
     RecordType,
     SemanticType,
@@ -35,7 +28,7 @@ from src.analyzer.types import (
 from src.parser.schema import ASTNode, ASTType
 
 
-class MemberExpressionAnalyzerMixin:
+class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
     """Resolve module, protocol, record, class, collection, and map members."""
 
     def _visit_ClassMemberAccess(self, node: ASTNode) -> ASTNode:
@@ -86,121 +79,10 @@ class MemberExpressionAnalyzerMixin:
             self._record_type(member, field_type)
             self._record_type(node, field_type)
             return node
-        from src.analyzer.types import CollectionType
-
-        if isinstance(receiver_type, MapType) and node.children:
-            member = node.children[0]
-            if member.type != ASTType.CALL_EXPRESSION or str(member.value) not in {"get", "set"}:
-                self._raise_error(f"Unknown map member '{member.value}'", member)
-            self._visit_member_arguments(
-                member, {"key": receiver_type.key, "default" if member.value == "get" else "value": receiver_type.value}
-            )
-            if member.value == "get":
-                self._check_call(
-                    member,
-                    FunctionType(
-                        "map.get", (receiver_type.key, receiver_type.value), parameter_names=("key", "default")
-                    ),
-                    bound=False,
-                )
-                result_type = receiver_type.value
-            else:
-                self._check_call(
-                    member,
-                    FunctionType("map.set", (receiver_type.key, receiver_type.value), parameter_names=("key", "value")),
-                    bound=False,
-                )
-                result_type = NONE
-            self._record_type(member, result_type)
-            self._record_type(node, result_type)
-            return node
-
-        if isinstance(receiver_type, ArrayType) and node.children:
-            member = node.children[0]
-            if member.type != ASTType.CALL_EXPRESSION or str(member.value) not in {"contains", "get", "set", "len"}:
-                self._raise_error(f"Unknown array member '{member.value}'", member)
-            arguments = member.children
-            stored = {"value": receiver_type.element}
-            self._visit_member_arguments(member, stored if member.value == "contains" else {"index": INT64, **stored})
-            if member.value == "contains":
-                if not isinstance(receiver_type.element, (PrimitiveType, ClassType)):
-                    self._raise_error(
-                        f"array.contains does not support element type {receiver_type.element}",
-                        member,
-                        TypeMismatchError,
-                    )
-                self._check_call(
-                    member,
-                    FunctionType("array.contains", (receiver_type.element,), parameter_names=("value",)),
-                    bound=False,
-                )
-                result_type = BOOL
-            elif member.value == "get":
-                self._check_call(member, FunctionType("array.get", (INT64,), parameter_names=("index",)), bound=False)
-                result_type = receiver_type.element
-            elif member.value == "set":
-                if isinstance(receiver, VariableSymbol) and not receiver.is_mutable:
-                    self._raise_error(f"Cannot mutate constant array '{node.value}'", node)
-                self._check_call(
-                    member,
-                    FunctionType("array.set", (INT64, receiver_type.element), parameter_names=("index", "value")),
-                    bound=False,
-                )
-                result_type = NONE
-            else:
-                if any(argument.type == ASTType.SPREAD_EXPRESSION for argument in member.children):
-                    self._check_call(member, FunctionType("array.len", ()), bound=False)
-                elif arguments:
-                    self._raise_error("array.len expects no arguments", member)
-                result_type = INT64
-            self._record_type(member, result_type)
-            self._record_type(node, result_type)
-            return node
-        if isinstance(receiver_type, CollectionType) and node.children:
-            member = node.children[0]
-            allowed_members = {"len", "contains"} if receiver_type.name.startswith("set[") else {"append", "get", "len"}
-            if member.type != ASTType.CALL_EXPRESSION or str(member.value) not in allowed_members:
-                self._raise_error(f"Unknown collection member '{member.value}'", member)
-            arguments = member.children
-            self._visit_member_arguments(
-                member, {"index": INT64} if member.value == "get" else {"value": receiver_type.element}
-            )
-            if member.value == "contains":
-                self._check_call(
-                    member,
-                    FunctionType("set.contains", (receiver_type.element,), parameter_names=("value",)),
-                    bound=False,
-                )
-                result_type = BOOL
-            elif member.value == "append":
-                self._check_call(
-                    member,
-                    FunctionType("list.append", (receiver_type.element,), parameter_names=("value",)),
-                    bound=False,
-                )
-                result_type = NONE
-            elif member.value == "get":
-                self._check_call(member, FunctionType("list.get", (INT64,), parameter_names=("index",)), bound=False)
-                result_type = receiver_type.element
-            else:
-                if any(argument.type == ASTType.SPREAD_EXPRESSION for argument in member.children):
-                    self._check_call(member, FunctionType("collection.len", ()), bound=False)
-                elif arguments:
-                    self._raise_error("collection.len expects no arguments", member)
-                result_type = INT64
-            self._record_type(member, result_type)
-            self._record_type(node, result_type)
-            return node
+        visited = self._visit_builtin_member(node, receiver, receiver_type)
+        if visited is not None:
+            return visited
         return self._visit_protocol_record_or_class_member(node, receiver, receiver_type)
-
-    def _visit_member_arguments(self, member: ASTNode, kinds: dict[str, SemanticType]) -> None:
-        """Visit the arguments of a collection member with the types it stores."""
-        ordered = tuple(kinds.values())
-        for index, child in enumerate(member.children):
-            if child.type == ASTType.NAMED_ARGUMENT:
-                self._visit_declared(child, kinds.get(str(child.value)))
-            else:
-                self._visit_declared(child, ordered[index] if index < len(ordered) else None)
 
     def _visit_module_member_access(self, node: ASTNode, module: ModuleSymbol) -> ASTNode:
         if not node.children:

@@ -7,6 +7,10 @@ Arithmetic operators include `+`, `-`, `*`, `/`, `//`, `%`, and `**`. Comparison
 `not`. Bitwise operators and compound assignments are part of the language
 surface.
 
+Floating-point comparisons follow IEEE 754. NaN is different from every number
+and from itself, so `x != x` is true only when `x` is NaN. Every other
+comparison with NaN is false.
+
 **Chained ordered comparisons are implemented** (see
 [SEP-032](../../proposals/032-chained-comparisons.md)). Chains such as
 `low <= value < high` compare adjacent operands, evaluate each operand once

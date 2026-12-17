@@ -340,7 +340,9 @@ class CoreCodegenMixin:
             if not self._is_complex_value(right):
                 right = self._promote_to_complex(right, node.children[1])
         if isinstance(left.type, (ir.FloatType, ir.DoubleType)):
-            return self._builder.fcmp_ordered(predicate, left, right, name="comparison")
+            # NaN differs from every number and from itself.
+            compare = self._builder.fcmp_unordered if operator == "!=" else self._builder.fcmp_ordered
+            return compare(predicate, left, right, name="comparison")
         if operator in {"==", "!="}:
             record_type = left_semantic_type
             if (
