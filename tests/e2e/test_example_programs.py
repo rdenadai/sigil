@@ -111,7 +111,10 @@ EXPECTED_OUTPUTS = {
     "02-intermediate/12-modules-and-imports.sl": "6\n8\n",
     "02-intermediate/12b-standard-math.sl": "5\n180\ntrue\n",
     "02-intermediate/13-decorators.sl": "called\nregistered\n42\ndefault\n",
-    "04-expert/20-effects.sl": "hello, mocked\nfallback\nchoice cleanup\nchoice cleanup\nchoice cleanup\n23\n",
+    "04-expert/20-effects.sl": (
+        "hello, mocked\nfallback\nchoice cleanup\nchoice cleanup\nchoice cleanup\n23\n"
+        "guarded cleanup\nguarded cleanup\nguarded cleanup\n-2\n"
+    ),
     "04-expert/20b-effects-result-catch.sl": "3\n9\n",
     "04-expert/20c-effect-input.sl": "Request: name?\nHello, Ada!\n",
     "04-expert/26-iterators.sl": "1\n2\n2\n3\n",

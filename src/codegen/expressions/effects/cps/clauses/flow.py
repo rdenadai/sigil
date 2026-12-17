@@ -298,7 +298,6 @@ class ClauseFlowCPSCodegenMixin(
         on_continue=None,
         on_break=None,
         loop_keys=None,
-        precomputed_resume=None,
     ):
         pointer = ir.IntType(8).as_pointer()
         integer = ir.IntType(32)
@@ -328,7 +327,6 @@ class ClauseFlowCPSCodegenMixin(
                     on_continue=on_continue,
                     on_break=on_break,
                     loop_keys=loop_keys,
-                    precomputed_resume=precomputed_resume,
                 )
             if statement.type == ASTType.DESTRUCTURING_ASSIGNMENT and self._cps_clause_simple_destructuring(statement):
                 self._emit_destructuring(statement)
@@ -596,35 +594,30 @@ class ClauseFlowCPSCodegenMixin(
                 )
             action = statement if statement.type == ASTType.RESUME_EXPRESSION else statement.children[0]
             if action.type == ASTType.RESUME_EXPRESSION:
-                deferred = precomputed_resume is None and self._cps_resume_request is not None
-                if precomputed_resume is None:
-                    operation_type = self._cps_clause_operation_type
-                    argument = self._cps_resume_value(action.children[0], operation_type)
-                    self._cps_retain_resumed_argument(argument, operation_type, action.children[0])
-                    copied = self._builder.call(clone, (request,))
-                    prefix = self._builder.bitcast(copied, ir.LiteralStructType((pointer, pointer)).as_pointer())
-                    callback = self._builder.load(self._builder.gep(prefix, (zero, ir.Constant(integer, 1))))
-                    callback_type = ir.FunctionType(outcome_type, (pointer, argument.type))
-                    resumed = self._builder.call(
-                        self._builder.bitcast(callback, callback_type.as_pointer()), (copied, argument)
-                    )
-                    if deferred:
-                        if (
-                            statement.type == ASTType.RETURN_STATEMENT
-                            and not owned_names
-                            and not self._cps_resume_protected
-                        ):
-                            held = (
-                                request if owns_request else self._builder.call(self._cps_dispatch_hold(), (request,))
-                            )
-                            return self._cps_request_resume(resumed, copied, request=held)
-                    else:
-                        routed = self._builder.call(
-                            runner, (resumed, handler_environment) if handler_environment is not None else (resumed,)
-                        )
-                        self._builder.call(release, (copied,))
+                deferred = self._cps_resume_request is not None
+                operation_type = self._cps_clause_operation_type
+                argument = self._cps_resume_value(action.children[0], operation_type)
+                self._cps_retain_resumed_argument(argument, operation_type, action.children[0])
+                copied = self._builder.call(clone, (request,))
+                prefix = self._builder.bitcast(copied, ir.LiteralStructType((pointer, pointer)).as_pointer())
+                callback = self._builder.load(self._builder.gep(prefix, (zero, ir.Constant(integer, 1))))
+                callback_type = ir.FunctionType(outcome_type, (pointer, argument.type))
+                resumed = self._builder.call(
+                    self._builder.bitcast(callback, callback_type.as_pointer()), (copied, argument)
+                )
+                if deferred:
+                    if (
+                        statement.type == ASTType.RETURN_STATEMENT
+                        and not owned_names
+                        and not self._cps_resume_protected
+                    ):
+                        held = request if owns_request else self._builder.call(self._cps_dispatch_hold(), (request,))
+                        return self._cps_request_resume(resumed, copied, request=held)
                 else:
-                    routed = precomputed_resume
+                    routed = self._builder.call(
+                        runner, (resumed, handler_environment) if handler_environment is not None else (resumed,)
+                    )
+                    self._builder.call(release, (copied,))
                 captures = [
                     (name, self._builder.load(slot), self._local_semantic_types.get(name))
                     for name, slot in self._locals.items()
