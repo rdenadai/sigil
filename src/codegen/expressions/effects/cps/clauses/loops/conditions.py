@@ -43,6 +43,17 @@ class ClauseConditionLoopCPSCodegenMixin(ClauseLoopBodyCPSCodegenMixin):
         ]
         nested_resume = any(self._cps_clause_nested_resume(child) for child in statement.children)
         immediate_condition = statement.value is not None and self._cps_clause_immediate_condition(statement.value)
+        # A loop with an immediate condition runs in place. Binding a managed resume value there takes the branch
+        # steps, which release what they bind.
+        nested_resume = nested_resume or (
+            immediate_condition
+            and any(
+                child.type != ASTType.RESUME_EXPRESSION
+                and self._cps_clause_loop_resume(child) is not None
+                and not self._cps_scalar_type(self._node_semantic_type(child))
+                for child in statement.children
+            )
+        )
         # As in clause loops over an iterable, only a nested resume or an immediate condition runs in place.
         iterative = (
             (nested_resume or immediate_condition)

@@ -313,8 +313,12 @@ class SurfaceCPSCodegenMixin:
             impure = [i for i, part in enumerate(template.children) if not self._handle_computation_is_pure(part)]
             if not impure:
                 continue
+            # A suspension from a handler clause cannot assign the clause's locals, unless a nested `handle` does.
+            stable = _LITERALS | (
+                {ASTType.IDENTIFIER} if self._cps_surface_clause_depth and not _contains_handle(template) else set()
+            )
             parts = [
-                part if i > impure[-1] or part.type in _LITERALS else self._cps_surface_bind(part, prefix)
+                part if i > impure[-1] or part.type in stable else self._cps_surface_bind(part, prefix)
                 for i, part in enumerate(template.children)
             ]
             rebuilt = ASTNode(template.type, template.value, parts, template.token, dict(template.metadata))

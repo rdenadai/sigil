@@ -138,11 +138,7 @@ class ClauseLoopSupportCPSCodegenMixin:
                 or self._cps_clause_simple_destructuring(child)
                 or self._cps_clause_pure_binding(child)
                 or self._cps_clause_perform_binding_supported(child)
-                or child.type == ASTType.ASSIGNMENT_EXPRESSION
-                and child.children[0].type == ASTType.IDENTIFIER
-                and child.children[0].value in bound
-                and self._node_semantic_type(child.children[0]) == INT32
-                and self._handle_computation_is_pure(child.children[1])
+                or self._cps_clause_loop_assignment(child, bound)
                 for arm in arms
                 for child in arm.children
             )
@@ -162,8 +158,13 @@ class ClauseLoopSupportCPSCodegenMixin:
             statement.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}
             and statement.children
             and str(statement.value.name) not in self._locals
-            and self._cps_scalar_type(self._node_semantic_type(statement))
             and statement.children[0].type == ASTType.RESUME_EXPRESSION
+            and (
+                self._cps_scalar_type(self._node_semantic_type(statement))
+                # The branch steps release what they bind; the other in-place path keeps only scalars.
+                or allow_nested_resume
+                and self._cps_supported_operation_result(self._node_semantic_type(statement))
+            )
         ):
             return self._handle_computation_is_pure(statement.children[0].children[0])
         if (
@@ -183,7 +184,9 @@ class ClauseLoopSupportCPSCodegenMixin:
         if statement.type == ASTType.ASSIGNMENT_EXPRESSION:
             return (
                 statement.children[0].type == ASTType.IDENTIFIER
-                and self._local_semantic_types.get(str(statement.children[0].value)) == INT32
+                and self._cps_supported_operation_result(
+                    self._local_semantic_types.get(str(statement.children[0].value))
+                )
                 and (allow_nested_resume or str(statement.children[0].value) not in shared_names)
                 and self._handle_computation_is_pure(statement.children[1])
             )
@@ -243,11 +246,7 @@ class ClauseLoopSupportCPSCodegenMixin:
                 or self._cps_clause_perform_statement_supported(child)
                 or self._cps_clause_pure_binding(child)
                 or self._cps_clause_simple_destructuring(child)
-                or child.type == ASTType.ASSIGNMENT_EXPRESSION
-                and child.children[0].type == ASTType.IDENTIFIER
-                and child.children[0].value in bound
-                and self._node_semantic_type(child.children[0]) == INT32
-                and self._handle_computation_is_pure(child.children[1])
+                or self._cps_clause_loop_assignment(child, bound)
                 or child.type in {ASTType.BREAK_STATEMENT, ASTType.CONTINUE_STATEMENT}
                 or child.type == ASTType.CALL_EXPRESSION
                 and self._handle_computation_is_pure(child)
@@ -278,11 +277,7 @@ class ClauseLoopSupportCPSCodegenMixin:
                     )
                     for arm in child.children
                 )
-                or child.type == ASTType.ASSIGNMENT_EXPRESSION
-                and child.children[0].type == ASTType.IDENTIFIER
-                and child.children[0].value in bound
-                and self._node_semantic_type(child.children[0]) == INT32
-                and self._handle_computation_is_pure(child.children[1])
+                or self._cps_clause_loop_assignment(child, bound)
                 or child.type == ASTType.CALL_EXPRESSION
                 and self._handle_computation_is_pure(child)
                 or self._cps_clause_pure_binding(child)
@@ -314,11 +309,7 @@ class ClauseLoopSupportCPSCodegenMixin:
             and self._handle_computation_is_pure(child)
             or (resumed := self._cps_clause_loop_resume(child)) is not None
             and self._cps_clause_value_supported(resumed.children[0], operation_type)
-            or child.type == ASTType.ASSIGNMENT_EXPRESSION
-            and child.children[0].type == ASTType.IDENTIFIER
-            and child.children[0].value in bound
-            and self._node_semantic_type(child.children[0]) == INT32
-            and self._handle_computation_is_pure(child.children[1])
+            or self._cps_clause_loop_assignment(child, bound)
             or self._cps_clause_perform_binding_supported(child)
             or child.type in {ASTType.BREAK_STATEMENT, ASTType.CONTINUE_STATEMENT}
             and index > first_resume
@@ -347,14 +338,20 @@ class ClauseLoopSupportCPSCodegenMixin:
             child.type in {ASTType.BREAK_STATEMENT, ASTType.CONTINUE_STATEMENT}
             or self._cps_clause_perform_binding_supported(child)
             or self._cps_clause_perform_statement_supported(child)
-            or child.type == ASTType.ASSIGNMENT_EXPRESSION
-            and child.children[0].type == ASTType.IDENTIFIER
-            and child.children[0].value in bound
-            and self._node_semantic_type(child.children[0]) == INT32
-            and self._handle_computation_is_pure(child.children[1])
+            or self._cps_clause_loop_assignment(child, bound)
             or child.type == ASTType.CALL_EXPRESSION
             and self._node_semantic_type(child) == NONE
             and self._handle_computation_is_pure(child)
+        )
+
+    def _cps_clause_loop_assignment(self, statement, bound):
+        """Report a pure assignment to a clause local that a loop body may run in place."""
+        return (
+            statement.type == ASTType.ASSIGNMENT_EXPRESSION
+            and statement.children[0].type == ASTType.IDENTIFIER
+            and statement.children[0].value in bound
+            and self._cps_supported_operation_result(self._node_semantic_type(statement.children[0]))
+            and self._handle_computation_is_pure(statement.children[1])
         )
 
     def _cps_clause_loop_resume(self, statement):
@@ -365,7 +362,7 @@ class ClauseLoopSupportCPSCodegenMixin:
             statement.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}
             and statement.children
             and statement.children[0].type == ASTType.RESUME_EXPRESSION
-            and self._cps_scalar_type(self._node_semantic_type(statement))
+            and self._cps_supported_operation_result(self._node_semantic_type(statement))
         ):
             return statement.children[0]
         return None
@@ -482,7 +479,7 @@ class ClauseLoopSupportCPSCodegenMixin:
             and all(
                 body.type == ASTType.ASSIGNMENT_EXPRESSION
                 and body.children[0].type == ASTType.IDENTIFIER
-                and self._node_semantic_type(body.children[0]) == INT32
+                and self._cps_supported_operation_result(self._node_semantic_type(body.children[0]))
                 and self._handle_computation_is_pure(body.children[1])
                 or body.type == ASTType.CALL_EXPRESSION
                 and self._cps_supported_operation_result(self._node_semantic_type(body))

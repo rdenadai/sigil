@@ -1,0 +1,145 @@
+"""Clause loops that bind or assign resume values of any type."""
+
+from pathlib import Path
+
+import pytest
+
+from tests.e2e.native_harness import E2E_SKIP, run_with_asan
+
+
+pytestmark = [pytest.mark.e2e, E2E_SKIP]
+
+PROGRAM = """effect Choice:
+    fn pick() -> int32:
+        ...
+
+effect Probe:
+    fn ask() -> int32:
+        ...
+
+record Pair:
+    a: int32
+    b: int32
+
+fn more(k: int32) -> bool & {Probe}:
+    return k < 3
+
+fn choose() -> RESULT & {Choice, Probe}:
+    let first: int32 = perform Choice.pick()
+    let extra: int32 = perform Probe.ask()
+    let second: int32 = perform Choice.pick()
+    return VALUE
+
+fn route() -> RESULT & {Probe}:
+    return handle choose():
+        effect Choice.pick():
+CLAUSE
+
+fn main() -> None:
+    let result: RESULT = handle route():
+        effect Probe.ask() => resume 5
+    print(OUTPUT)
+"""
+
+STRING = ("string", "`{first}{extra}{second}`", "result")
+
+
+def _program(kind: tuple[str, str, str], clause: str) -> str:
+    result, value, output = kind
+    body = "\n".join(f"            {line}" for line in clause.strip("\n").splitlines())
+    return PROGRAM.replace("RESULT", result).replace("VALUE", value).replace("OUTPUT", output).replace("CLAUSE", body)
+
+
+@pytest.mark.parametrize(
+    ("kind", "clause", "expected"),
+    [
+        pytest.param(
+            STRING,
+            """let seen: string = `>`
+for k in 1..3:
+    let value: string = resume k
+    seen := `{seen}{value},`
+return seen""",
+            ">>151,152,,>251,252,,\n",
+            id="range-string",
+        ),
+        pytest.param(
+            STRING,
+            """let seen: string = `>`
+let k: int32 = 1
+loop k < 3:
+    let value: string = resume k
+    seen := `{seen}{value},`
+    k := k + 1
+return seen""",
+            ">>151,152,,>251,252,,\n",
+            id="condition-string",
+        ),
+        pytest.param(
+            STRING,
+            """let seen: string = `>`
+let k: int32 = 1
+loop more(k):
+    let value: string = resume k
+    seen := `{seen}{value},`
+    k := k + 1
+return seen""",
+            ">>151,152,,>251,252,,\n",
+            id="immediate-condition-string",
+        ),
+        pytest.param(
+            STRING,
+            """let seen: string = ``
+for k in 1..3:
+    seen := resume k
+return seen""",
+            "252\n",
+            id="assigned-string",
+        ),
+        pytest.param(
+            STRING,
+            """let seen: string = `>`
+for k in 1..3:
+    seen := `{seen}{resume k},`
+return seen""",
+            ">>151,152,,>251,252,,\n",
+            id="interpolated",
+        ),
+        pytest.param(
+            ("int64", "first * 100 + extra * 10 + second", "result"),
+            """let total: int64 = 0
+for k in 1..3:
+    total := total + resume k
+return total""",
+            "806\n",
+            id="int64",
+        ),
+        pytest.param(
+            ("list[int32]", "[first, extra, second]", "result"),
+            """let count: int32 = 0
+let last: list[int32] = []
+for k in 1..3:
+    let items: list[int32] = resume k
+    count := count + len(items)
+    last := items
+last.append(count)
+return last""",
+            "[2, 5, 2, 6, 8]\n",
+            id="list",
+        ),
+        pytest.param(
+            ("Pair", "Pair { a: first, b: second }", "result.a * 10 + result.b"),
+            """let best: Pair = Pair { a: 0, b: 0 }
+for k in 1..3:
+    let value: Pair = resume k
+    if value.a + value.b > best.a + best.b:
+        best := value
+return best""",
+            "22\n",
+            id="record",
+        ),
+    ],
+)
+def test_clause_loop_binds_resume_value(tmp_path: Path, kind: tuple[str, str, str], clause: str, expected: str) -> None:
+    # docs/examples/04-expert/20-effects.sl: each resumed value is owned by its binding until the iteration ends.
+    run_with_asan(tmp_path, _program(kind, clause), expected)
