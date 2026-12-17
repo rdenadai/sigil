@@ -22,6 +22,14 @@ _LITERALS = {
     ASTType.CHAR_LITERAL,
     ASTType.BYTE_LITERAL,
 }
+# Expressions that evaluate every child, left to right, before their own work.
+_EAGER = {
+    ASTType.BINARY_EXPRESSION,
+    ASTType.UNARY_EXPRESSION,
+    ASTType.TUPLE_LITERAL,
+    ASTType.LIST_LITERAL,
+    ASTType.CALL_EXPRESSION,
+}
 _ARMS = {ASTType.IF_STATEMENT, ASTType.ELSE_IF_STATEMENT, ASTType.ELSE_STATEMENT}
 _BLOCKS = {ASTType.FUNCTION_DECLARATION, ASTType.LOOP_STATEMENT, ASTType.HANDLER_CLAUSE, *_ARMS}
 _TEMPLATE_STATEMENTS = {
@@ -130,7 +138,10 @@ class SurfaceCPSCodegenMixin:
             start = 1 if statement.type == ASTType.ASSIGNMENT_EXPRESSION else 0
             if len(statement.children) > start:
                 value = self._cps_surface_tree(statement.children[start])
-                statement.children[start] = self._cps_surface_leading(value, prefix)
+                value = self._cps_surface_leading(value, prefix)
+                if value.type != ASTType.HANDLE_EXPRESSION:
+                    value = self._cps_surface_spill_handles(value, prefix) or value
+                statement.children[start] = value
         if statement.type in _TEMPLATE_STATEMENTS:
             self._cps_surface_templates(statement, prefix)
         return [*prefix, statement]
@@ -234,6 +245,41 @@ class SurfaceCPSCodegenMixin:
         loop.value = None
         loop.children[:0] = [*prefix, exit]
 
+    def _cps_surface_spill_handles(self, node, prefix):
+        """Bind each `handle` nested in an eagerly evaluated `node`, and the operands evaluated before it.
+
+        A handler clause may assign locals of this function, so an operand read before the `handle` is bound
+        too. Returns None when the `handle` sits under an operator that does not evaluate all its operands.
+        """
+        if not _contains_handle(node):
+            return node
+        if node.type == ASTType.HANDLE_EXPRESSION:
+            return self._cps_surface_bind(node, prefix)
+        if (
+            node.type not in _EAGER
+            and not (node.type == ASTType.LOGICAL_EXPRESSION and node.value not in {TokenKeyword.AND, TokenKeyword.OR})
+            or any(child.type in {ASTType.NAMED_ARGUMENT, ASTType.SPREAD_EXPRESSION} for child in node.children)
+            or any(node.metadata.get("bound_argument_defaults", ()))
+        ):
+            return None
+        last = max(index for index, child in enumerate(node.children) if _contains_handle(child))
+        children = []
+        for index, child in enumerate(node.children):
+            if index < last and child.type not in _LITERALS:
+                child = self._cps_surface_bind(child, prefix)
+            elif index == last:
+                child = self._cps_surface_spill_handles(child, prefix)
+                if child is None:
+                    return None
+            children.append(child)
+        rebuilt = ASTNode(node.type, node.value, children, node.token, dict(node.metadata))
+        self._analysis["node_types"][id(rebuilt)] = self._node_semantic_type(node)
+        bound = node.metadata.get("bound_arguments")
+        if bound is not None:
+            replacements = dict(zip(map(id, node.children), children, strict=True))
+            rebuilt.metadata["bound_arguments"] = [replacements.get(id(item), item) for item in bound]
+        return rebuilt
+
     def _cps_surface_templates(self, statement, prefix):
         """Bind the interpolations of an effectful template that is the value or an argument of `statement`."""
         start = 1 if statement.type == ASTType.ASSIGNMENT_EXPRESSION else 0
@@ -264,3 +310,17 @@ class SurfaceCPSCodegenMixin:
         self._analysis["node_types"][id(identifier)] = kind
         prefix.extend(self._cps_surface_statement(binding))
         return identifier
+
+
+def _contains_handle(node):
+    """Report a `handle` evaluated as part of `node`; a lambda body runs later."""
+    pending = [node]
+    while pending:
+        current = pending.pop()
+        if current.type == ASTType.HANDLE_EXPRESSION:
+            return True
+        if current.type == ASTType.LAMBDA_EXPRESSION:
+            continue
+        nested = current.value if isinstance(current.value, ASTNode) else None
+        pending.extend(child for child in (nested, *current.children) if isinstance(child, ASTNode))
+    return False
