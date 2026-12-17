@@ -196,7 +196,7 @@ class CallableAnalyzerMixin:
         else:
             arguments = self._visit_call_arguments(node, self._explicit_signature(node, signature, symbol))
         if is_builtin_call and node.value in {"Ok", "Err"} and len(arguments) != 1:
-            self._raise_error(f"{node.value} expects one argument", node)
+            self._raise_error(f"{node.value} expects one argument", node, code="E0306")
         is_adapter_builtin = node.value in {"take", "skip"} and isinstance(symbol, FunctionSymbol) and symbol.is_builtin
         is_callback_builtin = (
             node.value in {"transform", "filter"} and isinstance(symbol, FunctionSymbol) and symbol.is_builtin
@@ -506,12 +506,23 @@ class CallableAnalyzerMixin:
             seen.add(name)
             value = self._safe_visit(argument.children[0])
             if not can_assign(names[name], self._node_type(value)):
-                self._raise_error(f"Super argument '{name}' type mismatch", value, TypeMismatchError)
+                self._raise_error(
+                    f"Super argument '{name}' type mismatch",
+                    value,
+                    TypeMismatchError,
+                    code="E0307",
+                    note=f"Parameter '{name}' is declared as {names[name]}",
+                )
             self._convert_storage(value, names[name])
             bound.append(value)
         missing = [name for name in required if name not in seen]
         if missing:
-            self._raise_error(f"Missing required super argument '{missing[0]}'", node)
+            self._raise_error(
+                f"Missing required super argument '{missing[0]}'",
+                node,
+                code="E0306",
+                help=f"Provide argument '{missing[0]}'",
+            )
         for name, effects in default_effects.items():
             if name not in seen:
                 self._check_effects(effects, node)

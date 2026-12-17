@@ -37,6 +37,53 @@ from src.lexer.token import TokenAnnotationTypes
 from src.parser.schema import ASTNode, ASTType
 
 
+def _named_records(node: ASTNode, records: dict[str, ASTNode]) -> list[str]:
+    """Names of ``records`` that appear anywhere in ``node``, including type annotations."""
+    found: list[str] = []
+    pending: list[object] = [node]
+    while pending:
+        item = pending.pop()
+        if isinstance(item, str):
+            if item in records and item not in found:
+                found.append(item)
+        elif isinstance(item, ASTNode):
+            pending.append(item.value)
+            pending.extend(item.children)
+        elif isinstance(item, (list, tuple)):
+            pending.extend(item)
+        elif hasattr(item, "__dataclass_fields__"):
+            pending.extend(getattr(item, name) for name in item.__dataclass_fields__)
+    return found
+
+
+def record_dependency_order(body: list[ASTNode]) -> list[ASTNode]:
+    """Return ``body`` in source order, except that a record declaration moves before the first node naming it.
+
+    Record fields are resolved when their declaration is visited, so a record used before its declaration
+    (in a value, a function, or another record's field default) must be visited first. Records that are only
+    used after their declaration keep their position, so their defaults can still read earlier values.
+    """
+    records = {str(node.value): node for node in body if node.type == ASTType.RECORD_DECLARATION}
+    if not records:
+        return list(body)
+    last = max(index for index, node in enumerate(body) if node.type == ASTType.RECORD_DECLARATION)
+    ordered: list[ASTNode] = []
+    placed: set[int] = set()
+
+    def place(node: ASTNode) -> None:
+        if id(node) in placed:
+            return
+        placed.add(id(node))
+        for name in _named_records(node, records):
+            place(records[name])
+        ordered.append(node)
+
+    for node in body[:last]:
+        place(node)
+    ordered.extend(node for node in body[last:] if id(node) not in placed)
+    return ordered
+
+
 class RecordAnalyzerMixin:
     def _record_union_supported(self, semantic_type: UnionType) -> bool:
         return all(
@@ -197,7 +244,13 @@ class RecordAnalyzerMixin:
                     if field.children:
                         self._check_effects(self._pending_initializer_effects(field.children[0]), node)
                     else:
-                        self._raise_error(f"Missing required field '{field.value.name}'", node)
+                        self._raise_error(
+                            f"Missing required field '{field.value.name}'",
+                            node,
+                            code="E0302",
+                            note=f"Record '{record.name}' declares '{field.value.name}' without a default",
+                            help=f"Provide a value for '{field.value.name}'",
+                        )
         for field_node in node.children:
             if field_node.type == ASTType.SPREAD_EXPRESSION:
                 source = self._node_type(self._safe_visit(field_node.children[0]))  # type: ignore[attr-defined]

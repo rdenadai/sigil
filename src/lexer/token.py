@@ -4,7 +4,7 @@ Every token produced by the lexer is one of the enum members defined here,
 plus the ``Token`` dataclass that carries source location and value.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 
 
@@ -247,6 +247,8 @@ class Token:
         column: 1-based column number.
         type: One of the ``TokenType`` enum members.
         value: Source text of the token.
+        end_column: 1-based column just past the token's last character, when
+            known. Tokens never span lines. Not part of equality.
     """
 
     filename: str
@@ -254,3 +256,4 @@ class Token:
     column: int
     type: TokenType
     value: str
+    end_column: int | None = field(default=None, compare=False, repr=False)

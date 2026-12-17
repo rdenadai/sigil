@@ -435,6 +435,13 @@ def test_check_json_rejects_members_without_type_ops(
     assert not build_dir.exists()
 
 
+_SUPER_CALL = (
+    "class Left:\n    left: int32\n    fn new(left: int32):\n        self.left = left\n"
+    "class Right:\n    right: int32\n    fn new(right: int32):\n        self.right = right\n"
+    "class Both(Left, Right):\n    fn new(left: int32, right: int32):\n        super({})\n"
+)
+
+
 @pytest.mark.parametrize(
     ("source_text", "expected_code"),
     [
@@ -443,6 +450,8 @@ def test_check_json_rejects_members_without_type_ops(
             "record Point:\n    x: int32\nfn main() -> None:\n    let point = Point {}\n",
             "E0302",
         ),
+        ("let point = Point {}\nrecord Point:\n    x: int32\n", "E0302"),
+        ("record Outer:\n    inner: Inner = Inner {}\nrecord Inner:\n    x: int32\n", "E0302"),
         (
             "record Point:\n    x: int32\nfn main() -> None:\n    let point = Point { x: 'bad' }\n",
             "E0303",
@@ -519,6 +528,28 @@ def test_check_json_rejects_members_without_type_ops(
             "fn main() -> None:\n    let point = Point { x: 1 }\n    print(point.z)\n",
             "E0308",
         ),
+        ("fn f() -> Result[int32, string]:\n    return Ok(1, 2)\n", "E0306"),
+        ("fn main() -> None:\n    let values = [1]\n    print(values.len(1))\n", "E0306"),
+        (_SUPER_CALL.format("left=left"), "E0306"),
+        (_SUPER_CALL.format("left=left, right='bad'"), "E0307"),
+        ("fn main() -> None:\n    print(len(5))\n", "E0307"),
+        ("fn main() -> None:\n    let values = range('a')\n", "E0307"),
+        ("fn main() -> None:\n    print(abs('bad'))\n", "E0307"),
+        ("fn main() -> None:\n    print(min('a', 'b'))\n", "E0307"),
+        ("fn main() -> None:\n    let wide: int64 = 1\n    print(max(1, wide))\n", "E0307"),
+        ("record Point:\n    x: int32\nfn main() -> None:\n    let Point { z } = Point { x: 1 }\n", "E0308"),
+        (
+            "record Point:\n    x: int32\nfn main() -> None:\n    let point = Point { x: 1 }\n"
+            "    let out = match point:\n        Point { z } => 1\n        _ => 2\n",
+            "E0308",
+        ),
+        ("fn main() -> None:\n    let value: Option[int32] = None\n    let out = value ?? 'bad'\n", "E0300"),
+        ("fn main() -> None:\n    let value: int32 = 1\n    let out = value ?? 2\n", "E0300"),
+        ("record P:\n    x: int32\nfn main() -> None:\n    let p = P { x: 1 }\n    let out = p?.x\n", "E0300"),
+        ("fn main() -> None:\n    let value = 1\n    let out: list[int32] = [...value]\n", "E0300"),
+        ("fn main() -> None:\n    for item in 5:\n        print(item)\n", "E0300"),
+        ("fn main() -> None:\n    let words = ['a']\n    let out = [1, ...words]\n", "E0300"),
+        ("class Foo:\n    x: int32 = 0\nfn main() -> None:\n    let foo = Foo()\n    print(`{foo}`)\n", "E0305"),
     ],
 )
 def test_check_json_uses_stable_type_diagnostic_codes(
@@ -538,6 +569,45 @@ def test_check_json_uses_stable_type_diagnostic_codes(
     assert [diagnostic["code"] for diagnostic in payload["diagnostics"]] == [expected_code]
 
 
+def test_check_json_adds_record_field_note_and_help(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = tmp_path / "bad.sl"
+    source.write_text("record Point:\n    x: int32\nfn main() -> None:\n    let point = Point { x: 'bad' }\n")
+
+    assert run_main(monkeypatch, str(source), "--check", "--format=json") == 0
+
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["schema"] == "sigilc.diagnostics/1"
+    [diagnostic] = payload["diagnostics"]
+    assert diagnostic["note"] == "Record field 'x' is declared as int32"
+    assert diagnostic["help"] == "Pass a value of type int32"
+
+
+@pytest.mark.parametrize(
+    ("source_text", "span"),
+    [
+        ("fn main() -> None:\n    let value: int32 = 'bad'\n", (2, 9, 2, 14)),
+        ("fn main() -> None:\n    let = 5\n", (2, 9, 2, 10)),
+    ],
+    ids=["analyzer", "parser"],
+)
+def test_check_json_reports_token_end_span(
+    source_text: str,
+    span: tuple[int, int, int, int],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    source = tmp_path / "bad.sl"
+    source.write_text(source_text)
+
+    assert run_main(monkeypatch, str(source), "--check", "--format=json") == 0
+
+    [diagnostic] = json.loads(capsys.readouterr().out)["diagnostics"]
+    assert (diagnostic["line"], diagnostic["column"], diagnostic["endLine"], diagnostic["endColumn"]) == span
+
+
 def test_check_text_adds_record_field_note_and_help(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -553,6 +623,35 @@ def test_check_text_adds_record_field_note_and_help(
     assert "error[E0303]: Cannot assign string to int32" in rendered
     assert "= note: Record field 'x' is declared as int32" in rendered
     assert "= help: Pass a value of type int32" in rendered
+
+
+def test_check_json_reports_unknown_record_field_assignment_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = tmp_path / "bad.sl"
+    source.write_text("record Point:\n    x: int32\nfn main() -> None:\n    let point = Point { x: 1 }\n    point.z = 2\n")
+
+    assert run_main(monkeypatch, str(source), "--check", "--format=json") == 0
+
+    payload = json.loads(capsys.readouterr().out)
+    assert [(item["code"], item["message"]) for item in payload["diagnostics"]] == [
+        ("E0308", "Unknown member 'z' on 'Point'")
+    ]
+
+
+def test_check_text_adds_super_argument_help(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = tmp_path / "bad.sl"
+    source.write_text(_SUPER_CALL.format("left=left"))
+
+    rc = run_main(monkeypatch, str(source), "--check")
+
+    assert rc == 0
+    rendered = capsys.readouterr().err
+    assert "error[E0306]: Missing required super argument 'right'" in rendered
+    assert "--> bad.sl:11:" in rendered
+    assert "= help: Provide argument 'right'" in rendered
 
 
 def test_ternary_value_constraint_keeps_legacy_type_mismatch_code(
