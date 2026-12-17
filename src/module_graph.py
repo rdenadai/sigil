@@ -1,4 +1,4 @@
-"""Load and validate local Sigil module dependencies."""
+"""Load and validate local and standard Sigil module dependencies."""
 
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ MAX_MODULE_COUNT = 256
 MAX_MODULE_GRAPH_BYTES = 100 * 1024 * 1024
 MAX_MODULE_BYTES = 10 * 1024 * 1024
 ENTRY_MODULE_KEY = "$entry"
+STD_MODULE_ROOT = Path(__file__).resolve().parent / "std"
 MODULE_INITIALIZER_STATEMENTS = {
     ASTType.ASSIGNMENT_EXPRESSION,
     ASTType.CALL_EXPRESSION,
@@ -59,6 +60,7 @@ class ModuleUnit:
     path: Path
     ast: dict[str, Any]
     dependencies: tuple[str, ...]
+    filename: str
 
 
 @dataclass(slots=True)
@@ -66,6 +68,14 @@ class ModuleGraph:
     root_name: str
     modules: dict[str, ModuleUnit]
     initialization_order: tuple[str, ...]
+
+
+def _is_hint_file(path: Path, *, follow_symlinks: bool = True) -> bool:
+    """File checks used only to enrich a missing-module diagnostic."""
+    try:
+        return path.is_file(follow_symlinks=follow_symlinks)
+    except OSError:
+        return False
 
 
 def _opened_file_path(file_descriptor: int) -> Path | None:
@@ -193,7 +203,7 @@ def load_module_graph(
     *,
     entry_size: int | None = None,
 ) -> ModuleGraph:
-    """Load local imports and return modules in dependency initialization order."""
+    """Load imports and return modules in dependency initialization order."""
     max_bytes = min(max_bytes, MAX_MODULE_BYTES)
     max_graph_bytes = min(max_graph_bytes, MAX_MODULE_GRAPH_BYTES)
     max_modules = min(max_modules, MAX_MODULE_COUNT)
@@ -215,10 +225,14 @@ def load_module_graph(
     if max_modules < 1:
         raise ModuleGraphError("module count exceeds the graph limit", entry.name)
 
-    def relative_name(path: Path) -> str:
-        return path.relative_to(root).as_posix()
+    def source_root(name: str) -> Path:
+        return STD_MODULE_ROOT if name.startswith("std.") else root
 
-    def imports_in(ast: dict[str, Any], path: Path) -> tuple[str, ...]:
+    def relative_name(name: str, path: Path) -> str:
+        relative = path.relative_to(source_root(name)).as_posix()
+        return f"<std>/{relative}" if name.startswith("std.") else relative
+
+    def imports_in(ast: dict[str, Any], filename: str) -> tuple[str, ...]:
         dependencies: list[str] = []
 
         def find_nested_module_construct(node: ASTNode, types: set[ASTType]) -> ASTNode | None:
@@ -251,26 +265,24 @@ def load_module_graph(
                         message = "module declarations are only allowed at module scope"
                     else:
                         message = "exports are only allowed at module scope"
-                    raise ModuleGraphError(message, relative_name(path), found)
+                    raise ModuleGraphError(message, filename, found)
         return tuple(dict.fromkeys(dependencies))
 
-    def validate_module_declaration(ast: dict[str, Any], path: Path, expected_name: str) -> None:
+    def validate_module_declaration(ast: dict[str, Any], filename: str, expected_name: str, *, standard: bool) -> None:
         declarations = [node for node in ast.get("body", []) if node.type == ASTType.MODULE_DECLARATION]
+        if standard and not declarations:
+            raise ModuleGraphError(f"standard module must declare 'module {expected_name}'", filename)
         if len(declarations) > 1:
-            raise ModuleGraphError(
-                "a module can contain only one module declaration", relative_name(path), declarations[1]
-            )
+            raise ModuleGraphError("a module can contain only one module declaration", filename, declarations[1])
         for node in ast.get("body", []):
             if node.type != ASTType.MODULE_DECLARATION:
                 found = find_nested_module(node)
                 if found is not None:
-                    raise ModuleGraphError(
-                        "module declarations are only allowed at module scope", relative_name(path), found
-                    )
+                    raise ModuleGraphError("module declarations are only allowed at module scope", filename, found)
         if declarations and declarations[0].value != expected_name:
             raise ModuleGraphError(
                 f"module declaration '{declarations[0].value}' does not match path '{expected_name}'",
-                relative_name(path),
+                filename,
                 declarations[0],
             )
 
@@ -283,70 +295,79 @@ def load_module_graph(
             pending.extend(child for child in current.children if isinstance(child, ASTNode))
         return None
 
-    def resolve_path(module_name: str, importer: ModuleUnit | None, node: ASTNode | None) -> Path:
-        current = root
-        parts = module_name.split(".")
-        for index, part in enumerate(parts):
-            current /= part
-            if index < len(parts) - 1 and (current.is_symlink() or getattr(current, "is_junction", lambda: False)()):
-                raise ModuleGraphError(
-                    "module paths cannot contain symlinks",
-                    relative_name(importer.path) if importer else entry.name,
-                    node,
-                )
-        candidate = current.with_suffix(".sl")
-        if candidate.is_symlink() or getattr(candidate, "is_junction", lambda: False)():
+    def resolve_path(module_name: str, importer: ModuleUnit, node: ASTNode | None) -> Path:
+        filename = importer.filename
+        if module_name == "std":
+            raise ModuleGraphError("'std' is not a module; import a standard module such as 'std.math'", filename, node)
+        standard = module_name.startswith("std.")
+        if importer.name.startswith("std.") and not standard:
             raise ModuleGraphError(
-                "module files cannot be symlinks", relative_name(importer.path) if importer else entry.name, node
+                f"standard module '{importer.name}' cannot import local '{module_name}'", filename, node
             )
+        module_root = source_root(module_name)
+        parts = module_name.split(".")
+        if standard:
+            parts = parts[1:]
+        candidate = module_root.joinpath(*parts).with_suffix(".sl")
         try:
+            current = module_root
+            for part in parts[:-1]:
+                current /= part
+                if current.is_symlink() or getattr(current, "is_junction", lambda: False)():
+                    raise ModuleGraphError("module paths cannot contain symlinks", filename, node)
+            if candidate.is_symlink() or getattr(candidate, "is_junction", lambda: False)():
+                raise ModuleGraphError("module files cannot be symlinks", filename, node)
             resolved = candidate.resolve(strict=True)
         except FileNotFoundError:
-            raise ModuleGraphError(
-                f"module '{module_name}' not found at '{relative_name(candidate)}'",
-                relative_name(importer.path) if importer else entry.name,
-                node,
-            ) from None
+            if standard:
+                local = Path("std", *parts).with_suffix(".sl")
+                if _is_hint_file(root / local):
+                    detail = f"; local '{local.as_posix()}' is not searched because 'std' is reserved"
+                else:
+                    available = sorted(
+                        "std." + ".".join(path.relative_to(module_root).with_suffix("").parts)
+                        for path in module_root.rglob("*.sl")
+                        if _is_hint_file(path, follow_symlinks=False)
+                    )
+                    detail = f"; available: {', '.join(available)}" if available else ""
+                message = f"unknown standard module '{module_name}'{detail}"
+            else:
+                message = f"module '{module_name}' not found at '{relative_name(module_name, candidate)}'"
+            raise ModuleGraphError(message, filename, node) from None
         except OSError as error:
-            raise ModuleGraphError(
-                f"cannot resolve module '{module_name}': {error}",
-                relative_name(importer.path) if importer else entry.name,
-                node,
-            ) from None
-        if not resolved.is_relative_to(root):
+            detail = (error.strerror or "path inspection failed") if standard else str(error)
+            raise ModuleGraphError(f"cannot resolve module '{module_name}': {detail}", filename, node) from None
+        if not resolved.is_relative_to(module_root):
             raise ModuleGraphError(
                 f"module '{module_name}' resolves outside the source root",
-                relative_name(importer.path) if importer else entry.name,
-                node,
-            )
-        if not resolved.is_file():
-            raise ModuleGraphError(
-                f"module '{module_name}' is not a regular file",
-                relative_name(importer.path) if importer else entry.name,
+                filename,
                 node,
             )
         try:
-            size = resolved.stat().st_size
+            file_status = resolved.stat()
         except OSError as error:
+            detail = (error.strerror or "file inspection failed") if standard else str(error)
+            raise ModuleGraphError(f"cannot inspect module: {detail}", filename, node) from None
+        if not stat.S_ISREG(file_status.st_mode):
             raise ModuleGraphError(
-                f"cannot inspect module: {error}",
-                relative_name(importer.path) if importer else entry.name,
+                f"module '{module_name}' is not a regular file",
+                filename,
                 node,
-            ) from None
-        if size > max_bytes:
+            )
+        if file_status.st_size > max_bytes:
             raise ModuleGraphError(
                 f"module '{module_name}' exceeds the source size limit",
-                relative_name(importer.path) if importer else entry.name,
+                filename,
                 node,
             )
         return resolved
 
-    def read_module(path: Path, size_limit: int) -> bytes:
-        return read_module_bytes(root, path, size_limit)
-
-    def parse_module(path: Path, size_limit: int, *, graph_limited: bool = False) -> tuple[dict[str, Any], int]:
+    def parse_module(
+        name: str, path: Path, size_limit: int, *, graph_limited: bool = False
+    ) -> tuple[dict[str, Any], int]:
+        filename = relative_name(name, path)
         try:
-            contents = read_module(path, size_limit)
+            contents = read_module_bytes(source_root(name), path, size_limit)
             source = contents.decode("utf-8")
         except OverflowError:
             message = (
@@ -354,40 +375,42 @@ def load_module_graph(
                 if graph_limited
                 else "module exceeds the source size limit"
             )
-            raise ModuleGraphError(message, relative_name(path)) from None
+            raise ModuleGraphError(message, filename) from None
         except (OSError, UnicodeError) as error:
-            raise ModuleGraphError(f"cannot read module: {error}", relative_name(path)) from None
+            detail = error.strerror if name.startswith("std.") and isinstance(error, OSError) else str(error)
+            raise ModuleGraphError(f"cannot read module: {detail or 'file validation failed'}", filename) from None
         try:
-            tokens = Lexer(filename=relative_name(path), lines=source.splitlines()).tokenize()
+            tokens = Lexer(filename=filename, lines=source.splitlines()).tokenize()
         except ExceptionGroup as error:
-            attach_filename(error, relative_name(path))
+            attach_filename(error, filename)
             raise
         try:
             return Parser(tokens).parse(), len(contents)
         except ExceptionGroup as error:
-            attach_filename(error, relative_name(path))
+            attach_filename(error, filename)
             raise
 
     def load(name: str, path: Path, ast: dict[str, Any]) -> None:
         nonlocal total_source_bytes
         if name in modules:
             return
+        filename = relative_name(name, path)
         if len(modules) >= max_modules:
-            raise ModuleGraphError("module count exceeds the graph limit", relative_name(path))
+            raise ModuleGraphError("module count exceeds the graph limit", filename)
         if path != entry and any(node.type == ASTType.MAIN_DECLARATION for node in ast.get("body", [])):
             main_node = next(node for node in ast["body"] if node.type == ASTType.MAIN_DECLARATION)
-            raise ModuleGraphError("only the entry module can declare main", relative_name(path), main_node)
+            raise ModuleGraphError("only the entry module can declare main", filename, main_node)
         expected_name = entry.stem if path == entry else name
-        validate_module_declaration(ast, path, expected_name)
+        validate_module_declaration(ast, filename, expected_name, standard=name.startswith("std."))
         for statement in ast.get("body", []):
             if statement.type not in MODULE_INITIALIZER_STATEMENTS:
                 raise ModuleGraphError(
                     f"Top-level {statement.type.value} is not supported during module initialization",
-                    relative_name(path),
+                    filename,
                     statement,
                 )
-        dependencies = imports_in(ast, path)
-        unit = ModuleUnit(name, path, ast, dependencies)
+        dependencies = imports_in(ast, filename)
+        unit = ModuleUnit(name, path, ast, dependencies, filename)
         modules[name] = unit
         for dependency in dependencies:
             dependency_path = resolve_path(dependency, unit, find_import(ast, dependency))
@@ -396,7 +419,7 @@ def load_module_graph(
                 if dependency_name != dependency:
                     raise ModuleGraphError(
                         f"module path '{dependency}' aliases an already loaded module '{dependency_name}'",
-                        relative_name(unit.path),
+                        unit.filename,
                         find_import(ast, dependency),
                     )
             else:
@@ -408,10 +431,11 @@ def load_module_graph(
             if remaining_bytes < 0:
                 raise ModuleGraphError(
                     "total module source exceeds the graph size limit",
-                    relative_name(unit.path),
+                    unit.filename,
                     find_import(ast, dependency),
                 )
             dependency_ast, dependency_size = parse_module(
+                dependency_name,
                 dependency_path,
                 min(max_bytes, remaining_bytes),
                 graph_limited=remaining_bytes < max_bytes,
@@ -432,7 +456,7 @@ def load_module_graph(
             start = active.index(name)
             cycle = active[start:] + [name]
             unit = modules[active[-1]]
-            raise ModuleGraphError(f"cyclic module imports: {' -> '.join(cycle)}", relative_name(unit.path))
+            raise ModuleGraphError(f"cyclic module imports: {' -> '.join(cycle)}", unit.filename)
         active.append(name)
         for dependency in modules[name].dependencies:
             dependency_path = resolve_path(dependency, modules[name], find_import(modules[name].ast, dependency))

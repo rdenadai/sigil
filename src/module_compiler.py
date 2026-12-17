@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Any
 
 from src.analyzer import SemanticAnalyzer
@@ -27,7 +26,7 @@ from src.parser import ASTType
 from src.specialization.graph import propagate_module_specializations
 
 
-def analyze_module_graph(graph: ModuleGraph, source_dir: Path) -> dict[str, Any]:
+def analyze_module_graph(graph: ModuleGraph) -> dict[str, Any]:
     modules: dict[str, ModuleSymbol] = {}
     analyses: dict[str, Any] = {}
     analyzers: list[tuple[str, SemanticAnalyzer, ModuleUnit]] = []
@@ -38,8 +37,7 @@ def analyze_module_graph(graph: ModuleGraph, source_dir: Path) -> dict[str, Any]
         try:
             analysis = analyzer.analyze()
         except* (SemanticError, TypeMismatchError) as errors:
-            filename = unit.path.relative_to(source_dir).as_posix()
-            attach_filename(errors, filename)
+            attach_filename(errors, unit.filename)
             raise
         analyzers.append((name, analyzer, unit))
         analyses[name] = analysis
@@ -54,7 +52,7 @@ def analyze_module_graph(graph: ModuleGraph, source_dir: Path) -> dict[str, Any]
             },
             numeric_literals=analyzer.exported_numeric_literals,
         )
-    _validate_module_callable_defaults(analyzers, source_dir)
+    _validate_module_callable_defaults(analyzers)
     record_symbols = {
         symbol.codegen_name: symbol
         for analysis in analyses.values()
@@ -95,7 +93,7 @@ def analyze_module_graph(graph: ModuleGraph, source_dir: Path) -> dict[str, Any]
             for name, symbol in class_symbols.items()
             if name in referenced_class_names and name not in local_class_names
         }
-    propagate_module_specializations(graph, analyses, source_dir)
+    propagate_module_specializations(graph, analyses)
     class_specializations = {
         symbol.codegen_name: analysis.get("module_class_specializations", {}).get(symbol.name, set())
         for analysis in analyses.values()
@@ -141,9 +139,7 @@ def _class_type_names(semantic_type: SemanticType) -> set[str]:
     return set().union(*(_class_type_names(member) for member in members))
 
 
-def _validate_module_callable_defaults(
-    analyzers: list[tuple[str, SemanticAnalyzer, ModuleUnit]], source_dir: Path
-) -> None:
+def _validate_module_callable_defaults(analyzers: list[tuple[str, SemanticAnalyzer, ModuleUnit]]) -> None:
     """Reject omitted defaults invalidated by a write in another module.
 
     A module can write to a callable binding it imports, so the check runs
@@ -153,9 +149,8 @@ def _validate_module_callable_defaults(
         analyzer.validate_callable_defaults()
         if not analyzer.diagnostics:
             continue
-        filename = unit.path.relative_to(source_dir).as_posix()
         errors = SemanticExceptionGroup("Semantic analysis errors occurred", list(analyzer.diagnostics))
-        attach_filename(errors, filename)
+        attach_filename(errors, unit.filename)
         raise errors
 
 

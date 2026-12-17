@@ -29,9 +29,29 @@ fn main() -> None:
 
 `--check` reads imported sources but creates no build artifacts. Missing
 modules or exports, cyclic imports, path escapes, and symlinked module files
-are errors. Each module is limited to 10 MiB; a project may load up to 256 local
-modules and 100 MiB total source. The standard library is not implicitly searched. See runnable
+are errors. Each module is limited to 10 MiB; a project may load up to 256
+modules and 100 MiB total source, including standard modules. See runnable
 coverage in [`12-modules-and-imports.sl`](../../examples/02-intermediate/12-modules-and-imports.sl)
 and its local module source under [`app/`](../../examples/02-intermediate/app/).
+
+## Standard library
+
+**Status: partial.** [SEP-042](../../proposals/042-standard-library-modules.md)
+adds `std.math` with `PI`, `TAU`, `E`, `clamp`, `radians`, `degrees`, `is_nan`,
+and `is_finite`. Import it explicitly:
+
+```sigil
+import std.math as math
+
+fn main() -> None:
+    print(math.clamp(x=7, low=0, high=5))
+```
+
+`import std.math` looks only in the compiler's standard library. `import math`
+still looks for a local `math.sl`. Rename any local `std/` directory whose
+modules you import. `std` itself is not a module. See
+[`12b-standard-math.sl`](../../examples/02-intermediate/12b-standard-math.sl)
+for a runnable example. Native math functions, `std.io`, and `std.net` remain
+unavailable.
 
 [Previous: Classes](04-classes.md) | [Intermediate](README.md) | Next: [Decorators](06-decorators.md)

@@ -274,7 +274,7 @@ def main():
         try:
             if module_graph is None:
                 raise RuntimeError("Module graph is missing after successful parsing")
-            module_analyses = analyze_module_graph(module_graph, source_dir)
+            module_analyses = analyze_module_graph(module_graph)
             analysis = module_analyses[module_graph.root_name]
         except* (SemanticError, TypeMismatchError) as eg:
             errors.extend(eg.exceptions)
