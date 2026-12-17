@@ -833,13 +833,6 @@ tests under ASan and the coverage program above.
 - In direct code, entering a narrowed region reads a single member once into
   a borrowed view. A name narrowed to a smaller union, and any narrowed read in
   code that continuation lowering rewrites, takes the member where it is read.
-- `perform` inside the result of a `match` expression arm is not lowered for
-  any subject yet (SEP-022 follow-up). A `match` statement whose arms perform,
-  a `perform` subject, and a `perform` as the subject of `is` work.
-- A union with a `complex` member and a managed member (such as `string`)
-  frees a stack slot when a `complex` value converts into it. This is a bug
-  in union storage, not in type patterns; unions of `complex` with scalars
-  work.
 
 ## See also
 
