@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import MutableMapping
+from copy import copy
 
 from llvmlite import binding, ir
 
@@ -89,7 +90,7 @@ class CodegenBase:
             raise CodegenError("Codegen requires an AnalysisResult from semantic analysis")
         if analysis.get("diagnostics"):
             raise CodegenError("Cannot generate LLVM IR from a failed semantic analysis")
-        self._analysis = dict(analysis)
+        self._analysis = copy(analysis)
         node_types = analysis.get("node_types")
         if isinstance(node_types, dict):
             self._analysis["node_types"] = _SpecializedNodeTypes(self, node_types)
