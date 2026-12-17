@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Callable, NoReturn
 
+from src.analyzer.records import record_dependency_order
 from src.analyzer.result import AnalysisResult
 from src.analyzer.symbols import (
     ClassSymbol,
@@ -1354,7 +1355,7 @@ class AnalyzerBase(NodeVisitor):
         )
 
     def analyze(self) -> AnalysisResult:
-        for node in self._ast.get("body", []):
+        for node in record_dependency_order(self._ast.get("body", [])):
             self._safe_visit(node)
         constructed = {
             (id(symbol), tuple(bindings.values())) for symbol, bindings, _ in self._deferred_generic_class_checks

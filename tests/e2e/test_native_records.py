@@ -348,3 +348,30 @@ fn main() -> None:
 """,
         "1\n2\n9\n2 t1 9\n3\n4\n9\n4 t3 9\n",
     )
+
+
+# Coverage program: docs/examples/02-intermediate/15-records.sl
+def test_native_compiler_executes_records_used_before_their_declaration(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """let point = Point { x: 2 }
+
+record Outer:
+    inner: Inner = Inner { x: 3 }
+
+record Inner:
+    x: int32
+
+fn make() -> Point:
+    return Point { x: 4 }
+
+record Point:
+    x: int32
+
+fn main() -> int32:
+    let outer = Outer {}
+    return point.x * 100 + outer.inner.x * 10 + make().x
+""",
+    )
+
+    assert result.returncode == 234, result.stderr
