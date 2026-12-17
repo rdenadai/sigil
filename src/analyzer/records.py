@@ -197,7 +197,13 @@ class RecordAnalyzerMixin:
                     if field.children:
                         self._check_effects(self._pending_initializer_effects(field.children[0]), node)
                     else:
-                        self._raise_error(f"Missing required field '{field.value.name}'", node)
+                        self._raise_error(
+                            f"Missing required field '{field.value.name}'",
+                            node,
+                            code="E0302",
+                            note=f"Record '{record.name}' declares '{field.value.name}' without a default",
+                            help=f"Provide a value for '{field.value.name}'",
+                        )
         for field_node in node.children:
             if field_node.type == ASTType.SPREAD_EXPRESSION:
                 source = self._node_type(self._safe_visit(field_node.children[0]))  # type: ignore[attr-defined]

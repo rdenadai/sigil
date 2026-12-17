@@ -450,6 +450,8 @@ _SUPER_CALL = (
             "record Point:\n    x: int32\nfn main() -> None:\n    let point = Point {}\n",
             "E0302",
         ),
+        ("let point = Point {}\nrecord Point:\n    x: int32\n", "E0302"),
+        ("record Outer:\n    inner: Inner = Inner {}\nrecord Inner:\n    x: int32\n", "E0302"),
         (
             "record Point:\n    x: int32\nfn main() -> None:\n    let point = Point { x: 'bad' }\n",
             "E0303",
