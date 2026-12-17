@@ -83,6 +83,8 @@ uint64_t sigil_string_byte_length(const sigil_string *value);
 const uint8_t *sigil_string_bytes(const sigil_string *value);
 char *sigil_string_to_cstr(const sigil_string *value);
 uint64_t sigil_string_scalar_length(const sigil_string *value);
+/* Start at byte offset 0; a return value of 0 means no scalar was decoded. */
+uint64_t sigil_string_next_scalar(const sigil_string *value, uint64_t byte_offset, uint32_t *scalar);
 uint8_t sigil_string_scalar_at(const sigil_string *value, uint64_t index, uint32_t *scalar);
 uint8_t sigil_string_equals(const sigil_string *left, const sigil_string *right);
 uint8_t sigil_string_contains(const sigil_string *text, const sigil_string *needle);

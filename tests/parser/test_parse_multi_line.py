@@ -47,7 +47,7 @@ def test_parse_simple_multi_line_ifs():
                     params=[],
                     return_type=TokenAnnotationTypes.NONE,
                 ),
-                token=Token("simple_multi_line_ifs.sigil", 2, 0, TokenKeyword.FN, "fn"),
+                token=Token("simple_multi_line_ifs.sigil", 2, 1, TokenKeyword.FN, "fn"),
                 children=[
                     ASTNode(
                         type=ASTType.VARIABLE_DECLARATION,
@@ -56,10 +56,10 @@ def test_parse_simple_multi_line_ifs():
                             ASTNode(
                                 type=ASTType.INTEGER_LITERAL,
                                 value="3",
-                                token=Token("simple_multi_line_ifs.sigil", 3, 19, TokenLiteral.INTEGER, "3"),
+                                token=Token("simple_multi_line_ifs.sigil", 3, 20, TokenLiteral.INTEGER, "3"),
                             )
                         ],
-                        token=Token("simple_multi_line_ifs.sigil", 3, 8, TokenIdentifier.IDENTIFIER, "a"),
+                        token=Token("simple_multi_line_ifs.sigil", 3, 9, TokenIdentifier.IDENTIFIER, "a"),
                     ),
                     ASTNode(
                         type=ASTType.CONDITIONAL_STATEMENT,
@@ -74,18 +74,18 @@ def test_parse_simple_multi_line_ifs():
                                             type=ASTType.IDENTIFIER,
                                             value="a",
                                             token=Token(
-                                                "simple_multi_line_ifs.sigil", 4, 7, TokenIdentifier.IDENTIFIER, "a"
+                                                "simple_multi_line_ifs.sigil", 4, 8, TokenIdentifier.IDENTIFIER, "a"
                                             ),
                                         ),
                                         ASTNode(
                                             type=ASTType.INTEGER_LITERAL,
                                             value="3",
                                             token=Token(
-                                                "simple_multi_line_ifs.sigil", 4, 12, TokenLiteral.INTEGER, "3"
+                                                "simple_multi_line_ifs.sigil", 4, 13, TokenLiteral.INTEGER, "3"
                                             ),
                                         ),
                                     ],
-                                    token=Token("simple_multi_line_ifs.sigil", 4, 9, TokenOperator.LESS_EQUAL, "<="),
+                                    token=Token("simple_multi_line_ifs.sigil", 4, 10, TokenOperator.LESS_EQUAL, "<="),
                                 ),
                                 children=[
                                     ASTNode(
@@ -98,18 +98,18 @@ def test_parse_simple_multi_line_ifs():
                                                 token=Token(
                                                     "simple_multi_line_ifs.sigil",
                                                     5,
-                                                    14,
+                                                    15,
                                                     TokenLiteral.STRING,
                                                     "a is less than or equal to 3",
                                                 ),
                                             )
                                         ],
                                         token=Token(
-                                            "simple_multi_line_ifs.sigil", 5, 8, TokenIdentifier.IDENTIFIER, "print"
+                                            "simple_multi_line_ifs.sigil", 5, 9, TokenIdentifier.IDENTIFIER, "print"
                                         ),
                                     ),
                                 ],
-                                token=Token("simple_multi_line_ifs.sigil", 4, 4, TokenKeyword.IF, "if"),
+                                token=Token("simple_multi_line_ifs.sigil", 4, 5, TokenKeyword.IF, "if"),
                             ),
                             ASTNode(
                                 type=ASTType.ELSE_STATEMENT,
@@ -117,7 +117,7 @@ def test_parse_simple_multi_line_ifs():
                                     ASTNode(
                                         type=ASTType.CONDITIONAL_STATEMENT,
                                         # token added to match parser output
-                                        token=Token("simple_multi_line_ifs.sigil", 7, 8, TokenKeyword.IF, "if"),
+                                        token=Token("simple_multi_line_ifs.sigil", 7, 9, TokenKeyword.IF, "if"),
                                         children=[
                                             ASTNode(
                                                 type=ASTType.IF_STATEMENT,
@@ -131,7 +131,7 @@ def test_parse_simple_multi_line_ifs():
                                                             token=Token(
                                                                 "simple_multi_line_ifs.sigil",
                                                                 7,
-                                                                11,
+                                                                12,
                                                                 TokenIdentifier.IDENTIFIER,
                                                                 "a",
                                                             ),
@@ -142,14 +142,14 @@ def test_parse_simple_multi_line_ifs():
                                                             token=Token(
                                                                 "simple_multi_line_ifs.sigil",
                                                                 7,
-                                                                15,
+                                                                16,
                                                                 TokenLiteral.INTEGER,
                                                                 "5",
                                                             ),
                                                         ),
                                                     ],
                                                     token=Token(
-                                                        "simple_multi_line_ifs.sigil", 7, 13, TokenOperator.GREATER, ">"
+                                                        "simple_multi_line_ifs.sigil", 7, 14, TokenOperator.GREATER, ">"
                                                     ),
                                                 ),
                                                 children=[
@@ -163,7 +163,7 @@ def test_parse_simple_multi_line_ifs():
                                                                 token=Token(
                                                                     "simple_multi_line_ifs.sigil",
                                                                     8,
-                                                                    18,
+                                                                    19,
                                                                     TokenLiteral.STRING,
                                                                     "a is greater than 5",
                                                                 ),
@@ -172,13 +172,13 @@ def test_parse_simple_multi_line_ifs():
                                                         token=Token(
                                                             "simple_multi_line_ifs.sigil",
                                                             8,
-                                                            12,
+                                                            13,
                                                             TokenIdentifier.IDENTIFIER,
                                                             "print",
                                                         ),
                                                     ),
                                                 ],
-                                                token=Token("simple_multi_line_ifs.sigil", 7, 8, TokenKeyword.IF, "if"),
+                                                token=Token("simple_multi_line_ifs.sigil", 7, 9, TokenKeyword.IF, "if"),
                                             ),
                                             ASTNode(
                                                 type=ASTType.ELSE_STATEMENT,
@@ -193,7 +193,7 @@ def test_parse_simple_multi_line_ifs():
                                                                 token=Token(
                                                                     "simple_multi_line_ifs.sigil",
                                                                     10,
-                                                                    18,
+                                                                    19,
                                                                     TokenLiteral.STRING,
                                                                     "a is between 4 and 5",
                                                                 ),
@@ -202,23 +202,23 @@ def test_parse_simple_multi_line_ifs():
                                                         token=Token(
                                                             "simple_multi_line_ifs.sigil",
                                                             10,
-                                                            12,
+                                                            13,
                                                             TokenIdentifier.IDENTIFIER,
                                                             "print",
                                                         ),
                                                     ),
                                                 ],
                                                 token=Token(
-                                                    "simple_multi_line_ifs.sigil", 9, 8, TokenKeyword.ELSE, "else"
+                                                    "simple_multi_line_ifs.sigil", 9, 9, TokenKeyword.ELSE, "else"
                                                 ),
                                             ),
                                         ],
                                     ),
                                 ],
-                                token=Token("simple_multi_line_ifs.sigil", 6, 4, TokenKeyword.ELSE, "else"),
+                                token=Token("simple_multi_line_ifs.sigil", 6, 5, TokenKeyword.ELSE, "else"),
                             ),
                         ],
-                        token=Token("simple_multi_line_ifs.sigil", 4, 4, TokenKeyword.IF, "if"),
+                        token=Token("simple_multi_line_ifs.sigil", 4, 5, TokenKeyword.IF, "if"),
                     ),
                     ASTNode(
                         type=ASTType.VARIABLE_DECLARATION,
@@ -227,10 +227,10 @@ def test_parse_simple_multi_line_ifs():
                             ASTNode(
                                 type=ASTType.INTEGER_LITERAL,
                                 value="10",
-                                token=Token("simple_multi_line_ifs.sigil", 12, 19, TokenLiteral.INTEGER, "10"),
+                                token=Token("simple_multi_line_ifs.sigil", 12, 20, TokenLiteral.INTEGER, "10"),
                             )
                         ],
-                        token=Token("simple_multi_line_ifs.sigil", 12, 8, TokenIdentifier.IDENTIFIER, "b"),
+                        token=Token("simple_multi_line_ifs.sigil", 12, 9, TokenIdentifier.IDENTIFIER, "b"),
                     ),
                     ASTNode(
                         type=ASTType.CONDITIONAL_STATEMENT,
@@ -245,18 +245,18 @@ def test_parse_simple_multi_line_ifs():
                                             type=ASTType.IDENTIFIER,
                                             value="b",
                                             token=Token(
-                                                "simple_multi_line_ifs.sigil", 13, 7, TokenIdentifier.IDENTIFIER, "b"
+                                                "simple_multi_line_ifs.sigil", 13, 8, TokenIdentifier.IDENTIFIER, "b"
                                             ),
                                         ),
                                         ASTNode(
                                             type=ASTType.INTEGER_LITERAL,
                                             value="5",
                                             token=Token(
-                                                "simple_multi_line_ifs.sigil", 13, 11, TokenLiteral.INTEGER, "5"
+                                                "simple_multi_line_ifs.sigil", 13, 12, TokenLiteral.INTEGER, "5"
                                             ),
                                         ),
                                     ],
-                                    token=Token("simple_multi_line_ifs.sigil", 13, 9, TokenOperator.LESS, "<"),
+                                    token=Token("simple_multi_line_ifs.sigil", 13, 10, TokenOperator.LESS, "<"),
                                 ),
                                 children=[
                                     ASTNode(
@@ -269,21 +269,21 @@ def test_parse_simple_multi_line_ifs():
                                                 token=Token(
                                                     "simple_multi_line_ifs.sigil",
                                                     14,
-                                                    14,
+                                                    15,
                                                     TokenLiteral.STRING,
                                                     "b is less than 5",
                                                 ),
                                             ),
                                         ],
                                         token=Token(
-                                            "simple_multi_line_ifs.sigil", 14, 8, TokenIdentifier.IDENTIFIER, "print"
+                                            "simple_multi_line_ifs.sigil", 14, 9, TokenIdentifier.IDENTIFIER, "print"
                                         ),
                                     ),
                                 ],
-                                token=Token("simple_multi_line_ifs.sigil", 13, 4, TokenKeyword.IF, "if"),
+                                token=Token("simple_multi_line_ifs.sigil", 13, 5, TokenKeyword.IF, "if"),
                             )
                         ],
-                        token=Token("simple_multi_line_ifs.sigil", 13, 4, TokenKeyword.IF, "if"),
+                        token=Token("simple_multi_line_ifs.sigil", 13, 5, TokenKeyword.IF, "if"),
                     ),
                 ],
             ),
@@ -324,64 +324,64 @@ def test_parse_simple_multi_line_ifs_with_internal_assignments():
                     params=[],
                     return_type=TokenAnnotationTypes.NONE,
                 ),
-                token=Token("simple_multi_line_ifs.sigil", 2, 0, TokenKeyword.FN, "fn"),
+                token=Token("simple_multi_line_ifs.sigil", 2, 1, TokenKeyword.FN, "fn"),
                 children=[
                     ASTNode(
                         type=ASTType.VARIABLE_DECLARATION,
                         value=ASTDeclaration(name="a", var_type=TokenAnnotationTypes.INT32),
-                        token=Token("simple_multi_line_ifs.sigil", 3, 8, TokenIdentifier.IDENTIFIER, "a"),
+                        token=Token("simple_multi_line_ifs.sigil", 3, 9, TokenIdentifier.IDENTIFIER, "a"),
                         children=[
                             ASTNode(
                                 type=ASTType.INTEGER_LITERAL,
                                 value="3",
-                                token=Token("simple_multi_line_ifs.sigil", 3, 19, TokenLiteral.INTEGER, "3"),
+                                token=Token("simple_multi_line_ifs.sigil", 3, 20, TokenLiteral.INTEGER, "3"),
                             )
                         ],
                     ),
                     ASTNode(
                         type=ASTType.VARIABLE_DECLARATION,
                         value=ASTDeclaration(name="total", var_type=TokenAnnotationTypes.INT32),
-                        token=Token("simple_multi_line_ifs.sigil", 4, 8, TokenIdentifier.IDENTIFIER, "total"),
+                        token=Token("simple_multi_line_ifs.sigil", 4, 9, TokenIdentifier.IDENTIFIER, "total"),
                         children=[
                             ASTNode(
                                 type=ASTType.INTEGER_LITERAL,
                                 value="0",
-                                token=Token("simple_multi_line_ifs.sigil", 4, 23, TokenLiteral.INTEGER, "0"),
+                                token=Token("simple_multi_line_ifs.sigil", 4, 24, TokenLiteral.INTEGER, "0"),
                             )
                         ],
                     ),
                     ASTNode(
                         type=ASTType.CONDITIONAL_STATEMENT,
-                        token=Token("simple_multi_line_ifs.sigil", 5, 4, TokenKeyword.IF, "if"),
+                        token=Token("simple_multi_line_ifs.sigil", 5, 5, TokenKeyword.IF, "if"),
                         children=[
                             ASTNode(
                                 type=ASTType.IF_STATEMENT,
                                 value=ASTNode(
                                     type=ASTType.LOGICAL_EXPRESSION,
                                     value=TokenOperator.LESS_EQUAL,
-                                    token=Token("simple_multi_line_ifs.sigil", 5, 9, TokenOperator.LESS_EQUAL, "<="),
+                                    token=Token("simple_multi_line_ifs.sigil", 5, 10, TokenOperator.LESS_EQUAL, "<="),
                                     children=[
                                         ASTNode(
                                             type=ASTType.IDENTIFIER,
                                             value="a",
                                             token=Token(
-                                                "simple_multi_line_ifs.sigil", 5, 7, TokenIdentifier.IDENTIFIER, "a"
+                                                "simple_multi_line_ifs.sigil", 5, 8, TokenIdentifier.IDENTIFIER, "a"
                                             ),
                                         ),
                                         ASTNode(
                                             type=ASTType.INTEGER_LITERAL,
                                             value="3",
                                             token=Token(
-                                                "simple_multi_line_ifs.sigil", 5, 12, TokenLiteral.INTEGER, "3"
+                                                "simple_multi_line_ifs.sigil", 5, 13, TokenLiteral.INTEGER, "3"
                                             ),
                                         ),
                                     ],
                                 ),
-                                token=Token("simple_multi_line_ifs.sigil", 5, 4, TokenKeyword.IF, "if"),
+                                token=Token("simple_multi_line_ifs.sigil", 5, 5, TokenKeyword.IF, "if"),
                                 children=[
                                     ASTNode(
                                         type=ASTType.ASSIGNMENT_EXPRESSION,
-                                        token=Token("simple_multi_line_ifs.sigil", 6, 14, TokenOperator.EQUAL, "="),
+                                        token=Token("simple_multi_line_ifs.sigil", 6, 15, TokenOperator.EQUAL, "="),
                                         children=[
                                             ASTNode(
                                                 type=ASTType.IDENTIFIER,
@@ -389,7 +389,7 @@ def test_parse_simple_multi_line_ifs_with_internal_assignments():
                                                 token=Token(
                                                     "simple_multi_line_ifs.sigil",
                                                     6,
-                                                    8,
+                                                    9,
                                                     TokenIdentifier.IDENTIFIER,
                                                     "total",
                                                 ),
@@ -398,7 +398,7 @@ def test_parse_simple_multi_line_ifs_with_internal_assignments():
                                                 type=ASTType.INTEGER_LITERAL,
                                                 value="10",
                                                 token=Token(
-                                                    "simple_multi_line_ifs.sigil", 6, 16, TokenLiteral.INTEGER, "10"
+                                                    "simple_multi_line_ifs.sigil", 6, 17, TokenLiteral.INTEGER, "10"
                                                 ),
                                             ),
                                         ],
@@ -407,11 +407,11 @@ def test_parse_simple_multi_line_ifs_with_internal_assignments():
                             ),
                             ASTNode(
                                 type=ASTType.ELSE_STATEMENT,
-                                token=Token("simple_multi_line_ifs.sigil", 7, 4, TokenKeyword.ELSE, "else"),
+                                token=Token("simple_multi_line_ifs.sigil", 7, 5, TokenKeyword.ELSE, "else"),
                                 children=[
                                     ASTNode(
                                         type=ASTType.CONDITIONAL_STATEMENT,
-                                        token=Token("simple_multi_line_ifs.sigil", 8, 8, TokenKeyword.IF, "if"),
+                                        token=Token("simple_multi_line_ifs.sigil", 8, 9, TokenKeyword.IF, "if"),
                                         children=[
                                             ASTNode(
                                                 type=ASTType.IF_STATEMENT,
@@ -419,7 +419,7 @@ def test_parse_simple_multi_line_ifs_with_internal_assignments():
                                                     type=ASTType.LOGICAL_EXPRESSION,
                                                     value=TokenOperator.GREATER,
                                                     token=Token(
-                                                        "simple_multi_line_ifs.sigil", 8, 13, TokenOperator.GREATER, ">"
+                                                        "simple_multi_line_ifs.sigil", 8, 14, TokenOperator.GREATER, ">"
                                                     ),
                                                     children=[
                                                         ASTNode(
@@ -428,7 +428,7 @@ def test_parse_simple_multi_line_ifs_with_internal_assignments():
                                                             token=Token(
                                                                 "simple_multi_line_ifs.sigil",
                                                                 8,
-                                                                11,
+                                                                12,
                                                                 TokenIdentifier.IDENTIFIER,
                                                                 "a",
                                                             ),
@@ -439,21 +439,21 @@ def test_parse_simple_multi_line_ifs_with_internal_assignments():
                                                             token=Token(
                                                                 "simple_multi_line_ifs.sigil",
                                                                 8,
-                                                                15,
+                                                                16,
                                                                 TokenLiteral.INTEGER,
                                                                 "3",
                                                             ),
                                                         ),
                                                     ],
                                                 ),
-                                                token=Token("simple_multi_line_ifs.sigil", 8, 8, TokenKeyword.IF, "if"),
+                                                token=Token("simple_multi_line_ifs.sigil", 8, 9, TokenKeyword.IF, "if"),
                                                 children=[
                                                     ASTNode(
                                                         type=ASTType.ASSIGNMENT_EXPRESSION,
                                                         token=Token(
                                                             "simple_multi_line_ifs.sigil",
                                                             9,
-                                                            18,
+                                                            19,
                                                             TokenOperator.EQUAL,
                                                             "=",
                                                         ),
@@ -464,7 +464,7 @@ def test_parse_simple_multi_line_ifs_with_internal_assignments():
                                                                 token=Token(
                                                                     "simple_multi_line_ifs.sigil",
                                                                     9,
-                                                                    12,
+                                                                    13,
                                                                     TokenIdentifier.IDENTIFIER,
                                                                     "total",
                                                                 ),
@@ -475,7 +475,7 @@ def test_parse_simple_multi_line_ifs_with_internal_assignments():
                                                                 token=Token(
                                                                     "simple_multi_line_ifs.sigil",
                                                                     9,
-                                                                    20,
+                                                                    21,
                                                                     TokenLiteral.INTEGER,
                                                                     "20",
                                                                 ),
@@ -487,7 +487,7 @@ def test_parse_simple_multi_line_ifs_with_internal_assignments():
                                             ASTNode(
                                                 type=ASTType.ELSE_STATEMENT,
                                                 token=Token(
-                                                    "simple_multi_line_ifs.sigil", 10, 8, TokenKeyword.ELSE, "else"
+                                                    "simple_multi_line_ifs.sigil", 10, 9, TokenKeyword.ELSE, "else"
                                                 ),
                                                 children=[
                                                     ASTNode(
@@ -495,7 +495,7 @@ def test_parse_simple_multi_line_ifs_with_internal_assignments():
                                                         token=Token(
                                                             "simple_multi_line_ifs.sigil",
                                                             11,
-                                                            18,
+                                                            19,
                                                             TokenOperator.EQUAL,
                                                             "=",
                                                         ),
@@ -506,7 +506,7 @@ def test_parse_simple_multi_line_ifs_with_internal_assignments():
                                                                 token=Token(
                                                                     "simple_multi_line_ifs.sigil",
                                                                     11,
-                                                                    12,
+                                                                    13,
                                                                     TokenIdentifier.IDENTIFIER,
                                                                     "total",
                                                                 ),
@@ -517,7 +517,7 @@ def test_parse_simple_multi_line_ifs_with_internal_assignments():
                                                                 token=Token(
                                                                     "simple_multi_line_ifs.sigil",
                                                                     11,
-                                                                    20,
+                                                                    21,
                                                                     TokenLiteral.INTEGER,
                                                                     "30",
                                                                 ),
@@ -570,30 +570,30 @@ def test_parse_simple_multi_line_functions():
                     ],
                     return_type=TokenAnnotationTypes.INT32,
                 ),
-                token=Token("simple_multi_line_functions.sigil", 2, 0, TokenKeyword.FN, "fn"),
+                token=Token("simple_multi_line_functions.sigil", 2, 1, TokenKeyword.FN, "fn"),
                 children=[
                     ASTNode(
                         type=ASTType.RETURN_STATEMENT,
                         value=TokenKeyword.RETURN,
-                        token=Token("simple_multi_line_functions.sigil", 3, 4, TokenKeyword.RETURN, "return"),
+                        token=Token("simple_multi_line_functions.sigil", 3, 5, TokenKeyword.RETURN, "return"),
                         children=[
                             ASTNode(
                                 type=ASTType.BINARY_EXPRESSION,
                                 value=TokenOperator.PLUS,
-                                token=Token("simple_multi_line_functions.sigil", 3, 13, TokenOperator.PLUS, "+"),
+                                token=Token("simple_multi_line_functions.sigil", 3, 14, TokenOperator.PLUS, "+"),
                                 children=[
                                     ASTNode(
                                         type=ASTType.IDENTIFIER,
                                         value="a",
                                         token=Token(
-                                            "simple_multi_line_functions.sigil", 3, 11, TokenIdentifier.IDENTIFIER, "a"
+                                            "simple_multi_line_functions.sigil", 3, 12, TokenIdentifier.IDENTIFIER, "a"
                                         ),
                                     ),
                                     ASTNode(
                                         type=ASTType.IDENTIFIER,
                                         value="b",
                                         token=Token(
-                                            "simple_multi_line_functions.sigil", 3, 15, TokenIdentifier.IDENTIFIER, "b"
+                                            "simple_multi_line_functions.sigil", 3, 16, TokenIdentifier.IDENTIFIER, "b"
                                         ),
                                     ),
                                 ],
@@ -609,7 +609,7 @@ def test_parse_simple_multi_line_functions():
                     params=[],
                     return_type=TokenAnnotationTypes.NONE,
                 ),
-                token=Token("simple_multi_line_functions.sigil", 5, 0, TokenKeyword.FN, "fn"),
+                token=Token("simple_multi_line_functions.sigil", 5, 1, TokenKeyword.FN, "fn"),
                 children=[
                     ASTNode(
                         type=ASTType.CONDITIONAL_STATEMENT,
@@ -620,7 +620,7 @@ def test_parse_simple_multi_line_functions():
                                     type=ASTType.LOGICAL_EXPRESSION,
                                     value=TokenOperator.EQUAL_EQUAL,
                                     token=Token(
-                                        "simple_multi_line_functions.sigil", 6, 17, TokenOperator.EQUAL_EQUAL, "=="
+                                        "simple_multi_line_functions.sigil", 6, 18, TokenOperator.EQUAL_EQUAL, "=="
                                     ),
                                     children=[
                                         ASTNode(
@@ -629,7 +629,7 @@ def test_parse_simple_multi_line_functions():
                                             token=Token(
                                                 "simple_multi_line_functions.sigil",
                                                 6,
-                                                7,
+                                                8,
                                                 TokenIdentifier.IDENTIFIER,
                                                 "add",
                                             ),
@@ -640,7 +640,7 @@ def test_parse_simple_multi_line_functions():
                                                     token=Token(
                                                         "simple_multi_line_functions.sigil",
                                                         6,
-                                                        11,
+                                                        12,
                                                         TokenLiteral.INTEGER,
                                                         "2",
                                                     ),
@@ -651,7 +651,7 @@ def test_parse_simple_multi_line_functions():
                                                     token=Token(
                                                         "simple_multi_line_functions.sigil",
                                                         6,
-                                                        14,
+                                                        15,
                                                         TokenLiteral.INTEGER,
                                                         "3",
                                                     ),
@@ -662,12 +662,12 @@ def test_parse_simple_multi_line_functions():
                                             type=ASTType.INTEGER_LITERAL,
                                             value="5",
                                             token=Token(
-                                                "simple_multi_line_functions.sigil", 6, 20, TokenLiteral.INTEGER, "5"
+                                                "simple_multi_line_functions.sigil", 6, 21, TokenLiteral.INTEGER, "5"
                                             ),
                                         ),
                                     ],
                                 ),
-                                token=Token("simple_multi_line_functions.sigil", 6, 4, TokenKeyword.IF, "if"),
+                                token=Token("simple_multi_line_functions.sigil", 6, 5, TokenKeyword.IF, "if"),
                                 children=[
                                     ASTNode(
                                         type=ASTType.CALL_EXPRESSION,
@@ -675,7 +675,7 @@ def test_parse_simple_multi_line_functions():
                                         token=Token(
                                             "simple_multi_line_functions.sigil",
                                             7,
-                                            8,
+                                            9,
                                             TokenIdentifier.IDENTIFIER,
                                             "print",
                                         ),
@@ -686,7 +686,7 @@ def test_parse_simple_multi_line_functions():
                                                 token=Token(
                                                     "simple_multi_line_functions.sigil",
                                                     7,
-                                                    14,
+                                                    15,
                                                     TokenLiteral.STRING,
                                                     "2 + 3 is 5",
                                                 ),
@@ -696,7 +696,7 @@ def test_parse_simple_multi_line_functions():
                                 ],
                             )
                         ],
-                        token=Token("simple_multi_line_functions.sigil", 6, 4, TokenKeyword.IF, "if"),
+                        token=Token("simple_multi_line_functions.sigil", 6, 5, TokenKeyword.IF, "if"),
                     ),
                 ],
             ),

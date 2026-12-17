@@ -226,6 +226,12 @@ char *sigil_string_to_cstr(const sigil_string *value) {
 
 uint64_t sigil_string_scalar_length(const sigil_string *value) { return value == NULL ? 0 : value->scalar_length; }
 
+uint64_t sigil_string_next_scalar(const sigil_string *value, uint64_t byte_offset, uint32_t *scalar) {
+    if (value == NULL || scalar == NULL) return 0;
+    if (decode_scalar(value->bytes, value->byte_length, &byte_offset, scalar) != 1) return 0;
+    return byte_offset;
+}
+
 uint8_t sigil_string_scalar_at(const sigil_string *value, uint64_t index, uint32_t *scalar) {
     uint64_t offset = 0;
     if (value == NULL || scalar == NULL || index >= value->scalar_length) return 0;

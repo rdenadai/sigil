@@ -1,7 +1,7 @@
 """Run the compiler with prebuilt runtime objects: ``<object directory> <sigilc arguments...>``.
 
-Compiling the C runtime took most of the time of each native test. The shipped
-compiler keeps building it from source, which ``test_example_programs.py`` covers.
+The native test suite shares one runtime across its separate build directories.
+``test_example_programs.py`` covers the shipped compiler's own runtime builds.
 """
 
 import sys

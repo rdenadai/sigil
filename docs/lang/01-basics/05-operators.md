@@ -2,7 +2,7 @@
 
 **Status: implemented.** See [SEP-004](../../proposals/004-operators.md).
 
-Arithmetic operators include `+`, `-`, `*`, `/`, and `%`. Comparisons include
+Arithmetic operators include `+`, `-`, `*`, `/`, `//`, `%`, and `**`. Comparisons include
 `==`, `!=`, `<`, `<=`, `>`, and `>=`. Boolean expressions use `and`, `or`, and
 `not`. Bitwise operators and compound assignments are part of the language
 surface.
@@ -26,6 +26,13 @@ fn main() -> None:
     if is_large:
         print('large')
 ```
+
+`/` returns a floating-point quotient for real operands. `//` rounds down,
+and a nonzero integer `%` remainder takes the divisor's sign: `-7 // 2`
+is `-4` and `-7 % 2` is `1`. Integer `/=` keeps an integer result by rounding
+toward zero. Both `>>` and `>>=` zero-fill, including for signed values.
+Byte compound shifts accept counts from `0` through `31` and trap if the
+result cannot fit back into a byte.
 
 Assignment operators include `=`, `+=`, `-=`, `*=`, and `/=`. The walrus form
 can bind while evaluating an expression. See

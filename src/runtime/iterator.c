@@ -13,6 +13,7 @@ struct SigilIterator {
     uint8_t range;
     uint8_t range_format;
     uint8_t map;
+    uint8_t string;
     uint8_t adapter;
     uint8_t adapter_error;
     uint8_t adapter_error_code;
@@ -26,6 +27,7 @@ struct SigilIterator {
     uint8_t inclusive;
     uint8_t done;
     uint64_t index;
+    uint64_t byte_offset;
     uint64_t refcount;
 };
 
@@ -130,6 +132,7 @@ static void *sigil_iterator_new(
     iterator->range = 0;
     iterator->range_format = 0;
     iterator->map = 0;
+    iterator->string = 0;
     iterator->adapter = 0;
     iterator->adapter_error = 0;
     iterator->adapter_error_code = 0;
@@ -226,10 +229,6 @@ static uint64_t string_length(const void *source) {
     return sigil_string_scalar_length((const sigil_string *)source);
 }
 
-static uint8_t string_get(const void *source, uint64_t index, void *destination) {
-    return sigil_string_scalar_at((const sigil_string *)source, index, (uint32_t *)destination);
-}
-
 static void string_retain(void *source) { sigil_string_retain((sigil_string *)source); }
 static void string_release(void *source) { sigil_string_release((sigil_string *)source); }
 
@@ -274,7 +273,12 @@ void *sigil_set_iterator_new(sigil_set *set, const sigil_type_ops *ops) {
 }
 
 void *sigil_string_iterator_new(sigil_string *string, const sigil_type_ops *ops) {
-    return sigil_iterator_new(string, ops, string_length, string_get, string_retain, string_release, NULL);
+    struct SigilIterator *iterator = sigil_iterator_new(
+        string, ops, string_length, NULL, string_retain, string_release, NULL
+    );
+    iterator->string = 1;
+    iterator->byte_offset = 0;
+    return iterator;
 }
 
 void *sigil_map_iterator_new(sigil_map *map, const sigil_type_ops *ops, uint64_t key_offset, uint64_t value_offset) {
@@ -525,7 +529,13 @@ uint8_t sigil_iterator_next(void *value, void *output) {
     if (iterator->index >= iterator->length(iterator->source)) {
         return 0;
     }
-    iterator->get(iterator->source, iterator->index, output);
+    if (iterator->string) {
+        uint64_t next_offset = sigil_string_next_scalar(iterator->source, iterator->byte_offset, output);
+        if (next_offset == 0) return 0;
+        iterator->byte_offset = next_offset;
+    } else {
+        iterator->get(iterator->source, iterator->index, output);
+    }
     iterator->index += 1;
     return 1;
 }
