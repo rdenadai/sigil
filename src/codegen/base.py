@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import MutableMapping
+from copy import copy
+
 from llvmlite import binding, ir
 
 from src.analyzer.result import AnalysisResult
@@ -47,6 +50,31 @@ class CodegenError(Exception):
     """Raised when LLVM IR generation fails."""
 
 
+class _SpecializedNodeTypes(MutableMapping):
+    """Read node types with the type parameters of the function being emitted replaced."""
+
+    def __init__(self, generator: CodegenBase, node_types: dict):
+        self._generator = generator
+        self._node_types = node_types
+
+    def __getitem__(self, key):
+        semantic_type = self._node_types[key]
+        substitutions = self._generator._type_substitutions
+        return self._generator._substitute_type(semantic_type, substitutions) if substitutions else semantic_type
+
+    def __setitem__(self, key, semantic_type) -> None:
+        self._node_types[key] = semantic_type
+
+    def __delitem__(self, key) -> None:
+        del self._node_types[key]
+
+    def __iter__(self):
+        return iter(self._node_types)
+
+    def __len__(self) -> int:
+        return len(self._node_types)
+
+
 class CodegenBase:
     """Own shared generator state and lifecycle operations."""
 
@@ -62,7 +90,10 @@ class CodegenBase:
             raise CodegenError("Codegen requires an AnalysisResult from semantic analysis")
         if analysis.get("diagnostics"):
             raise CodegenError("Cannot generate LLVM IR from a failed semantic analysis")
-        self._analysis = analysis
+        self._analysis = copy(analysis)
+        node_types = analysis.get("node_types")
+        if isinstance(node_types, dict):
+            self._analysis["node_types"] = _SpecializedNodeTypes(self, node_types)
         self._ast = dict(analysis)
         self._decorator_chains: dict[int, tuple[ASTNode, ...]] = {}
         self._decorator_declaration_indices: dict[int, int] = {}
@@ -355,7 +386,35 @@ class CodegenBase:
         main = next((node for node in self._ast.get("body", []) if node.type == ASTType.MAIN_DECLARATION), None)
         if main is not None:
             self._emit_main(main)
+        self._move_stack_slots_to_entry()
         return str(self.module)
+
+    def _move_stack_slots_to_entry(self) -> None:
+        """Reserve each stack slot once per call.
+
+        A slot outside the entry block takes new stack on every loop iteration.
+        """
+        for function in self.module.functions:
+            slots = []
+            for block in function.blocks[1:]:
+                found = [item for item in block.instructions if isinstance(item, ir.AllocaInstr) and not item.operands]
+                if found:
+                    slots.extend(found)
+                    moved = set(map(id, found))
+                    block.instructions[:] = [item for item in block.instructions if id(item) not in moved]
+            if slots:
+                instructions = function.entry_basic_block.instructions
+                # The address sanitizer moves the store of an argument before the zero that the slot got first.
+                instructions[:] = [
+                    item
+                    for item, following in zip(instructions, [*instructions[1:], None])
+                    if not (
+                        isinstance(item, ir.StoreInstr)
+                        and isinstance(following, ir.StoreInstr)
+                        and item.operands[1] is following.operands[1]
+                    )
+                ]
+                instructions[:0] = slots
 
     def _declare_module_globals(self) -> None:
         for node in self._ast.get("body", []):
@@ -474,7 +533,7 @@ class CodegenBase:
 
     def _validate_types(self) -> None:
         node_types = self._analysis.get("node_types")
-        if not isinstance(node_types, dict):
+        if not isinstance(node_types, MutableMapping):
             raise CodegenError("AnalysisResult is missing node type metadata")
         if any(self._has_unknown(semantic_type) for semantic_type in node_types.values()):
             raise CodegenError("Unknown semantic type in analysis metadata")
