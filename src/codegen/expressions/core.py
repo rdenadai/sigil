@@ -462,7 +462,7 @@ class CoreCodegenMixin:
         if isinstance(operand.type, ir.IntType):
             result = self._checked_integer_operation("-", ir.Constant(operand.type, 0), operand)
         else:
-            result = self._builder.fsub(ir.Constant(operand.type, 0.0), operand, name="negated")
+            result = self._builder.fneg(operand, name="negated")
         target = self._llvm_type(semantic_type)
         if isinstance(target, (ir.FloatType, ir.DoubleType)):
             return self._promote_float_operand(result, node, target)
