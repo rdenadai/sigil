@@ -828,3 +828,35 @@ fn main() -> None:
 """,
         "7\n",
     )
+
+
+@pytest.mark.parametrize("helper_first", [True, False], ids=["declared-before", "declared-after"])
+def test_handled_computation_lowers_regardless_of_declaration_order(tmp_path: Path, helper_first: bool) -> None:
+    # docs/examples/04-expert/20-effects.sl: a handled function may be declared after its handler.
+    helper = """fn helper() -> int32 & {Choice}:
+    return perform Choice.pick() + perform Choice.pick()
+
+"""
+    choose = """fn choose() -> int32 & {Choice}:
+    return handle helper():
+        effect Choice.pick():
+            let first: int32 = resume 1
+            let second: int32 = resume 2
+            return first * 10 + second
+
+"""
+    run_with_asan(
+        tmp_path,
+        """effect Choice:
+    fn pick() -> int32:
+        ...
+
+"""
+        + (helper + choose if helper_first else choose + helper)
+        + """fn main() -> None:
+    let result: int32 = handle choose():
+        effect Choice.pick() => resume 2
+    print(result)
+""",
+        "264\n",
+    )
