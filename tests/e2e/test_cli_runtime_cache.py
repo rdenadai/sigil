@@ -41,6 +41,7 @@ def runtime_fixture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     wrapper.write_text(
         "#!/bin/sh\n"
         'case " $* " in\n'
+        f'  *" -E "*b.c*) echo preprocess >> {shlex.quote(str(tmp_path / "preprocess.log"))} ;;\n'
         '  *" -E "*) ;;\n'
         f'  *" -c "*) echo compile >> {shlex.quote(str(log))}\n'
         f'    case "$*" in *b.c*) if [ -e {shlex.quote(str(failure))} ]; then exit 78; fi ;; esac ;;\n'
@@ -91,6 +92,35 @@ def test_runtime_cache_reuses_objects_and_invalidates_inputs(
     check("15\n", 10)
     monkeypatch.setenv("SIGIL_TEST_RUNTIME_FLAG", "2")
     check("17\n", 12)
+
+
+def test_unchanged_runtime_is_not_preprocessed_again(tmp_path: Path, runtime_fixture) -> None:
+    runtime, log, _, _ = runtime_fixture
+    preprocessed = tmp_path / "preprocess.log"
+    program = tmp_path / "main.sl"
+    program.write_text("fn main() -> None:\n    print(7)\n")
+
+    def build(output: str) -> int:
+        previous = len(preprocessed.read_text().splitlines()) if preprocessed.exists() else 0
+        result = _build(program, runtime)
+        assert result.returncode == 0, result.stderr
+        assert result.stdout == output
+        return len(preprocessed.read_text().splitlines()) - previous
+
+    assert build("8\n") == 2  # before and after the compilation
+    assert build("8\n") == 0
+
+    # The new content has the size and modification time of the old one.
+    header = tmp_path / "include/external.h"
+    status = header.stat()
+    header.write_text("#define EXTERNAL 5\n")
+    os.utime(header, ns=(status.st_atime_ns, status.st_mtime_ns))
+    assert build("13\n") == 2
+
+    (tmp_path / "build/.sigil-runtime/inputs.json").write_text("{")
+    assert build("13\n") == 1
+    assert build("13\n") == 0
+    assert log.read_text().splitlines() == ["compile"] * 4
 
 
 def test_runtime_cache_retries_failure_and_shares_concurrent_build(tmp_path: Path, runtime_fixture) -> None:
