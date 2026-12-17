@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.e2e.native_harness import E2E_SKIP, run_program, run_with_asan
+from tests.e2e.native_harness import E2E_SKIP, run_with_asan
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
@@ -72,8 +72,7 @@ fn main() -> None:
 
 
 def test_complex_union_type_patterns_and_type_tests(tmp_path: Path) -> None:
-    # Runs without ASan until complex union members are stored inline; a string member leaks before that.
-    result = run_program(
+    run_with_asan(
         tmp_path,
         """fn show(value: Union[complex, string, int32]) -> string:
     return match value:
@@ -101,7 +100,5 @@ fn main() -> None:
     if u is complex:
         print(u)
 """,
-        capture_native_output=True,
+        "complex 1-2i\nstring t1\nint 3\ntrue\nfalse\ntrue\ntrue\n1-2i\n",
     )
-    assert result.returncode == 0, result.stderr
-    assert result.stdout == "complex 1-2i\nstring t1\nint 3\ntrue\nfalse\ntrue\ntrue\n1-2i\n"
