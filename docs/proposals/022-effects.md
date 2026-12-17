@@ -276,8 +276,9 @@ Lowering still selects supported AST shapes rather than covering every valid
 synchronous computation. The synchronous effects gate covers types with a
 supported clone-safe native value ABI. A clause may use the value of a `resume`
 inside a larger expression, such as `total := total + resume k`, a call
-argument, or a condition, and a clause loop may bind each scalar `resume`
-value. A handler keeps its pending resumes on the heap, so a long loop may
+argument, a condition, or a string template, and a clause loop may bind or
+assign `resume` values of any type with a clone-safe layout, also inside the
+arms of a branch, and may return a `resume` from a branch. A handler keeps its pending resumes on the heap, so a long loop may
 use `finally`, call other functions, forward operations, and suspend without
 exhausting the native stack. Iterations of an effectful loop that do not
 perform run in place, so 200,000 quiet iterations complete. A clause loop that
@@ -290,15 +291,12 @@ evaluation order and short-circuiting. Effectful loops may iterate lists of
 tuples or records, a `handle` may be an operand inside an effectful function,
 an effectful local lambda body may perform anywhere in its expression, and
 clause locals may wrap a record or class in an `Option`.
-Known unsupported synchronous shapes remain in handler clause loops: a loop
-body that binds a managed `resume` value, such as a `string`, or assigns a
-`resume` value to a local that is not `int32`, and a `resume` whose value is
-bound inside a branch of the loop body. A `resume` cannot yet appear inside a
-string template interpolation.
 Operation results that are unions with record, tuple, option, or class members
-are outside this gate: native union payloads hold only scalar, `string`, and
-collection members, in pure code as well ([SEP-016](016-records.md)), so these
-unions have no clone-safe native value ABI. A request that the clause has finished with, because it
+are outside this gate for now: native union payloads hold only scalar,
+`string`, and collection members, in pure code as well
+([SEP-016](016-records.md)), so these unions have no clone-safe native value
+ABI. They depend on the general native union payload work; once it lands, the
+effect side may need a follow-up. A request that the clause has finished with, because it
 returned a `resume`, runs its `finally` when its resume completes or when the
 handler suspends to an outer handler, whichever comes first. A clause with code
 left to run keeps its request until that code completes.
@@ -307,15 +305,18 @@ that may be reassigned require explicit arguments: the compiler rejects
 omitted defaults rather than using a stale target's defaults. This is the
 callable-defaults rule, not an effects gap: it keeps the immediate effects of
 omitted defaults visible, as required above, and SEP-022 does not require
-defaults through reassigned bindings. The same rule applies to qualified writes on imported callable
+defaults through reassigned bindings. Supporting them would need a
+`Callable` value to carry its target's defaults, and the effects of every
+target a binding may hold, including writes from other modules that are
+analyzed after the call. The same rule applies to qualified writes on imported callable
 members and to immutable aliases of a reassigned binding. Selected operations
 and returns support `complex` and unions, including selected nested `Option`,
 `Result`, tuple, and record payloads, using clone-safe CPS representations.
 Other combinations remain unsupported; see the coverage limits in
 [SEP-033](033-surface-ergonomics.md#partial-effect-integration). A failing iterator inside a handler clause
 releases the values owned by that clause before the error propagates. Async Task integration belongs to SEP-023.
-Keep this SEP partial until the remaining synchronous shapes have native
-coverage.
+Keep this SEP partial until operation results that are unions with record,
+tuple, option, or class members have native coverage.
 
 ## Edge Cases
 
