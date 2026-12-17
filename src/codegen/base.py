@@ -73,7 +73,7 @@ class CodegenBase:
         self._module_initializers = module_initializers
         self._module_initializing = False
         self._synthetic_node_types: dict[int, object] = {}
-        self._type_substitutions: dict[str, object] = {}
+        self._type_substitutions: dict[str, SemanticType] = {}
         self.module = ir.Module(name="sigil", context=ir.Context())
 
         binding.initialize_native_target()

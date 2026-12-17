@@ -21,6 +21,7 @@ from src.analyzer.types import (
     common_type,
 )
 from src.analyzer.schema import TypeMismatchError
+from src.analyzer.unary_ternary import signed_integer_literal
 from src.parser.schema import ASTNode, ASTType
 
 
@@ -184,8 +185,8 @@ class PatternAnalyzerMixin(AnalyzerBase):
                     TypeMismatchError,
                     code="E0300",
                 )
-            left_value = self._pattern_integer_value(left)
-            right_value = self._pattern_integer_value(right)
+            left_value = signed_integer_literal(left)
+            right_value = signed_integer_literal(right)
             if left_value is None or right_value is None:
                 self._raise_error("Match range endpoints must be integer constants", pattern, TypeMismatchError)
                 return {}
@@ -282,14 +283,6 @@ class PatternAnalyzerMixin(AnalyzerBase):
     ) -> None:
         for name, binding_type in source.items():
             self._add_pattern_binding(target, name, binding_type, node)
-
-    def _pattern_integer_value(self, pattern: ASTNode) -> int | None:
-        if pattern.type != ASTType.INTEGER_LITERAL:
-            return None
-        try:
-            return int(str(pattern.value).replace("_", ""), 0)
-        except ValueError:
-            return None
 
     def _is_irrefutable_pattern(self, pattern: ASTNode, *, nested_record: bool = False) -> bool:
         if pattern.type in {ASTType.WILDCARD_PATTERN, ASTType.IDENTIFIER_PATTERN, ASTType.REST_PATTERN}:

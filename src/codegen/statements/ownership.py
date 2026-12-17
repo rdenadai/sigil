@@ -116,7 +116,7 @@ class OwnershipCodegenMixin:
             (self._builder.function, len(self._loop_targets), snapshot),  # type: ignore[attr-defined]
         ]
 
-    def _entry_alloca(self, llvm_type, name: str):
+    def _entry_alloca(self, llvm_type, name: str, *, zero_initialize: bool = True):
         current_block = self._builder.block
         entry = self._builder.function.entry_basic_block
         builder = ir.IRBuilder(entry)
@@ -125,7 +125,8 @@ class OwnershipCodegenMixin:
         else:
             builder.position_at_end(entry)
         slot = builder.alloca(llvm_type, name=name)
-        builder.store(ir.Constant(llvm_type, None), slot)
+        if zero_initialize:
+            builder.store(ir.Constant(llvm_type, None), slot)
         self._builder.position_at_end(current_block)
         return slot
 

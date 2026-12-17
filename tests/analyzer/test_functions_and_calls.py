@@ -1,4 +1,4 @@
-from textwrap import dedent
+from textwrap import dedent, indent
 
 import pytest
 
@@ -26,6 +26,23 @@ def test_forward_function_call_is_resolved() -> None:
     )
 
     assert result["body"]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "break\nreturn 1",
+        "if flag:\n    break\nreturn 1",
+        "if flag:\n    return 1\nelse:\n    break\nreturn 2",
+        "try:\n    break\nfinally:\n    print(1)\nreturn 1",
+    ],
+    ids=["direct", "branch", "else", "try"],
+)
+def test_nonvoid_function_requires_return_after_reachable_loop_break(body: str) -> None:
+    with pytest.raises(ExceptionGroup) as error:
+        analyze(f"fn choose(flag: bool) -> int32:\n    loop:\n{indent(body, '        ')}")
+
+    assert any("Function 'choose' must return int32 on all paths" in str(item) for item in error.value.exceptions)
 
 
 def test_unknown_function_call_is_semantic_error() -> None:

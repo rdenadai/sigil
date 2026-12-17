@@ -342,6 +342,54 @@ CALLABLE = PrimitiveType("callable")
 
 _NUMERIC_ORDER = (BYTE, INT8, INT32, INT64, FLOAT32, FLOAT64, COMPLEX)
 _NUMERIC_INDEX = {kind: index for index, kind in enumerate(_NUMERIC_ORDER)}
+_PRINT_ELEMENT_SUFFIXES: dict[SemanticType, str] = {
+    BYTE: "byte",
+    CHAR: "char",
+    INT32: "i32",
+    INT64: "i64",
+    FLOAT32: "f32",
+    FLOAT64: "f64",
+    BOOL: "bool",
+    STRING: "string",
+}
+_PRINT_SET_ELEMENTS = {INT32, INT64, FLOAT64, BOOL, STRING}
+_PRINT_MAP_SUFFIXES: dict[tuple[SemanticType, SemanticType], str] = {
+    (INT32, INT32): "i32_map",
+    (INT64, INT64): "i64_map",
+    (FLOAT64, FLOAT64): "f64_map",
+    (BOOL, BOOL): "bool_map",
+    (STRING, INT32): "string_i32_map",
+    (INT32, STRING): "i32_string_map",
+}
+
+
+def builtin_print_suffix(semantic_type: SemanticType) -> str | None:
+    """Select a runtime printer for a concrete type. Junctions have separate printers."""
+    if isinstance(semantic_type, MapType):
+        return _PRINT_MAP_SUFFIXES.get((semantic_type.key, semantic_type.value))
+    if isinstance(semantic_type, ArrayType):
+        element, shape = semantic_type.element, "array"
+    elif isinstance(semantic_type, CollectionType):
+        element = semantic_type.element
+        shape = semantic_type.name.partition("[")[0]
+        if shape != "list" and (shape != "set" or element not in _PRINT_SET_ELEMENTS):
+            return None
+    elif isinstance(semantic_type, TupleType):
+        if semantic_type.variadic or not semantic_type.elements:
+            return None
+        element, *rest = semantic_type.elements
+        if any(item != element for item in rest):
+            return None
+        shape = "values"
+    else:
+        if semantic_type in {BYTE, INT8}:
+            return "i32"
+        if semantic_type == COMPLEX:
+            return "complex"
+        return _PRINT_ELEMENT_SUFFIXES.get(semantic_type)
+
+    suffix = _PRINT_ELEMENT_SUFFIXES.get(element)
+    return f"{suffix}_{shape}" if suffix is not None else None
 
 
 def promote_numeric(left: SemanticType, right: SemanticType) -> SemanticType:

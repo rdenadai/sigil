@@ -15,7 +15,7 @@ from src.lexer import (
     TokenKeyword,
     TokenOperator,
 )
-from src.lexer.scanners import is_custom_numeric_suffix
+from src.lexer.scanners import decode_integer_literal, is_custom_numeric_suffix
 from src.parser.constants import (
     COLLECTION_ANNOTATIONS,
     TYPE_DEFAULT_FACTORIES,
@@ -80,9 +80,14 @@ class StatementParserMixin(DeclarationStatementParserMixin, MatchParserMixin):
             value: ASTNode = self._expression()
             if attr_type is None:
                 attr_type = TYPE_PARSE.get(value.type, TokenAnnotationTypes.NONE)
-                if value.type == ASTType.INTEGER_LITERAL and int(str(value.value).replace("_", ""), 0) >= 2**31:
-                    # The analyzer infers the wider type, as it does for a signed literal.
-                    attr_type = TokenAnnotationTypes.NONE
+                if value.type == ASTType.INTEGER_LITERAL:
+                    try:
+                        fits_int32 = decode_integer_literal(str(value.value)) < 2**31
+                    except ValueError:
+                        fits_int32 = False
+                    if not fits_int32:
+                        # Let the analyzer infer a wider type or report overflow.
+                        attr_type = TokenAnnotationTypes.NONE
         elif attr_type == TokenAnnotationTypes.NONE:
             value = ASTNode(type=ASTType.NONE_LITERAL, value=None, token=None)
         else:
@@ -247,15 +252,14 @@ class StatementParserMixin(DeclarationStatementParserMixin, MatchParserMixin):
             outer_depth = self._indentation_depth()
             try:
                 self._match({TokenKeyword.LOOP})
-                condition = None
-                if self._current_token() and self._current_token().type != TokenDelimiter.COLON:
-                    condition = self._expression()
+                current = self._current_token()
+                loop_condition = self._expression() if current and current.type != TokenDelimiter.COLON else None
                 self._match({TokenDelimiter.COLON})
                 body = self._get_wrapped_block()
             except ParserError:
                 self._synchronize_nested_block(outer_depth)
                 raise
-            return ASTNode(type=ASTType.LOOP_STATEMENT, value=condition, children=body, token=token)
+            return ASTNode(type=ASTType.LOOP_STATEMENT, value=loop_condition, children=body, token=token)
 
         if token.type == TokenKeyword.FOR:
             outer_depth = self._indentation_depth()
