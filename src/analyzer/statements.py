@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from src.analyzer.classes import ClassStatementAnalyzerMixin
 from src.lexer.scanners import decode_integer_literal
 from src.analyzer.schema import TypeMismatchError
@@ -14,6 +16,7 @@ from src.analyzer.symbols import (
     VariableSymbol,
     qualified_codegen_name,
 )
+from src.analyzer.unary_ternary import signed_integer_literal
 from src.analyzer.types import (
     BOOL,
     ArrayType,
@@ -220,6 +223,11 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
         self.current_scope.define(name, symbol)
         node.metadata["declared_symbol"] = symbol
         self._record_type(node, declared)
+        if isinstance(declared, OptionType) and isinstance(declared.inner, UnknownType):
+            owned_nodes = {id(node)}
+            if value.type == ASTType.NONE_LITERAL:
+                owned_nodes.add(id(value))
+            self._option_inference_nodes[id(symbol)] = owned_nodes
         self._convert_storage(value, declared)
 
     def _validate_literal_range(
@@ -333,12 +341,15 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
         return result
 
     def _constant_float(self, node: ASTNode) -> float | None:
-        if node.type in {ASTType.INTEGER_LITERAL, ASTType.FLOAT_LITERAL}:
-            try:
-                return float(str(node.value).replace("_", ""))
-            except ValueError:
-                return None
-        return None
+        if node.type == ASTType.FLOAT_LITERAL:
+            return float(str(node.value).replace("_", ""))
+        integer = signed_integer_literal(node)
+        if integer is None:
+            return None
+        try:
+            return float(integer)
+        except OverflowError:
+            return float("-inf" if integer < 0 else "inf")
 
     def _visit_FunctionDeclaration(self, node: ASTNode) -> None:
         if self._function_return_types:
@@ -429,27 +440,17 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
         self._record_type(node, symbol.type)
 
     def _visit_function_body(self, node: ASTNode) -> None:
+        previous_snapshot = self._function_integer_snapshot
+        writes: dict[int, tuple[VariableSymbol, int | None]] = {}
+        self._function_integer_snapshot = (self.current_scope, writes)
         self._function_body_stack.append(node)
-        try:
-            self._visit_function_body_inner(node)
-        finally:
-            self._function_body_stack.pop()
-
-    def _visit_function_body_inner(self, node: ASTNode) -> None:
-        visible: dict[int, VariableSymbol] = {}
-        scope = self.current_scope
-        while scope is not None:
-            for symbol in scope.symbols.values():
-                if isinstance(symbol, VariableSymbol):
-                    visible[id(symbol)] = symbol
-            if scope.enclosing_scope is None:
-                break
-            scope = scope.enclosing_scope
-        values = [(symbol, symbol.compile_time_integer) for symbol in visible.values()]
         try:
             self._analyze_function_body(node)
         finally:
-            for symbol, value in values:
+            self._function_body_stack.pop()
+            self._function_integer_snapshot = previous_snapshot
+            # A nested body restores its own writes without adding them to the parent's snapshot.
+            for symbol, value in writes.values():
                 symbol.compile_time_integer = value
 
     def _analyze_function_body(self, node: ASTNode) -> None:
@@ -683,12 +684,60 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             )
         if node.type != ASTType.CONDITIONAL_STATEMENT:
             if node.type == ASTType.LOOP_STATEMENT and node.value is None:
-                return self._block_guarantees_return(node.children)
+                return not node.metadata["loop_can_break"] and self._block_guarantees_return(node.children)
             return False
         branches = node.children
         if not branches or branches[-1].type != ASTType.ELSE_STATEMENT:
             return False
         return all(self._block_guarantees_return(branch.children) for branch in branches)
+
+    def _loop_body_exits(self, statements: list[ASTNode]) -> set[str | None]:
+        """Collect reachable exits from a block; None means the next statement can run."""
+        exits: set[str | None] = {None}
+        for statement in statements:
+            if None not in exits:
+                break
+            exits.remove(None)
+            exits.update(self._loop_statement_exits(statement))
+        return exits
+
+    def _loop_statement_exits(self, node: ASTNode) -> set[str | None]:
+        if node.type in {
+            ASTType.BREAK_STATEMENT,
+            ASTType.CONTINUE_STATEMENT,
+            ASTType.RETURN_STATEMENT,
+            ASTType.ABORT_EXPRESSION,
+        }:
+            return {node.type}
+        if node.type == ASTType.CONDITIONAL_STATEMENT:
+            exits: set[str | None] = set()
+            for branch in node.children:
+                condition = branch.value
+                if condition is not None and condition.type == ASTType.BOOLEAN_LITERAL:
+                    if str(condition.value).lower() == "false":
+                        continue
+                exits.update(self._loop_body_exits(branch.children))
+                if branch.type == ASTType.ELSE_STATEMENT or (
+                    condition is not None and condition.type == ASTType.BOOLEAN_LITERAL
+                ):
+                    return exits
+            return exits | {None}
+        if node.type == ASTType.TRY_STATEMENT:
+            exits = self._loop_body_exits(node.value)
+            for clause in node.children:
+                clause_exits = self._loop_body_exits(clause.children)
+                if clause.type == ASTType.FINALLY_CLAUSE:
+                    if None not in clause_exits:
+                        return clause_exits
+                    clause_exits.remove(None)
+                exits.update(clause_exits)
+            return exits
+        if node.type == ASTType.MATCH_STATEMENT:
+            return set().union(*(self._loop_statement_exits(arm.children[-1]) for arm in node.children))
+        if node.type == ASTType.LOOP_STATEMENT and node.value is None and not node.metadata["loop_can_break"]:
+            return set()
+        # A break in a nested loop belongs to that loop.
+        return {None}
 
     def _visit_TryStatement(self, node: ASTNode) -> None:
         """Analyze protected, catch, and finally blocks in separate scopes."""
@@ -767,7 +816,9 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                 if failures:
                     for index, symbol in enumerate(symbols):
                         values = [failure[index] for failure in failures]
-                        symbol.compile_time_integer = values[0] if all(value == values[0] for value in values) else None
+                        self._set_compile_time_integer(
+                            symbol, values[0] if all(value == values[0] for value in values) else None
+                        )
                 previous_scope = self.current_scope
                 self._enter_scope()
                 if clause.value is not None:
@@ -788,7 +839,9 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                 if caught_states or failures:
                     for index, symbol in enumerate(symbols):
                         values = [success[index], *(state[index] for state in caught_states + failures)]
-                        symbol.compile_time_integer = values[0] if all(value == values[0] for value in values) else None
+                        self._set_compile_time_integer(
+                            symbol, values[0] if all(value == values[0] for value in values) else None
+                        )
                 previous_finally = self._in_finally
                 previous_catch_depth = self._finally_catch_depth
                 self._in_finally = True
@@ -823,7 +876,9 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
         if caught_states:
             for index, symbol in enumerate(symbols):
                 values = [success[index], *(state[index] for state in caught_states)]
-                symbol.compile_time_integer = values[0] if all(value == values[0] for value in values) else None
+                self._set_compile_time_integer(
+                    symbol, values[0] if all(value == values[0] for value in values) else None
+                )
         self._record_type(node, NONE)
 
     def _analyze_catch_pattern(self, pattern: ASTNode, error_type: SemanticType) -> dict[str, SemanticType]:
@@ -925,7 +980,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                 self._constructor_explicit_fields = set(explicit_initial)
                 self._receiver_aliases = dict(aliases_initial)
             for symbol, value in zip(symbols, remaining_values, strict=True):
-                symbol.compile_time_integer = value
+                self._set_compile_time_integer(symbol, value)
             condition = branch.value if branch.type != ASTType.ELSE_STATEMENT else None
             if condition is not None:
                 checked = self._safe_visit(condition)
@@ -969,7 +1024,9 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             )
         for index, symbol in enumerate(symbols):
             values = [outcome[index] for outcome in outcomes]
-            symbol.compile_time_integer = values[0] if values and all(value == values[0] for value in values) else None
+            self._set_compile_time_integer(
+                symbol, values[0] if values and all(value == values[0] for value in values) else None
+            )
 
     def _visit_IfStatement(self, node: ASTNode) -> None:
         condition = self._safe_visit(node.value)
@@ -1006,14 +1063,16 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
         )
         if not never_runs:
             for symbol in symbols:
-                symbol.compile_time_integer = None
+                self._set_compile_time_integer(symbol, None)
         self._loop_depth += 1
         try:
             self._visit_scoped_children(node.children)
+            if node.value is None:
+                node.metadata["loop_can_break"] = ASTType.BREAK_STATEMENT in self._loop_body_exits(node.children)
         finally:
             self._loop_depth -= 1
             for index, symbol in enumerate(symbols):
-                symbol.compile_time_integer = before[index] if never_runs else None
+                self._set_compile_time_integer(symbol, before[index] if never_runs else None)
 
     def _visit_ForStatement(self, node: ASTNode) -> None:
         iterators = node.value if isinstance(node.value, list) else []
@@ -1065,7 +1124,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             self._raise_error("Indexed for requires key and value bindings", node, TypeMismatchError)
         symbols = self._written_constant_symbols(node.children[iterable_index + 1 :])  # type: ignore[attr-defined]
         for symbol in symbols:
-            symbol.compile_time_integer = None
+            self._set_compile_time_integer(symbol, None)
         previous_scope = self.current_scope
         self._enter_scope()
         self._loop_depth += 1
@@ -1080,7 +1139,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
         self._loop_depth -= 1
         self._leave_scope(previous_scope)
         for symbol in symbols:
-            symbol.compile_time_integer = None
+            self._set_compile_time_integer(symbol, None)
 
     def _visit_BreakStatement(self, node: ASTNode) -> None:
         if self._loop_depth == 0:
@@ -1138,37 +1197,34 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                 self.current_scope.define(alias, module)
                 return
             parts = module_name.split(".")
-            root_module: ModuleSymbol
+            root_name = parts[0]
+            existing_root = self.current_scope.lookup(root_name)
             if len(parts) == 1:
+                if existing_root is not None and existing_root is not module:
+                    self._raise_error(f"Import '{root_name}' conflicts with an existing name", node)
                 root_module = module
             else:
-                existing_root = self.current_scope.lookup(parts[0])
-                if existing_root is not None and not isinstance(existing_root, ModuleSymbol):
-                    self._raise_error(f"Import '{parts[0]}' conflicts with an existing name", node)
-                if existing_root is None:
-                    existing_root = ModuleSymbol(parts[0], ClassType(parts[0]))
-                    self.current_scope.define(parts[0], existing_root)
-                assert isinstance(existing_root, ModuleSymbol)
-                root_module = existing_root
+                root_module = self._copy_import_namespace(root_name, existing_root, node)
                 parent = root_module
-                prefix = parts[0]
+                prefix = root_name
                 for part in parts[1:-1]:
                     prefix = f"{prefix}.{part}"
-                    child = parent.members.get(part)
-                    if child is None:
-                        child = ModuleSymbol(part, ClassType(part))
-                        parent.members[part] = child
-                    elif not isinstance(child, ModuleSymbol):
-                        self._raise_error(f"Import '{prefix}' conflicts with an existing name", node)
-                    assert isinstance(child, ModuleSymbol)
+                    child = self._copy_import_namespace(prefix, parent.members.get(part), node)
+                    parent.members[part] = child
                     parent = child
                 existing_module = parent.members.get(parts[-1])
-                if existing_module is not None and existing_module is not module:
+                if existing_module is None:
+                    parent.members[parts[-1]] = module
+                elif not isinstance(existing_module, ModuleSymbol) or existing_module.name != module_name:
                     self._raise_error(f"Import '{module_name}' conflicts with an existing name", node)
-                parent.members[parts[-1]] = module
-            if self.current_scope.contains_local(parts[0]) and self.current_scope.lookup(parts[0]) is not root_module:
-                self._raise_error(f"Import '{parts[0]}' conflicts with an existing name", node)
-            self.current_scope.define(parts[0], root_module)
+            self.current_scope.define(root_name, root_module)
+
+    def _copy_import_namespace(self, path: str, existing: Symbol | None, node: ASTNode) -> ModuleSymbol:
+        if existing is None:
+            return ModuleSymbol(path, ClassType(f"module.{path}"))
+        if not isinstance(existing, ModuleSymbol) or existing.name != path:
+            self._raise_error(f"Import '{path}' conflicts with an existing name", node)
+        return replace(existing, members=existing.members.copy())
 
     def _visit_ModuleDeclaration(self, node: ASTNode) -> None:
         return None

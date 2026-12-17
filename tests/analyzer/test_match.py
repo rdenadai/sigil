@@ -576,6 +576,15 @@ def test_range_binding_is_visible_to_guard_and_arm() -> None:
     )
 
 
+@pytest.mark.parametrize("start", ["001", "-007", "-0x2"])
+def test_match_range_accepts_signed_and_padded_integer_endpoints(start: str) -> None:
+    analyze(f"""fn classify(value: int32) -> int32:
+    return match value:
+        {start}..=0xA => 1
+        _ => 0
+""")
+
+
 def test_or_pattern_requires_same_bindings_in_each_alternative() -> None:
     source = """
     fn classify(value: int32) -> string:

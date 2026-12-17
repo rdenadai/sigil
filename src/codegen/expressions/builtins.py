@@ -12,12 +12,10 @@ from src.analyzer.types import (
     BYTE,
     CHAR,
     COMPLEX,
-    FLOAT64,
     INT32,
     INT64,
     INT8,
     CollectionType,
-    FLOAT32,
     MapType,
     IteratorType,
     TupleType,
@@ -28,6 +26,7 @@ from src.analyzer.types import (
     FunctionType,
     RangeType,
     STRING,
+    builtin_print_suffix,
 )
 from src.parser.schema import ASTNode, ASTType
 from src.codegen.expressions.numeric import NumericBuiltinsCodegenMixin
@@ -511,121 +510,24 @@ class BuiltinsCodegenMixin(NumericBuiltinsCodegenMixin, PipelineTerminalsCodegen
             raise self._error("print requires exactly one argument")
         argument = node.children[0]
         semantic_type = self._substitute_type(self._node_semantic_type(argument), self._type_substitutions)  # type: ignore[attr-defined]
-        primitive_prints = {
-            BYTE: "byte",
-            CHAR: "char",
-            INT32: "i32",
-            INT64: "i64",
-            FLOAT32: "f32",
-            FLOAT64: "f64",
-            BOOL: "bool",
-            STRING: "string",
-        }
-        if (
-            isinstance(semantic_type, CollectionType)
-            and semantic_type.name.startswith("list[")
-            and semantic_type.element in primitive_prints
-        ):
-            suffix = primitive_prints[semantic_type.element]
-            value = self._emit_expression(node.children[0], semantic_type)
-            runtime = self.module.globals.get(f"sigil_print_{suffix}_list") or ir.Function(
-                self.module,
-                ir.FunctionType(ir.VoidType(), (ir.IntType(8).as_pointer(),)),
-                name=f"sigil_print_{suffix}_list",
-            )
-            result = self._builder.call(runtime, (value,), name="print_list")
-            if not self._junction_expression_is_borrowed(node.children[0]):
+        suffix = builtin_print_suffix(semantic_type)
+        if suffix is None:
+            raise self._error(f"print does not support argument type '{semantic_type}'")
+        if isinstance(semantic_type, (ArrayType, CollectionType, MapType)):
+            value = self._emit_expression(argument, semantic_type)
+            runtime = self._print_runtime(suffix, ir.IntType(8).as_pointer())
+            result = self._builder.call(runtime, (value,))
+            if not self._junction_expression_is_borrowed(argument):
                 self._release_expression_temporary(value, semantic_type)  # type: ignore[attr-defined]
             return result
-        if (
-            isinstance(semantic_type, CollectionType)
-            and semantic_type.name.startswith("set[")
-            and semantic_type.element in {INT32, INT64, FLOAT64, BOOL, STRING}
-        ):
-            suffix = {
-                INT32: "i32",
-                INT64: "i64",
-                FLOAT64: "f64",
-                BOOL: "bool",
-                STRING: "string",
-            }[semantic_type.element]
-            value = self._emit_expression(node.children[0], semantic_type)
-            runtime = self.module.globals.get(f"sigil_print_{suffix}_set") or ir.Function(
-                self.module,
-                ir.FunctionType(ir.VoidType(), (ir.IntType(8).as_pointer(),)),
-                name=f"sigil_print_{suffix}_set",
-            )
-            result = self._builder.call(runtime, (value,), name="print_set")
-            if not self._junction_expression_is_borrowed(node.children[0]):
-                self._release_expression_temporary(value, semantic_type)  # type: ignore[attr-defined]
-            return result
-        if isinstance(semantic_type, MapType) and semantic_type.key == STRING and semantic_type.value == INT32:
-            value = self._emit_expression(node.children[0], semantic_type)
-            runtime = self.module.globals.get("sigil_print_string_i32_map") or ir.Function(
-                self.module,
-                ir.FunctionType(ir.VoidType(), (ir.IntType(8).as_pointer(),)),
-                name="sigil_print_string_i32_map",
-            )
-            result = self._builder.call(runtime, (value,), name="print_map")
-            if not self._junction_expression_is_borrowed(node.children[0]):
-                self._release_expression_temporary(value, semantic_type)  # type: ignore[attr-defined]
-            return result
-        if isinstance(semantic_type, MapType) and semantic_type.key == INT32 and semantic_type.value == STRING:
-            value = self._emit_expression(node.children[0], semantic_type)
-            runtime = self.module.globals.get("sigil_print_i32_string_map") or ir.Function(
-                self.module,
-                ir.FunctionType(ir.VoidType(), (ir.IntType(8).as_pointer(),)),
-                name="sigil_print_i32_string_map",
-            )
-            result = self._builder.call(runtime, (value,), name="print_map")
-            if not self._junction_expression_is_borrowed(node.children[0]):
-                self._release_expression_temporary(value, semantic_type)  # type: ignore[attr-defined]
-            return result
-        if (
-            isinstance(semantic_type, MapType)
-            and semantic_type.key == semantic_type.value
-            and semantic_type.key in {INT32, INT64, FLOAT64, BOOL}
-        ):
-            suffix = {INT32: "i32", INT64: "i64", FLOAT64: "f64", BOOL: "bool"}[semantic_type.key]
-            value = self._emit_expression(node.children[0], semantic_type)
-            runtime = self.module.globals.get(f"sigil_print_{suffix}_map") or ir.Function(
-                self.module,
-                ir.FunctionType(ir.VoidType(), (ir.IntType(8).as_pointer(),)),
-                name=f"sigil_print_{suffix}_map",
-            )
-            result = self._builder.call(runtime, (value,), name="print_map")
-            if not self._junction_expression_is_borrowed(node.children[0]):
-                self._release_expression_temporary(value, semantic_type)  # type: ignore[attr-defined]
-            return result
-        if isinstance(semantic_type, ArrayType) and semantic_type.element in primitive_prints:
-            suffix = primitive_prints[semantic_type.element]
-            value = self._emit_expression(node.children[0], semantic_type)
-            runtime = self.module.globals.get(f"sigil_print_{suffix}_array") or ir.Function(
-                self.module,
-                ir.FunctionType(ir.VoidType(), (ir.IntType(8).as_pointer(),)),
-                name=f"sigil_print_{suffix}_array",
-            )
-            result = self._builder.call(runtime, (value,), name="print_array")
-            if not self._junction_expression_is_borrowed(node.children[0]):
-                self._release_expression_temporary(value, semantic_type)  # type: ignore[attr-defined]
-            return result
-        if (
-            isinstance(semantic_type, TupleType)
-            and not semantic_type.variadic
-            and semantic_type.elements
-            and all(
-                element == semantic_type.elements[0] and element in primitive_prints
-                for element in semantic_type.elements
-            )
-        ):
-            suffix = primitive_prints[semantic_type.elements[0]]
-            value = self._emit_expression(node.children[0], semantic_type)
+        if isinstance(semantic_type, TupleType):
+            value = self._emit_expression(argument, semantic_type)
             slot = self._builder.alloca(value.type, name="print_tuple")
             self._builder.store(value, slot)
-            runtime = self.module.globals.get(f"sigil_print_{suffix}_values") or ir.Function(
+            runtime = self.module.globals.get(f"sigil_print_{suffix}") or ir.Function(
                 self.module,
                 ir.FunctionType(ir.VoidType(), (ir.IntType(8).as_pointer(), ir.IntType(64))),
-                name=f"sigil_print_{suffix}_values",
+                name=f"sigil_print_{suffix}",
             )
             result = self._builder.call(
                 runtime,
@@ -652,15 +554,12 @@ class BuiltinsCodegenMixin(NumericBuiltinsCodegenMixin, PipelineTerminalsCodegen
             self._release_call_temporaries([])
             return result
 
-        scalar_suffix = "i32" if semantic_type in {BYTE, INT8} else primitive_prints.get(semantic_type)
-        if scalar_suffix is None:
-            raise self._error(f"print does not support argument type '{semantic_type}'")
         value = self._emit_expression(argument)
         if semantic_type in {BOOL, BYTE}:
             value = self._builder.zext(value, ir.IntType(32))
         elif semantic_type == INT8:
             value = self._builder.sext(value, ir.IntType(32))
-        runtime = self._print_runtime(scalar_suffix, value.type)
+        runtime = self._print_runtime(suffix, value.type)
         result = self._builder.call(runtime, (value,), name="print_call")
         if semantic_type == STRING and (
             argument.metadata.get("owned_typeops_result") or not self._effect_value_is_borrowed(argument)

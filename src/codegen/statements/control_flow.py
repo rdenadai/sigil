@@ -6,37 +6,40 @@ from llvmlite import ir
 
 from src.analyzer.types import ArrayType, BOOL, BYTE, CHAR, ClassType, CollectionType, INT32, INT64
 from src.analyzer.types import IteratorType, JunctionType, RangeType, ResultType, STRING
+from src.codegen.statements.ownership import OwnershipCodegenMixin
 from src.parser.schema import ASTType
 
 
-class ControlFlowCodegenMixin:
+class ControlFlowCodegenMixin(OwnershipCodegenMixin):
     def _emit_for(self, node, function_name: str, is_main: bool = False) -> bool:
         iterators = node.value if isinstance(node.value, list) else []
         iterable_index = len(iterators)
         iterable_node = node.children[iterable_index]
         iterable_type = self._analysis["node_types"].get(id(iterable_node))
         snapshot = self._cleanup_snapshot()
-        self._push_for_scope_snapshot(snapshot)  # type: ignore[attr-defined]
+        self._push_for_scope_snapshot(snapshot)
         previous_locals, previous_semantic_types = self._locals.copy(), self._local_semantic_types.copy()
         if isinstance(iterable_type, RangeType):
             terminated = self._emit_for_range(iterators, iterable_node, node, iterable_index, function_name, is_main)
         elif isinstance(iterable_type, ArrayType):
-            terminated = self._emit_for_array(iterators, iterable_node, node, iterable_index)
+            terminated = self._emit_for_array(iterators, iterable_node, node, iterable_index, function_name, is_main)
         elif isinstance(iterable_type, CollectionType):
-            terminated = self._emit_for_collection(iterators, iterable_node, node, iterable_index)
+            terminated = self._emit_for_collection(
+                iterators, iterable_node, node, iterable_index, function_name, is_main
+            )
         elif isinstance(iterable_type, IteratorType):
             terminated = self._emit_for_iterator(iterators, iterable_node, node, iterable_index, function_name, is_main)
         elif isinstance(iterable_type, JunctionType):
             terminated = self._emit_for_junction(iterators, iterable_node, node, iterable_index, function_name, is_main)
         elif iterable_type == STRING:
-            terminated = self._emit_for_string(iterators, iterable_node, node, iterable_index)
+            terminated = self._emit_for_string(iterators, iterable_node, node, iterable_index, function_name, is_main)
         else:
             raise self._error(f"for-loop codegen does not support iterable type {iterable_type}")
         self._release_tracked_since(snapshot)
         self._discard_tracked_since(snapshot)
         self._locals = previous_locals
         self._local_semantic_types = previous_semantic_types
-        self._for_scope_snapshots.pop()  # type: ignore[attr-defined]
+        self._for_scope_snapshots.pop()
         return terminated
 
     def _emit_for_junction(self, iterators, iterable_node, node, iterable_index, function_name, is_main) -> bool:
@@ -51,7 +54,7 @@ class ControlFlowCodegenMixin:
             self._retain_managed(source, junction_type)
         self._track_managed_local(source_slot, junction_type)
         self._drain_expression_temporaries()  # type: ignore[attr-defined]
-        index_slot = self._builder.alloca(ir.IntType(64), name="for_junction_index")
+        index_slot = self._entry_alloca(ir.IntType(64), "for_junction_index")
         self._builder.store(ir.Constant(ir.IntType(64), 0), index_slot)
         condition_block = self._builder.function.append_basic_block("for_junction_cond")
         body_block = self._builder.function.append_basic_block("for_junction_body")
@@ -109,8 +112,8 @@ class ControlFlowCodegenMixin:
             self._retain_managed(iterator, iterator_type)
         element_type = iterator_type.element
         element_llvm = self._llvm_type(element_type)
-        output = self._builder.alloca(element_llvm, name="iterator_element")
-        iterator_slot = self._builder.alloca(ir.IntType(8).as_pointer(), name="iterator_cursor")
+        output = self._entry_alloca(element_llvm, "iterator_element")
+        iterator_slot = self._entry_alloca(ir.IntType(8).as_pointer(), "iterator_cursor")
         self._builder.store(iterator, iterator_slot)
         iterator_snapshot = self._cleanup_snapshot()
         self._track_managed_local(iterator_slot, iterator_type)
@@ -125,10 +128,8 @@ class ControlFlowCodegenMixin:
         exit_block = self._builder.function.append_basic_block("iterator_exit")
         index_slot = None
         if len(iterators) == 2:
-            index_slot = self._builder.alloca(ir.IntType(64), name=iterators[0].value)
+            index_slot = self._entry_alloca(ir.IntType(64), "iterator_index")
             self._builder.store(ir.Constant(ir.IntType(64), 0), index_slot)
-            self._locals[iterators[0].value] = index_slot
-            self._local_semantic_types[iterators[0].value] = INT64
         self._builder.branch(cond_block)
         self._builder.position_at_end(cond_block)
         current_iterator = self._builder.load(iterator_slot, name="iterator_cursor_value")
@@ -143,11 +144,14 @@ class ControlFlowCodegenMixin:
         self._builder.cbranch(has_error, error_block, exit_block)
         self._builder.position_at_end(body_block)
         body_snapshot = self._cleanup_snapshot()
-        if len(iterators) == 2:
-            value_name = iterators[1].value
-        else:
-            value_name = iterators[0].value
-        value_slot = self._builder.alloca(element_llvm, name=value_name)
+        if index_slot is not None:
+            index_name = iterators[0].value
+            binding_slot = self._entry_alloca(ir.IntType(64), index_name)
+            self._builder.store(self._builder.load(index_slot), binding_slot)
+            self._locals[index_name] = binding_slot
+            self._local_semantic_types[index_name] = INT64
+        value_name = iterators[-1].value
+        value_slot = self._entry_alloca(element_llvm, value_name)
         self._builder.store(self._builder.load(output), value_slot)
         self._locals[value_name] = value_slot
         self._local_semantic_types[value_name] = element_type
@@ -282,15 +286,11 @@ class ControlFlowCodegenMixin:
     ) -> bool:
         self._drain_expression_temporaries()  # type: ignore[attr-defined]
         iterator = iterators[0]
-        slot = self._builder.alloca(start.type, name=iterator.value)
-        self._builder.store(start, slot)
+        induction_slot = self._entry_alloca(start.type, "for_induction")
+        self._builder.store(start, induction_slot)
         element_llvm_type = self._llvm_type(element_type)
-        narrow_slot = (
-            self._builder.alloca(element_llvm_type, name=f"{iterator.value}_value")
-            if start.type != element_llvm_type
-            else slot
-        )
-        self._locals[iterator.value] = narrow_slot
+        binding_slot = self._entry_alloca(element_llvm_type, iterator.value)
+        self._locals[iterator.value] = binding_slot
         self._local_semantic_types[iterator.value] = element_type
         cond_block = self._builder.function.append_basic_block("for_cond")
         body_block = self._builder.function.append_basic_block("for_body")
@@ -309,7 +309,7 @@ class ControlFlowCodegenMixin:
         trap_builder.call(trap, ())
         trap_builder.unreachable()
         self._builder.position_at_end(cond_eval_block)
-        current = self._builder.load(slot, name="for_current")
+        current = self._builder.load(induction_slot, name="for_current")
         step_positive = self._builder.icmp_signed(">", step, ir.Constant(step.type, 0), name="step_pos")
         if isinstance(inclusive, ir.Value):
             is_inclusive = self._builder.icmp_unsigned("!=", inclusive, ir.Constant(inclusive.type, 0))
@@ -331,8 +331,8 @@ class ControlFlowCodegenMixin:
         cond = self._builder.select(step_positive, cond_pos, cond_neg, name="for_cond")
         self._builder.cbranch(cond, body_block, exit_block)
         self._builder.position_at_end(body_block)
-        if narrow_slot is not slot:
-            self._builder.store(self._builder.trunc(self._builder.load(slot), element_llvm_type), narrow_slot)
+        value = self._builder.trunc(current, element_llvm_type) if current.type != element_llvm_type else current
+        self._builder.store(value, binding_slot)
         body_snapshot = self._cleanup_snapshot()
         saved_scope = self._save_local_scope()
         self._loop_targets.append((step_block, exit_block, body_snapshot))
@@ -346,7 +346,7 @@ class ControlFlowCodegenMixin:
         else:
             self._discard_tracked_since(body_snapshot)
         self._builder.position_at_end(step_block)
-        current_for_step = self._builder.load(slot, name="for_current")
+        current_for_step = self._builder.load(induction_slot, name="for_current")
         overflow_type = ir.LiteralStructType([current_for_step.type, ir.IntType(1)])
         add_name = f"llvm.sadd.with.overflow.i{current_for_step.type.width}"
         add_runtime = self.module.globals.get(add_name) or ir.Function(
@@ -358,12 +358,12 @@ class ControlFlowCodegenMixin:
         next_block = self._builder.function.append_basic_block("for_step_next")
         self._builder.cbranch(overflowed, exit_block, next_block)
         self._builder.position_at_end(next_block)
-        self._builder.store(incremented, slot)
+        self._builder.store(incremented, induction_slot)
         self._builder.branch(cond_block)
         self._builder.position_at_end(exit_block)
         return body_terminated and False
 
-    def _emit_for_collection(self, iterators, iterable_node, node, iterable_index) -> bool:
+    def _emit_for_collection(self, iterators, iterable_node, node, iterable_index, function_name, is_main) -> bool:
         """Lower `for x in list[T]` or `for idx, val in list[T]`."""
         element_type = self._analysis["node_types"].get(id(iterable_node))
         collection_kind = "set" if element_type.name.startswith("set[") else "list"
@@ -378,7 +378,7 @@ class ControlFlowCodegenMixin:
         self._builder.store(collection_ptr, collection_slot)  # type: ignore[attr-defined]
         self._track_managed_local(collection_slot, element_type)  # type: ignore[attr-defined]
         self._drain_expression_temporaries()  # type: ignore[attr-defined]
-        index_slot = self._builder.alloca(ir.IntType(32), name="for_index")
+        index_slot = self._entry_alloca(ir.IntType(32), "for_index")
         self._builder.store(ir.Constant(ir.IntType(32), 0), index_slot)
         cond_block = self._builder.function.append_basic_block("for_cond")
         body_block = self._builder.function.append_basic_block("for_body")
@@ -407,31 +407,31 @@ class ControlFlowCodegenMixin:
             name=get_call_name,
         )
         length_for_call = self._builder.sext(current_index, ir.IntType(64), name="for_idx_i64")
-        element_slot = self._builder.alloca(element_llvm_type, name="for_elem_storage")
+        element_slot = self._entry_alloca(element_llvm_type, "for_elem_storage")
         self._builder.call(get_runtime, (collection_ptr, length_for_call, self._void_pointer(element_slot)))
         element = self._builder.load(element_slot, name="for_elem")
         if element_type.element == BOOL:
             element = self._builder.trunc(element, ir.IntType(1), name="bool_element")
         body_snapshot = self._cleanup_snapshot()
         if len(iterators) == 2:
-            idx_slot = self._builder.alloca(ir.IntType(32), name=iterators[0].value)
+            idx_slot = self._entry_alloca(ir.IntType(32), iterators[0].value)
             self._builder.store(current_index, idx_slot)
             self._locals[iterators[0].value] = idx_slot
             self._local_semantic_types[iterators[0].value] = INT32
-            val_slot = self._builder.alloca(self._llvm_type(element_type.element), name=iterators[1].value)
+            val_slot = self._entry_alloca(self._llvm_type(element_type.element), iterators[1].value)
             self._builder.store(element, val_slot)
             self._locals[iterators[1].value] = val_slot
             self._local_semantic_types[iterators[1].value] = element_type.element
         else:
-            self._locals[iterators[0].value] = self._builder.alloca(
-                self._llvm_type(element_type.element), name=iterators[0].value
+            self._locals[iterators[0].value] = self._entry_alloca(
+                self._llvm_type(element_type.element), iterators[0].value
             )
             self._builder.store(element, self._locals[iterators[0].value])
             self._local_semantic_types[iterators[0].value] = element_type.element
         self._track_managed_local(self._locals[iterators[-1].value], element_type.element)
         saved_scope = self._save_local_scope()
         self._loop_targets.append((step_block, exit_block, body_snapshot))
-        body_terminated = self._emit_function_block(node.children[iterable_index + 1 :], None, is_main=False)
+        body_terminated = self._emit_function_block(node.children[iterable_index + 1 :], function_name, is_main=is_main)
         self._loop_targets.pop()
         self._restore_local_scope(saved_scope)
         if not body_terminated:
@@ -447,17 +447,17 @@ class ControlFlowCodegenMixin:
         self._builder.position_at_end(exit_block)
         return False
 
-    def _emit_for_array(self, iterators, iterable_node, node, iterable_index) -> bool:
+    def _emit_for_array(self, iterators, iterable_node, node, iterable_index, function_name, is_main) -> bool:
         array_type = self._substitute_type(self._analysis["node_types"][id(iterable_node)], self._type_substitutions)
         array_value = self._emit_expression(iterable_node, array_type)
         self._forget_expression_temporary(array_value)  # type: ignore[attr-defined]
-        array_slot = self._builder.alloca(ir.IntType(8).as_pointer(), name="for_array")
+        array_slot = self._entry_alloca(ir.IntType(8).as_pointer(), "for_array")
         self._builder.store(array_value, array_slot)
         if self._operand_is_borrowed(iterable_node):
             self._retain_managed(array_value, array_type)
         self._track_managed_local(array_slot, array_type)
         self._drain_expression_temporaries()  # type: ignore[attr-defined]
-        index_slot = self._builder.alloca(ir.IntType(32), name="for_index")
+        index_slot = self._entry_alloca(ir.IntType(32), "for_index")
         self._builder.store(ir.Constant(ir.IntType(32), 0), index_slot)
         cond_block = self._builder.function.append_basic_block("for_cond")
         body_block = self._builder.function.append_basic_block("for_body")
@@ -473,7 +473,7 @@ class ControlFlowCodegenMixin:
         saved_scope = self._save_local_scope()
         self._loop_targets.append((step_block, exit_block, body_snapshot))
         runtime_element_type = self._collection_element_llvm_type(array_type.element)
-        element_slot = self._builder.alloca(runtime_element_type, name="for_array_element")
+        element_slot = self._entry_alloca(runtime_element_type, "for_array_element")
         array_runtime = self.module.globals.get("sigil_array_get") or ir.Function(
             self.module,
             ir.FunctionType(
@@ -492,19 +492,19 @@ class ControlFlowCodegenMixin:
         if array_type.element == BOOL:
             element = self._builder.trunc(element, ir.IntType(1), name="for_bool_elem")
         if len(iterators) == 2:
-            idx_slot = self._builder.alloca(ir.IntType(32), name=iterators[0].value)
+            idx_slot = self._entry_alloca(ir.IntType(32), iterators[0].value)
             self._builder.store(current_index, idx_slot)
             self._locals[iterators[0].value] = idx_slot
             self._local_semantic_types[iterators[0].value] = INT32
             value_name = iterators[1].value
         else:
             value_name = iterators[0].value
-        value_slot = self._builder.alloca(self._llvm_type(array_type.element), name=value_name)
+        value_slot = self._entry_alloca(self._llvm_type(array_type.element), value_name)
         self._builder.store(element, value_slot)
         self._locals[value_name] = value_slot
         self._local_semantic_types[value_name] = array_type.element
         self._track_managed_local(value_slot, array_type.element)
-        body_terminated = self._emit_function_block(node.children[iterable_index + 1 :], None, is_main=False)
+        body_terminated = self._emit_function_block(node.children[iterable_index + 1 :], function_name, is_main=is_main)
         self._loop_targets.pop()
         self._restore_local_scope(saved_scope)
         if not body_terminated:
@@ -531,18 +531,18 @@ class ControlFlowCodegenMixin:
         self._trap_on_runtime_failure(next_offset, "string_next_scalar")
         self._builder.store(next_offset, byte_offset_slot)
 
-    def _emit_for_string(self, iterators, iterable_node, node, iterable_index) -> bool:
+    def _emit_for_string(self, iterators, iterable_node, node, iterable_index, function_name, is_main) -> bool:
         string_value = self._emit_expression(iterable_node, self._analysis["node_types"].get(id(iterable_node)))
         self._forget_expression_temporary(string_value)  # type: ignore[attr-defined]
         if self._junction_expression_is_borrowed(iterable_node):
             self._retain_managed(string_value, STRING)  # type: ignore[attr-defined]
-        string_slot = self._entry_alloca(string_value.type, "for_string_source")  # type: ignore[attr-defined]
+        string_slot = self._entry_alloca(string_value.type, "for_string_source")
         self._builder.store(string_value, string_slot)
         self._track_managed_local(string_slot, STRING)
         self._drain_expression_temporaries()  # type: ignore[attr-defined]
-        index_slot = self._builder.alloca(ir.IntType(64), name="for_index")
+        index_slot = self._entry_alloca(ir.IntType(64), "for_index")
         self._builder.store(ir.Constant(ir.IntType(64), 0), index_slot)
-        byte_offset = self._entry_alloca(ir.IntType(64), "for_string_byte_offset")  # type: ignore[attr-defined]
+        byte_offset = self._entry_alloca(ir.IntType(64), "for_string_byte_offset")
         self._builder.store(ir.Constant(ir.IntType(64), 0), byte_offset)
         cond_block = self._builder.function.append_basic_block("for_cond")
         body_block = self._builder.function.append_basic_block("for_body")
@@ -563,22 +563,22 @@ class ControlFlowCodegenMixin:
         body_snapshot = self._cleanup_snapshot()
         saved_scope = self._save_local_scope()
         self._loop_targets.append((step_block, exit_block, body_snapshot))
-        scalar = self._builder.alloca(ir.IntType(32), name="for_scalar")
+        scalar = self._entry_alloca(ir.IntType(32), "for_scalar")
         self._emit_string_next_scalar(string_value, byte_offset, scalar)
         if len(iterators) == 2:
-            idx_slot = self._builder.alloca(ir.IntType(64), name=iterators[0].value)
+            idx_slot = self._entry_alloca(ir.IntType(64), iterators[0].value)
             self._builder.store(current_index, idx_slot)
             self._locals[iterators[0].value] = idx_slot
             self._local_semantic_types[iterators[0].value] = INT64
-            scalar_slot = self._builder.alloca(ir.IntType(32), name=iterators[1].value)
+            scalar_slot = self._entry_alloca(ir.IntType(32), iterators[1].value)
             self._builder.store(self._builder.load(scalar), scalar_slot)
             self._locals[iterators[1].value] = scalar_slot
             self._local_semantic_types[iterators[1].value] = CHAR
         else:
-            self._locals[iterators[0].value] = self._builder.alloca(ir.IntType(32), name=iterators[0].value)
+            self._locals[iterators[0].value] = self._entry_alloca(ir.IntType(32), iterators[0].value)
             self._builder.store(self._builder.load(scalar), self._locals[iterators[0].value])
             self._local_semantic_types[iterators[0].value] = CHAR
-        body_terminated = self._emit_function_block(node.children[iterable_index + 1 :], None, is_main=False)
+        body_terminated = self._emit_function_block(node.children[iterable_index + 1 :], function_name, is_main=is_main)
         self._loop_targets.pop()
         self._restore_local_scope(saved_scope)
         if not body_terminated:
@@ -603,9 +603,7 @@ class ControlFlowCodegenMixin:
         at the top of every iteration; ``continue`` jumps straight back to
         the condition recheck.
 
-        Returns ``True`` when the body always exits via ``return`` (an
-        unconditional loop with a body that guarantees return propagates
-        termination to the enclosing function).
+        An unconditional loop can fall through only via a reachable ``break``.
         """
         body_block = self._builder.function.append_basic_block("loop_body")
         exit_block = self._builder.function.append_basic_block("loop_exit")
@@ -632,26 +630,20 @@ class ControlFlowCodegenMixin:
             self._loop_targets.pop()
             self._loop_targets[:] = previous_targets
             self._restore_local_scope(saved_scope)
-        if body_terminated:
-            self._discard_tracked_since(body_snapshot)
-            if node.value is None:
-                is_reachable = any(
-                    block.terminator is not None and exit_block in block.terminator.operands
-                    for block in self._builder.function.basic_blocks
-                    if block is not exit_block
-                )
-                if is_reachable:
-                    self._builder.position_at_end(exit_block)
-                else:
-                    self._builder.position_at_end(exit_block)
-                    self._builder.unreachable()
-                return True
-            self._builder.position_at_end(exit_block)
-            return False
-        self._release_tracked_since(body_snapshot, clear=True)
+        if not body_terminated:
+            self._release_tracked_since(body_snapshot, clear=True)
+            self._builder.branch(condition_block)
         self._discard_tracked_since(body_snapshot)
-        self._builder.branch(condition_block)
         self._builder.position_at_end(exit_block)
+        if node.value is None and not (
+            node.metadata.get("loop_can_break", True)
+            and any(
+                block.terminator is not None and exit_block in block.terminator.operands
+                for block in self._builder.function.basic_blocks
+            )
+        ):
+            self._builder.unreachable()
+            return True
         return False
 
     def _element_suffix(self, element_type) -> str:
