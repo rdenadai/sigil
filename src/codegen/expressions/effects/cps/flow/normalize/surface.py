@@ -10,6 +10,7 @@ it, in their order, so the lowering sees a plain template of locals.
 from itertools import count
 
 from src.analyzer.types import BOOL, BYTE, FLOAT32, FLOAT64, INT8, INT32, INT64, STRING
+from src.lexer import TokenKeyword
 from src.parser.schema import ASTDeclaration, ASTNode, ASTType
 
 _NAMES = count()
@@ -37,7 +38,20 @@ class SurfaceCPSCodegenMixin:
         for node in nodes:
             self._cps_surface_node(node)
 
+    # Handler clauses lower `and`, `or` and loop conditions that perform through their own staging.
+    _cps_surface_clause_depth = 0
+
     def _cps_surface_node(self, node):
+        if node.type == ASTType.HANDLER_CLAUSE:
+            self._cps_surface_clause_depth += 1
+            try:
+                self._cps_surface_children(node)
+            finally:
+                self._cps_surface_clause_depth -= 1
+            return
+        self._cps_surface_children(node)
+
+    def _cps_surface_children(self, node):
         # Statements first: a ternary that is a statement value becomes branches, whose blocks are visited below.
         start = len(node.value) + 1 if node.type == ASTType.FOR_STATEMENT else 0 if node.type in _BLOCKS else None
         if start is not None:
@@ -52,11 +66,27 @@ class SurfaceCPSCodegenMixin:
             self._cps_surface_node(node.value)
             node.value = self._cps_surface_expression(node.value)
 
+    def _cps_surface_tree(self, node):
+        """Rewrite an expression and everything below it."""
+        self._cps_surface_node(node)
+        return self._cps_surface_expression(node)
+
     def _cps_surface_expression(self, node):
         if node.type == ASTType.TERNARY_EXPRESSION and len(node.children) == 3:
             condition, taken, skipped = node.children
             if not (self._handle_computation_is_pure(taken) and self._handle_computation_is_pure(skipped)):
                 return self._cps_surface_bool_match(node, condition, taken, skipped)
+        if (
+            not self._cps_surface_clause_depth
+            and node.type == ASTType.LOGICAL_EXPRESSION
+            and node.value in {TokenKeyword.AND, TokenKeyword.OR}
+            and len(node.children) == 2
+            and not all(self._handle_computation_is_pure(child) for child in node.children)
+        ):
+            left, right = node.children
+            if node.value == TokenKeyword.AND:
+                return self._cps_surface_bool_match(node, left, right, self._cps_surface_bool(node, "false"))
+            return self._cps_surface_bool_match(node, left, self._cps_surface_bool(node, "true"), right)
         return node
 
     def _cps_surface_bool_match(self, node, condition, taken, skipped):
@@ -83,14 +113,23 @@ class SurfaceCPSCodegenMixin:
         branches = self._cps_surface_ternary_statement(statement)
         if branches is not None:
             return branches
+        if (
+            not self._cps_surface_clause_depth
+            and statement.type == ASTType.LOOP_STATEMENT
+            and isinstance(statement.value, ASTNode)
+            and statement.value.type not in {ASTType.PERFORM_EXPRESSION, ASTType.CALL_EXPRESSION}
+            and not self._handle_computation_is_pure(statement.value)
+        ):
+            self._cps_surface_loop_condition(statement)
+            return [statement]
         prefix = []
         if statement.type == ASTType.CONDITIONAL_STATEMENT and isinstance(statement.children[0].value, ASTNode):
             arm = statement.children[0]
-            arm.value = self._cps_surface_leading(self._cps_surface_expression(arm.value), prefix)
+            arm.value = self._cps_surface_leading(self._cps_surface_tree(arm.value), prefix)
         elif statement.type in _TEMPLATE_STATEMENTS - {ASTType.CALL_EXPRESSION}:
             start = 1 if statement.type == ASTType.ASSIGNMENT_EXPRESSION else 0
             if len(statement.children) > start:
-                value = self._cps_surface_expression(statement.children[start])
+                value = self._cps_surface_tree(statement.children[start])
                 statement.children[start] = self._cps_surface_leading(value, prefix)
         if statement.type in _TEMPLATE_STATEMENTS:
             self._cps_surface_templates(statement, prefix)
@@ -166,13 +205,34 @@ class SurfaceCPSCodegenMixin:
 
     def _cps_surface_leading(self, value, prefix):
         """Bind the subject of a `match` that a statement evaluates first, when the subject performs."""
-        if (
-            value.type == ASTType.MATCH_EXPRESSION
-            and isinstance(value.value, ASTNode)
-            and not self._handle_computation_is_pure(value.value)
+        node = value
+        while node.type in {ASTType.UNARY_EXPRESSION, ASTType.BINARY_EXPRESSION} or (
+            node.type == ASTType.LOGICAL_EXPRESSION and node.value not in {TokenKeyword.AND, TokenKeyword.OR}
         ):
-            value.value = self._cps_surface_bind(value.value, prefix)
+            if not node.children:
+                return value
+            node = node.children[0]
+        if (
+            node.type == ASTType.MATCH_EXPRESSION
+            and isinstance(node.value, ASTNode)
+            and not self._handle_computation_is_pure(node.value)
+        ):
+            node.value = self._cps_surface_bind(node.value, prefix)
         return value
+
+    def _cps_surface_loop_condition(self, loop):
+        """Run an effectful `loop` condition as the first statements of an unconditional loop."""
+        prefix = []
+        identifier = self._cps_surface_bind(self._cps_surface_tree(loop.value), prefix)
+        negated = ASTNode(ASTType.UNARY_EXPRESSION, TokenKeyword.NOT, [identifier], loop.token)
+        self._analysis["node_types"][id(negated)] = BOOL
+        exit = ASTNode(
+            ASTType.CONDITIONAL_STATEMENT,
+            children=[ASTNode(ASTType.IF_STATEMENT, negated, [ASTNode(ASTType.BREAK_STATEMENT)], loop.token)],
+            token=loop.token,
+        )
+        loop.value = None
+        loop.children[:0] = [*prefix, exit]
 
     def _cps_surface_templates(self, statement, prefix):
         """Bind the interpolations of an effectful template that is the value or an argument of `statement`."""
