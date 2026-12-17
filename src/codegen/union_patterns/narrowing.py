@@ -45,6 +45,12 @@ class UnionNarrowingCodegenMixin(UnionMatchCodegenMixin):
                 continue
             kind = self._substitute_type(kind, self._type_substitutions)
             root_type = self._substitute_type(root_type, self._type_substitutions)
+            if _is_member_set(kind):
+                # Converting to a narrower union costs a switch over every member, so
+                # reads convert where they happen instead (see `_unviewed_narrowing`).
+                if root_slot is not slot:
+                    self._locals[name], self._local_semantic_types[name] = root_slot, root_type
+                continue
             member = self._emit_member_value(self._builder.load(root_slot), root_type, kind)
             view = self._entry_alloca(member.type, f"{name}_narrowed")
             self._builder.store(member, view)
@@ -103,14 +109,26 @@ class UnionNarrowingCodegenMixin(UnionMatchCodegenMixin):
             return None
         return declared, self._substitute_type(symbol.type, self._type_substitutions)
 
+    def _declared_read(self: Any, node: ASTNode, symbol: NarrowedSymbol, declared: SemanticType) -> ASTNode:
+        read = ASTNode(ASTType.IDENTIFIER, node.value, token=node.token, metadata={"resolved_symbol": symbol.original})
+        self._synthetic_node_types[id(read)] = declared
+        return read
+
     def _emit_narrowed_read(
         self: Any, node: ASTNode, symbol: NarrowedSymbol, declared: SemanticType, narrowed: SemanticType
     ) -> ir.Value:
-        declared_read = ASTNode(
-            ASTType.IDENTIFIER, node.value, token=node.token, metadata={"resolved_symbol": symbol.original}
-        )
-        self._synthetic_node_types[id(declared_read)] = declared
-        return self._emit_member_value(super()._emit_expression(declared_read), declared, narrowed)  # type: ignore[misc]
+        value = super()._emit_expression(self._declared_read(node, symbol, declared))  # type: ignore[misc]
+        return self._emit_member_value(value, declared, narrowed)
+
+    def _emit_type_test(self: Any, node: ASTNode) -> ir.Value:
+        subject = node.children[0]
+        symbol = subject.metadata.get("resolved_symbol")
+        types = self._narrowed_local_types(str(subject.value), symbol) if subject.type == ASTType.IDENTIFIER else None
+        if types is not None:
+            # The selected members are members of the declared union too, so test its tag directly.
+            read = self._declared_read(subject, symbol, types[0])
+            node = ASTNode(node.type, node.value, [read], node.token, node.metadata)
+        return super()._emit_type_test(node)
 
     def _emit_member_access(
         self: Any, node: ASTNode, receiver_override=None, receiver_type_override=None, *args, **kwargs
@@ -136,3 +154,8 @@ class UnionNarrowingCodegenMixin(UnionMatchCodegenMixin):
         for name in node.metadata.get("narrow_end", ()):
             self._apply_narrowing(((name, None),))
         return super()._emit_assignment(node, discard=discard)  # type: ignore[misc]
+
+
+def _is_member_set(kind: SemanticType) -> bool:
+    """Report a narrowed type that is itself a union, or an Option of one."""
+    return isinstance(kind, UnionType) or isinstance(kind, OptionType) and isinstance(kind.inner, UnionType)

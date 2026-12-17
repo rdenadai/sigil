@@ -100,7 +100,8 @@ class UnionMatchCodegenMixin(UnionMemberCodegenMixin):
         subject = self._substitute_type(self._node_semantic_type(subject_node), self._type_substitutions)
         value = self._emit_expression(subject_node)
         temporaries = []
-        if (
+        # A stored value is only read; a computed one is released after its tag is read.
+        if not self._junction_expression_is_borrowed(subject_node) and (
             self._managed_runtime(subject, "release") is not None
             or self._managed_value_needs_traversal(subject)
             or self._type_ops_contains_complex(subject)

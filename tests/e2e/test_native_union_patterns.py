@@ -338,3 +338,23 @@ fn main() -> None:
 """,
         "2\nab\ntrue\n2\nfalse\n1\ncd\ntrue\nfalse\n1\n",
     )
+
+
+def test_type_test_releases_a_computed_subject(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """fn make(n: int32) -> Union[int32, string, list[string]]:
+    if n == 0:
+        return n
+    if n == 1:
+        return `s{n}`
+    return [`l{n}`]
+
+fn main() -> None:
+    print(make(0) is int32)
+    print(make(1) is string)
+    print(make(2) is not list[string])
+    print(make(1) is Union[string, list[string]])
+""",
+        "true\ntrue\nfalse\ntrue\n",
+    )
