@@ -433,6 +433,11 @@ COLLECTION_FIELD_DEFAULTS = """class Bag:
 class Shelf:
     items: list[int32] = []
     tags: set[string] = {'x'}
+    rest: list[int32] = []
+
+    fn new(rest: list[int32] = [9]) -> Shelf:
+        self.rest = rest
+        return self
 
     fn size() -> int64:
         return self.items.len() + self.tags.len()

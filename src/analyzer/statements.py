@@ -527,12 +527,8 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                 for name, field in self._class_stack[-1].attributes.items()
                 if field.is_initialized or isinstance(field.type, OptionType)
             }
-            # A default makes the field initialized, so the constructor changes it with ':='. Option fields keep
-            # accepting '=' because their implicit None is not a written default.
             self._constructor_assigned_fields = {
-                name
-                for name, field in self._class_stack[-1].attributes.items()
-                if field.is_initialized and not isinstance(field.type, OptionType)
+                name for name, field in self._class_stack[-1].attributes.items() if field.value is not None
             }
             self._constructor_explicit_fields = set()
         default_effects = []
