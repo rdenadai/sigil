@@ -5,10 +5,11 @@ from src.parser.schema import ASTDeclaration, ASTNode, ASTType
 
 from .statement_values import StatementValueCPSCodegenMixin
 from .statements import StatementCPSCodegenMixin as StatementCPSCodegenMixin
+from .surface import SurfaceCPSCodegenMixin
 from .wrappers import WrapperCPSCodegenMixin
 
 
-class NormalizeCPSCodegenMixin(WrapperCPSCodegenMixin, StatementValueCPSCodegenMixin):
+class NormalizeCPSCodegenMixin(WrapperCPSCodegenMixin, StatementValueCPSCodegenMixin, SurfaceCPSCodegenMixin):
     def _cps_normalize_block(self, statements, path=""):
         body = []
         changed = False

@@ -328,3 +328,36 @@ fn main() -> None:
 """,
         "77\n",
     )
+
+
+@pytest.mark.parametrize(
+    ("control", "expected"),
+    [
+        ("if k == 1:\n                    continue", "165\n"),
+        ("if k > 1:\n                    break", "22\n"),
+    ],
+)
+def test_clause_loop_control_before_first_resume(tmp_path: Path, control: str, expected: str) -> None:
+    # docs/examples/04-expert/20-effects.sl: a clause loop may leave an iteration before it resumes.
+    run_with_asan(
+        tmp_path,
+        f"""effect Choice:
+    fn pick() -> int32:
+        ...
+
+fn choose() -> int32 & {{Choice}}:
+    let first: int32 = perform Choice.pick()
+    return first * 10 + perform Choice.pick()
+
+fn main() -> None:
+    let result: int32 = handle choose():
+        effect Choice.pick():
+            let total: int32 = 0
+            for k in 0..4:
+                {control}
+                total := total + resume k
+            return total
+    print(result)
+""",
+        expected,
+    )

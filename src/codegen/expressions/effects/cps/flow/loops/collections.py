@@ -2,7 +2,19 @@
 
 from llvmlite import ir  # type: ignore[import-untyped]
 
-from src.analyzer.types import BOOL, CHAR, INT32, INT64, NONE, STRING, ArrayType, CollectionType
+from src.analyzer.types import (
+    BOOL,
+    CHAR,
+    INT32,
+    INT64,
+    NONE,
+    STRING,
+    ArrayType,
+    CollectionType,
+    GenericType,
+    RecordType,
+    TupleType,
+)
 from src.parser.schema import ASTType
 
 from .iterators import IteratorCPSCodegenMixin
@@ -207,8 +219,17 @@ class SequenceLoopCPSCodegenMixin(IteratorCPSCodegenMixin):
                 and collection.name.startswith(("list[", "set["))
             )
             and collection.element != NONE
-            and (self._cps_scalar_type(collection.element) or self._supported_managed_effect_type(collection.element))
+            and (
+                self._cps_scalar_type(collection.element)
+                or self._supported_managed_effect_type(collection.element)
+                or self._cps_loop_aggregate_element(collection.element)
+            )
         )
+
+    def _cps_loop_aggregate_element(self, element):
+        """Report a tuple or record element that a loop binding can borrow from its collection."""
+        base = element.base if isinstance(element, GenericType) else element
+        return isinstance(base, (TupleType, RecordType)) and self._cps_supported_operation_result(element)
 
     def _cps_collection_loop_supported(self, loop, names, result_type, types=None):
         if not self._cps_is_collection_loop(loop):
@@ -343,7 +364,10 @@ class SequenceLoopCPSCodegenMixin(IteratorCPSCodegenMixin):
                 self._builder.store(value, slot)
                 self._locals[iterator.value] = slot
                 self._local_semantic_types[iterator.value] = semantic_type
-                if self._supported_managed_effect_type(semantic_type):
+                if self._supported_managed_effect_type(semantic_type) or self._cps_loop_aggregate_element(
+                    semantic_type
+                ):
+                    # The runtime copies the element out of the collection, so the binding owns it.
                     self._track_managed_local(slot, semantic_type)
 
             def repeat(active_parent):
