@@ -2,29 +2,77 @@
 
 **Status: implemented.** See [SEP-006](../../proposals/006-control-flow.md).
 
-`if` selects a block. `loop` repeats a block. `break` exits the nearest loop
-and `continue` starts its next iteration. A conditional expression provides a
-compact value-producing alternative.
+Use `if` to choose an action, `loop` to repeat until a condition changes, and
+`for` when you already have a sequence of values to visit.
+
+## Choose One Branch
+
+The branches of an `if` chain are checked in order. With `x = 3`, neither
+comparison is true, so this example prints `positive (else branch)`:
 
 ```sigil
 fn main() -> None:
-    let counter: int32 = 0
-    loop counter < 3:
-        if counter == 2:
-            break
-        counter += 1
+    let x: int32 = 3
+    if x == 0:
+        print('zero')
+    else if x < 0:
+        print('negative')
+    else:
+        print('positive (else branch)')
 ```
 
-The exact mutable-binding spelling and loop forms are defined by the grammar
-and proposal. See [`06-control-flow.sl`](../../examples/01-basics/06-control-flow.sl)
-for compiler-supported forms.
+Numbers are not conditions by themselves. Use `x != 0` to produce a `bool`
+that tests whether a number is nonzero. An `if` can also combine the members of
+a [boolean junction](../03-advanced/04-junctions.md#test-the-same-members-with-any-and-all)
+into one branch decision.
 
-`loop condition` checks the condition before each iteration. `break` exits the
-nearest loop; `continue` skips to the next condition check. `for` consumes
-ranges, arrays, lists, sets, iterators, and Unicode strings whose loop value is
-`char`. Use `iter(map)` or `iter(tuple)` to loop over map entries or homogeneous
-variadic tuples. Iterator errors require a `Result[..., PipelineError]` return
-type and propagate through the enclosing function or `try` handler. Indexed
-binding does not apply to ranges.
+## Repeat, Skip, or Stop
+
+Start another program with this loop to see how `continue` and `break` affect
+the counter:
+
+```sigil
+fn main() -> None:
+    let x: int32 = 3
+    loop x > 0:
+        print(`Loop: {x}`)
+        if x == 2:
+            x -= 1
+            continue
+        if x == 1:
+            break
+        x -= 1
+    print(`Stopped at: {x}`)
+```
+
+```text
+Loop: 3
+Loop: 2
+Loop: 1
+Stopped at: 1
+```
+
+At 3, the decrement at the end of the loop body brings `x` to 2. At 2, the
+branch decrements `x` to 1 before `continue` skips the rest of that iteration.
+Without that decrement, the program would keep seeing 2. At 1, `break` exits
+before another decrement, so the final value is still 1.
+
+Use `for` instead when each value comes from a collection or range:
+
+```sigil
+fn main() -> None:
+    for i in 0..3:
+        print(i)
+```
+
+This prints `0`, `1`, and `2` on separate lines; `..` excludes the upper bound.
+Run [`06-control-flow.sl`](../../examples/01-basics/06-control-flow.sl) for
+all three examples in one program.
+
+`for` consumes ranges, arrays, lists, sets, iterators, and Unicode strings whose
+loop value is `char`. Use `iter(map)` or `iter(tuple)` to loop over map entries
+or homogeneous variadic tuples. Iterator errors require a
+`Result[..., PipelineError]` return type and propagate through the enclosing
+function or `try` handler. Indexed binding does not apply to ranges.
 
 [Previous: Operators](05-operators.md) | [Basics](README.md) | Next: [Functions](07-functions.md)

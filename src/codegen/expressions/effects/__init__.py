@@ -315,7 +315,7 @@ class EffectsCodegenMixin(
             if any(
                 not self._cps_clause_forwards_perform(clause)
                 and not self._cps_clause_flow_supported(clause, self._analysis["symbols"][node.value.name].type)
-                and not self._effect_list_append_is_pure(statement, parameter_types)
+                and not self._effect_builtin_statement_is_pure(statement, parameter_types)
                 and (
                     child.type == ASTType.PERFORM_EXPRESSION
                     or child.type == ASTType.CALL_EXPRESSION
@@ -423,18 +423,30 @@ class EffectsCodegenMixin(
             raise self._error("Continuation lowering requires linear evaluation of performed operations")
         return prefix + statements[:-1], expression, performs[0], None, [], cleanup
 
-    def _effect_list_append_is_pure(self, node: ASTNode, parameter_types=None) -> bool:
-        local_types = (
-            parameter_types if parameter_types is not None else getattr(self, "_local_semantic_types", None) or {}
-        )
+    def _effect_builtin_statement_is_pure(self, node: ASTNode, available_types=None) -> bool:
+        """Report whether a statement only calls a builtin method.
+
+        The receiver must be one of the available names when the caller gives them.
+        """
+        receiver, member = node.value, node
+        if node.type == ASTType.SAFE_MEMBER_EXPRESSION:
+            receiver, member = node.children[0].value, node.children[1]
+        while member.type == ASTType.CLASS_MEMBER_ACCESS and member.children:
+            member = member.children[0]
         return (
-            node.type == ASTType.CLASS_MEMBER_ACCESS
-            and node.children[0].type == ASTType.CALL_EXPRESSION
-            and node.children[0].value == "append"
-            and isinstance(local_types.get(str(node.value)), CollectionType)
-            and local_types[str(node.value)].name.startswith("list[")
-            and all(self._handle_computation_is_pure(arg) for arg in node.children[0].children)
+            node.type in {ASTType.CLASS_MEMBER_ACCESS, ASTType.SAFE_MEMBER_EXPRESSION}
+            and (available_types is None or isinstance(receiver, str) and receiver in available_types)
+            and bool(member.metadata.get("builtin_member"))
+            and self._handle_computation_is_pure(node)
         )
+
+    def _emit_effect_discarded(self, statement: ASTNode) -> None:
+        """Emit an expression statement and release the result that nothing reads."""
+        value = self._emit_expression(statement)
+        if statement.metadata.get("owned_typeops_result"):
+            self._release_expression_temporary(value, self._node_semantic_type(statement))  # type: ignore[attr-defined]
+        elif not self._effect_value_is_borrowed(statement):
+            self._release_managed(value, self._node_semantic_type(statement))
 
     def _effect_value_is_borrowed(self, node: ASTNode) -> bool:
         return self._operand_is_borrowed(node)
@@ -515,9 +527,7 @@ class EffectsCodegenMixin(
                     self._local_semantic_types[statement.value.name] = semantic_type
                     owned.append((slot, semantic_type))
                 elif statement.type in {ASTType.CALL_EXPRESSION, ASTType.CLASS_MEMBER_ACCESS}:
-                    value = self._emit_expression(statement)
-                    if statement.type == ASTType.CALL_EXPRESSION:
-                        self._release_managed(value, self._node_semantic_type(statement))
+                    self._emit_effect_discarded(statement)
                 elif statement.type == ASTType.CONDITIONAL_STATEMENT:
                     arms = self._cps_conditional_arms(statement)
                     taken = self._builder.function.append_basic_block("effect_cleanup_then")
@@ -711,7 +721,7 @@ class EffectsCodegenMixin(
         ) and not self._supported_managed_effect_type(perform_type):
             raise self._error("Continuation lowering requires a scalar, string, or list operation")
         if any(
-            not self._handle_computation_is_pure(statement) and not self._effect_list_append_is_pure(statement)
+            not self._handle_computation_is_pure(statement) and not self._effect_builtin_statement_is_pure(statement)
             for statement in prefix
         ):
             raise self._error("Continuation lowering requires a pure prefix")
@@ -745,10 +755,8 @@ class EffectsCodegenMixin(
                 self._local_semantic_types[parameter.name] = semantic_type
                 frame_names.append(parameter.name)
             for statement in prefix:
-                if statement.type == ASTType.CALL_EXPRESSION:
-                    self._emit_expression(statement)
-                elif self._effect_list_append_is_pure(statement):
-                    self._emit_expression(statement)
+                if statement.type == ASTType.CALL_EXPRESSION or self._effect_builtin_statement_is_pure(statement):
+                    self._emit_effect_discarded(statement)
                 elif statement.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}:
                     semantic_type = self._analysis["node_types"][id(statement)]
                     if isinstance(self._llvm_type(semantic_type), (ir.IntType, ir.FloatType, ir.DoubleType)):
@@ -847,10 +855,12 @@ class EffectsCodegenMixin(
                                 heap_frame,
                                 resume_function,
                             )
-                        elif statement.type == ASTType.CALL_EXPRESSION and self._handle_computation_is_pure(statement):
-                            self._emit_expression(statement)
-                        elif self._effect_list_append_is_pure(statement):
-                            self._emit_expression(statement)
+                        elif (
+                            statement.type == ASTType.CALL_EXPRESSION
+                            and self._handle_computation_is_pure(statement)
+                            or self._effect_builtin_statement_is_pure(statement)
+                        ):
+                            self._emit_effect_discarded(statement)
                         elif (
                             statement.type == ASTType.ASSIGNMENT_EXPRESSION
                             and statement.children[0].type == ASTType.IDENTIFIER
@@ -906,6 +916,8 @@ class EffectsCodegenMixin(
 
     def _effect_member_call_is_pure(self, member):
         """Report whether a resolved method call performs no effect."""
+        if member.metadata.get("builtin_member"):
+            return all(self._handle_computation_is_pure(argument) for argument in member.children)
         owner = self._analysis["symbols"].get(member.metadata.get("resolved_method_owner"))
         method = owner.methods.get(str(member.value)) if isinstance(owner, ClassSymbol) else None
         signature = member.metadata.get("specialized_signature") or getattr(method, "type", None)

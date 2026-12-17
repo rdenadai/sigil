@@ -10,6 +10,11 @@ fn classify(value: int32) -> string:
         _ => 'other'
 
 fn main() -> None:
+    print(classify(2))
+    print(classify(4))
+    print(classify(5))
+    print(classify(11))
+
     # `match` is an expression and can initialize a binding.
     let label: string = match classify(4):
         'even in [3, 10]' => 'matched even'

@@ -117,6 +117,149 @@ fn outer[T](value: T) -> int32:
     )
 
 
+@pytest.mark.parametrize(
+    "statement",
+    ["print(value)", "print(...(value,))", "print(...(), ...(value,))", "value |> print"],
+)
+def test_specialized_generic_print_rejects_unsupported_type(statement: str) -> None:
+    rejects(
+        f"""fn show[T](value: T) -> None:
+    {statement}
+
+fn main() -> None:
+    let value: Option[int32] = 5
+    show[Option[int32]](value)
+""",
+        "print does not support argument type 'Option[int32]'",
+    )
+
+
+def test_specialized_generic_function_value_rejects_unprintable_argument() -> None:
+    rejects(
+        """fn show[T](value: T) -> None:
+    print(value)
+
+fn main() -> None:
+    let values: list[Option[int32]] = [1]
+    let display = show[list[Option[int32]]]
+    display(values)
+""",
+        "print does not support argument type 'list[Option[int32]]'",
+    )
+
+
+def test_generic_print_specialization_rejects_unsupported_junction_members() -> None:
+    rejects(
+        """fn show[T](value: T) -> None:
+    print(value)
+
+fn main() -> None:
+    let value: Option[int32] = 5
+    show[any[Option[int32]]](any(value))
+""",
+        "print does not support junction member type in 'any[Option[int32]]'",
+    )
+
+
+@pytest.mark.parametrize(
+    ("definition", "call"),
+    [
+        (
+            """class Display[T]:
+    fn new(value: T):
+        print(value)
+""",
+            "Display[Option[int32]](value)",
+        ),
+        (
+            """class Display:
+    pub fn show[T](self, value: T) -> None:
+        print(...(value,))
+""",
+            "Display().show[Option[int32]](value)",
+        ),
+        (
+            """class Display[T]:
+    pub fn show[U](self, first: T, second: U) -> None:
+        print((first, second))
+""",
+            "Display[Option[int32]]().show[int32](value, 5)",
+        ),
+        (
+            """class Display:
+    pub fn show[T](self, value: T) -> None:
+        print(value)
+
+fn relay[T](value: T) -> None:
+    Display().show[T](value)
+""",
+            "relay[Option[int32]](value)",
+        ),
+    ],
+    ids=["class", "method", "generic-class-method", "nested-method"],
+)
+def test_specialized_generic_method_print_rejects_unsupported_type(definition: str, call: str) -> None:
+    rejects(
+        f"""{definition}
+fn main() -> None:
+    let value: Option[int32] = 5
+    {call}
+""",
+        "print does not support argument type",
+    )
+
+
+def test_print_specialization_uses_receiver_type_without_class_construction() -> None:
+    rejects(
+        """class Display[T]:
+    fn show(self, value: T) -> None:
+        print(value)
+    pub fn relay(self, value: T) -> None:
+        self.show(value)
+
+fn relay(receiver: Display[Option[int32]], value: Option[int32]) -> None:
+    receiver.relay(value)
+""",
+        "print does not support argument type 'Option[int32]'",
+    )
+
+
+def test_concrete_class_annotation_specializes_print_without_method_call() -> None:
+    rejects(
+        """class Display[T]:
+    pub fn show(self, value: T) -> None:
+        print(value)
+
+fn relay(receiver: Display[Option[int32]]) -> None:
+    return None
+""",
+        "print does not support argument type 'Option[int32]'",
+    )
+
+
+def test_generic_print_defers_check_and_preserves_supported_types_and_shadowing() -> None:
+    analyze(
+        """fn unused[T](value: T) -> None:
+    print(value)
+
+fn show[T](value: T) -> None:
+    print(...(value,))
+
+fn shadowed[T](value: T) -> None:
+    fn print(argument: T) -> None:
+        return None
+    print(value)
+
+fn main() -> None:
+    let value: Option[int32] = 5
+    shadowed[Option[int32]](value)
+    show[byte](b'A')
+    show[char](c'é')
+    show[any[int32, int32]](any(1, 2))
+"""
+    )
+
+
 def test_generic_recursive_specialization_that_grows_is_rejected() -> None:
     with pytest.raises(ExceptionGroup) as error:
         analyze(

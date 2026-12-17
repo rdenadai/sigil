@@ -1,8 +1,10 @@
 # Expert
 
-Expert features control evaluation, cleanup, ownership, concurrency, and
-metaprogramming. These designs are useful when reasoning about where Sigil is
-going, but most are not available in the current compiler.
+Start with [lazy pipelines](07-iterators.md#see-when-a-pipeline-runs) to see
+when your code processes each item, or run a
+[synchronous effect handler](01-effects.md#provide-input-with-a-handler) to
+supply an input without using the terminal. The reserved chapters describe
+designs that cannot be run yet.
 
 ## Chapters
 

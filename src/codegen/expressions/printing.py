@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from llvmlite import ir
+from typing import Any
+
+from llvmlite import ir  # type: ignore[import-untyped]
 
 from src.analyzer.types import CHAR, STRING, ArrayType, CollectionType, MapType, SemanticType, TupleType
 from src.parser.schema import ASTNode
@@ -11,10 +13,10 @@ from src.parser.schema import ASTNode
 class CollectionPrintingCodegenMixin:
     """Print a collection by giving the runtime a function that prints each element."""
 
-    def _emit_collection_print(self, argument: ASTNode, semantic_type: SemanticType) -> ir.Value:
+    def _emit_collection_print(self: Any, argument: ASTNode, semantic_type: SemanticType) -> ir.Value:
         printer = self._value_printer(semantic_type)
         if printer is None:
-            raise self._error(f"print does not support '{semantic_type}'")
+            raise self._error(f"print does not support argument type '{semantic_type}'")
         value = self._emit_expression(argument, semantic_type)
         slot = self._entry_alloca(value.type, "print_value")
         self._builder.store(value, slot)
@@ -25,7 +27,7 @@ class CollectionPrintingCodegenMixin:
         self._release_call_temporaries([])
         return result
 
-    def _value_printer(self, semantic_type: SemanticType) -> ir.Function | None:
+    def _value_printer(self: Any, semantic_type: SemanticType) -> ir.Function | None:
         """Return the function that prints the value at an address, or None for a type without a printed form."""
         if semantic_type in {CHAR, STRING}:
             return self._printing_runtime(f"sigil_print_{semantic_type}_item", 1)
@@ -69,13 +71,13 @@ class CollectionPrintingCodegenMixin:
         builder.ret_void()
         return printer
 
-    def _printing_runtime(self, name: str, pointer_count: int) -> ir.Function:
+    def _printing_runtime(self: Any, name: str, pointer_count: int) -> ir.Function:
         pointer = ir.IntType(8).as_pointer()
         return self.module.globals.get(name) or ir.Function(
             self.module, ir.FunctionType(ir.VoidType(), (pointer,) * pointer_count), name=name
         )
 
-    def _emit_print_character(self, builder: ir.IRBuilder, character: str) -> ir.Value:
+    def _emit_print_character(self: Any, builder: ir.IRBuilder, character: str) -> ir.Value:
         integer = ir.IntType(32)
         putchar = self.module.globals.get("putchar") or ir.Function(
             self.module, ir.FunctionType(integer, (integer,)), name="putchar"

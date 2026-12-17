@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 
+from src.analyzer.expressions.builtin_members import MUTATING_METHODS, has_builtin_methods
 from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ProtocolSymbol, RecordSymbol, VariableSymbol
 from src.analyzer.types import (
@@ -74,20 +75,15 @@ class JunctionAnalyzerMixin:
                 )
                 for symbol, original in zip(symbols, before, strict=True):
                     if skipped:
-                        symbol.compile_time_integer = original
+                        self._set_compile_time_integer(symbol, original)  # type: ignore[attr-defined]
                     elif literal is None and symbol.compile_time_integer != original:
-                        symbol.compile_time_integer = None
+                        self._set_compile_time_integer(symbol, None)  # type: ignore[attr-defined]
         if isinstance(left_type, UnknownType) or isinstance(right_type, UnknownType):
             return self._record_type(node, UnknownType("junction operation operand")) and node
 
         operator = node.value.value if isinstance(node.value, (TokenOperator, TokenKeyword)) else str(node.value)
         operator = operator.lower()
-        if (
-            operator in {"/", "//", "%"}
-            and right.type in {ASTType.INTEGER_LITERAL, ASTType.FLOAT_LITERAL}
-            and float(str(right.value).replace("_", "")) == 0
-        ):
-            self._raise_error("Division by zero", node, TypeMismatchError)
+        self._validate_literal_divisor(operator, right, node)  # type: ignore[attr-defined]
         result_type = self._distribute_binary_type(operator.lower(), left_type, right_type, node)
         if node.type == ASTType.LOGICAL_EXPRESSION:
             node.children = [left, right]
@@ -248,6 +244,19 @@ class JunctionAnalyzerMixin:
         return None
 
     def _is_junction_expression(self, node: ASTNode) -> bool:
+        pending = [node]
+        while pending:
+            current = pending.pop()
+            if self._is_junction_node(current):
+                return True
+            if current.type != ASTType.IDENTIFIER:
+                pending.extend(reversed(current.children))
+            receiver = current.metadata.get("junction_receiver_expression")
+            if receiver is not None:
+                pending.append(receiver)
+        return False
+
+    def _is_junction_node(self, node: ASTNode) -> bool:
         if node.type == ASTType.JUNCTION_LITERAL:
             return True
         if node.type == ASTType.SPREAD_EXPRESSION and node.children:
@@ -292,9 +301,6 @@ class JunctionAnalyzerMixin:
                 isinstance(element, JunctionType) for element in source_type.elements
             ):
                 return True
-        receiver_expression = node.metadata.get("junction_receiver_expression")
-        if receiver_expression is not None and self._is_junction_expression(receiver_expression):
-            return True
         if node.type == ASTType.CLASS_MEMBER_ACCESS:
             symbol = self.current_scope.lookup(str(node.value))
             if isinstance(getattr(symbol, "type", None), JunctionType):
@@ -306,7 +312,7 @@ class JunctionAnalyzerMixin:
             symbol = node.metadata.get("resolved_symbol") or self.current_scope.lookup(str(node.value))
             if isinstance(symbol, FunctionSymbol) and isinstance(symbol.type.returns, JunctionType):
                 return True
-        return any(self._is_junction_expression(child) for child in node.children)
+        return False
 
     def _distribute_unary_type(self, operator, operand_type: SemanticType, node: ASTNode) -> SemanticType:
         if isinstance(operand_type, JunctionType):
@@ -893,11 +899,7 @@ class JunctionAnalyzerMixin:
             member_type = member_plan[1]
             class_type = member_type.base if isinstance(member_type, GenericType) else member_type
             if not isinstance(class_type, (ClassType, RecordType, ProtocolType, EntryType, JunctionType)):
-                if (
-                    member is not None
-                    and member.type == ASTType.CALL_EXPRESSION
-                    and isinstance(class_type, (ArrayType, CollectionType, MapType))
-                ):
+                if member is not None and member.type == ASTType.CALL_EXPRESSION and has_builtin_methods(class_type):
                     continue
                 self._raise_error(
                     f"Junction member access is not supported for '{member_type}'",
@@ -1184,12 +1186,7 @@ class JunctionAnalyzerMixin:
 
         if node.children and node.children[0].type == ASTType.CALL_EXPRESSION:
             method = str(node.children[0].value)
-            if (
-                isinstance(receiver_type, CollectionType)
-                and method == "append"
-                or isinstance(receiver_type, (ArrayType, MapType))
-                and method == "set"
-            ):
+            if has_builtin_methods(receiver_type) and method in MUTATING_METHODS:
                 self._raise_error("Cannot mutate frozen collection members of a junction", node, TypeMismatchError)
         member_node = deepcopy(node)
         member_node.metadata["receiver_type"] = receiver_type
@@ -1322,6 +1319,7 @@ class JunctionAnalyzerMixin:
             )
             self._safe_visit(argument)
             argument_type = self._node_type(argument)
+            self._validate_builtin_arguments(node, (argument,))  # type: ignore[attr-defined]
             if isinstance(argument_type, JunctionType) and not self._junction_printable(argument_type):
                 self._raise_error(
                     f"print does not support junction member type in '{argument_type}'",
@@ -1454,9 +1452,9 @@ class JunctionAnalyzerMixin:
         literal = str(node.value.value).lower() if node.value.type == ASTType.BOOLEAN_LITERAL else None
         for symbol, original in zip(symbols, before, strict=True):
             if literal == "false":
-                symbol.compile_time_integer = original
+                self._set_compile_time_integer(symbol, original)  # type: ignore[attr-defined]
             elif literal != "true" and symbol.compile_time_integer != original:
-                symbol.compile_time_integer = None
+                self._set_compile_time_integer(symbol, None)  # type: ignore[attr-defined]
 
     _visit_ElseIfStatement = _visit_IfStatement
 

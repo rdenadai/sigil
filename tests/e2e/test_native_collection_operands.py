@@ -264,3 +264,48 @@ fn main() -> None:
 )
 def test_collection_operations_release_temporary_operands(tmp_path, source, expected):
     run_with_asan(tmp_path, source, expected)
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        pytest.param("    print(`<{names.get(0)}>`)\n", "<n1>\n", id="template"),
+        pytest.param("    print(`<{scores.get('k', 'none')}>`)\n", "<n2>\n", id="map_template"),
+        pytest.param(
+            "    let found = match box.items.get(0):\n        'n1' => box.items.get(0)\n        _ => name(3)\n    print(found)\n",
+            "n1\n",
+            id="field_match",
+        ),
+    ],
+)
+def test_method_results_are_released_once(tmp_path, body: str, expected: str) -> None:
+    source = f"""record Box:
+    items: list[string]
+
+fn name(n: int32) -> string:
+    return `n{{n}}`
+
+fn main() -> None:
+    let names: list[string] = [name(1)]
+    let scores: map[string, string] = {{'k': name(2)}}
+    let box = Box {{ items: names }}
+{body}"""
+    run_with_asan(tmp_path, source, expected)
+
+
+def test_operands_do_not_grow_the_stack_in_a_loop(tmp_path) -> None:
+    run_with_asan(
+        tmp_path,
+        """fn main() -> None:
+    let values: list[int32] = [0]
+    let fixed: array[int32, 1] = ![0]
+    let counts: map[int32, int32] = {1: 0}
+    let last: int32 = 0
+    for i in 0..1000000:
+        fixed.set(0, i)
+        counts.set(1, fixed.get(0))
+        last := counts.get(1, 0) + values.get(0)
+    print(last)
+""",
+        "999999\n",
+    )

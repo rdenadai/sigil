@@ -1,0 +1,149 @@
+"""Rejected calls to builtin methods, for the examples that docs/examples/README.md lists as methods."""
+
+from textwrap import indent
+
+import pytest
+
+from src.analyzer import SemanticAnalyzer
+from src.lexer import Lexer
+from src.parser import Parser
+
+PRELUDE = """record Entry:
+    count: int32
+
+fn any_order[T](values: list[T]) -> None:
+    PLACEHOLDER
+
+fn main() -> None:
+    let numbers: list[int32] = [1, 2]
+    let wide: list[float64] = [1.0]
+    let flags: list[bool] = [true]
+    let entries: list[Entry] = [Entry { count: 1 }]
+    let nested: list[list[int32]] = [[1]]
+    let either = any(numbers, [3])
+    let unique: set[int64] = {1}
+    let either_set = any(unique, unique)
+    let counts: map[string, int32] = {'a': 1}
+    let either_map = any(counts, counts)
+    let name: string = 'a'
+"""
+
+
+def analyze(body: str, generic: str = "values.len()") -> None:
+    source = PRELUDE.replace("PLACEHOLDER", generic) + indent(body, "    ")
+    SemanticAnalyzer(Parser(Lexer("methods.sl", source.splitlines()).tokenize()).parse()).analyze()
+
+
+def errors(body: str, generic: str = "values.len()") -> str:
+    with pytest.raises(ExceptionGroup) as raised:
+        analyze(body, generic)
+    return "\n".join(str(error) for error in raised.value.exceptions)
+
+
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        ("numbers.set(0, 'a')", "string"),
+        ("numbers.set(0)", "expects 2 arguments, got 1"),
+        ("numbers.insert('a', 1)", "string"),
+        ("numbers.insert(0, 1.5)", "float"),
+        ("numbers.remove()", "expects 1 arguments, got 0"),
+        ("numbers.remove(1.5)", "float"),
+        ("numbers.contains('a')", "string"),
+        ("numbers.pop(1)", "list.pop expects no arguments"),
+        ("numbers.sort(1)", "list.sort expects no arguments"),
+        ("let x: int32 = numbers.pop()", "Option"),
+        ("let x: int32 = numbers.contains(1)", "bool"),
+        ("flags.sort()", "list.sort does not support element type bool"),
+        ("entries.sort()", "list.sort does not support element type Entry"),
+        ("nested.sort()", "list.sort does not support element type list"),
+        ("entries.contains(entries.get(0))", "list.contains does not support element type Entry"),
+        ("nested.contains([1])", "list.contains does not support element type list"),
+        ("numbers.missing()", "Unknown collection member 'missing'"),
+    ],
+)
+def test_invalid_list_calls_are_rejected(body: str, message: str) -> None:
+    assert message in errors(body)
+
+
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        ("unique.add('a')", "string"),
+        ("unique.add()", "expects 1 arguments, got 0"),
+        ("unique.remove(1.5)", "float"),
+        ("unique.clear(1)", "set.clear expects no arguments"),
+        ("let x: int32 = unique.add(1)", "bool"),
+        ("unique.append(1)", "Unknown collection member 'append'"),
+        ("unique.pop()", "Unknown collection member 'pop'"),
+        ("either_set.add(1)", "Cannot mutate frozen collection members of a junction"),
+        ("either_set.remove(1)", "Cannot mutate frozen collection members of a junction"),
+    ],
+)
+def test_invalid_set_calls_are_rejected(body: str, message: str) -> None:
+    assert message in errors(body)
+
+
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        ("counts.contains(1)", "int32"),
+        ("counts.remove(1)", "int32"),
+        ("counts.remove()", "expects 1 arguments, got 0"),
+        ("counts.keys(1)", "map.keys expects no arguments"),
+        ("counts.len(1)", "map.len expects no arguments"),
+        ("let x: int32 = counts.remove('a')", "Option"),
+        ("let x: list[string] = counts.values()", "list[int32]"),
+        ("counts.add('a')", "Unknown map member 'add'"),
+        ("either_map.remove('a')", "Cannot mutate frozen collection members of a junction"),
+        ("either_map.clear()", "Cannot mutate frozen collection members of a junction"),
+    ],
+)
+def test_invalid_map_calls_are_rejected(body: str, message: str) -> None:
+    assert message in errors(body)
+
+
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        ("name.contains(1)", "int32"),
+        ("name.contains(c'a')", "char"),
+        ("name.replace('a')", "expects 2 arguments, got 1"),
+        ("name.trim('a')", "string.trim expects no arguments"),
+        ("name.join(numbers)", "list[int32]"),
+        ("name.join('abc')", "expects list[string]"),
+        ("let x: int64 = name.find('a')", "Option"),
+        ("let x: string = name.split('a')", "list[string]"),
+        ("name.upper()", "Unknown string member 'upper'"),
+        ("name.size", "Unknown string member 'size'"),
+    ],
+)
+def test_invalid_string_calls_are_rejected(body: str, message: str) -> None:
+    assert message in errors(body)
+
+
+def test_set_keys_reject_conversions_that_merge_values() -> None:
+    body = "let precise: set[float64] = {1.0}\nlet large: int64 = 1\n"
+
+    assert "int64" in errors(body + "precise.add(large)")
+    assert "int64" in errors(body + "precise.remove(large)")
+
+
+def test_generic_lists_cannot_be_sorted() -> None:
+    assert "list.sort does not support element type T" in errors("", generic="values.sort()")
+
+
+@pytest.mark.parametrize(
+    "call",
+    ["append(1)", "set(0, 1)", "insert(0, 1)", "remove(0)", "pop()", "sort()", "reverse()", "clear()"],
+)
+def test_junction_members_reject_mutation(call: str) -> None:
+    assert "Cannot mutate frozen collection members of a junction" in errors(f"either.{call}")
+
+
+def test_junction_members_accept_queries() -> None:
+    analyze("print(either.contains(1))\nlet keys = either_map.keys()\nprint(either_map.len())")
+
+
+def test_list_arguments_widen_to_the_element_type() -> None:
+    analyze("let small: int32 = 1\nwide.set(0, small)\nwide.insert(0, small)\nprint(wide.contains(small))")

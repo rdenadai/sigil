@@ -2,7 +2,7 @@
 
 from llvmlite import ir
 
-from src.analyzer.types import INT32, NONE, ClassType, CollectionType, RangeType
+from src.analyzer.types import INT32, NONE, ClassType, RangeType
 from src.parser.schema import ASTType
 
 from .sequences import SequenceCPSCodegenMixin
@@ -112,18 +112,7 @@ class LinearCPSCodegenMixin(SequenceCPSCodegenMixin, NormalizeCPSCodegenMixin):
                     or not self._handle_computation_is_pure(statement.children[1])
                 ):
                     return False
-            elif statement.type == ASTType.CLASS_MEMBER_ACCESS:
-                collection = parameter_types.get(statement.value)
-                if (
-                    not isinstance(collection, CollectionType)
-                    or not collection.name.startswith("list[")
-                    or not statement.children
-                    or statement.children[0].type != ASTType.CALL_EXPRESSION
-                    or statement.children[0].value != "append"
-                    or any(not self._handle_computation_is_pure(arg) for arg in statement.children[0].children)
-                ):
-                    return False
-            else:
+            elif not self._effect_builtin_statement_is_pure(statement, parameter_types):
                 return False
         pointer = ir.IntType(8).as_pointer()
         outcome_type = self._effect_outcome_type(signature.returns)
@@ -177,7 +166,7 @@ class LinearCPSCodegenMixin(SequenceCPSCodegenMixin, NormalizeCPSCodegenMixin):
                 }:
                     self._emit_function_block((statement,), function.name)
                 else:
-                    self._emit_expression(statement)
+                    self._emit_effect_discarded(statement)
             value = self._emit_expression(result)
             if self._effect_value_is_borrowed(result):
                 self._retain_managed(value, signature.returns)

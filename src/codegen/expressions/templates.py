@@ -47,10 +47,7 @@ class StringTemplateCodegenMixin:
             name="string_template",
         )
         for child, piece in zip(node.children, pieces, strict=True):
-            if self._analysis["node_types"].get(id(child)) != STRING or child.type not in {  # type: ignore[attr-defined]
-                ASTType.IDENTIFIER,
-                ASTType.CLASS_MEMBER_ACCESS,
-            }:
+            if self._analysis["node_types"].get(id(child)) != STRING or not self._operand_is_borrowed(child):  # type: ignore[attr-defined]
                 if child.metadata.get("owned_typeops_result") and self._analysis["node_types"].get(id(child)) == STRING:  # type: ignore[attr-defined]
                     self._release_expression_temporary(piece, STRING)  # type: ignore[attr-defined]
                 else:

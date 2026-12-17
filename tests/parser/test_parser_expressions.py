@@ -139,6 +139,29 @@ def test_multiplicative_over_additive(parse: Callable[[str], dict[str, Any]]) ->
     assert "+" in ops and "*" in ops
 
 
+def test_power_binds_more_tightly_than_multiplication(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse("let result = 2 * 3 ** 2\n")
+    expression = find_first(ast, ASTType.BINARY_EXPRESSION)
+
+    assert expression is not None
+    assert expression.value is TokenOperator.MULTIPLY
+    left, right = expression.children
+    assert left.value == "2"
+    assert right.value is TokenOperator.POWER
+    assert [operand.value for operand in right.children] == ["3", "2"]
+
+
+def test_power_chains_associate_left_per_grammar(parse: Callable[[str], dict[str, Any]]) -> None:
+    ast = parse("let result = 2 ** 3 ** 2\n")
+    expression = find_first(ast, ASTType.BINARY_EXPRESSION)
+
+    assert expression is not None
+    assert expression.value is TokenOperator.POWER
+    left, right = expression.children
+    assert left.value is TokenOperator.POWER
+    assert right.value == "2"
+
+
 def test_parentheses_override_precedence(
     parse: Callable[[str], dict[str, Any]],
 ) -> None:
@@ -153,6 +176,19 @@ def test_comparison_expression_shape(parse: Callable[[str], dict[str, Any]]) -> 
     logical = find_first(ast, ASTType.LOGICAL_EXPRESSION)
     assert logical is not None
     assert logical.value == "<="
+
+
+@pytest.mark.parametrize(("operator", "first_token"), [("not in", TokenKeyword.NOT), ("is not", TokenKeyword.IS)])
+def test_two_token_comparisons_keep_operator_and_position(
+    parse: Callable[[str], dict[str, Any]], operator: str, first_token: TokenKeyword
+) -> None:
+    ast = parse(f"let result = a {operator} b\n")
+    comparison = find_first(ast, ASTType.LOGICAL_EXPRESSION)
+
+    assert comparison is not None
+    assert comparison.value == operator
+    assert comparison.token.type is first_token
+    assert comparison.token.value == operator.split()[0]
 
 
 def test_ordered_comparison_chain_has_dedicated_ast_node(parse: Callable[[str], dict[str, Any]]) -> None:
@@ -367,6 +403,7 @@ def test_ordered_comparison_chain_keeps_flat_operand_order(parse: Callable[[str]
         "1 in values in other",
         "1 not in values not in other",
         "1 is 2 is 3",
+        "1 < 2 is not 3",
     ],
 )
 def test_non_ordered_comparison_cannot_join_a_chain(parse: Callable[[str], dict[str, Any]], expression: str) -> None:
@@ -537,6 +574,24 @@ def test_tuple_literal_parses(parse: Callable[[str], dict[str, Any]]) -> None:
     tup = find_first(ast, ASTType.TUPLE_LITERAL)
     assert tup is not None
     assert len(tup.children) == 3
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("([1, 2])", ASTType.LIST_LITERAL),
+        ("({1: 'a', 2: 'b'})", ASTType.MAP_LITERAL),
+        ("()", ASTType.TUPLE_LITERAL),
+        ("([1, 2],)", ASTType.TUPLE_LITERAL),
+        ("({1: 'a', 2: 'b'}, 3)", ASTType.TUPLE_LITERAL),
+        ("((1, 2),)", ASTType.TUPLE_LITERAL),
+    ],
+)
+def test_grouped_collection_and_tuple_shapes(
+    parse: Callable[[str], dict[str, Any]], source: str, expected: ASTType
+) -> None:
+    ast = parse(f"let value = {source}\n")
+    assert ast["body"][0].children[0].type is expected
 
 
 def test_set_literal_parses(parse: Callable[[str], dict[str, Any]]) -> None:

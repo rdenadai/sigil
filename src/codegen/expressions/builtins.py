@@ -8,8 +8,10 @@ from llvmlite import ir
 
 from src.analyzer.types import (
     ArrayType,
+    BOOL,
     BYTE,
     CHAR,
+    COMPLEX,
     INT32,
     INT64,
     INT8,
@@ -24,6 +26,7 @@ from src.analyzer.types import (
     FunctionType,
     RangeType,
     STRING,
+    builtin_print_suffix,
 )
 from src.parser.schema import ASTNode, ASTType
 from src.codegen.expressions.numeric import NumericBuiltinsCodegenMixin
@@ -506,35 +509,15 @@ class BuiltinsCodegenMixin(CollectionPrintingCodegenMixin, NumericBuiltinsCodege
     def _emit_builtin_print(self, node: ASTNode) -> ir.Value:
         if not node.children:
             raise self._error("print requires exactly one argument")
-        semantic_type = self._substitute_type(self._node_semantic_type(node.children[0]), self._type_substitutions)
-        if isinstance(semantic_type, (CollectionType, MapType, ArrayType, TupleType)):
-            return self._emit_collection_print(node.children[0], semantic_type)
-        value = self._emit_expression(node.children[0])
-        llvm_type = value.type
-        if isinstance(llvm_type, ir.IntType):
-            width = llvm_type.width
-            if width == 1:
-                runtime = self._print_runtime("bool", ir.IntType(32))
-                value = self._builder.zext(value, ir.IntType(32), name="print_bool")
-            elif width == 8:
-                runtime = self._print_runtime("i32", ir.IntType(32))
-                source_type = self._analysis["node_types"].get(id(node.children[0]))
-                extension = "zext" if source_type == BYTE else "sext"
-                value = getattr(self._builder, extension)(value, ir.IntType(32), name="print_byte")
-            elif width == 32:
-                source_type = self._analysis["node_types"].get(id(node.children[0]))
-                runtime = self._print_runtime("char" if source_type == CHAR else "i32", llvm_type)
-            elif width == 64:
-                runtime = self._print_runtime("i64", llvm_type)
-            else:
-                raise self._error(f"print does not support integer width {width}")
-        elif isinstance(llvm_type, ir.FloatType):
-            runtime = self._print_runtime("f32", llvm_type)
-        elif isinstance(llvm_type, ir.DoubleType):
-            runtime = self._print_runtime("f64", llvm_type)
-        elif isinstance(llvm_type, ir.PointerType) and llvm_type.pointee == ir.IntType(8):
-            runtime = self._print_runtime("string", llvm_type)
-        elif self._is_complex_value(value):
+        argument = node.children[0]
+        semantic_type = self._substitute_type(self._node_semantic_type(argument), self._type_substitutions)  # type: ignore[attr-defined]
+        if isinstance(semantic_type, (ArrayType, CollectionType, MapType, TupleType)):
+            return self._emit_collection_print(argument, semantic_type)
+        suffix = builtin_print_suffix(semantic_type)
+        if suffix is None:
+            raise self._error(f"print does not support argument type '{semantic_type}'")
+        if semantic_type == COMPLEX:
+            value = self._emit_expression(argument)
             function_type = ir.FunctionType(ir.VoidType(), [ir.DoubleType(), ir.DoubleType()])
             runtime = self.module.globals.get("sigil_print_complex") or ir.Function(
                 self.module, function_type, name="sigil_print_complex"
@@ -543,14 +526,18 @@ class BuiltinsCodegenMixin(CollectionPrintingCodegenMixin, NumericBuiltinsCodege
             real = self._builder.extract_value(loaded, 0, name="print_complex_real")
             imag = self._builder.extract_value(loaded, 1, name="print_complex_imag")
             result = self._builder.call(runtime, (real, imag), name="print_complex_call")
-            if node.children[0].metadata.get("owned_typeops_result"):
+            if argument.metadata.get("owned_typeops_result"):
                 self._release_expression_temporary(value, semantic_type)
             self._release_call_temporaries([])
             return result
-        else:
-            raise self._error(f"print does not support argument type {llvm_type}")
+
+        value = self._emit_expression(argument)
+        if semantic_type in {BOOL, BYTE}:
+            value = self._builder.zext(value, ir.IntType(32))
+        elif semantic_type == INT8:
+            value = self._builder.sext(value, ir.IntType(32))
+        runtime = self._print_runtime(suffix, value.type)
         result = self._builder.call(runtime, (value,), name="print_call")
-        argument = node.children[0]
         if semantic_type == STRING and (
             argument.metadata.get("owned_typeops_result") or not self._effect_value_is_borrowed(argument)
         ):

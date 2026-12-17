@@ -211,3 +211,27 @@ void sigil_print_set(const sigil_set *set, sigil_value_printer print) {
     sigil_print_items('{', '}', list == NULL ? NULL : list->data, list == NULL ? 0 : list->length,
                       list == NULL ? 0 : list->ops.size, print);
 }
+
+uint8_t sigil_set_add(sigil_set *set, const void *value) {
+    if (set == NULL || value == NULL || set->list->frozen) return SIGIL_MEMBER_FAILED;
+    if (sigil_set_contains(set, value)) return SIGIL_MEMBER_UNCHANGED;
+    return sigil_set_insert(set, value) ? SIGIL_MEMBER_CHANGED : SIGIL_MEMBER_FAILED;
+}
+
+uint8_t sigil_set_discard(sigil_set *set, const void *value) {
+    if (set == NULL || value == NULL || set->list->frozen) return SIGIL_MEMBER_FAILED;
+    if (!sigil_set_contains(set, value)) return SIGIL_MEMBER_UNCHANGED;
+    const sigil_type_ops *ops = &set->list->ops;
+    void *removed = sigil_alloc_payload(1, (size_t)ops->size, ops->alignment);
+    if (removed == NULL) return SIGIL_MEMBER_FAILED;
+    uint8_t done = sigil_set_remove(set, value, removed);
+    if (done && ops->release != NULL) ops->release(removed);
+    free(removed);
+    return done ? SIGIL_MEMBER_CHANGED : SIGIL_MEMBER_FAILED;
+}
+
+uint8_t sigil_set_clear(sigil_set *set) {
+    if (set == NULL || !sigil_list_clear(set->list)) return 0;
+    if (set->index_capacity != 0) memset(set->index, 0, (size_t)set->index_capacity * sizeof(*set->index));
+    return 1;
+}

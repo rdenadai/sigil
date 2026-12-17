@@ -59,17 +59,23 @@ class Lexer:
         # KEYWORD_LEXEMES, TYPE_LEXEMES), referenced directly; no per-instance
         # rebuild.
 
-    def _add_token(self, token_type: TokenType, value: str, column: int):
-        """Helper to create and append a token."""
+    def _add_token(self, token_type: TokenType, value: str, index: int):
+        """Append a token at a zero-based index in the source line."""
         self._tokens.append(
             Token(
                 filename=self._filename,
                 line=self._line_number,
-                column=column,
+                column=index + 1,
                 type=token_type,
                 value=value,
             )
         )
+
+    def _record_error(self, message: str, index: int, error_type: type[SyntaxError] = SyntaxError) -> None:
+        self._errors.append(error_type(message, (self._filename, self._line_number, index + 1, None)))
+
+    def _record_scanner_error(self, error: SyntaxError, column_offset: int) -> None:
+        self._record_error(error.msg, column_offset + (error.offset or 1) - 1)
 
     def _is_ident_start(self, ch: str) -> bool:
         """Returns True if ch can start an identifier (alpha, underscore, non-ASCII)."""
@@ -84,7 +90,7 @@ class Lexer:
         return ch in OP_FIRST_CHARS
 
     def _match_regular_keyword(
-        self, lexeme: str, column: int
+        self, lexeme: str, index: int
     ) -> TokenKeyword | TokenKeywordSpecial | TokenIdentifier | TokenAnnotationTypes:
         """Classifies a lexeme as keyword, annotation, special keyword, or identifier.
 
@@ -104,11 +110,7 @@ class Lexer:
             return TokenIdentifier.PLACEHOLDER
         lowered = lexeme.lower()
         if lowered in KEYWORD_CASEFOLD or lowered in TYPE_CASEFOLD:
-            self._errors.append(
-                SyntaxError(
-                    f"Invalid casing for reserved word '{lexeme}' at {self._filename}:{self._line_number}:{column + 1}"
-                )
-            )
+            self._record_error(f"Invalid casing for reserved word '{lexeme}'", index)
             return TokenIdentifier.IDENTIFIER
         if lexeme in KEYWORD_SPECIAL_MAP:
             return KEYWORD_SPECIAL_MAP[lexeme]
@@ -124,15 +126,6 @@ class Lexer:
                     continue  # ``c ?.5 : 1.5`` is a ternary with a float branch.
                 return op, i + len(op)
         return None
-
-    def _match_numeric_literal(self, i: int, line: str):
-        """Thin wrapper that forwards source location for diagnostics."""
-        return match_numeric_literal(
-            i,
-            line,
-            filename=self._filename,
-            line_number=self._line_number,
-        )
 
     def _match_byte_literal(self, i: int, line: str):
         """Thin wrapper to keep the call-site compact and reject misuse."""
@@ -158,8 +151,8 @@ class Lexer:
         """Thin wrapper to keep the call-site compact."""
         return match_special_literal(lexeme)
 
-    def _tokenize_line(self, line: str, leading_spaces: int) -> None:
-        """Tokenizes a single line of code."""
+    def _tokenize_line(self, line: str, column_offset: int) -> None:
+        """Tokenize a source line or a slice of it inside a template."""
         i, L = 0, len(line)
         while i < L:
             ch = line[i]
@@ -187,39 +180,26 @@ class Lexer:
                     while j < L and line[j].isspace():
                         j += 1
                     if j >= L or not (line[j].isalpha() or line[j] == "_"):
-                        self._errors.append(
-                            SyntaxError(
-                                f"Expected member name after '.' at {self._filename}:{self._line_number}:{start + 1}"
-                            )
-                        )
+                        self._record_error("Expected member name after '.'", column_offset + start)
                         i = L
                         continue
-                    self._add_token(TokenDelimiter.DOT, ".", leading_spaces + start)
+                    self._add_token(TokenDelimiter.DOT, ".", column_offset + start)
                 elif run == 2:
                     # `..=` → RANGE_INCLUSIVE; `..<` is permanently rejected;
                     # otherwise `..` → RANGE.
                     if i < L and line[i] == "=":
                         i += 1
-                        self._add_token(TokenOperator.RANGE_INCLUSIVE, "..=", leading_spaces + start)
+                        self._add_token(TokenOperator.RANGE_INCLUSIVE, "..=", column_offset + start)
                     elif i < L and line[i] == "<":
-                        self._errors.append(
-                            SyntaxError(
-                                f"'..<' is not supported; use '..' or '..=' at "
-                                f"{self._filename}:{self._line_number}:{start + 1}"
-                            )
-                        )
+                        self._record_error("'..<' is not supported; use '..' or '..='", column_offset + start)
                         i = L
                         continue
                     else:
-                        self._add_token(TokenOperator.RANGE, "..", leading_spaces + start)
+                        self._add_token(TokenOperator.RANGE, "..", column_offset + start)
                 elif run == 3:
-                    self._add_token(TokenLiteral.ELLIPSIS, "...", leading_spaces + start)
+                    self._add_token(TokenLiteral.ELLIPSIS, "...", column_offset + start)
                 else:
-                    self._errors.append(
-                        SyntaxError(
-                            f"Invalid dot sequence '{'.' * run}' at {self._filename}:{self._line_number}:{start + 1}"
-                        )
-                    )
+                    self._record_error(f"Invalid dot sequence '{'.' * run}'", column_offset + start)
                     i = L
                     continue
                 continue
@@ -230,31 +210,22 @@ class Lexer:
                 try:
                     lexeme, new_i = self._match_string_interpolation(i, line)
                 except SyntaxError as exc:
-                    self._errors.append(exc)
+                    self._record_scanner_error(exc, column_offset)
                     i = L
                     continue
-                try:
-                    segments = self._match_string_interpolation_internals(lexeme) if lexeme else []
-                except SyntaxError as exc:
-                    self._errors.append(exc)
-                    i = L
-                    continue
-                self._add_token(TokenDelimiter.BACKSTICK, "`", leading_spaces + i)
-                self._add_token(TokenLiteral.STRING_TEMPLATE, lexeme, leading_spaces + new_i + 1)
-                if lexeme:
-                    if segments:
-                        for body, column, is_raw_string in segments:
-                            if not body:
-                                continue
-                            if is_raw_string:
-                                self._add_token(TokenLiteral.STRING, body, leading_spaces + column + 1)
-                            else:
-                                self._tokenize_line(body, leading_spaces + column + 1)
-                    else:
-                        self._add_token(TokenLiteral.STRING, lexeme, leading_spaces + new_i + 1)
+                body_start = column_offset + i + 1
+                self._add_token(TokenDelimiter.BACKSTICK, "`", column_offset + i)
+                self._add_token(TokenLiteral.STRING_TEMPLATE, lexeme, body_start)
+                segments = self._match_string_interpolation_internals(lexeme)
+                if segments:
+                    for body, segment_start, is_raw_string in segments:
+                        if is_raw_string:
+                            self._add_token(TokenLiteral.STRING, body, body_start + segment_start)
+                        else:
+                            self._tokenize_line(body, body_start + segment_start)
                 else:
-                    self._add_token(TokenLiteral.STRING, "", leading_spaces + i + 1)
-                self._add_token(TokenDelimiter.BACKSTICK, "`", leading_spaces + new_i - 2)
+                    self._add_token(TokenLiteral.STRING, lexeme, body_start)
+                self._add_token(TokenDelimiter.BACKSTICK, "`", column_offset + new_i - 1)
                 i = new_i
                 continue
 
@@ -265,10 +236,10 @@ class Lexer:
                 try:
                     lexeme, new_i = self._match_string_literal(i, line)
                 except SyntaxError as exc:
-                    self._errors.append(exc)
+                    self._record_scanner_error(exc, column_offset)
                     i = L
                     continue
-                self._add_token(TokenLiteral.STRING, lexeme, leading_spaces + i)
+                self._add_token(TokenLiteral.STRING, lexeme, column_offset + i)
                 i = new_i
                 continue
 
@@ -280,10 +251,10 @@ class Lexer:
                 try:
                     lexeme, new_i = self._match_byte_literal(i, line)
                 except SyntaxError as exc:
-                    self._errors.append(exc)
+                    self._record_scanner_error(exc, column_offset)
                     i = L
                     continue
-                self._add_token(TokenLiteral.BYTE, lexeme, leading_spaces + i)
+                self._add_token(TokenLiteral.BYTE, lexeme, column_offset + i)
                 i = new_i
                 continue
 
@@ -291,24 +262,24 @@ class Lexer:
                 try:
                     lexeme, new_i = self._match_char_literal(i, line)
                 except SyntaxError as exc:
-                    self._errors.append(exc)
+                    self._record_scanner_error(exc, column_offset)
                     i = L
                     continue
-                self._add_token(TokenLiteral.CHAR, lexeme, leading_spaces + i)
+                self._add_token(TokenLiteral.CHAR, lexeme, column_offset + i)
                 i = new_i
                 continue
 
             # Numeric Literals
             if ch.isdigit() or (ch == "." and i + 1 < L and line[i + 1].isdigit()):
                 try:
-                    num_result = self._match_numeric_literal(i, line)
+                    num_result = match_numeric_literal(i, line)
                 except SyntaxError as exc:
-                    self._errors.append(exc)
+                    self._record_scanner_error(exc, column_offset)
                     i = L  # skip rest of malformed line; tokenize() raises ExceptionGroup
                     continue
                 if num_result:
                     token_type, lexeme, new_i = num_result
-                    self._add_token(token_type, lexeme, leading_spaces + i)
+                    self._add_token(token_type, lexeme, column_offset + i)
                     i = new_i
                     continue
 
@@ -318,7 +289,7 @@ class Lexer:
                 # keyword tokens, not identifier heads. Emit them as their
                 # own token and resume scanning at the next character.
                 if ch in KEYWORD_SPECIAL_MAP:
-                    self._add_token(KEYWORD_SPECIAL_MAP[ch], ch, leading_spaces + i)
+                    self._add_token(KEYWORD_SPECIAL_MAP[ch], ch, column_offset + i)
                     i += 1
                     continue
                 start = i
@@ -326,37 +297,29 @@ class Lexer:
                     i += 1
                 lexeme = line[start:i]
 
-                column = leading_spaces + i - len(lexeme)
+                index = column_offset + start
 
-                token_type = self._match_special_literal(lexeme)
-                if token_type is not None:
-                    self._add_token(token_type, lexeme, column)
+                special_literal = self._match_special_literal(lexeme)
+                if special_literal is not None:
+                    self._add_token(special_literal, lexeme, index)
                     continue
 
                 if lexeme and lexeme[0].isdigit():
-                    self._errors.append(
-                        SyntaxError(
-                            f"Invalid identifier starting with a digit: '{lexeme}' at {self._filename}:{self._line_number}:{column + 1}"
-                        )
-                    )
-                token_type = self._match_regular_keyword(lexeme, column)
-                self._add_token(token_type, lexeme, column)
+                    self._record_error(f"Invalid identifier starting with a digit: '{lexeme}'", index)
+                keyword_type = self._match_regular_keyword(lexeme, index)
+                self._add_token(keyword_type, lexeme, index)
                 continue
 
             # Operators and Delimiters
             op_result = self._match_operator(line, i)
             if op_result:
                 lexeme, new_i = op_result
-                self._add_token(OP_MAP[lexeme], lexeme, leading_spaces + i)
+                self._add_token(OP_MAP[lexeme], lexeme, column_offset + i)
                 i = new_i
                 continue
 
             # If we reach here, it's an unknown character
-            self._errors.append(
-                SyntaxError(
-                    f"Unknown character: '{ch}' at {self._filename}:{self._line_number}:{leading_spaces + i + 1}"
-                )
-            )
+            self._record_error(f"Unknown character: '{ch}'", column_offset + i)
             i += 1
 
     def tokenize(self) -> list[Token]:
@@ -374,8 +337,8 @@ class Lexer:
             line = raw_line
 
             # Tabs are not allowed anywhere on the line
-            if "\t" in line:
-                self._errors.append(IndentationError(f"Tabs are not allowed. (line {line_number})"))
+            if (tab := line.find("\t")) != -1:
+                self._record_error("Tabs are not allowed.", tab, IndentationError)
 
             # Find first non-space character
             i = 0
@@ -384,7 +347,7 @@ class Lexer:
 
             # Skip blank lines and comment-only lines
             if i >= len(line) or (i < len(line) and line[i] == "#"):
-                self._add_token(TokenIndentation.NEWLINE, "\n", len(line) + 1)
+                self._add_token(TokenIndentation.NEWLINE, "\n", len(line))
                 continue
 
             leading_spaces = i
@@ -392,28 +355,28 @@ class Lexer:
             # Handle INDENT/DEDENT (spaces only)
             if leading_spaces > self._indent_stack[-1]:
                 self._indent_stack.append(leading_spaces)
-                self._add_token(TokenIndentation.INDENT, " " * leading_spaces, 1)
+                self._add_token(TokenIndentation.INDENT, " " * leading_spaces, 0)
 
             while leading_spaces < self._indent_stack[-1]:
                 self._indent_stack.pop()
-                self._add_token(TokenIndentation.DEDENT, "", 1)
+                self._add_token(TokenIndentation.DEDENT, "", 0)
 
             if leading_spaces != self._indent_stack[-1]:
-                self._errors.append(
-                    IndentationError(f"Unindent does not match any outer indentation level. (line {line_number})")
+                self._record_error(
+                    "Unindent does not match any outer indentation level.", leading_spaces, IndentationError
                 )
 
             # Tokenize the actual line content (without leading indentation)
             content = line[leading_spaces:]
-            self._tokenize_line(content, leading_spaces=leading_spaces)
-            self._add_token(TokenIndentation.NEWLINE, "\n", len(line) - 1)
+            self._tokenize_line(content, column_offset=leading_spaces)
+            self._add_token(TokenIndentation.NEWLINE, "\n", len(line))
 
         # Close remaining indentations
         while len(self._indent_stack) > 1:
             self._indent_stack.pop()
-            self._add_token(TokenIndentation.DEDENT, "", 1)
+            self._add_token(TokenIndentation.DEDENT, "", 0)
 
-        self._add_token(TokenIndentation.EOF, "", 1)
+        self._add_token(TokenIndentation.EOF, "", 0)
 
         if self._errors:
             raise ExceptionGroup("Lexing errors occurred", self._errors)

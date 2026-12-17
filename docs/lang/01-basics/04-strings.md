@@ -6,26 +6,71 @@ Single-quoted literals create strings. Bytes use a `b` prefix. Character
 literals use `c'...'`. Backtick templates interpolate expressions with `{...}`.
 Strings are UTF-8 text; `len` and iteration use Unicode scalar values.
 
+## Build a Message from Values
+
+Use a quoted string for fixed text. Use a backtick template when a message
+depends on values calculated by the program:
+
+```sigil
+fn main() -> None:
+    let name: string = 'Ana'
+    let greeting: string = `Hello, {name}!`
+    let count: int32 = 3
+    let banner: string = `count={count}, doubled={count * 2}`
+    print(greeting)
+    print(banner)
+```
+
+The two calls print:
+
+```text
+Hello, Ana!
+count=3, doubled=6
+```
+
+Inside braces, `name` is a value and `count * 2` is an expression. Sigil
+evaluates each expression and inserts its text representation. The braces
+themselves are not part of the output.
+
+Run [`05-strings-and-interpolation.sl`](../../examples/01-basics/05-strings-and-interpolation.sl)
+for the full program, including escape sequences.
+
 ## Runtime Behavior
 
 Strings preserve embedded NUL values. `len(string)` counts Unicode scalar
 values, iteration yields `char`, and invalid UTF-8 read by `input()` is replaced
 with `U+FFFD`.
 
+For example, the full program prints `3` for `len('A\u{0000}B')`: the escaped
+NUL is one value in the string, not a terminator. See the SEP for escaping,
+Unicode, and byte conversion rules.
+
+## Methods
+
+**Status: implemented.** See [SEP-005](../../proposals/005-strings.md#operations).
+
+| To | Use |
+|---|---|
+| Search | `contains(text)`, `starts_with(text)`, `ends_with(text)`, `find(text)` |
+| Take apart and put together | `split(separator)`, `join(parts)` |
+| Make a changed copy | `replace(old, new)`, `trim()` |
+
+Strings never change, so `replace` and `trim` return a new string. `find` returns
+an `Option`: the position in characters, or `None` when the text does not occur.
+
 ```sigil
 fn main() -> None:
-    let name: string = 'Ada'
-    let greeting: string = `hello, {name}`
-    print(greeting)
+    let line: string = ' ana, bia '
+    let names: list[string] = line.trim().split(', ')
+    let dash: string = '-'
+    print(dash.join(names))
+    print(line.find('bia') ?? -1)
 ```
 
-The template example is represented by
-[`05-strings-and-interpolation.sl`](../../examples/01-basics/05-strings-and-interpolation.sl),
-which is covered by the native example suite. Consult the SEP for escaping,
-Unicode, and byte conversion semantics.
-
-Use ordinary quoted strings when interpolation is not needed. Interpolated
-templates evaluate the expression between braces and convert its value for
-display. The linked corpus file is the source of truth for current support.
+This prints `ana-bia` and `6`. `join` is a method of the separator. Give the
+separator a name first, because a method cannot follow a literal directly. Calls
+to `split` and `replace` with an empty separator or an empty `old` stop the
+program. See
+[`05b-string-methods.sl`](../../examples/01-basics/05b-string-methods.sl).
 
 [Previous: Values](03-values.md) | [Basics](README.md) | Next: [Operators](05-operators.md)

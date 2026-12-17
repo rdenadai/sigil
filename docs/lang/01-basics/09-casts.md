@@ -13,7 +13,7 @@ for an executable example.
 | `int`, `int8`, `int32`, `int64` | Integer conversion; `int` aliases `int32`. |
 | `float`, `float32`, `float64` | Floating-point conversion; `float` aliases `float32`. |
 | `byte` | Unsigned value from `0` through `255`; invalid values trap. |
-| `bool` | Numeric zero is false; nonzero is true. |
+| `bool` | Numeric zero and NaN are false; every other number is true. |
 | `string` | Formats supported numeric and boolean values; identity for strings. |
 | `complex` | Builds a complex value from real and imaginary components. |
 
@@ -55,7 +55,7 @@ fn main() -> None:
 Parsing invalid text is a runtime failure. Analyzer errors reject conversions
 that are impossible from the source type. Numeric and boolean targets parse
 text, for example `int32('7')`; `string(value)` formats a value to text.
-`bool(0)` is false and nonzero numeric values are true.
+`bool(0)` and `bool` of NaN are false. Every other number is true.
 
 ## Bytes and Complex Values
 

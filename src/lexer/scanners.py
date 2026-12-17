@@ -1,15 +1,18 @@
 """Pure scanner helpers for numeric, byte, char, string, and template literals.
 
-These functions do not depend on ``Lexer`` state. The numeric dispatcher
-takes the source filename and line number explicitly so it can raise
-``SyntaxError`` with the same diagnostic format the lexer used to emit
-inline.
+Scanner errors carry a column relative to the input slice. The lexer
+translates it into an absolute source location.
 """
 
 import ast
 import re
 
 from src.lexer.token import TokenLiteral
+
+
+def _syntax_error(message: str, index: int) -> SyntaxError:
+    return SyntaxError(message, (None, None, index + 1, None))
+
 
 _CUSTOM_NUMERIC_BODY = re.compile(
     r"(?:0[xX][0-9a-fA-F](?:_?[0-9a-fA-F])*|0[oO][0-7](?:_?[0-7])*|0[bB][01](?:_?[01])*|"
@@ -188,10 +191,10 @@ def match_char_literal(i: int, line: str) -> tuple[str, int]:
         if line[j] == "'":
             value = line[start:j]
             if not value:
-                raise SyntaxError(f"Empty char literal at column {i + 1}")
+                raise _syntax_error("Empty char literal", i)
             return value, j + 1
         j += 1
-    raise SyntaxError(f"Unterminated char literal starting at column {i + 1}")
+    raise _syntax_error("Unterminated char literal", i)
 
 
 def decode_char_literal(value: str) -> str:
@@ -219,13 +222,7 @@ def decode_char_literal(value: str) -> str:
     return decoded
 
 
-def match_numeric_literal(
-    i: int,
-    line: str,
-    *,
-    filename: str,
-    line_number: int,
-) -> tuple[TokenLiteral, str, int] | None:
+def match_numeric_literal(i: int, line: str) -> tuple[TokenLiteral, str, int] | None:
     """Scan a numeric literal starting at position ``i``.
 
     Returns ``(type, lexeme, end)`` or None when ``line[i]`` is not a numeric
@@ -262,11 +259,11 @@ def match_numeric_literal(
         if match_integer_literal(number) is None:
             candidate_end = identifier_end(i)
             candidate = line[start:candidate_end]
-            raise SyntaxError(f"Invalid numeric literal: '{candidate}' at {filename}:{line_number}:{start + 1}")
+            raise _syntax_error(f"Invalid numeric literal: '{candidate}'", start)
         if i < length and line[i].isdigit():
             candidate_end = digit_sequence_end(i, "0123456789")
             candidate = line[start:candidate_end]
-            raise SyntaxError(f"Invalid numeric literal: '{candidate}' at {filename}:{line_number}:{start + 1}")
+            raise _syntax_error(f"Invalid numeric literal: '{candidate}'", start)
     else:
         if line[i] == ".":
             i += 1
@@ -290,34 +287,32 @@ def match_numeric_literal(
             ):
                 candidate_end = identifier_end(i)
                 candidate = line[start : max(exponent_end, candidate_end)]
-                raise SyntaxError(f"Invalid numeric literal: '{candidate}' at {filename}:{line_number}:{start + 1}")
+                raise _syntax_error(f"Invalid numeric literal: '{candidate}'", start)
 
     number = line[start:i]
     if not number or number == ".":
         return None
     token_type = match_float_literal(number) or match_integer_literal(number)
     if token_type is None:
-        raise SyntaxError(f"Invalid numeric literal: '{number}' at {filename}:{line_number}:{start + 1}")
+        raise _syntax_error(f"Invalid numeric literal: '{number}'", start)
 
     if i < length and line[i] == "_":
         candidate_end = identifier_end(i)
         candidate = line[start:candidate_end]
-        raise SyntaxError(f"Invalid numeric literal: '{candidate}' at {filename}:{line_number}:{start + 1}")
+        raise _syntax_error(f"Invalid numeric literal: '{candidate}'", start)
     if i < length and ord(line[i]) > 127 and not line[i].isalpha():
-        raise SyntaxError(f"Invalid numeric suffix at {filename}:{line_number}:{i + 1}")
+        raise _syntax_error("Invalid numeric suffix", i)
 
     suffix_end = identifier_end(i) if i < length and line[i].isalpha() else i
     suffix = line[i:suffix_end]
     if suffix.startswith("_"):
-        raise SyntaxError(
-            f"Invalid numeric literal: '{line[start:suffix_end]}' at {filename}:{line_number}:{start + 1}"
-        )
+        raise _syntax_error(f"Invalid numeric literal: '{line[start:suffix_end]}'", start)
     if suffix:
         if suffix_end < length and ord(line[suffix_end]) > 127 and not line[suffix_end].isalnum():
-            raise SyntaxError(f"Invalid numeric suffix at {filename}:{line_number}:{suffix_end + 1}")
+            raise _syntax_error("Invalid numeric suffix", suffix_end)
         lexeme = line[start:suffix_end]
         if not is_custom_numeric_suffix(suffix):
-            raise SyntaxError(f"Invalid numeric suffix: '{suffix}' at {filename}:{line_number}:{i + 1}")
+            raise _syntax_error(f"Invalid numeric suffix: '{suffix}'", i)
         if suffix == "i":
             return TokenLiteral.COMPLEX, lexeme, suffix_end
         return TokenLiteral.CUSTOM_NUMERIC, lexeme, suffix_end
@@ -343,7 +338,7 @@ def match_byte_literal(i: int, line: str) -> tuple[str, int]:
         if ch == "'":
             return line[start:j], j + 1
         j += 1
-    raise SyntaxError(f"Unterminated byte literal starting at column {i + 1}")
+    raise _syntax_error("Unterminated byte literal", i)
 
 
 def match_string_literal(i: int, line: str) -> tuple[str, int]:
@@ -366,10 +361,10 @@ def match_string_literal(i: int, line: str) -> tuple[str, int]:
         if ch == quote:
             return line[start:j], j + 1
         j += 1
-    raise SyntaxError(f"Unterminated string literal starting at column {i + 1}")
+    raise _syntax_error("Unterminated string literal", i)
 
 
-def match_string_interpolation(i: int, line: str) -> tuple[str, int] | None:
+def match_string_interpolation(i: int, line: str) -> tuple[str, int]:
     """Match a backtick template starting at ``line[i]`` (must be `` ` ``).
 
     Tracks `{` depth so:
@@ -400,18 +395,18 @@ def match_string_interpolation(i: int, line: str) -> tuple[str, int] | None:
         # toggle any state. Inside an interpolation body they raise.
         if ch == "\\" and j + 1 < L and line[j + 1] in "{}":
             if depth > 0:
-                raise SyntaxError(f"Escape not allowed inside interpolation body at column {j}")
+                raise _syntax_error("Escape not allowed inside interpolation body", j)
             j += 2
             continue
 
         if ch == "`":
             if depth == 1:
-                raise SyntaxError(f"Backtick not allowed inside interpolation body at column {j}")
+                raise _syntax_error("Backtick not allowed inside interpolation body", j)
             return line[body_start:j], j + 1
 
         if ch == "{":
             if depth == 1:
-                raise SyntaxError(f"Nested braces in interpolation at column {j}")
+                raise _syntax_error("Nested braces in interpolation", j)
             depth = 1
             block_start = j + 1
             block_has_content = False
@@ -421,7 +416,7 @@ def match_string_interpolation(i: int, line: str) -> tuple[str, int] | None:
         if ch == "}" and depth == 1:
             if not block_has_content:
                 assert block_start is not None
-                raise SyntaxError(f"Empty interpolation body at column {block_start - 1}")
+                raise _syntax_error("Empty interpolation body", block_start - 1)
             depth = 0
             block_start = None
             j += 1
@@ -432,7 +427,7 @@ def match_string_interpolation(i: int, line: str) -> tuple[str, int] | None:
 
         j += 1
 
-    raise SyntaxError(f"Unterminated string interpolation starting at column {i}")
+    raise _syntax_error("Unterminated string interpolation", i)
 
 
 def match_string_interpolation_internals(lexeme: str) -> list[tuple[str, int, bool]]:

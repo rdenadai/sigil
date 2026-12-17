@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import overload
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -251,6 +252,78 @@ class RangeType(SemanticType):
         object.__setattr__(self, "inclusive", inclusive)
 
 
+@overload
+def substitute_type(semantic_type: FunctionType, substitutions: dict[str, SemanticType]) -> FunctionType: ...
+
+
+@overload
+def substitute_type(semantic_type: SemanticType, substitutions: dict[str, SemanticType]) -> SemanticType: ...
+
+
+def substitute_type(semantic_type: SemanticType, substitutions: dict[str, SemanticType]) -> SemanticType:
+    if isinstance(semantic_type, (TypeParameterType, AssociatedType)):
+        return substitutions.get(semantic_type.name, semantic_type)
+    if isinstance(semantic_type, ClassValueType):
+        return ClassValueType(substitute_type(semantic_type.instance, substitutions))
+    if isinstance(semantic_type, ArrayType):
+        return ArrayType(substitute_type(semantic_type.element, substitutions), semantic_type.length)
+    if isinstance(semantic_type, CollectionType):
+        return CollectionType(
+            semantic_type.name.split("[", 1)[0],
+            substitute_type(semantic_type.element, substitutions),
+        )
+    if isinstance(semantic_type, MapType):
+        return MapType(
+            substitute_type(semantic_type.key, substitutions),
+            substitute_type(semantic_type.value, substitutions),
+        )
+    if isinstance(semantic_type, JunctionType):
+        return JunctionType(
+            semantic_type.mode,
+            tuple(substitute_type(member, substitutions) for member in semantic_type.members),
+        )
+    if isinstance(semantic_type, OptionType):
+        return OptionType(substitute_type(semantic_type.inner, substitutions))
+    if isinstance(semantic_type, ResultType):
+        return ResultType(
+            substitute_type(semantic_type.success, substitutions),
+            substitute_type(semantic_type.error, substitutions),
+        )
+    if isinstance(semantic_type, IteratorType):
+        return IteratorType(substitute_type(semantic_type.element, substitutions))
+    if isinstance(semantic_type, EntryType):
+        return EntryType(
+            substitute_type(semantic_type.elements[0], substitutions),
+            substitute_type(semantic_type.elements[1], substitutions),
+        )
+    if isinstance(semantic_type, TupleType):
+        return TupleType(
+            tuple(substitute_type(item, substitutions) for item in semantic_type.elements),
+            semantic_type.variadic,
+        )
+    if isinstance(semantic_type, RangeType):
+        return RangeType(substitute_type(semantic_type.element, substitutions), semantic_type.inclusive)
+    if isinstance(semantic_type, UnionType):
+        return UnionType(tuple(substitute_type(item, substitutions) for item in semantic_type.members))
+    if isinstance(semantic_type, FunctionType):
+        return FunctionType(
+            semantic_type.name,
+            tuple(substitute_type(item, substitutions) for item in semantic_type.parameters),
+            substitute_type(semantic_type.returns, substitutions),
+            semantic_type.parameter_names,
+            semantic_type.defaults,
+            semantic_type.effects,
+            semantic_type.default_effects,
+        )
+    if isinstance(semantic_type, GenericType):
+        return GenericType(
+            semantic_type.base,
+            tuple(substitute_type(argument, substitutions) for argument in semantic_type.arguments),
+            tuple((name, substitute_type(value, substitutions)) for name, value in semantic_type.associated_bindings),
+        )
+    return semantic_type
+
+
 UNKNOWN = UnknownType()
 BOOL = PrimitiveType("bool")
 BYTE = PrimitiveType("byte")
@@ -269,6 +342,36 @@ CALLABLE = PrimitiveType("callable")
 
 _NUMERIC_ORDER = (BYTE, INT8, INT32, INT64, FLOAT32, FLOAT64, COMPLEX)
 _NUMERIC_INDEX = {kind: index for index, kind in enumerate(_NUMERIC_ORDER)}
+_PRINT_SUFFIXES: dict[SemanticType, str] = {
+    BYTE: "i32",
+    INT8: "i32",
+    CHAR: "char",
+    INT32: "i32",
+    INT64: "i64",
+    FLOAT32: "f32",
+    FLOAT64: "f64",
+    COMPLEX: "complex",
+    BOOL: "bool",
+    STRING: "string",
+}
+
+
+def builtin_print_suffix(semantic_type: SemanticType) -> str | None:
+    """Select the runtime printer of a value that is not a collection. Junctions have separate printers."""
+    return _PRINT_SUFFIXES.get(semantic_type)
+
+
+def is_printable(semantic_type: SemanticType) -> bool:
+    """Report whether ``print`` accepts a concrete type. A collection depends on its elements."""
+    if isinstance(semantic_type, MapType):
+        return is_printable(semantic_type.key) and is_printable(semantic_type.value)
+    if isinstance(semantic_type, TupleType):
+        return all(is_printable(element) for element in semantic_type.elements)
+    if isinstance(semantic_type, ArrayType) or (
+        isinstance(semantic_type, CollectionType) and semantic_type.name.startswith(("list[", "set["))
+    ):
+        return is_printable(semantic_type.element)
+    return builtin_print_suffix(semantic_type) is not None
 
 
 def promote_numeric(left: SemanticType, right: SemanticType) -> SemanticType:
@@ -487,4 +590,5 @@ __all__ = [
     "can_cast",
     "common_type",
     "promote_numeric",
+    "substitute_type",
 ]

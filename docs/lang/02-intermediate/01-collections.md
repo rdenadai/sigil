@@ -1,20 +1,11 @@
 # Collections
 
-List literals support spread from lists: `[first, ...more, last]` creates a new
-list, evaluating and copying each contribution from left to right. Spread
-sources must have compatible element types. Compatible elements can be
-converted, such as when spreading `list[int32]` and `list[int64]` into the
-same literal or into an annotated `list[int64]`. See
-[SEP-033](../../proposals/033-surface-ergonomics.md) and
-[`18-destructuring.sl`](../../examples/02-intermediate/18-destructuring.sl).
-
 **Status: implemented.** See [SEP-009](../../proposals/009-collections.md).
 
-Sigil provides lists, fixed-size arrays, tuples, sets, and maps. Collection
-element types are explicit or inferred from their values. Collections can be
-nested and can be iterated with `for`.
-
-Fixed and variadic tuples containing `complex` support native lowering.
+Choose a collection based on how the program finds an item: by position in a
+list, by key in a map, or by membership in a set. Use an array when the length
+belongs in the type or a tuple when positions can hold different types. Sigil
+can infer element types from values, and collections can hold other collections.
 
 | Collection | Shape | Typical literal |
 |---|---|---|
@@ -24,27 +15,93 @@ Fixed and variadic tuples containing `complex` support native lowering.
 | Set | Unique values | `{1, 2, 3}` with `set[int32]` |
 | Map | Key/value association | `{1: 'one'}` with `map[int32, string]` |
 
+Empty collection literals usually need annotations. For example, `{}` has no
+elements to tell the compiler whether you want a set or a map. Map keys and
+set elements must be hashable; records can be keys when their fields are
+hashable.
+
+## Look Up a Position or a Key
+
 ```sigil
 fn main() -> None:
-    let numbers: list[int32] = [1, 2, 3]
-    for number in numbers:
-        print(number)
+    let values: list[int32] = [7]
+    values.append(35)
+    let counts: map[int32, int32] = {1: 10}
+    counts.set(2, 20)
+    print(values.get(0))
+    print(values.get(1))
+    print(counts.get(2, 0))
 ```
 
-Use `array` when length is part of the type. Empty collection literals usually
-need annotations because `{}` can represent a set or map. Map keys and set
-values must satisfy the current hashability rules; records can be keys when
-their fields are hashable.
+These calls print `7`, `35`, and `20` on separate lines. `append` adds `35` at
+position 1, because the first list position is 0. The map call uses `2` as a
+key; the second argument, `0`, is the value to return if the key is missing.
+
+See [`08a-collection-operations.sl`](../../examples/02-intermediate/08a-collection-operations.sl)
+for both operations, or the
+[temperature series](../temperature-monitor.md#2-filter-a-series) to build a
+new list from a filter.
 
 ## Current Operations
 
 | Type | Available now | Current limitation |
 |---|---|---|
 | `array[T, N]` | `len()`, `get(index)`, `set(index, value)`, `contains(value)`, direct iteration | Length is fixed at compile time. |
-| `list[T]` | `append(value)`, `len()`, `get(index)`, direct iteration | Operation matrix is still expanding. |
-| `set[T]` | `len()`, `contains(value)`, direct iteration | Do not rely on list-style members such as `append` or `get`. |
-| `map[K, V]` | `get(key, fallback)`, `set(key, value)`, `len(value)`, `iter(value)` | Iteration yields insertion-ordered `Entry[K, V]` values. |
+| `list[T]` | `append(value)`, `len()`, `get(index)`, `set(index, value)`, `insert(index, value)`, `remove(index)`, `pop()`, `contains(value)`, `sort()`, `reverse()`, `clear()`, direct iteration | `sort` needs numbers, characters, or strings. |
+| `set[T]` | `len()`, `contains(value)`, `add(value)`, `remove(value)`, `clear()`, direct iteration | Elements have no index, so there is no `get` or `append`. |
+| `map[K, V]` | `get(key, fallback)`, `set(key, value)`, `contains(key)`, `remove(key)`, `keys()`, `values()`, `len()`, `clear()`, `iter(value)` | Iteration yields insertion-ordered `Entry[K, V]` values. |
 | `tuple[...]` | Fixed tuples include `()`, `(value,)`, and [destructuring with `...rest`](../../proposals/033-surface-ergonomics.md); nonempty variadic tuples support `(head, ...tail)` and `iter(value)` | A variadic tail has type `Option[tuple[T, ...]]`; direct iteration of fixed tuples is incomplete. |
+
+### List Methods
+
+`pop` returns an `Option`, because the list can be empty. The methods that take
+an index stop the program when the index is out of range.
+
+```sigil
+fn main() -> None:
+    let names: list[string] = ['Bia', 'Ana']
+    names.insert(1, 'Caio')
+    names.sort()
+    print(names)
+    print(names.remove(0))
+    print(names.pop() ?? 'empty')
+```
+
+This prints `[Ana, Bia, Caio]`, `Ana`, and `Caio`. See
+[`08e-list-methods.sl`](../../examples/02-intermediate/08e-list-methods.sl).
+
+### Set Methods
+
+`add` and `remove` return whether they changed the set, so a program can count
+the new values without a separate `contains`:
+
+```sigil
+fn main() -> None:
+    let seen: set[string] = {}
+    for word in ['a', 'b', 'a']:
+        if seen.add(word):
+            print(word)
+```
+
+This prints `a` and `b`. A set keeps the order in which its values were added. See
+[`08f-set-methods.sl`](../../examples/02-intermediate/08f-set-methods.sl).
+
+### Map Methods
+
+`remove` returns the value that the key had, or `None` when the key was absent.
+`keys` and `values` return new lists, so a loop over `keys()` can change the map:
+
+```sigil
+fn main() -> None:
+    let stock: map[string, int32] = {'pen': 0, 'ink': 4, 'pad': 0}
+    for name in stock.keys():
+        if stock.get(name, 0) == 0:
+            stock.remove(name)
+    print(stock)
+```
+
+This prints `{ink: 4}`. See
+[`08g-map-methods.sl`](../../examples/02-intermediate/08g-map-methods.sl).
 
 ## Conversion
 
@@ -76,27 +133,27 @@ number. Convert each key with an explicit cast, such as `float64(key)`.
 the innermost values are numbers, booleans, characters or strings. For example,
 `map[string, list[int32]]` prints as `{a: [1, 2]}`. A collection of records,
 classes, options or results does not compile in a `print`.
+Fixed and variadic tuples containing `complex` support native lowering.
 
 Arrays, lists, and sets can be consumed by `for`; arrays also support
 `iter(array)`. Ranges and strings have their own iteration rules; maps support
 `iter(map)` and yield immutable entries. The runtime manages collection values across aliases and returns, but source-level
 `linear`, `affine`, regions, moves, and borrow syntax are not available.
 
-```sigil
-fn main() -> int32:
-    let values: list[int32] = [7]
-    values.append(35)
-    let counts: map[int32, int32] = {1: 10}
-    counts.set(2, 20)
-    let total = values.get(0) + values.get(1)
-    return total + counts.get(1, 0) - 10
-```
+See [`08c-collection-lifetimes.sl`](../../examples/02-intermediate/08c-collection-lifetimes.sl)
+for aliases and returned collections, and
+[`08-collections.sl`](../../examples/02-intermediate/08-collections.sl)
+for examples of each collection literal.
 
-See the focused runnable programs
-[`08a-collection-operations.sl`](../../examples/02-intermediate/08a-collection-operations.sl)
-and [`08c-collection-lifetimes.sl`](../../examples/02-intermediate/08c-collection-lifetimes.sl),
-as well as the original type-shape corpus
-[`08-collections.sl`](../../examples/02-intermediate/08-collections.sl).
+## Combine Lists
+
+List spread inserts the elements of another list instead of adding that list
+as one nested element. In `[first, ...more, last]`, Sigil evaluates and copies
+each contribution into the new list from left to right. Spread sources must
+have compatible element types, such as `list[int32]` and `list[int64]` in a
+`list[int64]` destination. See
+[SEP-033](../../proposals/033-surface-ergonomics.md) and
+[`18-destructuring.sl`](../../examples/02-intermediate/18-destructuring.sl).
 
 ## Ownership Direction
 

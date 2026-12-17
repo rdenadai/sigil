@@ -142,8 +142,7 @@ class ClauseTryCPSCodegenMixin:
                 if self._cps_clause_owns(kind):
                     owned.add(statement.value.name)
             else:
-                value = self._emit_expression(statement)
-                self._release_managed(value, self._node_semantic_type(statement))
+                self._emit_effect_discarded(statement)
         options = {**options, "owned_names": frozenset(owned)}
         source = binding.children[0].children[0]
         source_type = self._node_semantic_type(source)
@@ -560,8 +559,7 @@ class ClauseTryCPSCodegenMixin:
                 if self._cps_clause_owns(kind):
                     options["owned_names"] = options.get("owned_names", frozenset()) | {statement.value.name}
             elif statement.type == ASTType.CALL_EXPRESSION and self._handle_computation_is_pure(statement):
-                value = self._emit_expression(statement)
-                self._release_managed(value, self._node_semantic_type(statement))
+                self._emit_effect_discarded(statement)
             else:
                 break
             statements = statements[1:]

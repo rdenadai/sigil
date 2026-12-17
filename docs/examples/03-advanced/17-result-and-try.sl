@@ -2,34 +2,37 @@
 
 # `Result` carries either a success value or an error value.
 
-# `try expr` propagates the failure of a `Result`-returning call.
-fn parse(value: string) -> Result[int32, string]:
-    if value == 'bad':
-        return Err('bad')
-    return Ok(42)
+# A quantity must be positive before we can add a spare item.
+fn validate_quantity(quantity: int32) -> Result[int32, string]:
+    if quantity < 1:
+        return Err('quantity must be positive')
+    return Ok(quantity)
 
 # `try expr` short-circuits on `Err` and unwraps `Ok`.
-fn compute(input: string) -> Result[int32, string]:
-    let parsed: int32 = try parse(input)
-    return Ok(parsed + 1)
+fn with_spare(quantity: int32) -> Result[int32, string]:
+    let valid = try validate_quantity(quantity)
+    if valid == 2147483647:
+        return Err('no room for a spare item')
+    return Ok(valid + 1)
 
-fn recover(input: string) -> Result[int32, string]:
+fn quantity_or_zero(quantity: int32) -> Result[int32, string]:
     try:
-        let parsed: int32 = try parse(input)
-        return Ok(parsed)
+        return Ok(try validate_quantity(quantity))
     catch Err(error):
         return Ok(0)
     finally:
         print('finished')
 
+fn show_quantity(result: Result[int32, string]) -> None:
+    match result:
+        Ok(value) => print(`quantity: {value}`)
+        Err(error) => print(`error: {error}`)
+        _ => print('Unexpected quantity result')
+    return None
+
 fn main() -> None:
-    # Both success and error propagation are executable.
-    let success: Result[int32, string] = compute('42')
-    let failure: Result[int32, string] = compute('bad')
-    print(success == Ok(43))
-    print(failure == Err('bad'))
-    let recovered: Result[int32, string] = recover('bad')
-    match recovered:
-        Ok(value) => print(value == 0)
-        Err(error) => print(error)
-        _ => print('unknown')
+    show_quantity(with_spare(2))
+    show_quantity(with_spare(0))
+    show_quantity(with_spare(2147483647))
+    show_quantity(quantity_or_zero(2))
+    show_quantity(quantity_or_zero(0))
