@@ -51,12 +51,7 @@ def test_template_validation_restores_existing_node_types(monkeypatch) -> None:
 
 
 def test_match_subject_placeholder_is_expanded() -> None:
-    result = analyze(
-        "literal classify: int32 = match $value:\n"
-        "    0 => 7\n"
-        "    _ => 9\n"
-        "let value = 3classify"
-    )
+    result = analyze("literal classify: int32 = match $value:\n    0 => 7\n    _ => 9\nlet value = 3classify")
     literal = result["body"][1].children[0]
     expanded = literal.metadata["expanded_expression"]
 
@@ -87,9 +82,7 @@ def test_prefixed_complex_payload_overflow_is_rejected_during_analysis() -> None
 
 
 def test_division_conversion_is_not_rejected_during_template_preflight() -> None:
-    result = analyze(
-        "literal inverse: float32 = 1.0 / $value\nlet value: float32 = 2.0inverse"
-    )
+    result = analyze("literal inverse: float32 = 1.0 / $value\nlet value: float32 = 2.0inverse")
     value = result["body"][1].children[0]
 
     assert str(result["node_types"][id(value)]) == "float32"
@@ -321,9 +314,7 @@ def test_two_imported_suffixes_cannot_share_an_alias() -> None:
         "times": ModuleSymbol(name="times", type=ClassType("module.times"), numeric_literals={"s": second}),
     }
     consumer = SemanticAnalyzer(
-        Parser(
-            Lexer("main.sl", ["from units import m as u", "from times import s as u"]).tokenize()
-        ).parse(),
+        Parser(Lexer("main.sl", ["from units import m as u", "from times import s as u"]).tokenize()).parse(),
         modules=modules,
     )
 

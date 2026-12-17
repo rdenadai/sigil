@@ -60,5 +60,9 @@ on construction, so mutating the original collection does not change the
 record. A field can also hold a union whose members are records, tuples, or
 options; construction freezes the active member, as
 [`15e-union-members.sl`](../../examples/03-advanced/15e-union-members.sl) shows.
+A union field or class field also accepts a narrower union. A nested union such
+as `Union[int32, Union[string, bool]]` is the same type as
+`Union[bool, int32, string]`, and a union cannot include `None`; use `Option`
+for an absent value. `Union[...]` needs no parentheses as a return type.
 
 [Advanced](README.md) | Next: [Protocols](02-protocols.md)

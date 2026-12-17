@@ -1,4 +1,4 @@
-"""Lower membership and identity comparisons."""
+"""Lower membership, identity, aggregate equality, and widened union equality comparisons."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, cast
 from llvmlite import ir  # type: ignore[import-untyped]
 
 from src.analyzer.expressions.comparisons import MEMBERSHIP_OPERATORS, membership_targets
-from src.analyzer.types import BOOL, BYTE, COMPLEX, NONE, STRING, OptionType, SemanticType
+from src.analyzer.types import BOOL, BYTE, COMPLEX, NONE, STRING, OptionType, SemanticType, UnionType
 from src.parser.schema import ASTNode
 
 if TYPE_CHECKING:
@@ -15,6 +15,31 @@ if TYPE_CHECKING:
 
 
 def emit_membership_or_identity(codegen: CodeGenerator, node: ASTNode, operator: str) -> ir.Value:
+    values, types, temporaries = _emit_owned_operands(codegen, node)
+    left, right = values
+    left_type, right_type = types
+    if operator in MEMBERSHIP_OPERATORS:
+        result = _emit_membership(codegen, left, right, left_type, right_type)
+    else:
+        result = _emit_identity(codegen, left, right, left_type, right_type)
+    codegen._release_expression_temporaries(temporaries)
+    if operator in {"not in", "is not"}:
+        result = codegen._builder.not_(result, name="negated_comparison")
+    return result
+
+
+def emit_owned_equality(codegen: CodeGenerator, node: ASTNode, operator: str) -> ir.Value:
+    """Compare tuples (element by element), records, classes, or options through TypeOps equality."""
+    values, types, temporaries = _emit_owned_operands(codegen, node)
+    result = codegen._emit_typeops_equality(values[0], values[1], types[0])
+    codegen._release_expression_temporaries(temporaries)
+    return codegen._builder.not_(result, name="not_equal") if operator == "!=" else result
+
+
+def _emit_owned_operands(
+    codegen: CodeGenerator, node: ASTNode
+) -> tuple[list[ir.Value], list[SemanticType], list[tuple[ir.Value, SemanticType]]]:
+    """Emit both operands, each holding a reference of its own that the caller releases."""
     temporaries = []
     types = []
     values = []
@@ -33,17 +58,7 @@ def emit_membership_or_identity(codegen: CodeGenerator, node: ASTNode, operator:
             temporaries.append((value, kind))
         values.append(value)
         types.append(kind)
-
-    left, right = values
-    left_type, right_type = types
-    if operator in MEMBERSHIP_OPERATORS:
-        result = _emit_membership(codegen, left, right, left_type, right_type)
-    else:
-        result = _emit_identity(codegen, left, right, left_type, right_type)
-    codegen._release_expression_temporaries(temporaries)
-    if operator in {"not in", "is not"}:
-        result = codegen._builder.not_(result, name="negated_comparison")
-    return result
+    return values, types, temporaries
 
 
 def _emit_membership(
@@ -86,6 +101,12 @@ def _emit_membership_test(
         return _emit_range_membership(codegen._builder, item, container, item_type)
     if kind == "string":
         return _call_comparison_helper(codegen, "sigil_string_contains", container, item)
+    if isinstance(element_type, UnionType) and item_type != element_type:
+        # The widened needle owns its own reference.
+        widened = codegen._prepare_destructuring_assignment_value(item, item_type, element_type)
+        found = _emit_membership_test(codegen, kind, element_type, widened, container, element_type)
+        codegen._release_expression_temporary(widened, element_type)
+        return found
     value = codegen._coerce_option_payload(item, element_type, source_type=item_type)
     storage_type = codegen._collection_element_llvm_type(element_type)
     if element_type == BOOL:
@@ -154,3 +175,26 @@ def _emit_identity(
     if isinstance(left.type, ir.PointerType):
         left, right = codegen._void_pointer(left), codegen._void_pointer(right)
     return builder.icmp_unsigned("==", left, right, name="identity")
+
+
+def emit_union_equality(
+    codegen: CodeGenerator, node: ASTNode, left: ir.Value, right: ir.Value, union: UnionType
+) -> ir.Value:
+    """Compare a union with a member value or a narrower union by widening it to ``union``."""
+    operands = []
+    for child, value in zip(node.children, (left, right), strict=True):
+        kind = cast(
+            SemanticType, codegen._substitute_type(codegen._node_semantic_type(child), codegen._type_substitutions)
+        )
+        # The conversion returns a reference of its own.
+        widened = value if kind == union else codegen._prepare_destructuring_assignment_value(value, kind, union)
+        operands.append((child, value, kind, widened))
+    result = codegen._emit_typeops_equality(operands[0][3], operands[1][3], union)
+    for child, value, kind, widened in operands:
+        # Like plain equality, release only strings and unions here; other values release as temporaries.
+        owned = child.metadata.get("owned_typeops_result") or not codegen._effect_value_is_borrowed(child)
+        if owned and (kind == STRING or isinstance(kind, UnionType)):
+            codegen._release_expression_temporary(value, kind)
+        if widened is not value:
+            codegen._release_expression_temporary(widened, union)
+    return result

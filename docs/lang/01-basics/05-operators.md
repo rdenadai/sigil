@@ -20,7 +20,15 @@ remain binary.
 
 Use `in` or `not in` to test membership, for example `2 in [1, 2]` or
 `'é' in 'café'`. Use `is` and `is not` for reference identity or to check
-whether an optional value is `None`.
+whether an optional value is `None`. `is` does not test types: `value is Point`
+is rejected until type tests exist.
+
+`==` and `!=` compare tuples element by element, and records, options and
+union values by content. A union also compares with one of its member values
+or with a narrower union, so `u == 3` is true only when `u` holds an `int32`
+equal to `3`. The same rule finds member values in collections of unions, as
+in `3 in values`. See
+[`15e-union-members.sl`](../../examples/03-advanced/15e-union-members.sl).
 
 ```sigil
 fn main() -> None:

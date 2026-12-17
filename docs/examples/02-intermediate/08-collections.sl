@@ -25,3 +25,7 @@ fn main() -> None:
     print(primes)
     print(fixed)
     print(fixed_tuple)
+
+    # Tuples compare element by element.
+    print(fixed_tuple == (10, 20))
+    print((1, 'one') != (1, 'uno'))

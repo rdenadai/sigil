@@ -32,6 +32,22 @@ def test_grouped_scalar_assignment_matches_bare_assignment(parse):
     SemanticAnalyzer(ast).analyze()
 
 
+def test_class_field_accepts_a_narrower_union(parse):
+    ast = parse("""class Box:
+    field: Union[bool, int32, string]
+    fn new(field: Union[bool, int32, string]):
+        let small: Union[int32, string] = 1
+        self.field = small
+    fn update(self, value: Union[int32, string]) -> None:
+        self.field := value
+fn main() -> None:
+    let small: Union[int32, string] = 'x'
+    let box = Box(true)
+    box.field := small
+""")
+    SemanticAnalyzer(ast).analyze()
+
+
 def test_record_union_map_key_rejects_unhashable_member(parse):
     ast = parse("""record Key:
     field: Union[bool, list[int32]]

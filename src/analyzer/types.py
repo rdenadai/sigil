@@ -124,7 +124,9 @@ class UnionType(SemanticType):
     members: tuple[SemanticType, ...]
 
     def __init__(self, members: tuple[SemanticType, ...]) -> None:
-        unique = tuple(sorted(set(members), key=str))
+        # A nested union adds its members, so equal member sets name one type.
+        flat = (kind for member in members for kind in (member.members if isinstance(member, UnionType) else (member,)))
+        unique = tuple(sorted(set(flat), key=str))
         object.__setattr__(self, "name", "Union[{}]".format(", ".join(map(str, unique))))
         object.__setattr__(self, "members", unique)
 
@@ -476,6 +478,8 @@ def can_assign(target: SemanticType, value: SemanticType) -> bool:
         return can_assign(target.element, value.element)
     if isinstance(target, OptionType):
         return can_assign(target.inner, value)
+    if isinstance(target, UnionType) and isinstance(value, UnionType):
+        return all(can_assign(target, member) for member in value.members)
     if isinstance(target, UnionType):
         return any(can_assign(member, value) for member in target.members)
     if isinstance(value, UnionType):

@@ -79,7 +79,7 @@ class CollectionAnalyzerMixin(AnalyzerBase):
             if self._expected_expression_type.name.startswith("list["):
                 self._record_type(node, self._expected_expression_type)
                 return node
-        element_type = self._common_elements(tuple(elements))
+        element_type = self._common_elements(tuple(elements), node)
         for child in node.children:
             if child.type == ASTType.SPREAD_EXPRESSION:
                 spread_type = self._node_type(child)
@@ -101,7 +101,7 @@ class CollectionAnalyzerMixin(AnalyzerBase):
         if not elements and isinstance(self._expected_expression_type, ArrayType):
             self._record_type(node, self._expected_expression_type)
             return node
-        element_type = self._common_elements(elements)
+        element_type = self._common_elements(elements, node)
         self._reject_complex_collection_element(element_type, node)
         self._record_type(node, ArrayType(element_type, len(node.children)))
         self._convert_storage(node, ArrayType(element_type, len(node.children)))
@@ -116,7 +116,7 @@ class CollectionAnalyzerMixin(AnalyzerBase):
             if self._expected_expression_type.name == "set":
                 self._record_type(node, self._expected_expression_type)
                 return node
-        element_type = self._common_elements(elements)
+        element_type = self._common_elements(elements, node)
         self._reject_complex_collection_element(element_type, node)
         self._record_type(node, CollectionType("set", element_type))
         self._convert_storage(node, CollectionType("set", element_type))
@@ -162,8 +162,8 @@ class CollectionAnalyzerMixin(AnalyzerBase):
             self._visit_declared(entry.children[1], expected.value if isinstance(expected, MapType) else None)
             keys.append(self._node_type(entry.children[0]))
             values.append(self._node_type(entry.children[1]))
-        key_type = self._common_elements(tuple(keys))
-        value_type = self._common_elements(tuple(values))
+        key_type = self._common_elements(tuple(keys), node)
+        value_type = self._common_elements(tuple(values), node)
         self._reject_complex_collection_element(key_type, node)
         self._reject_complex_collection_element(value_type, node)
         self._validate_hashable_key(key_type, node)
@@ -171,12 +171,18 @@ class CollectionAnalyzerMixin(AnalyzerBase):
         self._convert_storage(node, MapType(key_type, value_type))
         return node
 
-    def _common_elements(self, elements: tuple[SemanticType, ...]) -> SemanticType:
+    def _common_elements(self, elements: tuple[SemanticType, ...], node: ASTNode | None = None) -> SemanticType:
         if not elements:
             return UnknownType("empty collection requires context")
         result = elements[0]
         for element in elements[1:]:
             result = common_type(result, element)
+        expected = self._expected_expression_type
+        while isinstance(expected, OptionType):
+            expected = expected.inner
+        # A declared element type converts None into its own Option instead.
+        if not isinstance(expected, (ArrayType, CollectionType, MapType)):
+            self._reject_none_union_member(result, node)
         return result
 
     def _visit_RangeExpression(self, node: ASTNode) -> ASTNode:

@@ -15,6 +15,11 @@ can infer element types from values, and collections can hold other collections.
 | Set | Unique values | `{1, 2, 3}` with `set[int32]` |
 | Map | Key/value association | `{1: 'one'}` with `map[int32, string]` |
 
+A literal that mixes types infers a union of them: `[1, 'two', true]` has
+type `list[Union[bool, int32, string]]`. Union values in the literal add their
+members to that one union instead of nesting it. A union cannot hold `None`, so
+`[1, None]` needs a declared type such as `list[Option[int32]]`.
+
 Empty collection literals usually need annotations. For example, `{}` has no
 elements to tell the compiler whether you want a set or a map. Map keys and
 set elements must be hashable; records can be keys when their fields are
@@ -50,7 +55,7 @@ new list from a filter.
 | `list[T]` | `append(value)`, `len()`, `get(index)`, `set(index, value)`, `insert(index, value)`, `remove(index)`, `pop()`, `contains(value)`, `sort()`, `reverse()`, `clear()`, direct iteration | `sort` needs numbers, characters, or strings. |
 | `set[T]` | `len()`, `contains(value)`, `add(value)`, `remove(value)`, `clear()`, direct iteration | Elements have no index, so there is no `get` or `append`. |
 | `map[K, V]` | `get(key, fallback)`, `set(key, value)`, `contains(key)`, `remove(key)`, `keys()`, `values()`, `len()`, `clear()`, `iter(value)` | Iteration yields insertion-ordered `Entry[K, V]` values. |
-| `tuple[...]` | Fixed tuples include `()`, `(value,)`, and [destructuring with `...rest`](../../proposals/033-surface-ergonomics.md); nonempty variadic tuples support `(head, ...tail)`, `(...rest,)`, and `iter(value)` | A variadic tail has type `Option[tuple[T, ...]]`; direct iteration of fixed tuples is incomplete. |
+| `tuple[...]` | Fixed tuples include `()`, `(value,)`, and [destructuring with `...rest`](../../proposals/033-surface-ergonomics.md); nonempty variadic tuples support `(head, ...tail)`, `(...rest,)`, and `iter(value)`; `==` and `!=` compare elements in order | A variadic tail has type `Option[tuple[T, ...]]`; direct iteration of fixed tuples is incomplete. |
 
 ### List Methods
 

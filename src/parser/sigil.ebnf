@@ -352,7 +352,7 @@ base_type = junction_type | task_type | generic_type | function_type | primitive
 task_type = "Task", lbracket, type, rbracket;
 junction_type = ( "any" | "all" | "∃" | "∀" ), lbracket, type, { comma, type }, rbracket;
   generic_type = "array", lbracket, type, comma, expression, rbracket
-                 | ( "list" | "set" | "map" ), lbracket,
+                 | ( "list" | "set" | "map" | "Union" ), lbracket,
                    type, { comma, type }, rbracket
                 | identifier, lbracket, type_argument,
                   { comma, type_argument }, rbracket

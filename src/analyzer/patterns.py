@@ -92,6 +92,8 @@ class PatternAnalyzerMixin(AnalyzerBase):
             result_type = result_types[0]
             for candidate in result_types[1:]:
                 result_type = common_type(result_type, candidate)
+            if self._expected_expression_type is None:
+                self._reject_none_union_member(result_type, node)
             self._record_type(node, result_type)
             for arm in node.children:
                 self._convert_storage(arm.children[-1], result_type)

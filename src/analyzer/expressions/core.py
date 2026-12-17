@@ -9,6 +9,7 @@ from src.analyzer.conversions import stores_elements, stores_key
 from src.analyzer.expressions.comparisons import (
     IDENTITY_OPERATORS,
     MEMBERSHIP_OPERATORS,
+    comparison_union,
     membership_targets,
     supports_identity,
 )
@@ -271,6 +272,23 @@ class ExpressionAnalyzerMixin(
         self._record_type(result, result_type)
         return result
 
+    def _rejects_type_identity(self, operator: str, operands: tuple[ASTNode, ASTNode], node: ASTNode) -> bool:
+        """Reject ``is`` with a type operand, which would otherwise read the type name as a value."""
+        if operator not in IDENTITY_OPERATORS or not any(
+            isinstance(operand.metadata.get("resolved_symbol"), (ClassSymbol, ProtocolSymbol, RecordSymbol))
+            for operand in operands
+        ):
+            return False
+        self._raise_error(
+            f"'{operator}' cannot test a value against a type",
+            node,
+            TypeMismatchError,
+            code="E0300",
+            help="Compare with None or another value; type tests are not supported yet",
+        )
+        self._record_type(node, BOOL)
+        return True
+
     def _validate_literal_divisor(self, operator: str, divisor: ASTNode, node: ASTNode) -> None:
         if operator not in {"/", "//", "%"}:
             return
@@ -337,7 +355,11 @@ class ExpressionAnalyzerMixin(
                 )
             return BOOL
         if operator in {"==", "!="}:
-            if left != right and not (left == COMPLEX and right in numeric or right == COMPLEX and left in numeric):
+            if (
+                left != right
+                and not (left == COMPLEX and right in numeric or right == COMPLEX and left in numeric)
+                and comparison_union(left, right) is None
+            ):
                 self._raise_error(f"Cannot compare {left} with {right}", node, TypeMismatchError, code="E0300")
             return BOOL
         if operator in MEMBERSHIP_OPERATORS:

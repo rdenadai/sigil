@@ -12,9 +12,16 @@ record Shape:
 
 class Sensor:
     id: int32
+    last: Union[bool, int32, string] = false
 
     fn new(id: int32):
         self.id = id
+
+
+fn label(x: int32) -> Union[int32, string]:
+    if x > 0:
+        return `n{x}`
+    return x
 
 
 fn locate(x: int32) -> (Union[int32, Point]):
@@ -45,3 +52,13 @@ fn main() -> None:
     print(shape == Shape { at: locate(2), tag: (3, [1, 2]) })
     maybe := Point { x: 1, label: 'm' }
     print(maybe == maybe)
+
+    # A union compares with a member value or a narrower union.
+    let small = label(3)
+    print(small == 'n3' and label(0) == 0)
+    sensor.last := small
+    print(sensor.last == small)
+
+    # A mixed literal infers one flat union.
+    let mixed = [small, true, 4]
+    print(4 in mixed)
