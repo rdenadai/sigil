@@ -96,6 +96,40 @@ def test_codegen_lowers_print_bool() -> None:
     assert "sigil_print_bool" in ir_text
 
 
+def test_codegen_prints_specialized_collection_and_tuple_arguments() -> None:
+    ir_text = _generate(
+        """
+        fn show[T](values: list[T], pair: tuple[T, T]) -> None:
+            print(values)
+            print(...(pair,))
+            return None
+
+        fn main() -> None:
+            show([1, 2], (3, 4))
+        """
+    )
+    assert 'call void @"sigil_print_i32_list"' in ir_text
+    assert 'call void @"sigil_print_i32_values"' in ir_text
+
+
+@pytest.mark.parametrize("argument", ["value", "...(value,)", "...(), ...(value,)"])
+def test_unprintable_specialization_is_rejected_before_codegen(argument: str) -> None:
+    from src.analyzer.schema import SemanticExceptionGroup
+
+    with pytest.raises(SemanticExceptionGroup) as error:
+        _generate(
+            f"""
+            fn show[T](value: T) -> None:
+                print({argument})
+                return None
+
+            fn main() -> None:
+                show(iter(range(1, 3)))
+            """
+        )
+    assert str(error.value.exceptions[0]).startswith("TypeMismatchError: print does not support argument type")
+
+
 def test_codegen_lowers_len_string_via_scalar_length() -> None:
     ir_text = _generate(
         """

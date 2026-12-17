@@ -24,6 +24,15 @@ def test_function_typed_variable_can_be_called() -> None:
     assert analysis["body"]
 
 
+def test_calling_non_callable_variable_reports_semantic_error(parse) -> None:
+    ast = parse("let number = 7\nnumber()")
+
+    with pytest.raises(ExceptionGroup) as error:
+        SemanticAnalyzer(ast).analyze()
+
+    assert any("'number' is not callable" in str(item) for item in error.value.exceptions)
+
+
 def test_bare_callable_annotation_is_rejected() -> None:
     source = dedent(
         """
