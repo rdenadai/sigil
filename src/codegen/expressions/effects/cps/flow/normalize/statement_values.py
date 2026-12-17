@@ -749,12 +749,7 @@ class StatementValueCPSCodegenMixin(OperandCPSCodegenMixin):
             and statement.children[0].type == ASTType.MATCH_EXPRESSION
             else None
         )
-        if (
-            match is not None
-            and isinstance(match.value, ASTNode)
-            and match.value.type != ASTType.PERFORM_EXPRESSION
-            and not self._handle_computation_is_pure(match.value)
-        ):
+        if match is not None and isinstance(match.value, ASTNode) and not self._handle_computation_is_pure(match.value):
             subject = match.value
             name = f".sigil.effect.match.subject.{position}"
             reference = ASTNode(ASTType.IDENTIFIER, name, token=subject.token)
@@ -762,7 +757,11 @@ class StatementValueCPSCodegenMixin(OperandCPSCodegenMixin):
             for item in (reference, binding):
                 self._synthetic_node_types[id(item)] = self._node_semantic_type(subject)
                 self._analysis["node_types"][id(item)] = self._node_semantic_type(subject)
-            staged = self._cps_normalize_statement(binding, f"{position}.subject")
+            staged = (
+                [binding]
+                if subject.type == ASTType.PERFORM_EXPRESSION
+                else self._cps_normalize_statement(binding, f"{position}.subject")
+            )
             if staged is not None:
                 rewritten = ASTNode(match.type, reference, match.children, match.token, dict(match.metadata))
                 self._synthetic_node_types[id(rewritten)] = self._node_semantic_type(match)
