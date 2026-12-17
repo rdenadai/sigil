@@ -4,26 +4,53 @@
 rejected during analysis. See
 [SEP-019](../../proposals/019-junctions.md).
 
-Junctions are designed as ordered runtime values. `any` and `all` distribute
-operations over their members and differ when boolean results collapse: `any`
-uses OR and `all` uses AND. Type arguments list allowed member types; they do
-not set the number of members.
+Junctions let you apply the same operation to several alternatives or
+requirements. Use `any` to ask whether at least one member passes a test, or
+`all` when every member must pass. Both hold ordered values.
+
+## Test the Same Members With `any` and `all`
 
 ```sigil
-let candidates: any[int32] = any(1, -2, 3)
-let mixed: any[int32, string] = any(1, 'x')
-let result: any[int32] = any(1, 2) + any(10, 20)
+fn any_positive(values: any[int32]) -> bool:
+    return values > 0
+
+fn all_positive(values: all[int32]) -> bool:
+    return values > 0
+
+fn main() -> None:
+    let candidates: any[int32] = any(1, -2, 3)
+    let failing_requirements: all[int32] = all(1, -2, 3)
+    print(any_positive(candidates))
+    print(all_positive(failing_requirements))
 ```
+
+The comparison is applied to each member: `1 > 0` and `3 > 0` are true;
+`-2 > 0` is false. The `bool` return type asks Sigil to combine those results.
+With `any`, at least one true result is enough, so it prints `true`. With
+`all`, one false result makes the whole test print `false`.
+
+Those are the first two lines from
+[`18-junctions.sl`](../../examples/03-advanced/18-junctions.sl). The same
+program also shows that `if candidates > 0` narrows `candidates` inside the
+branch to `any(1, 3)` without changing the original value outside it.
+
+## Keep the Distributed Result
+
+Not every operation produces a single answer. The same program evaluates
+`any(1, 2) + any(10, 20)` as `any(11, 21, 12, 22)`: each member of the left
+operand is added to each member of the right operand. `any[int32]` describes
+the allowed member type, regardless of how many results it holds.
+
+## Supported Operations and Limits
 
 Constructors, operators, calls, class member access, indexing, iteration,
 boolean collapse, and direct-condition narrowing work for supported member
-types. Empty junctions require an expected type. The runnable example
-[`18-junctions.sl`](../../examples/03-advanced/18-junctions.sl) covers the
-current pipeline behavior. Protocol-backed fields and methods are supported;
-method calls on nested junction receivers accept scalar or junction arguments
-and omitted defaults independent of parameters and `self`. Free calls, local
-closures, and constructors distribute too. Nested results preserve their
-levels; multiple junction arguments form a Cartesian product.
+types. Empty junctions require an expected type. Protocol-backed fields and
+methods are supported; method calls on nested junction receivers accept scalar
+or junction arguments and omitted defaults independent of parameters and
+`self`. Free calls, local closures, and constructors distribute too. Nested
+results preserve their levels; multiple junction arguments form a Cartesian
+product.
 Junction field access supports classes, records, protocols, and map iterator
 entries (`.key` and `.value`). Method calls support classes, protocols, and
 read-only collection operations, including calls after a field read. Direct
