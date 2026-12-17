@@ -56,9 +56,10 @@ module-level values initialize once in dependency order before the entry
 module's `main` runs.
 
 `--check` reads imported files for parsing and semantic analysis but does not
-create or modify build artifacts. Imports that resolve outside the entry
-directory, use symlinks, name missing modules or exports, or form a dependency
-cycle are rejected with a source diagnostic. Only the entry file may define
+create or modify build artifacts. Imports that resolve outside their source
+root (the entry directory for local imports, the bundled root for `std.*`),
+use symlinks, name missing modules or exports, or form a dependency cycle are
+rejected with a source diagnostic. Only the entry file may define
 `main`. A module graph is limited to 256 files and 100 MiB total source; each
 individual file retains the CLI's 10 MiB limit.
 
@@ -90,18 +91,12 @@ fn main() -> None:
     print(twice(21))
 ```
 
-The standard library is not implicitly searched; every imported path must
-resolve to a local file under the entry directory.
-
-**Proposed exception ([SEP-042](042-standard-library-modules.md) and SEP-040;
-unavailable today):** `std.math`, `std.io`, and `std.net` ship with the
-compiler. They resolve without user `.sl` files, but still require explicit
-imports. `std` becomes a reserved module root; local `io.sl`/`net.sl` continue
-to resolve normally as `import io`/`import net`.
-Native type names such as `IoError`, `NetError`, and `TcpStream` require a
-`from std.io import IoError` or `from std.net import TcpStream` when used in
-annotations. This is a future import-resolution extension, not current
-standard-library lookup behavior.
+`std` is reserved as the first part of an import path
+([SEP-042](042-standard-library-modules.md)). Explicit imports such as
+`import std.math` load files shipped with the compiler. Other paths resolve
+under the entry directory, so `import math` still looks for a local `math.sl`.
+An existing local `std/` directory must be renamed if its modules are imported.
+`std.io` and `std.net` are planned in [SEP-040](040-concurrent-executor-and-async-io.md).
 
 ## Edge cases
 
@@ -126,8 +121,7 @@ Implemented across parser, module loading, semantic analysis, LLVM codegen, and
 native linking. Local modules support explicit exports and re-exports, aliases,
 cycle diagnostics, imported functions and types, shared exported values, and
 dependency-ordered initialization. No package registry or implicit standard
-library lookup is implemented. SEP-042 and SEP-040 propose only the explicit
-`std` exception above; no package registry or arbitrary implicit import is implied.
+library lookup is implemented. The `std` root requires explicit imports.
 
 ## See also
 

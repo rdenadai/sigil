@@ -1,6 +1,5 @@
 """Propagate specialization requests and supporting metadata across a module graph."""
 
-from pathlib import Path
 from typing import Any
 
 from src.analyzer.schema import TypeMismatchError
@@ -56,7 +55,7 @@ def _generic_class_types(semantic_type: SemanticType):
         yield from _generic_class_types(member)
 
 
-def propagate_module_specializations(graph: ModuleGraph, analyses: dict[str, Any], source_dir: Path) -> None:
+def propagate_module_specializations(graph: ModuleGraph, analyses: dict[str, Any]) -> None:
     owners: dict[str, tuple[str, str, FunctionSymbol | ClassSymbol]] = {}
     record_owners: dict[str, tuple[str, RecordSymbol]] = {}
     functions: dict[tuple[str, str], ASTNode] = {}
@@ -153,7 +152,7 @@ def propagate_module_specializations(graph: ModuleGraph, analyses: dict[str, Any
                 token.line if token is not None else None,
                 token.column if token is not None else None,
             )
-            attach_filename(error, graph.modules[caller_name].path.relative_to(source_dir).as_posix())
+            attach_filename(error, graph.modules[caller_name].filename)
             raise error
         if any(_contains_type_parameter(argument) for argument in arguments):
             return

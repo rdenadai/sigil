@@ -540,7 +540,7 @@ def test_analyzer_rejects_type_arguments_on_module_junction_field(tmp_path: Path
     graph = load_module_graph(entry, Parser(Lexer(str(entry), source.splitlines()).tokenize()).parse())
 
     with pytest.raises(ExceptionGroup) as error:
-        analyze_module_graph(graph, tmp_path)
+        analyze_module_graph(graph)
 
     assert any("Type arguments require a function" in str(item) for item in error.value.exceptions)
 
@@ -1022,7 +1022,7 @@ fn main() -> None:
     graph = load_module_graph(entry, Parser(Lexer(str(entry), source.splitlines()).tokenize()).parse())
 
     with pytest.raises(ExceptionGroup) as error:
-        analyze_module_graph(graph, tmp_path)
+        analyze_module_graph(graph)
 
     assert any(
         "Junction methods require identical defaults for omitted arguments" in str(item)
@@ -1053,7 +1053,7 @@ fn main() -> None:
     entry.write_text(source, encoding="utf-8")
     graph = load_module_graph(entry, Parser(Lexer(str(entry), source.splitlines()).tokenize()).parse())
 
-    assert analyze_module_graph(graph, tmp_path)
+    assert analyze_module_graph(graph)
 
 
 def test_analyzer_accepts_writes_to_temporary_junction_receivers() -> None:
