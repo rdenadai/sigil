@@ -329,3 +329,28 @@ fn main() -> None:
 """,
         "true\ntrue\ntrue\n6\n",
     )
+
+
+def test_generic_class_and_record_members(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """class Stack[T]:
+    items: list[T]
+
+    fn new(items: list[T]):
+        self.items = items
+
+record Box[T]:
+    item: T
+
+fn main() -> None:
+    let stack = Stack[string]([`a`])
+    let first: Union[int32, Stack[string]] = stack
+    let second: Union[int32, Stack[string]] = stack
+    print(first == second)
+    let boxed: Union[string, Box[string]] = Box { item: `b` }
+    let same: Union[string, Box[string]] = Box { item: 'b' }
+    print(boxed == same)
+""",
+        "true\ntrue\n",
+    )
