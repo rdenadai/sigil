@@ -63,6 +63,44 @@ def test_resume_inside_expression(tmp_path: Path, clause: str, expected: str) ->
     run_with_asan(tmp_path, PROGRAM.replace("CLAUSE", _clause(clause)), expected)
 
 
+@pytest.mark.parametrize(
+    ("clause", "expected"),
+    [
+        pytest.param(
+            """let total: int32 = 0
+for k in 1..3:
+    total := total + resume k
+return total""",
+            "23\n",
+            id="for-sum",
+        ),
+        pytest.param(
+            """let best: int32 = 0
+for k in 1..4:
+    let value: int32 = resume k
+    if value > best:
+        best := value
+return best""",
+            "13\n",
+            id="for-best",
+        ),
+        pytest.param(
+            """let total: int32 = 0
+let k: int32 = 0
+loop k < 2:
+    total := total + resume k
+    k := k + 1
+return total""",
+            "21\n",
+            id="loop-sum",
+        ),
+    ],
+)
+def test_resume_value_inside_clause_loop(tmp_path: Path, clause: str, expected: str) -> None:
+    # docs/examples/04-expert/20-effects.sl: a clause loop can combine the results of its resumes.
+    run_with_asan(tmp_path, PROGRAM.replace("CLAUSE", _clause(clause)), expected)
+
+
 def test_operand_before_resume_keeps_evaluation_order(tmp_path: Path) -> None:
     # docs/examples/04-expert/20-effects.sl: an operand read before a resume ignores later handler writes.
     run_with_asan(
@@ -88,4 +126,56 @@ fn main() -> None:
     print(route())
 """,
         "303\n",
+    )
+
+
+def test_long_clause_loop_combines_resume_values(tmp_path: Path) -> None:
+    # docs/examples/04-expert/20-effects.sl: a clause loop that uses resume values stays stack bounded.
+    run_with_asan(
+        tmp_path,
+        PROGRAM.replace(
+            "CLAUSE",
+            _clause(
+                """let total: int32 = 0
+for k in 0..50000:
+    total := total + (resume 0) - 10
+return total"""
+            ),
+        ),
+        "0\n",
+    )
+
+
+@pytest.mark.parametrize(
+    ("loop", "expected"),
+    [
+        pytest.param("for k in 1..3:", "22\n", id="for"),
+        pytest.param("let k: int32 = 0\n            loop k < 3:\n                k := k + 1", "33\n", id="loop"),
+    ],
+)
+def test_clause_loop_binds_resumes_that_perform_again(tmp_path: Path, loop: str, expected: str) -> None:
+    # docs/examples/04-expert/20-effects.sl: each resumed branch may perform again before its value is bound.
+    run_with_asan(
+        tmp_path,
+        f"""effect Choice:
+    fn pick() -> int32:
+        ...
+
+fn choose() -> int32 & {{Choice}}:
+    let first: int32 = perform Choice.pick()
+    let second: int32 = perform Choice.pick()
+    return first * 10 + second
+
+fn main() -> None:
+    let result: int32 = handle choose():
+        effect Choice.pick():
+            let best: int32 = 0
+            {loop}
+                let value: int32 = resume k
+                if value > best:
+                    best := value
+            return best
+    print(result)
+""",
+        expected,
     )
