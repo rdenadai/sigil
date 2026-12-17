@@ -60,16 +60,85 @@ supported. A `match` subject can be a `perform`; each resumed branch matches its
 own value.
 
 A final unguarded `_` arm is required unless the final arm is an irrefutable
-tuple pattern or an unguarded rest-only list pattern. See
+tuple pattern or an unguarded rest-only list pattern. A `match` on a union or an
+`Option` needs no `_` when its arms cover every member; see below. See
 [the monitor's error handling](../temperature-monitor.md#3-validate-each-sensor-reading)
 for a `match` on `Ok` and `Err`.
 
 ## Match a Union Member
 
-**Status: proposed.** Taking a member back out of a `Union[...]` is not
-available yet. [SEP-043](../../proposals/043-union-type-patterns.md) proposes
-type patterns such as `n: int32 => ...` and `Point { x, y } => ...`, a
-`value is T` test that narrows a local name, and a check that every member is
-handled.
+**Status: implemented.** See
+[SEP-043](../../proposals/043-union-type-patterns.md).
+
+A type pattern `name: T` matches when a union holds a `T` and binds that member
+to `name`. `_: T` matches without binding. Literal, range, record, tuple, and
+list patterns select the member their shape belongs to:
+
+```sigil
+fn describe(value: Union[int32, string, Point, list[string]]) -> string:
+    return match value:
+        0 => 'zero'
+        n: int32 if n < 0 => `negative {n}`
+        n: int32 => `int {n}`
+        s: string => `text {s}`
+        Point { x: 0, label } => `origin {label}`
+        p: Point => `point {p.x}`
+        [first, ...rest] => `list from {first}`
+        _: list[string] => 'empty list'
+```
+
+The arms must cover every member, or the match ends with `_`. A missing member
+is error `E0320`, which lists what is missing. A guarded arm or a literal does
+not cover its member. An arm whose members earlier arms already cover is error
+`E0321`. `T` must be a member: `n: int64` on a `Union[int32, string]` is error
+`E0322`, and a pattern whose shape fits two members, such as `(a, b)` on two
+tuple members, is error `E0324`. Annotate it: `(a, b): tuple[int32, string]`.
+
+`n: Union[int32, int64]` binds a narrower union of those members. A binding is
+a copy for values and the same handle for lists, sets, maps, and objects.
+
+An `Option` of a union adds `None` as a member:
+
+```sigil
+fn present(value: Option[Union[int64, string]]) -> string:
+    return match value:
+        None => 'nothing'
+        n: int64 => `number {n}`
+        s: string => `text {s}`
+```
+
+A union field can be matched inside a record pattern,
+`Shape { at: p: Point } => ...`. In `catch`, a type pattern needs parentheses:
+`catch (e: ParseError):`.
+
+## Test a Member With `is`
+
+`value is T` is true when a union holds a `T`, and `value is not T` is its
+negation. Inside the code the test guards, a local name has the narrower type:
+
+```sigil
+fn size(value: Union[int32, string, list[string]]) -> int64:
+    if value is int32:
+        return 0
+    if value is string:
+        return len(value)
+    return len(value)
+```
+
+After the first `if` returns, `value` is `Union[string, list[string]]`; after
+the second, it is `list[string]`. Narrowing applies to `if`, `else if`, and
+`else` blocks, to the code after an `if` whose block always exits, to `loop`
+bodies, to the right side of `and` and `or`, to ternary branches, and to the
+code after `assert`. It ends at an assignment to the name, and a loop that
+assigns the name drops it for the whole loop. Fields, calls, and index
+expressions are tested but never narrowed; bind them to a local first.
+
+`is` on a value that is not a union or an `Option` is error `E0323`. `is None`
+keeps its meaning on an `Option`; on a union it is error `E0322`, since a union
+never holds `None`. A union whose class members are related by inheritance,
+such as `Union[Base, Derived]`, is error `E0325`.
+
+[`15f-union-patterns.sl`](../../examples/03-advanced/15f-union-patterns.sl)
+runs these examples.
 
 [Previous: Decorators](06-decorators.md) | [Intermediate](README.md) | Next: [Advanced](../03-advanced/README.md)

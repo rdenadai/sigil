@@ -20,8 +20,10 @@ remain binary.
 
 Use `in` or `not in` to test membership, for example `2 in [1, 2]` or
 `'é' in 'café'`. Use `is` and `is not` for reference identity or to check
-whether an optional value is `None`. `is` does not test types: `value is Point`
-is rejected until type tests exist.
+whether an optional value is `None`. With a type on the right, `is` tests the
+member a union holds: `value is Point` is true when `value` holds a `Point`, and
+narrows `value` in the code the test guards. See
+[Test a Member With `is`](../02-intermediate/07-match.md#test-a-member-with-is).
 
 `==` and `!=` compare tuples element by element, and records, options and
 union values by content. A union also compares with one of its member values
