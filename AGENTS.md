@@ -10,7 +10,7 @@ any change is done.
 uv run ruff format --check ./src && \
 uv run ruff check ./src ./tests && \
 uv run pytest tests -q -m "not e2e and not performance" && \
-uv run mypy src 2>&1 | tail -40
+uv run python .forgejo/ci/check-mypy.py
 ```
 
 Notes on the block:
@@ -25,10 +25,8 @@ Notes on the block:
   change unless needed to investigate a failure.
 - Run performance tests when changes may affect compilation cost or LLVM IR
   size.
-- `mypy` is currently best-effort: it reports 816+ pre-existing errors
-  across `src/`. It always exits non-zero, so it sits **last** in the
-  block. After running, check whether any new error mentions a file you
-  touched; ignore the rest. See "Known state" below.
+- The mypy gate permits existing diagnostics from the reviewed baseline.
+  See [Python CI](.forgejo/ci/README.md) for updating the baseline.
 - Stop on first failure. While iterating, rerun only the failing tool.
 
 ## Layout
@@ -207,23 +205,10 @@ end-to-end behavior into `docs/lang/` separately as user documentation.
 
 ## Known state (do not fix opportunistically)
 
-mypy currently reports **816 errors across 17 files** in `src/`. They are
-out of scope for any unrelated PR. Address in dedicated, scoped PRs (one
-mixin or module at a time). Do not silently expand scope to clear them.
-
-The noise is concentrated in:
-
-- `src/codegen/expressions.py` (~80 errors) -- `ExpressionCodegenMixin`
-  attribute forwarding from `_builder`, `_analysis`, `_locals`, etc.
-- `src/parser/statements.py` and `src/parser/expressions.py` -- same
-  pattern: `StatementParserMixin`/`ExpressionParserMixin` referencing
-  parser-base attributes that mypy cannot follow through the mixin chain.
-- `src/analyzer/{statements,expressions,patterns,base}.py` -- union-attr
-  and SemanticType/PrimitiveType mismatches.
-
-When working in those files, scope your mypy run to the touched module:
-`uv run mypy src/<pkg>/<file>.py` and check whether your change adds new
-lines to the count.
+Raw mypy still reports existing typing issues in `src/`, especially across
+mixin boundaries. Use `uv run mypy src/<pkg>/<file>.py` for local diagnosis
+and the baseline gate for verification. Fix unrelated typing debt in
+dedicated, scoped changes.
 
 ## Build / run quick refs
 
@@ -260,7 +245,7 @@ uv run pytest tests -q                                       # all
 uv run pytest tests/lexer -q                                 # one stage
 uv run pytest tests/analyzer/test_assignment.py -q           # one file
 uv run pytest tests -q -m "not e2e and not performance"      # fast loop
-uv run pytest tests -q -m e2e -n auto                        # native tests, in parallel
+uv run pytest tests -q -m "e2e and not performance" -n auto  # native tests, in parallel
 uv run pytest tests -q -m performance                        # alone: they have time limits
 uv run pytest tests/test_examples.py -q                      # examples parse gate
 uv run pytest tests --cov=src                                # full + coverage
