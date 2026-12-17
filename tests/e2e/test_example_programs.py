@@ -1,6 +1,7 @@
 """Execute compiler examples that are not marked as strict xfails."""
 
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 
@@ -133,9 +134,7 @@ def test_runnable_example_without_expectation_fails_collection(monkeypatch: pyte
         _passing_examples()
 
 
-@pytest.mark.parametrize("path", _passing_examples())
-def test_passing_example_executes(path: Path, tmp_path: Path) -> None:
-    build_dir = tmp_path / "build"
+def _compile_and_run(path: Path, build_dir: Path, *options: str) -> subprocess.CompletedProcess[str]:
     compile_result = subprocess.run(
         [
             sys.executable,
@@ -144,6 +143,7 @@ def test_passing_example_executes(path: Path, tmp_path: Path) -> None:
             str(path),
             "--build-dir",
             str(build_dir),
+            *options,
         ],
         cwd=ROOT,
         capture_output=True,
@@ -152,18 +152,24 @@ def test_passing_example_executes(path: Path, tmp_path: Path) -> None:
         timeout=30,
     )
 
-    assert compile_result.returncode == 0, f"{path}:\n{compile_result.stdout}\n{compile_result.stderr}"
+    assert compile_result.returncode == 0, f"{path} {options}:\n{compile_result.stdout}\n{compile_result.stderr}"
 
     executable = build_dir / path.stem
-    run_result = subprocess.run(
+    return subprocess.run(
         [str(executable)],
         cwd=ROOT,
         capture_output=True,
         text=True,
+        input="",
         check=False,
         timeout=30,
     )
 
+
+@pytest.mark.parametrize("path", _passing_examples())
+def test_passing_example_executes(path: Path, tmp_path: Path) -> None:
+    build_dir = tmp_path / "build"
+    run_result = _compile_and_run(path, build_dir)
     relative_path = path.relative_to(EXAMPLES_DIR).as_posix()
     expected_exit_code = EXPECTED_EXIT_CODES.get(relative_path, 0)
     assert run_result.returncode == expected_exit_code, (
@@ -171,3 +177,11 @@ def test_passing_example_executes(path: Path, tmp_path: Path) -> None:
     )
     if relative_path in EXPECTED_OUTPUTS:
         assert run_result.stdout == EXPECTED_OUTPUTS[relative_path]
+
+    if shutil.which("opt") is not None:
+        optimized = _compile_and_run(path, build_dir, "--optimize")
+        assert (optimized.returncode, optimized.stdout, optimized.stderr) == (
+            run_result.returncode,
+            run_result.stdout,
+            run_result.stderr,
+        )
