@@ -32,12 +32,12 @@ def test_parser_simple_declaration_expression():
                         type=ASTType.INTEGER_LITERAL,
                         value="42",
                         token=Token(
-                            filename="simple_declaration.sigil", line=1, column=8, type=TokenLiteral.INTEGER, value="42"
+                            filename="simple_declaration.sigil", line=1, column=9, type=TokenLiteral.INTEGER, value="42"
                         ),
                     ),
                 ],
                 token=Token(
-                    filename="simple_declaration.sigil", line=1, column=4, type=TokenIdentifier.IDENTIFIER, value="x"
+                    filename="simple_declaration.sigil", line=1, column=5, type=TokenIdentifier.IDENTIFIER, value="x"
                 ),
             ),
         ],
@@ -74,7 +74,7 @@ def test_parser_multiple_statements():
                         token=Token(
                             filename="multiple_statements.sigil",
                             line=1,
-                            column=8,
+                            column=9,
                             type=TokenLiteral.INTEGER,
                             value="10",
                         ),
@@ -83,7 +83,7 @@ def test_parser_multiple_statements():
                 token=Token(
                     filename="multiple_statements.sigil",
                     line=1,
-                    column=4,
+                    column=5,
                     type=TokenIdentifier.IDENTIFIER,
                     value="x",
                 ),
@@ -98,7 +98,7 @@ def test_parser_multiple_statements():
                         token=Token(
                             filename="multiple_statements.sigil",
                             line=2,
-                            column=8,
+                            column=9,
                             type=TokenLiteral.INTEGER,
                             value="20",
                         ),
@@ -107,7 +107,7 @@ def test_parser_multiple_statements():
                 token=Token(
                     filename="multiple_statements.sigil",
                     line=2,
-                    column=4,
+                    column=5,
                     type=TokenIdentifier.IDENTIFIER,
                     value="y",
                 ),
@@ -125,7 +125,7 @@ def test_parser_multiple_statements():
                                 token=Token(
                                     filename="multiple_statements.sigil",
                                     line=3,
-                                    column=8,
+                                    column=9,
                                     type=TokenIdentifier.IDENTIFIER,
                                     value="x",
                                 ),
@@ -136,7 +136,7 @@ def test_parser_multiple_statements():
                                 token=Token(
                                     filename="multiple_statements.sigil",
                                     line=3,
-                                    column=12,
+                                    column=13,
                                     type=TokenIdentifier.IDENTIFIER,
                                     value="y",
                                 ),
@@ -146,7 +146,7 @@ def test_parser_multiple_statements():
                         token=Token(
                             filename="multiple_statements.sigil",
                             line=3,
-                            column=10,
+                            column=11,
                             type=TokenOperator.PLUS,
                             value="+",
                         ),
@@ -155,7 +155,7 @@ def test_parser_multiple_statements():
                 token=Token(
                     filename="multiple_statements.sigil",
                     line=3,
-                    column=4,
+                    column=5,
                     type=TokenIdentifier.IDENTIFIER,
                     value="z",
                 ),
@@ -200,7 +200,7 @@ def test_parser_multiple_statements_with_parentheses():
                                         token=Token(
                                             filename="multiple_statements_parentheses.sigil",
                                             line=1,
-                                            column=9,
+                                            column=10,
                                             type=TokenLiteral.INTEGER,
                                             value="10",
                                         ),
@@ -211,7 +211,7 @@ def test_parser_multiple_statements_with_parentheses():
                                         token=Token(
                                             filename="multiple_statements_parentheses.sigil",
                                             line=1,
-                                            column=14,
+                                            column=15,
                                             type=TokenLiteral.INTEGER,
                                             value="5",
                                         ),
@@ -220,7 +220,7 @@ def test_parser_multiple_statements_with_parentheses():
                                 token=Token(
                                     filename="multiple_statements_parentheses.sigil",
                                     line=1,
-                                    column=12,
+                                    column=13,
                                     type=TokenOperator.PLUS,
                                     value="+",
                                 ),
@@ -231,7 +231,7 @@ def test_parser_multiple_statements_with_parentheses():
                                 token=Token(
                                     filename="multiple_statements_parentheses.sigil",
                                     line=1,
-                                    column=19,
+                                    column=20,
                                     type=TokenLiteral.INTEGER,
                                     value="2",
                                 ),
@@ -240,7 +240,7 @@ def test_parser_multiple_statements_with_parentheses():
                         token=Token(
                             filename="multiple_statements_parentheses.sigil",
                             line=1,
-                            column=17,
+                            column=18,
                             type=TokenOperator.MULTIPLY,
                             value="*",
                         ),
@@ -249,7 +249,7 @@ def test_parser_multiple_statements_with_parentheses():
                 token=Token(
                     filename="multiple_statements_parentheses.sigil",
                     line=1,
-                    column=4,
+                    column=5,
                     type=TokenIdentifier.IDENTIFIER,
                     value="x",
                 ),
@@ -272,7 +272,7 @@ def test_parser_multiple_statements_with_parentheses():
                                         token=Token(
                                             filename="multiple_statements_parentheses.sigil",
                                             line=2,
-                                            column=8,
+                                            column=9,
                                             type=TokenIdentifier.IDENTIFIER,
                                             value="x",
                                         ),
@@ -283,7 +283,7 @@ def test_parser_multiple_statements_with_parentheses():
                                         token=Token(
                                             filename="multiple_statements_parentheses.sigil",
                                             line=2,
-                                            column=12,
+                                            column=13,
                                             type=TokenLiteral.INTEGER,
                                             value="3",
                                         ),
@@ -292,7 +292,7 @@ def test_parser_multiple_statements_with_parentheses():
                                 token=Token(
                                     filename="multiple_statements_parentheses.sigil",
                                     line=2,
-                                    column=10,
+                                    column=11,
                                     type=TokenOperator.DIVIDE,
                                     value="/",
                                 ),
@@ -303,7 +303,7 @@ def test_parser_multiple_statements_with_parentheses():
                                 token=Token(
                                     filename="multiple_statements_parentheses.sigil",
                                     line=2,
-                                    column=16,
+                                    column=17,
                                     type=TokenLiteral.INTEGER,
                                     value="4",
                                 ),
@@ -312,7 +312,7 @@ def test_parser_multiple_statements_with_parentheses():
                         token=Token(
                             filename="multiple_statements_parentheses.sigil",
                             line=2,
-                            column=14,
+                            column=15,
                             type=TokenOperator.MINUS,
                             value="-",
                         ),
@@ -321,7 +321,7 @@ def test_parser_multiple_statements_with_parentheses():
                 token=Token(
                     filename="multiple_statements_parentheses.sigil",
                     line=2,
-                    column=4,
+                    column=5,
                     type=TokenIdentifier.IDENTIFIER,
                     value="y",
                 ),
@@ -370,7 +370,7 @@ def test_parser_complex_statements_with_parentheses():
                                                 token=Token(
                                                     filename="complex_statements_parentheses.sigil",
                                                     line=1,
-                                                    column=14,
+                                                    column=15,
                                                     type=TokenLiteral.INTEGER,
                                                     value="5",
                                                 ),
@@ -381,7 +381,7 @@ def test_parser_complex_statements_with_parentheses():
                                                 token=Token(
                                                     filename="complex_statements_parentheses.sigil",
                                                     line=1,
-                                                    column=18,
+                                                    column=19,
                                                     type=TokenLiteral.INTEGER,
                                                     value="3",
                                                 ),
@@ -390,7 +390,7 @@ def test_parser_complex_statements_with_parentheses():
                                         token=Token(
                                             filename="complex_statements_parentheses.sigil",
                                             line=1,
-                                            column=16,
+                                            column=17,
                                             type=TokenOperator.PLUS,
                                             value="+",
                                         ),
@@ -405,7 +405,7 @@ def test_parser_complex_statements_with_parentheses():
                                                 token=Token(
                                                     filename="complex_statements_parentheses.sigil",
                                                     line=1,
-                                                    column=24,
+                                                    column=25,
                                                     type=TokenLiteral.INTEGER,
                                                     value="10",
                                                 ),
@@ -416,7 +416,7 @@ def test_parser_complex_statements_with_parentheses():
                                                 token=Token(
                                                     filename="complex_statements_parentheses.sigil",
                                                     line=1,
-                                                    column=29,
+                                                    column=30,
                                                     type=TokenLiteral.INTEGER,
                                                     value="2",
                                                 ),
@@ -425,7 +425,7 @@ def test_parser_complex_statements_with_parentheses():
                                         token=Token(
                                             filename="complex_statements_parentheses.sigil",
                                             line=1,
-                                            column=27,
+                                            column=28,
                                             type=TokenOperator.MINUS,
                                             value="-",
                                         ),
@@ -434,7 +434,7 @@ def test_parser_complex_statements_with_parentheses():
                                 token=Token(
                                     filename="complex_statements_parentheses.sigil",
                                     line=1,
-                                    column=21,
+                                    column=22,
                                     type=TokenOperator.MULTIPLY,
                                     value="*",
                                 ),
@@ -445,7 +445,7 @@ def test_parser_complex_statements_with_parentheses():
                                 token=Token(
                                     filename="complex_statements_parentheses.sigil",
                                     line=1,
-                                    column=34,
+                                    column=35,
                                     type=TokenLiteral.INTEGER,
                                     value="4",
                                 ),
@@ -454,7 +454,7 @@ def test_parser_complex_statements_with_parentheses():
                         token=Token(
                             filename="complex_statements_parentheses.sigil",
                             line=1,
-                            column=32,
+                            column=33,
                             type=TokenOperator.DIVIDE,
                             value="/",
                         ),
@@ -463,7 +463,7 @@ def test_parser_complex_statements_with_parentheses():
                 token=Token(
                     filename="complex_statements_parentheses.sigil",
                     line=1,
-                    column=4,
+                    column=5,
                     type=TokenIdentifier.IDENTIFIER,
                     value="result",
                 ),
@@ -486,7 +486,7 @@ def test_parser_complex_statements_with_parentheses():
                                         token=Token(
                                             filename="complex_statements_parentheses.sigil",
                                             line=2,
-                                            column=12,
+                                            column=13,
                                             type=TokenIdentifier.IDENTIFIER,
                                             value="result",
                                         ),
@@ -501,7 +501,7 @@ def test_parser_complex_statements_with_parentheses():
                                                 token=Token(
                                                     filename="complex_statements_parentheses.sigil",
                                                     line=2,
-                                                    column=22,
+                                                    column=23,
                                                     type=TokenIdentifier.IDENTIFIER,
                                                     value="result",
                                                 ),
@@ -512,7 +512,7 @@ def test_parser_complex_statements_with_parentheses():
                                                 token=Token(
                                                     filename="complex_statements_parentheses.sigil",
                                                     line=2,
-                                                    column=31,
+                                                    column=32,
                                                     type=TokenLiteral.INTEGER,
                                                     value="2",
                                                 ),
@@ -521,7 +521,7 @@ def test_parser_complex_statements_with_parentheses():
                                         token=Token(
                                             filename="complex_statements_parentheses.sigil",
                                             line=2,
-                                            column=29,
+                                            column=30,
                                             type=TokenOperator.MULTIPLY,
                                             value="*",
                                         ),
@@ -530,7 +530,7 @@ def test_parser_complex_statements_with_parentheses():
                                 token=Token(
                                     filename="complex_statements_parentheses.sigil",
                                     line=2,
-                                    column=19,
+                                    column=20,
                                     type=TokenOperator.PLUS,
                                     value="+",
                                 ),
@@ -541,7 +541,7 @@ def test_parser_complex_statements_with_parentheses():
                                 token=Token(
                                     filename="complex_statements_parentheses.sigil",
                                     line=2,
-                                    column=36,
+                                    column=37,
                                     type=TokenLiteral.INTEGER,
                                     value="1",
                                 ),
@@ -550,7 +550,7 @@ def test_parser_complex_statements_with_parentheses():
                         token=Token(
                             filename="complex_statements_parentheses.sigil",
                             line=2,
-                            column=34,
+                            column=35,
                             type=TokenOperator.MINUS,
                             value="-",
                         ),
@@ -559,7 +559,7 @@ def test_parser_complex_statements_with_parentheses():
                 token=Token(
                     filename="complex_statements_parentheses.sigil",
                     line=2,
-                    column=4,
+                    column=5,
                     type=TokenIdentifier.IDENTIFIER,
                     value="final",
                 ),
@@ -609,7 +609,7 @@ def test_parser_main_and_complex_numbers():
                                         token=Token(
                                             filename="main_and_complex_numbers.sigil",
                                             line=2,
-                                            column=21,
+                                            column=22,
                                             type=TokenLiteral.INTEGER,
                                             value="10",
                                         ),
@@ -620,7 +620,7 @@ def test_parser_main_and_complex_numbers():
                                         token=Token(
                                             filename="main_and_complex_numbers.sigil",
                                             line=2,
-                                            column=26,
+                                            column=27,
                                             type=TokenLiteral.COMPLEX,
                                             value="2i",
                                         ),
@@ -629,7 +629,7 @@ def test_parser_main_and_complex_numbers():
                                 token=Token(
                                     filename="main_and_complex_numbers.sigil",
                                     line=2,
-                                    column=24,
+                                    column=25,
                                     type=TokenOperator.PLUS,
                                     value="+",
                                 ),
@@ -638,7 +638,7 @@ def test_parser_main_and_complex_numbers():
                         token=Token(
                             filename="main_and_complex_numbers.sigil",
                             line=2,
-                            column=8,
+                            column=9,
                             type=TokenIdentifier.IDENTIFIER,
                             value="x",
                         ),
@@ -657,7 +657,7 @@ def test_parser_main_and_complex_numbers():
                                         token=Token(
                                             filename="main_and_complex_numbers.sigil",
                                             line=3,
-                                            column=21,
+                                            column=22,
                                             type=TokenLiteral.INTEGER,
                                             value="2",
                                         ),
@@ -668,7 +668,7 @@ def test_parser_main_and_complex_numbers():
                                         token=Token(
                                             filename="main_and_complex_numbers.sigil",
                                             line=3,
-                                            column=25,
+                                            column=26,
                                             type=TokenLiteral.COMPLEX,
                                             value="5i",
                                         ),
@@ -677,7 +677,7 @@ def test_parser_main_and_complex_numbers():
                                 token=Token(
                                     filename="main_and_complex_numbers.sigil",
                                     line=3,
-                                    column=23,
+                                    column=24,
                                     type=TokenOperator.MINUS,
                                     value="-",
                                 ),
@@ -686,7 +686,7 @@ def test_parser_main_and_complex_numbers():
                         token=Token(
                             filename="main_and_complex_numbers.sigil",
                             line=3,
-                            column=8,
+                            column=9,
                             type=TokenIdentifier.IDENTIFIER,
                             value="y",
                         ),
@@ -705,7 +705,7 @@ def test_parser_main_and_complex_numbers():
                                         token=Token(
                                             filename="main_and_complex_numbers.sigil",
                                             line=4,
-                                            column=23,
+                                            column=24,
                                             type=TokenIdentifier.IDENTIFIER,
                                             value="x",
                                         ),
@@ -716,7 +716,7 @@ def test_parser_main_and_complex_numbers():
                                         token=Token(
                                             filename="main_and_complex_numbers.sigil",
                                             line=4,
-                                            column=27,
+                                            column=28,
                                             type=TokenIdentifier.IDENTIFIER,
                                             value="y",
                                         ),
@@ -725,7 +725,7 @@ def test_parser_main_and_complex_numbers():
                                 token=Token(
                                     filename="main_and_complex_numbers.sigil",
                                     line=4,
-                                    column=25,
+                                    column=26,
                                     type=TokenOperator.PLUS,
                                     value="+",
                                 ),
@@ -734,7 +734,7 @@ def test_parser_main_and_complex_numbers():
                         token=Token(
                             filename="main_and_complex_numbers.sigil",
                             line=4,
-                            column=8,
+                            column=9,
                             type=TokenIdentifier.IDENTIFIER,
                             value="sum",
                         ),
@@ -753,7 +753,7 @@ def test_parser_main_and_complex_numbers():
                                         token=Token(
                                             filename="main_and_complex_numbers.sigil",
                                             line=5,
-                                            column=18,
+                                            column=19,
                                             type=TokenLiteral.INTEGER,
                                             value="12",
                                         ),
@@ -764,7 +764,7 @@ def test_parser_main_and_complex_numbers():
                                         token=Token(
                                             filename="main_and_complex_numbers.sigil",
                                             line=5,
-                                            column=23,
+                                            column=24,
                                             type=TokenLiteral.COMPLEX,
                                             value="3i",
                                         ),
@@ -773,7 +773,7 @@ def test_parser_main_and_complex_numbers():
                                 token=Token(
                                     filename="main_and_complex_numbers.sigil",
                                     line=5,
-                                    column=21,
+                                    column=22,
                                     type=TokenOperator.MINUS,
                                     value="-",
                                 ),
@@ -782,7 +782,7 @@ def test_parser_main_and_complex_numbers():
                         token=Token(
                             filename="main_and_complex_numbers.sigil",
                             line=5,
-                            column=10,
+                            column=11,
                             type=TokenIdentifier.IDENTIFIER,
                             value="total",
                         ),
@@ -803,7 +803,7 @@ def test_parser_main_and_complex_numbers():
                                             token=Token(
                                                 filename="main_and_complex_numbers.sigil",
                                                 line=6,
-                                                column=7,
+                                                column=8,
                                                 type=TokenIdentifier.IDENTIFIER,
                                                 value="sum",
                                             ),
@@ -814,7 +814,7 @@ def test_parser_main_and_complex_numbers():
                                             token=Token(
                                                 filename="main_and_complex_numbers.sigil",
                                                 line=6,
-                                                column=14,
+                                                column=15,
                                                 type=TokenIdentifier.IDENTIFIER,
                                                 value="total",
                                             ),
@@ -823,7 +823,7 @@ def test_parser_main_and_complex_numbers():
                                     token=Token(
                                         filename="main_and_complex_numbers.sigil",
                                         line=6,
-                                        column=11,
+                                        column=12,
                                         type=TokenOperator.EQUAL_EQUAL,
                                         value="==",
                                     ),
@@ -839,7 +839,7 @@ def test_parser_main_and_complex_numbers():
                                                 token=Token(
                                                     filename="main_and_complex_numbers.sigil",
                                                     line=7,
-                                                    column=14,
+                                                    column=15,
                                                     type=TokenLiteral.STRING,
                                                     value="Equal",
                                                 ),
@@ -848,7 +848,7 @@ def test_parser_main_and_complex_numbers():
                                         token=Token(
                                             filename="main_and_complex_numbers.sigil",
                                             line=7,
-                                            column=8,
+                                            column=9,
                                             type=TokenIdentifier.IDENTIFIER,
                                             value="print",
                                         ),
@@ -857,7 +857,7 @@ def test_parser_main_and_complex_numbers():
                                 token=Token(
                                     filename="main_and_complex_numbers.sigil",
                                     line=6,
-                                    column=4,
+                                    column=5,
                                     type=TokenKeyword.IF,
                                     value="if",
                                 ),
@@ -866,14 +866,14 @@ def test_parser_main_and_complex_numbers():
                         token=Token(
                             filename="main_and_complex_numbers.sigil",
                             line=6,
-                            column=4,
+                            column=5,
                             type=TokenKeyword.IF,
                             value="if",
                         ),
                     ),
                 ],
                 token=Token(
-                    filename="main_and_complex_numbers.sigil", line=1, column=0, type=TokenKeyword.FN, value="fn"
+                    filename="main_and_complex_numbers.sigil", line=1, column=1, type=TokenKeyword.FN, value="fn"
                 ),
             ),
         ],
@@ -916,7 +916,7 @@ def test_parser_if_with_more_logical_checks():
                                 token=Token(
                                     filename="if_with_more_logical_checks.sigil",
                                     line=2,
-                                    column=20,
+                                    column=21,
                                     type=TokenLiteral.STRING,
                                     value="a",
                                 ),
@@ -925,7 +925,7 @@ def test_parser_if_with_more_logical_checks():
                         token=Token(
                             filename="if_with_more_logical_checks.sigil",
                             line=2,
-                            column=8,
+                            column=9,
                             type=TokenIdentifier.IDENTIFIER,
                             value="x",
                         ),
@@ -940,7 +940,7 @@ def test_parser_if_with_more_logical_checks():
                                 token=Token(
                                     filename="if_with_more_logical_checks.sigil",
                                     line=3,
-                                    column=19,
+                                    column=20,
                                     type=TokenLiteral.INTEGER,
                                     value="2",
                                 ),
@@ -949,7 +949,7 @@ def test_parser_if_with_more_logical_checks():
                         token=Token(
                             filename="if_with_more_logical_checks.sigil",
                             line=3,
-                            column=8,
+                            column=9,
                             type=TokenIdentifier.IDENTIFIER,
                             value="y",
                         ),
@@ -964,7 +964,7 @@ def test_parser_if_with_more_logical_checks():
                                 token=Token(
                                     filename="if_with_more_logical_checks.sigil",
                                     line=4,
-                                    column=18,
+                                    column=19,
                                     type=TokenLiteral.BOOLEAN,
                                     value="true",
                                 ),
@@ -973,7 +973,7 @@ def test_parser_if_with_more_logical_checks():
                         token=Token(
                             filename="if_with_more_logical_checks.sigil",
                             line=4,
-                            column=8,
+                            column=9,
                             type=TokenIdentifier.IDENTIFIER,
                             value="z",
                         ),
@@ -1002,7 +1002,7 @@ def test_parser_if_with_more_logical_checks():
                                                             token=Token(
                                                                 filename="if_with_more_logical_checks.sigil",
                                                                 line=5,
-                                                                column=7,
+                                                                column=8,
                                                                 type=TokenIdentifier.IDENTIFIER,
                                                                 value="x",
                                                             ),
@@ -1013,7 +1013,7 @@ def test_parser_if_with_more_logical_checks():
                                                             token=Token(
                                                                 filename="if_with_more_logical_checks.sigil",
                                                                 line=5,
-                                                                column=12,
+                                                                column=13,
                                                                 type=TokenLiteral.STRING,
                                                                 value="a",
                                                             ),
@@ -1022,7 +1022,7 @@ def test_parser_if_with_more_logical_checks():
                                                     token=Token(
                                                         filename="if_with_more_logical_checks.sigil",
                                                         line=5,
-                                                        column=9,
+                                                        column=10,
                                                         type=TokenOperator.EQUAL_EQUAL,
                                                         value="==",
                                                     ),
@@ -1037,7 +1037,7 @@ def test_parser_if_with_more_logical_checks():
                                                             token=Token(
                                                                 filename="if_with_more_logical_checks.sigil",
                                                                 line=5,
-                                                                column=20,
+                                                                column=21,
                                                                 type=TokenIdentifier.IDENTIFIER,
                                                                 value="y",
                                                             ),
@@ -1048,7 +1048,7 @@ def test_parser_if_with_more_logical_checks():
                                                             token=Token(
                                                                 filename="if_with_more_logical_checks.sigil",
                                                                 line=5,
-                                                                column=25,
+                                                                column=26,
                                                                 type=TokenLiteral.INTEGER,
                                                                 value="3",
                                                             ),
@@ -1057,7 +1057,7 @@ def test_parser_if_with_more_logical_checks():
                                                     token=Token(
                                                         filename="if_with_more_logical_checks.sigil",
                                                         line=5,
-                                                        column=22,
+                                                        column=23,
                                                         type=TokenOperator.NOT_EQUAL,
                                                         value="!=",
                                                     ),
@@ -1066,7 +1066,7 @@ def test_parser_if_with_more_logical_checks():
                                             token=Token(
                                                 filename="if_with_more_logical_checks.sigil",
                                                 line=5,
-                                                column=16,
+                                                column=17,
                                                 type=TokenKeyword.AND,
                                                 value="and",
                                             ),
@@ -1077,7 +1077,7 @@ def test_parser_if_with_more_logical_checks():
                                             token=Token(
                                                 filename="if_with_more_logical_checks.sigil",
                                                 line=5,
-                                                column=30,
+                                                column=31,
                                                 type=TokenIdentifier.IDENTIFIER,
                                                 value="z",
                                             ),
@@ -1086,7 +1086,7 @@ def test_parser_if_with_more_logical_checks():
                                     token=Token(
                                         filename="if_with_more_logical_checks.sigil",
                                         line=5,
-                                        column=27,
+                                        column=28,
                                         type=TokenKeyword.OR,
                                         value="or",
                                     ),
@@ -1102,7 +1102,7 @@ def test_parser_if_with_more_logical_checks():
                                                 token=Token(
                                                     filename="if_with_more_logical_checks.sigil",
                                                     line=6,
-                                                    column=14,
+                                                    column=15,
                                                     type=TokenLiteral.STRING,
                                                     value="Equal",
                                                 ),
@@ -1111,7 +1111,7 @@ def test_parser_if_with_more_logical_checks():
                                         token=Token(
                                             filename="if_with_more_logical_checks.sigil",
                                             line=6,
-                                            column=8,
+                                            column=9,
                                             type=TokenIdentifier.IDENTIFIER,
                                             value="print",
                                         ),
@@ -1120,7 +1120,7 @@ def test_parser_if_with_more_logical_checks():
                                 token=Token(
                                     filename="if_with_more_logical_checks.sigil",
                                     line=5,
-                                    column=4,
+                                    column=5,
                                     type=TokenKeyword.IF,
                                     value="if",
                                 ),
@@ -1129,14 +1129,14 @@ def test_parser_if_with_more_logical_checks():
                         token=Token(
                             filename="if_with_more_logical_checks.sigil",
                             line=5,
-                            column=4,
+                            column=5,
                             type=TokenKeyword.IF,
                             value="if",
                         ),
                     ),
                 ],
                 token=Token(
-                    filename="if_with_more_logical_checks.sigil", line=1, column=0, type=TokenKeyword.FN, value="fn"
+                    filename="if_with_more_logical_checks.sigil", line=1, column=1, type=TokenKeyword.FN, value="fn"
                 ),
             ),
         ],
@@ -1180,7 +1180,7 @@ def test_parser_function_call():
                                         token=Token(
                                             filename="function_call.sigil",
                                             line=2,
-                                            column=21,
+                                            column=22,
                                             type=TokenLiteral.INTEGER,
                                             value="5",
                                         ),
@@ -1191,7 +1191,7 @@ def test_parser_function_call():
                                         token=Token(
                                             filename="function_call.sigil",
                                             line=2,
-                                            column=24,
+                                            column=25,
                                             type=TokenLiteral.INTEGER,
                                             value="10",
                                         ),
@@ -1200,7 +1200,7 @@ def test_parser_function_call():
                                 token=Token(
                                     filename="function_call.sigil",
                                     line=2,
-                                    column=17,
+                                    column=18,
                                     type=TokenIdentifier.IDENTIFIER,
                                     value="add",
                                 ),
@@ -1209,7 +1209,7 @@ def test_parser_function_call():
                         token=Token(
                             filename="function_call.sigil",
                             line=2,
-                            column=8,
+                            column=9,
                             type=TokenIdentifier.IDENTIFIER,
                             value="result",
                         ),
@@ -1224,7 +1224,7 @@ def test_parser_function_call():
                                 token=Token(
                                     filename="function_call.sigil",
                                     line=3,
-                                    column=10,
+                                    column=11,
                                     type=TokenIdentifier.IDENTIFIER,
                                     value="result",
                                 ),
@@ -1233,7 +1233,7 @@ def test_parser_function_call():
                         token=Token(
                             filename="function_call.sigil",
                             line=3,
-                            column=4,
+                            column=5,
                             type=TokenIdentifier.IDENTIFIER,
                             value="print",
                         ),
@@ -1242,7 +1242,7 @@ def test_parser_function_call():
                 token=Token(
                     filename="function_call.sigil",
                     line=1,
-                    column=0,
+                    column=1,
                     type=TokenKeyword.FN,
                     value="fn",
                 ),
@@ -1280,7 +1280,7 @@ def test_parser_function_call_no_args():
                         token=Token(
                             filename="function_call_no_args.sigil",
                             line=2,
-                            column=4,
+                            column=5,
                             type=TokenIdentifier.IDENTIFIER,
                             value="greet",
                         ),
@@ -1289,7 +1289,7 @@ def test_parser_function_call_no_args():
                 token=Token(
                     filename="function_call_no_args.sigil",
                     line=1,
-                    column=0,
+                    column=1,
                     type=TokenKeyword.FN,
                     value="fn",
                 ),
@@ -1339,7 +1339,7 @@ def test_parser_function_call_nested():
                                                 token=Token(
                                                     filename="function_call_nested.sigil",
                                                     line=2,
-                                                    column=30,
+                                                    column=31,
                                                     type=TokenLiteral.INTEGER,
                                                     value="2",
                                                 ),
@@ -1350,7 +1350,7 @@ def test_parser_function_call_nested():
                                                 token=Token(
                                                     filename="function_call_nested.sigil",
                                                     line=2,
-                                                    column=33,
+                                                    column=34,
                                                     type=TokenLiteral.INTEGER,
                                                     value="3",
                                                 ),
@@ -1359,7 +1359,7 @@ def test_parser_function_call_nested():
                                         token=Token(
                                             filename="function_call_nested.sigil",
                                             line=2,
-                                            column=26,
+                                            column=27,
                                             type=TokenIdentifier.IDENTIFIER,
                                             value="add",
                                         ),
@@ -1370,7 +1370,7 @@ def test_parser_function_call_nested():
                                         token=Token(
                                             filename="function_call_nested.sigil",
                                             line=2,
-                                            column=37,
+                                            column=38,
                                             type=TokenLiteral.INTEGER,
                                             value="4",
                                         ),
@@ -1379,7 +1379,7 @@ def test_parser_function_call_nested():
                                 token=Token(
                                     filename="function_call_nested.sigil",
                                     line=2,
-                                    column=17,
+                                    column=18,
                                     type=TokenIdentifier.IDENTIFIER,
                                     value="multiply",
                                 ),
@@ -1388,7 +1388,7 @@ def test_parser_function_call_nested():
                         token=Token(
                             filename="function_call_nested.sigil",
                             line=2,
-                            column=8,
+                            column=9,
                             type=TokenIdentifier.IDENTIFIER,
                             value="result",
                         ),
@@ -1403,7 +1403,7 @@ def test_parser_function_call_nested():
                                 token=Token(
                                     filename="function_call_nested.sigil",
                                     line=3,
-                                    column=10,
+                                    column=11,
                                     type=TokenIdentifier.IDENTIFIER,
                                     value="result",
                                 ),
@@ -1412,7 +1412,7 @@ def test_parser_function_call_nested():
                         token=Token(
                             filename="function_call_nested.sigil",
                             line=3,
-                            column=4,
+                            column=5,
                             type=TokenIdentifier.IDENTIFIER,
                             value="print",
                         ),
@@ -1421,7 +1421,7 @@ def test_parser_function_call_nested():
                 token=Token(
                     filename="function_call_nested.sigil",
                     line=1,
-                    column=0,
+                    column=1,
                     type=TokenKeyword.FN,
                     value="fn",
                 ),
@@ -1471,7 +1471,7 @@ def test_parser_function_call_with_expression_args():
                                                 token=Token(
                                                     filename="function_call_with_expression_args.sigil",
                                                     line=2,
-                                                    column=21,
+                                                    column=22,
                                                     type=TokenLiteral.INTEGER,
                                                     value="5",
                                                 ),
@@ -1482,7 +1482,7 @@ def test_parser_function_call_with_expression_args():
                                                 token=Token(
                                                     filename="function_call_with_expression_args.sigil",
                                                     line=2,
-                                                    column=25,
+                                                    column=26,
                                                     type=TokenLiteral.INTEGER,
                                                     value="2",
                                                 ),
@@ -1491,7 +1491,7 @@ def test_parser_function_call_with_expression_args():
                                         token=Token(
                                             filename="function_call_with_expression_args.sigil",
                                             line=2,
-                                            column=23,
+                                            column=24,
                                             type=TokenOperator.MULTIPLY,
                                             value="*",
                                         ),
@@ -1506,7 +1506,7 @@ def test_parser_function_call_with_expression_args():
                                                 token=Token(
                                                     filename="function_call_with_expression_args.sigil",
                                                     line=2,
-                                                    column=28,
+                                                    column=29,
                                                     type=TokenLiteral.INTEGER,
                                                     value="10",
                                                 ),
@@ -1517,7 +1517,7 @@ def test_parser_function_call_with_expression_args():
                                                 token=Token(
                                                     filename="function_call_with_expression_args.sigil",
                                                     line=2,
-                                                    column=33,
+                                                    column=34,
                                                     type=TokenLiteral.INTEGER,
                                                     value="3",
                                                 ),
@@ -1526,7 +1526,7 @@ def test_parser_function_call_with_expression_args():
                                         token=Token(
                                             filename="function_call_with_expression_args.sigil",
                                             line=2,
-                                            column=31,
+                                            column=32,
                                             type=TokenOperator.MINUS,
                                             value="-",
                                         ),
@@ -1535,7 +1535,7 @@ def test_parser_function_call_with_expression_args():
                                 token=Token(
                                     filename="function_call_with_expression_args.sigil",
                                     line=2,
-                                    column=17,
+                                    column=18,
                                     type=TokenIdentifier.IDENTIFIER,
                                     value="add",
                                 ),
@@ -1544,7 +1544,7 @@ def test_parser_function_call_with_expression_args():
                         token=Token(
                             filename="function_call_with_expression_args.sigil",
                             line=2,
-                            column=8,
+                            column=9,
                             type=TokenIdentifier.IDENTIFIER,
                             value="result",
                         ),
@@ -1559,7 +1559,7 @@ def test_parser_function_call_with_expression_args():
                                 token=Token(
                                     filename="function_call_with_expression_args.sigil",
                                     line=3,
-                                    column=10,
+                                    column=11,
                                     type=TokenIdentifier.IDENTIFIER,
                                     value="result",
                                 ),
@@ -1568,7 +1568,7 @@ def test_parser_function_call_with_expression_args():
                         token=Token(
                             filename="function_call_with_expression_args.sigil",
                             line=3,
-                            column=4,
+                            column=5,
                             type=TokenIdentifier.IDENTIFIER,
                             value="print",
                         ),
@@ -1577,7 +1577,7 @@ def test_parser_function_call_with_expression_args():
                 token=Token(
                     filename="function_call_with_expression_args.sigil",
                     line=1,
-                    column=0,
+                    column=1,
                     type=TokenKeyword.FN,
                     value="fn",
                 ),
@@ -1633,7 +1633,7 @@ def test_parser_create_multiple_functions():
                                         token=Token(
                                             filename="create_multiple_functions.sigil",
                                             line=2,
-                                            column=11,
+                                            column=12,
                                             type=TokenIdentifier.IDENTIFIER,
                                             value="a",
                                         ),
@@ -1644,7 +1644,7 @@ def test_parser_create_multiple_functions():
                                         token=Token(
                                             filename="create_multiple_functions.sigil",
                                             line=2,
-                                            column=15,
+                                            column=16,
                                             type=TokenIdentifier.IDENTIFIER,
                                             value="b",
                                         ),
@@ -1653,7 +1653,7 @@ def test_parser_create_multiple_functions():
                                 token=Token(
                                     filename="create_multiple_functions.sigil",
                                     line=2,
-                                    column=13,
+                                    column=14,
                                     type=TokenOperator.PLUS,
                                     value="+",
                                 ),
@@ -1662,7 +1662,7 @@ def test_parser_create_multiple_functions():
                         token=Token(
                             filename="create_multiple_functions.sigil",
                             line=2,
-                            column=4,
+                            column=5,
                             type=TokenKeyword.RETURN,
                             value="return",
                         ),
@@ -1671,7 +1671,7 @@ def test_parser_create_multiple_functions():
                 token=Token(
                     filename="create_multiple_functions.sigil",
                     line=1,
-                    column=0,
+                    column=1,
                     type=TokenKeyword.FN,
                     value="fn",
                 ),
@@ -1694,7 +1694,7 @@ def test_parser_create_multiple_functions():
                                         token=Token(
                                             filename="create_multiple_functions.sigil",
                                             line=5,
-                                            column=21,
+                                            column=22,
                                             type=TokenLiteral.INTEGER,
                                             value="5",
                                         ),
@@ -1705,7 +1705,7 @@ def test_parser_create_multiple_functions():
                                         token=Token(
                                             filename="create_multiple_functions.sigil",
                                             line=5,
-                                            column=24,
+                                            column=25,
                                             type=TokenLiteral.INTEGER,
                                             value="10",
                                         ),
@@ -1714,7 +1714,7 @@ def test_parser_create_multiple_functions():
                                 token=Token(
                                     filename="create_multiple_functions.sigil",
                                     line=5,
-                                    column=17,
+                                    column=18,
                                     type=TokenIdentifier.IDENTIFIER,
                                     value="add",
                                 ),
@@ -1723,7 +1723,7 @@ def test_parser_create_multiple_functions():
                         token=Token(
                             filename="create_multiple_functions.sigil",
                             line=5,
-                            column=8,
+                            column=9,
                             type=TokenIdentifier.IDENTIFIER,
                             value="result",
                         ),
@@ -1738,7 +1738,7 @@ def test_parser_create_multiple_functions():
                                 token=Token(
                                     filename="create_multiple_functions.sigil",
                                     line=6,
-                                    column=10,
+                                    column=11,
                                     type=TokenIdentifier.IDENTIFIER,
                                     value="result",
                                 ),
@@ -1747,7 +1747,7 @@ def test_parser_create_multiple_functions():
                         token=Token(
                             filename="create_multiple_functions.sigil",
                             line=6,
-                            column=4,
+                            column=5,
                             type=TokenIdentifier.IDENTIFIER,
                             value="print",
                         ),
@@ -1756,7 +1756,7 @@ def test_parser_create_multiple_functions():
                 token=Token(
                     filename="create_multiple_functions.sigil",
                     line=4,
-                    column=0,
+                    column=1,
                     type=TokenKeyword.FN,
                     value="fn",
                 ),

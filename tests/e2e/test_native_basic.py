@@ -8,7 +8,7 @@ from textwrap import dedent
 
 import pytest
 
-from tests.e2e.native_harness import E2E_SKIP, compile_program, run_program
+from tests.e2e.native_harness import E2E_SKIP, compile_program, run_program, run_with_asan
 
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
@@ -35,6 +35,34 @@ fn main() -> int32:
 def test_main_grouped_status_preserves_exit_code(tmp_path: Path, annotation: str) -> None:
     result = run_program(tmp_path, f"fn main() -> {annotation}:\n    return 42\n")
     assert result.returncode == 42, result.stderr
+
+
+def test_main_bare_return_exits_before_following_statement(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> None:
+    print(1)
+    return
+    print(2)
+""",
+        capture_native_output=True,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "1\n"
+
+
+def test_native_none_function_releases_locals_on_fallthrough(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """fn report(value: int32) -> None:
+    let values: list[int32] = [value]
+    print(len(values))
+
+fn main() -> None:
+    report(42)
+""",
+        "1\n",
+    )
 
 
 @pytest.mark.parametrize("annotation", ["Result[None, PipelineError]", "(Result[None, PipelineError])"])
@@ -87,18 +115,73 @@ def test_native_compiler_executes_float64_comparison(tmp_path: Path) -> None:
 def test_native_compiler_iterates_unicode_strings_by_scalar(tmp_path: Path) -> None:
     result = run_program(
         tmp_path,
-        """fn main() -> None:
-    let value: string = 'Aé🙂'
+        r"""fn main() -> None:
+    let value: string = 'Aé\0中🙂Z'
     print(len(value))
     for index, scalar in value:
+        if scalar == c'A':
+            value := 'reassigned'
+        if scalar == c'é':
+            continue
+        if scalar == c'Z':
+            break
         print(index)
         print(scalar)
+        for inner in 'é🙂':
+            print(inner)
+            break
 """,
         capture_native_output=True,
     )
 
     assert result.returncode == 0, result.stderr
-    assert result.stdout == "3\n0\nA\n1\né\n2\n🙂\n"
+    assert result.stdout == "6\n0\nA\né\n2\n\0\né\n3\n中\né\n4\n🙂\né\n"
+
+
+@pytest.mark.parametrize(
+    ("source", "replacement", "expected"),
+    [
+        ("0..3", "100", "0\n1\n2\n"),
+        ("range(3, 0, -1)", "-10", "3\n2\n1\n"),
+    ],
+    ids=["ascending-literal", "descending-builtin"],
+)
+def test_mutating_range_binding_does_not_change_traversal(
+    tmp_path: Path, source: str, replacement: str, expected: str
+) -> None:
+    result = run_program(
+        tmp_path,
+        f"""fn main() -> None:
+    let value: int32 = 77
+    for value in {source}:
+        print(value)
+        value := {replacement}
+    print(value)
+""",
+        capture_native_output=True,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == expected + "77\n"
+
+
+@pytest.mark.parametrize(
+    "source",
+    ["iter([4, 5, 6])", "[4, 5, 6]", "![4, 5, 6]", "'Aé🙂'"],
+    ids=["iterator", "list", "array", "string"],
+)
+def test_mutating_index_binding_does_not_change_traversal(tmp_path: Path, source: str) -> None:
+    result = run_program(
+        tmp_path,
+        f"""fn main() -> Result[None, PipelineError]:
+    for index, value in {source}:
+        print(index)
+        index := 50
+    return Ok(None)
+""",
+        capture_native_output=True,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "0\n1\n2\n"
 
 
 def test_native_compiler_preserves_embedded_nul_in_strings(tmp_path: Path) -> None:
@@ -118,8 +201,16 @@ def test_native_compiler_preserves_embedded_nul_in_strings(tmp_path: Path) -> No
 def test_native_compiler_iter_builtin_uses_unicode_scalars(tmp_path: Path) -> None:
     result = run_program(
         tmp_path,
-        """fn main() -> Result[None, PipelineError]:
-    for scalar in iter('Aé🙂'):
+        r"""fn main() -> Result[None, PipelineError]:
+    let cursor: Iterator[char] = iter('Aé\0中🙂Z')
+    let first: Option[char] = try next(cursor)
+    print(first ?? c'?')
+    for scalar in take(cursor, 0):
+        print('unexpected')
+    for index, scalar in take(skip(cursor, 1), 2):
+        print(index)
+        print(scalar)
+    for scalar in cursor:
         print(scalar)
     return Ok(None)
 """,
@@ -127,7 +218,7 @@ def test_native_compiler_iter_builtin_uses_unicode_scalars(tmp_path: Path) -> No
     )
 
     assert result.returncode == 0, result.stderr
-    assert result.stdout == "A\né\n🙂\n"
+    assert result.stdout == "A\n0\n\0\n1\n中\n🙂\nZ\n"
 
 
 def test_native_compiler_converts_char_to_string(tmp_path: Path) -> None:

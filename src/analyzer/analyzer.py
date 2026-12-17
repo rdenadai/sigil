@@ -658,14 +658,16 @@ class SemanticAnalyzer(
         return placeholders
 
     def _predeclare_imports(self) -> None:
-        for node in self._ast.get("body", []):
-            if node.type == ASTType.IMPORT_STATEMENT:
-                try:
-                    self._visit_ImportStatement(node)
-                except SemanticError as error:
-                    self.diagnostics.append(error)
-                    self._error_nodes.add(id(node))
-                self._predeclared_imports.add(id(node))
+        imports = [node for node in self._ast.get("body", []) if node.type == ASTType.IMPORT_STATEMENT]
+        # Bind explicitly imported parents before extending their local namespaces.
+        imports.sort(key=lambda node: 0 if node.children or node.metadata.get("alias") else node.value.count("."))
+        for node in imports:
+            try:
+                self._visit_ImportStatement(node)
+            except SemanticError as error:
+                self.diagnostics.append(error)
+                self._error_nodes.add(id(node))
+            self._predeclared_imports.add(id(node))
 
     def _validate_record_cycles(self) -> None:
         records: dict[str, RecordSymbol] = {}
@@ -944,12 +946,15 @@ class SemanticAnalyzer(
                 symbol = symbols.get(name)
                 for alias in [alias for alias, other in symbols.items() if other is symbol] if symbol else [name]:
                     constants.pop(alias, None)
-            if node.type == ASTType.DESTRUCTURING_DECLARATION:
-                constants.update(self._destructuring_constant_values(node.children[1], node.children[0]))
-            elif node.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION} and node.children:
-                value = self._constant_integer(node.children[0])
-                if value is not None:
-                    constants[node.value.name] = value
+            try:
+                if node.type == ASTType.DESTRUCTURING_DECLARATION:
+                    constants.update(self._destructuring_constant_values(node.children[1], node.children[0]))
+                elif node.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION} and node.children:
+                    value = self._constant_integer(node.children[0])
+                    if value is not None:
+                        constants[node.value.name] = value
+            except SemanticError as error:
+                self._record_semantic_error(node, error)
         self._signature_constants = None
 
     def _called_function_writes(self, body: list[ASTNode]) -> set[str]:

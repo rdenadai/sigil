@@ -140,6 +140,18 @@ def test_division_by_zero_is_rejected() -> None:
     assert any("zero" in message.lower() for message in messages)
 
 
+@pytest.mark.parametrize("operator", ["/", "//", "%"])
+def test_prefixed_divisor(operator: str) -> None:
+    analyze(f"let value = 8 {operator} 0x2")
+    assert any("Division by zero" in message for message in errors(f"let value = 8 {operator} 0x0"))
+
+
+@pytest.mark.parametrize(("lexeme", "value"), [("007", 7), ("0_7", 7), ("-007", -7)])
+def test_inferred_integer_with_leading_zero(lexeme: str, value: int) -> None:
+    result = analyze(f"let number = {lexeme}")
+    assert result["symbols"]["number"].compile_time_integer == value
+
+
 def test_member_assignment_checks_const_and_type() -> None:
     messages = errors(
         """
