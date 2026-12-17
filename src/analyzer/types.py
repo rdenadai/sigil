@@ -124,7 +124,9 @@ class UnionType(SemanticType):
     members: tuple[SemanticType, ...]
 
     def __init__(self, members: tuple[SemanticType, ...]) -> None:
-        unique = tuple(sorted(set(members), key=str))
+        # A nested union adds its members, so equal member sets name one type.
+        flat = (kind for member in members for kind in (member.members if isinstance(member, UnionType) else (member,)))
+        unique = tuple(sorted(set(flat), key=str))
         object.__setattr__(self, "name", "Union[{}]".format(", ".join(map(str, unique))))
         object.__setattr__(self, "members", unique)
 

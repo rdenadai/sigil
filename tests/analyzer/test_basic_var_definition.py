@@ -334,12 +334,15 @@ def test_range_first_class_assignment() -> None:
 
     assert isinstance(result["node_types"][id(declaration)], RangeType)
 
+
 @pytest.mark.parametrize("literal", ["2147483648", "5000000000", "-5000000000"])
 def test_binding_without_annotation_takes_the_type_of_a_wide_literal(parse, literal: str) -> None:
     """Coverage program: docs/examples/01-basics/03-primitive-types.sl."""
     SemanticAnalyzer(parse(f"fn main() -> None:\n    let a = {literal}\n    let b: int64 = a\n")).analyze()
     with pytest.raises(ExceptionGroup, match="errors occurred"):
-        SemanticAnalyzer(parse(f"fn main() -> None:\n    let a = {literal}\n    let b: int32 = a\n    print(b)\n")).analyze()
+        SemanticAnalyzer(
+            parse(f"fn main() -> None:\n    let a = {literal}\n    let b: int32 = a\n    print(b)\n")
+        ).analyze()
 
 
 @pytest.mark.parametrize(

@@ -37,6 +37,42 @@ def test_mixed_list_literal_infers_union() -> None:
     assert str(result["node_types"][id(declaration)]) == "list[Union[int32, string]]"
 
 
+@pytest.mark.parametrize(
+    ("literal", "expected"),
+    (
+        ("[1, 'two', true]", "list[Union[bool, int32, string]]"),
+        ("[u, 3]", "list[Union[int32, string]]"),
+        ("[3, u, w]", "list[Union[bool, int32, string]]"),
+        ("{u, w}", "set[Union[bool, int32, string]]"),
+        ("{'a': u, 'b': w}", "map[string, Union[bool, int32, string]]"),
+        ("{u: 1, w: 2}", "map[Union[bool, int32, string], int32]"),
+    ),
+)
+def test_mixed_union_literal_infers_a_flat_union(literal: str, expected: str) -> None:
+    result = analyze(
+        f"""
+        fn main() -> None:
+            let u: Union[int32, string] = 1
+            let w: Union[bool, int32] = true
+            let values = {literal}
+        """
+    )
+
+    declaration = result["body"][0].children[2].children[0]
+    assert str(result["node_types"][id(declaration)]) == expected
+
+
+def test_nested_union_annotation_names_the_flat_union() -> None:
+    analyze(
+        """
+        fn main() -> None:
+            let nested: Union[int32, Union[string, bool], int32] = 1
+            let flat: Union[bool, int32, string] = nested
+            let values: list[Union[bool, int32, string]] = [nested, flat, 3]
+        """
+    )
+
+
 def test_range_rejects_non_integer_bound() -> None:
     with pytest.raises(ExceptionGroup) as error:
         analyze(

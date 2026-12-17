@@ -467,3 +467,27 @@ def test_union_collections_find_member_values(tmp_path: Path) -> None:
 """,
         "true\ntrue\ntrue\ntrue\ntrue\ntrue\n",
     )
+
+
+def test_mixed_literals_widen_members_and_unions(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """fn main() -> None:
+    let u: Union[int32, string] = `a{1}`
+    let w: Union[bool, int32] = true
+    let inferred = [3, `b{2}`, true]
+    let declared: list[Union[bool, int32, string]] = [u, 3, true]
+    let mixed = [u, w]
+    let wide: list[Union[bool, float64, int32, string]] = [u, 3]
+    let keys = {u, w, `a{1}`}
+    let named = {u: w, 'k': 3}
+    let nested: Union[int32, Union[string, bool]] = u
+    let flat: Union[bool, int32, string] = nested
+    print(len(inferred) + len(declared) + len(mixed) + len(wide))
+    print(len(keys))
+    print(len(named))
+    print(declared.get(0) == mixed.get(0))
+    print(flat == `a{1}` and nested == flat)
+""",
+        "10\n2\n2\ntrue\ntrue\n",
+    )
