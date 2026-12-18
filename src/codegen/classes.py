@@ -693,10 +693,11 @@ class ClassCodegenMixin:
                             **dict(zip(method.type_parameters, method_arguments, strict=True)),
                         }
                         parameters = tuple(
-                            self._substitute_type(parameter, substitutions) for parameter in method.type.parameters
+                            self._substitute_type(parameter, substitutions)
+                            for parameter in (
+                                method.type.parameters if method.is_static else _explicit_parameters(method.type)
+                            )
                         )
-                        if not method.is_static and parameters:
-                            parameters = parameters[1:]
                         argument_types = [self._result_payload_llvm_type(parameter) for parameter in parameters]
                         if not method.is_static:
                             argument_types.insert(0, self._class_types[owner_layout_name].as_pointer())
