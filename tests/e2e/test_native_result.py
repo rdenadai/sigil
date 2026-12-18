@@ -195,6 +195,114 @@ def test_native_loop_exits_run_each_finally_once(tmp_path: Path) -> None:
     )
 
 
+@pytest.mark.parametrize(
+    "source, expected",
+    [
+        pytest.param(
+            """
+        fn fail(n: int32) -> Result[int32, string]:
+            if n > 0:
+                return Err(`bad{n}`)
+            return Ok(n)
+
+        fn direct() -> Result[int32, string]:
+            for k in range(3):
+                try:
+                    try:
+                        let v = try fail(k)
+                        print(`ok {v}`)
+                    finally:
+                        print(`F {k}`)
+                        if k == 1:
+                            break
+                finally:
+                    print(`G {k}`)
+            return Ok(7)
+
+        fn main() -> None:
+            match direct():
+                Ok(v) => print(v)
+                Err(e) => print(e)
+                _ => print('x')
+            """,
+            "ok 0\nF 0\nG 0\nF 1\nG 1\n7\n",
+            id="error_with_break_in_finally",
+        ),
+        pytest.param(
+            """
+        fn fail(n: int32) -> Result[int32, string]:
+            if n > 0:
+                return Err(`bad{n}`)
+            return Ok(n)
+
+        fn walked() -> Result[int32, string]:
+            for k in range(3):
+                try:
+                    try:
+                        let v = try fail(k)
+                        print(`ok {v}`)
+                    finally:
+                        print(`F {k}`)
+                        try:
+                            let w = try fail(k)
+                            print(`w {w}`)
+                        catch Err(e):
+                            break
+                finally:
+                    print(`G {k}`)
+            return Ok(7)
+
+        fn main() -> None:
+            match walked():
+                Ok(v) => print(v)
+                Err(e) => print(e)
+                _ => print('x')
+            """,
+            "ok 0\nF 0\nw 0\nG 0\nF 1\nG 1\n7\n",
+            id="error_with_break_from_catch_in_finally",
+        ),
+        pytest.param(
+            """
+        fn fail(n: int32) -> Result[int32, string]:
+            if n > 0:
+                return Err(`bad{n}`)
+            return Ok(n)
+
+        fn walked() -> Result[list[string], string]:
+            for k in range(3):
+                try:
+                    try:
+                        return Ok([`ret{k}`])
+                    finally:
+                        print(`F {k}`)
+                        try:
+                            let w = try fail(1)
+                            print(`w {w}`)
+                        catch Err(e):
+                            break
+                finally:
+                    print(`G {k}`)
+            return Ok([`end{1}`])
+
+        fn main() -> None:
+            match walked():
+                Ok(v) => print(v)
+                Err(e) => print(e)
+                _ => print('x')
+            """,
+            "F 0\nG 0\n[end1]\n",
+            id="return_with_break_from_catch_in_finally",
+        ),
+    ],
+)
+def test_native_loop_exit_through_outer_finally_releases_pending_values(
+    tmp_path: Path, source: str, expected: str
+) -> None:
+    # A break in an inner finally leaves through the outer finally, which frees the replaced pending value.
+    # Coverage program: docs/examples/03-advanced/17-result-and-try.sl.
+    run_with_asan(tmp_path, source, expected)
+
+
 def test_native_result_unhandled_error_runs_finally_before_propagating(tmp_path: Path) -> None:
     result = run_program(
         tmp_path,
