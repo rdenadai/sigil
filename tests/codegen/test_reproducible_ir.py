@@ -35,9 +35,51 @@ print(json.dumps(irs))
 """
 
 # Programs from docs/examples whose IR used to change between runs.
-EXAMPLES = ("docs/examples/01-basics/07c-local-functions-captures-and-generics.sl",)
+EXAMPLES = (
+    "docs/examples/01-basics/07c-local-functions-captures-and-generics.sl",
+    "docs/examples/03-advanced/16b-generic-protocol-specializations.sl",
+)
 
-PROGRAMS: dict[str, str] = {}
+PROGRAMS: dict[str, str] = {
+    "generic_method_specializations": """\
+class Box:
+    pub value: int32 = 7
+
+    pub fn echo[T](self, other: T) -> Box:
+        return self
+
+fn main() -> None:
+    let result: any[Box] = any(Box()).echo[int32](1).echo[int64](int64(2))
+    print(result.value)
+""",
+    "protocol_witness_specializations": """\
+protocol Producer:
+    type Item
+    fn get(self) -> Item:
+        ...
+
+class Box[T]:
+    value: T
+
+    fn new(value: T):
+        self.value = value
+
+    fn get(self) -> T:
+        return self.value
+
+fn read_int(value: Producer[Item=int32]) -> int32:
+    return value.get()
+
+fn read_string(value: Producer[Item=string]) -> int32:
+    let text: string = value.get()
+    return len(text)
+
+fn main() -> int32:
+    let number: Box[int32] = Box[int32](41)
+    let text: Box[string] = Box[string]('ok')
+    return read_int(number) + read_string(text) - 41
+""",
+}
 
 
 def _compile_in_separate_runs(paths: list[str]) -> list[dict[str, str]]:

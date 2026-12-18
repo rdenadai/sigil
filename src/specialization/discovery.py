@@ -18,6 +18,7 @@ from src.analyzer.types import (
 )
 from src.parser.schema import ASTNode, ASTType
 from src.specialization.nodes import walk_nodes
+from src.specialization.types import type_arguments_key
 
 
 def iter_class_symbols(analysis: AnalysisResult):
@@ -68,7 +69,7 @@ class SpecializationDiscovery:
         self._extra_generic_specializations = extra_functions
         self._extra_class_specializations = extra_classes
 
-    def class_specializations(self, class_name: str) -> set[tuple[SemanticType, ...]]:
+    def class_specializations(self, class_name: str) -> list[tuple[SemanticType, ...]]:
         """Collect generic class arguments from calls, annotations, and bases."""
         symbol = self._analysis["symbols"].get(class_name) or class_symbol_by_name(self._analysis, class_name)
         codegen_name = getattr(symbol, "codegen_name", class_name)
@@ -111,7 +112,7 @@ class SpecializationDiscovery:
                     arguments = tuple(substitute_type(argument, bindings) for argument in base_type.arguments)
                     if not any(isinstance(argument, TypeParameterType) for argument in arguments):
                         specializations.add(arguments)
-        return specializations
+        return sorted(specializations, key=type_arguments_key)
 
     def collect_generic_function_specializations(self) -> dict[str, dict[tuple[object, ...], FunctionType]]:
         """Collect concrete specializations, including nested generic calls."""

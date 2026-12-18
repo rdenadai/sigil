@@ -16,6 +16,7 @@ from src.analyzer.types import (
     TypeParameterType,
 )
 from src.parser.schema import ASTNode, ASTType
+from src.specialization.types import type_arguments_key
 
 
 class ProtocolCodegenMixin:
@@ -157,7 +158,7 @@ class ProtocolCodegenMixin:
                 symbol.name,
                 symbol,
                 symbol.codegen_name or symbol.name,
-                self._class_specializations(alias) if symbol.type_parameters else {()},
+                self._class_specializations(alias) if symbol.type_parameters else [()],
             )
             for alias, symbol in self._analysis_class_symbols()
             if id(symbol) not in declared_symbols and not symbol.is_abstract
@@ -170,15 +171,18 @@ class ProtocolCodegenMixin:
             if not isinstance(class_symbol, ClassSymbol):
                 continue
             class_name = class_symbol.codegen_name or source_class_name
-            class_specializations = {()}
+            class_specializations = [()]
             if class_symbol.type_parameters:
-                class_specializations = {
-                    tuple(call.metadata["resolved_type_arguments"])
-                    for call in self._nodes(self._ast)
-                    if call.type == ASTType.CALL_EXPRESSION
-                    and call.value == source_class_name
-                    and "resolved_type_arguments" in call.metadata
-                }
+                class_specializations = sorted(
+                    {
+                        tuple(call.metadata["resolved_type_arguments"])
+                        for call in self._nodes(self._ast)
+                        if call.type == ASTType.CALL_EXPRESSION
+                        and call.value == source_class_name
+                        and "resolved_type_arguments" in call.metadata
+                    },
+                    key=type_arguments_key,
+                )
             classes.append((source_class_name, class_symbol, class_name, class_specializations))
         for source_class_name, class_symbol, class_name, class_specializations in classes:
             for type_arguments in class_specializations:

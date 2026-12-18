@@ -485,7 +485,7 @@ class ClassCodegenMixin:
                     .get(source_name, {})
                     .get(method.name, ())
                 )
-                for arguments in method_specializations:
+                for arguments in sorted(method_specializations, key=self._specialized_function_suffix):
                     method_substitutions = {
                         **owner_bindings,
                         **dict(zip(method_symbol.type_parameters, arguments, strict=True)),
