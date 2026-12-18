@@ -12,5 +12,6 @@ information while reusing code.
 4. [Junctions](04-junctions.md) - implemented
 5. [Custom numeric literals](05-custom-literals.md) - implemented
 6. [Generics](06-generics.md) - implemented
+7. [Row types](07-row-types.md) - implemented
 
 Runnable programs are in [`docs/examples/03-advanced/`](../../examples/03-advanced/).

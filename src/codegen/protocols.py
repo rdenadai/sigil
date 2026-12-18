@@ -34,7 +34,8 @@ class ProtocolCodegenMixin:
             protocol_type = self.module.context.get_identified_type(f"sigil.protocol.{protocol_name}")
             members = list(symbol.methods) + [name for name in symbol.attributes for _ in (0, 1)]
             if witness_type.is_opaque:
-                witness_type.set_body(*([byte_pointer] * (len(members) + 2)))
+                # Members, then type tag, equal, snapshot and hash; see _emit_protocol_type_ops.
+                witness_type.set_body(*([byte_pointer] * (len(members) + 4)))
             if protocol_type.is_opaque:
                 protocol_type.set_body(byte_pointer, witness_type.as_pointer())
             self._protocol_types[protocol_name] = protocol_type
@@ -111,7 +112,8 @@ class ProtocolCodegenMixin:
         builder.ret(clone)
         return function
 
-    def _emit_protocol_identity(self, layout_name: str, *, record: bool) -> ir.Function:
+    def _emit_protocol_identity(self, layout_name: str) -> ir.Function:
+        """Return a class object's identity; it is also the hash of a class behind a protocol."""
         name = f"sigil.protocol.identity.{layout_name}"
         existing = self.module.globals.get(name)
         if isinstance(existing, ir.Function):
@@ -121,12 +123,9 @@ class ProtocolCodegenMixin:
         if self._module_name is not None:
             function.linkage = "internal"
         builder = ir.IRBuilder(function.append_basic_block("entry"))
-        if record:
-            builder.ret(builder.ptrtoint(function.args[0], ir.IntType(64)))
-        else:
-            object_pointer = builder.bitcast(function.args[0], self._class_types[layout_name].as_pointer())
-            identity = builder.gep(object_pointer, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 2)])
-            builder.ret(builder.load(identity))
+        object_pointer = builder.bitcast(function.args[0], self._class_types[layout_name].as_pointer())
+        identity = builder.gep(object_pointer, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 2)])
+        builder.ret(builder.load(identity))
         return function
 
     def _emit_record_protocol_snapshot(self, layout_name: str) -> ir.Function:
@@ -253,13 +252,15 @@ class ProtocolCodegenMixin:
                                 implementation_type,
                             )
                         )
+                    values.append(ir.Constant(ir.IntType(8).as_pointer(), None))
+                    values.append(
+                        self._emit_class_protocol_equal(specialized_class_name).bitcast(ir.IntType(8).as_pointer())  # type: ignore[attr-defined]
+                    )
                     values.append(
                         self._emit_class_protocol_snapshot(specialized_class_name).bitcast(ir.IntType(8).as_pointer())
                     )
                     values.append(
-                        self._emit_protocol_identity(specialized_class_name, record=False).bitcast(
-                            ir.IntType(8).as_pointer()
-                        )
+                        self._emit_protocol_identity(specialized_class_name).bitcast(ir.IntType(8).as_pointer())
                     )
                     global_value.initializer = ir.Constant(witness_type, values)
 
@@ -315,10 +316,11 @@ class ProtocolCodegenMixin:
                                 layout_name, protocol, field_name, field.type, True, implementation
                             )
                         )
+                    record_type = GenericType(symbol.type, arguments) if arguments else symbol.type
+                    tag, equal, hash_function = self._emit_record_protocol_equality(layout_name, record_type)  # type: ignore[attr-defined]
+                    values.extend((tag, equal))
                     values.append(self._emit_record_protocol_snapshot(layout_name).bitcast(ir.IntType(8).as_pointer()))
-                    values.append(
-                        self._emit_protocol_identity(layout_name, record=True).bitcast(ir.IntType(8).as_pointer())
-                    )
+                    values.append(hash_function)
                     global_value.initializer = ir.Constant(witness_type, values)
                     self._protocol_witness_globals[(protocol_name, layout_name, instance_key)] = global_value
 
@@ -372,6 +374,8 @@ class ProtocolCodegenMixin:
             ir.FunctionType(ir.VoidType(), (ir.IntType(8).as_pointer(),)),
             name=f"sigil.record.{layout_name}.destroy",
         )
+        if self._module_name is not None:  # type: ignore[attr-defined]
+            function.linkage = "internal"
         builder = ir.IRBuilder(function.append_basic_block("entry"))
         box = builder.bitcast(function.args[0], self._record_box_types[layout_name].as_pointer())
         payload = builder.load(builder.gep(box, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 2)]))
@@ -661,6 +665,8 @@ class ProtocolCodegenMixin:
         return adapter.bitcast(ir.IntType(8).as_pointer())
 
     def _emit_protocol_value(self, node: ASTNode, protocol_type: object) -> ir.Value:
+        # Generic specializations share this node, so ownership marked for a boxed record must not reach a class.
+        node.metadata.pop("owned_typeops_result", None)
         actual_type = self._analysis["node_types"].get(id(node))
         if actual_type is not None and self._type_substitutions:
             actual_type = self._substitute_type(actual_type, self._type_substitutions)
@@ -668,6 +674,7 @@ class ProtocolCodegenMixin:
             isinstance(actual_type, GenericType) and isinstance(actual_type.base, RecordType)
         ):
             layout_name = self._record_layout_name(actual_type)
+            borrowed = self._operand_is_borrowed(node)  # type: ignore[attr-defined]
             value = self._emit_expression(node, actual_type)
             data = self._box_record_value(value, layout_name, node)
             witness = self._protocol_witness_globals.get(
@@ -679,7 +686,11 @@ class ProtocolCodegenMixin:
                 )
             result = ir.Constant(self._protocol_llvm_type(protocol_type), None)
             result = self._builder.insert_value(result, data, 0)
-            return self._builder.insert_value(result, witness, 1)
+            result = self._builder.insert_value(result, witness, 1)
+            if borrowed:
+                # The box is a new value even when the record is borrowed, so this expression owns it.
+                node.metadata["owned_typeops_result"] = True
+            return result
         if not isinstance(actual_type, (ClassType, GenericType)) or (
             isinstance(actual_type, GenericType) and not isinstance(actual_type.base, ClassType)
         ):

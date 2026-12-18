@@ -375,7 +375,12 @@ type = plain_type | effectful_type;
 plain_type = [ type_qualifier ], base_type;
 effectful_type = ( function_type | task_type ), effect_clause;
 type_qualifier = "linear" | "affine" | "count" | "at_least";
-base_type = junction_type | task_type | generic_type | function_type | primitive_type | custom_type;
+base_type = row_type | junction_type | task_type | generic_type | function_type | primitive_type | custom_type;
+(* A row lists at least one field. A `...` tail, when present, is the last
+   item; `...R` names a type parameter declared as `R: row`. A `{` in a type
+   position always starts a row; an effect clause starts with `&`. *)
+row_type = lbrace, row_field, { comma, row_field }, [ comma, ellipsis, [ identifier ] ], [ comma ], rbrace;
+row_field = identifier, colon, type;
 (* `Task` is a compiler-owned generic type name, not a lexer keyword. *)
 task_type = "Task", lbracket, type, rbracket;
 junction_type = ( "any" | "all" | "∃" | "∀" ), lbracket, type, { comma, type }, rbracket;
@@ -399,6 +404,8 @@ effect_type = identifier;
 type_parameters = lbracket, type_parameter, { comma, type_parameter }, rbracket;
 type_parameter = identifier | bounded_type_parameter;
 bounded_type_parameter = identifier, colon, type;
+(* As a bound, the identifier `row` is a contextual kind keyword: `R: row`
+   declares a row tail parameter. Elsewhere `row` is an ordinary name. *)
 
 literal = integer_literal | float_literal | complex_literal
          | boolean_literal | string_literal | char_literal | byte_literal

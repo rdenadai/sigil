@@ -26,6 +26,7 @@ from src.analyzer.types import (
     UnknownType,
 )
 from src.parser.schema import ASTNode, ASTType
+from src.analyzer.type_system.rows import is_row_type
 
 
 class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
@@ -259,7 +260,11 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
                 return node
             attribute = protocol.attributes.get(member_name)
             if attribute is None:
-                self._raise_error(f"Unknown member '{member_name}' on '{protocol.name}'", member)
+                self._raise_error(
+                    f"Unknown member '{member_name}' on '{protocol.name}'",
+                    member,
+                    code="E0308" if is_row_type(protocol.type) else None,
+                )
             attribute_type = self._substitute_type(attribute.type, bindings)
             if member.children:
                 member.metadata["receiver_type"] = attribute_type
@@ -302,7 +307,11 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
                 return node
             attribute = protocol.attributes.get(member_name)
             if attribute is None:
-                self._raise_error(f"Unknown member '{member_name}' on '{protocol.name}'", member)
+                self._raise_error(
+                    f"Unknown member '{member_name}' on '{protocol.name}'",
+                    member,
+                    code="E0308" if is_row_type(protocol.type) else None,
+                )
             attribute_type = self._substitute_type(attribute.type, bindings)
             if member.children:
                 member.metadata["receiver_type"] = attribute_type

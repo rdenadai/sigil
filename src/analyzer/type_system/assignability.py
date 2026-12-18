@@ -6,6 +6,7 @@ from typing import Any
 
 from src.analyzer.schema import SemanticError
 from src.analyzer.symbols import ClassSymbol
+from src.analyzer.type_system.rows import is_row_type
 from src.analyzer.types import (
     ArrayType,
     ClassType,
@@ -15,6 +16,7 @@ from src.analyzer.types import (
     IteratorType,
     JunctionType,
     MapType,
+    NONE,
     OptionType,
     ProtocolType,
     RecordType,
@@ -159,6 +161,9 @@ class AssignabilityMixin:
                 except SemanticError:
                     continue
             return False
+        # Before the union fan-out, so a union source is rejected as it is for a bare row.
+        if isinstance(target, OptionType) and is_row_type(target.inner) and value != NONE:
+            return self._is_assignable(target.inner, value, node)
         if isinstance(value, UnionType):
             return all(self._is_assignable(target, member, node) for member in value.members)
         return can_assign(target, value)
