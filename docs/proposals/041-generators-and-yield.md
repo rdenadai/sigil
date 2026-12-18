@@ -76,9 +76,13 @@ later pull through every alias returns it. EOF is `Ok(None)`, not an error.
 `try` on another error type is rejected; handle such errors inside the body.
 
 The consumer runs between pulls and may change a mutable source. A `for` loop
-over a list, set, or array inside a generator therefore pulls a checked cursor,
-as `iter(source)` does, and a change between pulls ends the generator with
-`source_mutated`. `yield from` over a concrete source behaves the same.
+over a list, set, or array whose body yields therefore pulls a checked cursor,
+as `iter(source)` does. Any change to the collection during such a loop, by the
+consumer or by the generator body itself, ends the generator with
+`source_mutated`. An ordinary function tolerates a change made by its own loop
+body; a generator loop that yields does not. A loop that does not yield, and
+any loop inside `finally`, keeps the direct loop. `yield from` over a concrete
+source behaves like a loop that yields.
 
 A generator that pulls itself while it runs, directly or through other
 generators, stops the program with "generator pulled itself while running".

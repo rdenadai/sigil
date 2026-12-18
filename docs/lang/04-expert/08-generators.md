@@ -65,9 +65,13 @@ lines released
 ## Errors
 
 A generator body may use `try` on a `PipelineError`, such as `try next(cursor)`.
-The error ends the generator, and every later pull reports the same error. A
-`for` loop over a list inside a generator notices when the consumer changes the
-list between pulls and reports `source_mutated`.
+The error ends the generator, and every later pull reports the same error.
+
+A `for` loop over a list, set, or array whose body yields checks its source.
+Any change to the collection during that loop ends the generator with
+`source_mutated`. This holds whether the consumer changes the collection
+between pulls or the generator body changes it itself. An ordinary function
+loop does not report its own changes, so this is a difference to keep in mind.
 
 ## Rules
 
