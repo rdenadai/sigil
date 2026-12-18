@@ -95,7 +95,7 @@ EXPECTED_OUTPUTS = {
     "03-advanced/18-junctions.sl": (
         "true\nfalse\ntrue\nany(1, 3)\nall(-2)\nany(1, -2, 3)\nall(1, 2, 3)\n"
         "any(1, 'x')\nany(all(1, 2), 3)\nany()\nany(11, 21, 12, 22)\nany(2, 3)\nany(1, 2)\n"
-        "any(2, 3)\nany(1, 3)\nany(all(1, 2), 3)\nany(all(5, 5), 5)\n"
+        "any(2, 3)\nany(4, 9)\nany(1, 3)\nany(all(1, 2), 3)\nany(all(5, 5), 5)\n"
         "any(1, 2)\nany(2, 3)\nany(9, 9)\nany(all(2, 3), 4)\n"
         "any(all(1, 3))\nany([1, 'x'], [2, 'y'])\nany(true)\nany(true)\nany(true)\nany(true)\nany(5)\n"
     ),

@@ -12,7 +12,7 @@ _INTEGERS = {INT8, INT32, INT64}
 _FLOATS = {FLOAT32, FLOAT64}
 
 
-def _literal_chain(node: ASTNode) -> list[ASTNode] | None:
+def literal_chain(node: ASTNode) -> list[ASTNode] | None:
     """Return the signs and the literal of a signed numeric literal, outermost first."""
     chain = []
     while node.type == ASTType.UNARY_EXPRESSION and node.value in {TokenOperator.MINUS, TokenOperator.PLUS}:
@@ -30,7 +30,7 @@ class LiteralOperandAnalyzerMixin(AnalyzerBase):
         An integer literal takes any integer or floating type, and a floating literal any
         floating type, so ``count + 1`` works for an ``int64`` count. The value must fit.
         """
-        chain = _literal_chain(literal)
+        chain = literal_chain(literal)
         if chain is None or self._node_type(literal) == other:
             return False
         integer = chain[-1].type == ASTType.INTEGER_LITERAL

@@ -56,6 +56,8 @@ fn main() -> None:
     print(values)  # any(1, 2)
     counters.value += 1
     print(counters.current())  # any(2, 3)
+    counters.value **= 2
+    print(counters.current())  # any(4, 9)
     print(groups.get(0))  # any(1, 3)
     print(nested_counters.current())  # any(all(1, 2), 3)
     nested_counters.value := 5

@@ -281,3 +281,39 @@ fn main() -> None:
 
     assert result.returncode == 0, result.stderr
     assert result.stdout == "rhs\nany(all(3, 4), 5)\nany(all(3, 4), 5)\n"
+
+
+@E2E_SKIP
+def test_native_compiler_raises_junction_fields_in_place(tmp_path: Path) -> None:
+    # Covers docs/examples/03-advanced/18-junctions.sl: a literal takes the field type every member shares.
+    result = run_program(
+        tmp_path,
+        """class Counter:
+    pub value: int32 = 0
+
+    fn new(value: int32) -> Counter:
+        self.value := value
+        return self
+
+class Ratio:
+    pub value: float64 = 1.5
+
+class Box:
+    pub inner: Counter = Counter(3)
+
+fn main() -> None:
+    let counters: any[Counter] = any(Counter(2), Counter(3))
+    print(counters.value **= 3)
+    let ratios: all[Ratio] = all(Ratio(), Ratio())
+    ratios.value **= 2
+    ratios.value += 1
+    print(ratios.value)
+    let boxes: any[Box] = any(Box())
+    boxes.inner.value **= 2
+    print(boxes.inner.value)
+""",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines() == ["any(8, 27)", "all(3.25, 3.25)", "any(9)"]
