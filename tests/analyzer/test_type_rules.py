@@ -378,6 +378,22 @@ def test_complex_power_without_lowering_is_rejected() -> None:
     rejects("let value = complex(1) ** complex(2)", "Cannot perform operation")
 
 
+# Coverage: docs/examples/01-basics/08-builtins-and-casts.sl
+@pytest.mark.parametrize(
+    ("source", "expected"), [("int32", "int32"), ("int", "int32"), ("int64", "int64"), ("byte", "byte")]
+)
+def test_char_casts_to_its_code_point(source: str, expected: str) -> None:
+    result = analyze(f"let value = {source}(c'é')")
+    expression = result["body"][0].children[0]
+
+    assert str(result["node_types"][id(expression)]) == expected
+
+
+@pytest.mark.parametrize("source", ["int8(c'a')", "float32(c'a')", "float64(c'a')", "bool(c'a')", "char(97)"])
+def test_char_rejects_other_numeric_casts(source: str) -> None:
+    rejects(f"let value = {source}", "Cannot cast")
+
+
 def test_explicit_numeric_cast_is_preserved() -> None:
     result = analyze("let value: float32 = float32(1)")
     expression = result["body"][0].children[0]

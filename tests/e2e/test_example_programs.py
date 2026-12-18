@@ -65,7 +65,7 @@ EXPECTED_OUTPUTS = {
     ),
     "01-basics/07b-named-and-default-arguments.sl": "20\n120\n30\n308\nHello\n",
     "01-basics/08-builtins-and-casts.sl": (
-        "2\n2\n2\n2\n7\n7\n35\n1\n3\narray element evaluated\n1\n35\n42\n7\ntrue\n65\n2+3i\n"
+        "2\n2\n2\n2\n7\n7\n35\n1\n3\narray element evaluated\n1\n35\n42\n7\ntrue\n65\n233\n2+3i\n"
     ),
     "01-basics/09-chained-comparisons.sl": "middle\ntrue\ntrue\nfalse\n",
     "01-basics/10-temperature-alert.sl": "Alert: 29 C exceeds 28 C\n",

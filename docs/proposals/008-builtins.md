@@ -79,6 +79,7 @@ the codegen supports is a valid cast.
 | int / float / bool → string | runtime format via `sigil_format_*` |
 | int / float → bool | compare to zero (`icmp` / `fcmp one`); NaN is false |
 | string → string | identity (no runtime call) |
+| char → int32 / int64 / byte | the code point; `byte` traps above `255` |
 | complex(real) | construct with imaginary component `0.0`; stored as struct {double, double} |
 | complex(real, imag) | construct from two real numeric components; stored as struct {double, double} |
 | complex(real=..., imag=...) | construct named components in either order; missing component is `0.0` |

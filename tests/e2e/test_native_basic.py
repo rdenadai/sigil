@@ -249,6 +249,43 @@ def test_native_compiler_converts_string_to_char(tmp_path: Path) -> None:
     assert result.stdout == "🙂\n"
 
 
+# Coverage: docs/examples/01-basics/08-builtins-and-casts.sl
+def test_native_compiler_converts_char_to_code_point(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn code(value: char) -> int64:
+    return int64(value)
+
+fn main() -> None:
+    let letter: char = c'a'
+    print(int32(letter))
+    print(int(c'é'))
+    print(code(c'🙂'))
+    print(byte(c'A'))
+    print(byte(c'é'))
+""",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "97\n233\n128578\n65\n233\n"
+
+
+# Coverage: docs/examples/01-basics/08-builtins-and-casts.sl
+@pytest.mark.parametrize("source", ["c'Ā'", "symbol"])
+def test_native_compiler_traps_char_above_byte_range(tmp_path: Path, source: str) -> None:
+    result = run_program(
+        tmp_path,
+        f"""fn main() -> None:
+    for symbol in '€':
+        print(byte({source}))
+""",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == -signal.SIGILL, result.stderr
+
+
 def test_native_compiler_interpolates_stringable_class(tmp_path: Path) -> None:
     result = run_program(
         tmp_path,

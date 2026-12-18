@@ -13,6 +13,7 @@ for an executable example.
 | `int`, `int8`, `int32`, `int64` | Integer conversion; `int` aliases `int32`. |
 | `float`, `float32`, `float64` | Floating-point conversion; `float` aliases `float32`. |
 | `byte` | Unsigned value from `0` through `255`; invalid values trap. |
+| `int32`, `int64`, `byte` from `char` | The Unicode code point; `byte` traps above `255`. |
 | `bool` | Numeric zero and NaN are false; every other number is true. |
 | `string` | Formats supported numeric and boolean values; identity for strings. |
 | `complex` | Builds a complex value from real and imaginary components. |
@@ -57,6 +58,25 @@ that are impossible from the source type. Numeric and boolean targets parse
 text, for example `int32('7')`; `string(value)` formats a value to text.
 `bool(0)` and `bool` of NaN are false. Every other number is true.
 
+## Characters
+
+```sigil
+fn main() -> None:
+    let letter: char = c'é'
+    let code: int32 = int32(letter)
+    let small: byte = byte(letter)
+    let text: string = string(letter)
+    print(code)
+    print(small)
+    print(text)
+```
+
+`int32(c)` and `int64(c)` give the code point of a `char`. `byte(c)` gives the
+same value and traps when the code point is above `255`. Other numeric targets,
+such as `int8`, the float types, and `bool`, are rejected; convert to `int32`
+first. `char(text)` accepts a string with exactly one scalar value. There is no
+conversion from a number to `char`.
+
 ## Bytes and Complex Values
 
 ```sigil
@@ -74,7 +94,8 @@ printed. Complex-to-real conversion is not implicit.
 
 ## Common Failures
 
-- `byte(256)` traps because the value is outside the byte range.
+- `byte(256)` traps because the value is outside the byte range, and so does
+  `byte(c'€')`.
 - Parsing invalid text, such as `int32('not a number')`, aborts at runtime.
 - A conversion target must be a supported type; arbitrary classes are not cast
   targets.
