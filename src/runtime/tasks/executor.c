@@ -256,6 +256,8 @@ uint8_t sigil_task_await(sigil_task *task, void **result) {
     sigil_task *self = running_task("await outside a running task");
     if (self->cancel_requested) return deliver_cancel(self);
     if (task->state == SIGIL_TASK_COLD) start(task);
+    /* The caller's pointer may be borrowed and released by another Task while this one waits. */
+    sigil_task_retain(task);
     if (task->state != SIGIL_TASK_DONE && task->state != SIGIL_TASK_CANCELLED) {
         self->state = SIGIL_TASK_WAITING;
         self->awaited = task;
@@ -267,14 +269,13 @@ uint8_t sigil_task_await(sigil_task *task, void **result) {
         }
         task->waiters_tail = self;
         sigil_fiber_suspend();
-        if (self->cancel_requested) return deliver_cancel(self);
     }
-    if (task->state == SIGIL_TASK_CANCELLED) {
-        self->cancel_requested = 1;
-        return deliver_cancel(self);
-    }
-    *result = task->result;
-    return 0;
+    uint8_t cancelled = self->cancel_requested || task->state == SIGIL_TASK_CANCELLED;
+    if (!cancelled) *result = task->result;
+    sigil_task_release(task);
+    if (!cancelled) return 0;
+    self->cancel_requested = 1;
+    return deliver_cancel(self);
 }
 
 void sigil_task_cancel(sigil_task *task) {

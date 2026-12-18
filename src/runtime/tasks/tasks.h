@@ -48,8 +48,10 @@ uint8_t sigil_task_status(const sigil_task *task);
 /* Queue a cold Task in the current join scope; a no-op once started. */
 void sigil_task_spawn(sigil_task *task);
 /* From a running Task: start `task` if cold and wait for it. Returns 0 and stores the
- * borrowed result (valid while `task` is alive), or 1 when the current Task is cancelled
- * and must unwind; awaiting a cancelled Task cancels the awaiter. */
+ * borrowed result, or 1 when the current Task is cancelled and must unwind; awaiting a
+ * cancelled Task cancels the awaiter. The runtime holds `task` while it waits, so the
+ * caller's pointer may be borrowed; the result stays valid only while the caller holds
+ * its own reference to `task`. */
 uint8_t sigil_task_await(sigil_task *task, void **result);
 /* Idempotent; a no-op on finished Tasks. A cold Task is cancelled at once. */
 void sigil_task_cancel(sigil_task *task);

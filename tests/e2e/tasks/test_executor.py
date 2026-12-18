@@ -227,6 +227,31 @@ static void *late_spawn_cancelled_main(void *env) {
     return NULL;
 }
 
+static sigil_task *borrowed;
+
+static void *await_borrowed(void *env) {
+    (void)env;
+    void *result;
+    note(sigil_task_await(borrowed, &result) == 0 ? "borrowed-ok" : "borrowed-cancelled");
+    return NULL;
+}
+
+static void *borrowed_main(void *env) {
+    (void)env;
+    static job target = {"B", 2};
+    borrowed = task(slow, &target);
+    sigil_task_spawn(borrowed);
+    sigil_task *waiter = sigil_task_new(await_borrowed, NULL, NULL, NULL);
+    sigil_task_spawn(waiter);
+    assert(yield_now() == 0);
+    /* Drop the only user reference while the waiter still awaits through a borrowed pointer. */
+    sigil_task_release(borrowed);
+    void *result;
+    assert(sigil_task_await(waiter, &result) == 0);
+    sigil_task_release(waiter);
+    return NULL;
+}
+
 static void *root_join_main(void *env) {
     (void)env;
     static job child = {"child", 3};
@@ -290,6 +315,7 @@ int main(int argc, char **argv) {
     if (strcmp(name, "cancelled_main") == 0) return run_main(cancelled_main);
     if (strcmp(name, "late_spawn") == 0) return run_main(late_spawn_main);
     if (strcmp(name, "late_spawn_cancelled") == 0) return run_main(late_spawn_cancelled_main);
+    if (strcmp(name, "borrowed") == 0) return run_main(borrowed_main);
     if (strcmp(name, "deadlock") == 0) return run_main(deadlock_main);
     if (strcmp(name, "spawn_outside") == 0) {
         sigil_task *orphan = sigil_task_new(noop, NULL, NULL, NULL);
@@ -312,6 +338,7 @@ def executor_binary(request: pytest.FixtureRequest, tmp_path_factory: pytest.Tem
         ("order", "main A B C | done 7 env=4 results=4"),
         ("shared", "T w1=1 w2=1 | done -1 env=3 results=1"),
         ("root_join", "main-end child | done 1 env=1 results=2"),
+        ("borrowed", "B borrowed-ok | done -1 env=1 results=1"),
     ],
 )
 def test_spawn_and_await_follow_fifo_order(executor_binary: Path, scenario: str, expected: str) -> None:
