@@ -30,6 +30,7 @@ from reprlib import Repr
 
 from src import diagnostics
 from src.analyzer.schema import SemanticError, TypeMismatchError
+from src.cli.project import find_project
 from src.lexer import Lexer
 from src.module_graph import load_module_graph, read_module_bytes
 from src.module_compiler import analyze_module_graph, compile_module_graph
@@ -297,7 +298,9 @@ def run_pipeline(args: Namespace, *, program_args: Sequence[str] = (), run_timeo
     module_graph = None
     if not errors and ast is not None:
         try:
-            module_graph = load_module_graph(source_path, ast, MAX_INPUT_BYTES, entry_size=size)
+            project = find_project(source_path)
+            root = project.root if project is not None else None
+            module_graph = load_module_graph(source_path, ast, MAX_INPUT_BYTES, entry_size=size, root=root)
         except* (SemanticError, TypeMismatchError, ParserError, SyntaxError) as eg:
             errors.extend(eg.exceptions)
 

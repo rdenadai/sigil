@@ -125,3 +125,17 @@ def test_example_tests_pass(tmp_path: Path) -> None:
     result = run_tests(tmp_path, example)
     assert result.returncode == 0, result.stdout + result.stderr
     assert result.stdout.endswith("\n3 passed, 0 failed\n")
+
+
+def test_project_tests_import_from_the_project_root(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    (project / "lib").mkdir(parents=True)
+    (project / "tests").mkdir()
+    (project / "sigil.toml").write_text('[package]\nname = "demo"\n')
+    (project / "lib/util.sl").write_text("export fn double(value: int32) -> int32:\n    return value * 2\n")
+    (project / "tests/util_test.sl").write_text(
+        "from lib.util import double\n\ntest 'doubles from the root':\n    assert_eq(double(3), 6)\n"
+    )
+    result = run_tests(tmp_path, project / "tests")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.stdout.endswith("test doubles from the root ... ok\n\n1 passed, 0 failed\n")

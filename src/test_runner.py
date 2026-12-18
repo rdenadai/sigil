@@ -16,6 +16,7 @@ from pathlib import Path
 
 from src import diagnostics
 from src.analyzer.schema import SemanticError, TypeMismatchError
+from src.cli.project import find_project, source_files
 from src.lexer import Lexer
 from src.module_compiler import analyze_module_graph, compile_module_graph
 from src.module_graph import load_module_graph, read_module_bytes
@@ -47,14 +48,11 @@ def discover(target: Path) -> list[Path]:
     """Return the file itself, or every `*_test.sl` file and every file with a test declaration under a directory."""
     if not target.is_dir() or target.is_symlink():
         return [target]
-    found = []
-    for path in sorted(target.rglob("*.sl")):
-        relative = path.relative_to(target)
-        if path.is_symlink() or not path.is_file() or any(part.startswith(".") for part in relative.parts):
-            continue
-        if path.name.endswith("_test.sl") or TEST_DECLARATION_LINE.search(path.read_bytes().decode("utf-8", "replace")):
-            found.append(path)
-    return found
+    return [
+        path
+        for path in source_files(target)
+        if path.name.endswith("_test.sl") or TEST_DECLARATION_LINE.search(path.read_bytes().decode("utf-8", "replace"))
+    ]
 
 
 def _validate_source(path: Path) -> str | None:
@@ -88,7 +86,9 @@ def _build(path: Path, build_dir_arg: Path, *, optimize: bool) -> TestBinary | N
     try:
         lines = source.splitlines()
         ast = Parser(Lexer(filename=path.name, lines=lines).tokenize(), lines).parse()
-        graph = load_module_graph(source_path, ast, main.MAX_INPUT_BYTES, entry_size=len(source_bytes))
+        project = find_project(source_path)
+        root = project.root if project is not None else None
+        graph = load_module_graph(source_path, ast, main.MAX_INPUT_BYTES, entry_size=len(source_bytes), root=root)
         analyses = analyze_module_graph(graph)
     except* (SemanticError, TypeMismatchError, ParserError, SyntaxError) as group:
         errors.extend(group.exceptions)
