@@ -20,12 +20,16 @@ class AnalysisResult(dict[str, Any]):
         symbols: dict[str, Any],
         scopes: list[Any],
         diagnostics: list[Any],
+        typed_nodes: dict[int, Any] | None = None,
     ) -> None:
         super().__init__(ast)
         self["node_types"] = node_types
         self["symbols"] = symbols
         self["scopes"] = scopes
         self["diagnostics"] = diagnostics
+        # Holds every typed node while the result lives, since node_types is keyed by id(). Not a key: AST walks
+        # over the mapping would visit these temporaries.
+        self.typed_nodes = {} if typed_nodes is None else typed_nodes
 
 
 __all__ = ["AnalysisResult"]

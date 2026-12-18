@@ -96,6 +96,8 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
         self.current_scope = SymbolTable()
         self.scopes: list[SymbolTable] = []
         self.node_types: dict[int, SemanticType] = {}
+        # node_types is keyed by id(): keep each typed node alive, so a temporary node's id is never reused.
+        self._typed_nodes: dict[int, ASTNode] = {}
         self.diagnostics: list[SemanticError] = []
         self._function_return_types: list[SemanticType] = []
         self._function_body_stack: list[ASTNode] = []
@@ -163,6 +165,7 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
 
     def _record_type(self, node: ASTNode, semantic_type: SemanticType) -> SemanticType:
         self.node_types[id(node)] = semantic_type
+        self._typed_nodes[id(node)] = node
         return semantic_type
 
     def _node_type(self, node: ASTNode) -> SemanticType:
@@ -520,6 +523,7 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
         return AnalysisResult(
             self._ast,
             node_types=self.node_types,
+            typed_nodes=self._typed_nodes,
             symbols=self.current_scope.symbols,
             scopes=self.scopes,
             diagnostics=self.diagnostics,
