@@ -136,6 +136,7 @@ class CodegenBase:
         self._expression_temporaries: list[tuple[ir.Value, SemanticType]] = []
         self._closure_locals: dict[str, ir.AllocaInstr] = {}
         self._generic_local_slots: dict[tuple[int, tuple[object, ...]], ir.AllocaInstr] = {}
+        self._generic_local_function_names: dict[int, str] = {}
         self._active_captures: dict[str, tuple[ir.Value, object, int]] = {}
         self._default_values: dict[str, ir.Value] = {}
         self._default_types: dict[str, object] = {}
