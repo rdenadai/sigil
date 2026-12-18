@@ -132,6 +132,21 @@ fn g() -> Iterator[int32]:
     )
 
 
+def test_handle_clause_in_a_generator_may_return_a_value() -> None:
+    analyze(
+        EFFECT
+        + """
+fn g() -> Iterator[int32]:
+    let value: int32 = handle ask():
+        effect Ask.value():
+            let first = resume 1
+            let second = resume 2
+            return first + second
+    yield value
+"""
+    )
+
+
 def test_yield_inside_a_handle_clause_is_rejected() -> None:
     source = (
         EFFECT

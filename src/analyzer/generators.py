@@ -143,7 +143,8 @@ class GeneratorAnalyzerMixin:
         self._record_type(node, NONE)
 
     def _visit_ReturnStatement(self: Any, node: ASTNode) -> None:
-        if self._active_generator_element() is None:
+        # A handle clause returns the handle result, not from the generator.
+        if self._active_generator_element() is None or self._current_function_name == "<handler>":
             return super()._visit_ReturnStatement(node)  # type: ignore[misc]
         if self._in_finally:
             self._raise_error("return is not allowed inside finally", node)
