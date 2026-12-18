@@ -369,7 +369,7 @@ class JunctionRetypeCodegenMixin(JunctionStorageCodegenMixin):
         callback = ir.Function(
             self.module,
             ir.FunctionType(ir.VoidType(), (pointer, pointer)),
-            name=f".sigil.junction.retype.{index}",
+            name=self._module_symbol_name(f".sigil.junction.retype.{index}"),
         )
         self._junction_retype_callbacks[key] = callback
         builder = ir.IRBuilder(callback.append_basic_block("entry"))
@@ -398,7 +398,7 @@ class JunctionRetypeCodegenMixin(JunctionStorageCodegenMixin):
             trampoline = ir.Function(
                 self.module,
                 ir.FunctionType(ir.IntType(8), (pointer, pointer, pointer, pointer)),
-                name=f".sigil.junction.iterator.retype.{index}",
+                name=self._module_symbol_name(f".sigil.junction.iterator.retype.{index}"),
             )
             trampoline_builder = ir.IRBuilder(trampoline.append_basic_block("entry"))
             trampoline_builder.call(element_convert, (trampoline.args[2], trampoline.args[3]))

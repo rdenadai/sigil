@@ -57,7 +57,7 @@ class LambdasCodegenMixin:
             and leaf.value not in parameter_names
             and (leaf.value in self._local_semantic_types or leaf.value in self._active_captures)  # type: ignore[has-type]
         )
-        name = function_name or f"local.{self._lambda_counter}"
+        name = function_name or self._module_symbol_name(f"local.{self._lambda_counter}")  # type: ignore[attr-defined]
         self._lambda_counter += 1
         capture_names = sorted(captures)
         capture_types = [
@@ -261,7 +261,7 @@ class LambdasCodegenMixin:
             if capture not in parameter_names
             and (capture in self._local_semantic_types or capture in self._active_captures)
         }
-        name = f"lambda.{self._lambda_counter}"
+        name = self._module_symbol_name(f"lambda.{self._lambda_counter}")  # type: ignore[attr-defined]
         self._lambda_counter += 1
         capture_names = sorted(captures)
         capture_types = [

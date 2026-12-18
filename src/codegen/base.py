@@ -8,7 +8,7 @@ from copy import copy
 from llvmlite import binding, ir
 
 from src.analyzer.result import AnalysisResult
-from src.analyzer.symbols import ClassSymbol, ModuleSymbol
+from src.analyzer.symbols import ClassSymbol, ModuleSymbol, qualified_codegen_name
 from src.codegen.expressions.lowering.intrinsics import emit_native_function
 from src.analyzer.types import (
     BOOL,
@@ -524,6 +524,10 @@ class CodegenBase:
     ) -> None:
         self._extra_generic_specializations.setdefault(name, {})[arguments] = signature
         self._generic_specialization_index = None
+
+    def _module_symbol_name(self, name: str) -> str:
+        """Prefix a generated global with the module, so that two linked modules cannot both define it."""
+        return qualified_codegen_name(self._module_name, name)
 
     @staticmethod
     def _specialized_function_name(function_name: str, type_arguments: tuple[object, ...]) -> str:

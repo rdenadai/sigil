@@ -1794,3 +1794,28 @@ def test_native_compiler_conforms_module_qualified_class_to_protocol_method(tmp_
 
     assert result.returncode == 0, result.stderr
     assert result.stdout == "9\n"
+
+
+def test_native_compiler_links_generated_helpers_of_two_modules(tmp_path: Path) -> None:
+    # Lambdas, local functions and junction callbacks get one name per module.
+    body = (
+        "    let offset: int32 = seed\n"
+        "    let captured: Callable[int32, int32] = lambda value: int32 -> int32 => value + offset\n"
+        "    let plain: Callable[int32, int32] = lambda value: int32 -> int32 => value + 1\n"
+        "    fn shifted(value: int32) -> int32:\n        return value + offset\n"
+        "    let sums: any[int32] = any(1, 2) + any(10, 20)\n"
+        "    print(sums)\n"
+        "    return captured(1) + plain(1) + shifted(1)\n"
+    )
+    (tmp_path / "helpers.sl").write_text(f"export fn compute(seed: int32) -> int32:\n{body}", encoding="utf-8")
+
+    result = run_program(
+        tmp_path,
+        "from helpers import compute\n"
+        f"fn local_compute(seed: int32) -> int32:\n{body}"
+        "fn main() -> None:\n    print(compute(1) + local_compute(2))\n",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "any(11, 21, 12, 22)\nany(11, 21, 12, 22)\n14\n"

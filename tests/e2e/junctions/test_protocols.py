@@ -1,3 +1,4 @@
+import re
 import signal
 import subprocess
 from pathlib import Path
@@ -640,6 +641,8 @@ fn main() -> None:
     assert result.returncode == 0, result.stderr
     assert result.stdout == "any(any(7, 7))\n"
     ir_text = (tmp_path / "build" / "program.ll").read_text()
-    callback_start = ir_text.index("define void @.sigil.junction.protocol.field.")
+    callback = re.search(r"^define void @[^\n]*\.sigil\.junction\.protocol\.field\.", ir_text, re.MULTILINE)
+    assert callback is not None
+    callback_start = callback.start()
     callback_end = ir_text.index("\n}", callback_start)
     assert ".sigil.typeops.any[int32].retain" not in ir_text[callback_start:callback_end]

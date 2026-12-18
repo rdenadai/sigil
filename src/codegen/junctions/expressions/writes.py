@@ -165,7 +165,7 @@ class JunctionMemberWriteCodegenMixin(JunctionStorageCodegenMixin):
         callback = ir.Function(
             self.module,
             ir.FunctionType(ir.VoidType(), (pointer, pointer, pointer)),
-            name=f".sigil.junction.nested.write.{index}",
+            name=self._module_symbol_name(f".sigil.junction.nested.write.{index}"),
         )
         previous_builder = self._builder
         try:
@@ -251,7 +251,7 @@ class JunctionMemberWriteCodegenMixin(JunctionStorageCodegenMixin):
         callback = ir.Function(
             self.module,
             ir.FunctionType(ir.VoidType(), (pointer, pointer, pointer)),
-            name=f".sigil.junction.write.{index}",
+            name=self._module_symbol_name(f".sigil.junction.write.{index}"),
         )
         builder = ir.IRBuilder(callback.append_basic_block("entry"))
         receiver_address = builder.bitcast(callback.args[0], self._llvm_type(receiver_type).as_pointer())
@@ -358,7 +358,7 @@ class JunctionMemberWriteCodegenMixin(JunctionStorageCodegenMixin):
         callback = ir.Function(
             self.module,
             ir.FunctionType(ir.VoidType(), (pointer, pointer, pointer)),
-            name=f".sigil.junction.protocol.nested.write.{index}",
+            name=self._module_symbol_name(f".sigil.junction.protocol.nested.write.{index}"),
         )
         builder = ir.IRBuilder(callback.append_basic_block("entry"))
         protocol_value = builder.load(builder.bitcast(callback.args[0], self._llvm_type(receiver_type).as_pointer()))
@@ -403,7 +403,7 @@ class JunctionMemberWriteCodegenMixin(JunctionStorageCodegenMixin):
         callback = ir.Function(
             self.module,
             ir.FunctionType(ir.VoidType(), (pointer, pointer, pointer)),
-            name=f".sigil.junction.protocol.write.{index}",
+            name=self._module_symbol_name(f".sigil.junction.protocol.write.{index}"),
         )
         builder = ir.IRBuilder(callback.append_basic_block("entry"))
         protocol_value = builder.load(builder.bitcast(callback.args[0], self._llvm_type(receiver_type).as_pointer()))

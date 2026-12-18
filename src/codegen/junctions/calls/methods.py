@@ -472,7 +472,7 @@ class JunctionMethodCallsCodegenMixin(JunctionFieldCallsCodegenMixin):
         callback = ir.Function(
             self.module,
             ir.FunctionType(ir.VoidType(), (pointer.as_pointer(), pointer)),
-            name=f".sigil.junction.collection.{index}",
+            name=self._module_symbol_name(f".sigil.junction.collection.{index}"),
         )
         receiver_name = f"__junction_collection_{index}"
         arguments = [
@@ -540,7 +540,7 @@ class JunctionMethodCallsCodegenMixin(JunctionFieldCallsCodegenMixin):
         callback = ir.Function(
             self.module,
             ir.FunctionType(ir.VoidType(), (pointer.as_pointer(), pointer)),
-            name=f".sigil.junction.nested.field.{index}",
+            name=self._module_symbol_name(f".sigil.junction.nested.field.{index}"),
         )
         receiver_name = f"__nested_junction_field_{index}"
         synthetic = ASTNode(
@@ -579,7 +579,7 @@ class JunctionMethodCallsCodegenMixin(JunctionFieldCallsCodegenMixin):
         callback = ir.Function(
             self.module,
             ir.FunctionType(ir.VoidType(), (pointer.as_pointer(), pointer)),
-            name=f".sigil.junction.nested.{index}",
+            name=self._module_symbol_name(f".sigil.junction.nested.{index}"),
         )
         previous_builder = self._builder
         previous_locals = self._locals
@@ -670,7 +670,7 @@ class JunctionMethodCallsCodegenMixin(JunctionFieldCallsCodegenMixin):
         callback = ir.Function(
             self.module,
             ir.FunctionType(ir.VoidType(), (pointer.as_pointer(), pointer)),
-            name=f".sigil.junction.protocol.method.{index}",
+            name=self._module_symbol_name(f".sigil.junction.protocol.method.{index}"),
         )
         builder = ir.IRBuilder(callback.append_basic_block("entry"))
         arguments = [None] * len(expected_types)
@@ -722,7 +722,7 @@ class JunctionMethodCallsCodegenMixin(JunctionFieldCallsCodegenMixin):
         callback = ir.Function(
             self.module,
             ir.FunctionType(ir.VoidType(), (pointer.as_pointer(), pointer)),
-            name=f".sigil.junction.method.{index}",
+            name=self._module_symbol_name(f".sigil.junction.method.{index}"),
         )
         builder = ir.IRBuilder(callback.append_basic_block("entry"))
         arguments = [None] * len(expected_types)

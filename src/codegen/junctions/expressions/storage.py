@@ -19,6 +19,7 @@ class JunctionStorageCodegenMixin:
 
         # Member writes and operator callbacks dispatch through the composed mixin.
         _emit_expression: Callable[[ASTNode, object | None], ir.Value]
+        _module_symbol_name: Callable[[str], str]
 
     @staticmethod
     def _member_access_returns_call(node: ASTNode) -> bool:
