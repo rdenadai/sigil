@@ -1,15 +1,16 @@
 ---
 sep: 040
-status: proposed
+status: accepted
 proposed: 2026-10-08
-approved:
+approved: 2026-12-18
 implemented:
 superseded-by:
 ---
 # Concurrent Executor and Async I/O
 
-> **Status:** proposed. The native executor, `std.io`, and `std.net` do not exist
-> in the current compiler.
+> **Status:** accepted. The C runtime core (fibers, Task executor, libuv
+> timers) exists with C-level tests. No Sigil program can use it yet: codegen,
+> `std.io`, and `std.net` are not implemented.
 
 ## Motivation
 
@@ -32,13 +33,16 @@ The global builtins `spawn` and `cancel` and the type `Task[T] & {E}` belong to
 SEP-023. The existing keywords `async` and `await` also belong there. No
 public `Scheduler`, `Executor`, `Reactor`, `Future`, `Promise`, or `Fiber` type
 is introduced. `IO` in SEP-022 remains an ordinary user-declared effect and
-does not name this runtime's private I/O operations. Awaiting a `std.io` or
-`std.net` Task does not require a user-declared `effect IO` handler.
+does not name this runtime's private I/O operations. The `std.io` and `std.net`
+natives carry no effect set: `await io.sleep(10)` needs no handler, and no
+user-declared `effect IO` handler is involved.
 
 The following signatures are conceptual contracts; module member access uses
 Sigil's normal `import std.io as io` / `import std.net as net` syntax. Each
 function returns a cold Task whose operation starts when it is awaited or
-spawned:
+spawned. `std.io` also exports two synchronous helpers:
+`io.decode_utf8(data: list[byte]) -> string`, which replaces invalid UTF-8
+with `U+FFFD` like `read_line`, and `io.encode_utf8(text: string) -> list[byte]`.
 
 | Module call | Result of calling |
 |---|---|
@@ -72,8 +76,9 @@ before EOF is reported.
 that call, or returns its own error; an OS failure may follow a partial write
 and cannot roll back bytes already accepted locally. Success does not guarantee
 the peer received or processed the bytes. Scheduling attempts admission;
-only an admitted write copies or freezes its `list[byte]` input. Later caller
-mutations cannot race the reactor.
+only an admitted write copies its `list[byte]` input into a native buffer.
+The caller's list is never touched, and later caller mutations cannot race
+the reactor.
 Each stream has an implementation-defined finite limit on native write chunks
 waiting or in flight. A write whose first chunk cannot be admitted because
 other writes occupy that limit returns `Err` with stable code `backpressure`:
@@ -139,8 +144,8 @@ only the following read returns `None`. This also applies after cancellation
 of an earlier reader, matching synchronous `input()`. Cancelled code is never
 resumed. `io.write_file` overwrites the target; errors and cancellation may
 leave a partial file and do not promise atomic replacement.
-When scheduled, `io.write_file` copies or freezes its `list[byte]` input so
-later caller mutations cannot change written bytes. Its worker retains that
+When scheduled, `io.write_file` copies its `list[byte]` input into a native
+buffer, so later caller mutations cannot change written bytes. Its worker retains that
 snapshot until its completion callback, even if the Task is cancelled.
 Concurrent writes to the same path have OS-defined ordering. Paths use the
 process working directory and OS permissions, not module import paths.
@@ -156,15 +161,19 @@ while the worker opens it. Libuv's `UV_FS_O_NONBLOCK` is unavailable on Windows,
 and `uv_cancel` cannot interrupt an executing file request. Before file APIs
 are delivered, each supported platform needs a demonstrated safe-open path
 that preserves this guarantee under concurrent path replacement.
+stdin is read by blocking `read` calls on fd 0 in a dedicated reader thread
+(or `uv_queue_work`) that hands raw bytes to the loop thread. The runtime never
+sets `O_NONBLOCK` on fd 0, and process exit does not wait for a reader that is
+still blocked.
 `io.read_line` returns a UTF-8 `string` using Sigil's string-decoding rules;
 it replaces malformed subsequences with `U+FFFD` and removes the line ending,
 as `input()` does today. File and TCP operations preserve arbitrary bytes as
 `list[byte]`. The native runtime may store that list compactly without adding
 a new public byte type.
 
-Milliseconds are nonnegative; invalid dynamic durations, counts, ports, and
-paths produce the corresponding `Err`. Compile-time-known invalid constants
-may be diagnosed earlier. `io.sleep(0)` schedules a next-turn wake-up instead
+Milliseconds are nonnegative; invalid durations, counts, ports, and paths
+produce `Err` with code `invalid_argument` at run time. This holds for
+constant arguments too: the compiler never rejects them. `io.sleep(0)` schedules a next-turn wake-up instead
 of busy-spinning. `net.read` counts must be nonnegative; `net.connect` ports
 must be between 1 and 65535. Empty file paths or DNS hostnames are invalid.
 DNS results are textual addresses; their OS-provided order is not a stability
@@ -195,9 +204,17 @@ it does not expose epoll, kqueue,
 IOCP, or libuv error codes as the stable `code` field. Other failures map to
 `io_failure` or `net_failure` rather than introducing unreviewed stable codes.
 Allocation failure remains a process-level runtime failure as in SEP-018.
-At an async `main` boundary, `Err(IoError)` or `Err(NetError)` prints its
-stable code and message to stderr and exits nonzero, as SEP-018 already does
-for `PipelineError`; the numeric exit status is not a stable part of the API.
+At an async `main` boundary, `Err(IoError)` prints
+`io error [code]: message` and `Err(NetError)` prints
+`net error [code]: message` to stderr, then the process exits with status 1,
+as SEP-018 already does for `PipelineError`. A cancelled async `main` prints
+`cancelled` to stderr and exits with status 1.
+
+`TcpStream` is a compiler-owned opaque handle type. Programs cannot construct
+it, and it has no fields, `==`, print form, or hash. It may be stored in
+collections and captured by closures. The runtime keeps two counts: user
+aliases and internal holds by I/O Tasks and native callbacks. Cloning a
+multi-shot frame that holds a `TcpStream` counts as a user alias.
 
 Cancellation is not an `Err`. `cancel(task)` follows SEP-023: it abandons that
 Task, cancels its awaiters, and releases owned resources when safe. Cancelling
@@ -211,9 +228,15 @@ the close itself is cancelled.
 
 ## Executor and reactor
 
-One event-loop thread executes all Sigil Task code. Tasks progress until an
-`await`, another suspension point, completion, or cancellation; the ready
-queue runs FIFO without preempting CPU-bound code. The reactor sleeps when no
+One event-loop thread executes all Sigil Task code. There is one scheduler: a
+C FIFO ready queue, with libuv used only as the wait backend. Tasks progress
+until an `await`, another suspension point, completion, or cancellation; the
+ready queue runs FIFO without preempting CPU-bound code. Each Task runs on its
+own C stack (SEP-023: stackful Tasks), so existing CPS effects run unchanged
+inside a Task. Cancellation is delivered only at suspension points; a Task
+that completes first keeps its result, and cancelling a completed Task is a
+no-op. When no Task is ready and no native operation is pending, the runtime
+aborts with `deadlock: all tasks are waiting` and a nonzero exit. The reactor sleeps when no
 Task is ready, wakes on I/O/timers, and queues continuations instead of
 running user code reentrantly in a libuv callback. A Task is cold until
 `await` or `spawn`, runs once, and caches its result for all awaiters. A
@@ -221,13 +244,17 @@ suspended Task retains its frame, handler context, and managed values.
 `spawn` requires an active async executor and cannot silently enqueue work
 from a synchronous `main`. A `handle` inside a Task joins children spawned
 under its effect scope before it returns, suspending only the current Task.
+Only async `main` and `handle` scopes join children: cancelling a Task does
+not cancel children it spawned outside a `handle`.
 The executor may release an unobserved `Err` result from a spawned child, but
 does not implicitly turn it into a failure of `async main` (SEP-023).
 
 The C runtime uses libuv for sockets, timers, DNS, stdin, and file operations
 across Linux, macOS, and Windows. Libuv may use helper workers where the OS
 does not provide portable nonblocking file or DNS calls, but these workers
-never execute Sigil Task code. CPU work remains sequential on the event-loop
+never execute Sigil Task code. The runtime is not thread-safe (plain
+refcounts), so workers never retain or release Sigil values: snapshots are
+raw C buffers, released in after-work callbacks on the loop thread. CPU work remains sequential on the event-loop
 thread. Multiple tasks waiting for I/O progress concurrently, not in parallel.
 Multi-shot effect continuations in SEP-022 keep their own cloning rules;
 each `resume` creates an async branch with a cloned delimited continuation,
@@ -247,7 +274,12 @@ is not an async I/O guarantee. Foreign blocking calls are outside this SEP.
 
 Libuv is a justified native C dependency: maintaining separate epoll, kqueue,
 and IOCP reactors would multiply correctness and ownership risks. This SEP
-does not add a Python dependency. The build must locate, link, and package
+does not add a Python dependency. Libuv is the system package, found through
+`pkg-config libuv` with `-luv` as the fallback, and linked dynamically. It is
+linked only when the program has `async fn main` or imports `std.io` or
+`std.net`; other programs build without libuv headers. CI installs
+`libuv1-dev`. Linux is the CI platform, macOS is best effort, and Windows is
+deferred, so this SEP stays `partial` until Windows is delivered. The build must locate, link, and package
 libuv on all supported platforms. The current CLI selects `cl.exe` on Windows
 but still passes Unix-style `-o`; native Windows support therefore requires
 fixing its compile/link command before the platform can be claimed supported.
@@ -266,14 +298,60 @@ CI must verify a clean program using `async fn main`, not merely that libuv
 links. The Forgejo CI configuration currently runs only Ubuntu and must gain
 macOS/Windows runners before this SEP can become `implemented`.
 
+Delivery is phased. Phase 1: `sleep`, `read_line`, the TCP client, and
+`resolve`. Phase 2: `read_file` and `write_file`, after a per-platform
+safe-open proof. On Linux and macOS that proof is `open` with
+`O_NONBLOCK | O_CLOEXEC`, then `fstat` and `S_ISREG`, then clearing
+`O_NONBLOCK`.
+
+Timeouts and racing Tasks are deferred. There is no timeout or `select`
+primitive in this SEP; this is a known limitation.
+
+Tests: `--run` has a 10 s timeout, so async tests that wait must use the
+native test harness.
+
+## Runtime ABI
+
+The runtime ABI is internal and unstable. Only compiler-generated code and
+the runtime call it; it is never exposed through FFI. It has three layers:
+
+- `src/runtime/fiber/` (`fiber.h`): generic stackful coroutines, shared with
+  SEP-041 generators. Each fiber has a 1 MiB stack from `mmap` with a guard
+  page, committed lazily by the OS. The context switch is a small assembly
+  routine for x86-64 System V and aarch64; other targets, Windows included,
+  fail to compile with `#error`. ASan builds annotate every switch with
+  `__sanitizer_start_switch_fiber` and `__sanitizer_finish_switch_fiber`.
+  Functions: `sigil_fiber_new(entry, argument)`, `sigil_fiber_resume`,
+  `sigil_fiber_suspend`, `sigil_fiber_current`, `sigil_fiber_is_finished`,
+  `sigil_fiber_free`. Resuming a running fiber traps.
+- `src/runtime/tasks/executor.c` (`tasks.h`): the scheduler core. It does not
+  include `uv.h`. Tasks are refcounted with plain counts and have the states
+  cold, ready, running, waiting, done, and cancelled. A result is an opaque
+  pointer plus the release callback given at creation. Functions:
+  `sigil_task_new(body, env, release_env, release_result)`,
+  `sigil_task_new_native(start, cancel, env, release_env, release_result)`,
+  `sigil_task_retain`, `sigil_task_release`, `sigil_task_status`,
+  `sigil_task_spawn`, `sigil_task_await(task, &result)` (returns 1 when the
+  current Task is cancelled and must unwind), `sigil_task_cancel`,
+  `sigil_task_scope_open`, `sigil_task_scope_close(scope, cancel_children)`,
+  `sigil_task_run_main(main, &result)`, and for wait backends
+  `sigil_task_complete(task, result)` and `sigil_task_set_wait_backend`.
+  A started Task belongs to the innermost join scope of the Task that started
+  it, or to the async `main` root scope.
+- `src/runtime/tasks/uv_backend.c`: the libuv wait backend, compiled and
+  linked only into async programs. It registers itself with the executor on
+  first use. `sigil_task_sleep(milliseconds)` returns a cold native Task that
+  completes on a libuv timer; cancelling it stops the timer.
+
 ## Implementation sequence
 
 1. Land SEP-022 typed effects and resumable frames, with multi-shot tests and
    a hook to park/wake a one-shot Task; do not add libuv to this stage.
 2. Land SEP-023 `Task[T] & {E}` typing, cold Task creation, `spawn`, `cancel`,
-   `await`, async entry and lifetime tests, initially driven by a deterministic
-   in-memory scheduler for tests.
-3. Add libuv-backed FIFO loop, timers and client TCP, then stdin, file, and
+   `await`, async entry and lifetime tests on the C FIFO executor. The
+   executor core, its join scopes, and libuv timers are done and tested
+   with C harnesses.
+3. Add client TCP, then stdin, file, and
    DNS operations. Map native errors into `IoError`/`NetError`; snapshot
    `io.write_file` input at scheduling and admitted `net.write` input at
     admission. Bound native queued chunks, stream a single oversized write
@@ -297,7 +375,11 @@ macOS/Windows runners before this SEP can become `implemented`.
 
 ## Status
 
-This design is proposed. Nothing in this SEP is currently parsed or runnable.
+This design is accepted. The C runtime core exists: fibers, the Task
+executor with join scopes, cancellation and deadlock detection, and libuv
+timers. C harnesses in `tests/e2e/tasks/` cover it, including ASan runs.
+No Sigil program can use it yet. Codegen for async functions, the CLI's
+libuv linking, and the `std.io` and `std.net` natives are still missing.
 SEP-022 and SEP-023 own the language syntax and Task type; SEP-013 owns import
 resolution, and SEP-018 owns existing `Result` and `PipelineError` behavior.
 
