@@ -112,7 +112,10 @@ class FunctionsCodegenMixin:
         target = self._loop_targets[-1][1 if kind == "break" else 0]
         cleanup_snapshot = self._loop_targets[-1][2]
         active_handler = getattr(self, "_active_try_handler", None)
-        if active_handler is None or active_handler.get("terminal_exits") is None:
+        # Only a finally between the exit and its target loop runs; a loop inside the try leaves it untouched.
+        while active_handler is not None and active_handler.get("terminal_exits") is None:
+            active_handler = active_handler.get("enclosing")
+        if active_handler is None or target_index >= active_handler.get("loop_depth", 0):
             self._release_superseded_finally_values(loop_depth=target_index)  # type: ignore[attr-defined]
             # The enclosing block drops the tracking: the paths that go on still own these values.
             self._release_tracked_since(cleanup_snapshot)

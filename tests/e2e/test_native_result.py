@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.e2e.native_harness import E2E_SKIP, run_program
+from tests.e2e.native_harness import E2E_SKIP, run_program, run_with_asan
 
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
@@ -154,6 +154,45 @@ def test_native_result_catch_runs_finally_before_continuing(tmp_path: Path) -> N
 
     assert result.returncode == 0, result.stderr
     assert result.stdout == "caught\nfinally\ntrue\n"
+
+
+def test_native_loop_exits_run_each_finally_once(tmp_path: Path) -> None:
+    # Coverage program: docs/examples/03-advanced/17-result-and-try.sl.
+    run_with_asan(
+        tmp_path,
+        """
+        fn fail(n: int32) -> Result[int32, string]:
+            if n > 0:
+                return Err('bad')
+            return Ok(n)
+
+        fn run() -> Result[None, string]:
+            for i in range(3):
+                try:
+                    try:
+                        let v = try fail(i)
+                        if v == 0:
+                            continue
+                    catch Err(e):
+                        break
+                finally:
+                    print(`outer {i}`)
+            let names: list[string] = [`a{1}`, `b{2}`]
+            for n in names:
+                try:
+                    let s = `x{n}`
+                    loop true:
+                        print(`y{s}`)
+                        break
+                finally:
+                    print(`finally {n}`)
+            return Ok(None)
+
+        fn main() -> None:
+            print(run() == Ok(None))
+        """,
+        "outer 0\nouter 1\nyxa1\nfinally a1\nyxb2\nfinally b2\ntrue\n",
+    )
 
 
 def test_native_result_unhandled_error_runs_finally_before_propagating(tmp_path: Path) -> None:

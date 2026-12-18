@@ -323,6 +323,50 @@ def test_codegen_supports_try_in_result_main() -> None:
     binding.parse_assembly(ir_text).verify()
 
 
+def test_codegen_loop_exit_inside_try_skips_finally() -> None:
+    """A break or continue whose loop is inside the try leaves the try alone.
+
+    Coverage program: docs/examples/03-advanced/17-result-and-try.sl.
+    """
+    ir_text = generate(
+        """
+        fn main() -> None:
+            try:
+                for i in range(3):
+                    if i == 0:
+                        continue
+                    break
+            finally:
+                print('finally')
+        """
+    )
+
+    binding.parse_assembly(ir_text).verify()
+    assert "try_break_finally" not in ir_text
+    assert "try_continue_finally" not in ir_text
+
+
+def test_codegen_loop_exit_through_try_without_finally_runs_outer_finally() -> None:
+    """An exit that leaves a try/finally runs it, even from a nested try without one."""
+    ir_text = generate(
+        """
+        fn run() -> Result[int32, string]:
+            for i in range(3):
+                try:
+                    try:
+                        break
+                    catch Err(error):
+                        print(error)
+                finally:
+                    print('finally')
+            return Ok(0)
+        """
+    )
+
+    binding.parse_assembly(ir_text).verify()
+    assert "try_break_finally" in ir_text
+
+
 def test_codegen_recovers_try_error_in_catch_handler() -> None:
     ir_text = generate(
         """
