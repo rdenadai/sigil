@@ -356,42 +356,12 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
     def _visit_FunctionDeclaration(self, node: ASTNode) -> None:
         if self._function_return_types:
             self._register_local_function(node)
-        saved_state = (
-            self.current_scope,
-            self._current_effects,
-            self._effect_clauses,
-            self._current_function_name,
-            self._main_returns_status,
-            self._constructor_initialized_fields,
-            self._constructor_assigned_fields,
-            self._constructor_explicit_fields,
-            self._loop_depth,
-        )
-        saved_return_types = self._function_return_types.copy()
-        saved_type_parameters = self._type_parameters.copy()
-        saved_inferred_effects = self._inferred_effects.copy()
         previous_finally = self._in_finally
         previous_handlers = self._effect_handlers
         self._effect_handlers = []
         self._in_finally = False
         try:
             self._visit_function_body(node)
-        except Exception:
-            (
-                self.current_scope,
-                self._current_effects,
-                self._effect_clauses,
-                self._current_function_name,
-                self._main_returns_status,
-                self._constructor_initialized_fields,
-                self._constructor_assigned_fields,
-                self._constructor_explicit_fields,
-                self._loop_depth,
-            ) = saved_state
-            self._function_return_types = saved_return_types
-            self._type_parameters = saved_type_parameters
-            self._inferred_effects = saved_inferred_effects
-            raise
         finally:
             self._effect_handlers = previous_handlers
             self._in_finally = previous_finally
@@ -446,8 +416,39 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
         writes: dict[int, tuple[VariableSymbol, int | None]] = {}
         self._function_integer_snapshot = (self.current_scope, writes)
         self._function_body_stack.append(node)
+        # An error in the header leaves the body's scope and stacks pushed; later declarations must not see them.
+        saved_state = (
+            self.current_scope,
+            self._current_effects,
+            self._effect_clauses,
+            self._current_function_name,
+            self._main_returns_status,
+            self._constructor_initialized_fields,
+            self._constructor_assigned_fields,
+            self._constructor_explicit_fields,
+            self._loop_depth,
+        )
+        saved_return_types = self._function_return_types.copy()
+        saved_type_parameters = self._type_parameters.copy()
+        saved_inferred_effects = self._inferred_effects.copy()
         try:
             self._analyze_function_body(node)
+        except Exception:
+            (
+                self.current_scope,
+                self._current_effects,
+                self._effect_clauses,
+                self._current_function_name,
+                self._main_returns_status,
+                self._constructor_initialized_fields,
+                self._constructor_assigned_fields,
+                self._constructor_explicit_fields,
+                self._loop_depth,
+            ) = saved_state
+            self._function_return_types = saved_return_types
+            self._type_parameters = saved_type_parameters
+            self._inferred_effects = saved_inferred_effects
+            raise
         finally:
             self._function_body_stack.pop()
             self._function_integer_snapshot = previous_snapshot

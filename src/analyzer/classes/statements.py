@@ -29,43 +29,47 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
         previous_scope = self.current_scope
         class_symbol.bases = tuple(node.metadata.get("bases", ()))
         class_symbol.is_abstract = bool(node.metadata.get("is_abstract", False))
+        saved_type_parameters = self._type_parameters.copy()
         self._class_stack.append(class_symbol)
         self._enter_scope()
         self._push_type_parameters(class_symbol.type_parameters)
-        for base_type in class_symbol.base_types:
-            if not isinstance(base_type, GenericType) or any(
-                isinstance(argument, TypeParameterType) for argument in base_type.arguments
-            ):
-                continue
-            base_symbol = self.current_scope.lookup(base_type.base.name)
-            if isinstance(base_symbol, ClassSymbol):
-                self._validate_type_parameter_bounds(
-                    base_symbol,
-                    dict(zip(base_symbol.type_parameters, base_type.arguments, strict=True)),
-                    node,
+        # A method error leaves the class: later declarations must not run inside its scope.
+        try:
+            for base_type in class_symbol.base_types:
+                if not isinstance(base_type, GenericType) or any(
+                    isinstance(argument, TypeParameterType) for argument in base_type.arguments
+                ):
+                    continue
+                base_symbol = self.current_scope.lookup(base_type.base.name)
+                if isinstance(base_symbol, ClassSymbol):
+                    self._validate_type_parameter_bounds(
+                        base_symbol,
+                        dict(zip(base_symbol.type_parameters, base_type.arguments, strict=True)),
+                        node,
+                    )
+            for name in class_symbol.type_parameters:
+                self.current_scope.define(name, VariableSymbol(name, self._lookup_type_parameter(name)))
+            self_type = (
+                GenericType(
+                    class_symbol.type,
+                    tuple(
+                        self._lookup_type_parameter(name) or TypeParameterType(name)
+                        for name in class_symbol.type_parameters
+                    ),
                 )
-        for name in class_symbol.type_parameters:
-            self.current_scope.define(name, VariableSymbol(name, self._lookup_type_parameter(name)))
-        self_type = (
-            GenericType(
-                class_symbol.type,
-                tuple(
-                    self._lookup_type_parameter(name) or TypeParameterType(name)
-                    for name in class_symbol.type_parameters
-                ),
+                if class_symbol.type_parameters
+                else class_symbol.type
             )
-            if class_symbol.type_parameters
-            else class_symbol.type
-        )
-        self.current_scope.define("self", VariableSymbol("self", self_type, is_mutable=True, is_initialized=True))
-        for member in node.children:
-            if member.type == ASTType.CLASS_ATTRIBUTE:
-                self._visit_ClassAttribute(member, class_symbol)
-            elif member.type == ASTType.CLASS_METHOD:
-                self._visit_ClassMethod(member, class_symbol)
-        self._leave_scope(previous_scope)
-        self._pop_type_parameters()
-        self._class_stack.pop()
+            self.current_scope.define("self", VariableSymbol("self", self_type, is_mutable=True, is_initialized=True))
+            for member in node.children:
+                if member.type == ASTType.CLASS_ATTRIBUTE:
+                    self._visit_ClassAttribute(member, class_symbol)
+                elif member.type == ASTType.CLASS_METHOD:
+                    self._visit_ClassMethod(member, class_symbol)
+        finally:
+            self._leave_scope(previous_scope)
+            self._type_parameters = saved_type_parameters
+            self._class_stack.pop()
         self._record_type(node, class_symbol.type)
 
     def _visit_ProtocolDeclaration(self, node: ASTNode) -> None:

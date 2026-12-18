@@ -797,3 +797,43 @@ def test_constructor_class_pattern_rejects_reassigned_self_receiver() -> None:
         self.value = value
 """)
     assert any("read before constructor initialization" in str(item) for item in error.value.exceptions)
+
+
+@pytest.mark.parametrize(
+    "rest",
+    [
+        "fn main() -> None:\n    print(1)\n",
+        "fn new() -> int32:\n    return 1\n\nfn main() -> None:\n    print(new())\n",
+        "fn helper[T](value: T) -> T:\n    return value\n\nfn main() -> None:\n    print(helper(1))\n",
+    ],
+)
+def test_constructor_header_error_does_not_leak_into_later_declarations(rest: str) -> None:
+    # docs/examples/02-intermediate/16-implicit-self-and-positional-super.sl
+    source = (
+        "class Base:\n    v: int32\n    fn new(v: int32):\n        self.v = v\n\n"
+        "class Derived(Base):\n    fn new(v: int32):\n        print(v)\n\n" + rest
+    )
+
+    with pytest.raises(ExceptionGroup) as error:
+        analyze(source)
+
+    assert [str(item) for item in error.value.exceptions] == [
+        "SemanticError: Constructor must call super(...) for required parent field 'v' at line 7, column 5"
+    ]
+
+
+def test_class_error_does_not_leave_self_in_scope() -> None:
+    # docs/examples/02-intermediate/16-implicit-self-and-positional-super.sl
+    source = (
+        "class Base:\n    v: int32\n    fn new(v: int32):\n        self.v = v\n\n"
+        "class Derived(Base):\n    fn new(v: int32):\n        print(v)\n\n"
+        "fn main() -> None:\n    print(self)\n"
+    )
+
+    with pytest.raises(ExceptionGroup) as error:
+        analyze(source)
+
+    assert [item.message for item in error.value.exceptions] == [
+        "Constructor must call super(...) for required parent field 'v'",
+        "Undefined variable 'self'",
+    ]
