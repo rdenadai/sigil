@@ -1,0 +1,132 @@
+"""Row types passed, stored, returned and compared as records behind anonymous protocols."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from tests.e2e.native_harness import E2E_SKIP, run_with_asan
+
+# Coverage: docs/examples/03-advanced/16c-row-types.sl
+pytestmark = [pytest.mark.e2e, E2E_SKIP]
+
+
+def test_rows_hold_records_with_managed_fields_in_every_allowed_position(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """record Tag:
+    label: string
+
+record Item[T]:
+    name: string
+    value: T
+
+record Person:
+    name: string
+    tags: list[string]
+    owner: Tag
+    age: int32 = 1
+
+fn names(items: list[{ name: string, ... }]) -> string:
+    let text: string = ''
+    for item in items:
+        text := `{text}{item.name},`
+    return text
+
+fn tagged(value: { owner: Tag, tags: list[string], ... }) -> string:
+    return `{value.owner.label}:{len(value.tags)}`
+
+fn first(items: list[{ name: string, ... }]) -> Option[{ name: string, ... }]:
+    for item in items:
+        return item
+    return None
+
+fn display(value: { name: string, ... }) -> string:
+    return value.name
+
+fn exact(value: { label: string }) -> string:
+    return value.label
+
+fn main() -> None:
+    let person = Person { name: `Ana`, tags: [`a`, 'b'], owner: Tag { label: `t` } }
+    let item = Item[int32] { name: 'box', value: 3 }
+    print(names([person, item]))
+    print(tagged(person))
+    print(first([item, person])?.name ?? 'none')
+    let maybe: Option[{ name: string, ... }] = person
+    print(maybe?.name ?? 'none')
+    let pair: tuple[{ name: string, ... }, int32] = (item, 1)
+    let (named, count) = pair
+    print(`{named.name}{count}`)
+    let render: Callable[{ name: string, ... }, string] = display
+    print(render(person))
+    let lookup: map[string, { name: string, ... }] = {'p': person}
+    print(lookup.get('p', item).name)
+    let unique: set[{ name: string, ... }] = {person, person, item}
+    print(len(unique))
+    let fixed: array[{ name: string, ... }, 2] = ![person, item]
+    for entry in fixed:
+        print(entry.name)
+    print(exact(Tag { label: `x` }))
+""",
+        "Ana,box,\nt:2\nbox\nAna\nbox1\nAna\nAna\n2\nAna\nbox\nx\n",
+    )
+
+
+def test_row_tails_return_the_callers_record_from_functions_and_methods(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """record Person:
+    name: string
+    email: string
+
+class Shelf:
+    pub count: int32 = 0
+    fn label[R: row](self, item: { name: string, ...R }) -> { name: string, ...R }:
+        self.count := self.count + 1
+        return item
+
+fn keep[R: row](value: { name: string, ...R }) -> { name: string, ...R }:
+    print(value.name)
+    return value
+
+fn main() -> None:
+    let person: Person = keep(Person { name: `Ana`, email: `a@x` })
+    print(person.email)
+    let shelf = Shelf()
+    let back: Person = shelf.label(person)
+    print(back.email)
+    print(shelf.count)
+    fn inner[R: row](value: { email: string, ...R }) -> { email: string, ...R }:
+        return value
+    print(inner(person).name)
+""",
+        "Ana\na@x\na@x\n1\nAna\n",
+    )
+
+
+def test_row_values_compare_by_record_type_and_content(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """record Person:
+    name: string
+    age: int32
+
+record Pet:
+    name: string
+
+fn same(left: { name: string, ... }, right: { name: string, ... }) -> bool:
+    return left == right
+
+fn main() -> None:
+    let ana = Person { name: `Ana`, age: 30 }
+    print(same(ana, Person { name: 'Ana', age: 30 }))
+    print(same(ana, Person { name: 'Ana', age: 31 }))
+    print(same(ana, Pet { name: 'Ana' }))
+    let a: { name: string, ... } = ana
+    let b: { name: string, ... } = Pet { name: `Ana` }
+    print(a != b)
+""",
+        "true\nfalse\nfalse\ntrue\n",
+    )

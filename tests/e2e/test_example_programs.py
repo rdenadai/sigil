@@ -56,8 +56,7 @@ EXPECTED_EXIT_CODES = {
 EXPECTED_OUTPUTS = {
     "01-basics/05-strings-and-interpolation.sl": "Hello, Ana!\ncount=3, doubled=6\n🙂\n3\né\n",
     "01-basics/05b-string-methods.sl": (
-        "[São Paulo, Recife, Olinda]\ntrue\nfalse\ntrue\n4\n-1\n"
-        "Olinda > Recife > São Paulo\nSão Paulo/Recife/Olinda\n"
+        "[São Paulo, Recife, Olinda]\ntrue\nfalse\ntrue\n4\n-1\nOlinda > Recife > São Paulo\nSão Paulo/Recife/Olinda\n"
     ),
     "01-basics/07-functions.sl": "42\n",
     "01-basics/06-control-flow.sl": (
@@ -89,6 +88,7 @@ EXPECTED_OUTPUTS = {
         "zero\nnegative -4\nint 7\nempty text\ntext hi\norigin home\npoint 3\nlist from a, 2 more\nempty list\n"
         "sensor 9\n0\n4\n2\nnothing\nnumber 12\ntext done\nwarm!\ntrue\n"
     ),
+    "03-advanced/16c-row-types.sl": "Hello Ana\nHello Bia\nRex\nNext: Ana\n30\n<Ana><Rex>\ntrue\nfalse\n",
     "03-advanced/17-result-and-try.sl": (
         "quantity: 3\nerror: quantity must be positive\nerror: no room for a spare item\n"
         "finished\nquantity: 2\nfinished\nquantity: 0\n"
