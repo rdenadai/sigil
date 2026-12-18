@@ -192,3 +192,69 @@ fn main() -> None:
 """,
         "Ana\n2\nAna\n",
     )
+
+
+def test_row_values_survive_multi_shot_resume_and_abort(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """record Person:
+    name: string
+    age: int32
+
+record Pet:
+    name: string
+
+class User:
+    name: string = 'x'
+
+protocol Named:
+    name: string
+
+effect Choice:
+    fn pick() -> int32:
+        ...
+
+effect Stop:
+    fn stop() -> int32:
+        ...
+
+fn greet(v: { name: string, ... }) -> int32:
+    return len(v.name)
+
+fn keep[R: row](v: { name: string, ...R }) -> { name: string, ...R }:
+    return v
+
+fn choose(p: Person) -> int32 & {Choice}:
+    let r: { name: string, ... } = p
+    let n: int32 = perform Choice.pick()
+    let items: list[{ name: string, ... }] = [p, r]
+    let named: Named = p
+    let q: Person = keep(p)
+    return n + greet(p) + greet(r) + len(items) + q.age + len(named.name)
+
+fn guarded(p: Person) -> int32 & {Choice, Stop}:
+    let r: { name: string, ... } = p
+    let n: int32 = perform Choice.pick()
+    let named: Named = p
+    let s: int32 = perform Stop.stop()
+    return n + greet(r) + len(named.name) + s
+
+fn main() -> None:
+    let p = Person { name: `Ana`, age: 1 }
+    let total: int32 = handle choose(p):
+        effect Choice.pick():
+            let first: int32 = resume 1
+            let second: int32 = resume 2
+            return first + second
+    print(total)
+    let stopped: int32 = handle guarded(p):
+        effect Choice.pick():
+            let first: int32 = resume 1
+            let second: int32 = resume 2
+            return first + second
+        effect Stop.stop() => abort 7
+    print(stopped)
+    print(p.name)
+""",
+        "27\n7\nAna\n",
+    )

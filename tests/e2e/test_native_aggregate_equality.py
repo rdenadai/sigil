@@ -181,3 +181,60 @@ fn main() -> None:
 """,
         "true\nfalse\nfalse\ntrue\ntrue\nfalse\nfalse\ntrue\nfalse\n3\n",
     )
+
+
+# Coverage: docs/examples/03-advanced/16-protocols.sl
+def test_protocol_values_of_different_classes_and_nested_records(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """record Person:
+    name: string
+    age: int32
+
+record Pet:
+    name: string
+
+class User:
+    name: string = 'x'
+
+protocol Named:
+    name: string
+
+class Dog:
+    name: string = 'd'
+    weight: float64 = 2.5
+
+record Nan:
+    name: string
+    v: float64
+
+record Many:
+    name: string
+    tags: list[string]
+    inner: Pet
+
+fn main() -> None:
+    let u: Named = User()
+    let d: Named = Dog()
+    print(u == d)
+    print(d == u)
+    let s: set[Named] = {u, d, u}
+    print(len(s))
+    let z: float64 = 0.0
+    let n: float64 = z / z
+    let a: { name: string, ... } = Nan { name: 'n', v: n }
+    let b: { name: string, ... } = Nan { name: 'n', v: n }
+    print(a == b)
+    print(a == a)
+    let m1: Named = Many { name: 'm', tags: ['x'], inner: Pet { name: 'p' } }
+    let m2: Named = Many { name: 'm', tags: ['x'], inner: Pet { name: 'p' } }
+    let m3: Named = Many { name: 'm', tags: ['y'], inner: Pet { name: 'p' } }
+    print(m1 == m2)
+    print(m1 == m3)
+    let ms: set[Named] = {m1, m2, m3}
+    print(len(ms))
+    let mp: map[Named, int32] = {m1: 1, m2: 2}
+    print(len(mp))
+""",
+        "false\nfalse\n2\nfalse\nfalse\ntrue\nfalse\n2\n1\n",
+    )
