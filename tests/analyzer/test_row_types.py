@@ -160,6 +160,12 @@ fn main() -> None:
             id="union",
         ),
         pytest.param(
+            "record Pet:\n    name: string\n\nfn g(s: Union[Person, Pet]) -> None:\n    let r: Option[{ name: string, ... }] = s\n",
+            "E0301",
+            "it is a union",
+            id="optionunion",
+        ),
+        pytest.param(
             "fn g(p: { name: string, age: int32, ... }) -> None:\n    let q: { name: string, ... } = p\n",
             "E0301",
             "it is another row",

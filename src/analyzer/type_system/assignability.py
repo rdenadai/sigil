@@ -161,10 +161,11 @@ class AssignabilityMixin:
                 except SemanticError:
                     continue
             return False
-        if isinstance(value, UnionType):
-            return all(self._is_assignable(target, member, node) for member in value.members)
+        # Before the union fan-out, so a union source is rejected as it is for a bare row.
         if isinstance(target, OptionType) and is_row_type(target.inner) and value != NONE:
             return self._is_assignable(target.inner, value, node)
+        if isinstance(value, UnionType):
+            return all(self._is_assignable(target, member, node) for member in value.members)
         return can_assign(target, value)
 
     def _validate_hashable_key(self: Any, semantic_type: SemanticType, node: ASTNode | None = None) -> None:
