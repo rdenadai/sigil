@@ -167,18 +167,18 @@ class ClauseMatchCPSCodegenMixin(ClauseMatchValueCPSCodegenMixin):
             arguments = []
             for capture, capture_type in captures:
                 argument = ASTNode(ASTType.IDENTIFIER, capture)
-                self._synthetic_node_types[id(argument)] = capture_type
+                self._synthetic_node_types[self._keep_synthetic_node(argument)] = capture_type
                 arguments.append(argument)
             call = ASTNode(
                 ASTType.CALL_EXPRESSION, name, arguments, metadata={"resolved_symbol": FunctionSymbol(name, signature)}
             )
-            self._synthetic_node_types[id(call)] = kind
+            self._synthetic_node_types[self._keep_synthetic_node(call)] = kind
             return call
         children = [self._cps_clause_guard_safe_call(child) for child in node.children]
         if all(child is original for child, original in zip(children, node.children, strict=True)):
             return node
         rewritten = ASTNode(node.type, node.value, children, node.token, dict(node.metadata))
-        self._synthetic_node_types[id(rewritten)] = self._node_semantic_type(node)
+        self._synthetic_node_types[self._keep_synthetic_node(rewritten)] = self._node_semantic_type(node)
         return rewritten
 
     def _cps_clause_guard_stages(self, condition, selected, rejected, name):
@@ -199,8 +199,8 @@ class ClauseMatchCPSCodegenMixin(ClauseMatchValueCPSCodegenMixin):
             condition = self._cps_clause_guard_safe_call(condition)
             binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [condition])
             reference = ASTNode(ASTType.IDENTIFIER, name, token=condition.token)
-            self._synthetic_node_types[id(binding)] = BOOL
-            self._synthetic_node_types[id(reference)] = BOOL
+            self._synthetic_node_types[self._keep_synthetic_node(binding)] = BOOL
+            self._synthetic_node_types[self._keep_synthetic_node(reference)] = BOOL
             staged = self._cps_normalize_statement(binding, name) or [binding]
             return [*staged, *self._cps_clause_guard_stages(reference, selected, rejected, name)]
         return [
@@ -242,8 +242,10 @@ class ClauseMatchCPSCodegenMixin(ClauseMatchValueCPSCodegenMixin):
                 name = f".sigil.effect.clause.subject.{len(self._synthetic_node_types)}"
                 binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [subject], subject.token)
                 subject = ASTNode(ASTType.IDENTIFIER, name, token=subject.token)
-                self._synthetic_node_types[id(binding)] = self._synthetic_node_types[id(subject)] = kind
-                self._analysis["node_types"][id(subject)] = kind
+                self._synthetic_node_types[self._keep_synthetic_node(binding)] = self._synthetic_node_types[
+                    self._keep_synthetic_node(subject)
+                ] = kind
+                self._analysis["node_types"][self._keep_synthetic_node(subject)] = kind
                 lowered.append(binding)
             lowered.extend(self._cps_clause_match_branches(subject, matched.children, returned))
         return lowered
@@ -259,7 +261,7 @@ class ClauseMatchCPSCodegenMixin(ClauseMatchValueCPSCodegenMixin):
                 return body
             condition = guard
         else:
-            self._synthetic_node_types[id(pattern)] = self._node_semantic_type(subject)
+            self._synthetic_node_types[self._keep_synthetic_node(pattern)] = self._node_semantic_type(subject)
             equality = ASTNode(ASTType.LOGICAL_EXPRESSION, TokenOperator.EQUAL_EQUAL, [subject, pattern], pattern.token)
             condition = self._cps_clause_boolean(equality)
             if guard is not None:
@@ -274,7 +276,9 @@ class ClauseMatchCPSCodegenMixin(ClauseMatchValueCPSCodegenMixin):
         return [ASTNode(ASTType.CONDITIONAL_STATEMENT, children=[taken, skipped], token=arms[0].token)]
 
     def _cps_clause_boolean(self, node):
-        self._synthetic_node_types[id(node)] = self._analysis["node_types"][id(node)] = BOOL
+        self._synthetic_node_types[self._keep_synthetic_node(node)] = self._analysis["node_types"][
+            self._keep_synthetic_node(node)
+        ] = BOOL
         return node
 
     def _cps_clause_flow_supported(self, clause, signature):
@@ -449,7 +453,7 @@ class ClauseMatchCPSCodegenMixin(ClauseMatchValueCPSCodegenMixin):
             self._locals[subject_name] = subject_slot
             self._local_semantic_types[subject_name] = subject_type
             subject_node = ASTNode(ASTType.IDENTIFIER, subject_name, token=matched.value.token)
-            self._synthetic_node_types[id(subject_node)] = subject_type
+            self._synthetic_node_types[self._keep_synthetic_node(subject_node)] = subject_type
         result_slot = self._entry_alloca(runner.function_type.return_type, "clause.match.result")
         merge = self._builder.function.append_basic_block("clause_match_merge")
         for index, arm in enumerate(matched.children):
@@ -520,7 +524,7 @@ class ClauseMatchCPSCodegenMixin(ClauseMatchValueCPSCodegenMixin):
                     ASTDeclaration(f".sigil.effect.clause.arm.{len(self.module.globals)}", None),
                     [action],
                 )
-                self._synthetic_node_types[id(binding)] = self._node_semantic_type(action)
+                self._synthetic_node_types[self._keep_synthetic_node(binding)] = self._node_semantic_type(action)
                 action = binding
             steps = steps or [action]
             if len(arm.children) == 3:

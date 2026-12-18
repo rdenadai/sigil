@@ -388,7 +388,7 @@ class EffectDispatchCodegenMixin:
                     children=[computation, *node.children[1:]],
                     token=node.token,
                 )
-                self._synthetic_node_types[id(handled)] = result_type
+                self._synthetic_node_types[self._keep_synthetic_node(handled)] = result_type  # type: ignore[attr-defined]
             try:
                 lowered = self._compose_callable_suffix(source, lambda_suffix) if origin is not None else source
                 try:

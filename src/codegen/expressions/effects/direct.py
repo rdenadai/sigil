@@ -58,7 +58,7 @@ class DirectEffectCodegenMixin:
                 )
             if supported:
                 handled = ASTNode(ASTType.HANDLE_EXPRESSION, children=[performed, *node.children[1:]], token=node.token)
-                self._synthetic_node_types[id(handled)] = self._node_semantic_type(node)
+                self._synthetic_node_types[self._keep_synthetic_node(handled)] = self._node_semantic_type(node)
                 return self._emit_direct_perform_handle(handled, expected_type)
         return None
 

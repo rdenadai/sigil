@@ -115,6 +115,7 @@ class CodegenBase:
         self._test_mode = test_mode
         self._module_initializing = False
         self._synthetic_node_types: dict[int, object] = {}
+        self._synthetic_nodes: list[ASTNode] = []
         self._type_substitutions: dict[str, SemanticType] = {}
         self.module = ir.Module(name="sigil", context=ir.Context())
 
@@ -532,6 +533,11 @@ class CodegenBase:
         if self._generic_specialization_index is None:
             self._generic_specialization_index = self._specializations.collect_generic_function_specializations()
         return self._generic_specialization_index
+
+    def _keep_synthetic_node(self, node: ASTNode) -> int:
+        """Return the id() key for a node typed during codegen, keeping it alive so the id is never reused."""
+        self._synthetic_nodes.append(node)
+        return id(node)
 
     def _register_generic_specialization(
         self, name: str, arguments: tuple[object, ...], signature: FunctionType

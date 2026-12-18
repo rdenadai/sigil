@@ -115,7 +115,7 @@ class UnionNarrowingCodegenMixin(UnionMatchCodegenMixin):
 
     def _declared_read(self: Any, node: ASTNode, symbol: NarrowedSymbol, declared: SemanticType) -> ASTNode:
         read = ASTNode(ASTType.IDENTIFIER, node.value, token=node.token, metadata={"resolved_symbol": symbol.original})
-        self._synthetic_node_types[id(read)] = declared
+        self._synthetic_node_types[self._keep_synthetic_node(read)] = declared
         return read
 
     def _emit_narrowed_read(

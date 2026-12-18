@@ -60,8 +60,8 @@ class OperandCPSCodegenMixin(StatementCPSCodegenMixin):
             identifier = ASTNode(ASTType.IDENTIFIER, name, token=argument.token)
             binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [argument], argument.token)
             for item in (identifier, binding):
-                self._synthetic_node_types[id(item)] = kind
-                self._analysis["node_types"][id(item)] = kind
+                self._synthetic_node_types[self._keep_synthetic_node(item)] = kind
+                self._analysis["node_types"][self._keep_synthetic_node(item)] = kind
             stages.extend(self._cps_normalize_statement(binding, f"{position}.argument.{index}") or [binding])
             arguments.append(identifier)
         rebuilt = ASTNode(call.type, call.value, arguments, call.token, dict(call.metadata))
@@ -72,8 +72,8 @@ class OperandCPSCodegenMixin(StatementCPSCodegenMixin):
         if member:
             rebuilt = ASTNode(statement.type, statement.value, [rebuilt], statement.token, dict(statement.metadata))
         for node, source in ((rebuilt, statement), *(((rebuilt.children[0], call),) if member else ())):
-            self._synthetic_node_types[id(node)] = self._node_semantic_type(source)
-            self._analysis["node_types"][id(node)] = self._node_semantic_type(source)
+            self._synthetic_node_types[self._keep_synthetic_node(node)] = self._node_semantic_type(source)
+            self._analysis["node_types"][self._keep_synthetic_node(node)] = self._node_semantic_type(source)
         return [*stages, rebuilt]
 
     def _cps_normalized_operands(self, expression):

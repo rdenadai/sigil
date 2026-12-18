@@ -43,7 +43,7 @@ class EffectsCodegenMixin(
             suffix.token,
             dict(suffix.metadata),
         )
-        self._synthetic_node_types[id(expression)] = self._node_semantic_type(suffix)
+        self._synthetic_node_types[self._keep_synthetic_node(expression)] = self._node_semantic_type(suffix)  # type: ignore[attr-defined]
         returned = ASTNode(ASTType.RETURN_STATEMENT, children=[expression], token=source.children[-1].token)
         return ASTNode(ASTType.FUNCTION_DECLARATION, source.value, [*source.children[:-1], returned], source.token)
 
@@ -112,7 +112,7 @@ class EffectsCodegenMixin(
             metadata={"resolved_symbol": argument.metadata.get("resolved_symbol")},
         )
         forwarded = ASTNode(ASTType.HANDLE_EXPRESSION, children=[operation, *node.children[1:]], token=node.token)
-        self._synthetic_node_types[id(forwarded)] = self._node_semantic_type(node)
+        self._synthetic_node_types[self._keep_synthetic_node(forwarded)] = self._node_semantic_type(node)  # type: ignore[attr-defined]
         direct_source = self._effect_source(operation)
         if direct_source is not None and self._function_has_perform(direct_source):
             return self._emit_suspended_function_handle(forwarded, self._compose_callable_suffix(direct_source, suffix))
@@ -366,7 +366,7 @@ class EffectsCodegenMixin(
         if all(child is original for child, original in zip(children, node.children, strict=True)):
             return node
         cloned = ASTNode(node.type, node.value, children, node.token, dict(node.metadata))
-        self._synthetic_node_types[id(cloned)] = self._node_semantic_type(node)
+        self._synthetic_node_types[self._keep_synthetic_node(cloned)] = self._node_semantic_type(node)  # type: ignore[attr-defined]
         return cloned
 
     def _suspended_return(self, node: ASTNode):
@@ -627,7 +627,9 @@ class EffectsCodegenMixin(
                             replacement = ASTNode(
                                 ASTType.IDENTIFIER, called.value.params[position].name, token=right.token
                             )
-                            self._synthetic_node_types[id(replacement)] = self._node_semantic_type(right)
+                            self._synthetic_node_types[self._keep_synthetic_node(replacement)] = (  # type: ignore[attr-defined]
+                                self._node_semantic_type(right)
+                            )
                             suffix = ASTNode(
                                 suffix.type,
                                 suffix.value,
@@ -635,7 +637,9 @@ class EffectsCodegenMixin(
                                 suffix.token,
                                 dict(suffix.metadata),
                             )
-                            self._synthetic_node_types[id(suffix)] = self._node_semantic_type(returned)
+                            self._synthetic_node_types[self._keep_synthetic_node(suffix)] = self._node_semantic_type(  # type: ignore[attr-defined]
+                                returned
+                            )
                             mapped = True
                     if (
                         suffix.value not in {"+", "-", "*"}
@@ -672,7 +676,7 @@ class EffectsCodegenMixin(
                 forwarded = ASTNode(
                     ASTType.HANDLE_EXPRESSION, children=[forwarded_call, *node.children[1:]], token=node.token
                 )
-                self._synthetic_node_types[id(forwarded)] = self._node_semantic_type(node)
+                self._synthetic_node_types[self._keep_synthetic_node(forwarded)] = self._node_semantic_type(node)  # type: ignore[attr-defined]
                 return self._emit_suspended_function_handle(forwarded, self._compose_callable_suffix(called, suffix))
         if len(source.children) == 1 and source.children[0].type == ASTType.CONDITIONAL_STATEMENT:
             return self._emit_conditional_effect_handle(node, source)

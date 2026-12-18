@@ -494,8 +494,8 @@ class JunctionMethodCallsCodegenMixin(JunctionFieldCallsCodegenMixin):
                 receiver_name: self._builder.bitcast(receiver_address, self._llvm_type(receiver_type).as_pointer())
             }
             self._local_semantic_types = {receiver_name: receiver_type}
-            self._analysis["node_types"][id(access)] = result_type
-            self._analysis["node_types"][id(call)] = result_type
+            self._analysis["node_types"][self._keep_synthetic_node(access)] = result_type  # type: ignore[attr-defined]
+            self._analysis["node_types"][self._keep_synthetic_node(call)] = result_type  # type: ignore[attr-defined]
             for position, argument in enumerate(arguments):
                 runtime_index = runtime_order.index(position + 1)
                 semantic_type = runtime_types[runtime_index]
@@ -506,7 +506,7 @@ class JunctionMethodCallsCodegenMixin(JunctionFieldCallsCodegenMixin):
                     address, self._llvm_type(semantic_type).as_pointer()
                 )
                 self._local_semantic_types[str(argument.value)] = semantic_type
-                self._analysis["node_types"][id(argument)] = semantic_type
+                self._analysis["node_types"][self._keep_synthetic_node(argument)] = semantic_type  # type: ignore[attr-defined]
             value = self._emit_member_access(access)
             output_type = ir.IntType(8) if result_type == NONE else self._llvm_type(result_type)
             if result_type == NONE:
@@ -552,7 +552,7 @@ class JunctionMethodCallsCodegenMixin(JunctionFieldCallsCodegenMixin):
         previous_builder = self._builder
         previous_locals = self._locals
         previous_types = self._local_semantic_types
-        self._analysis["node_types"][id(synthetic)] = output_type
+        self._analysis["node_types"][self._keep_synthetic_node(synthetic)] = output_type  # type: ignore[attr-defined]
         try:
             self._builder = ir.IRBuilder(callback.append_basic_block("entry"))
             address = self._builder.load(callback.args[0])
@@ -608,8 +608,8 @@ class JunctionMethodCallsCodegenMixin(JunctionFieldCallsCodegenMixin):
             children=[synthetic_call],
             metadata={"junction_member_plan": plan},
         )
-        self._analysis["node_types"][id(synthetic)] = output_type
-        self._analysis["node_types"][id(synthetic_call)] = output_type
+        self._analysis["node_types"][self._keep_synthetic_node(synthetic)] = output_type  # type: ignore[attr-defined]
+        self._analysis["node_types"][self._keep_synthetic_node(synthetic_call)] = output_type  # type: ignore[attr-defined]
         try:
             self._builder = ir.IRBuilder(callback.append_basic_block("entry"))
             address = self._builder.load(callback.args[0])
@@ -637,7 +637,7 @@ class JunctionMethodCallsCodegenMixin(JunctionFieldCallsCodegenMixin):
                     value_address, self._llvm_type(semantic_type).as_pointer()
                 )
                 self._local_semantic_types[str(argument.value)] = semantic_type
-                self._analysis["node_types"][id(argument)] = semantic_type
+                self._analysis["node_types"][self._keep_synthetic_node(argument)] = semantic_type  # type: ignore[attr-defined]
             value = self._emit_junction_member_call(synthetic)
             if temporary_receiver is not None:
                 self._release_managed(temporary_receiver, receiver_type)

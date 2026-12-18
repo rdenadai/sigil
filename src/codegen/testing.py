@@ -40,10 +40,10 @@ class TestingCodegenMixin:
             self._builder.store(value, slot)
             self._locals[name] = slot
             operand = ASTNode(ASTType.IDENTIFIER, name, token=comparison.children[index].token)
-            self._synthetic_node_types[id(operand)] = kind
+            self._synthetic_node_types[self._keep_synthetic_node(operand)] = kind
             operands.append(operand)
         check = ASTNode(ASTType.LOGICAL_EXPRESSION, comparison.value, operands, comparison.token)
-        self._synthetic_node_types[id(check)] = BOOL
+        self._synthetic_node_types[self._keep_synthetic_node(check)] = BOOL
         passed = self._emit_expression(check)
         fail_block = self._builder.function.append_basic_block("assert_compare_fail")
         continue_block = self._builder.function.append_basic_block("assert_compare_continue")

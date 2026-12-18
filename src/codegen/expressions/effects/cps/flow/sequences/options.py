@@ -143,8 +143,8 @@ def _cps_coalesce_option(self, left):
     binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [left], left.token)
     reference = ASTNode(ASTType.IDENTIFIER, name, token=left.token)
     for item in (binding, reference):
-        self._synthetic_node_types[id(item)] = option_type
-        self._analysis["node_types"][id(item)] = option_type
+        self._synthetic_node_types[self._keep_synthetic_node(item)] = option_type
+        self._analysis["node_types"][self._keep_synthetic_node(item)] = option_type
     self._emit_declaration(binding)
     return self._builder.load(self._locals[name])
 
@@ -197,8 +197,8 @@ def _cps_coalesce_fallback_plan(self, template, fallback, position):
         and not self._handle_computation_is_pure(fallback)
     ):
         candidate = ASTNode(template.type, template.value, [fallback], template.token, dict(template.metadata))
-        self._synthetic_node_types[id(candidate)] = self._node_semantic_type(template)
-        self._analysis["node_types"][id(candidate)] = self._node_semantic_type(template)
+        self._synthetic_node_types[self._keep_synthetic_node(candidate)] = self._node_semantic_type(template)
+        self._analysis["node_types"][self._keep_synthetic_node(candidate)] = self._node_semantic_type(template)
         return True, self._cps_normalize_statement(candidate, position) or [candidate]
     performed = self._cps_performed_expression(fallback)
     if performed is None and self._cps_normalized_operands(fallback) is None:
@@ -206,8 +206,8 @@ def _cps_coalesce_fallback_plan(self, template, fallback, position):
     if performed is not None:
         return True, None
     candidate = ASTNode(template.type, template.value, [fallback], template.token, dict(template.metadata))
-    self._synthetic_node_types[id(candidate)] = self._node_semantic_type(template)
-    self._analysis["node_types"][id(candidate)] = self._node_semantic_type(template)
+    self._synthetic_node_types[self._keep_synthetic_node(candidate)] = self._node_semantic_type(template)
+    self._analysis["node_types"][self._keep_synthetic_node(candidate)] = self._node_semantic_type(template)
     statements = self._cps_normalize_statement(candidate, position)
     return statements is not None, statements
 
@@ -285,8 +285,8 @@ def _emit_coalesce_binding(
     self._builder.position_at_end(none)
     if fallback_statements is None:
         resumed = ASTNode(statement.type, statement.value, [fallback], statement.token, dict(statement.metadata))
-        self._synthetic_node_types[id(resumed)] = self._node_semantic_type(statement)
-        self._analysis["node_types"][id(resumed)] = self._node_semantic_type(statement)
+        self._synthetic_node_types[self._keep_synthetic_node(resumed)] = self._node_semantic_type(statement)
+        self._analysis["node_types"][self._keep_synthetic_node(resumed)] = self._node_semantic_type(statement)
         fallback_statements = [resumed]
     self._emit_cps_sequence(
         fallback_statements,
@@ -375,8 +375,8 @@ def _emit_safe_member(
     )
     receiver_ref = ASTNode(ASTType.IDENTIFIER, receiver_name, token=receiver.token)
     for item in (receiver_binding, receiver_ref):
-        self._synthetic_node_types[id(item)] = receiver_type
-        self._analysis["node_types"][id(item)] = receiver_type
+        self._synthetic_node_types[self._keep_synthetic_node(item)] = receiver_type
+        self._analysis["node_types"][self._keep_synthetic_node(item)] = receiver_type
     self._emit_declaration(receiver_binding)
     option = self._builder.load(self._locals[receiver_name])
     some = self._builder.function.append_basic_block("safe_effect_some")
@@ -420,8 +420,8 @@ def _emit_safe_member(
                 child.token,
                 {**child.metadata, "cps_pure_record": True},
             )
-            self._synthetic_node_types[id(child)] = self._node_semantic_type(original_child)
-            self._analysis["node_types"][id(child)] = self._node_semantic_type(original_child)
+            self._synthetic_node_types[self._keep_synthetic_node(child)] = self._node_semantic_type(original_child)
+            self._analysis["node_types"][self._keep_synthetic_node(child)] = self._node_semantic_type(original_child)
         if past_performs:
             replacement = child
         else:
@@ -434,8 +434,8 @@ def _emit_safe_member(
             )
             prefix_ref = ASTNode(ASTType.IDENTIFIER, prefix_name, token=child.token)
             for item in (prefix_binding, prefix_ref):
-                self._synthetic_node_types[id(item)] = self._node_semantic_type(child)
-                self._analysis["node_types"][id(item)] = self._node_semantic_type(child)
+                self._synthetic_node_types[self._keep_synthetic_node(item)] = self._node_semantic_type(child)
+                self._analysis["node_types"][self._keep_synthetic_node(item)] = self._node_semantic_type(child)
             if (
                 child.type != ASTType.PERFORM_EXPRESSION
                 and self._cps_effectful_call(child) is None
@@ -453,8 +453,8 @@ def _emit_safe_member(
                 past_performs = True
         if source.type in {ASTType.NAMED_ARGUMENT, ASTType.SPREAD_EXPRESSION}:
             replacement = ASTNode(source.type, source.value, [replacement], source.token, dict(source.metadata))
-            self._synthetic_node_types[id(replacement)] = self._node_semantic_type(source)
-            self._analysis["node_types"][id(replacement)] = self._node_semantic_type(source)
+            self._synthetic_node_types[self._keep_synthetic_node(replacement)] = self._node_semantic_type(source)
+            self._analysis["node_types"][self._keep_synthetic_node(replacement)] = self._node_semantic_type(source)
         arguments.append(replacement)
     call_metadata = dict(call.metadata)
     omitted = call_metadata.get("bound_argument_defaults", ())
@@ -521,8 +521,8 @@ def _emit_safe_member(
             )
             default_ref = ASTNode(ASTType.IDENTIFIER, default_name, token=default.token)
             for item in (default_binding, default_ref):
-                self._synthetic_node_types[id(item)] = self._node_semantic_type(default)
-                self._analysis["node_types"][id(item)] = self._node_semantic_type(default)
+                self._synthetic_node_types[self._keep_synthetic_node(item)] = self._node_semantic_type(default)
+                self._analysis["node_types"][self._keep_synthetic_node(item)] = self._node_semantic_type(default)
             if (
                 default.type != ASTType.PERFORM_EXPRESSION
                 and self._cps_effectful_call(default) is None
@@ -550,12 +550,12 @@ def _emit_safe_member(
             offset += 1
     call_metadata["bound_arguments"] = bound
     rewritten_call = ASTNode(call.type, call.value, arguments, call.token, call_metadata)
-    self._synthetic_node_types[id(rewritten_call)] = self._node_semantic_type(call)
-    self._analysis["node_types"][id(rewritten_call)] = self._node_semantic_type(call)
+    self._synthetic_node_types[self._keep_synthetic_node(rewritten_call)] = self._node_semantic_type(call)
+    self._analysis["node_types"][self._keep_synthetic_node(rewritten_call)] = self._node_semantic_type(call)
     access = expression.metadata["safe_member_access"]
     rewritten_access = ASTNode(access.type, access.value, [rewritten_call], access.token, dict(access.metadata))
-    self._synthetic_node_types[id(rewritten_access)] = self._node_semantic_type(access)
-    self._analysis["node_types"][id(rewritten_access)] = self._node_semantic_type(access)
+    self._synthetic_node_types[self._keep_synthetic_node(rewritten_access)] = self._node_semantic_type(access)
+    self._analysis["node_types"][self._keep_synthetic_node(rewritten_access)] = self._node_semantic_type(access)
     rewritten = ASTNode(
         expression.type,
         expression.value,
@@ -563,8 +563,8 @@ def _emit_safe_member(
         expression.token,
         {**expression.metadata, "safe_member_access": rewritten_access},
     )
-    self._synthetic_node_types[id(rewritten)] = self._node_semantic_type(expression)
-    self._analysis["node_types"][id(rewritten)] = self._node_semantic_type(expression)
+    self._synthetic_node_types[self._keep_synthetic_node(rewritten)] = self._node_semantic_type(expression)
+    self._analysis["node_types"][self._keep_synthetic_node(rewritten)] = self._node_semantic_type(expression)
     if self._cps_effectful_call(rewritten_access) is not None:
         self_name = f"{name}.self"
         if self_name not in self._locals:
@@ -577,16 +577,16 @@ def _emit_safe_member(
             self._local_semantic_types[self_name] = self_type
             self._track_managed_local(self_slot, self_type)
         method = ASTNode(access.type, self_name, [rewritten_call], access.token, dict(access.metadata))
-        self._synthetic_node_types[id(method)] = self._node_semantic_type(access)
-        self._analysis["node_types"][id(method)] = self._node_semantic_type(access)
+        self._synthetic_node_types[self._keep_synthetic_node(method)] = self._node_semantic_type(access)
+        self._analysis["node_types"][self._keep_synthetic_node(method)] = self._node_semantic_type(access)
         result_name = f"{name}.result"
         result = ASTNode(ASTType.IDENTIFIER, result_name, token=expression.token)
         result_binding = ASTNode(
             ASTType.VARIABLE_DECLARATION, ASTDeclaration(result_name, None), [method], expression.token
         )
         for item in (result, result_binding):
-            self._synthetic_node_types[id(item)] = self._node_semantic_type(expression)
-            self._analysis["node_types"][id(item)] = self._node_semantic_type(expression)
+            self._synthetic_node_types[self._keep_synthetic_node(item)] = self._node_semantic_type(expression)
+            self._analysis["node_types"][self._keep_synthetic_node(item)] = self._node_semantic_type(expression)
         prefix.append(result_binding)
         rewritten = result
     if coalesce is not None:
@@ -597,12 +597,12 @@ def _emit_safe_member(
             coalesce.token,
             dict(coalesce.metadata),
         )
-        self._synthetic_node_types[id(rewritten)] = self._node_semantic_type(coalesce)
-        self._analysis["node_types"][id(rewritten)] = self._node_semantic_type(coalesce)
+        self._synthetic_node_types[self._keep_synthetic_node(rewritten)] = self._node_semantic_type(coalesce)
+        self._analysis["node_types"][self._keep_synthetic_node(rewritten)] = self._node_semantic_type(coalesce)
     if binding:
         target = ASTNode(ASTType.IDENTIFIER, result_slot_name, token=statement.token)
-        self._synthetic_node_types[id(target)] = kind
-        self._analysis["node_types"][id(target)] = kind
+        self._synthetic_node_types[self._keep_synthetic_node(target)] = kind
+        self._analysis["node_types"][self._keep_synthetic_node(target)] = kind
         final = ASTNode(ASTType.ASSIGNMENT_EXPRESSION, children=[target, rewritten])
     else:
         final = ASTNode(ASTType.RETURN_STATEMENT, children=[rewritten])
