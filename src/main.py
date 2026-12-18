@@ -21,7 +21,8 @@ Two non-codegen modes are also supported:
 
 import subprocess
 import sys
-from argparse import ArgumentParser
+from argparse import ArgumentParser, Namespace
+from collections.abc import Sequence
 from dataclasses import fields, is_dataclass
 from pathlib import Path
 from pprint import pformat, pprint
@@ -72,7 +73,7 @@ def c_compiler() -> str:
 
 
 def run_command(
-    command: list[str], capture_output: bool = True, timeout: int = 60, check: bool = True
+    command: list[str], capture_output: bool = True, timeout: int | None = 60, check: bool = True
 ) -> subprocess.CompletedProcess[str]:
     """Run a subprocess with captured output and timeout defaults."""
     try:
@@ -125,24 +126,8 @@ def _dump(value: object, *, pretty: bool = False) -> str:
         return _BoundedDump(maxlevel=16).repr(value)
 
 
-def main():
-    """CLI entry point: compiles a .sl file to a native executable.
-
-    Stages: input validation -> lex -> parse -> analyze -> LLVM IR ->
-    optional opt -O3 -> llc (object) -> C compiler (link). With --run,
-    executes the resulting binary. With --verbose, prints tokens, AST,
-    analysis result, and IR to stdout.
-
-    --check stops after semantic analysis (no codegen, no build artifacts,
-    no LLVM tooling). With --format=json, errors are emitted as a structured
-    JSON envelope on stdout and the exit status is 0; otherwise
-    human-readable text is printed to stderr and the exit status is 1 when
-    there are errors.
-
-    Returns:
-        0 when analysis succeeds (with or without diagnostics), 1 on
-        validation/pipeline failure, 124 on timeout.
-    """
+def build_parser() -> ArgumentParser:
+    """Return the `sigilc` argument parser. Its flags are the VS Code extension contract."""
     parser = ArgumentParser(prog="sigilc")
     parser.add_argument("file", type=Path, help="File to be processed")
     parser.add_argument("--run", action="store_true", help="Run the generated executable")
@@ -169,7 +154,28 @@ def main():
     )
     parser.add_argument("--filter", help="With --test, run only the tests whose name contains this text")
     parser.add_argument("--no-capture", action="store_true", help="With --test, show the output of passing tests")
-    args = parser.parse_args()
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    """CLI entry point: compiles a .sl file to a native executable.
+
+    Stages: input validation -> lex -> parse -> analyze -> LLVM IR ->
+    optional opt -O3 -> llc (object) -> C compiler (link). With --run,
+    executes the resulting binary. With --verbose, prints tokens, AST,
+    analysis result, and IR to stdout.
+
+    --check stops after semantic analysis (no codegen, no build artifacts,
+    no LLVM tooling). With --format=json, errors are emitted as a structured
+    JSON envelope on stdout and the exit status is 0; otherwise
+    human-readable text is printed to stderr and the exit status is 1 when
+    there are errors.
+
+    Returns:
+        0 when analysis succeeds (with or without diagnostics), 1 on
+        validation/pipeline failure, 124 on timeout.
+    """
+    args = build_parser().parse_args(argv)
 
     if args.test:
         if args.check or args.run or args.format == "json":
@@ -187,7 +193,11 @@ def main():
     if args.format == "json" and not args.check:
         print("Error: --format=json requires --check", file=sys.stderr)
         return 1
+    return run_pipeline(args)
 
+
+def run_pipeline(args: Namespace, *, program_args: Sequence[str] = (), run_timeout: int | None = 10) -> int:
+    """Compile `args.file`; with `args.run`, run it with `program_args` and return its exit status."""
     input_file: Path = args.file
     if input_file.suffix.lower() != ".sl":
         print("Error: Input file must have a .sl extension.", file=sys.stderr)
@@ -360,7 +370,7 @@ def main():
     run_command(link_command, timeout=60)
 
     if args.run:
-        result = run_command([str(exec_path)], timeout=10, check=False, capture_output=False)
+        result = run_command([str(exec_path), *program_args], timeout=run_timeout, check=False, capture_output=False)
         return result.returncode
 
     return 0

@@ -1,0 +1,33 @@
+"""`sigil <file.sl>` builds and runs a script from any working directory."""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from tests.e2e.native_harness import E2E_SKIP, ROOT
+
+pytestmark = [pytest.mark.e2e, E2E_SKIP]
+
+
+def test_script_runs_from_its_own_directory(tmp_path: Path) -> None:
+    (tmp_path / "script.sl").write_text("#!/usr/bin/env sigil\nfn main():\n    print('hello')\n")
+    environment = {**os.environ, "PYTHONPATH": str(ROOT)}
+
+    result = subprocess.run(
+        [sys.executable, "-m", "src.cli", "script.sl", "--", "--flag"],
+        cwd=tmp_path,
+        env=environment,
+        capture_output=True,
+        text=True,
+        timeout=180,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "hello\n"
+    assert (tmp_path / "build" / "script").is_file()
