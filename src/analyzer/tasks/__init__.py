@@ -22,21 +22,18 @@ STATEMENT_BLOCKS = frozenset(
     {
         ASTType.FUNCTION_DECLARATION,
         ASTType.MAIN_DECLARATION,
+        ASTType.CLASS_METHOD,
         ASTType.IF_STATEMENT,
         ASTType.ELSE_IF_STATEMENT,
         ASTType.ELSE_STATEMENT,
         ASTType.LOOP_STATEMENT,
-        ASTType.FOR_STATEMENT,
         ASTType.CATCH_CLAUSE,
         ASTType.FINALLY_CLAUSE,
         ASTType.HANDLER_CLAUSE,
     }
 )
-# Nodes that visit the statements of their branches, arms, or clauses themselves.
-BRANCHING_STATEMENTS = frozenset(
-    {ASTType.CONDITIONAL_STATEMENT, ASTType.MATCH_STATEMENT, ASTType.TRY_STATEMENT, ASTType.HANDLE_EXPRESSION}
-)
 DISCARDED_TASK = "E0309"
+EXPRESSION_STATEMENT = "expression_statement"
 TASK_SOURCES = frozenset(
     {
         ASTType.CALL_EXPRESSION,
@@ -51,16 +48,13 @@ TASK_SOURCES = frozenset(
 
 
 class TaskAnalyzerMixin:
-    _visit_parent: ASTNode | None
+    def analyze(self: Any) -> Any:
+        _tag_expression_statements(self._ast.get("body", []))
+        return super().analyze()  # type: ignore[misc]
 
     def visit(self: Any, node: ASTNode) -> Any:
-        parent = self._visit_parent
-        self._visit_parent = node
-        try:
-            result = super().visit(node)  # type: ignore[misc]
-        finally:
-            self._visit_parent = parent
-        if isinstance(self.node_types.get(id(node)), TaskType) and self._discards_task(node, parent):
+        result = super().visit(node)  # type: ignore[misc]
+        if isinstance(self.node_types.get(id(node)), TaskType) and _discards_task(node):
             self._raise_error(
                 "Task is discarded without running",
                 node,
@@ -69,29 +63,6 @@ class TaskAnalyzerMixin:
                 help="await it, spawn it, or discard it explicitly with 'let _ = ...'",
             )
         return result
-
-    def _discards_task(self: Any, node: ASTNode, parent: ASTNode | None) -> bool:
-        # Only an expression that makes a Task can discard a cold one; a spawned Task already runs.
-        if node.type not in TASK_SOURCES or node.metadata.get("task_builtin") == "spawn":
-            return False
-        if parent is None:
-            statements = self._ast.get("body", [])
-        elif parent.type in STATEMENT_BLOCKS:
-            statements = parent.children
-        elif parent.type in BRANCHING_STATEMENTS:
-            # A `try` keeps its body in its value; a handled expression is a value, not a statement.
-            statements = [
-                *(parent.value if parent.type == ASTType.TRY_STATEMENT else ()),
-                *(
-                    statement
-                    for branch in parent.children
-                    if parent.type != ASTType.HANDLE_EXPRESSION or branch.type == ASTType.HANDLER_CLAUSE
-                    for statement in branch.children
-                ),
-            ]
-        else:
-            return False
-        return any(statement is node for statement in statements)
 
     def _in_async_context(self: Any) -> bool:
         return bool(self._async_contexts) and self._async_contexts[-1]
@@ -212,6 +183,47 @@ class TaskAnalyzerMixin:
             for node in _lexical_nodes(function.children)
         ):
             function.value.is_async = True
+
+
+def _discards_task(node: ASTNode) -> bool:
+    # Only an expression that makes a Task can discard a cold one; a spawned Task already runs.
+    return (
+        node.metadata.get(EXPRESSION_STATEMENT, False)
+        and node.type in TASK_SOURCES
+        and node.metadata.get("task_builtin") != "spawn"
+    )
+
+
+def _statement_lists(node: ASTNode) -> Iterator[list[Any]]:
+    if node.type in STATEMENT_BLOCKS:
+        yield node.children
+    elif node.type == ASTType.FOR_STATEMENT:
+        yield node.children[len(node.value) + 1 :]
+    elif node.type == ASTType.TRY_STATEMENT:
+        yield node.value
+    elif node.type == ASTType.MATCH_STATEMENT:
+        yield [arm.children[-1] for arm in node.children if arm.type == ASTType.MATCH_ARM]
+
+
+def _tag_expression_statements(body: list[Any]) -> None:
+    """Mark every statement of every block, so the analyzer knows which values are dropped."""
+    pending: list[Any] = [*body]
+    for statement in body:
+        if isinstance(statement, ASTNode):
+            statement.metadata[EXPRESSION_STATEMENT] = True
+    while pending:
+        node = pending.pop()
+        if not isinstance(node, ASTNode):
+            continue
+        for statements in _statement_lists(node):
+            for statement in statements:
+                if isinstance(statement, ASTNode):
+                    statement.metadata[EXPRESSION_STATEMENT] = True
+        pending.extend(node.children)
+        if isinstance(node.value, ASTNode):
+            pending.append(node.value)
+        elif isinstance(node.value, list):
+            pending.extend(node.value)
 
 
 def contains_task(semantic_type: SemanticType) -> bool:

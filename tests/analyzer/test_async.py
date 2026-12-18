@@ -434,3 +434,24 @@ def test_user_task_class_wins_over_the_compiler_task() -> None:
     analysis = analyze(generic)
     assert analysis["uses_async"] is False
     assert not any(isinstance(kind, TaskType) for kind in analysis["node_types"].values())
+
+
+def test_discarded_task_in_methods_tests_and_wrapped_functions() -> None:
+    source = PRELUDE + (
+        "fn deco(f: Callable[None]) -> Callable[None]:\n    return f\n\n"
+        "class C:\n"
+        "    fn m(self) -> None:\n        fetch(1)\n"
+        "    static fn s() -> None:\n        fetch(2)\n"
+        "    async fn a(self) -> None:\n        fetch(3)\n"
+        "        fn inner() -> None:\n            fetch(4)\n"
+        "        inner()\n\n"
+        "@deco\nfn decorated() -> None:\n    fetch(5)\n\n"
+        "export fn exported() -> None:\n    fetch(6)\n\n"
+        "fn gen[T](x: T) -> None:\n    fetch(7)\n\n"
+        "test 'plain':\n    fetch(8)\n\n"
+        "fn main() -> None:\n    gen(1)\n    let n = match 1:\n        1 => fetch(9)\n        _ => fetch(10)\n"
+    )
+    lines = source.splitlines()
+    expected = [index for index, line in enumerate(lines, 1) if line.strip().startswith("fetch(")]
+    discarded = sorted({error.line for error in errors(source) if error.code == "E0309"})
+    assert discarded == expected
