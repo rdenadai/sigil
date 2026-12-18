@@ -41,6 +41,8 @@ struct sigil_task_scope {
     sigil_task *members;
     uint64_t live;
     sigil_task *closer;
+    /* Set once the members are cancelled: Tasks started into it later are cancelled too. */
+    uint8_t cancelling;
 };
 
 static struct {
@@ -141,6 +143,8 @@ static void start(sigil_task *task) {
     ++scope->live;
     ++task->refcount; /* held by the executor until the Task finishes */
     make_ready(task);
+    /* A member spawning while it unwinds must not keep a cancelling join waiting. */
+    if (scope->cancelling) sigil_task_cancel(task);
 }
 
 static void unlink_waiter(sigil_task *task) {
@@ -304,6 +308,7 @@ void sigil_task_complete(sigil_task *task, void *result) {
 }
 
 static void cancel_members(sigil_task_scope *scope) {
+    scope->cancelling = 1;
     sigil_task *member = scope->members;
     while (member != NULL) {
         /* Cancelling a native member finishes it and unlinks it from the scope. */

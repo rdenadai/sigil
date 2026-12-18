@@ -186,6 +186,47 @@ static void *scope_main(void *env) {
     return NULL;
 }
 
+/* Runs until cancelled, then spawns more work while unwinding (spawn in finally is allowed). */
+static void *unwind_then_spawn(void *env) {
+    job *self = env;
+    static job late = {"late", 0};
+    while (!yield_now()) {
+    }
+    note(self->name);
+    sigil_task *more = task(named, &late);
+    sigil_task_spawn(more);
+    sigil_task_release(more);
+    return NULL;
+}
+
+static void *late_spawn_main(void *env) {
+    (void)env;
+    static job member = {"m-unwound", 0};
+    sigil_task_scope *scope = sigil_task_scope_open();
+    sigil_task *m = task(unwind_then_spawn, &member);
+    sigil_task_spawn(m);
+    sigil_task_release(m);
+    assert(yield_now() == 0);
+    assert(sigil_task_scope_close(scope, 1) == 0);
+    note("closed");
+    return NULL;
+}
+
+static void *late_spawn_cancelled_main(void *env) {
+    (void)env;
+    static job member = {"root-unwound", 0}, never = {"never", 0};
+    sigil_task *m = task(unwind_then_spawn, &member);
+    sigil_task_spawn(m);
+    sigil_task_release(m);
+    assert(yield_now() == 0);
+    sigil_task *gone = task(named, &never);
+    sigil_task_cancel(gone);
+    void *result;
+    assert(sigil_task_await(gone, &result) == 1);
+    sigil_task_release(gone);
+    return NULL;
+}
+
 static void *root_join_main(void *env) {
     (void)env;
     static job child = {"child", 3};
@@ -247,6 +288,8 @@ int main(int argc, char **argv) {
     if (strcmp(name, "scope") == 0) return run_main(scope_main);
     if (strcmp(name, "root_join") == 0) return run_main(root_join_main);
     if (strcmp(name, "cancelled_main") == 0) return run_main(cancelled_main);
+    if (strcmp(name, "late_spawn") == 0) return run_main(late_spawn_main);
+    if (strcmp(name, "late_spawn_cancelled") == 0) return run_main(late_spawn_cancelled_main);
     if (strcmp(name, "deadlock") == 0) return run_main(deadlock_main);
     if (strcmp(name, "spawn_outside") == 0) {
         sigil_task *orphan = sigil_task_new(noop, NULL, NULL, NULL);
@@ -290,6 +333,21 @@ def test_join_scopes_wait_for_children_and_cancel_on_request(executor_binary: Pa
     result = run_binary(executor_binary, "scope")
     assert result.returncode == 0, result.stderr
     assert result.stdout == "closing c2 g c1 closed c3-unwound K-unwound J-unwound | done -1 env=5 results=2\n"
+
+
+@pytest.mark.parametrize(
+    ("scenario", "expected"),
+    [
+        ("late_spawn", "m-unwound closed | done -1 env=2 results=0"),
+        ("late_spawn_cancelled", "root-unwound | cancelled -1 env=3 results=0"),
+    ],
+)
+def test_cancelling_scope_cancels_tasks_spawned_while_unwinding(
+    executor_binary: Path, scenario: str, expected: str
+) -> None:
+    result = run_binary(executor_binary, scenario)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == expected + "\n"
 
 
 def test_cancelled_main_cancels_and_joins_children(executor_binary: Path) -> None:
