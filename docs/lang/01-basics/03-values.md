@@ -39,7 +39,12 @@ lose information. See
 - A numeric literal next to an operator takes the other operand's type when it
   fits, so `count + 1` stays `int64` for an `int64` count. See
   [operators](05-operators.md).
-- `char` is one Unicode scalar value. String loops bind `char`; use an explicit
-  conversion when a numeric code point or UTF-8 byte is required.
+- An integer literal also takes a narrower declared type when it fits, so
+  `tiny(-128)` works for an `int8` parameter. This holds for arguments,
+  returned values, defaults, fields, and collection elements. `byte` takes only
+  byte literals.
+- `char` is one Unicode scalar value. String loops bind `char`; use
+  `int32(c)` or `int64(c)` for its code point. `byte(c)` traps when the code
+  point is above `255`. See [casts](09-casts.md#characters).
 
 [Previous: Bindings](02-bindings.md) | [Basics](README.md) | Next: [Strings](04-strings.md)

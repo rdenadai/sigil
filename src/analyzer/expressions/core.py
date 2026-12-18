@@ -547,6 +547,7 @@ class ExpressionAnalyzerMixin(
                 if isinstance(receiver_type, GenericType):
                     bindings.update(dict(receiver_type.associated_bindings))
                 attribute_type = self._substitute_type(attribute.type, bindings)
+                right_type = self._contextualized_assignment(assignment_operator, right, attribute_type)
                 assigned_type = self._compound_assignment_type(assignment_operator, attribute_type, right_type, node)
                 if not self._is_assignable(attribute_type, assigned_type, node):
                     self._raise_error(
@@ -588,6 +589,7 @@ class ExpressionAnalyzerMixin(
                         and field_name not in assigned_fields
                     ):
                         self._raise_error(f"Cannot apply '{assignment_operator}' to an uninitialized member", node)
+                    right_type = self._contextualized_assignment(assignment_operator, right, attribute_type)
                     assigned_type = self._compound_assignment_type(
                         assignment_operator, attribute_type, right_type, node
                     )
@@ -653,6 +655,12 @@ class ExpressionAnalyzerMixin(
         self._record_type(node, symbol.type)
         self._convert_storage(right, symbol.type)
         return node
+
+    def _contextualized_assignment(self, operator: str, value: ASTNode, target: SemanticType) -> SemanticType:
+        """Give a literal assigned to a field the field's numeric type, as an argument gets its parameter's."""
+        if operator in {"=", ":="}:
+            self._contextualize_literal(value, target)  # type: ignore[attr-defined]
+        return self._node_type(value)
 
     def _compound_assignment_type(
         self, operator: str, target_type: SemanticType, value_type: SemanticType, node: ASTNode
@@ -1051,6 +1059,7 @@ class ExpressionAnalyzerMixin(
                 if value.type in {
                     ASTType.TUPLE_LITERAL,
                     ASTType.LIST_LITERAL,
+                    ASTType.SET_LITERAL,
                     ASTType.ARRAY_LITERAL,
                     ASTType.MAP_LITERAL,
                 }:

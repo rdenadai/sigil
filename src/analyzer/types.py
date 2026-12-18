@@ -506,7 +506,8 @@ def can_cast(source: SemanticType, target: SemanticType) -> bool:
 
     Covers the conversions the codegen lowers today: numeric<->numeric
     widening/narrowing, string<->numeric parsing/formatting,
-    string<->bool parsing/formatting, and any-value->bool comparison.
+    string<->bool parsing/formatting, char->int32/int64/byte code points,
+    and any-value->bool comparison.
     """
     numeric = {BYTE, INT8, INT32, INT64, FLOAT32, FLOAT64, COMPLEX}
     real_numeric = numeric - {COMPLEX}
@@ -527,6 +528,9 @@ def can_cast(source: SemanticType, target: SemanticType) -> bool:
     if source == CHAR and target == STRING:
         return True
     if source == STRING and target == CHAR:
+        return True
+    if source == CHAR and target in {BYTE, INT32, INT64}:
+        # The code point; byte traps above 255. Lossy or unrelated targets need an explicit int32 first.
         return True
     if target == BOOL:
         return source in real_numeric or source == STRING or source == BOOL

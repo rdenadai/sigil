@@ -9,7 +9,8 @@ superseded-by:
 # Strings and Bytes
 
 > **Status:** implemented. The compiler and runtime preserve UTF-8 byte length,
-> scalar length, embedded NUL values, and `char` iteration.
+> scalar length, embedded NUL values, `char` iteration, and `char` to
+> `int32`, `int64`, and checked `byte` casts.
 
 Sigil separates text from numeric bytes. A `string` is immutable Unicode text;
 `byte` is an unsigned numeric value from `0` to `255`. UTF-8 is the external
@@ -94,9 +95,11 @@ values, while a flag emoji may contain multiple scalar values.
 
 `char` supports equality, ordering by scalar value, hashing, printing, and
 conversion to a one-scalar `string`. Converting a `string` to `char` succeeds
-only when the string contains exactly one scalar value. Converting `char` to
-`byte` is not implicit and is rejected when the scalar value does not fit in
-`0..255`; UTF-8 encoding requires an explicit string conversion.
+only when the string contains exactly one scalar value. `int32(c)` and
+`int64(c)` give the scalar value. Converting `char` to `byte` is not implicit;
+`byte(c)` traps at runtime when the scalar value does not fit in `0..255`.
+UTF-8 encoding requires an explicit string conversion. Other numeric casts
+from `char`, and casts from a number to `char`, are not defined.
 
 ## Length and Indexing
 

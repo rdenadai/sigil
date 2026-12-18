@@ -9,6 +9,13 @@ fn add(left: int32, right: int32 = left + 1) -> int32:
 fn scale(value: int32, factor: int32 = 2, offset: int32 = 0) -> int32:
     return value * factor + offset
 
+# A literal argument, default, or returned value takes a narrower declared
+# integer type when it fits.
+fn step(delta: int8 = -1) -> int8:
+    if delta == 0:
+        return 127
+    return delta
+
 # `-> Self` is the implicit constructor return type when omitted.
 class Greeter:
     prefix: string
@@ -33,6 +40,9 @@ fn main() -> int32:
     print(f)
     let result = a + b + c + d + e + f
     print(result)
+    print(step(-128))
+    print(step())
+    print(step(0))
 
     let hi: Greeter = Greeter('Hello')
     print(hi.greet())

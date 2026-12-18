@@ -30,12 +30,14 @@ fn main() -> int32:
     let parsed: int32 = int32('7')
     let flag: bool = bool(1)
     let letter: byte = byte(65)
+    let code: int32 = int32(c'é')
     let point: complex = complex(real=2, imag=3)
     print(decimal)
     print(text)
     print(parsed)
     print(flag)
     print(letter)
+    print(code)
     print(point)
 
     return 0
