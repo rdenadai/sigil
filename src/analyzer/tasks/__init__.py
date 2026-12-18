@@ -56,6 +56,7 @@ TASK_SOURCES = frozenset(
         ASTType.MATCH_EXPRESSION,
         ASTType.HANDLE_EXPRESSION,
         ASTType.PIPE_EXPRESSION,
+        ASTType.COALESCE_EXPRESSION,
     }
 )
 
@@ -249,11 +250,16 @@ class TaskAnalyzerMixin:
 
 def _discards_task(node: ASTNode) -> bool:
     # Only an expression that makes a Task can discard a cold one; a spawned Task already runs.
-    return (
-        node.metadata.get(EXPRESSION_STATEMENT, False)
-        and node.type in TASK_SOURCES
-        and node.metadata.get("task_builtin") != "spawn"
-    )
+    return node.metadata.get(EXPRESSION_STATEMENT, False) and node.type in TASK_SOURCES and not _spawned(node)
+
+
+def _spawned(node: ASTNode) -> bool:
+    """True when every value the expression can produce comes from builtin spawn."""
+    if node.type == ASTType.TERNARY_EXPRESSION:
+        return all(_spawned(branch) for branch in node.children[1:])
+    if node.type == ASTType.MATCH_EXPRESSION:
+        return all(_spawned(arm.children[-1]) for arm in node.children if arm.type == ASTType.MATCH_ARM)
+    return node.metadata.get("task_builtin") == "spawn"
 
 
 def _statement_lists(node: ASTNode) -> Iterator[list[Any]]:

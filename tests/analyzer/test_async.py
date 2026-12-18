@@ -511,3 +511,20 @@ def test_task_bans_apply_to_generic_specializations(helper: str, call: str, mess
     source = PRELUDE + helper + "\nasync fn main() -> None:\n    let t = fetch(1)\n    print(" + call + ")\n"
     assert message in messages(source)
     assert messages(source.replace("let t = fetch(1)", "let t = 1")) == []
+
+
+@pytest.mark.parametrize(
+    ("statement", "discarded"),
+    [
+        ("flag ? spawn(fetch(1)) : spawn(fetch(2))", False),
+        ("match 1:\n        1 => spawn(fetch(1))\n        _ => spawn(fetch(2))", False),
+        ("fetch(1) |> spawn", False),
+        ("flag ? spawn(fetch(1)) : fetch(2)", True),
+        ("o ?? fetch(4)", True),
+    ],
+)
+def test_statements_that_only_spawn_are_not_discards(statement: str, discarded: bool) -> None:
+    source = PRELUDE + (
+        f"async fn main() -> None:\n    let flag = true\n    let o: Option[Task[int32]] = None\n    {statement}\n"
+    )
+    assert [error.code for error in errors(source)] == (["E0309"] if discarded else [])
