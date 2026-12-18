@@ -109,6 +109,7 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
                 elif member.type == ASTType.PROTOCOL_METHOD:
                     function = member.value.fn
                     self._validate_effect_names(member, function.effects)
+                    self._validate_async_declaration(function, member)  # type: ignore[attr-defined]
                     parameters = tuple(
                         TypeParameterType("Self")
                         if parameter.name == "self"

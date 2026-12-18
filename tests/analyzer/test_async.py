@@ -455,3 +455,11 @@ def test_discarded_task_in_methods_tests_and_wrapped_functions() -> None:
     expected = [index for index, line in enumerate(lines, 1) if line.strip().startswith("fetch(")]
     discarded = sorted({error.line for error in errors(source) if error.code == "E0309"})
     assert discarded == expected
+
+
+def test_async_protocol_requirement_cannot_declare_effects() -> None:
+    source = (
+        "effect Log:\n    fn write(text: string) -> None:\n        ...\n\n"
+        "protocol Source:\n    async fn read(self) -> int32 & {Log}\n"
+    )
+    assert "async functions cannot declare effects" in messages(source)
