@@ -1,9 +1,8 @@
 # Effects, Async, and Concurrent I/O Implementation Plan
 
-This plan sequences the accepted SEP-022/023 designs and the proposed
-SEP-040/041 designs. SEP-022 already has parser, analyzer, native multi-shot
-frames, park/wake hooks, and a runnable example; synchronous lowering is still
-being audited for valid compositions. Keep incomplete SEPs and
+This plan sequences the effect and async SEPs. SEP-022 is implemented:
+parser, analyzer, native multi-shot frames, park/wake hooks, and a runnable
+example. SEP-023, SEP-040 and SEP-041 build on it. Keep incomplete SEPs and
 examples at their current availability until their own pipeline passes.
 
 ## Shared contracts

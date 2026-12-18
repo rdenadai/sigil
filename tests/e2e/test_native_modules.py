@@ -703,3 +703,27 @@ def test_native_compiler_uses_an_exported_protocol(tmp_path: Path) -> None:
 
     assert result.returncode == 0, result.stderr
     assert result.stdout == "9\n"
+
+
+# Coverage: docs/examples/03-advanced/16-protocols.sl
+def test_native_compiler_boxes_one_record_for_protocols_in_two_modules(tmp_path: Path) -> None:
+    (tmp_path / "people.sl").write_text(
+        "export protocol Named:\n    name: string\n\n"
+        "export record Person:\n    name: string\n    age: int32\n\n"
+        "export fn make() -> Named:\n    return Person { name: 'Mo', age: 2 }\n\n"
+        "export fn same(left: Named, right: Named) -> bool:\n    return left == right\n",
+        encoding="utf-8",
+    )
+
+    result = run_program(
+        tmp_path,
+        "from people import Person, Named, make, same\n"
+        "fn main() -> None:\n"
+        "    let here: Named = Person { name: 'Mo', age: 2 }\n"
+        "    print(make().name)\n"
+        "    print(same(make(), here))\n",
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "Mo\ntrue\n"

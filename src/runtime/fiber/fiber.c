@@ -1,0 +1,257 @@
+#define _DEFAULT_SOURCE
+#include "fiber.h"
+
+#include <stdlib.h>
+#include <sys/mman.h>
+#include <unistd.h>
+
+/* Windows Fibers are deferred (SEP-040); refuse to build rather than misbehave. */
+#if defined(_WIN32)
+#error "Sigil fibers are not implemented on Windows yet"
+#elif !defined(__x86_64__) && !defined(__aarch64__)
+#error "Sigil fibers support only x86-64 and aarch64"
+#endif
+
+#if defined(__SANITIZE_ADDRESS__)
+#define SIGIL_FIBER_ASAN 1
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define SIGIL_FIBER_ASAN 1
+#endif
+#endif
+
+#ifdef SIGIL_FIBER_ASAN
+#include <sanitizer/asan_interface.h>
+#include <sanitizer/common_interface_defs.h>
+#define START_SWITCH(save, bottom, size) __sanitizer_start_switch_fiber((save), (bottom), (size))
+#define FINISH_SWITCH(save, bottom, size) __sanitizer_finish_switch_fiber((save), (bottom), (size))
+#else
+#define START_SWITCH(save, bottom, size) ((void)(save), (void)(bottom), (void)(size))
+#define FINISH_SWITCH(save, bottom, size) ((void)(save), (void)(bottom), (void)(size))
+#endif
+
+#define SIGIL_FIBER_STACK_SIZE ((size_t)1 << 20)
+/* Finished stacks kept for reuse: mapping a fresh stack costs several system calls. */
+#define SIGIL_FIBER_STACK_CACHE 16
+
+enum { FIBER_NEW, FIBER_SUSPENDED, FIBER_RUNNING, FIBER_FINISHED };
+
+struct sigil_fiber {
+    void *stack_pointer;
+    /* The context that resumed this fiber; suspend and finish return to it. */
+    sigil_fiber *resumer;
+    sigil_fiber_entry entry;
+    void *argument;
+    void *mapping;
+    size_t mapping_size;
+    const void *stack_bottom;
+    size_t stack_size;
+    void *fake_stack;
+    uint8_t state;
+};
+
+#define HIDDEN __attribute__((visibility("hidden")))
+
+/* Saves callee-saved registers on the current stack, stores the stack pointer
+ * in *save, then loads `load` and restores the registers saved there. */
+HIDDEN void sigil_fiber_swap_context(void **save, void *load);
+HIDDEN void sigil_fiber_trampoline(void);
+HIDDEN __attribute__((used, noreturn)) void sigil_fiber_start(sigil_fiber *fiber);
+
+#if defined(__APPLE__)
+#define ASM_FUNCTION(name) ".globl _" #name "\n.private_extern _" #name "\n_" #name ":\n"
+#define ASM_SYMBOL(name) "_" #name
+#else
+#define ASM_FUNCTION(name) ".globl " #name "\n.hidden " #name "\n.type " #name ",@function\n" #name ":\n"
+#define ASM_SYMBOL(name) #name
+#endif
+
+#if defined(__x86_64__)
+/* System V: rbx, rbp, r12-r15, MXCSR and the x87 control word are callee-saved. */
+__asm__(".text\n"
+        ".p2align 4\n" ASM_FUNCTION(sigil_fiber_swap_context)
+        "pushq %rbp\n"
+        "pushq %rbx\n"
+        "pushq %r12\n"
+        "pushq %r13\n"
+        "pushq %r14\n"
+        "pushq %r15\n"
+        "subq $8, %rsp\n"
+        "stmxcsr (%rsp)\n"
+        "fnstcw 4(%rsp)\n"
+        "movq %rsp, (%rdi)\n"
+        "movq %rsi, %rsp\n"
+        "ldmxcsr (%rsp)\n"
+        "fldcw 4(%rsp)\n"
+        "addq $8, %rsp\n"
+        "popq %r15\n"
+        "popq %r14\n"
+        "popq %r13\n"
+        "popq %r12\n"
+        "popq %rbx\n"
+        "popq %rbp\n"
+        "ret\n"
+        ".p2align 4\n" ASM_FUNCTION(sigil_fiber_trampoline)
+        "movq %rbx, %rdi\n"
+        "call " ASM_SYMBOL(sigil_fiber_start) "\n"
+        "ud2\n");
+
+enum { FRAME_WORDS = 8 };
+
+static void **initial_frame(sigil_fiber *fiber, char *top) {
+    /* After the final `ret`, rsp is 16-byte aligned for the trampoline's call. */
+    void **frame = (void **)(top - 16) - FRAME_WORDS;
+    ((uint32_t *)frame)[0] = 0x1F80u; /* MXCSR: all exceptions masked */
+    ((uint32_t *)frame)[1] = 0x037Fu; /* x87 control word */
+    for (int index = 1; index < 5; ++index) frame[index] = NULL;
+    frame[5] = fiber; /* rbx */
+    frame[6] = NULL;  /* rbp: end of the frame chain */
+    frame[7] = (void *)sigil_fiber_trampoline;
+    return frame;
+}
+#else
+/* AAPCS64: x19-x28, the frame pointer, the link register and d8-d15 are callee-saved. */
+__asm__(".text\n"
+        ".p2align 4\n" ASM_FUNCTION(sigil_fiber_swap_context)
+        "sub sp, sp, #160\n"
+        "stp x19, x20, [sp, #0]\n"
+        "stp x21, x22, [sp, #16]\n"
+        "stp x23, x24, [sp, #32]\n"
+        "stp x25, x26, [sp, #48]\n"
+        "stp x27, x28, [sp, #64]\n"
+        "stp x29, x30, [sp, #80]\n"
+        "stp d8, d9, [sp, #96]\n"
+        "stp d10, d11, [sp, #112]\n"
+        "stp d12, d13, [sp, #128]\n"
+        "stp d14, d15, [sp, #144]\n"
+        "mov x9, sp\n"
+        "str x9, [x0]\n"
+        "mov sp, x1\n"
+        "ldp x19, x20, [sp, #0]\n"
+        "ldp x21, x22, [sp, #16]\n"
+        "ldp x23, x24, [sp, #32]\n"
+        "ldp x25, x26, [sp, #48]\n"
+        "ldp x27, x28, [sp, #64]\n"
+        "ldp x29, x30, [sp, #80]\n"
+        "ldp d8, d9, [sp, #96]\n"
+        "ldp d10, d11, [sp, #112]\n"
+        "ldp d12, d13, [sp, #128]\n"
+        "ldp d14, d15, [sp, #144]\n"
+        "add sp, sp, #160\n"
+        "ret\n"
+        ".p2align 4\n" ASM_FUNCTION(sigil_fiber_trampoline)
+        "mov x0, x19\n"
+        "bl " ASM_SYMBOL(sigil_fiber_start) "\n"
+        "brk #0\n");
+
+enum { FRAME_WORDS = 20 };
+
+static void **initial_frame(sigil_fiber *fiber, char *top) {
+    void **frame = (void **)top - FRAME_WORDS;
+    for (int index = 0; index < FRAME_WORDS; ++index) frame[index] = NULL;
+    frame[0] = fiber;                           /* x19 */
+    frame[11] = (void *)sigil_fiber_trampoline; /* x30: the first `ret` enters the trampoline */
+    return frame;
+}
+#endif
+
+/* The thread's own stack, as a context fibers return to. Its bounds are only known under ASan. */
+static _Thread_local sigil_fiber thread_context;
+static _Thread_local sigil_fiber *running;
+static _Thread_local void *stack_cache[SIGIL_FIBER_STACK_CACHE];
+static _Thread_local int cached_stacks;
+
+static sigil_fiber *running_context(void) {
+    return running == NULL ? &thread_context : running;
+}
+
+sigil_fiber *sigil_fiber_current(void) {
+    return running == &thread_context ? NULL : running;
+}
+
+uint8_t sigil_fiber_is_finished(const sigil_fiber *fiber) {
+    return fiber->state == FIBER_FINISHED;
+}
+
+static void *map_stack(size_t mapping_size, size_t page) {
+    if (cached_stacks > 0) return stack_cache[--cached_stacks];
+    int flags = MAP_PRIVATE | MAP_ANONYMOUS;
+#ifdef MAP_NORESERVE
+    flags |= MAP_NORESERVE;
+#endif
+#ifdef MAP_STACK
+    flags |= MAP_STACK;
+#endif
+    /* Pages are committed on first touch; the lowest page stays unmapped as a guard. */
+    void *mapping = mmap(NULL, mapping_size, PROT_READ | PROT_WRITE, flags, -1, 0);
+    if (mapping == MAP_FAILED) abort();
+    if (mprotect(mapping, page, PROT_NONE) != 0) abort();
+    return mapping;
+}
+
+sigil_fiber *sigil_fiber_new(sigil_fiber_entry entry, void *argument) {
+    if (entry == NULL) abort();
+    size_t page = (size_t)sysconf(_SC_PAGESIZE);
+    size_t mapping_size = SIGIL_FIBER_STACK_SIZE + page;
+    sigil_fiber *fiber = calloc(1, sizeof(*fiber));
+    if (fiber == NULL) abort();
+    void *mapping = map_stack(mapping_size, page);
+    fiber->entry = entry;
+    fiber->argument = argument;
+    fiber->mapping = mapping;
+    fiber->mapping_size = mapping_size;
+    fiber->stack_bottom = (char *)mapping + page;
+    fiber->stack_size = SIGIL_FIBER_STACK_SIZE;
+    fiber->stack_pointer = initial_frame(fiber, (char *)mapping + mapping_size);
+    fiber->state = FIBER_NEW;
+    return fiber;
+}
+
+void sigil_fiber_start(sigil_fiber *fiber) {
+    FINISH_SWITCH(NULL, &fiber->resumer->stack_bottom, &fiber->resumer->stack_size);
+    fiber->entry(fiber->argument);
+    fiber->state = FIBER_FINISHED;
+    sigil_fiber *resumer = fiber->resumer;
+    running = resumer;
+    /* A NULL save slot tells ASan this stack is gone for good. */
+    START_SWITCH(NULL, resumer->stack_bottom, resumer->stack_size);
+    sigil_fiber_swap_context(&fiber->stack_pointer, resumer->stack_pointer);
+    abort();
+}
+
+void sigil_fiber_resume(sigil_fiber *fiber) {
+    if (fiber->state != FIBER_NEW && fiber->state != FIBER_SUSPENDED) abort();
+    sigil_fiber *self = running_context();
+    fiber->resumer = self;
+    fiber->state = FIBER_RUNNING;
+    running = fiber;
+    START_SWITCH(&self->fake_stack, fiber->stack_bottom, fiber->stack_size);
+    sigil_fiber_swap_context(&self->stack_pointer, fiber->stack_pointer);
+    FINISH_SWITCH(self->fake_stack, NULL, NULL);
+}
+
+void sigil_fiber_suspend(void) {
+    sigil_fiber *fiber = sigil_fiber_current();
+    if (fiber == NULL) abort();
+    sigil_fiber *resumer = fiber->resumer;
+    fiber->state = FIBER_SUSPENDED;
+    running = resumer;
+    START_SWITCH(&fiber->fake_stack, resumer->stack_bottom, resumer->stack_size);
+    sigil_fiber_swap_context(&fiber->stack_pointer, resumer->stack_pointer);
+    /* Resumed, possibly from another context: record where to return next. */
+    FINISH_SWITCH(fiber->fake_stack, &fiber->resumer->stack_bottom, &fiber->resumer->stack_size);
+}
+
+void sigil_fiber_free(sigil_fiber *fiber) {
+    if (fiber == NULL) return;
+    if (fiber->state != FIBER_NEW && fiber->state != FIBER_FINISHED) abort();
+#ifdef SIGIL_FIBER_ASAN
+    __asan_unpoison_memory_region(fiber->stack_bottom, fiber->stack_size);
+#endif
+    if (cached_stacks < SIGIL_FIBER_STACK_CACHE) {
+        stack_cache[cached_stacks++] = fiber->mapping;
+    } else {
+        munmap(fiber->mapping, fiber->mapping_size);
+    }
+    free(fiber);
+}

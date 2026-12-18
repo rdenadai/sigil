@@ -18,8 +18,10 @@ from src.analyzer.types import (
     INT64,
     NONE,
     ClassType,
+    GenericType,
     OptionType,
     RangeType,
+    RecordType,
     TupleType,
     UnionType,
 )
@@ -60,6 +62,16 @@ def emit_option(
     source_type = actual_type
     if isinstance(source_type, OptionType):
         source = codegen._emit_expression(node)
+        if _boxes_record_payload(codegen, source_type, semantic_type):
+            # Boxing makes a new value, so the result is owned and only an owned source is released.
+            result = codegen._prepare_destructuring_assignment_value(source, source_type, semantic_type)  # type: ignore[attr-defined]
+            if node.metadata.get("owned_typeops_result"):
+                codegen._release_expression_temporary(source, source_type)  # type: ignore[attr-defined]
+            elif not codegen._junction_expression_is_borrowed(node):  # type: ignore[attr-defined]
+                codegen._release_managed(source, source_type)  # type: ignore[attr-defined]
+            node.metadata["owned_typeops_result"] = True
+            codegen._track_expression_temporary(result, semantic_type)  # type: ignore[attr-defined]
+            return result
         if node.type in {ASTType.SAFE_MEMBER_EXPRESSION, ASTType.COALESCE_EXPRESSION}:
             result = codegen._prepare_destructuring_assignment_value(source, source_type, semantic_type)  # type: ignore[attr-defined]
             if node.metadata.get("owned_typeops_result"):
@@ -88,6 +100,14 @@ def emit_option(
         codegen._forget_expression_temporary(tracked_payload)  # type: ignore[attr-defined]
         codegen._track_expression_temporary(wrapped, semantic_type)  # type: ignore[attr-defined]
     return wrapped
+
+
+def _boxes_record_payload(codegen: CoreCodegenMixin, source_type: OptionType, target_type: OptionType) -> bool:
+    """Report whether an option conversion must box a record payload into a protocol value."""
+    while isinstance(source_type.inner, OptionType) and isinstance(target_type.inner, OptionType):
+        source_type, target_type = source_type.inner, target_type.inner
+    payload = source_type.inner.base if isinstance(source_type.inner, GenericType) else source_type.inner
+    return isinstance(payload, RecordType) and bool(codegen._protocol_value_type(target_type.inner))  # type: ignore[attr-defined]
 
 
 def emit_union(codegen: CoreCodegenMixin, node: ASTNode, semantic_type: UnionType, llvm_type: ir.Type) -> ir.Value:
