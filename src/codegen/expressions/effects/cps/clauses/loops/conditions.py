@@ -105,7 +105,7 @@ class ClauseConditionLoopCPSCodegenMixin(ClauseLoopBodyCPSCodegenMixin):
 
                 def next_iteration(current_managed, current_owned):
                     capture_names = {capture for capture, _, _ in captures}
-                    for local in current_owned - capture_names:
+                    for local in sorted(current_owned - capture_names):
                         self._cps_clause_release(
                             self._builder.load(self._locals[local]), self._local_semantic_types[local]
                         )
@@ -320,6 +320,6 @@ class ClauseConditionLoopCPSCodegenMixin(ClauseLoopBodyCPSCodegenMixin):
             (request, handler_environment or ir.Constant(pointer, None), *(value for _, value, _ in captures)),
         )
         if not owns_request:
-            for local in owned_names:
+            for local in sorted(owned_names):
                 self._cps_clause_release(self._builder.load(self._locals[local]), self._local_semantic_types[local])
         return result

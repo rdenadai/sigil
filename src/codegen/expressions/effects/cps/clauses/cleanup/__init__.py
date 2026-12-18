@@ -235,7 +235,7 @@ class ClauseTryCPSCodegenMixin:
         else:
             if self._effect_value_is_borrowed(source):
                 self._retain_managed(error, source_type.error)
-            for name in options.get("owned_names", frozenset()):
+            for name in sorted(options.get("owned_names", frozenset())):
                 self._cps_clause_release(self._builder.load(self._locals[name]), self._local_semantic_types[name])
             payload = ir.Constant(outcome_type.elements[1], None)
             payload = self._builder.insert_value(payload, error, 2)

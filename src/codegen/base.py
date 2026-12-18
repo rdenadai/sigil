@@ -136,6 +136,7 @@ class CodegenBase:
         self._expression_temporaries: list[tuple[ir.Value, SemanticType]] = []
         self._closure_locals: dict[str, ir.AllocaInstr] = {}
         self._generic_local_slots: dict[tuple[int, tuple[object, ...]], ir.AllocaInstr] = {}
+        self._generic_local_function_names: dict[int, str] = {}
         self._active_captures: dict[str, tuple[ir.Value, object, int]] = {}
         self._default_values: dict[str, ir.Value] = {}
         self._default_types: dict[str, object] = {}
@@ -212,8 +213,8 @@ class CodegenBase:
             if declaration.type != ASTType.CLASS_DECLARATION or id(declaration) not in self._decorator_chains:
                 continue
             symbol = self._analysis["symbols"][str(declaration.value)]
-            type_arguments = self._class_specializations(str(declaration.value)) if symbol.type_parameters else {()}
-            for arguments in type_arguments:
+            class_arguments = self._class_specializations(str(declaration.value)) if symbol.type_parameters else [()]
+            for arguments in class_arguments:
                 name = (
                     self._specialized_class_name(
                         getattr(symbol, "codegen_name", None) or str(declaration.value), arguments
@@ -236,7 +237,7 @@ class CodegenBase:
             if not getattr(symbol, "type_parameters", ()):
                 self._declare_class_layout(node)  # type: ignore[attr-defined]
                 continue
-            class_type_arguments: set[tuple[SemanticType, ...]] = self._class_specializations(node.value)
+            class_type_arguments: list[tuple[SemanticType, ...]] = self._class_specializations(node.value)
             for type_arguments in class_type_arguments:
                 self._declare_class_layout(node, type_arguments)  # type: ignore[attr-defined]
         local_class_names = {
@@ -247,8 +248,8 @@ class CodegenBase:
         for alias, symbol in self._analysis_class_symbols():
             class_name = symbol.codegen_name or symbol.name
             if class_name not in local_class_names:
-                imported_type_arguments: set[tuple[SemanticType, ...]] = (
-                    self._class_specializations(alias) if symbol.type_parameters else {()}
+                imported_type_arguments: list[tuple[SemanticType, ...]] = (
+                    self._class_specializations(alias) if symbol.type_parameters else [()]
                 )
                 for type_arguments in imported_type_arguments:
                     self._declare_imported_class_layout(alias, symbol, type_arguments)  # type: ignore[attr-defined]
@@ -265,8 +266,8 @@ class CodegenBase:
                 continue
             if function_specializations is None:
                 function_specializations = self._all_generic_function_specializations()
-            for type_arguments, signature in function_specializations.get(declaration.name, {}).items():
-                specialized_name = self._specialized_function_name(function_name, type_arguments)
+            for function_arguments, signature in function_specializations.get(declaration.name, {}).items():
+                specialized_name = self._specialized_function_name(function_name, function_arguments)
                 if specialized_name not in self.module.globals:
                     ir.Function(self.module, self._callable_function_type(signature), name=specialized_name)
                 if id(node) in self._decorator_chains:
@@ -480,7 +481,7 @@ class CodegenBase:
             if node.type != ASTType.CLASS_DECLARATION:
                 continue
             symbol = self._analysis["symbols"].get(node.value)
-            local_type_specializations: set[tuple[SemanticType, ...]] = {()}
+            local_type_specializations: list[tuple[SemanticType, ...]] = [()]
             if getattr(symbol, "type_parameters", ()):
                 local_type_specializations = self._class_specializations(node.value)
             for arguments in local_type_specializations:
@@ -492,8 +493,8 @@ class CodegenBase:
         for alias, symbol in self._analysis_class_symbols():
             base_name = symbol.codegen_name or symbol.name
             self._class_source_names.setdefault(base_name, symbol.name)
-            imported_type_specializations: set[tuple[SemanticType, ...]] = (
-                self._class_specializations(alias) if symbol.type_parameters else {()}
+            imported_type_specializations: list[tuple[SemanticType, ...]] = (
+                self._class_specializations(alias) if symbol.type_parameters else [()]
             )
             for arguments in imported_type_specializations:
                 name = self._specialized_class_name(base_name, arguments) if arguments else base_name
@@ -501,7 +502,7 @@ class CodegenBase:
                 self._class_source_names.setdefault(name, symbol.name)
                 self._class_type_substitutions[name] = dict(zip(symbol.type_parameters, arguments))
 
-    def _class_specializations(self, class_name: str) -> set[tuple[SemanticType, ...]]:
+    def _class_specializations(self, class_name: str) -> list[tuple[SemanticType, ...]]:
         return self._specializations.class_specializations(class_name)
 
     def _generic_function_specializations(self, function_name: str) -> dict[tuple[object, ...], FunctionType]:

@@ -22,6 +22,7 @@ from src.analyzer.types import (
     UnionType,
 )
 from src.parser.schema import ASTNode, ASTType
+from src.specialization.types import type_arguments_key
 
 
 class RecordCodegenMixin:
@@ -31,7 +32,7 @@ class RecordCodegenMixin:
             if node.type != ASTType.RECORD_DECLARATION:
                 continue
             symbol = self._analysis["symbols"].get(node.value)
-            specializations: set[tuple[SemanticType, ...]] = {()}
+            specializations: list[tuple[SemanticType, ...]] = [()]
             if getattr(symbol, "type_parameters", ()):
                 specializations = self._record_specializations(node.value)
             for arguments in specializations:
@@ -43,8 +44,8 @@ class RecordCodegenMixin:
             if isinstance(symbol, RecordSymbol):
                 if symbol.declaration is not None:
                     base_name = symbol.codegen_name or alias
-                    imported_specializations: set[tuple[SemanticType, ...]] = (
-                        self._record_specializations(base_name) if symbol.type_parameters else {()}
+                    imported_specializations: list[tuple[SemanticType, ...]] = (
+                        self._record_specializations(base_name) if symbol.type_parameters else [()]
                     )
                     record_node = self._record_declaration_node(base_name)
                     for arguments in imported_specializations:
@@ -62,7 +63,7 @@ class RecordCodegenMixin:
             elif hasattr(symbol, "type"):
                 self._collect_record_layouts(symbol.type, {}, layouts, pending)
         for alias, symbol in self._analysis_class_symbols():  # type: ignore[attr-defined]
-            specializations = self._class_specializations(alias) if symbol.type_parameters else {()}  # type: ignore[attr-defined]
+            specializations = self._class_specializations(alias) if symbol.type_parameters else [()]  # type: ignore[attr-defined]
             for arguments in specializations:
                 substitutions = dict(zip(symbol.type_parameters, arguments, strict=True))
                 for field in symbol.attributes.values():
@@ -75,7 +76,9 @@ class RecordCodegenMixin:
                             if isinstance(child_type, SemanticType):
                                 self._collect_record_layouts(child_type, substitutions, layouts, pending)
                     method_specializations = self._analysis.get("module_class_method_specializations", {})  # type: ignore[attr-defined]
-                    for method_arguments in method_specializations.get(alias, {}).get(method.name, ()):
+                    for method_arguments in sorted(
+                        method_specializations.get(alias, {}).get(method.name, ()), key=type_arguments_key
+                    ):
                         method_bindings = {
                             **substitutions,
                             **dict(zip(method.type_parameters, method_arguments, strict=True)),
@@ -182,7 +185,7 @@ class RecordCodegenMixin:
             )
         raise self._error(f"Missing record declaration '{name}'")
 
-    def _record_specializations(self, record_name: str) -> set[tuple[SemanticType, ...]]:
+    def _record_specializations(self, record_name: str) -> list[tuple[SemanticType, ...]]:
         specializations: set[tuple[SemanticType, ...]] = set(self._extra_record_specializations.get(record_name, ()))
         for node in self._nodes(self._ast):
             # A specialization may appear only inside another type, such as a union member.
@@ -199,7 +202,7 @@ class RecordCodegenMixin:
             if node.type == ASTType.RECORD_LITERAL and node.value == record_name and arguments:
                 if not any(isinstance(argument, TypeParameterType) for argument in arguments):
                     specializations.add(tuple(arguments))
-        return specializations
+        return sorted(specializations, key=type_arguments_key)
 
     @staticmethod
     def _specialized_record_name(record_name: str, type_arguments: tuple[object, ...]) -> str:

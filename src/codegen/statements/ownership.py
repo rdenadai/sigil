@@ -308,7 +308,7 @@ class OwnershipCodegenMixin:
                 self._release_managed(value, semantic_type)
             if clear:
                 self._builder.store(ir.Constant(slot.type.pointee, None), slot)
-        for name in set(self._closure_locals) - closure_names:
+        for name in [name for name in self._closure_locals if name not in closure_names]:
             self._release_closure_slot(self._closure_locals[name])
             if clear:
                 slot = self._closure_locals[name]

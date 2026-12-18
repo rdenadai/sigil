@@ -80,7 +80,9 @@ class JunctionMemberAnalyzerMixin:
         while field.children and field.children[0].type == ASTType.CLASS_MEMBER_ACCESS:
             field = field.children[0]
         field.children = []
-        node.value = f"__junction_receiver_{id(node)}"
+        index = getattr(self, "_junction_receiver_count", 0)
+        self._junction_receiver_count = index + 1
+        node.value = f"__junction_receiver_{index}"
         node.children = [nested_member]
         node.metadata["junction_receiver_expression"] = receiver_node
         return self._visit_ClassMemberAccess(node)

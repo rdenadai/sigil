@@ -147,7 +147,7 @@ class ClauseFlowCPSCodegenMixin(
         """
         layouts = {
             (name, operation): (parameters, returned)
-            for name in signature.effects - {"Blocking"}
+            for name in sorted(signature.effects - {"Blocking"})
             for operation, (parameters, returned) in self._effect_symbol(name).operations.items()
         }
         for name in sorted(self._cps_clause_outward_effects(clause.children) - signature.effects - {"Blocking"}):
@@ -545,7 +545,7 @@ class ClauseFlowCPSCodegenMixin(
                     and self._effect_value_is_borrowed_as(statement.children[0], result_type)
                 ):
                     self._retain_managed(value, result_type)
-                for name in owned_names:
+                for name in sorted(owned_names):
                     kind = self._local_semantic_types[name]
                     self._cps_clause_release(self._builder.load(self._locals[name]), kind)
                 if owns_request:
@@ -750,7 +750,7 @@ class ClauseFlowCPSCodegenMixin(
                     and (action.type != ASTType.IDENTIFIER or action.value not in owned_names)
                 ):
                     self._retain_managed(value, result_type)
-                for name in owned_names:
+                for name in sorted(owned_names):
                     if copied or action.type != ASTType.IDENTIFIER or action.value != name:
                         kind = self._local_semantic_types[name]
                         self._cps_clause_release(self._builder.load(self._locals[name]), kind)
