@@ -55,134 +55,14 @@ class JunctionCallAnalyzerMixin:
     def _visit_CallExpression(self: Any, node: ASTNode) -> ASTNode:
         receiver_expression = node.metadata.get("junction_callable_receiver_expression")
         if receiver_expression is not None:
-            receiver = self.visit(receiver_expression)
-            receiver_type = self._node_type(receiver)
-            receiver_symbol = receiver.metadata.get("resolved_symbol")
-            if receiver.metadata.get("type_arguments") and (
-                isinstance(receiver_type, FunctionType)
-                and isinstance(receiver_symbol, FunctionSymbol)
-                or isinstance(receiver_symbol, ClassSymbol)
-            ):
-                node.value = receiver.value
-                node.metadata.pop("junction_callable_receiver_expression")
-                node.metadata["type_arguments"] = receiver.metadata["type_arguments"]
-                node.metadata["resolved_symbol"] = receiver_symbol
-                node.metadata["codegen_name"] = receiver.metadata.get("codegen_name") or receiver_symbol.codegen_name
-                return self._visit_CallExpression(node)
-            if not isinstance(receiver_type, JunctionType) or self._junction_callable_members(receiver_type) is None:
-                self._raise_error("Indexed call requires a callable junction", node, TypeMismatchError)
-            node.metadata["resolved_symbol"] = VariableSymbol(str(node.value), receiver_type)
+            specialized = self._visit_indexed_callable_receiver(node, receiver_expression)
+            if specialized is not None:
+                return specialized
         symbol = node.metadata.get("resolved_symbol") or self.current_scope.lookup(str(node.value))
         if isinstance(symbol, VariableSymbol) and isinstance(symbol.type, JunctionType):
-            members = symbol.type.members
-            callables = self._junction_callable_members(symbol.type)
-            if callables:
-                if node.metadata.get("type_arguments"):
-                    self._raise_error("Callable junctions do not accept type arguments", node, TypeMismatchError)
-                signature = callables[0]
-                if any(
-                    member.parameters != signature.parameters or member.returns != signature.returns
-                    for member in callables[1:]
-                ):
-                    self._raise_error(
-                        "Callable junction members require compatible signatures", node, TypeMismatchError
-                    )
-                if any(child.type == ASTType.NAMED_ARGUMENT for child in node.children) and any(
-                    member.parameter_names != signature.parameter_names for member in callables[1:]
-                ):
-                    self._raise_error(
-                        "Callable junction members require compatible parameter names", node, TypeMismatchError
-                    )
-                previous_binding = getattr(self, "_junction_call_binding", False)
-                self._junction_call_binding = True
-                try:
-                    self._bind_call_arguments(node, signature)
-                finally:
-                    self._junction_call_binding = previous_binding
-                names = node.metadata["bound_argument_names"]
-                if any(
-                    is_default
-                    and (
-                        index >= len(member.defaults)
-                        or member.defaults[index] is None
-                        or self._junction_default_shape(signature.defaults[index])
-                        != self._junction_default_shape(member.defaults[index])
-                    )
-                    for member in callables[1:]
-                    for index, is_default in enumerate(node.metadata["bound_argument_defaults"])
-                ):
-                    self._raise_error(
-                        "Callable junction members require identical defaults for omitted arguments",
-                        node,
-                        TypeMismatchError,
-                    )
-                if any(
-                    is_default and self._junction_default_references(argument, names)
-                    for argument, is_default in zip(
-                        node.metadata["bound_arguments"], node.metadata["bound_argument_defaults"], strict=True
-                    )
-                ):
-                    self._raise_error(
-                        "Callable junctions cannot use parameter-dependent defaults", node, TypeMismatchError
-                    )
-                distributed = [
-                    (index, self._node_type(argument))
-                    for index, argument in enumerate(node.metadata["bound_arguments"])
-                    if isinstance(self._node_type(argument), JunctionType)
-                    and not isinstance(signature.parameters[index], JunctionType)
-                    and signature.parameters[index] != BOOL
-                ]
-                source_indices = tuple(node.metadata.get("bound_argument_source_indices", ()))
-                distributed.sort(
-                    key=lambda item: source_indices.index(item[0])
-                    if item[0] in source_indices
-                    else len(source_indices) + item[0]
-                )
-                combinations = [(member,) for member in members]
-                for _, junction_type in distributed:
-                    combinations = [(*combo, member) for combo in combinations for member in junction_type.members]  # type: ignore[misc]
-                node.metadata["junction_callable_receiver"] = True
-                node.metadata["junction_callable_signature"] = signature
-                node.metadata["junction_callable_distributed_arguments"] = tuple(index for index, _ in distributed)
-                node.metadata["resolved_symbol"] = symbol
-                return (
-                    self._record_type(
-                        node,
-                        JunctionType(
-                            symbol.type.mode,
-                            tuple(
-                                self._junction_nested_call_result(combo, signature.returns) for combo in combinations
-                            ),
-                        ),
-                    )
-                    and node
-                )
-            self._raise_error(f"'{node.value}' is not callable", node, TypeMismatchError)
-        if (
-            isinstance(symbol, FunctionSymbol)
-            and symbol.is_builtin
-            and node.value == "print"
-            and len(node.children) == 1
-            and node.children[0].type != ASTType.SPREAD_EXPRESSION
-            and self._is_junction_expression(
-                node.children[0].children[0] if node.children[0].type == ASTType.NAMED_ARGUMENT else node.children[0]
-            )
-        ):
-            argument = (
-                node.children[0].children[0] if node.children[0].type == ASTType.NAMED_ARGUMENT else node.children[0]
-            )
-            self._safe_visit(argument)
-            argument_type = self._node_type(argument)
-            self._validate_builtin_arguments(node, (argument,))  # type: ignore[attr-defined]
-            if isinstance(argument_type, JunctionType) and not self._junction_printable(argument_type):
-                self._raise_error(
-                    f"print does not support junction member type in '{argument_type}'",
-                    node,
-                    TypeMismatchError,
-                )
-            self._record_type(node, NONE)
-            node.metadata["is_builtin_call"] = True
-            return node
+            return self._visit_callable_junction_call(node, symbol)
+        if self._is_junction_print(node, symbol):
+            return self._visit_junction_print(node)
 
         previous_binding = getattr(self, "_junction_call_binding", False)
         self._junction_call_binding = True
@@ -192,16 +72,155 @@ class JunctionCallAnalyzerMixin:
             self._junction_call_binding = previous_binding
 
         if isinstance(symbol, FunctionSymbol) and symbol.is_builtin and node.value == "print":
-            arguments = node.metadata.get("builtin_spread_arguments", ())
-            if not arguments and len(node.children) == 1 and node.children[0].type == ASTType.SPREAD_EXPRESSION:
-                arguments = node.children
-            if len(arguments) == 1:
-                argument_type = self._node_type(arguments[0])  # type: ignore[attr-defined]
-                if isinstance(argument_type, JunctionType) and not self._junction_printable(argument_type):
-                    self._raise_error(  # type: ignore[attr-defined]
-                        f"print does not support junction member type in '{argument_type}'", node, TypeMismatchError
-                    )
+            self._check_spread_junction_print(node)
+        return self._distribute_call_arguments(node, visited)
 
+    def _visit_indexed_callable_receiver(self: Any, node: ASTNode, receiver_expression: ASTNode) -> ASTNode | None:
+        """Resolve an indexed call receiver; return the analyzed call when the index was a type argument."""
+        receiver = self.visit(receiver_expression)
+        receiver_type = self._node_type(receiver)
+        receiver_symbol = receiver.metadata.get("resolved_symbol")
+        if receiver.metadata.get("type_arguments") and (
+            isinstance(receiver_type, FunctionType)
+            and isinstance(receiver_symbol, FunctionSymbol)
+            or isinstance(receiver_symbol, ClassSymbol)
+        ):
+            node.value = receiver.value
+            node.metadata.pop("junction_callable_receiver_expression")
+            node.metadata["type_arguments"] = receiver.metadata["type_arguments"]
+            node.metadata["resolved_symbol"] = receiver_symbol
+            node.metadata["codegen_name"] = receiver.metadata.get("codegen_name") or receiver_symbol.codegen_name
+            return self._visit_CallExpression(node)
+        if not isinstance(receiver_type, JunctionType) or self._junction_callable_members(receiver_type) is None:
+            self._raise_error("Indexed call requires a callable junction", node, TypeMismatchError)
+        node.metadata["resolved_symbol"] = VariableSymbol(str(node.value), receiver_type)
+        return None
+
+    def _visit_callable_junction_call(self: Any, node: ASTNode, symbol: VariableSymbol) -> ASTNode:  # type: ignore[return]
+        members = symbol.type.members  # type: ignore[attr-defined]
+        callables = self._junction_callable_members(symbol.type)
+        if callables:
+            self._check_callable_junction_members(node, callables)
+            signature = callables[0]
+            previous_binding = getattr(self, "_junction_call_binding", False)
+            self._junction_call_binding = True
+            try:
+                self._bind_call_arguments(node, signature)
+            finally:
+                self._junction_call_binding = previous_binding
+            self._check_callable_junction_defaults(node, callables)
+            distributed = [
+                (index, self._node_type(argument))
+                for index, argument in enumerate(node.metadata["bound_arguments"])
+                if isinstance(self._node_type(argument), JunctionType)
+                and not isinstance(signature.parameters[index], JunctionType)
+                and signature.parameters[index] != BOOL
+            ]
+            source_indices = tuple(node.metadata.get("bound_argument_source_indices", ()))
+            distributed.sort(
+                key=lambda item: source_indices.index(item[0])
+                if item[0] in source_indices
+                else len(source_indices) + item[0]
+            )
+            combinations = [(member,) for member in members]
+            for _, junction_type in distributed:
+                combinations = [(*combo, member) for combo in combinations for member in junction_type.members]  # type: ignore[misc]
+            node.metadata["junction_callable_receiver"] = True
+            node.metadata["junction_callable_signature"] = signature
+            node.metadata["junction_callable_distributed_arguments"] = tuple(index for index, _ in distributed)
+            node.metadata["resolved_symbol"] = symbol
+            return (
+                self._record_type(
+                    node,
+                    JunctionType(
+                        symbol.type.mode,  # type: ignore[attr-defined]
+                        tuple(self._junction_nested_call_result(combo, signature.returns) for combo in combinations),
+                    ),
+                )
+                and node
+            )
+        self._raise_error(f"'{node.value}' is not callable", node, TypeMismatchError)
+
+    def _check_callable_junction_members(self: Any, node: ASTNode, callables: tuple[FunctionType, ...]) -> None:
+        if node.metadata.get("type_arguments"):
+            self._raise_error("Callable junctions do not accept type arguments", node, TypeMismatchError)
+        signature = callables[0]
+        if any(
+            member.parameters != signature.parameters or member.returns != signature.returns for member in callables[1:]
+        ):
+            self._raise_error("Callable junction members require compatible signatures", node, TypeMismatchError)
+        if any(child.type == ASTType.NAMED_ARGUMENT for child in node.children) and any(
+            member.parameter_names != signature.parameter_names for member in callables[1:]
+        ):
+            self._raise_error("Callable junction members require compatible parameter names", node, TypeMismatchError)
+
+    def _check_callable_junction_defaults(self: Any, node: ASTNode, callables: tuple[FunctionType, ...]) -> None:
+        signature = callables[0]
+        names = node.metadata["bound_argument_names"]
+        if any(
+            is_default
+            and (
+                index >= len(member.defaults)
+                or member.defaults[index] is None
+                or self._junction_default_shape(signature.defaults[index])
+                != self._junction_default_shape(member.defaults[index])
+            )
+            for member in callables[1:]
+            for index, is_default in enumerate(node.metadata["bound_argument_defaults"])
+        ):
+            self._raise_error(
+                "Callable junction members require identical defaults for omitted arguments",
+                node,
+                TypeMismatchError,
+            )
+        if any(
+            is_default and self._junction_default_references(argument, names)
+            for argument, is_default in zip(
+                node.metadata["bound_arguments"], node.metadata["bound_argument_defaults"], strict=True
+            )
+        ):
+            self._raise_error("Callable junctions cannot use parameter-dependent defaults", node, TypeMismatchError)
+
+    def _is_junction_print(self: Any, node: ASTNode, symbol: object) -> bool:
+        return (
+            isinstance(symbol, FunctionSymbol)
+            and symbol.is_builtin
+            and node.value == "print"
+            and len(node.children) == 1
+            and node.children[0].type != ASTType.SPREAD_EXPRESSION
+            and self._is_junction_expression(
+                node.children[0].children[0] if node.children[0].type == ASTType.NAMED_ARGUMENT else node.children[0]
+            )
+        )
+
+    def _visit_junction_print(self: Any, node: ASTNode) -> ASTNode:
+        argument = node.children[0].children[0] if node.children[0].type == ASTType.NAMED_ARGUMENT else node.children[0]
+        self._safe_visit(argument)
+        argument_type = self._node_type(argument)
+        self._validate_builtin_arguments(node, (argument,))
+        if isinstance(argument_type, JunctionType) and not self._junction_printable(argument_type):
+            self._raise_error(
+                f"print does not support junction member type in '{argument_type}'",
+                node,
+                TypeMismatchError,
+            )
+        self._record_type(node, NONE)
+        node.metadata["is_builtin_call"] = True
+        return node
+
+    def _check_spread_junction_print(self: Any, node: ASTNode) -> None:
+        arguments = node.metadata.get("builtin_spread_arguments", ())
+        if not arguments and len(node.children) == 1 and node.children[0].type == ASTType.SPREAD_EXPRESSION:
+            arguments = node.children
+        if len(arguments) == 1:
+            argument_type = self._node_type(arguments[0])
+            if isinstance(argument_type, JunctionType) and not self._junction_printable(argument_type):
+                self._raise_error(
+                    f"print does not support junction member type in '{argument_type}'", node, TypeMismatchError
+                )
+
+    def _distribute_call_arguments(self: Any, node: ASTNode, visited: ASTNode) -> ASTNode:
+        """Type a call whose junction arguments bind to scalar parameters as a junction of results."""
         distributed = []
         bound_types = node.metadata.get("bound_argument_types", ())
         bound_arguments = node.metadata.get("bound_arguments", ())
@@ -239,7 +258,7 @@ class JunctionCallAnalyzerMixin:
                         "Distributed calls cannot use parameter-dependent defaults", node, TypeMismatchError
                     )
             result_type = self._node_type(visited)
-            combinations = [()]  # type: ignore[list-item]
+            combinations = [()]
             for _, junction_type in distributed:
                 combinations = [(*combo, member) for combo in combinations for member in junction_type.members]  # type: ignore[misc]
             result_type = JunctionType(
