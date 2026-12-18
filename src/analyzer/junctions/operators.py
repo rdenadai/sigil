@@ -1,0 +1,322 @@
+"""Distribute operators and indexing over junction operands."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from src.analyzer.schema import TypeMismatchError
+from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ProtocolSymbol, RecordSymbol, VariableSymbol
+from src.analyzer.types import (
+    BOOL,
+    BYTE,
+    ClassType,
+    COMPLEX,
+    FLOAT32,
+    FLOAT64,
+    FunctionType,
+    GenericType,
+    INT8,
+    INT32,
+    INT64,
+    JunctionType,
+    ProtocolType,
+    RecordType,
+    ResultType,
+    SemanticType,
+    TupleType,
+    UnknownType,
+)
+from src.lexer.token import TokenKeyword, TokenOperator
+from src.parser.schema import ASTNode, ASTType
+
+
+class JunctionOperatorAnalyzerMixin:
+    def _visit_BinaryExpression(self: Any, node: ASTNode) -> ASTNode:
+        left = self._safe_visit(node.children[0])
+        left_type = self._node_type(left)
+        left_integer = self._constant_integer(left)  # type: ignore[attr-defined]
+        previous_expected = self._expected_expression_type
+        if isinstance(left_type, ResultType):
+            self._expected_expression_type = left_type
+        logical = node.type == ASTType.LOGICAL_EXPRESSION
+        symbols = self._written_constant_symbols([node.children[1]]) if logical else []  # type: ignore[attr-defined]
+        before = [symbol.compile_time_integer for symbol in symbols]
+        try:
+            right = self._safe_visit(node.children[1])
+        finally:
+            self._expected_expression_type = previous_expected
+        right_type = self._node_type(right)
+        right_integer = self._constant_integer(right)  # type: ignore[attr-defined]
+        if logical and left_type == BOOL and right_type == BOOL:
+            literal = str(left.value).lower() if left.type == ASTType.BOOLEAN_LITERAL else None
+            operator = node.value.value if isinstance(node.value, (TokenOperator, TokenKeyword)) else str(node.value)
+            if operator.lower() in {"and", "or"}:
+                skipped = (operator.lower() == "and" and literal == "false") or (
+                    operator.lower() == "or" and literal == "true"
+                )
+                for symbol, original in zip(symbols, before, strict=True):
+                    if skipped:
+                        self._set_compile_time_integer(symbol, original)  # type: ignore[attr-defined]
+                    elif literal is None and symbol.compile_time_integer != original:
+                        self._set_compile_time_integer(symbol, None)  # type: ignore[attr-defined]
+        if isinstance(left_type, UnknownType) or isinstance(right_type, UnknownType):
+            return self._record_type(node, UnknownType("junction operation operand")) and node
+
+        operator = node.value.value if isinstance(node.value, (TokenOperator, TokenKeyword)) else str(node.value)
+        operator = operator.lower()
+        self._validate_literal_divisor(operator, right, node)  # type: ignore[attr-defined]
+        if self._rejects_type_identity(operator, (left, right), node):  # type: ignore[attr-defined]
+            return node
+        result_type = self._distribute_binary_type(operator.lower(), left_type, right_type, node)
+        if node.type == ASTType.LOGICAL_EXPRESSION:
+            node.children = [left, right]
+            return self._record_type(node, result_type) and node
+        result = ASTNode(
+            type=ASTType.BINARY_EXPRESSION,
+            value=[
+                left.value,
+                node.value.value if isinstance(node.value, TokenOperator) else node.value,
+                right.value,
+            ],
+            token=node.token,
+            children=node.children,
+            metadata={"operand_integers": (left_integer, right_integer)},
+        )
+        node.metadata["operand_integers"] = (left_integer, right_integer)
+        self._record_type(node, result_type)
+        self._record_type(result, result_type)
+        return result
+
+    def _distribute_binary_type(
+        self: Any, operator: str, left: SemanticType, right: SemanticType, node: ASTNode
+    ) -> SemanticType:
+        left_members = left.members if isinstance(left, JunctionType) else (left,)
+        right_members = right.members if isinstance(right, JunctionType) else (right,)
+        if isinstance(left, JunctionType):
+            mode = left.mode
+        elif isinstance(right, JunctionType):
+            mode = right.mode
+        else:
+            return self._binary_result(operator, left, right, node)
+        results = tuple(
+            self._distribute_binary_type(operator, left_member, right_member, node)
+            for left_member in left_members
+            for right_member in right_members
+        )
+        return JunctionType(mode, results)
+
+    def _visit_UnaryExpression(self: Any, node: ASTNode) -> ASTNode:
+        operand_node = node.children[0]
+        if operand_node.type == ASTType.CLASS_MEMBER_ACCESS:
+            operand = self._safe_visit(operand_node)
+            if not isinstance(self._node_type(operand), JunctionType):
+                return super()._visit_UnaryExpression(node)  # type: ignore[misc]
+        else:
+            if not self._is_junction_expression(operand_node):
+                return super()._visit_UnaryExpression(node)  # type: ignore[misc]
+            operand = self._safe_visit(operand_node)
+        if node.value in {TokenOperator.INCREMENT, TokenOperator.DECREMENT}:
+            symbol = self.current_scope.lookup(str(operand_node.value))
+            if operand_node.type == ASTType.IDENTIFIER:
+                if not isinstance(symbol, VariableSymbol) or not symbol.is_mutable:
+                    self._raise_error("Postfix increment requires mutable junction identifier", node, TypeMismatchError)
+            elif operand_node.type == ASTType.CLASS_MEMBER_ACCESS:
+                if operand_node.metadata.get("module_member"):
+                    module_symbol = operand_node.metadata.get("resolved_symbol")
+                    if not isinstance(module_symbol, VariableSymbol) or not module_symbol.is_mutable:
+                        self._raise_error("Postfix increment requires mutable module junction", node, TypeMismatchError)
+                elif (
+                    operand_node.metadata.get("junction_receiver_expression")
+                    or len(operand_node.children) != 1
+                    or operand_node.children[0].children
+                ):
+                    self._raise_error(
+                        "Postfix increment requires direct mutable junction field", node, TypeMismatchError
+                    )
+                if not operand_node.metadata.get("module_member"):
+                    receiver_type = getattr(symbol, "type", None)
+                    base_type = receiver_type.base if isinstance(receiver_type, GenericType) else receiver_type
+                    field_name = str(operand_node.children[0].value)
+                    if isinstance(base_type, ClassType):
+                        owner = self.current_scope.lookup(base_type.name) or self._lookup_symbol_by_codegen_name(
+                            base_type.name
+                        )
+                        attribute = self._find_attribute(owner, field_name) if isinstance(owner, ClassSymbol) else None
+                    elif isinstance(base_type, ProtocolType):
+                        owner = self.current_scope.lookup(base_type.name) or self._lookup_symbol_by_codegen_name(
+                            base_type.name
+                        )
+                        attribute = owner.attributes.get(field_name) if isinstance(owner, ProtocolSymbol) else None
+                    else:
+                        attribute = None
+                    if attribute is None or not attribute.is_mutable:
+                        self._raise_error("Postfix increment requires mutable junction field", node, TypeMismatchError)
+            else:
+                self._raise_error("Postfix increment requires mutable junction target", node, TypeMismatchError)
+        result_type = self._distribute_unary_type(node.value, self._node_type(operand), node)
+        return self._record_type(node, result_type) and node
+
+    def _visit_IndexExpression(self: Any, node: ASTNode) -> ASTNode:
+        reference, raw_argument = node.children
+        symbol = self.current_scope.lookup(str(reference.value)) if reference.type == ASTType.IDENTIFIER else None
+        argument = self._ambiguous_type_argument(raw_argument)
+        source = None
+        if reference.type == ASTType.CLASS_MEMBER_ACCESS and argument is not None:
+            source = self._safe_visit(reference)
+            symbol = source.metadata.get("resolved_symbol") if source.metadata.get("module_member") else None
+            if isinstance(symbol, FunctionSymbol) and symbol.type_parameters:
+                if self._has_value_type_argument(argument):
+                    self._raise_error(
+                        "Generic type argument must name a type, not a value", argument, TypeMismatchError
+                    )
+                member = reference
+                while member.children and member.children[0].type == ASTType.CLASS_MEMBER_ACCESS:
+                    member = member.children[0]
+                member.metadata["type_arguments"] = (argument,)
+                node.type = ASTType.CLASS_MEMBER_ACCESS
+                node.value = reference.value
+                node.token = reference.token
+                node.children = reference.children
+                node.metadata.update(reference.metadata)
+                return self.visit(node)
+        if isinstance(symbol, (FunctionSymbol, ClassSymbol)) and symbol.type_parameters and argument is not None:
+            if self._has_value_type_argument(argument):
+                self._raise_error("Generic type argument must name a type, not a value", argument, TypeMismatchError)
+            node.type = ASTType.IDENTIFIER
+            node.value = reference.value
+            node.token = reference.token
+            node.children = []
+            node.metadata["type_arguments"] = (argument,)
+            if isinstance(symbol, ClassSymbol):
+                node.metadata["resolved_symbol"] = symbol
+                return self._record_type(node, symbol.type) and node
+            return self.visit(node)
+        if source is None:
+            source = self._safe_visit(reference)
+        index = self._safe_visit(node.children[1])
+        source_type = self._node_type(source)
+        index_type = self._node_type(index)
+        if not isinstance(source_type, JunctionType):
+            self._raise_error("Indexing is currently supported only for junctions", node, TypeMismatchError)
+        if index_type not in {BYTE, INT8, INT32, INT64}:
+            self._raise_error("Junction index must be an integer", node, TypeMismatchError)
+        return self._record_type(node, JunctionType(source_type.mode, source_type.members)) and node
+
+    def _has_value_type_argument(self: Any, node: ASTNode) -> bool:
+        if node.type == ASTType.IDENTIFIER and self._lookup_type_parameter(str(node.value)) is None:
+            if isinstance(self.current_scope.lookup(str(node.value)), VariableSymbol):
+                return True
+        return any(self._has_value_type_argument(child) for child in node.children)
+
+    @classmethod
+    def _ambiguous_type_argument(cls, node: ASTNode) -> ASTNode | None:
+        if node.type == ASTType.IDENTIFIER:
+            arguments = node.metadata.get("type_arguments")
+            return (
+                ASTNode(type=ASTType.GENERIC_TYPE, value=node.value, children=list(arguments), token=node.token)
+                if arguments
+                else node
+            )
+        if node.type == ASTType.INDEX_EXPRESSION and node.children[0].type == ASTType.IDENTIFIER:
+            argument = cls._ambiguous_type_argument(node.children[1])
+            if argument is not None:
+                reference = node.children[0]
+                return ASTNode(
+                    type=ASTType.GENERIC_TYPE, value=reference.value, children=[argument], token=reference.token
+                )
+        return None
+
+    def _is_junction_expression(self: Any, node: ASTNode) -> bool:
+        pending = [node]
+        while pending:
+            current = pending.pop()
+            if self._is_junction_node(current):
+                return True
+            if current.type != ASTType.IDENTIFIER:
+                pending.extend(reversed(current.children))
+            receiver = current.metadata.get("junction_receiver_expression")
+            if receiver is not None:
+                pending.append(receiver)
+        return False
+
+    def _is_junction_node(self: Any, node: ASTNode) -> bool:
+        if node.type == ASTType.JUNCTION_LITERAL:
+            return True
+        if node.type == ASTType.SPREAD_EXPRESSION and node.children:
+            source = node.children[0]
+            if source.type in {ASTType.IDENTIFIER, ASTType.CALL_EXPRESSION}:
+                symbol = self.current_scope.lookup(str(source.value))  # type: ignore[attr-defined]
+                source_type = getattr(symbol, "type", None)
+                if isinstance(source_type, FunctionType):
+                    source_type = source_type.returns
+            elif source.type == ASTType.CLASS_MEMBER_ACCESS:
+                symbol = self.current_scope.lookup(str(source.value))
+                source_type = getattr(symbol, "type", None)
+                member = source.children[0] if source.children else None
+                while member is not None:
+                    base = source_type.base if isinstance(source_type, GenericType) else source_type
+                    owner = self.current_scope.lookup(base.name) if isinstance(base, (RecordType, ClassType)) else None  # type: ignore[attr-defined]
+                    if isinstance(owner, ClassSymbol):
+                        field = self._find_attribute(owner, str(member.value))  # type: ignore[attr-defined]
+                        if field is None:
+                            source_type = None
+                            break
+                        source_type = self._member_type(owner, source_type, str(member.value))  # type: ignore[attr-defined]
+                        member = member.children[0] if member.children else None
+                        continue
+                    if not isinstance(owner, RecordSymbol):
+                        source_type = None
+                        break
+                    field = owner.fields.get(str(member.value))
+                    if field is None:
+                        source_type = None
+                        break
+                    bindings = (
+                        dict(zip(owner.type_parameters, source_type.arguments, strict=True))
+                        if isinstance(source_type, GenericType)
+                        else {}
+                    )
+                    source_type = self._substitute_type(field.type, bindings)
+                    member = member.children[0] if member.children else None
+            else:
+                source_type = None
+            if isinstance(source_type, TupleType) and any(
+                isinstance(element, JunctionType) for element in source_type.elements
+            ):
+                return True
+        if node.type == ASTType.CLASS_MEMBER_ACCESS:
+            symbol = self.current_scope.lookup(str(node.value))
+            if isinstance(getattr(symbol, "type", None), JunctionType):
+                return True
+        if node.type == ASTType.IDENTIFIER:
+            symbol = self.current_scope.lookup(str(node.value))
+            return isinstance(getattr(symbol, "type", None), JunctionType)
+        if node.type == ASTType.CALL_EXPRESSION:
+            symbol = node.metadata.get("resolved_symbol") or self.current_scope.lookup(str(node.value))
+            if isinstance(symbol, FunctionSymbol) and isinstance(symbol.type.returns, JunctionType):  # type: ignore[attr-defined]
+                return True
+        return False
+
+    def _distribute_unary_type(self: Any, operator, operand_type: SemanticType, node: ASTNode) -> SemanticType:  # type: ignore[return]
+        if isinstance(operand_type, JunctionType):
+            return JunctionType(
+                operand_type.mode,
+                tuple(self._distribute_unary_type(operator, member, node) for member in operand_type.members),
+            )
+        if operator == TokenKeyword.NOT:
+            if operand_type != BOOL:
+                self._raise_error("Unary 'not' requires bool", node, TypeMismatchError, code="E0300")
+            return BOOL
+        if operator in {TokenOperator.INCREMENT, TokenOperator.DECREMENT}:
+            if operand_type not in {BYTE, INT8, INT32, INT64, FLOAT32, FLOAT64, COMPLEX}:
+                self._raise_error("Postfix increment requires numeric junction members", node, TypeMismatchError)
+            return operand_type
+        if operator == TokenOperator.MINUS:
+            if operand_type == BYTE or operand_type not in {INT8, INT32, INT64, FLOAT32, FLOAT64, COMPLEX}:
+                self._raise_error("Unary '-' requires signed numeric operand", node, TypeMismatchError, code="E0300")
+            return operand_type
+        if operator == TokenOperator.TILDE:
+            if operand_type not in {INT8, INT32, INT64}:
+                self._raise_error("Unary '~' requires integer operand", node, TypeMismatchError, code="E0300")
+            return operand_type
+        self._raise_error(f"Unsupported unary operator '{operator}' on junction", node, TypeMismatchError)

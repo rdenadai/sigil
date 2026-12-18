@@ -1,0 +1,152 @@
+"""Junction field writes through member assignment."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from src.analyzer.schema import TypeMismatchError
+from src.analyzer.symbols import ClassSymbol, ProtocolSymbol
+from src.analyzer.types import (
+    BYTE,
+    ClassType,
+    FLOAT32,
+    FLOAT64,
+    GenericType,
+    INT8,
+    INT32,
+    INT64,
+    NONE,
+    JunctionType,
+    OptionType,
+    ProtocolType,
+    SemanticType,
+)
+from src.parser.schema import ASTNode, ASTType
+
+
+class JunctionAssignmentAnalyzerMixin:
+    def _visit_AssignmentExpression(self: Any, node: ASTNode) -> ASTNode:
+        target = node.children[0]
+        temporary_receiver = target.metadata.get("junction_receiver_expression")
+        if temporary_receiver is not None:
+            receiver_value = self._safe_visit(temporary_receiver)
+            receiver_type = self._node_type(receiver_value)
+        else:
+            receiver = (
+                self.current_scope.lookup(str(target.value)) if target.type == ASTType.CLASS_MEMBER_ACCESS else None
+            )
+            receiver_type = getattr(receiver, "type", None)
+        if target.type != ASTType.CLASS_MEMBER_ACCESS or not isinstance(receiver_type, JunctionType):
+            return super()._visit_AssignmentExpression(node)  # type: ignore[misc]
+        if len(target.children) != 1 or target.children[0].type != ASTType.CLASS_MEMBER_ACCESS:
+            self._raise_error("Junction field writes require field access", target, TypeMismatchError)
+        field_path = []
+        field_node = target.children[0]
+        while True:
+            field_path.append(str(field_node.value))
+            if not field_node.children:
+                break
+            if len(field_node.children) != 1 or field_node.children[0].type != ASTType.CLASS_MEMBER_ACCESS:
+                self._raise_error("Junction field writes require field access", field_node, TypeMismatchError)
+            field_node = field_node.children[0]
+        operator = node.token.value if node.token is not None else "="
+        if operator == "**=":
+            self._raise_error("Compound operator '**=' is not supported", node, TypeMismatchError)
+        compound = operator != ":="
+
+        right = self._safe_visit(node.children[1])
+        right_type = self._node_type(right)
+        if isinstance(right_type, JunctionType):
+            self._raise_error("Junction-valued assignment is not supported", node, TypeMismatchError)
+
+        plan, _ = self._analyze_junction_member_access(target, receiver_type)
+        writes = []
+        for member_type, member_plan in zip(receiver_type.members, plan[2], strict=True):
+            field_type = self._junction_write_field_type(member_type, field_path, right_type, operator, node, target)
+            writes.append((member_type, field_type, member_plan[2]))
+        target.metadata["junction_member_plan"] = plan
+        node.metadata["junction_member_write_plan"] = tuple(writes)
+        node.metadata["junction_member_write_path"] = tuple(field_path)
+        node.metadata["junction_member_write_operator"] = operator
+        if compound:
+            node.metadata["junction_member_write_result_owned"] = True
+        self._record_type(target, JunctionType(receiver_type.mode, tuple(field_type for _, field_type, _ in writes)))
+        result_type = (
+            JunctionType(receiver_type.mode, tuple(field_type for _, field_type, _ in writes))
+            if compound
+            else right_type
+        )
+        if right_type == NONE and isinstance(self._expected_expression_type, OptionType):
+            result_type = self._expected_expression_type
+        elif (
+            right_type == NONE
+            and writes
+            and isinstance(writes[0][1], OptionType)
+            and all(field_type == writes[0][1] for _, field_type, _ in writes)
+        ):
+            result_type = writes[0][1]
+        return self._record_type(node, result_type) and node
+
+    def _junction_write_field_type(
+        self: Any,
+        member_type: SemanticType,
+        field_path: list[str],
+        right_type: SemanticType,
+        operator: str,
+        node: ASTNode,
+        target: ASTNode,
+    ) -> SemanticType:
+        if isinstance(member_type, JunctionType):
+            return JunctionType(
+                member_type.mode,
+                tuple(
+                    self._junction_write_field_type(child, field_path, right_type, operator, node, target)
+                    for child in member_type.members
+                ),
+            )
+        field_type = member_type
+        for index, field_name in enumerate(field_path):
+            class_type = field_type.base if isinstance(field_type, GenericType) else field_type
+            if isinstance(class_type, ProtocolType):
+                protocol = self.current_scope.lookup(class_type.name) or self._lookup_symbol_by_codegen_name(
+                    class_type.name
+                )
+                if not isinstance(protocol, ProtocolSymbol):
+                    self._raise_error(f"Type '{field_type}' has no mutable members", target, TypeMismatchError)
+                attribute = protocol.attributes.get(field_name)
+                if attribute is None:
+                    self._raise_error(f"Unknown member '{field_name}' on '{protocol.name}'", target, TypeMismatchError)
+                bindings = (
+                    dict(zip(protocol.type_parameters, field_type.arguments, strict=True))
+                    if isinstance(field_type, GenericType)
+                    else {}
+                )
+                if isinstance(field_type, GenericType):
+                    bindings.update(dict(field_type.associated_bindings))
+                field_type = self._substitute_type(attribute.type, bindings)
+                continue
+            class_symbol = (
+                self.current_scope.lookup(class_type.name) or self._lookup_symbol_by_codegen_name(class_type.name)
+                if isinstance(class_type, ClassType)
+                else None
+            )
+            if not isinstance(class_symbol, ClassSymbol):
+                self._raise_error("Nested junction field writes require class fields", target, TypeMismatchError)
+            attribute = self._find_attribute(class_symbol, field_name)
+            if attribute is None:
+                self._raise_error(f"Unknown member '{field_name}' on '{class_symbol.name}'", target, TypeMismatchError)  # type: ignore[union-attr]
+            if index == len(field_path) - 1 and not attribute.is_mutable:
+                self._raise_error(f"Cannot assign to constant member '{field_name}'", target, TypeMismatchError)
+            field_type = self._substitute_type(attribute.type, self._class_type_bindings(field_type, class_symbol))
+        if operator != ":=":
+            compound_type = field_type.inner if isinstance(field_type, OptionType) else field_type
+            if compound_type not in {BYTE, INT8, INT32, INT64, FLOAT32, FLOAT64}:
+                self._raise_error("Compound assignment requires numeric junction fields", node, TypeMismatchError)
+            self._binary_result(operator[:-1], compound_type, right_type, node)
+            if not self._is_assignable(compound_type, right_type, node):
+                self._raise_error(f"Cannot assign {right_type} to {compound_type}", node, TypeMismatchError)
+        elif not (right_type == NONE and isinstance(field_type, OptionType)) and not self._is_assignable(
+            field_type, right_type, node
+        ):
+            self._raise_error(f"Cannot assign {right_type} to {field_type}", node, TypeMismatchError)
+        return field_type
