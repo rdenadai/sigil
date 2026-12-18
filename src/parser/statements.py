@@ -436,7 +436,7 @@ class StatementParserMixin(DeclarationStatementParserMixin, MatchParserMixin):
         if delegated:
             self._advance()
         if not self._has_expression_ahead():  # type: ignore[attr-defined]
-            raise ParserError("yield requires a value", token.type, token.value, token)  # type: ignore[arg-type]
+            raise ParserError("yield requires a value", token.type, token.value, token.line, token.column)
         return ASTNode(
             type=ASTType.YIELD_FROM_STATEMENT if delegated else ASTType.YIELD_STATEMENT,
             children=[self._expression()],

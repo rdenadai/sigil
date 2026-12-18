@@ -25,7 +25,9 @@ def test_bare_yield_is_rejected(parse: Callable[[str], dict[str, Any]]) -> None:
     with pytest.raises(ExceptionGroup) as error:
         parse("fn counter() -> Iterator[int32]:\n    yield\n")
 
-    assert "yield requires a value" in str(error.value.exceptions[0])
+    rejection = error.value.exceptions[0]
+    assert rejection.message == "yield requires a value"
+    assert (rejection.line, rejection.column) == (2, 5)
 
 
 def test_yield_is_not_an_expression(parse: Callable[[str], dict[str, Any]]) -> None:
