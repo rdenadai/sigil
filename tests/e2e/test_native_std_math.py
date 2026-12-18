@@ -278,4 +278,4 @@ fn main() -> None:
     )
     assert (tmp_path / "build/program").is_file(), result.stderr
     assert result.returncode != 0
-    assert "condition is false" in result.stderr
+    assert "assertion failed: assert(low <= high)\n  --> <std>/math.sl:14:5" in result.stderr

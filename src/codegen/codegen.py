@@ -8,6 +8,7 @@ from src.codegen.junctions import JunctionCallsCodegenMixin, JunctionCodegenMixi
 from src.codegen.records import RecordCodegenMixin
 from src.codegen.protocols import ProtocolCodegenMixin
 from src.codegen.collections import CollectionCodegenMixin
+from src.codegen.testing import TestingCodegenMixin
 from src.codegen.typeops import TypeOpsCodegenMixin
 from src.codegen.union_patterns import UnionPatternCodegenMixin
 from src.codegen.expressions import ExpressionCodegenMixin
@@ -27,6 +28,7 @@ class CodeGenerator(
     CollectionCodegenMixin,
     TypeOpsCodegenMixin,
     CastCodegenMixin,
+    TestingCodegenMixin,
     CodegenBase,
 ):
     """Generate LLVM IR from analyzed Sigil AST data."""

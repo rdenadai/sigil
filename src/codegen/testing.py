@@ -1,0 +1,102 @@
+"""Lowering of assertions and of the entry point that runs one test."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from llvmlite import ir  # type: ignore[import-untyped]
+
+from src.analyzer.symbols import module_initializer_name
+from src.analyzer.types import BOOL
+from src.codegen.expressions.comparisons import _emit_owned_operands
+from src.parser.schema import ASTNode, ASTType
+
+
+class TestingCodegenMixin:
+    def _assertion_message(self: Any, node: ASTNode, fallback: str) -> ir.Value:
+        """Return the text a failed assertion reports: its source, then its location."""
+        text = node.metadata.get("source_text") or fallback
+        token = node.token
+        if token is not None:
+            text = f"{text}\n  --> {token.filename}:{token.line}:{token.column}"
+        return self._emit_string(text)
+
+    def _assert_runtime(self: Any, name: str, parameters: tuple[ir.Type, ...]) -> ir.Function:
+        return self.module.globals.get(name) or ir.Function(
+            self.module, ir.FunctionType(ir.VoidType(), parameters), name=name
+        )
+
+    def _emit_assert_comparison(self: Any, node: ASTNode) -> ir.Value:
+        """Lower assert_eq/assert_ne: evaluate each operand once, compare, and report both on failure."""
+        comparison = node.metadata["assert_comparison"]
+        values, types, temporaries = _emit_owned_operands(self, comparison)
+        operands = []
+        for index, (value, kind) in enumerate(zip(values, types, strict=True)):
+            # The comparison and the report read each operand through a hidden local.
+            name = f".sigil.assert.{id(node)}.{index}"
+            slot = self._entry_alloca(value.type, name)
+            self._builder.store(value, slot)
+            self._locals[name] = slot
+            operand = ASTNode(ASTType.IDENTIFIER, name, token=comparison.children[index].token)
+            self._synthetic_node_types[id(operand)] = kind
+            operands.append(operand)
+        check = ASTNode(ASTType.LOGICAL_EXPRESSION, comparison.value, operands, comparison.token)
+        self._synthetic_node_types[id(check)] = BOOL
+        passed = self._emit_expression(check)
+        fail_block = self._builder.function.append_basic_block("assert_compare_fail")
+        continue_block = self._builder.function.append_basic_block("assert_compare_continue")
+        self._builder.cbranch(passed, continue_block, fail_block)
+        self._builder.position_at_end(fail_block)
+        pointer = ir.IntType(8).as_pointer()
+        report = self._assert_runtime("sigil_assert_report", (pointer,))
+        self._builder.call(report, (self._assertion_message(node, str(node.value)),))
+        if node.metadata.get("assert_printable"):
+            tracked = list(self._expression_temporaries)
+            label = self._assert_runtime("sigil_assert_label", (pointer,))
+            for operand, text in zip(operands, ("  left:  ", "  right: "), strict=True):
+                self._builder.call(label, (self._emit_string(text),))
+                self._emit_builtin_print(ASTNode(ASTType.CALL_EXPRESSION, "print", [operand], operand.token))
+            self._expression_temporaries = tracked
+        self._builder.call(self._assert_runtime("sigil_assert_abort", ()), ())
+        self._builder.unreachable()
+        self._builder.position_at_end(continue_block)
+        for operand in operands:
+            del self._locals[operand.value]
+        self._release_expression_temporaries(temporaries)
+        return ir.Constant(ir.IntType(8), 0)
+
+    def _emit_test_main(self: Any, tests: list[ASTNode]) -> None:
+        """Emit a main that runs module initialization, then the test whose index is the first argument."""
+        int32 = ir.IntType(32)
+        pointer = ir.IntType(8).as_pointer()
+        function = ir.Function(self.module, ir.FunctionType(int32, (int32, pointer.as_pointer())), name="main")
+        self._builder = ir.IRBuilder(function.append_basic_block("entry"))
+        argc, argv = function.args
+        unknown = function.append_basic_block("unknown_test")
+        select = function.append_basic_block("select_test")
+        self._builder.cbranch(self._builder.icmp_signed("<", argc, ir.Constant(int32, 2)), unknown, select)
+        self._builder.position_at_end(unknown)
+        self._builder.ret(ir.Constant(int32, 2))
+        self._builder.position_at_end(select)
+        atoi = self.module.globals.get("atoi") or ir.Function(self.module, ir.FunctionType(int32, (pointer,)), "atoi")
+        index = self._builder.call(atoi, (self._builder.load(self._builder.gep(argv, (ir.Constant(int32, 1),))),))
+        for module_name in self._module_initializers:
+            function_name = module_initializer_name(module_name)
+            initializer = self.module.globals.get(function_name) or ir.Function(
+                self.module, ir.FunctionType(ir.VoidType(), ()), name=function_name
+            )
+            self._builder.call(initializer, ())
+        if not self._module_initializers:
+            self._emit_decorator_initializer_call()
+        switch = self._builder.switch(index, unknown)
+        for position, test in enumerate(tests):
+            block = function.append_basic_block(f"test_{position}")
+            switch.add_case(ir.Constant(int32, position), block)
+            self._builder.position_at_end(block)
+            symbol = self._analysis["symbols"][test.value.name]
+            # A test takes only the environment argument of every callable, and has none.
+            self._builder.call(self.module.globals[symbol.codegen_name], (ir.Constant(pointer, None),))
+            self._builder.ret(ir.Constant(int32, 0))
+
+
+__all__ = ["TestingCodegenMixin"]

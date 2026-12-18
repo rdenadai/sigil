@@ -1,0 +1,106 @@
+"""Native behavior of assert, assert_eq, assert_ne, and test declarations in normal builds."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from tests.e2e.native_harness import E2E_SKIP, run_program, run_with_asan
+
+
+# Coverage: docs/examples/02-intermediate/20-tests.sl
+pytestmark = [pytest.mark.e2e, E2E_SKIP]
+
+
+def test_passing_comparisons_release_their_operands(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """record Point:
+    x: int32
+    name: string
+
+fn label(n: int32) -> string:
+    return `n{n}`
+
+fn main() -> None:
+    let wide: int64 = 5
+    assert_eq(wide, 5)
+    assert_eq(label(1), 'n1')
+    assert_ne(label(1), label(2))
+    let name = label(3)
+    assert_eq(name, name)
+    assert_eq((1, label(4)), (1, 'n4'))
+    assert_eq(Point { x: 1, name: label(5) }, Point { x: 1, name: 'n5' })
+    let maybe: Option[string] = label(6)
+    let other: Option[string] = 'n6'
+    assert_eq(maybe, other)
+    print(name)
+""",
+        "n3\n",
+    )
+
+
+def test_failed_assert_eq_reports_source_location_and_both_values(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn label(n: int32) -> string:
+    return `n{n}`
+
+fn main() -> None:
+    print('before')
+    assert_eq(label(1), 'n2')
+    print('after')
+""",
+        capture_native_output=True,
+    )
+    assert result.returncode == -6
+    assert result.stdout == "before\n"
+    assert result.stderr == (
+        "assertion failed: assert_eq(label(1), 'n2')\n  --> program.sl:6:5\n  left:  n1\n  right: n2\n"
+    )
+
+
+def test_failed_assert_ne_prints_collection_values(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> None:
+    assert_ne((1, 'a'), (1, 'a'))
+""",
+        capture_native_output=True,
+    )
+    assert result.returncode == -6
+    assert result.stderr == (
+        "assertion failed: assert_ne((1, 'a'), (1, 'a'))\n  --> program.sl:2:5\n  left:  [1, a]\n  right: [1, a]\n"
+    )
+
+
+def test_failed_assert_reports_its_expression_and_keeps_earlier_output(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> None:
+    let total = 3
+    print(total)
+    assert total > 5
+""",
+        capture_native_output=True,
+    )
+    assert result.returncode == -6
+    assert result.stdout == "3\n"
+    assert result.stderr == "assertion failed: assert total > 5\n  --> program.sl:4:5\n"
+
+
+def test_normal_build_leaves_tests_out(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> None:
+    print('main')
+
+test 'never runs':
+    assert false
+""",
+        capture_native_output=True,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "main\n"
+    assert "test" not in (tmp_path / "build/program.ll").read_text()
