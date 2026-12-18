@@ -51,9 +51,9 @@ and SEP 029, using the Result contract from SEP 018:
 | `each(source, f)` | `(Iterator[T], T -> None) -> Result[None, PipelineError]` | Terminal side effects. |
 
 SEP-023 specifies two additional global builtins, **not currently available**:
-`spawn(task: Task[T] & {E}) -> (Task[T] & {E}) & {E}` checks `E` when
-scheduling and returns the same handle with its pending effects intact;
-`cancel(task) -> None` is idempotent. They are callable names, not new lexer
+`spawn(task: Task[T]) -> Task[T]` schedules the Task and returns the same
+handle; it is valid only inside `async fn`. `cancel(task: Task[T]) -> None` is
+idempotent and valid anywhere. They are callable names, not new lexer
 keywords. Asynchronous file, stdin, timer, DNS, and TCP calls are instead
 members of the explicitly imported `std.io` and `std.net` modules proposed by
 SEP-040. Existing `input()` is synchronous and will be rejected inside future

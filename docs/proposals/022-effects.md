@@ -188,8 +188,8 @@ declaration; their effective signatures retain the inferred effect so it
 cannot be erased by assignment to a pure `Callable[P, R]`. A value may expose
 it explicitly as `Callable[P, R] & {Blocking}`. If an explicit effect clause
 also names user effects, the inferred `Blocking` joins that effect set.
-`async fn` and Tasks scheduled or awaited by it reject any reachable
-`Blocking` effect, even through an indirect callable. `print()` remains an
+`async fn` rejects any reachable `Blocking` effect, even through an indirect
+callable. `print()` remains an
 explicitly allowed synchronous operation that can itself block on stdout;
 arbitrary foreign blocking calls are not analyzed until their own FFI contract
 exists (SEP-038).
@@ -259,19 +259,19 @@ explicit call, rejecting `Blocking` inside async code. An effectful concrete
 `to_string()` may be interpolated where its effects are allowed, but it does
 not satisfy the compiler-owned pure `Stringable` protocol (SEP-005/017).
 
-An `async fn f() -> T & {E}` has latent effects when called: its cold result is
-`Task[T] & {E}` (SEP-023). To distinguish the effects of a synchronous factory
-from those of its returned Task, parentheses delimit the returned type:
-`fn make() -> (Task[T] & {IO})` returns an effectful Task, while
-`fn make() -> Task[T] & {IO}` performs `IO` when the function runs. Scheduling
-and asynchronous I/O are specified by SEP-023 and SEP-040, not this SEP.
+In this version an `async fn` and its `Task[T]` carry no user effect set
+(SEP-023). The parser reads `async fn f() -> T & {E}` and `Task[T] & {E}`, and
+the analyzer rejects both when the set is non-empty. An async body may use
+`handle` and `perform` when every performed effect is discharged inside that
+body. A synchronous factory `fn make() -> Task[T] & {IO}` performs `IO` when
+the function runs, before the Task exists. Scheduling and asynchronous I/O are
+specified by SEP-023 and SEP-040, not this SEP.
 
-Omitted defaults of an `async fn` remain call-time work, separate from its
-latent body effects. Their effects are checked when creating the Task, even if
-it is never scheduled; an explicit argument skips its default. Assignments,
-imports, and `Callable` values must preserve those immediate default effects
-so an indirect call cannot erase `Blocking`. The Task retains only the body's
-pending effects, which are checked again at `spawn` or `await` (SEP-023).
+Omitted defaults of an `async fn` remain call-time work. Their effects are
+checked when creating the Task, even if it is never scheduled; an explicit
+argument skips its default. Assignments, imports, and `Callable` values must
+preserve those immediate default effects so an indirect call cannot erase
+`Blocking`.
 
 ## Status
 
@@ -321,8 +321,8 @@ releases the values owned by that clause before the error propagates. Async Task
 
 ## Edge Cases
 
-- Effects can be named in function/method signatures, callable annotations,
-  and latent Task types. They do not make `IO` or `Task` lexer keywords.
+- Effects can be named in function/method signatures and callable
+  annotations. They do not make `IO` or `Task` lexer keywords.
 - Effect declarations are monomorphic in this SEP. Parameterized effect names
   would require their own matching and handler-instantiation rules.
 - `Blocking` is reserved in the effect namespace for the compiler. A source
