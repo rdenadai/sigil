@@ -4,12 +4,14 @@ import json
 import os
 import re
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from hashlib import sha256
 from pathlib import Path
 from shutil import which
 from subprocess import CompletedProcess
 from tempfile import TemporaryDirectory
+
+from src.cli.toolchain import is_msvc
 
 # File times advance in steps of a few milliseconds, so a newer file may have changed while it was read.
 _SETTLED_NS = 100_000_000
@@ -48,7 +50,8 @@ def _cached_runtime_key(
         saved = json.loads(manifest.read_text())
         files = {Path(path) for path in saved["files"]}
         if (
-            saved["probe"] == probe
+            saved["command"] == compile_command
+            and saved["probe"] == probe
             and saved["compiler"] == compiler
             and inputs <= files
             and saved["files"] == _file_states(files)
@@ -64,7 +67,9 @@ def _cached_runtime_key(
         return key
     if all(state[-1] < started - _SETTLED_NS for state in states.values()):
         staged = manifest.with_suffix(".tmp")
-        staged.write_text(json.dumps({"probe": probe, "compiler": compiler, "files": states, "key": key}))
+        staged.write_text(
+            json.dumps({"command": compile_command, "probe": probe, "compiler": compiler, "files": states, "key": key})
+        )
         staged.replace(manifest)
     return key
 
@@ -93,9 +98,14 @@ def cached_runtime_inputs(
     build_dir: Path,
     compiler: str,
     run_command: Callable[[list[str]], CompletedProcess[str]],
+    *,
+    cflags: Sequence[str] = (),
 ) -> list[str]:
-    """Return cached runtime objects, preserving externally supplied link inputs."""
-    if os.name != "posix" or not inputs or any(Path(path).suffix != ".c" for path in inputs):
+    """Return cached runtime objects, preserving externally supplied link inputs.
+
+    The cache speaks GCC/Clang (`-E -v`, `-c -o`). cl.exe gets the sources in its link command instead.
+    """
+    if os.name != "posix" or is_msvc(compiler) or not inputs or any(Path(path).suffix != ".c" for path in inputs):
         return inputs
     executable = which(compiler)
     if executable is None:
@@ -103,7 +113,7 @@ def cached_runtime_inputs(
 
     from fcntl import LOCK_EX, flock
 
-    compile_command = [os.path.abspath(executable), "-c"]
+    compile_command = [os.path.abspath(executable), *cflags, "-c"]
     sources = [Path(path).absolute() for path in inputs]
     cache = build_dir / ".sigil-runtime"
     cache.mkdir(exist_ok=True)

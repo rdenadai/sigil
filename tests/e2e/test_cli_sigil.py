@@ -1,4 +1,4 @@
-"""`sigil <file.sl>` builds and runs a script from any working directory."""
+"""`sigil <file.sl>` runs a script from any working directory; link flags reach the real linker."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.e2e.native_harness import E2E_SKIP, ROOT
+from tests.e2e.native_harness import E2E_SKIP, ROOT, compile_program
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
@@ -31,3 +31,20 @@ def test_script_runs_from_its_own_directory(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stderr
     assert result.stdout == "hello\n"
     assert (tmp_path / "build" / "script").is_file()
+
+
+def test_link_flags_link_a_library(tmp_path: Path) -> None:
+    program = tmp_path / "main.sl"
+    program.write_text("fn main():\n    print(1)\n")
+    result = compile_program(program, tmp_path / "build", "--link-lib=m", f"--link-search={tmp_path}", "--run")
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "1\n"
+
+
+def test_missing_library_is_a_link_error(tmp_path: Path) -> None:
+    program = tmp_path / "main.sl"
+    program.write_text("fn main():\n    print(1)\n")
+    result = compile_program(program, tmp_path / "build", "--link-lib=sigil_missing_library")
+    assert result.returncode != 0
+    assert "sigil_missing_library" in result.stderr
+    assert "--- stderr ---" in result.stderr

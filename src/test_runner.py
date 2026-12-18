@@ -17,6 +17,7 @@ from pathlib import Path
 from src import diagnostics
 from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.cli.project import find_project, source_files
+from src.cli.toolchain import LinkOptions
 from src.lexer import Lexer
 from src.module_compiler import analyze_module_graph, compile_module_graph
 from src.module_graph import load_module_graph, read_module_bytes
@@ -73,7 +74,7 @@ def _display(path: Path) -> str:
     return absolute.relative_to(Path.cwd()).as_posix() if absolute.is_relative_to(Path.cwd()) else str(absolute)
 
 
-def _build(path: Path, base: Path, build_dir_arg: Path, *, optimize: bool) -> TestBinary | None:
+def _build(path: Path, base: Path, build_dir_arg: Path, *, optimize: bool, link: LinkOptions) -> TestBinary | None:
     """Compile one file in test mode; print its diagnostics and return None when it does not compile."""
     from src import main
 
@@ -107,7 +108,6 @@ def _build(path: Path, base: Path, build_dir_arg: Path, *, optimize: bool) -> Te
     names = [str(node.value) for node in analyses[graph.root_name]["body"] if node.type == ASTType.TEST_DECLARATION]
 
     from src.codegen.base import CodegenError
-    from src.runtime_build import cached_runtime_inputs
 
     try:
         llvm_ir = compile_module_graph(graph, analyses, test_mode=True)
@@ -138,16 +138,8 @@ def _build(path: Path, base: Path, build_dir_arg: Path, *, optimize: bool) -> Te
         main.run_command(["opt", "-O3", "-S", str(ll_path), "-o", str(opt_path)], timeout=120)
         ll_path = opt_path
     main.run_command(["llc", str(ll_path), "-filetype=obj", "-o", str(obj_path)], timeout=60)
-    compiler = main.c_compiler()
-    try:
-        runtime_objects = cached_runtime_inputs(main.runtime_inputs(), build_dir, compiler, main.run_command)
-    except OSError as error:
-        print(f"Error preparing C runtime: {error}", file=sys.stderr)
+    if not main.link_program(obj_path, executable, build_dir, link):
         return None
-    link = [compiler, str(obj_path), *runtime_objects]
-    if sys.platform.startswith("linux"):
-        link.extend(["-no-pie", "-lm"])
-    main.run_command([*link, "-o", str(executable)], timeout=60)
     return TestBinary(path, executable, names)
 
 
@@ -186,7 +178,15 @@ def _report(failure: Failure) -> None:
     print(failure.status)
 
 
-def run_tests(target: Path, build_dir: Path, *, name_filter: str | None, capture: bool, optimize: bool) -> int:
+def run_tests(
+    target: Path,
+    build_dir: Path,
+    *,
+    name_filter: str | None,
+    capture: bool,
+    optimize: bool,
+    link: LinkOptions = LinkOptions(),
+) -> int:
     """Compile every test file first, then run each selected test; return 0 only when all of them pass."""
     sources = discover(target)
     for source in sources:
@@ -196,7 +196,7 @@ def run_tests(target: Path, build_dir: Path, *, name_filter: str | None, capture
     base = target if target.is_dir() else target.parent
     binaries = []
     for source in sources:
-        binary = _build(source, base, build_dir, optimize=optimize)
+        binary = _build(source, base, build_dir, optimize=optimize, link=link)
         if binary is None:
             return 1
         binaries.append(binary)

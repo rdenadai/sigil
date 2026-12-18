@@ -31,6 +31,7 @@ from reprlib import Repr
 from src import diagnostics
 from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.cli.project import find_project
+from src.cli.toolchain import LinkOptions, add_link_arguments, libuv_flags, link_command, link_options
 from src.lexer import Lexer
 from src.module_graph import load_module_graph, read_module_bytes
 from src.module_compiler import analyze_module_graph, compile_module_graph
@@ -58,10 +59,20 @@ RUNTIME_SOURCES = (
 )
 
 
+# C runtime files linked, with libuv, only into programs that request the async runtime
+ASYNC_RUNTIME_SOURCES: tuple[str, ...] = ()
+
+
 def runtime_inputs() -> list[str]:
     """Return the C runtime sources; tests can supply prebuilt objects instead."""
     runtime_dir = Path(__file__).with_name("runtime")
     return [str(runtime_dir / source) for source in RUNTIME_SOURCES]
+
+
+def async_runtime_inputs() -> list[str]:
+    """Return the C sources of the async runtime; tests can supply prebuilt objects instead."""
+    runtime_dir = Path(__file__).with_name("runtime")
+    return [str(runtime_dir / source) for source in ASYNC_RUNTIME_SOURCES]
 
 
 def c_compiler() -> str:
@@ -101,6 +112,31 @@ def run_command(
             print(exc.stderr, file=sys.stderr)
         raise SystemExit(exc.returncode) from exc
     return result
+
+
+def link_program(
+    obj_path: Path, exec_path: Path, build_dir: Path, link: LinkOptions, *, async_runtime: bool = False
+) -> bool:
+    """Link a program object with the C runtime; print the problem and return False when the runtime is not ready.
+
+    `async_runtime` adds the async runtime sources and libuv; other programs link as before.
+    """
+    from src.runtime_build import cached_runtime_inputs
+
+    compiler = c_compiler()
+    inputs = runtime_inputs()
+    cflags: list[str] = []
+    if async_runtime:
+        cflags, libuv = libuv_flags(compiler)
+        inputs += async_runtime_inputs()
+        link = link.extended(libuv)
+    try:
+        runtime_objects = cached_runtime_inputs(inputs, build_dir, compiler, run_command, cflags=cflags)
+    except OSError as error:
+        print(f"Error preparing C runtime: {error}", file=sys.stderr)
+        return False
+    run_command(link_command(compiler, [str(obj_path), *runtime_objects], str(exec_path), link, cflags=cflags))
+    return True
 
 
 class _BoundedDump(Repr):
@@ -155,6 +191,7 @@ def build_parser() -> ArgumentParser:
     )
     parser.add_argument("--filter", help="With --test, run only the tests whose name contains this text")
     parser.add_argument("--no-capture", action="store_true", help="With --test, show the output of passing tests")
+    add_link_arguments(parser)
     return parser
 
 
@@ -185,7 +222,12 @@ def main(argv: list[str] | None = None) -> int:
         from src.test_runner import run_tests
 
         return run_tests(
-            args.file, args.build_dir, name_filter=args.filter, capture=not args.no_capture, optimize=args.optimize
+            args.file,
+            args.build_dir,
+            name_filter=args.filter,
+            capture=not args.no_capture,
+            optimize=args.optimize,
+            link=link_options(args),
         )
     if args.filter is not None or args.no_capture:
         print("Error: --filter and --no-capture require --test", file=sys.stderr)
@@ -358,19 +400,8 @@ def run_pipeline(args: Namespace, *, program_args: Sequence[str] = (), run_timeo
         output_ll = opt_ll_path
 
     run_command(["llc", str(output_ll), "-filetype=obj", "-o", str(obj_path)], timeout=60)
-    from src.runtime_build import cached_runtime_inputs
-
-    compiler = c_compiler()
-    try:
-        runtime_objects = cached_runtime_inputs(runtime_inputs(), build_dir, compiler, run_command)
-    except OSError as error:
-        print(f"Error preparing C runtime: {error}", file=sys.stderr)
+    if not link_program(obj_path, exec_path, build_dir, link_options(args)):
         return 1
-    link_command = [compiler, str(obj_path), *runtime_objects]
-    if sys.platform.startswith("linux"):
-        link_command.extend(["-no-pie", "-lm"])
-    link_command.extend(["-o", str(exec_path)])
-    run_command(link_command, timeout=60)
 
     if args.run:
         result = run_command([str(exec_path), *program_args], timeout=run_timeout, check=False, capture_output=False)

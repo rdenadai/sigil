@@ -12,12 +12,15 @@ import sys
 from argparse import REMAINDER, ArgumentParser, Namespace
 from pathlib import Path
 
+from src.cli.toolchain import add_link_arguments, link_options
+
 COMMANDS = ("run", "build", "check", "test")
 
 
 def _add_build_options(parser: ArgumentParser) -> None:
     parser.add_argument("--optimize", action="store_true", help="Optimize the generated LLVM IR")
     parser.add_argument("--build-dir", type=Path, default=Path("build"), help="Directory for build artifacts")
+    add_link_arguments(parser)
 
 
 def _parser() -> ArgumentParser:
@@ -59,7 +62,12 @@ def main(argv: list[str] | None = None) -> int:
         from src.test_runner import run_tests
 
         return run_tests(
-            args.file, args.build_dir, name_filter=args.filter, capture=not args.no_capture, optimize=args.optimize
+            args.file,
+            args.build_dir,
+            name_filter=args.filter,
+            capture=not args.no_capture,
+            optimize=args.optimize,
+            link=link_options(args),
         )
     pipeline = Namespace(
         file=args.file,
@@ -69,6 +77,9 @@ def main(argv: list[str] | None = None) -> int:
         optimize=getattr(args, "optimize", False),
         verbose=getattr(args, "verbose", False),
         build_dir=getattr(args, "build_dir", Path("build")),
+        link_lib=getattr(args, "link_lib", []),
+        link_search=getattr(args, "link_search", []),
+        link_arg=getattr(args, "link_arg", []),
     )
     # A script runs as long as it needs; only `sigilc --run` keeps its time limit.
     return compiler.run_pipeline(pipeline, program_args=getattr(args, "program_args", []), run_timeout=None)

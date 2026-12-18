@@ -1,0 +1,162 @@
+"""Link-step commands: per-toolchain spelling, link flags, libuv discovery, and the async runtime request."""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+import src.main as main_module
+from src.cli import command, toolchain
+from src.cli.toolchain import LinkOptions, libuv_flags, link_command
+from src.runtime_build import cached_runtime_inputs
+
+OPTIONS = LinkOptions(libs=("m", "ssl"), search=("/opt/lib",), args=("-Wl,--as-needed",))
+
+
+def test_gcc_link_without_options_is_unchanged() -> None:
+    assert link_command("cc", ["a.o", "b.o"], "out", LinkOptions(), platform="linux") == [
+        "cc",
+        "a.o",
+        "b.o",
+        "-no-pie",
+        "-lm",
+        "-o",
+        "out",
+    ]
+
+
+def test_gcc_link_spells_options_after_the_inputs() -> None:
+    assert link_command("clang", ["a.o"], "out", OPTIONS, cflags=["-pthread"], platform="darwin") == [
+        "clang",
+        "-pthread",
+        "a.o",
+        "-L/opt/lib",
+        "-lm",
+        "-lssl",
+        "-Wl,--as-needed",
+        "-o",
+        "out",
+    ]
+
+
+def test_msvc_link_uses_lib_names_and_linker_options() -> None:
+    assert link_command("cl.exe", ["a.o", "rt.c"], "out", OPTIONS, platform="win32") == [
+        "cl.exe",
+        "/nologo",
+        "a.o",
+        "rt.c",
+        "m.lib",
+        "ssl.lib",
+        "/Feout",
+        "/link",
+        "/LIBPATH:/opt/lib",
+        "-Wl,--as-needed",
+    ]
+
+
+def test_runtime_cache_leaves_msvc_inputs_alone(tmp_path: Path) -> None:
+    def refuse(command: list[str]) -> subprocess.CompletedProcess[str]:
+        raise AssertionError(command)
+
+    assert cached_runtime_inputs(["rt.c"], tmp_path, "cl.exe", refuse) == ["rt.c"]
+
+
+def test_runtime_cache_compiles_with_the_requested_flags(tmp_path: Path) -> None:
+    source = tmp_path / "rt.c"
+    source.write_text("int value;\n")
+    compiles: list[list[str]] = []
+
+    def fake_run(command: list[str]) -> subprocess.CompletedProcess[str]:
+        if "-o" in command:
+            compiles.append(command)
+            Path(command[command.index("-o") + 1]).write_text("")
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    first = cached_runtime_inputs([str(source)], tmp_path, "cc", fake_run, cflags=["-I/uv"])
+    second = cached_runtime_inputs([str(source)], tmp_path, "cc", fake_run)
+
+    assert [command[1:3] for command in compiles] == [["-I/uv", "-c"], ["-c", str(source)]]
+    assert first != second
+
+
+def test_libuv_flags_come_from_pkg_config(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(toolchain, "which", lambda name: "/usr/bin/pkg-config")
+    answers = {"--cflags": "-I/opt/uv/include\n", "--libs": "-L/opt/uv/lib -luv\n"}
+
+    def fake_run(command: list[str], **_: object) -> SimpleNamespace:
+        return SimpleNamespace(stdout=answers[command[1]])
+
+    assert libuv_flags("cc", fake_run) == (["-I/opt/uv/include"], LinkOptions(args=("-L/opt/uv/lib", "-luv")))
+
+
+def test_libuv_falls_back_to_the_plain_library(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(toolchain, "which", lambda name: "/usr/bin/pkg-config")
+
+    def missing_package(command: list[str], **_: object) -> SimpleNamespace:
+        raise subprocess.CalledProcessError(1, command)
+
+    assert libuv_flags("cc", missing_package) == ([], LinkOptions(libs=("uv",)))
+    monkeypatch.setattr(toolchain, "which", lambda name: None)
+    assert libuv_flags("cc", missing_package) == ([], LinkOptions(libs=("uv",)))
+    assert libuv_flags("cl.exe", missing_package) == ([], LinkOptions(libs=("uv",)))
+
+
+def patch_toolchain(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
+    calls: list[list[str]] = []
+
+    def fake_run_command(command: list[str], **_: object) -> SimpleNamespace:
+        calls.append(command)
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(main_module, "run_command", fake_run_command)
+    monkeypatch.setattr(main_module, "c_compiler", lambda: "cc")
+    monkeypatch.setattr(main_module, "runtime_inputs", lambda: ["prebuilt.o"])
+    monkeypatch.setattr(main_module, "async_runtime_inputs", lambda: ["async.o"])
+    monkeypatch.setattr(main_module, "libuv_flags", lambda compiler: (["-I/uv"], LinkOptions(args=("-luv",))))
+    return calls
+
+
+def test_async_runtime_adds_its_sources_and_libuv(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = patch_toolchain(monkeypatch)
+    user = LinkOptions(libs=("m",))
+
+    assert main_module.link_program(tmp_path / "p.o", tmp_path / "p", tmp_path, user, async_runtime=True)
+    assert main_module.link_program(tmp_path / "p.o", tmp_path / "p", tmp_path, user)
+
+    platform = ["-no-pie", "-lm"] if sys.platform.startswith("linux") else []
+    output = ["-o", str(tmp_path / "p")]
+    assert calls == [
+        ["cc", "-I/uv", str(tmp_path / "p.o"), "prebuilt.o", "async.o", "-lm", "-luv", *platform, *output],
+        ["cc", str(tmp_path / "p.o"), "prebuilt.o", "-lm", *platform, *output],
+    ]
+
+
+LINK_FLAGS = ("--link-lib", "m", "--link-search", "/opt/lib", "--link-lib=ssl", "--link-arg=-Wl,--as-needed")
+
+
+@pytest.mark.parametrize("build", ["sigilc", "sigil build", "sigil run"])
+def test_link_flags_reach_the_link_step(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, build: str) -> None:
+    calls = patch_toolchain(monkeypatch)
+    source = tmp_path / "main.sl"
+    source.write_text("fn main() -> None:\n    let x: int32 = 1\n")
+
+    if build == "sigilc":
+        assert main_module.main([str(source), *LINK_FLAGS]) == 0
+    else:
+        assert command.main([*build.split()[1:], *LINK_FLAGS, str(source)]) == 0
+
+    link = calls[1]
+    assert link[link.index("prebuilt.o") + 1 :][:4] == ["-L/opt/lib", "-lm", "-lssl", "-Wl,--as-needed"]
+
+
+def test_check_accepts_link_flags_without_linking(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = patch_toolchain(monkeypatch)
+    source = tmp_path / "main.sl"
+    source.write_text("fn main() -> None:\n    let x: int32 = 1\n")
+
+    assert main_module.main([str(source), "--check", "--link-lib=missing"]) == 0
+    assert calls == []

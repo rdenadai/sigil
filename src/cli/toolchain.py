@@ -1,0 +1,84 @@
+"""Link-step commands for the C toolchain, with the spelling of GCC/Clang or of MSVC's cl.exe."""
+
+from __future__ import annotations
+
+import shlex
+import subprocess
+import sys
+from argparse import ArgumentParser, Namespace
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from shutil import which
+
+
+@dataclass(frozen=True, slots=True)
+class LinkOptions:
+    """Libraries, library folders, and raw linker arguments, from `--link-lib`, `--link-search`, `--link-arg`."""
+
+    libs: tuple[str, ...] = ()
+    search: tuple[str, ...] = ()
+    args: tuple[str, ...] = ()
+
+    def extended(self, other: LinkOptions) -> LinkOptions:
+        return LinkOptions(self.libs + other.libs, self.search + other.search, self.args + other.args)
+
+
+def link_options(args: Namespace) -> LinkOptions:
+    return LinkOptions(tuple(args.link_lib), tuple(args.link_search), tuple(args.link_arg))
+
+
+def add_link_arguments(parser: ArgumentParser) -> None:
+    """Add the repeatable link flags; the build and run commands of `sigil` share them with `sigilc`."""
+    parser.add_argument("--link-lib", action="append", default=[], metavar="NAME", help="Link the library NAME")
+    parser.add_argument(
+        "--link-search", action="append", default=[], metavar="DIR", help="Search DIR for link libraries"
+    )
+    parser.add_argument(
+        "--link-arg", action="append", default=[], metavar="ARG", help="Pass ARG to the linker (write --link-arg=-x)"
+    )
+
+
+def is_msvc(compiler: str) -> bool:
+    return Path(compiler).name.lower() in {"cl", "cl.exe"}
+
+
+def link_command(
+    compiler: str,
+    inputs: Sequence[str],
+    output: str,
+    options: LinkOptions,
+    *,
+    cflags: Sequence[str] = (),
+    platform: str = sys.platform,
+) -> list[str]:
+    """Return the command that links `inputs` (objects, or C sources the compiler builds first) into `output`."""
+    if is_msvc(compiler):
+        # cl.exe takes the output as /Fe and passes everything after /link to link.exe.
+        libraries = [f"{name}.lib" for name in options.libs]
+        folders = [f"/LIBPATH:{folder}" for folder in options.search]
+        return [compiler, "/nologo", *cflags, *inputs, *libraries, f"/Fe{output}", "/link", *folders, *options.args]
+    command = [compiler, *cflags, *inputs]
+    command += [f"-L{folder}" for folder in options.search]
+    command += [f"-l{name}" for name in options.libs]
+    command += options.args
+    if platform.startswith("linux"):
+        command += ["-no-pie", "-lm"]
+    return [*command, "-o", output]
+
+
+def libuv_flags(
+    compiler: str, run: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run
+) -> tuple[list[str], LinkOptions]:
+    """Return the compile flags and link options for libuv: what pkg-config reports, or else the plain `uv` library."""
+
+    def query(flag: str) -> list[str]:
+        result = run(["pkg-config", flag, "libuv"], capture_output=True, text=True, timeout=30, check=True)
+        return shlex.split(result.stdout)
+
+    if not is_msvc(compiler) and which("pkg-config") is not None:
+        try:
+            return query("--cflags"), LinkOptions(args=tuple(query("--libs")))
+        except (OSError, subprocess.SubprocessError):
+            pass  # Without libuv.pc, the library may still be on the default search path.
+    return [], LinkOptions(libs=("uv",))
