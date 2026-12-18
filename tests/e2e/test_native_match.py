@@ -296,3 +296,83 @@ fn main() -> int32:
     )
 
     assert result.returncode == 7, result.stderr
+
+
+def test_match_numeric_literal_patterns_use_subject_type(tmp_path: Path) -> None:
+    # docs/examples/02-intermediate/14-match.sl
+    result = run_program(
+        tmp_path,
+        """record R:
+    n: int64
+    f: float64
+
+fn wide(n: int64) -> None:
+    match n:
+        0 => print('zero')
+        -3 => print('minus three')
+        5000000000 => print('big')
+        -10..=-5 => print('low')
+        1..=5 => print('small')
+        _ => print('other')
+
+fn tiny(n: int8) -> None:
+    match n:
+        -128 => print('min')
+        127 => print('max')
+        -1 => print('minus one')
+        _ => print('other')
+
+fn real(x: float64) -> None:
+    match x:
+        1.5 => print('one and half')
+        -2.0 => print('minus two')
+        3 => print('three')
+        _ => print('other')
+
+fn field(r: R) -> None:
+    match r:
+        R { n: -1, f: 0.5 } => print('both')
+        R { n: 3 } => print('three')
+        _ => print('other')
+
+fn main() -> None:
+    wide(0)
+    wide(-3)
+    wide(5000000000)
+    wide(-7)
+    wide(4)
+    wide(9)
+    tiny(int8(-128))
+    tiny(int8(127))
+    tiny(int8(-1))
+    tiny(int8(2))
+    real(1.5)
+    real(-2.0)
+    real(3.0)
+    real(0.0)
+    field(R { n: -1, f: 0.5 })
+    field(R { n: 3, f: 1.0 })
+    field(R { n: -1, f: 1.0 })
+""",
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.split("\n")[:-1] == [
+        "zero",
+        "minus three",
+        "big",
+        "low",
+        "small",
+        "other",
+        "min",
+        "max",
+        "minus one",
+        "other",
+        "one and half",
+        "minus two",
+        "three",
+        "other",
+        "both",
+        "three",
+        "other",
+    ]
