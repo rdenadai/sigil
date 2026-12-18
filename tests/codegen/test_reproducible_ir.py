@@ -322,6 +322,7 @@ fn main() -> None:
 @pytest.mark.parametrize(
     "example",
     [
+        "docs/examples/02-intermediate/10-pipe-operator.sl",
         "docs/examples/02-intermediate/19-temperature-series.sl",
         "docs/examples/03-advanced/15f-union-patterns.sl",
         "docs/examples/04-expert/27-lazy-pipeline.sl",

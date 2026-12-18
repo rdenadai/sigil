@@ -164,6 +164,10 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
         )
 
     def _record_type(self, node: ASTNode, semantic_type: SemanticType) -> SemanticType:
+        return self._record_copied_type(node, semantic_type)
+
+    def _record_copied_type(self, node: ASTNode, semantic_type: SemanticType) -> SemanticType:
+        """Record a type without the checks of `_record_type`, for a type copied from an analyzed node."""
         self.node_types[id(node)] = semantic_type
         self._typed_nodes[id(node)] = node
         return semantic_type
