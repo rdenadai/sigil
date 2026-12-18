@@ -141,14 +141,17 @@ class TaskAnalyzerMixin:
         return any(self._holds_task(part, seen) for part in parts)
 
     def _record_field_types(self: Any, semantic_type: SemanticType) -> list[SemanticType]:
-        generic = isinstance(semantic_type, GenericType)
         record_type = semantic_type.base if isinstance(semantic_type, GenericType) else semantic_type
         if not isinstance(record_type, RecordType):
             return []
         symbol = self.current_scope.lookup(record_type.name) or self._lookup_symbol_by_codegen_name(record_type.name)
         if not isinstance(symbol, RecordSymbol):
             return []
-        bindings = dict(zip(symbol.type_parameters, semantic_type.arguments, strict=True)) if generic else {}
+        bindings = (
+            dict(zip(symbol.type_parameters, semantic_type.arguments, strict=True))
+            if isinstance(semantic_type, GenericType)
+            else {}
+        )
         return [self._substitute_type(field.type, bindings) for field in symbol.fields.values()]
 
     def _check_task_comparison(
