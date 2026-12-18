@@ -303,6 +303,57 @@ def test_native_loop_exit_through_outer_finally_releases_pending_values(
     run_with_asan(tmp_path, source, expected)
 
 
+def test_native_main_discarded_try_keeps_managed_success_and_propagates_error(tmp_path: Path) -> None:
+    # A `try` statement in main, on Result[None, E] and on managed success types.
+    # Coverage program: docs/examples/03-advanced/17-result-and-try.sl.
+    run_with_asan(
+        tmp_path,
+        """
+        fn check() -> Result[None, PipelineError]:
+            return Ok(None)
+
+        fn names() -> Result[list[string], PipelineError]:
+            return Ok([`a{1}`])
+
+        fn text() -> Result[string, PipelineError]:
+            return Ok(`s{1}`)
+
+        fn main() -> Result[None, PipelineError]:
+            try check()
+            try names()
+            try text()
+            print('after')
+            return Ok(None)
+        """,
+        "after\n",
+    )
+
+    error_path = tmp_path / "error"
+    error_path.mkdir()
+    result = run_program(
+        error_path,
+        """
+        fn check() -> Result[None, PipelineError]:
+            return Ok(None)
+
+        fn main() -> Result[None, PipelineError]:
+            try check()
+            let values: array[int32, 2] = ![1, 2]
+            let cursor: Iterator[int32] = iter(values)
+            let first: Result[Option[int32], PipelineError] = next(cursor)
+            values.set(0, 9)
+            try next(cursor)
+            print('not reached')
+            return Ok(None)
+        """,
+        capture_native_output=True,
+    )
+
+    assert result.returncode == 1, result.stderr
+    assert result.stdout == ""
+    assert "pipeline error [source_mutated]: source mutated during iteration" in result.stderr
+
+
 def test_native_result_unhandled_error_runs_finally_before_propagating(tmp_path: Path) -> None:
     result = run_program(
         tmp_path,
