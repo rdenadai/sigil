@@ -124,6 +124,8 @@ src/std/
   math.sl        std.math
   io.sl          std.io     (SEP-040)
   net.sl         std.net    (SEP-040)
+  process.sl     std.process  (SEP-044)
+  shared.sl      std.shared   (SEP-044)
 ```
 
 Every module has a `.sl` file, even when most of its functions are native.
@@ -150,7 +152,8 @@ The rules are:
 
 - A native function is an export of its module, next to the exports of the
   `.sl` file. A name in both places is an error in the compiler, caught by a
-  test.
+  test. An entry marked `private` is visible only inside its own `.sl` file,
+  so a Sigil wrapper can add defaults to it ([SEP-044](044-process.md)).
 - It behaves like any other function. It accepts named arguments, can be
   passed as a `Callable`, works in `transform` and after `|>`, and can be
   re-exported.
