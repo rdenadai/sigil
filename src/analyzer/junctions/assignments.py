@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from src.analyzer.expressions.literal_operands import literal_chain
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.symbols import ClassSymbol, ProtocolSymbol
 from src.analyzer.types import (
@@ -50,8 +51,6 @@ class JunctionAssignmentAnalyzerMixin:
                 self._raise_error("Junction field writes require field access", field_node, TypeMismatchError)
             field_node = field_node.children[0]
         operator = node.token.value if node.token is not None else "="
-        if operator == "**=":
-            self._raise_error("Compound operator '**=' is not supported", node, TypeMismatchError)
         compound = operator != ":="
 
         right = self._safe_visit(node.children[1])
@@ -59,6 +58,8 @@ class JunctionAssignmentAnalyzerMixin:
         if isinstance(right_type, JunctionType):
             self._raise_error("Junction-valued assignment is not supported", node, TypeMismatchError)
 
+        if compound:
+            right_type = self._junction_literal_operand_type(receiver_type, field_path, right, right_type, target)
         plan, _ = self._analyze_junction_member_access(target, receiver_type)
         writes = []
         for member_type, member_plan in zip(receiver_type.members, plan[2], strict=True):
@@ -87,6 +88,31 @@ class JunctionAssignmentAnalyzerMixin:
             result_type = writes[0][1]
         return self._record_type(node, result_type) and node
 
+    def _junction_literal_operand_type(
+        self: Any,
+        receiver_type: JunctionType,
+        field_path: list[str],
+        right: ASTNode,
+        right_type: SemanticType,
+        target: ASTNode,
+    ) -> SemanticType:
+        """Give a literal compound operand the field type when every member's field has that one type."""
+        if literal_chain(right) is None:
+            return right_type
+        payloads = set()
+        members = list(receiver_type.members)
+        for member_type in members:
+            if isinstance(member_type, JunctionType):
+                members.extend(member_type.members)
+                continue
+            field_type = self._junction_field_type(member_type, field_path, target)
+            payloads.add(field_type.inner if isinstance(field_type, OptionType) else field_type)
+        if len(payloads) == 1:
+            (payload,) = payloads
+            if self._adopt_operand_type(right, payload):
+                return payload
+        return right_type
+
     def _junction_write_field_type(
         self: Any,
         member_type: SemanticType,
@@ -104,6 +130,24 @@ class JunctionAssignmentAnalyzerMixin:
                     for child in member_type.members
                 ),
             )
+        field_type = self._junction_field_type(member_type, field_path, target)
+        if operator != ":=":
+            compound_type = field_type.inner if isinstance(field_type, OptionType) else field_type
+            if compound_type not in {BYTE, INT8, INT32, INT64, FLOAT32, FLOAT64}:
+                self._raise_error("Compound assignment requires numeric junction fields", node, TypeMismatchError)
+            self._binary_result(operator[:-1], compound_type, right_type, node)
+            if not self._is_assignable(compound_type, right_type, node):
+                self._raise_error(f"Cannot assign {right_type} to {compound_type}", node, TypeMismatchError)
+        elif not (right_type == NONE and isinstance(field_type, OptionType)) and not self._is_assignable(
+            field_type, right_type, node
+        ):
+            self._raise_error(f"Cannot assign {right_type} to {field_type}", node, TypeMismatchError)
+        return field_type
+
+    def _junction_field_type(
+        self: Any, member_type: SemanticType, field_path: list[str], target: ASTNode
+    ) -> SemanticType:
+        """Resolve the type of the field ``field_path`` names on one junction member."""
         field_type = member_type
         for index, field_name in enumerate(field_path):
             class_type = field_type.base if isinstance(field_type, GenericType) else field_type
@@ -138,15 +182,4 @@ class JunctionAssignmentAnalyzerMixin:
             if index == len(field_path) - 1 and not attribute.is_mutable:
                 self._raise_error(f"Cannot assign to constant member '{field_name}'", target, TypeMismatchError)
             field_type = self._substitute_type(attribute.type, self._class_type_bindings(field_type, class_symbol))
-        if operator != ":=":
-            compound_type = field_type.inner if isinstance(field_type, OptionType) else field_type
-            if compound_type not in {BYTE, INT8, INT32, INT64, FLOAT32, FLOAT64}:
-                self._raise_error("Compound assignment requires numeric junction fields", node, TypeMismatchError)
-            self._binary_result(operator[:-1], compound_type, right_type, node)
-            if not self._is_assignable(compound_type, right_type, node):
-                self._raise_error(f"Cannot assign {right_type} to {compound_type}", node, TypeMismatchError)
-        elif not (right_type == NONE and isinstance(field_type, OptionType)) and not self._is_assignable(
-            field_type, right_type, node
-        ):
-            self._raise_error(f"Cannot assign {right_type} to {field_type}", node, TypeMismatchError)
         return field_type

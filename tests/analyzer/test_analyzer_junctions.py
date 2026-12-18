@@ -1110,16 +1110,17 @@ fn main() -> None:
     assert any("Postfix increment requires mutable junction field" in str(item) for item in error.value.exceptions)
 
 
-def test_analyzer_rejects_reserved_compound_on_junction_fields() -> None:
-    with pytest.raises(ExceptionGroup) as error:
-        analyze(
-            """class Counter:
-    pub value: int32 = 2
+def test_analyzer_types_power_compound_on_junction_fields() -> None:
+    source = """class Ratio:
+    pub value: float64 = 1.5
 
 fn main() -> None:
-    let counters: any[Counter] = any(Counter())
-    counters.value **= 2
+    let ratios: any[Ratio] = any(Ratio())
+    ratios.value **= 2
 """
-        )
+    tokens = Lexer("junctions.sl", source.splitlines()).tokenize()
+    ast = Parser(tokens).parse()
+    result = SemanticAnalyzer(ast).analyze()
 
-    assert any("Compound operator '**=' is not supported" in str(item) for item in error.value.exceptions)
+    literal = find_first(ast, ASTType.INTEGER_LITERAL)
+    assert str(result["node_types"][id(literal)]) == "float64"
