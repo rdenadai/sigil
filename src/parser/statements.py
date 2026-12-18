@@ -54,6 +54,7 @@ class StatementParserMixin(DeclarationStatementParserMixin, MatchParserMixin):
             # A generic annotation always follows its base with ``[``.
             if (next_t := self._current_token()) and (
                 next_t.type in COLLECTION_ANNOTATIONS
+                or next_t.type == TokenDelimiter.LBRACE
                 or (
                     next_t.type
                     in {

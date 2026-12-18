@@ -99,6 +99,8 @@ class ASTType(StrEnum):
     RANGE_EXPRESSION = "RangeExpression"
     GENERIC_TYPE = "GenericType"
     JUNCTION_TYPE = "JunctionType"
+    ROW_TYPE = "RowType"
+    ROW_FIELD = "RowField"
     ARRAY_LITERAL = "ArrayLiteral"
     LIST_LITERAL = "ListLiteral"
     SPREAD_EXPRESSION = "SpreadExpression"

@@ -29,6 +29,9 @@ class HandleTypeOpsCodegenMixin:
         _emit_type_ops_callbacks: Callable[[SemanticType], tuple[ir.Function, ...]]
         _new_type_ops_function: Callable[[str, ir.Type, tuple[ir.Type, ...]], ir.Function]
         _type_ops_llvm_type: Callable[[SemanticType], ir.Type]
+        _emit_protocol_identity: Callable[[str], ir.Function]
+        _record_box_types: dict[str, ir.IdentifiedStructType]
+        module: ir.Module
 
     def _emit_class_content_equal(self, semantic_type: SemanticType) -> ir.Function:
         pointer = ir.IntType(8).as_pointer()
@@ -173,29 +176,106 @@ class HandleTypeOpsCodegenMixin:
         builder.call(class_freeze, (builder.extract_value(value, 0),))
         builder.ret(ir.Constant(ir.IntType(1), 1))
 
+        # Witness tail slots: type tag, equal, snapshot, hash. Values are equal when both hold
+        # the same record layout and that record's `==` holds, or the same class object.
         equal = self._new_type_ops_function(f".sigil.typeops.{suffix}.equal", ir.IntType(1), (pointer, pointer))
         builder = ir.IRBuilder(equal.append_basic_block("entry"))
         left = builder.load(builder.bitcast(equal.args[0], value_type.as_pointer()))
         right = builder.load(builder.bitcast(equal.args[1], value_type.as_pointer()))
-        left_identity = self._emit_protocol_identity_value(builder, left)
-        right_identity = self._emit_protocol_identity_value(builder, right)
-        builder.ret(builder.icmp_unsigned("==", left_identity, right_identity))
+        same_type = builder.icmp_unsigned(
+            "==", self._protocol_witness_slot(builder, left, 4), self._protocol_witness_slot(builder, right, 4)
+        )
+        compare_block = equal.append_basic_block("same_type")
+        merge_block = equal.append_basic_block("protocol_equal")
+        entry_block = builder.block
+        builder.cbranch(same_type, compare_block, merge_block)
+        builder.position_at_end(compare_block)
+        compare = builder.bitcast(
+            self._protocol_witness_slot(builder, left, 3),
+            ir.FunctionType(ir.IntType(1), (pointer, pointer)).as_pointer(),
+        )
+        same_value = builder.call(compare, (builder.extract_value(left, 0), builder.extract_value(right, 0)))
+        builder.branch(merge_block)
+        builder.position_at_end(merge_block)
+        result = builder.phi(ir.IntType(1), name="protocol_values_equal")
+        result.add_incoming(ir.Constant(ir.IntType(1), 0), entry_block)
+        result.add_incoming(same_value, compare_block)
+        builder.ret(result)
 
         hash_function = self._new_type_ops_function(f".sigil.typeops.{suffix}.hash", ir.IntType(64), (pointer,))
         builder = ir.IRBuilder(hash_function.append_basic_block("entry"))
         value = builder.load(builder.bitcast(hash_function.args[0], value_type.as_pointer()))
-        builder.ret(self._emit_protocol_identity_value(builder, value))
+        hash_value = builder.bitcast(
+            self._protocol_witness_slot(builder, value, 1), ir.FunctionType(ir.IntType(64), (pointer,)).as_pointer()
+        )
+        builder.ret(builder.call(hash_value, (builder.extract_value(value, 0),)))
         return copy, retain, release, freeze, equal, hash_function
 
-    def _emit_protocol_identity_value(self, builder: ir.IRBuilder, value: ir.Value) -> ir.Value:
-        pointer = ir.IntType(8).as_pointer()
+    @staticmethod
+    def _protocol_witness_slot(builder: ir.IRBuilder, value: ir.Value, from_end: int) -> ir.Value:
+        """Load a witness tail slot counted from the end: 1 hash, 2 snapshot, 3 equal, 4 type tag."""
         witness = builder.extract_value(value, 1)
-        slot = len(witness.type.pointee.elements) - 1
-        callback = builder.load(
-            builder.gep(witness, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), slot)])
+        slot = len(witness.type.pointee.elements) - from_end
+        return builder.load(builder.gep(witness, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), slot)]))
+
+    def _emit_class_protocol_equal(self, class_name: str) -> ir.Function:
+        """Compare two objects of one class behind a protocol by identity, like class `==`."""
+        name = f"sigil.protocol.equal.{class_name}"
+        existing = self.module.globals.get(name)
+        if isinstance(existing, ir.Function):
+            return existing
+        pointer = ir.IntType(8).as_pointer()
+        function = ir.Function(self.module, ir.FunctionType(ir.IntType(1), (pointer, pointer)), name=name)
+        function.linkage = "internal"
+        builder = ir.IRBuilder(function.append_basic_block("entry"))
+        identity = self._emit_protocol_identity(class_name)
+        builder.ret(
+            builder.icmp_unsigned(
+                "==", builder.call(identity, (function.args[0],)), builder.call(identity, (function.args[1],))
+            )
         )
-        identity = ir.FunctionType(ir.IntType(64), (pointer,)).as_pointer()
-        return builder.call(builder.bitcast(callback, identity), (builder.extract_value(value, 0),))
+        return function
+
+    def _emit_record_protocol_equality(
+        self, layout_name: str, record_type: SemanticType
+    ) -> tuple[ir.Constant, ir.Constant, ir.Constant]:
+        """Return the type tag, equal and hash witness slots of a record layout."""
+        pointer = ir.IntType(8).as_pointer()
+        tag_name = f"sigil.record.tag.{layout_name}"
+        tag = self.module.globals.get(tag_name)
+        if not isinstance(tag, ir.GlobalVariable):
+            # One tag per layout across linked modules, so values boxed in different modules compare.
+            tag = ir.GlobalVariable(self.module, ir.IntType(8), name=tag_name)
+            tag.initializer = ir.Constant(ir.IntType(8), 0)
+            tag.global_constant = True
+            tag.linkage = "linkonce_odr"
+        callbacks = self._emit_type_ops_callbacks(record_type)
+        box_type = self._record_box_types[layout_name].as_pointer()
+
+        def payload(builder: ir.IRBuilder, data: ir.Value) -> ir.Value:
+            box = builder.bitcast(data, box_type)
+            field = builder.gep(box, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 2)])
+            return builder.bitcast(field, pointer)
+
+        equal = self.module.globals.get(f"sigil.protocol.equal.{layout_name}")
+        if not isinstance(equal, ir.Function):
+            equal = ir.Function(
+                self.module,
+                ir.FunctionType(ir.IntType(1), (pointer, pointer)),
+                name=f"sigil.protocol.equal.{layout_name}",
+            )
+            equal.linkage = "internal"
+            builder = ir.IRBuilder(equal.append_basic_block("entry"))
+            builder.ret(builder.call(callbacks[4], (payload(builder, equal.args[0]), payload(builder, equal.args[1]))))
+        hash_function = self.module.globals.get(f"sigil.protocol.hash.{layout_name}")
+        if not isinstance(hash_function, ir.Function):
+            hash_function = ir.Function(
+                self.module, ir.FunctionType(ir.IntType(64), (pointer,)), name=f"sigil.protocol.hash.{layout_name}"
+            )
+            hash_function.linkage = "internal"
+            builder = ir.IRBuilder(hash_function.append_basic_block("entry"))
+            builder.ret(builder.call(callbacks[5], (payload(builder, hash_function.args[0]),)))
+        return tag.bitcast(pointer), equal.bitcast(pointer), hash_function.bitcast(pointer)
 
     def _emit_protocol_snapshot_copy(self, semantic_type: SemanticType) -> ir.Function:
         pointer = ir.IntType(8).as_pointer()

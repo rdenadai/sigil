@@ -69,6 +69,7 @@ docs/examples/
 | `03-advanced/15f-union-patterns.sl` | Match a union by member type, `is` type tests, and narrowing | passing |
 | `03-advanced/16-protocols.sl` | Protocols | passing |
 | `03-advanced/16b-generic-protocol-specializations.sl` | Generic protocol with distinct witness specializations | passing |
+| `03-advanced/16c-row-types.sl` | Row types, closed rows and row tails | passing |
 | `03-advanced/17-result-and-try.sl` | `Result`, `try`, `try expr` | passing |
 | `03-advanced/18-junctions.sl` | Junction values, distribution, collapse, narrowing, and printing | passing |
 | `03-advanced/19-custom-numeric-literals.sl` | Numeric suffix declarations, conversion, signed payloads, and arithmetic | passing |

@@ -10,7 +10,7 @@ superseded-by:
 
 > **Status:** implemented. The CLI exposes a stable JSON diagnostics envelope
 > with codes, notes, help, and end spans, and human-readable type errors.
-> E0301 waits for row types; structured fix edits wait for a v2 schema.
+> Structured fix edits wait for a v2 schema.
 
 ## Motivation
 
@@ -78,15 +78,23 @@ type-oriented codes are:
 | `E0306` | Wrong number of arguments |
 | `E0307` | Wrong argument type |
 | `E0308` | Record field not found |
+| `E0310` | Record has a field that a closed row type does not list ([SEP-030](030-row-polymorphism.md)) |
+| `E0311` | Invalid row type ([SEP-030](030-row-polymorphism.md)) |
+| `E0312` | Row type in an unsupported position ([SEP-030](030-row-polymorphism.md)) |
+| `E0313` | Type test on a row value ([SEP-030](030-row-polymorphism.md)) |
+| `E0314` | Invalid row tail ([SEP-030](030-row-polymorphism.md)) |
 | `E0320` | `match` does not cover every member of a union or `Option` subject ([SEP-043](043-union-type-patterns.md)) |
 | `E0321` | Match arm can never match ([SEP-043](043-union-type-patterns.md)) |
 | `E0322` | Type is not a member of the subject ([SEP-043](043-union-type-patterns.md)) |
 | `E0323` | Type test on a subject that is not a union or `Option` ([SEP-043](043-union-type-patterns.md)) |
 | `E0324` | Ambiguous union member pattern ([SEP-043](043-union-type-patterns.md)) |
 | `E0325` | Union with class members related by inheritance ([SEP-043](043-union-type-patterns.md)) |
-| `E0326` | `yield` outside a generator body, or a generator without an `Iterator[T]` return ([SEP-041](041-generators-and-yield.md)) |
-| `E0327` | Generator returns a value ([SEP-041](041-generators-and-yield.md)) |
-| `E0328` | Effect, blocking call, or `yield` inside a `handle` in a generator ([SEP-041](041-generators-and-yield.md)) |
+| `E0326` | `yield` outside a generator body (top level, lambda, `finally`, `async fn`), a generator without an `Iterator[T]` return type, or `Iterator[None]` ([SEP-041](041-generators-and-yield.md)) |
+| `E0327` | A generator returns a value ([SEP-041](041-generators-and-yield.md)) |
+| `E0328` | A generator declares effects, calls a blocking function, or yields inside a `handle` ([SEP-041](041-generators-and-yield.md)) |
+| `E0329` | Type is not sendable between workers ([SEP-045](045-workers-and-isolates.md)) |
+| `E0330` | Worker entry is not a top-level function with one parameter ([SEP-045](045-workers-and-isolates.md)) |
+| `E0331` | Worker entry has a user effect ([SEP-045](045-workers-and-isolates.md)) |
 
 The first mention of a type is fully printed. Repeated long types may be
 abbreviated. Human-readable notes point to declaration sites when available,
@@ -94,8 +102,10 @@ and help text must be actionable without requiring users to infer the
 compiler's intent. Analyzer errors receive codes at their source; uncategorized
 errors may continue to use legacy codes while coverage advances.
 
-`E0301` is reserved until structural row types are implemented. The remaining
-codes may be adopted incrementally as analyzer errors gain stable categories.
+Row types use `E0301` for a value that is not a record, `E0302` and `E0303`
+for missing and mismatched fields, `E0308` for reading a field the row does
+not list, and `E0310`-`E0314` for the row-specific errors. The remaining codes
+may be adopted incrementally as analyzer errors gain stable categories.
 
 Effect and linear diagnostics are separate follow-up work. Their code ranges
 must integrate with this format after SEP 022 and SEP 025 are implemented; this
@@ -149,12 +159,13 @@ Coded errors include:
 - E0305 for interpolating a class without `to_string()`.
 - E0306 and E0307 for builtin calls (`Ok`, `Err`, `len`, `range`, `abs`,
   `min`, `max`, builtin methods) and `super(...)` arguments.
+- E0301-E0303, E0308 and E0310-E0314 for row types (SEP 030).
 - E0326-E0328 for generator rules (SEP 041).
 
 Junction, effect, and other uncategorized errors keep the legacy `semantic`
-and `type-mismatch` codes, as this SEP allows. Deferred by design: E0301 waits
-for row types (SEP 030), effect and linear codes wait for SEP 022 and SEP 025,
-and structured fix edits wait for `sigilc.diagnostics/2`.
+and `type-mismatch` codes, as this SEP allows. Deferred by design: effect and
+linear codes wait for SEP 022 and SEP 025, and structured fix edits wait for
+`sigilc.diagnostics/2`.
 
 ## See also
 

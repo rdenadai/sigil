@@ -375,3 +375,69 @@ fn main() -> int32:
     )
 
     assert result.returncode == 234, result.stderr
+
+
+# Coverage: docs/examples/03-advanced/16-protocols.sl
+def test_borrowed_records_boxed_as_protocol_values_are_released(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """protocol Named:
+    name: string
+
+record Person:
+    name: string
+    age: int32
+
+fn show(value: Named) -> string:
+    return value.name
+
+fn main() -> None:
+    let person = Person { name: `Ana`, age: 1 }
+    print(show(person))
+    let items: list[Named] = [person]
+    let unique: set[Named] = {person, person}
+    let lookup: map[string, Named] = {`k`: person}
+    let fixed: array[Named, 1] = ![person]
+    print(len(items) + len(unique) + len(lookup) + len(fixed))
+""",
+        "Ana\n4\n",
+    )
+
+
+_SPECIALIZED_BOXING = """protocol Named:
+    name: string
+
+record Person:
+    name: string
+
+class User:
+    name: string = 'x'
+
+fn show(value: Named) -> int32:
+    return len(value.name)
+
+fn count[T: Named](value: T) -> int32:
+    let named: Named = value
+    let unique: set[Named] = {value, named}
+    let lookup: map[string, Named] = {`k`: value}
+    let items: list[Named] = [value]
+    let fixed: array[Named, 2] = ![value, value]
+    return show(value) + show(value) + len(unique) + len(lookup) + len(items) + len(fixed)
+
+fn main() -> None:
+    let user = User()
+    let person = Person { name: `Ana` }
+"""
+
+
+# Coverage: docs/examples/03-advanced/16-protocols.sl
+@pytest.mark.parametrize(
+    ("calls", "expected"),
+    [
+        ("    print(count(user))\n    print(count(person))\n    print(count(user))\n", "7\n11\n7\n"),
+        ("    print(count(person))\n    print(count(user))\n    print(count(person))\n", "11\n7\n11\n"),
+    ],
+    ids=["class-first", "record-first"],
+)
+def test_generic_specializations_box_records_and_borrow_classes(tmp_path: Path, calls: str, expected: str) -> None:
+    run_with_asan(tmp_path, f"{_SPECIALIZED_BOXING}{calls}    print(user.name)\n", f"{expected}x\n")
