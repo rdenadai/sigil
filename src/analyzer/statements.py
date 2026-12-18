@@ -132,6 +132,14 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
         ):
             self._record_type(value, declared)
             value_type = declared
+        if isinstance(declared, OptionType) or value.type in {
+            ASTType.TUPLE_LITERAL,
+            ASTType.SET_LITERAL,
+            ASTType.LIST_LITERAL,
+            ASTType.MAP_LITERAL,
+        }:
+            self._contextualize_literal(value, declared)  # type: ignore[attr-defined]
+            value_type = self._node_type(value)
         if isinstance(declared, OptionType) and value.type == ASTType.NONE_LITERAL:
             self._record_type(value, declared)
         if (
@@ -566,6 +574,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                 finally:
                     self._collecting_default_effects = False
                     default_effects.append(frozenset(self._inferred_effects.pop()))
+                self._contextualize_literal(default, parameter_type)  # type: ignore[attr-defined]
                 if not self._is_assignable(parameter_type, self._node_type(default), param.default):
                     self._raise_error(
                         f"Default for parameter '{param.name}' expects {parameter_type}, got {self._node_type(default)}",
@@ -927,6 +936,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             actual = expected
         if node.children:
             value = self._visit_expecting(node.children[0], expected)
+            self._contextualize_literal(value, expected)  # type: ignore[attr-defined]
             actual = self._node_type(value)
         if self._current_function_name == "main" and not self._main_returns_status:
             valid_return = actual == NONE

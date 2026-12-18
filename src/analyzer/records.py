@@ -158,6 +158,7 @@ class RecordAnalyzerMixin:
                         value, initializer_effects = self._capture_initializer_effects(default)
                     finally:
                         self._expected_expression_type = previous_expected
+                    self._contextualize_literal(value, field_type)  # type: ignore[attr-defined]
                     if self._contains_type_parameter(field_type):
                         self._raise_error(
                             f"Generic record field default for '{declaration.name}' cannot depend on a type parameter",
@@ -314,6 +315,7 @@ class RecordAnalyzerMixin:
                 continue
             field = record.fields[str(field_node.value)]
             expected = self._substitute_type(field.type, bindings)
+            self._contextualize_literal(field_node.children[0], expected)  # type: ignore[attr-defined]
             actual = self._node_type(field_node.children[0])
             if not self._is_assignable(expected, actual, field_node):
                 self._raise_error(

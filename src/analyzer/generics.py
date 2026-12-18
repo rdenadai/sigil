@@ -16,6 +16,7 @@ from src.analyzer.types import (
     FLOAT32,
     FLOAT64,
     GenericType,
+    INT8,
     INT64,
     IteratorType,
     JunctionType,
@@ -28,9 +29,20 @@ from src.analyzer.types import (
     TupleType,
     TypeParameterType,
     UnknownType,
+    can_assign,
     substitute_type,
 )
 from src.parser.schema import ASTNode, ASTType
+
+
+def _holds_int8(kind: object) -> bool:
+    """Tell whether ``kind`` stores an ``int8``, the one integer type narrower than a literal."""
+    if kind == INT8:
+        return True
+    nested = [getattr(kind, name, None) for name in ("inner", "element", "key", "value")]
+    return any(
+        _holds_int8(item) for item in (*nested, *getattr(kind, "elements", ())) if isinstance(item, SemanticType)
+    )
 
 
 class GenericAnalyzerMixin:
@@ -444,7 +456,7 @@ class GenericAnalyzerMixin:
                 self._contextualize_spread_literals(nested, element_types, 0)
                 continue
             if (
-                item.type in {ASTType.LIST_LITERAL, ASTType.ARRAY_LITERAL}
+                item.type in {ASTType.LIST_LITERAL, ASTType.SET_LITERAL, ASTType.ARRAY_LITERAL}
                 and isinstance(expected, (CollectionType, ArrayType))
                 and item.children
             ):
@@ -475,7 +487,7 @@ class GenericAnalyzerMixin:
                 kind = (
                     ArrayType(element_type, len(item.children))
                     if item.type == ASTType.ARRAY_LITERAL
-                    else CollectionType("list", element_type)
+                    else CollectionType("set" if item.type == ASTType.SET_LITERAL else "list", element_type)
                 )
                 self._record_type(item, kind)
                 continue
@@ -507,6 +519,33 @@ class GenericAnalyzerMixin:
         for item, kind in zip(argument.metadata.get("spread_items", ()), tuple_type.elements):
             self._record_type(item, kind)
 
+    def _contextualize_literal(self, value, expected):
+        """Give the integer literals in ``value`` the ``int8`` type ``expected`` declares for them.
+
+        Wider types already accept a literal. A value that fits as it is keeps its type, so
+        its other diagnostics are not reported twice.
+        """
+        if not _holds_int8(expected) or can_assign(expected, self._node_type(value)):
+            return
+        if value.type not in {
+            ASTType.TUPLE_LITERAL,
+            ASTType.LIST_LITERAL,
+            ASTType.SET_LITERAL,
+            ASTType.ARRAY_LITERAL,
+            ASTType.MAP_LITERAL,
+        }:
+            self._contextualize_integer_literal(value, expected)
+            return
+        wrapper = ASTNode(type=ASTType.TUPLE_LITERAL, children=[value], token=value.token)
+        spread = ASTNode(type=ASTType.SPREAD_EXPRESSION, children=[wrapper], token=value.token)
+        previous = self._expected_expression_type
+        # A declared element type lets None join the other elements as an Option.
+        self._expected_expression_type = expected
+        try:
+            self._contextualize_spread_literals(spread, (expected,), 0)
+        finally:
+            self._expected_expression_type = previous
+
     def _contextualize_integer_literal(self, item, expected):
         while isinstance(expected, OptionType):
             expected = expected.inner
@@ -518,6 +557,9 @@ class GenericAnalyzerMixin:
         if not literal:
             return
         self._validate_literal_range(expected, item, item)
+        if expected == INT8:
+            self._adopt_operand_type(item, expected)  # type: ignore[attr-defined]
+            return
         if expected not in {INT64, FLOAT32, FLOAT64}:
             return
         number = self._constant_integer(item)

@@ -139,6 +139,7 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
                                     default = self._visit_declared(parameter.default, parameter_type)
                                 finally:
                                     default_effects.append(frozenset(self._inferred_effects.pop()))
+                                self._contextualize_literal(default, parameter_type)  # type: ignore[attr-defined]
                                 if not self._is_assignable(parameter_type, self._node_type(default), parameter.default):
                                     self._raise_error(
                                         f"Default for parameter '{parameter.name}' expects {parameter_type}, "
@@ -288,6 +289,9 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
         synthetic_none = value is not None and value.type == ASTType.NONE_LITERAL and value.token is None
         value_type = self._node_type(value) if value is not None else NONE
         expected_type = attr_type.inner if isinstance(attr_type, OptionType) and not synthetic_none else attr_type
+        if value is not None and not synthetic_none:
+            self._contextualize_literal(value, expected_type)  # type: ignore[attr-defined]
+            value_type = self._node_type(value)
         if value is not None and not synthetic_none and not self._is_assignable(expected_type, value_type, node):
             self._raise_error(
                 f"Cannot assign {self._node_type(value)} to {attr_type}",
