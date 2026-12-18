@@ -152,6 +152,7 @@ class ASTType(StrEnum):
     RETURN_STATEMENT = "ReturnStatement"
     BREAK_STATEMENT = "BreakStatement"
     ASSERT_STATEMENT = "AssertStatement"
+    TEST_DECLARATION = "TestDeclaration"
     CONTINUE_STATEMENT = "ContinueStatement"
     IMPORT_STATEMENT = "ImportStatement"
     MODULE_DECLARATION = "ModuleDeclaration"

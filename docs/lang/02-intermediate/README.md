@@ -14,6 +14,7 @@ pipelines, and object-oriented code.
 6. [Decorators](06-decorators.md) - implemented
 7. [Pattern matching](07-match.md) - implemented
 8. [Standard math](08-standard-math.md) - implemented
+9. [Testing](09-testing.md) - partial
 
 The matching runnable programs are in
 [`docs/examples/02-intermediate/`](../../examples/02-intermediate/).

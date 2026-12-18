@@ -87,8 +87,13 @@ class CodegenBase:
         *,
         module_name: str | None = None,
         module_initializers: tuple[str, ...] = (),
+        test_mode: bool = False,
     ):
-        """Initialize code generation from a successful analysis result."""
+        """Initialize code generation from a successful analysis result.
+
+        In test mode the module's tests become functions and main runs the test selected by its argument;
+        otherwise test declarations are left out.
+        """
         if not isinstance(analysis, AnalysisResult):
             raise CodegenError("Codegen requires an AnalysisResult from semantic analysis")
         if analysis.get("diagnostics"):
@@ -107,6 +112,7 @@ class CodegenBase:
         self._decorated_class_tokens: dict[str, ir.GlobalVariable] = {}
         self._module_name = module_name
         self._module_initializers = module_initializers
+        self._test_mode = test_mode
         self._module_initializing = False
         self._synthetic_node_types: dict[int, object] = {}
         self._type_substitutions: dict[str, SemanticType] = {}
@@ -193,7 +199,13 @@ class CodegenBase:
         for symbol in self._analysis.get("native_functions", ()):
             emit_native_function(self, symbol)
         body = []
+        tests = []
         for node in self._ast.get("body", []):
+            if node.type == ASTType.TEST_DECLARATION:
+                if self._test_mode:
+                    tests.append(node.children[0])
+                    body.append(node.children[0])
+                continue
             decorators = []
             declaration = node
             while declaration.type == ASTType.DECORATOR:
@@ -398,7 +410,9 @@ class CodegenBase:
         if self._module_name is not None:
             self._emit_module_initializer()  # type: ignore[attr-defined]
         main = next((node for node in self._ast.get("body", []) if node.type == ASTType.MAIN_DECLARATION), None)
-        if main is not None:
+        if self._test_mode:
+            self._emit_test_main(tests)  # type: ignore[attr-defined]
+        elif main is not None:
             self._emit_main(main)
         self._move_stack_slots_to_entry()
         return str(self.module)

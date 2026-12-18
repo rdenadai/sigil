@@ -13,6 +13,7 @@ from src.lexer import (
     TokenIdentifier,
     TokenIndentation,
     TokenKeyword,
+    TokenLiteral,
     TokenOperator,
 )
 from src.lexer.scanners import decode_integer_literal, is_custom_numeric_suffix
@@ -438,16 +439,55 @@ class StatementParserMixin(DeclarationStatementParserMixin, MatchParserMixin):
 
     def _assert_statement(self) -> ASTNode:
         """Parse `assert <expression>`; the expression must be bool."""
+        start = self.pos
         token = self._match({TokenKeyword.ASSERT})
         if not self._has_expression_ahead():
             raise ParserError("assert requires a condition", token.type, token.value, token)
         condition = self._expression()
-        return ASTNode(
+        node = ASTNode(
             type=ASTType.ASSERT_STATEMENT,
             value=TokenKeyword.ASSERT,
             children=[condition],
             token=token,
         )
+        if (text := self._source_text(start)) is not None:
+            node.metadata["source_text"] = text
+        return node
+
+    def _starts_test_declaration(self) -> bool:
+        """`test` is a keyword only when a string literal follows it, so it stays usable as a name."""
+        token = self._current_token()
+        next_token = self._next_token()
+        return (
+            token is not None
+            and token.type == TokenIdentifier.IDENTIFIER
+            and token.value == "test"
+            and next_token is not None
+            and next_token.type == TokenLiteral.STRING
+        )
+
+    def _unit_test(self) -> ASTNode:
+        """Parse `test 'name':` and its block; the body is a `fn () -> None` with no name a program can call."""
+        top_level = self._indentation_depth() == 0
+        token = self._match({TokenIdentifier.IDENTIFIER})
+        name = self._match({TokenLiteral.STRING})
+        self._match({TokenDelimiter.COLON})
+        body = self._get_wrapped_block()
+        if not top_level:
+            raise ParserError(
+                "test declarations are only allowed at module top level",
+                token.type,
+                token.value,
+                token.line,
+                token.column,
+            )
+        function = ASTNode(
+            type=ASTType.FUNCTION_DECLARATION,
+            value=ASTFunctionDeclaration(name=f"test '{name.value}'", params=[], return_type=TokenAnnotationTypes.NONE),
+            children=body,
+            token=token,
+        )
+        return ASTNode(type=ASTType.TEST_DECLARATION, value=name.value, children=[function], token=token)
 
     def _import_statement(self) -> ASTNode:
         """Parse `import module` and `from module import name as alias`.
@@ -590,6 +630,8 @@ class StatementParserMixin(DeclarationStatementParserMixin, MatchParserMixin):
             return self._continue_statement()
         if token.type == TokenKeyword.ASSERT:
             return self._assert_statement()
+        if self._starts_test_declaration():
+            return self._unit_test()
         if token.type == TokenKeyword.MODULE:
             return self._module_declaration()
         if token.type == TokenKeyword.EXPORT:

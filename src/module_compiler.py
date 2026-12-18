@@ -159,7 +159,8 @@ def _validate_module_callable_defaults(analyzers: list[tuple[str, SemanticAnalyz
         raise errors
 
 
-def compile_module_graph(graph: ModuleGraph, analyses: dict[str, Any]) -> str:
+def compile_module_graph(graph: ModuleGraph, analyses: dict[str, Any], *, test_mode: bool = False) -> str:
+    """Return the linked LLVM IR; in test mode the root module's main runs one of its tests."""
     from llvmlite import binding  # type: ignore[import-untyped]
 
     from src.codegen import CodeGenerator
@@ -170,6 +171,7 @@ def compile_module_graph(graph: ModuleGraph, analyses: dict[str, Any]) -> str:
             analyses[name],
             module_name=name,
             module_initializers=graph.initialization_order if name == graph.root_name else (),
+            test_mode=test_mode and name == graph.root_name,
         )
         llvm_modules.append(binding.parse_assembly(generator.generate()))
     linked_module = llvm_modules[0]

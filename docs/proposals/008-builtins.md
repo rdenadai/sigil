@@ -105,8 +105,9 @@ LLVM trap. `byte(x)` traps outside `0..255`.
 ### `assert <bool-expression>`
 
 Conditional abort. If the condition is true, control flows to the next
-statement. If false, prints `assertion failed: condition is false` to
-stderr and aborts.
+statement. If false, prints `assertion failed:`, the assertion's source
+text, and its location to stderr, then aborts. `assert_eq` and `assert_ne`
+from [SEP-037](037-test-runner.md) also print both compared values.
 
 ```sigil
 fn main() -> None:
@@ -203,7 +204,7 @@ fn main() -> None:
 - Custom iteration types require a separate effort; `iter`, `next`, and
   iterator `for` already work for the sources supported by SEP-028.
 - `assert <condition>, <message>` — a custom message form is not yet
-  parsed; today the runtime always reports "condition is false".
+  parsed; the runtime reports the assertion's source text instead.
 - Range struct is opaque and codegen-defined; programs cannot
   construct or pattern-match ranges directly.
 - Strings returned by `input()` and numeric/bool-to-string casts are runtime

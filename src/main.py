@@ -13,6 +13,10 @@ Two non-codegen modes are also supported:
   --format=json   Emit a machine-readable diagnostic envelope on stdout instead
                   of human-readable text. Always used together with --check
                   by the VS Code extension.
+
+  --test          Compile the tests of a file, or of every test file under a
+                  directory, and run each test in its own process. See
+                  src/test_runner.py.
 """
 
 import subprocess
@@ -159,7 +163,25 @@ def main():
         "--verbose", action="store_true", help="Print tokens, AST, analyzer result, and LLVM IR to stdout"
     )
     parser.add_argument("--build-dir", type=Path, default=Path("build"), help="Directory for build artifacts")
+    parser.add_argument(
+        "--test", action="store_true", help="Run the tests of the file, or of every test file under the directory"
+    )
+    parser.add_argument("--filter", help="With --test, run only the tests whose name contains this text")
+    parser.add_argument("--no-capture", action="store_true", help="With --test, show the output of passing tests")
     args = parser.parse_args()
+
+    if args.test:
+        if args.check or args.run or args.format == "json":
+            print("Error: --test cannot be combined with --check, --run, or --format=json", file=sys.stderr)
+            return 1
+        from src.test_runner import run_tests
+
+        return run_tests(
+            args.file, args.build_dir, name_filter=args.filter, capture=not args.no_capture, optimize=args.optimize
+        )
+    if args.filter is not None or args.no_capture:
+        print("Error: --filter and --no-capture require --test", file=sys.stderr)
+        return 1
 
     if args.format == "json" and not args.check:
         print("Error: --format=json requires --check", file=sys.stderr)
@@ -249,7 +271,7 @@ def main():
     ast = None
     if not errors:
         try:
-            p = Parser(tokens)
+            p = Parser(tokens, source_code.splitlines())
             p.parse()
             ast = p.ast
         except* ParserError as eg:

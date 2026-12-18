@@ -57,8 +57,8 @@ class CastCodegenMixin:
         """Lower an `assert condition` statement.
 
         Emits a conditional branch: if the condition is true, fall through
-        to the continuation block; otherwise call sigil_assert_fail with a
-        fixed message and trap. Mirrors the runtime contract of
+        to the continuation block; otherwise call sigil_assert_fail with the
+        assertion's source text and location, and trap. Mirrors the runtime contract of
         sigil_assert_fail in src/runtime/print.c.
         """
         condition = self._emit_expression(node.children[0], BOOL)
@@ -66,7 +66,7 @@ class CastCodegenMixin:
         runtime = self.module.globals.get("sigil_assert_fail") or ir.Function(
             self.module, function_type, name="sigil_assert_fail"
         )
-        message = self._emit_string("condition is false")
+        message = self._assertion_message(node, "condition is false")  # type: ignore[attr-defined]
         fail_block = self._builder.function.append_basic_block("assert_fail")
         continue_block = self._builder.function.append_basic_block("assert_continue")
         self._builder.cbranch(condition, continue_block, fail_block)

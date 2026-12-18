@@ -984,9 +984,11 @@ class EffectsCodegenMixin(
             return self._handle_computation_is_pure(receiver)
         if node.type == ASTType.CALL_EXPRESSION and self._cps_pure_class_constructor(node):
             return True
-        # Printing a junction records no signature.
-        if node.type == ASTType.CALL_EXPRESSION and not (
-            node.value == "print" and self._is_builtin_call("print", node)
+        # Printing a junction records no signature, and neither does an assert_eq or assert_ne call.
+        if (
+            node.type == ASTType.CALL_EXPRESSION
+            and not (node.value == "print" and self._is_builtin_call("print", node))
+            and "assert_comparison" not in node.metadata
         ):
             symbol = node.metadata.get("resolved_symbol")
             signature = node.metadata.get("specialized_signature") or getattr(symbol, "type", None)

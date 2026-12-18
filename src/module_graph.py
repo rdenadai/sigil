@@ -39,6 +39,7 @@ MODULE_INITIALIZER_STATEMENTS = {
     ASTType.SAFE_MEMBER_EXPRESSION,
     ASTType.TERNARY_EXPRESSION,
     ASTType.UNARY_EXPRESSION,
+    ASTType.TEST_DECLARATION,
     ASTType.VARIABLE_DECLARATION,
 }
 
@@ -380,12 +381,13 @@ def load_module_graph(
             detail = error.strerror if name.startswith("std.") and isinstance(error, OSError) else str(error)
             raise ModuleGraphError(f"cannot read module: {detail or 'file validation failed'}", filename) from None
         try:
-            tokens = Lexer(filename=filename, lines=source.splitlines()).tokenize()
+            lines = source.splitlines()
+            tokens = Lexer(filename=filename, lines=lines).tokenize()
         except ExceptionGroup as error:
             attach_filename(error, filename)
             raise
         try:
-            return Parser(tokens).parse(), len(contents)
+            return Parser(tokens, lines).parse(), len(contents)
         except ExceptionGroup as error:
             attach_filename(error, filename)
             raise

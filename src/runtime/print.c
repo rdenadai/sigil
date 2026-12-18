@@ -3,6 +3,14 @@
 #include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
+#ifdef _WIN32
+#include <io.h>
+#define dup2 _dup2
+#define STDOUT_FILENO 1
+#define STDERR_FILENO 2
+#else
+#include <unistd.h>
+#endif
 
 void sigil_print_i32(int32_t value) {
     printf("%" PRId32 "\n", value);
@@ -81,9 +89,33 @@ void sigil_print_string(const sigil_string *value) {
     fputc('\n', stdout);
 }
 
-void sigil_assert_fail(const char *message) {
+static void sigil_assert_header(const char *message) {
+    /* Keep the output printed before the failure: abort does not flush stdio. */
+    fflush(stdout);
     fprintf(stderr, "assertion failed: %s\n", message == NULL ? "condition is false" : message);
     fflush(stderr);
+}
+
+void sigil_assert_fail(const char *message) {
+    sigil_assert_header(message);
+    abort();
+}
+
+/* Start the report of a failed assert_eq/assert_ne. The operands are printed next with the print
+   lowering, which writes to stdout, so stdout goes to stderr until sigil_assert_abort ends the process. */
+void sigil_assert_report(const char *message) {
+    sigil_assert_header(message);
+    dup2(STDERR_FILENO, STDOUT_FILENO);
+}
+
+void sigil_assert_label(const char *label) {
+    fflush(stdout);
+    fputs(label, stderr);
+    fflush(stderr);
+}
+
+void sigil_assert_abort(void) {
+    fflush(stdout);
     abort();
 }
 

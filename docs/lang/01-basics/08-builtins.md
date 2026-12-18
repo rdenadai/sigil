@@ -13,7 +13,8 @@ ordinary calls and are available from every source file.
 | `abs(value)` | `(numeric) -> numeric` | Preserves the numeric type. |
 | `min(a, b)` / `max(a, b)` | `(numeric, numeric) -> numeric` | Selects the smaller or larger same-typed numeric value. |
 | `range(...)` | `range(stop)`, `range(start, stop[, step])` | Creates an integer range for iteration. |
-| `assert(condition)` | `(bool) -> None` | Aborts with a diagnostic when the condition is false. |
+| `assert(condition)` | `(bool) -> None` | Aborts when the condition is false, after printing the assertion's source text and location to stderr. |
+| `assert_eq(actual, expected)` / `assert_ne(actual, expected)` | `(T, T) -> None` | Compares like `==` or `!=`; on failure prints the source text, location, and both values, then aborts. See [Testing](../02-intermediate/09-testing.md). |
 
 Numeric and string conversions use type-call syntax such as `int(value)` or
 `string(value)`. They are documented in [Cast expressions](09-casts.md), not
