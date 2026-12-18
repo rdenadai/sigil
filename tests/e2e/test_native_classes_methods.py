@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.e2e.native_harness import E2E_SKIP, run_program
+from tests.e2e.native_harness import E2E_SKIP, run_program, run_with_asan
 
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
@@ -588,3 +588,50 @@ fn main() -> int32:
     )
 
     assert result.returncode == 42, result.stderr
+
+
+def test_native_compiler_dispatches_protocol_on_literal_of_different_classes(tmp_path: Path) -> None:
+    # docs/examples/03-advanced/16-protocols.sl
+    run_with_asan(
+        tmp_path,
+        """protocol Display:
+    fn display(self) -> string:
+        ...
+
+class Box:
+    v: int32
+    fn new(v: int32):
+        self.v = v
+    fn display(self) -> string:
+        return `box {self.v}`
+
+class Tag:
+    name: string
+    fn new(name: string):
+        self.name = name
+    fn display(self) -> string:
+        return `#{self.name}`
+
+fn show(items: list[Display]) -> None:
+    for item in items:
+        print(item.display())
+
+fn build() -> list[Display]:
+    return [Tag('r'), Box(7)]
+
+fn main() -> None:
+    let c: list[Display] = [Box(1), Tag('z')]
+    show(c)
+    show([Tag('a'), Box(2), Tag('b')])
+    show(build())
+    let m: map[string, Display] = {'b': Box(3), 't': Tag('m')}
+    for value in m.values():
+        print(value.display())
+    let s: set[Display] = {Box(5), Tag('s')}
+    print(len(s))
+    let a: array[Display, 2] = ![Box(4), Tag('q')]
+    for item in a:
+        print(item.display())
+""",
+        "box 1\n#z\n#a\nbox 2\n#b\n#r\nbox 7\nbox 3\n#m\n2\nbox 4\n#q\n",
+    )

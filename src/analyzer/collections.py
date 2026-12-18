@@ -7,11 +7,13 @@ from src.analyzer.types import (
     ArrayType,
     BYTE,
     CollectionType,
+    GenericType,
     INT8,
     INT32,
     INT64,
     MapType,
     OptionType,
+    ProtocolType,
     RangeType,
     SemanticType,
     TupleType,
@@ -80,6 +82,8 @@ class CollectionAnalyzerMixin(AnalyzerBase):
                 self._record_type(node, self._expected_expression_type)
                 return node
         element_type = self._common_elements(tuple(elements), node)
+        if declared is not None:
+            element_type = self._declared_protocol_element(element_type, declared.element, node)
         for child in node.children:
             if child.type == ASTType.SPREAD_EXPRESSION:
                 spread_type = self._node_type(child)
@@ -102,6 +106,8 @@ class CollectionAnalyzerMixin(AnalyzerBase):
             self._record_type(node, self._expected_expression_type)
             return node
         element_type = self._common_elements(elements, node)
+        if isinstance(self._expected_expression_type, ArrayType):
+            element_type = self._declared_protocol_element(element_type, self._expected_expression_type.element, node)
         self._reject_complex_collection_element(element_type, node)
         self._record_type(node, ArrayType(element_type, len(node.children)))
         self._convert_storage(node, ArrayType(element_type, len(node.children)))
@@ -117,6 +123,8 @@ class CollectionAnalyzerMixin(AnalyzerBase):
                 self._record_type(node, self._expected_expression_type)
                 return node
         element_type = self._common_elements(elements, node)
+        if isinstance(self._expected_expression_type, CollectionType):
+            element_type = self._declared_protocol_element(element_type, self._expected_expression_type.element, node)
         self._reject_complex_collection_element(element_type, node)
         self._record_type(node, CollectionType("set", element_type))
         self._convert_storage(node, CollectionType("set", element_type))
@@ -164,6 +172,8 @@ class CollectionAnalyzerMixin(AnalyzerBase):
             values.append(self._node_type(entry.children[1]))
         key_type = self._common_elements(tuple(keys), node)
         value_type = self._common_elements(tuple(values), node)
+        if isinstance(expected, MapType):
+            value_type = self._declared_protocol_element(value_type, expected.value, node)
         self._reject_complex_collection_element(key_type, node)
         self._reject_complex_collection_element(value_type, node)
         self._validate_hashable_key(key_type, node)
@@ -184,6 +194,20 @@ class CollectionAnalyzerMixin(AnalyzerBase):
         if not isinstance(expected, (ArrayType, CollectionType, MapType)):
             self._reject_none_union_member(result, node)
         return result
+
+    def _declared_protocol_element(
+        self, element_type: SemanticType, declared: SemanticType, node: ASTNode
+    ) -> SemanticType:
+        """Type a literal of different classes by its declared protocol element type.
+
+        Each class is checked against the protocol, since their union does not conform to it.
+        """
+        protocol = declared.base if isinstance(declared, GenericType) else declared
+        if not isinstance(element_type, UnionType) or not isinstance(protocol, ProtocolType):
+            return element_type
+        for member in element_type.members:
+            self._is_assignable(declared, member, node)  # type: ignore[attr-defined]
+        return declared
 
     def _visit_RangeExpression(self, node: ASTNode) -> ASTNode:
         left = self._safe_visit(node.children[0])

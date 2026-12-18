@@ -2,10 +2,11 @@ from textwrap import dedent
 
 import pytest
 
+from conftest import find_all
 from src.analyzer import SemanticAnalyzer
 from src.analyzer.schema import SemanticError
 from src.lexer import Lexer
-from src.parser import Parser
+from src.parser import ASTType, Parser
 
 
 def parse_source(source: str):
@@ -69,4 +70,80 @@ def test_rejects_associated_type_shadowing_protocol_parameter() -> None:
             check=lambda error: error.message == "Protocol 'Invalid' associated type conflicts with type parameter 'T'",
         )
     ):
+        SemanticAnalyzer(ast).analyze()
+
+
+DISPLAY_CLASSES = """
+protocol Display:
+    fn display(self) -> string:
+        ...
+
+class Box:
+    v: int32
+    fn new(v: int32):
+        self.v = v
+    fn display(self) -> string:
+        return `box {self.v}`
+
+class Tag:
+    name: string
+    fn new(name: string):
+        self.name = name
+    fn display(self) -> string:
+        return `#{self.name}`
+
+class Plain:
+    v: int32 = 0
+
+fn show(items: list[Display]) -> None:
+    return
+"""
+
+
+@pytest.mark.parametrize(
+    ("statement", "literal_type"),
+    [
+        ("let items: list[Display] = [Box(1), Tag('z')]", "list[Display]"),
+        ("let items: set[Display] = {Box(1), Tag('z')}", "set[Display]"),
+        ("let items: map[string, Display] = {'b': Box(1), 't': Tag('z')}", "map[string, Display]"),
+        ("let items: array[Display, 2] = ![Box(1), Tag('z')]", "array[Display, 2]"),
+        ("show([Tag('a'), Box(2), Tag('b')])", "list[Display]"),
+        ("return [Box(1), Tag('z')]", "list[Display]"),
+    ],
+)
+def test_literal_of_different_classes_takes_declared_protocol_element(statement: str, literal_type: str) -> None:
+    # docs/examples/03-advanced/16-protocols.sl
+    returns = "list[Display]" if statement.startswith("return") else "None"
+    ast = Parser(
+        Lexer(
+            "protocol-regressions.sl", f"{DISPLAY_CLASSES}\nfn build() -> {returns}:\n    {statement}\n".splitlines()
+        ).tokenize()
+    ).parse()
+    result = SemanticAnalyzer(ast).analyze()
+
+    literal = next(
+        node
+        for kind in (ASTType.LIST_LITERAL, ASTType.SET_LITERAL, ASTType.MAP_LITERAL, ASTType.ARRAY_LITERAL)
+        for node in find_all(result["body"][-1], kind)
+    )
+    assert str(result["node_types"][id(literal)]) == literal_type
+
+
+@pytest.mark.parametrize(
+    ("value", "message"),
+    [
+        ("[Box(1), Plain()]", "Protocol 'Display' requires method 'display'"),
+        ("[Box(1), 5]", "Type 'int32' does not conform to protocol 'Display'"),
+    ],
+)
+def test_literal_of_different_classes_checks_each_against_protocol(value: str, message: str) -> None:
+    # docs/examples/03-advanced/16-protocols.sl
+    ast = Parser(
+        Lexer(
+            "protocol-regressions.sl",
+            f"{DISPLAY_CLASSES}\nfn main() -> None:\n    let items: list[Display] = {value}\n".splitlines(),
+        ).tokenize()
+    ).parse()
+
+    with pytest.RaisesGroup(pytest.RaisesExc(SemanticError, check=lambda error: error.message == message)):
         SemanticAnalyzer(ast).analyze()

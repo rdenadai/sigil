@@ -471,6 +471,7 @@ class GenericAnalyzerMixin:
                         for child in item.children
                     )
                 )
+                element_type = self._declared_protocol_element(element_type, expected.element, item)  # type: ignore[attr-defined]
                 kind = (
                     ArrayType(element_type, len(item.children))
                     if item.type == ASTType.ARRAY_LITERAL
@@ -491,7 +492,11 @@ class GenericAnalyzerMixin:
                     item,
                     MapType(
                         self._common_elements(tuple(self._node_type(key) for key in keys)),
-                        self._common_elements(tuple(self._node_type(value) for value in entries)),
+                        self._declared_protocol_element(  # type: ignore[attr-defined]
+                            self._common_elements(tuple(self._node_type(value) for value in entries)),
+                            expected.value,
+                            item,
+                        ),
                     ),
                 )
                 continue
