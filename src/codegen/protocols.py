@@ -672,6 +672,7 @@ class ProtocolCodegenMixin:
             isinstance(actual_type, GenericType) and isinstance(actual_type.base, RecordType)
         ):
             layout_name = self._record_layout_name(actual_type)
+            borrowed = self._operand_is_borrowed(node)  # type: ignore[attr-defined]
             value = self._emit_expression(node, actual_type)
             data = self._box_record_value(value, layout_name, node)
             witness = self._protocol_witness_globals.get(
@@ -683,7 +684,11 @@ class ProtocolCodegenMixin:
                 )
             result = ir.Constant(self._protocol_llvm_type(protocol_type), None)
             result = self._builder.insert_value(result, data, 0)
-            return self._builder.insert_value(result, witness, 1)
+            result = self._builder.insert_value(result, witness, 1)
+            if borrowed:
+                # The box is a new value even when the record is borrowed, so this expression owns it.
+                node.metadata["owned_typeops_result"] = True
+            return result
         if not isinstance(actual_type, (ClassType, GenericType)) or (
             isinstance(actual_type, GenericType) and not isinstance(actual_type.base, ClassType)
         ):

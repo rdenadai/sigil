@@ -375,3 +375,30 @@ fn main() -> int32:
     )
 
     assert result.returncode == 234, result.stderr
+
+
+# Coverage: docs/examples/03-advanced/16-protocols.sl
+def test_borrowed_records_boxed_as_protocol_values_are_released(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """protocol Named:
+    name: string
+
+record Person:
+    name: string
+    age: int32
+
+fn show(value: Named) -> string:
+    return value.name
+
+fn main() -> None:
+    let person = Person { name: `Ana`, age: 1 }
+    print(show(person))
+    let items: list[Named] = [person]
+    let unique: set[Named] = {person, person}
+    let lookup: map[string, Named] = {`k`: person}
+    let fixed: array[Named, 1] = ![person]
+    print(len(items) + len(unique) + len(lookup) + len(fixed))
+""",
+        "Ana\n4\n",
+    )
