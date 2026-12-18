@@ -53,15 +53,30 @@ class LiteralOperandAnalyzerMixin(AnalyzerBase):
         """Return the operand types of ``node`` after a literal operand takes the other operand's type.
 
         A compound assignment passes its target and value as the two children. A junction
-        operand is checked once per member, so its literal keeps its own type.
+        operand, or a junction field written in place, is checked once per member with the
+        same literal, so that literal keeps its own type.
         """
         if left == right or len(node.children) != 2:
             return left, right
         first, second = node.children
-        if any(isinstance(self._node_type(child), JunctionType) for child in node.children):
+        if self._writes_junction_field(node) or any(
+            isinstance(self._node_type(child), JunctionType) for child in node.children
+        ):
             return left, right
         if self._node_type(second) == right and self._adopt_operand_type(second, left):
             return left, left
         if self._node_type(first) == left and self._adopt_operand_type(first, right):
             return right, right
         return left, right
+
+    def _writes_junction_field(self, node: ASTNode) -> bool:
+        """Tell whether ``node`` assigns a field of every junction member, as the junction visitor does."""
+        if node.type != ASTType.ASSIGNMENT_EXPRESSION:
+            return False
+        target = node.children[0]
+        if target.type != ASTType.CLASS_MEMBER_ACCESS:
+            return False
+        if "junction_receiver_expression" in target.metadata:
+            return True
+        receiver = self.current_scope.lookup(str(target.value))
+        return isinstance(getattr(receiver, "type", None), JunctionType)
