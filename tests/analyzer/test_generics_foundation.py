@@ -2,11 +2,12 @@ from textwrap import dedent
 
 import pytest
 
+from conftest import find_all
 from src.analyzer import SemanticAnalyzer
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.types import INT32, STRING, GenericType
 from src.lexer import Lexer
-from src.parser import Parser
+from src.parser import ASTType, Parser
 
 
 def analyze(source: str):
@@ -340,4 +341,43 @@ def test_generic_class_specializations_are_invariant(statement: str, message: st
             {statement}
         """,
         message,
+    )
+
+
+GENERIC_CALLBACKS = """
+    fn apply[T](x: T, f: Callable[T, int32]) -> int32:
+        return f(x)
+
+    fn apply_first[T](f: Callable[T, int32], x: T) -> int32:
+        return f(x)
+
+    fn twice[T](x: T, f: Callable[T, T]) -> T:
+        return f(f(x))
+"""
+
+
+@pytest.mark.parametrize(
+    ("call", "bound"),
+    [
+        ("apply('ab', lambda s: string -> int32 => len(s))", STRING),
+        ("twice(2, lambda v: int32 -> int32 => v + 1)", INT32),
+        ("apply('ab', lambda s => len(s))", STRING),
+        ("apply_first(lambda s => len(s), 'ab')", STRING),
+        ("twice(3, lambda v => v * 2)", INT32),
+    ],
+)
+def test_generic_call_infers_type_parameter_with_inline_lambda(call: str, bound) -> None:
+    # docs/examples/03-advanced/20-generics.sl
+    result = analyze(f"{GENERIC_CALLBACKS}\n    fn main() -> None:\n        print({call})\n")
+
+    assert result["diagnostics"] == []
+    call_node = next(node for node in find_all(result["body"][-1], ASTType.CALL_EXPRESSION) if node.value != "print")
+    assert call_node.metadata["resolved_type_arguments"] == (bound,)
+
+
+def test_generic_call_rejects_lambda_annotation_that_conflicts_with_argument() -> None:
+    # docs/examples/03-advanced/20-generics.sl
+    rejects(
+        f"{GENERIC_CALLBACKS}\n    fn main() -> None:\n        print(apply(1, lambda s: string -> int32 => len(s)))\n",
+        "Conflicting inference for type parameter 'T': int32 and string",
     )

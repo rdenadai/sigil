@@ -65,3 +65,30 @@ fn main() -> int32:
     )
 
     assert result.returncode == 42, result.stderr
+
+
+def test_native_compiler_runs_generic_calls_with_inline_lambdas(tmp_path: Path) -> None:
+    # docs/examples/03-advanced/20-generics.sl
+    result = run_program(
+        tmp_path,
+        """fn apply[T](x: T, f: Callable[T, int32]) -> int32:
+    return f(x)
+
+fn apply_first[T](f: Callable[T, int32], x: T) -> int32:
+    return f(x)
+
+fn twice[T](x: T, f: Callable[T, T]) -> T:
+    return f(f(x))
+
+fn main() -> None:
+    print(apply('ab', lambda s: string -> int32 => len(s)))
+    print(apply('abc', lambda s => len(s)))
+    print(apply_first(lambda s => len(s), 'abcd'))
+    print(twice(3, lambda v => v * 2))
+    print(twice(2, lambda v: int32 -> int32 => v + 1))
+    print(twice('x', lambda v: string -> string => v))
+""",
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "2\n3\n4\n12\n4\nx\n"
