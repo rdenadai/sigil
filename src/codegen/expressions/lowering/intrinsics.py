@@ -2,14 +2,11 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import Any
 
 from llvmlite import ir  # type: ignore[import-untyped]
 
 from src.analyzer.symbols import FunctionSymbol
-
-if TYPE_CHECKING:
-    from src.codegen.base import CodegenBase
 
 
 def emit_native_intrinsic(builder: ir.IRBuilder, name: str, arguments: list[ir.Value]) -> ir.Value:
@@ -17,7 +14,7 @@ def emit_native_intrinsic(builder: ir.IRBuilder, name: str, arguments: list[ir.V
     return builder.call(intrinsic, arguments)
 
 
-def emit_native_function(codegen: CodegenBase, symbol: FunctionSymbol) -> None:
+def emit_native_function(codegen: Any, symbol: FunctionSymbol) -> None:
     assert symbol.codegen_name is not None and symbol.native_intrinsic is not None
     function = ir.Function(codegen.module, codegen._callable_function_type(symbol.signature), name=symbol.codegen_name)
     builder = ir.IRBuilder(function.append_basic_block("entry"))
