@@ -8,7 +8,7 @@ superseded-by:
 ---
 # Async and Await
 
-> **Status:** accepted design; async syntax and Task runtime remain reserved.
+> **Status:** accepted design; the front end checks async code, the Task runtime is pending.
 
 ## Overview
 
@@ -200,13 +200,19 @@ user effect handlers: each `resume` creates a distinct async branch whose own
 
 ## Status
 
-The design is accepted but the parser and runtime do not yet implement it.
-The canonical async example remains a strict parser xfail in
-[`21-async-await.sl`](../examples/04-expert/21-async-await.sl). `yield` is
-specified separately by SEP-041 and remains reserved. `spawn`, `cancel`,
-`std.io`, `std.net`, `async main`, and its `IoError`/`NetError` process
-boundaries remain unavailable. The synchronous `PipelineError` boundary
-already works (SEP-018).
+The front end is implemented. The parser reads `async fn`, `await`, and
+`Task[T] & {E}`; the analyzer applies every typing rule above, including
+`E0309`, the `Blocking` checks, and the `async main` return types.
+`sigilc --check` accepts valid async programs, and
+[`21a-async-tasks.sl`](../examples/04-expert/21a-async-tasks.sl) covers the
+front end. Code generation is not implemented: compiling a module that uses
+async code stops with "async code generation is not implemented yet
+(SEP-023)", so that example is a strict codegen xfail. The Task runtime,
+`std.io`, and `std.net` come with SEP-040. The canonical
+[`21-async-await.sl`](../examples/04-expert/21-async-await.sl) imports
+`std.io` and stays a strict semantic xfail until that module exists. Async
+test blocks are recorded by the analyzer but cannot run yet. `yield` is
+specified separately by SEP-041.
 
 ## Edge cases
 
