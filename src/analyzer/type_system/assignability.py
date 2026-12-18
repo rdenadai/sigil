@@ -1,0 +1,196 @@
+"""Decide whether a value type may be stored where another type is expected."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from src.analyzer.schema import SemanticError
+from src.analyzer.symbols import ClassSymbol
+from src.analyzer.types import (
+    ArrayType,
+    ClassType,
+    CollectionType,
+    FunctionType,
+    GenericType,
+    IteratorType,
+    JunctionType,
+    MapType,
+    OptionType,
+    ProtocolType,
+    RecordType,
+    ResultType,
+    SemanticType,
+    TupleType,
+    TypeParameterType,
+    UnionType,
+    can_assign,
+    same_type_argument,
+)
+from src.parser.schema import ASTNode
+
+
+class AssignabilityMixin:
+    """Check assignability and hashable map keys."""
+
+    def _is_assignable(self: Any, target: SemanticType, value: SemanticType, node: ASTNode | None = None) -> bool:
+        if isinstance(target, MapType):
+            self._validate_hashable_key(target.key, node)
+        if isinstance(value, TypeParameterType) and (
+            isinstance(target, ProtocolType)
+            or isinstance(target, GenericType)
+            and isinstance(target.base, ProtocolType)
+        ):
+            if target == self._type_parameter_bound_type(value.name):
+                return True
+        if (
+            target == value
+            and not isinstance(
+                target,
+                (
+                    FunctionType,
+                    GenericType,
+                    CollectionType,
+                    ArrayType,
+                    MapType,
+                    OptionType,
+                    ResultType,
+                    TupleType,
+                    UnionType,
+                ),
+            )
+            and not isinstance(value, FunctionType)
+        ):
+            return True
+        if isinstance(target, GenericType) and isinstance(target.base, ClassType):
+            actual = value.base if isinstance(value, GenericType) else value
+            if isinstance(actual, ClassType):
+                class_symbol = self.current_scope.lookup(actual.name) or self._lookup_symbol_by_codegen_name(
+                    actual.name
+                )
+                target_symbol = self.current_scope.lookup(target.base.name) or self._lookup_symbol_by_codegen_name(
+                    target.base.name
+                )
+                target_name = target_symbol.name if isinstance(target_symbol, ClassSymbol) else target.base.name
+                if isinstance(class_symbol, ClassSymbol) and target_name in class_symbol.mro:
+                    bindings = self._base_type_bindings(
+                        class_symbol, target_name, value if isinstance(value, GenericType) else actual
+                    )
+                    actual_arguments = tuple(bindings[name] for name in getattr(target_symbol, "type_parameters", ()))
+                    return len(actual_arguments) == len(target.arguments) and all(
+                        same_type_argument(expected, actual_argument)
+                        for expected, actual_argument in zip(target.arguments, actual_arguments, strict=True)
+                    )
+                if isinstance(value, GenericType) and (
+                    actual.name == target.base.name
+                    or isinstance(target_symbol, ClassSymbol)
+                    and actual.name == target_symbol.type.name
+                ):
+                    return len(target.arguments) == len(value.arguments) and all(
+                        same_type_argument(expected, actual_argument)
+                        for expected, actual_argument in zip(target.arguments, value.arguments, strict=True)
+                    )
+        if isinstance(target, ClassType) and isinstance(value, ClassType):
+            actual = self.current_scope.lookup(value.name) or self._lookup_symbol_by_codegen_name(value.name)
+            expected = self.current_scope.lookup(target.name) or self._lookup_symbol_by_codegen_name(target.name)
+            if isinstance(actual, ClassSymbol) and isinstance(expected, ClassSymbol):
+                return any(
+                    base is expected or expected.codegen_name is not None and base.codegen_name == expected.codegen_name
+                    for name in actual.mro[1:]
+                    if (base := actual.base_symbols.get(name) or self.current_scope.lookup(name)) is not None
+                )
+        if isinstance(target, ProtocolType):
+            self._validate_protocol_conformance(target, value, node)
+            return True
+        if isinstance(target, GenericType) and isinstance(target.base, ProtocolType):
+            if target == value:
+                return True
+            self._validate_protocol_conformance(
+                target.base, value, node, target.arguments, dict(target.associated_bindings)
+            )
+            return True
+        if isinstance(target, CollectionType) and isinstance(value, CollectionType):
+            return target.name.split("[", 1)[0] == value.name.split("[", 1)[0] and self._is_assignable(
+                target.element, value.element, node
+            )
+        if isinstance(target, ArrayType) and isinstance(value, ArrayType):
+            return target.length == value.length and self._is_assignable(target.element, value.element, node)
+        if isinstance(target, MapType) and isinstance(value, MapType):
+            return self._is_assignable(target.key, value.key, node) and self._is_assignable(
+                target.value, value.value, node
+            )
+        if isinstance(target, OptionType) and isinstance(value, OptionType):
+            return self._is_assignable(target.inner, value.inner, node)
+        if isinstance(target, ResultType) and isinstance(value, ResultType):
+            return self._is_assignable(target.success, value.success, node) and self._is_assignable(
+                target.error, value.error, node
+            )
+        if isinstance(target, TupleType) and isinstance(value, TupleType):
+            if target.variadic:
+                element = target.elements[0]
+                if value.variadic:
+                    return self._is_assignable(element, value.elements[0], node)
+                return bool(value.elements) and all(
+                    self._is_assignable(element, actual, node) for actual in value.elements
+                )
+            return (
+                not value.variadic
+                and len(target.elements) == len(value.elements)
+                and all(
+                    self._is_assignable(expected, actual, node)
+                    for expected, actual in zip(target.elements, value.elements, strict=True)
+                )
+            )
+        if isinstance(target, UnionType) and isinstance(value, UnionType):
+            for variant in value.members:
+                for member in target.members:
+                    try:
+                        if self._is_assignable(member, variant, node):
+                            break
+                    except SemanticError:
+                        continue
+                else:
+                    return False
+            return True
+        if isinstance(target, UnionType):
+            for member in target.members:
+                try:
+                    if self._is_assignable(member, value, node):
+                        return True
+                except SemanticError:
+                    continue
+            return False
+        if isinstance(value, UnionType):
+            return all(self._is_assignable(target, member, node) for member in value.members)
+        return can_assign(target, value)
+
+    def _validate_hashable_key(self: Any, semantic_type: SemanticType, node: ASTNode | None = None) -> None:
+        if isinstance(semantic_type, (JunctionType, UnionType)):
+            for member in semantic_type.members:
+                self._validate_hashable_key(member, node)
+            return
+        if isinstance(semantic_type, (CollectionType, MapType, IteratorType)):
+            self._raise_error(f"Map key type '{semantic_type}' is not hashable", node)
+        if isinstance(semantic_type, ArrayType):
+            self._validate_hashable_key(semantic_type.element, node)
+        elif isinstance(semantic_type, OptionType):
+            self._validate_hashable_key(semantic_type.inner, node)
+        elif isinstance(semantic_type, ResultType):
+            self._validate_hashable_key(semantic_type.success, node)
+            self._validate_hashable_key(semantic_type.error, node)
+        elif isinstance(semantic_type, TupleType):
+            for element in semantic_type.elements:
+                self._validate_hashable_key(element, node)
+        elif isinstance(semantic_type, RecordType) or (
+            isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, RecordType)
+        ):
+            record_type = semantic_type.base if isinstance(semantic_type, GenericType) else semantic_type
+            symbol = self.current_scope.lookup(record_type.name) or self._lookup_symbol_by_codegen_name(
+                record_type.name
+            )
+            bindings = (
+                dict(zip(symbol.type_parameters, semantic_type.arguments, strict=True))
+                if isinstance(semantic_type, GenericType)
+                else {}
+            )
+            for field in getattr(symbol, "fields", {}).values():
+                self._validate_hashable_key(self._substitute_type(field.type, bindings), node)
