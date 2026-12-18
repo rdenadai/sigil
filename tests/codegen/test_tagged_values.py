@@ -170,6 +170,31 @@ def test_codegen_allows_discarded_try_expression_statement() -> None:
     binding.parse_assembly(ir_text).verify()
 
 
+def test_codegen_allows_discarded_try_of_none_result() -> None:
+    """A `try` statement on Result[None, E] (docs/examples/03-advanced/17-result-and-try.sl)."""
+    ir_text = generate(
+        """
+        fn check() -> Result[None, PipelineError]:
+            return Ok(None)
+
+        fn show(value: int32) -> None:
+            print(value)
+
+        fn helper() -> Result[None, PipelineError]:
+            try check()
+            return Ok(None)
+
+        fn main() -> Result[None, PipelineError]:
+            try check()
+            try helper()
+            try iter([1, 2]) |> each(show)
+            return Ok(None)
+        """
+    )
+
+    binding.parse_assembly(ir_text).verify()
+
+
 def test_codegen_wraps_successful_try_value_in_result_lambda() -> None:
     ir_text = generate(
         """

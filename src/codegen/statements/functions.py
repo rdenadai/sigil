@@ -300,10 +300,7 @@ class FunctionsCodegenMixin:
                 ASTType.COALESCE_EXPRESSION,
                 ASTType.SAFE_MEMBER_EXPRESSION,
             }:
-                value = self._emit_expression(
-                    statement,
-                    self._current_return_type if is_main and statement.type == ASTType.TRY_EXPRESSION else None,
-                )
+                value = self._emit_expression(statement)
                 semantic_type = self._analysis["node_types"].get(id(statement))
                 if statement.metadata.get("owned_typeops_result"):
                     self._release_expression_temporary(value, semantic_type)
