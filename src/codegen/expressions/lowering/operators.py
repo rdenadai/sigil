@@ -13,9 +13,12 @@ from src.analyzer.types import (
     BYTE,
     COMPLEX,
     INT32,
+    ArrayType,
     ClassType,
+    CollectionType,
     FunctionType,
     GenericType,
+    MapType,
     OptionType,
     ResultType,
     STRING,
@@ -31,7 +34,8 @@ if TYPE_CHECKING:
 
 def _owned_equality_type(kind: object) -> bool:
     """Report values whose equality operands are owned and released by the comparison itself."""
-    return isinstance(kind, (TupleType, RecordType, ClassType, OptionType)) or (
+    # Collections compare by content; ``is`` keeps reference identity.
+    return isinstance(kind, (TupleType, RecordType, ClassType, OptionType, ArrayType, CollectionType, MapType)) or (
         isinstance(kind, GenericType) and isinstance(kind.base, (RecordType, ClassType))
     )
 

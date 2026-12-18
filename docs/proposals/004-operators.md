@@ -91,7 +91,12 @@ widening, or promotion into an optional element. Other type combinations
 are rejected during analysis.
 
 `==` and `!=` compare tuples element by element, and records, options and
-unions by content. When one operand is a union and the other is one of its
+unions by content. Lists and arrays are equal when they have the same length
+and equal elements in the same order. Sets are equal when they have the same
+size and every element of one is in the other. Maps are equal when they have
+the same size and every key maps to an equal value in both, in any order.
+Elements use their own `==`, so a `NaN` element makes a collection unequal to
+itself. Both operands must have the same collection type. When one operand is a union and the other is one of its
 member types or a narrower union, the other operand widens to that union, so
 the comparison is true only when the active members match and their values are
 equal. Membership tests widen a needle into a union element type the same way.

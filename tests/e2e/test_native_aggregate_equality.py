@@ -1,4 +1,4 @@
-"""Equality of tuples, records, classes, and options that own managed values."""
+"""Equality of tuples, records, classes, options, and collections that own managed values."""
 
 from __future__ import annotations
 
@@ -80,4 +80,58 @@ fn main() -> None:
     print(tag(1) == tag(1))
 """,
         "true\ntrue\nfalse\nfalse\ntrue\ntrue\n",
+    )
+
+
+def test_collections_compare_by_content(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """record Point:
+    x: int32
+    name: string
+
+fn digits() -> list[int32]:
+    return [1, 2, 3]
+
+fn same[T](left: T, right: T) -> bool:
+    return left == right
+
+fn main() -> None:
+    print([1, 2] == [1, 2])
+    let a: list[int32] = [1, 2]
+    let b: list[int32] = [1, 2]
+    print(a == b)
+    print(a != b)
+    print(a is b)
+    print(a == [2, 1])
+    print(a == [1, 2, 3])
+    print(digits() == digits())
+    let nested: list[list[string]] = [[`a{1}`], ['b']]
+    print(nested == [['a1'], ['b']])
+    print(nested != [['a1'], ['c']])
+    let points: list[Point] = [Point { x: 1, name: `p{1}` }]
+    print(points == [Point { x: 1, name: 'p1' }])
+    let zero: float64 = 0.0
+    let nan: list[float64] = [zero / zero]
+    print(nan == nan)
+    let some: list[Option[int32]] = [1, None]
+    let other: list[Option[int32]] = [None, 1]
+    print(some == other)
+    print({1, 2, 3} == {3, 2, 1})
+    print({`a{1}`} != {'a2'})
+    print({'a': 1, 'b': 2} == {'b': 2, 'a': 1})
+    print({'a': 1} == {'a': 2})
+    print({'a': 1} == {'b': 1})
+    let groups: map[string, list[int32]] = {`k{1}`: [1]}
+    print(groups == {'k1': [1]})
+    let fixed: array[int32, 3] = ![1, 2, 3]
+    let copy: array[int32, 3] = ![1, 2, 3]
+    print(fixed == copy)
+    print(fixed is copy)
+    print(same([`s{1}`], ['s1']))
+    assert_eq([[1], [2]], [[1], [2]])
+    assert_ne({'a': [1]}, {'a': [2]})
+""",
+        "true\ntrue\nfalse\nfalse\nfalse\nfalse\ntrue\ntrue\ntrue\ntrue\nfalse\nfalse\n"
+        "true\ntrue\ntrue\nfalse\nfalse\ntrue\ntrue\nfalse\ntrue\n",
     )
