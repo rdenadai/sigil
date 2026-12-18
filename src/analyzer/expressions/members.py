@@ -12,6 +12,7 @@ from src.analyzer.symbols import (
     ModuleSymbol,
     ProtocolSymbol,
     RecordSymbol,
+    Symbol,
     VariableSymbol,
     qualified_codegen_name,
 )
@@ -522,16 +523,22 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
             return {}
         return dict(zip(class_symbol.type_parameters, receiver_type.arguments, strict=True))
 
+    def _mro_symbol(self, class_symbol: ClassSymbol, owner: str) -> Symbol | None:
+        # A class imported through its module is not in scope under its own name.
+        if owner == class_symbol.name:
+            return class_symbol
+        return class_symbol.base_symbols.get(owner) or self.current_scope.lookup(owner)
+
     def _method_owner(self, class_symbol: ClassSymbol, name: str) -> str | None:
         for owner in class_symbol.mro or (class_symbol.name,):
-            symbol = class_symbol.base_symbols.get(owner) or self.current_scope.lookup(owner)
+            symbol = self._mro_symbol(class_symbol, owner)
             if isinstance(symbol, ClassSymbol) and name in symbol.methods:
                 return owner
         return None
 
     def _virtual_method_root(self, class_symbol: ClassSymbol, name: str) -> str:
         for owner in reversed(class_symbol.mro or (class_symbol.name,)):
-            symbol = class_symbol.base_symbols.get(owner) or self.current_scope.lookup(owner)
+            symbol = self._mro_symbol(class_symbol, owner)
             if isinstance(symbol, ClassSymbol) and name in symbol.methods:
                 return owner
         return class_symbol.name

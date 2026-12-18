@@ -61,3 +61,89 @@ fn main() -> None:
 """,
         "0\n2\n",
     )
+
+
+@pytest.mark.parametrize(
+    ("imports", "constructor"),
+    [
+        ("import counter\nfrom counter import Tick", "counter.Counter()"),
+        ("import counter as k\nfrom counter import Tick", "k.Counter()"),
+        ("from counter import Counter, Tick", "Counter()"),
+        ("from counter import Counter as Tally, Tick", "Tally()"),
+    ],
+)
+def test_methods_of_imported_class_perform_effects(tmp_path: Path, imports: str, constructor: str) -> None:
+    (tmp_path / "counter.sl").write_text(MODULE, encoding="utf-8")
+    run_with_asan(
+        tmp_path,
+        f"""{imports}
+
+fn run() -> int32 & {{Tick}}:
+    let c = {constructor}
+    let a: int32 = c.step()
+    let b: int32 = c.step()
+    print(c.label('n'))
+    return a + b + c.plain()
+
+fn main() -> None:
+    let c = {constructor}
+    let total: int32 = handle run():
+        effect Tick.next() => resume 2
+    print(total)
+    let direct: int32 = handle c.step():
+        effect Tick.next() => resume 10
+    print(direct)
+    let text: string = handle c.label('x'):
+        effect Tick.next() => resume 7
+    print(text)
+    let staged: string = handle c.label(string(perform Tick.next())):
+        effect Tick.next() => resume 3
+    print(staged)
+    let pure: int32 = handle c.plain():
+        effect Tick.next() => resume 0
+    print(pure)
+    print(c.plain())
+""",
+        "n2\n11\n10\nx7\n33\n11\n11\n",
+    )
+
+
+def test_inherited_method_of_qualified_class_performs_effect(tmp_path: Path) -> None:
+    (tmp_path / "counter.sl").write_text(
+        MODULE
+        + """
+export class Stepper(Counter):
+    pub fn twice(self) -> int32 & {Tick}:
+        self.step()
+        return self.step()
+""",
+        encoding="utf-8",
+    )
+    run_with_asan(
+        tmp_path,
+        """import counter
+from counter import Tick
+
+class Counter:
+    pub fn step(self) -> int32:
+        return 100
+
+fn run() -> int32 & {Tick}:
+    let s = counter.Stepper()
+    let first: int32 = s.step()
+    let second: int32 = s.twice()
+    return first + second
+
+fn main() -> None:
+    let own = Counter()
+    print(own.step())
+    let s = counter.Stepper()
+    let direct: int32 = handle s.step():
+        effect Tick.next() => resume 4
+    print(direct)
+    let total: int32 = handle run():
+        effect Tick.next() => resume 1
+    print(total)
+""",
+        "100\n4\n4\n",
+    )
