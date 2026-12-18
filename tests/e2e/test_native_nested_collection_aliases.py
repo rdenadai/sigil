@@ -123,3 +123,56 @@ def test_list_reached_through_a_tuple_stays_frozen(tmp_path: Path) -> None:
     assert result.returncode != 0
     assert result.stdout == ""
     assert result.stderr == "cannot change a frozen list\n"
+
+
+@pytest.mark.parametrize(
+    ("statements", "expected"),
+    [
+        ("entry.value.append('b')", "{k: [a, b]}\n"),
+        ("entry.value.pop()", "{k: []}\n"),
+        ("entry.value.remove(0)", "{k: []}\n"),
+        ("entry.value.insert(0, 'z')\nentry.value.len()", "{k: [z, a]}\n"),
+    ],
+)
+def test_method_statement_on_entry_value_runs(tmp_path: Path, statements: str, expected: str) -> None:
+    body = "\n".join(f"        {line}" for line in statements.splitlines())
+    run_with_asan(
+        tmp_path,
+        f"""fn main() -> Result[None, PipelineError]:
+    let groups: map[string, list[string]] = {{'k': ['a']}}
+    for entry in iter(groups):
+{body}
+    print(groups)
+    return Ok(None)
+""",
+        expected,
+    )
+
+
+def test_method_calls_on_member_receivers_run(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """class Box:
+    items: list[string] = []
+
+    fn grow(self) -> int32:
+        self.items.append('g')
+        return 1
+
+
+fn main() -> Result[None, PipelineError]:
+    let tables: map[string, map[string, int32]] = {'a': {'x': 1}}
+    for entry in iter(tables):
+        entry.value.set('y', 2)
+        entry.value.remove('x')
+        print(entry.value.len())
+    print(tables)
+    let box = Box()
+    box.items.append('a')
+    box.grow()
+    box.items.pop()
+    print(box.items)
+    return Ok(None)
+""",
+        "1\n{a: {y: 2}}\n[a]\n",
+    )

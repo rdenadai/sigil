@@ -194,8 +194,20 @@ class WrapperCPSCodegenMixin(StatementCPSCodegenMixin):
     def _emit_composed_handle(self, node):
         computation = self._cps_expand_pipe(node.children[0])
         if computation.type == ASTType.CLASS_MEMBER_ACCESS:
-            return self._emit_cps_method_argument_handle(node)
-        if len(node.children) < 2 or not self._cps_composable_type(computation.type):
+            if computation is not node.children[0]:
+                # A pipe into a method call stages the call that the pipe lowers to.
+                expanded = ASTNode(
+                    ASTType.HANDLE_EXPRESSION, children=[computation, *node.children[1:]], token=node.token
+                )
+                self._synthetic_node_types[id(expanded)] = self._node_semantic_type(node)
+                self._analysis["node_types"][id(expanded)] = self._node_semantic_type(node)
+                node = expanded
+            staged = self._emit_cps_method_argument_handle(node)
+            if staged is not None:
+                return staged
+        elif not self._cps_composable_type(computation.type):
+            return None
+        if len(node.children) < 2:
             return None
         result_type = self._node_semantic_type(computation)
         if not self._cps_supported_operation_result(result_type):

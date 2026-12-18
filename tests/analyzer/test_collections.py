@@ -5,7 +5,7 @@ import pytest
 from src.analyzer import SemanticAnalyzer
 from src.analyzer.schema import TypeMismatchError
 from src.lexer import Lexer
-from src.parser import Parser
+from src.parser import ASTType, Parser
 
 
 def analyze(source: str):
@@ -222,3 +222,46 @@ def test_record_with_mutable_field_is_rejected_as_map_key() -> None:
         )
 
     assert any("hashable" in str(item).lower() for item in error.value.exceptions)
+
+
+@pytest.mark.parametrize(
+    ("declarations", "statement", "expected"),
+    [
+        ("let tables: map[string, map[string, int32]] = {}", "tables.get('a', {})", "map[string, int32]"),
+        ("let tags: map[string, set[int32]] = {}", "tags.get('a', {})", "set[int32]"),
+        ("", "let values: set[int32] = {}", "set[int32]"),
+        ("", "let values: Option[map[string, int32]] = {}", "map[string, int32]"),
+        ("", "let values: Option[list[int32]] = []", "list[int32]"),
+        ("", "let values: list[list[int32]] = [[]]", "list[int32]"),
+        ("", "let values: list[set[int32]] = [{}]", "set[int32]"),
+        ("", "let values: map[string, map[string, int32]] = {'a': {}}", "map[string, int32]"),
+        ("", "sized({})", "map[string, int32]"),
+    ],
+)
+def test_empty_literal_takes_the_declared_type(declarations: str, statement: str, expected: str) -> None:
+    # Coverage program: docs/examples/02-intermediate/08g-map-methods.sl
+    result = analyze(
+        f"""
+        fn sized(values: map[string, int32] = {{}}) -> int64:
+            return values.len()
+
+        fn main() -> None:
+            {declarations}
+            {statement}
+        """
+    )
+
+    empty = [
+        node
+        for node in _walk(result["body"][-1])
+        if node.type in {ASTType.LIST_LITERAL, ASTType.SET_LITERAL, ASTType.MAP_LITERAL} and not node.children
+    ]
+    assert [str(result["node_types"][id(node)]) for node in empty][-1] == expected
+    default = result["body"][0].value.params[0].default
+    assert str(result["node_types"][id(default)]) == "map[string, int32]"
+
+
+def _walk(node):
+    yield node
+    for child in node.children:
+        yield from _walk(child)

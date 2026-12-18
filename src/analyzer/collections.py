@@ -77,10 +77,9 @@ class CollectionAnalyzerMixin(AnalyzerBase):
             else:
                 element = declared.element if declared is not None else None
                 elements.append(self._node_type(self._visit_declared(child, element)))
-        if not elements and isinstance(self._expected_expression_type, CollectionType):
-            if self._expected_expression_type.name.startswith("list["):
-                self._record_type(node, self._expected_expression_type)
-                return node
+        if not elements and declared is not None:
+            self._record_type(node, declared)
+            return node
         element_type = self._common_elements(tuple(elements), node)
         if declared is not None:
             element_type = self._declared_protocol_element(element_type, declared.element, node)
@@ -115,13 +114,14 @@ class CollectionAnalyzerMixin(AnalyzerBase):
 
     def _visit_SetLiteral(self, node: ASTNode) -> ASTNode:
         elements = self._element_types(node.children)
-        if not elements and isinstance(self._expected_expression_type, MapType):
-            self._record_type(node, self._expected_expression_type)
+        expected = self._expected_expression_type
+        while isinstance(expected, OptionType):
+            expected = expected.inner
+        if not elements and (
+            isinstance(expected, MapType) or isinstance(expected, CollectionType) and expected.name.startswith("set[")
+        ):
+            self._record_type(node, expected)
             return node
-        if not elements and isinstance(self._expected_expression_type, CollectionType):
-            if self._expected_expression_type.name == "set":
-                self._record_type(node, self._expected_expression_type)
-                return node
         element_type = self._common_elements(elements, node)
         if isinstance(self._expected_expression_type, CollectionType):
             element_type = self._declared_protocol_element(element_type, self._expected_expression_type.element, node)
@@ -157,12 +157,12 @@ class CollectionAnalyzerMixin(AnalyzerBase):
         return node
 
     def _visit_MapLiteral(self, node: ASTNode) -> ASTNode:
-        if not node.children and isinstance(self._expected_expression_type, MapType):
-            self._record_type(node, self._expected_expression_type)
-            return node
         expected = self._expected_expression_type
         while isinstance(expected, OptionType):
             expected = expected.inner
+        if not node.children and isinstance(expected, MapType):
+            self._record_type(node, expected)
+            return node
         keys: list[SemanticType] = []
         values: list[SemanticType] = []
         for entry in node.children:

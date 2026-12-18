@@ -429,6 +429,16 @@ let empty_set: set[int32] = {}
 let empty_map: map[int32, string] = {}
 ```
 
+An empty `{}` or `[]` takes the type that its position declares: a variable or
+`Option` annotation, a parameter or its default, a return type, an element or
+map value slot of an outer literal, or a method argument such as the fallback
+of `map.get`:
+
+```sigil
+let tables: map[string, map[string, int32]] = {'a': {}}
+print(tables.get('b', {}))   # {}
+```
+
 A colon inside an entry selects the map shape. Without a colon, the shape is a
 set literal. Empty collection annotations are therefore part of the intended
 type contract, even while the parser only records the syntax.
