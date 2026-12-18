@@ -374,6 +374,8 @@ class ProtocolCodegenMixin:
             ir.FunctionType(ir.VoidType(), (ir.IntType(8).as_pointer(),)),
             name=f"sigil.record.{layout_name}.destroy",
         )
+        if self._module_name is not None:  # type: ignore[attr-defined]
+            function.linkage = "internal"
         builder = ir.IRBuilder(function.append_basic_block("entry"))
         box = builder.bitcast(function.args[0], self._record_box_types[layout_name].as_pointer())
         payload = builder.load(builder.gep(box, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 2)]))
