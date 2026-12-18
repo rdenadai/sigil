@@ -52,6 +52,7 @@ from src.analyzer.schema import SemanticError, SemanticExceptionGroup, TypeMisma
 from src.parser.schema import ASTNode, ASTType
 
 
+EMPTY_LITERALS = {ASTType.LIST_LITERAL, ASTType.SET_LITERAL, ASTType.MAP_LITERAL, ASTType.ARRAY_LITERAL}
 LITERAL_TYPES = {
     ASTType.BOOLEAN_LITERAL: BOOL,
     ASTType.BYTE_LITERAL: BYTE,
@@ -457,9 +458,14 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
         )
 
     def _visit_declared(self, node: ASTNode, kind: SemanticType | None) -> Any:
-        """Visit a value whose declared type may select the generic class it constructs."""
+        """Visit a value whose declared type may select the generic class it constructs.
+
+        An empty collection literal has no elements to infer from, so it takes the declared type.
+        """
         self._declare_wide_literal(node, kind)
-        return self._visit_expecting(node, kind) if self._selects_generic_class(kind) else self._safe_visit(node)
+        if self._selects_generic_class(kind) or (node.type in EMPTY_LITERALS and not node.children):
+            return self._visit_expecting(node, kind)
+        return self._safe_visit(node)
 
     def _visit_expecting(self, node: ASTNode, kind: SemanticType | None) -> Any:
         """Visit a value with its declared type as the expected one."""

@@ -21,7 +21,9 @@ members to that one union instead of nesting it. A union cannot hold `None`, so
 `[1, None]` needs a declared type such as `list[Option[int32]]`.
 
 Empty collection literals usually need annotations. For example, `{}` has no
-elements to tell the compiler whether you want a set or a map. Map keys and
+elements to tell the compiler whether you want a set or a map. An empty literal
+takes the type its position declares, such as a parameter, a return type, an
+element of an outer literal, or the fallback of `map.get`. Map keys and
 set elements must be hashable; records can be keys when their fields are
 hashable.
 
