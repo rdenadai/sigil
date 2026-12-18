@@ -35,6 +35,8 @@ class OperandCPSCodegenMixin(StatementCPSCodegenMixin):
         """Bind the arguments of a call statement up to its last impure one, such as `values.append(perform E.op())`.
 
         The call may end a member chain such as `entry.value.append(...)`; the receiver chain is kept as is.
+        The staged arguments run before the chain is read, so a handler that reassigns a field of the chain
+        makes the call reach the new value.
         """
         chain, call = [], statement
         while call.type == ASTType.CLASS_MEMBER_ACCESS and len(call.children) == 1:

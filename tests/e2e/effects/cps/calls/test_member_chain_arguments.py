@@ -189,3 +189,30 @@ fn main() -> None:
 """,
         f"true\ntrue\n{prefix}x, y]\n",
     )
+
+
+def test_staged_argument_runs_before_receiver_chain_is_read(tmp_path: Path) -> None:
+    # docs/lang/04-expert/01-effects.md: a clause that reassigns the field moves the call to the new list.
+    run_with_asan(
+        tmp_path,
+        """effect Num:
+    fn get() -> int32:
+        ...
+
+class Holder:
+    pub items: list[int32] = [4]
+
+fn fill(h: Holder) -> None & {Num}:
+    h.items.append(perform Num.get())
+    return None
+
+fn main() -> None:
+    let b = Holder()
+    handle fill(b):
+        effect Num.get():
+            b.items := [100]
+            return resume 3
+    print(b.items)
+""",
+        "[100, 3]\n",
+    )
