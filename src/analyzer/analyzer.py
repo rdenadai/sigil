@@ -12,6 +12,7 @@ from src.analyzer.patterns import PatternAnalyzerMixin
 from src.analyzer.records import RecordAnalyzerMixin
 from src.analyzer.expressions import ExpressionAnalyzerMixin
 from src.analyzer.effects import EffectsAnalyzerMixin
+from src.analyzer.generators import GeneratorAnalyzerMixin
 from src.analyzer.generics import GenericAnalyzerMixin
 from src.analyzer.junctions import JunctionAnalyzerMixin
 from src.analyzer.schema import SemanticError
@@ -72,6 +73,7 @@ CALLS = {
 
 
 class SemanticAnalyzer(
+    GeneratorAnalyzerMixin,
     TestingAnalyzerMixin,
     UnionAnalyzerMixin,
     DestructuringAnalyzerMixin,

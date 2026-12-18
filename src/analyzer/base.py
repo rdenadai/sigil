@@ -134,6 +134,9 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
         self._collecting_initializer_effects = False
         self._in_finally = False
         self._finally_catch_depth = 0
+        # Per function or lambda body: its generator element type, None, or a lambda marker.
+        self._yield_contexts: list[Any] = []
+        self._uses_generators = False
         self._pending_callable_default_checks: list[tuple[ASTNode, VariableSymbol]] = []
         self._queued_callable_default_checks: set[int] = set()
         self._reported_callable_default_checks: set[int] = set()
@@ -516,13 +519,15 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
     def _finish(self) -> AnalysisResult:
         if self.diagnostics:
             raise SemanticExceptionGroup("Semantic analysis errors occurred", self.diagnostics)
-        return AnalysisResult(
+        result = AnalysisResult(
             self._ast,
             node_types=self.node_types,
             symbols=self.current_scope.symbols,
             scopes=self.scopes,
             diagnostics=self.diagnostics,
         )
+        result["uses_generators"] = self._uses_generators
+        return result
 
     def analyze(self) -> AnalysisResult:
         for node in record_dependency_order(self._ast.get("body", [])):

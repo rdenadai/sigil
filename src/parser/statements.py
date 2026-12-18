@@ -435,8 +435,8 @@ class StatementParserMixin(DeclarationStatementParserMixin, MatchParserMixin):
         delegated = self._current_token() is not None and self._current_token().type == TokenKeyword.FROM
         if delegated:
             self._advance()
-        if not self._has_expression_ahead():
-            raise ParserError("yield requires a value", token.type, token.value, token)
+        if not self._has_expression_ahead():  # type: ignore[attr-defined]
+            raise ParserError("yield requires a value", token.type, token.value, token)  # type: ignore[arg-type]
         return ASTNode(
             type=ASTType.YIELD_FROM_STATEMENT if delegated else ASTType.YIELD_STATEMENT,
             children=[self._expression()],
