@@ -12,6 +12,7 @@ from conftest import find_all
 from src.analyzer import SemanticAnalyzer
 from src.lexer import Lexer
 from src.parser import ASTType, Parser
+from tests.test_examples import _example_cases
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -39,12 +40,11 @@ for name in sys.argv[2:]:
 print(json.dumps(irs))
 """
 
-# Programs from docs/examples whose IR used to change between runs.
-EXAMPLES = (
-    "docs/examples/01-basics/07c-local-functions-captures-and-generics.sl",
-    "docs/examples/03-advanced/16b-generic-protocol-specializations.sl",
-)
+# Every example that compiles, including 01-basics/07c-local-functions-captures-and-generics.sl
+# and 03-advanced/16b-generic-protocol-specializations.sl, whose IR used to change between runs.
+EXAMPLES = tuple(str(case.values[0]) for case in _example_cases(stage="codegen") if not case.marks)
 
+# Programs taken from native tests whose IR used to change between runs.
 PROGRAMS: dict[str, str] = {
     "generic_method_specializations": """\
 class Box:
