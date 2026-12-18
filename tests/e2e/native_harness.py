@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from src.main import RUNTIME_SOURCES, runtime_inputs
+from src.main import GENERATOR_RUNTIME_SOURCES, RUNTIME_SOURCES, generator_runtime_inputs, runtime_inputs
 
 
 ROOT = Path(__file__).parents[2]
@@ -51,7 +51,8 @@ def _runtime_objects(*flags: str) -> Path:
     """
     directory = Path(tempfile.mkdtemp(prefix="sigil-runtime-"))
     atexit.register(shutil.rmtree, directory, ignore_errors=True)
-    subprocess.run(["cc", *flags, "-c", *runtime_inputs()], cwd=directory, check=True, timeout=120)
+    sources = [*runtime_inputs(), *generator_runtime_inputs()]
+    subprocess.run(["cc", *flags, "-c", *sources], cwd=directory, check=True, timeout=120)
     return directory
 
 
@@ -174,7 +175,8 @@ def run_with_asan(tmp_path: Path, source: str, expected: str, *, input_data: str
             "cc",
             *ASAN_FLAGS,
             str(instrumented_object),
-            *(str((runtime / source).with_suffix(".o")) for source in RUNTIME_SOURCES),
+            *(str((runtime / Path(source).name).with_suffix(".o")) for source in RUNTIME_SOURCES),
+            *(str((runtime / Path(source).name).with_suffix(".o")) for source in GENERATOR_RUNTIME_SOURCES),
             "-no-pie",
             "-lm",
             "-o",

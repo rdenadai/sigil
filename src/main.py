@@ -22,10 +22,12 @@ Two non-codegen modes are also supported:
 import subprocess
 import sys
 from argparse import ArgumentParser
+from collections.abc import Mapping
 from dataclasses import fields, is_dataclass
 from pathlib import Path
 from pprint import pformat, pprint
 from reprlib import Repr
+from typing import Any
 
 from src import diagnostics
 from src.analyzer.schema import SemanticError, TypeMismatchError
@@ -60,6 +62,26 @@ def runtime_inputs() -> list[str]:
     """Return the C runtime sources; tests can supply prebuilt objects instead."""
     runtime_dir = Path(__file__).with_name("runtime")
     return [str(runtime_dir / source) for source in RUNTIME_SOURCES]
+
+
+# C runtime files linked only into programs that define a generator.
+# They live in a subfolder, so ordinary programs and the top-level source list never see them.
+GENERATOR_RUNTIME_SOURCES = (
+    "fiber/fiber.c",
+    "fiber/generator.c",
+)
+
+
+def generator_runtime_inputs() -> list[str]:
+    """Return the C sources of the generator runtime; tests can supply prebuilt objects instead."""
+    runtime_dir = Path(__file__).with_name("runtime")
+    return [str(runtime_dir / source) for source in GENERATOR_RUNTIME_SOURCES]
+
+
+def program_runtime_inputs(analyses: Mapping[str, Any]) -> list[str]:
+    """Return the runtime inputs of a program: the generator runtime only when a module defines a generator."""
+    uses_generators = any(analysis.get("uses_generators") for analysis in analyses.values())
+    return runtime_inputs() + (generator_runtime_inputs() if uses_generators else [])
 
 
 def c_compiler() -> str:
@@ -349,7 +371,9 @@ def main():
 
     compiler = c_compiler()
     try:
-        runtime_objects = cached_runtime_inputs(runtime_inputs(), build_dir, compiler, run_command)
+        runtime_objects = cached_runtime_inputs(
+            program_runtime_inputs(module_analyses), build_dir, compiler, run_command
+        )
     except OSError as error:
         print(f"Error preparing C runtime: {error}", file=sys.stderr)
         return 1

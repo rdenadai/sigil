@@ -126,7 +126,9 @@ def _build(path: Path, build_dir_arg: Path, *, optimize: bool) -> TestBinary | N
     main.run_command(["llc", str(ll_path), "-filetype=obj", "-o", str(obj_path)], timeout=60)
     compiler = main.c_compiler()
     try:
-        runtime_objects = cached_runtime_inputs(main.runtime_inputs(), build_dir, compiler, main.run_command)
+        runtime_objects = cached_runtime_inputs(
+            main.program_runtime_inputs(analyses), build_dir, compiler, main.run_command
+        )
     except OSError as error:
         print(f"Error preparing C runtime: {error}", file=sys.stderr)
         return None
