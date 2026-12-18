@@ -33,6 +33,20 @@ def test_script_runs_from_its_own_directory(tmp_path: Path) -> None:
     assert (tmp_path / "build" / "script").is_file()
 
 
+def test_concurrent_runs_of_one_script_all_succeed(tmp_path: Path) -> None:
+    (tmp_path / "script.sl").write_text("fn main():\n    print('hello')\n")
+    environment = {**os.environ, "PYTHONPATH": str(ROOT)}
+    command = [sys.executable, "-m", "src.cli", "script.sl"]
+    runs = [
+        subprocess.Popen(
+            command, cwd=tmp_path, env=environment, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+        )
+        for _ in range(6)
+    ]
+    results = [(run.communicate(timeout=300), run.returncode) for run in runs]
+    assert [(stdout, status) for (stdout, _), status in results] == [("hello\n", 0)] * 6, results
+
+
 def test_link_flags_link_a_library(tmp_path: Path) -> None:
     program = tmp_path / "main.sl"
     program.write_text("fn main():\n    print(1)\n")

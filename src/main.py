@@ -22,7 +22,6 @@ Two non-codegen modes are also supported:
 import subprocess
 import sys
 from argparse import ArgumentParser, Namespace
-from collections.abc import Sequence
 from dataclasses import fields, is_dataclass
 from pathlib import Path
 from pprint import pformat, pprint
@@ -244,8 +243,13 @@ def main(argv: list[str] | None = None) -> int:
     return run_pipeline(args)
 
 
-def run_pipeline(args: Namespace, *, program_args: Sequence[str] = (), run_timeout: int | None = 10) -> int:
-    """Compile `args.file`; with `args.run`, run it with `program_args` and return its exit status."""
+def build_dir_for(input_file: Path, build_dir_arg: Path) -> Path:
+    """Return the build folder of a source: a relative `--build-dir` resolves from the source's folder."""
+    return build_dir_arg if build_dir_arg.is_absolute() else input_file.parent.resolve() / build_dir_arg
+
+
+def run_pipeline(args: Namespace) -> int:
+    """Compile `args.file`; with `args.run`, run it and return its exit status."""
     input_file: Path = args.file
     if input_file.suffix.lower() != ".sl":
         print("Error: Input file must have a .sl extension.", file=sys.stderr)
@@ -276,8 +280,7 @@ def run_pipeline(args: Namespace, *, program_args: Sequence[str] = (), run_timeo
         return 1
 
     size = len(source_bytes)
-    build_dir_arg: Path = args.build_dir
-    build_dir_path = build_dir_arg if build_dir_arg.is_absolute() else source_dir / build_dir_arg
+    build_dir_path = build_dir_for(input_file, args.build_dir)
     name = input_file.stem
     token_path = build_dir_path / f"{name}_tokens.txt"
     ast_path = build_dir_path / f"{name}_ast.txt"
@@ -409,7 +412,7 @@ def run_pipeline(args: Namespace, *, program_args: Sequence[str] = (), run_timeo
         return 1
 
     if args.run:
-        result = run_command([str(exec_path), *program_args], timeout=run_timeout, check=False, capture_output=False)
+        result = run_command([str(exec_path)], timeout=10, check=False, capture_output=False)
         return result.returncode
 
     return 0

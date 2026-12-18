@@ -21,6 +21,8 @@ def patch_toolchain(monkeypatch: pytest.MonkeyPatch) -> list[tuple[list[str], di
 
     def fake_run_command(command: list[str], **options: object) -> SimpleNamespace:
         calls.append((command, options))
+        if "-o" in command:
+            Path(command[command.index("-o") + 1]).write_text("")
         return SimpleNamespace(returncode=0, stdout="", stderr="")
 
     monkeypatch.setattr(main_module, "run_command", fake_run_command)
@@ -33,6 +35,15 @@ def write_program(path: Path) -> Path:
     return path
 
 
+def assert_private_copy(program: str, executable: Path) -> None:
+    """A run executes its own link to the binary, in a folder of the build folder that it removes afterwards."""
+    path = Path(program)
+    assert path.name == executable.name
+    assert path.parent.parent == executable.parent
+    assert path.parent.name.startswith(".run-")
+    assert not path.parent.exists()
+
+
 def test_file_shorthand_runs_with_every_later_argument(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     calls = patch_toolchain(monkeypatch)
     source = write_program(tmp_path / "script.sl")
@@ -41,7 +52,8 @@ def test_file_shorthand_runs_with_every_later_argument(tmp_path: Path, monkeypat
     assert sigil(["script.sl", "a", "--verbose"]) == 0
 
     command, options = calls[-1]
-    assert command == [str(tmp_path / "build" / "script"), "a", "--verbose"]
+    assert_private_copy(command[0], tmp_path / "build" / "script")
+    assert command[1:] == ["a", "--verbose"]
     # A script is not stopped after the ten seconds that `sigilc --run` allows.
     assert options["timeout"] is None
     assert source.exists()
@@ -57,7 +69,8 @@ def test_run_options_go_before_the_file_and_one_separator_is_dropped(
     assert sigil(["run", "--optimize", "--build-dir", str(build), str(source), "--", "--", "-x"]) == 0
 
     assert calls[0][0][0] == "opt"
-    assert calls[-1][0] == [str(build / "main"), "--", "-x"]
+    assert_private_copy(calls[-1][0][0], build / "main")
+    assert calls[-1][0][1:] == ["--", "-x"]
 
 
 def test_build_compiles_without_running(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -110,6 +110,8 @@ def patch_toolchain(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
 
     def fake_run_command(command: list[str], **_: object) -> SimpleNamespace:
         calls.append(command)
+        if "-o" in command:
+            Path(command[command.index("-o") + 1]).write_text("")
         return SimpleNamespace(returncode=0, stdout="", stderr="")
 
     monkeypatch.setattr(main_module, "run_command", fake_run_command)

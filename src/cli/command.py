@@ -8,9 +8,14 @@ dropped.
 
 from __future__ import annotations
 
+import os
+import shutil
 import sys
 from argparse import REMAINDER, ArgumentParser, Namespace
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
+from tempfile import mkdtemp
 
 from src.cli.toolchain import add_link_arguments, link_options
 
@@ -71,7 +76,7 @@ def main(argv: list[str] | None = None) -> int:
         )
     pipeline = Namespace(
         file=args.file,
-        run=args.command == "run",
+        run=False,
         check=args.command == "check",
         format=getattr(args, "format", "text"),
         optimize=getattr(args, "optimize", False),
@@ -81,5 +86,49 @@ def main(argv: list[str] | None = None) -> int:
         link_search=getattr(args, "link_search", []),
         link_arg=getattr(args, "link_arg", []),
     )
-    # A script runs as long as it needs; only `sigilc --run` keeps its time limit.
-    return compiler.run_pipeline(pipeline, program_args=getattr(args, "program_args", []), run_timeout=None)
+    if args.command == "check":
+        return compiler.run_pipeline(pipeline)
+    build_dir = compiler.build_dir_for(args.file, args.build_dir)
+    if not args.file.is_file() or build_dir.is_symlink():
+        return compiler.run_pipeline(pipeline)  # It reports the problem.
+    build_dir.mkdir(parents=True, exist_ok=True)
+    lock = build_dir / f".{args.file.stem}.lock"
+    if args.command == "build":
+        with _locked(lock):
+            return compiler.run_pipeline(pipeline)
+    # Runs of one script can overlap: each compiles under the lock, then runs its own link to the binary, which
+    # the next compile replaces but never changes.
+    private = Path(mkdtemp(dir=build_dir, prefix=".run-"))
+    program = private / args.file.stem
+    try:
+        with _locked(lock):
+            status = compiler.run_pipeline(pipeline)
+            if status != 0:
+                return status
+            try:
+                os.link(build_dir / args.file.stem, program)
+            except OSError:
+                shutil.copy2(build_dir / args.file.stem, program)
+        # A script runs as long as it needs; only `sigilc --run` keeps its time limit.
+        result = compiler.run_command(
+            [str(program), *args.program_args], timeout=None, check=False, capture_output=False
+        )
+    finally:
+        shutil.rmtree(private, ignore_errors=True)
+    return result.returncode
+
+
+@contextmanager
+def _locked(path: Path) -> Iterator[None]:
+    """Hold an exclusive lock on `path`; without POSIX locks, runs are not serialized."""
+    if os.name != "posix":
+        yield
+        return
+    from fcntl import LOCK_EX, flock
+
+    descriptor = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    try:
+        flock(descriptor, LOCK_EX)
+        yield
+    finally:
+        os.close(descriptor)
