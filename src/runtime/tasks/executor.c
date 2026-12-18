@@ -56,8 +56,11 @@ static struct {
 } executor;
 
 static void die(const char *message) {
+    /* Keep the output printed before the failure: abort does not flush stdio. */
+    fflush(stdout);
     fputs(message, stderr);
     fputc('\n', stderr);
+    fflush(stderr);
     abort();
 }
 

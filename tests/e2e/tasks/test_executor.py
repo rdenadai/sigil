@@ -230,6 +230,7 @@ static void *await_left(void *env) {
 
 static void *deadlock_main(void *env) {
     (void)env;
+    printf("before deadlock\n");
     left = sigil_task_new(await_right, NULL, NULL, NULL);
     right = sigil_task_new(await_left, NULL, NULL, NULL);
     void *result;
@@ -302,6 +303,7 @@ def test_deadlock_aborts_with_message(executor_binary: Path) -> None:
     result = run_binary(executor_binary, "deadlock")
     assert result.returncode != 0
     assert "deadlock: all tasks are waiting" in result.stderr
+    assert result.stdout == "before deadlock\n"
 
 
 def test_spawn_requires_an_active_executor(executor_binary: Path) -> None:
