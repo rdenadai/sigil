@@ -71,7 +71,7 @@ def test_failed_assert_ne_prints_collection_values(tmp_path: Path) -> None:
     )
     assert result.returncode == -6
     assert result.stderr == (
-        "assertion failed: assert_ne((1, 'a'), (1, 'a'))\n  --> program.sl:2:5\n  left:  [1, a]\n  right: [1, a]\n"
+        "assertion failed: assert_ne((1, 'a'), (1, 'a'))\n  --> program.sl:2:5\n  left:  (1, a)\n  right: (1, a)\n"
     )
 
 

@@ -37,23 +37,23 @@ def _program(result: str, value: str, clause: str, output: str) -> str:
 @pytest.mark.parametrize(
     ("clause", "expected"),
     [
-        ("let (label, count) = resume `a{1}`\n            return (`{label}!`, count + 1)", "[a1!, 3]\n"),
+        ("let (label, count) = resume `a{1}`\n            return (`{label}!`, count + 1)", "(a1!, 3)\n"),
         (
             "let (first, ...rest) = resume `a{1}`\n            let (second, ...ignored) = resume `b{2}`\n"
             "            return (`{first}{second}`, 0)",
-            "[a1b2, 0]\n",
+            "(a1b2, 0)\n",
         ),
         (
             "let label = `old{0}`\n            let count = 0\n            (label, count) := resume `a{1}`\n"
             "            return (label, count)",
-            "[a1, 2]\n",
+            "(a1, 2)\n",
         ),
-        ("let (first, second) = (resume `a{1}`, resume `b{2}`)\n            return second", "[b2, 2]\n"),
+        ("let (first, second) = (resume `a{1}`, resume `b{2}`)\n            return second", "(b2, 2)\n"),
         (
             "let wanted = true\n            if wanted:\n                let (label, count) = resume `a{1}`\n"
             "                return (label, count)\n            else:\n                let (other, _) = resume `b{2}`\n"
             "                return (other, 0)",
-            "[a1, 2]\n",
+            "(a1, 2)\n",
         ),
     ],
 )

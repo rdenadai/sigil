@@ -12,7 +12,8 @@ superseded-by:
 > mutation versions, fixed tuples snapshot class elements deeply, and
 > `tuple[T, ...]` values use immutable runtime handles. A list, set, or map
 > nested in another collection is shared, not copied. `print` accepts
-> collections of primitive values, nested to any depth.
+> collections of primitive values, nested to any depth. Tuples print in
+> parentheses, as `(1, 2)`, `(1,)` and `()`.
 
 ## Overview
 

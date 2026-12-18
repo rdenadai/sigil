@@ -160,7 +160,7 @@ fn main() -> None:
     let values: any[tuple[complex, string]] = any(make_pair())
     print(values)
 """,
-            "any([1+0i, 'one'])\n",
+            "any((1+0i, 'one'))\n",
             id="junction-consumes-owned-tuple-temporary",
         ),
         pytest.param(
@@ -169,7 +169,7 @@ fn main() -> None:
     let values: any[tuple[complex, string]] = any(pair)
     print(values)
 """,
-            "any([1+0i, 'one'])\n",
+            "any((1+0i, 'one'))\n",
             id="junction-borrows-tuple-with-complex",
         ),
         pytest.param(
