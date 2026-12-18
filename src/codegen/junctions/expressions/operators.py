@@ -107,7 +107,9 @@ class JunctionOperatorCodegenMixin(JunctionStorageCodegenMixin):
         index = getattr(self, "_junction_unary_callback_index", 0)
         self._junction_unary_callback_index = index + 1
         function = ir.Function(
-            self.module, ir.FunctionType(ir.VoidType(), (pointer, pointer)), name=f".sigil.junction.unary.{index}"
+            self.module,
+            ir.FunctionType(ir.VoidType(), (pointer, pointer)),
+            name=self._module_symbol_name(f".sigil.junction.unary.{index}"),
         )
         state_names = (
             "_builder",
@@ -358,7 +360,7 @@ class JunctionOperatorCodegenMixin(JunctionStorageCodegenMixin):
         function = ir.Function(
             self.module,
             ir.FunctionType(ir.VoidType(), (pointer, pointer, pointer)),
-            name=f".sigil.junction.binary.{index}",
+            name=self._module_symbol_name(f".sigil.junction.binary.{index}"),
         )
         state_names = (
             "_builder",

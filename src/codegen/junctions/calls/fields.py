@@ -22,7 +22,7 @@ class JunctionFieldCallsCodegenMixin(JunctionCallSupportCodegenMixin):
         callback = ir.Function(
             self.module,
             ir.FunctionType(ir.VoidType(), (pointer.as_pointer(), pointer)),
-            name=f".sigil.junction.field.{index}",
+            name=self._module_symbol_name(f".sigil.junction.field.{index}"),
         )
         builder = ir.IRBuilder(callback.append_basic_block("entry"))
         receiver_address = builder.load(builder.gep(callback.args[0], [ir.Constant(ir.IntType(32), 0)]))
@@ -202,7 +202,9 @@ class JunctionFieldCallsCodegenMixin(JunctionCallSupportCodegenMixin):
         callback = ir.Function(
             self.module,
             ir.FunctionType(ir.VoidType(), (pointer, pointer)),
-            name=f".sigil.junction.project.{getattr(self, '_junction_projection_callback_index', 0)}",
+            name=self._module_symbol_name(
+                f".sigil.junction.project.{getattr(self, '_junction_projection_callback_index', 0)}"
+            ),
         )
         self._junction_projection_callback_index = getattr(self, "_junction_projection_callback_index", 0) + 1
         builder = ir.IRBuilder(callback.append_basic_block("entry"))
@@ -288,7 +290,7 @@ class JunctionFieldCallsCodegenMixin(JunctionCallSupportCodegenMixin):
         callback = ir.Function(
             self.module,
             ir.FunctionType(ir.VoidType(), (pointer.as_pointer(), pointer)),
-            name=f".sigil.junction.protocol.field.{index}",
+            name=self._module_symbol_name(f".sigil.junction.protocol.field.{index}"),
         )
         builder = ir.IRBuilder(callback.append_basic_block("entry"))
         receiver_address = builder.load(builder.gep(callback.args[0], [ir.Constant(ir.IntType(32), 0)]))

@@ -118,8 +118,8 @@ fn main() -> None:
 """)
     module = binding.parse_assembly(CodeGenerator(SemanticAnalyzer(ast).analyze()).generate())
     module.verify()
-    assert "call void @.sigil.typeops.complex.copy" not in str(module.get_function("run"))
-    assert not any(name.endswith("Cell.copy") for name in direct_call_names(module.get_function("run")))
+    assert "call void @.sigil.typeops.complex.copy" not in str(module.get_function("sigil__run"))
+    assert not any(name.endswith("Cell.copy") for name in direct_call_names(module.get_function("sigil__run")))
 
 
 def test_try_transfers_owned_complex_error_without_copy(parse):
@@ -133,7 +133,7 @@ fn main() -> None:
 """)
     module = binding.parse_assembly(CodeGenerator(SemanticAnalyzer(ast).analyze()).generate())
     module.verify()
-    block = next(block for block in module.get_function("run").blocks if block.name == "try_error")
+    block = next(block for block in module.get_function("sigil__run").blocks if block.name == "try_error")
     assert ".sigil.typeops.complex.copy" not in str(block)
 
 
@@ -150,7 +150,7 @@ fn main() -> None:
 """)
     module = binding.parse_assembly(CodeGenerator(SemanticAnalyzer(ast).analyze()).generate())
     module.verify()
-    assert str(module.get_function("run")).count(".sigil.typeops.complex.copy") == 2
+    assert str(module.get_function("sigil__run")).count(".sigil.typeops.complex.copy") == 2
 
 
 def test_discarded_record_assignment_does_not_copy_result(parse):
@@ -166,8 +166,8 @@ fn main() -> None:
 """)
     module = binding.parse_assembly(CodeGenerator(SemanticAnalyzer(ast).analyze()).generate())
     module.verify()
-    assert str(module.get_function("run")).count("call void @.sigil.typeops.complex.copy") == 4
-    assert not any(name.endswith("Cell.copy") for name in direct_call_names(module.get_function("run")))
+    assert str(module.get_function("sigil__run")).count("call void @.sigil.typeops.complex.copy") == 4
+    assert not any(name.endswith("Cell.copy") for name in direct_call_names(module.get_function("sigil__run")))
 
 
 def test_partial_record_pattern_does_not_copy_omitted_complex_fields(parse):
@@ -187,8 +187,8 @@ fn main() -> None:
 """)
     module = binding.parse_assembly(CodeGenerator(SemanticAnalyzer(ast).analyze()).generate())
     module.verify()
-    assert "call void @.sigil.typeops.complex.copy" not in str(module.get_function("read"))
-    assert not any(name.endswith("Cell.copy") for name in direct_call_names(module.get_function("read")))
+    assert "call void @.sigil.typeops.complex.copy" not in str(module.get_function("sigil__read"))
+    assert not any(name.endswith("Cell.copy") for name in direct_call_names(module.get_function("sigil__read")))
 
 
 def test_partial_tuple_pattern_does_not_copy_omitted_complex_fields(parse):
@@ -205,8 +205,8 @@ fn main() -> None:
 """)
     module = binding.parse_assembly(CodeGenerator(SemanticAnalyzer(ast).analyze()).generate())
     module.verify()
-    assert "call void @.sigil.typeops.complex.copy" not in str(module.get_function("read"))
-    assert not any("tuple[int32, complex, complex].copy" in name for name in direct_call_names(module.get_function("read")))
+    assert "call void @.sigil.typeops.complex.copy" not in str(module.get_function("sigil__read"))
+    assert not any("tuple[int32, complex, complex].copy" in name for name in direct_call_names(module.get_function("sigil__read")))
 
 
 def test_module_constructor_releases_owned_record_default(parse):
@@ -271,12 +271,12 @@ fn main() -> None:
 """)
     module = binding.parse_assembly(CodeGenerator(SemanticAnalyzer(ast).analyze()).generate())
     module.verify()
-    assert "@.sigil.typeops.Cell.copy" not in str(module.get_function("read"))
-    assert "@.sigil.typeops.Cell.copy" not in str(module.get_function("direct"))
-    assert reachable_list_snapshots(module, "read") == 0
-    assert reachable_list_snapshots(module, "direct") == 0
-    assert "@sigil_list_copy_frozen" not in str(module.get_function("read"))
-    assert "@sigil_list_copy_frozen" not in str(module.get_function("direct"))
+    assert "@.sigil.typeops.Cell.copy" not in str(module.get_function("sigil__read"))
+    assert "@.sigil.typeops.Cell.copy" not in str(module.get_function("sigil__direct"))
+    assert reachable_list_snapshots(module, "sigil__read") == 0
+    assert reachable_list_snapshots(module, "sigil__direct") == 0
+    assert "@sigil_list_copy_frozen" not in str(module.get_function("sigil__read"))
+    assert "@sigil_list_copy_frozen" not in str(module.get_function("sigil__direct"))
 
 
 @pytest.mark.parametrize(
@@ -325,11 +325,11 @@ fn main() -> None:
 """)
     module = binding.parse_assembly(CodeGenerator(SemanticAnalyzer(ast).analyze()).generate())
     module.verify()
-    assert "@.sigil.typeops.Cell.copy" not in str(module.get_function("alias"))
-    assert "@.sigil.typeops.Cell.copy" not in str(module.get_function("relay"))
-    assert "@.sigil.typeops.Cell.copy" not in str(module.get_function("selected"))
+    assert "@.sigil.typeops.Cell.copy" not in str(module.get_function("sigil__alias"))
+    assert "@.sigil.typeops.Cell.copy" not in str(module.get_function("sigil__relay"))
+    assert "@.sigil.typeops.Cell.copy" not in str(module.get_function("sigil__selected"))
     assert "@.sigil.typeops.Cell.copy" not in str(module.get_function("main"))
-    for name in ("alias", "relay", "selected"):
+    for name in ("sigil__alias", "sigil__relay", "sigil__selected"):
         assert "@sigil_list_copy_frozen" not in str(module.get_function(name))
         assert reachable_list_snapshots(module, name) == 0
 
@@ -365,7 +365,7 @@ fn main() -> None:
     for _ in range(2):
         module = binding.parse_assembly(CodeGenerator(analysis).generate())
         module.verify()
-        for name in ("use.int32", "use.bool"):
+        for name in ("sigil__use.int32", "sigil__use.bool"):
             text = str(module.get_function(name))
             assert text.count("call void @sigil_string_retain") == 1
             assert text.count("call void @sigil_string_release") == 1
@@ -378,12 +378,12 @@ fn main() -> None:
             "Reader.read",
             "class Reader:\n    dummy: int32 = 0\n    fn read(cell: Cell) -> int32:\n        return cell.count\n",
         ),
-        ("choose", "fn choose(flag: bool, left: Cell, right: Cell) -> Cell:\n    return flag ? left : right\n"),
+        ("sigil__choose", "fn choose(flag: bool, left: Cell, right: Cell) -> Cell:\n    return flag ? left : right\n"),
         (
-            "extract",
+            "sigil__extract",
             "fn extract(result: Result[Cell, string]) -> Result[int32, string]:\n    let cell = try result\n    return Ok(cell.count)\n",
         ),
-        ("replace", "fn replace(cell: Cell) -> None:\n    let chosen = cell\n    chosen := cell\n    return None\n"),
+        ("sigil__replace", "fn replace(cell: Cell) -> None:\n    let chosen = cell\n    chosen := cell\n    return None\n"),
     ],
 )
 def test_record_ownership_paths_do_not_snapshot_collections(parse, name, declaration):

@@ -163,7 +163,7 @@ class HandlerSignatureCPSCodegenMixin:
         )
         if any(
             function.linkage != "private"
-            and function.name.startswith("lambda.")
+            and function.name.startswith(self._module_symbol_name("lambda."))
             and any(function.function_type == callable_type for callable_type in callable_types)
             and function.blocks
             and "llvm.trap" in str(function.blocks[0])

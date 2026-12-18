@@ -162,7 +162,7 @@ def test_codegen_lowers_callable_class_default_defined_after_class() -> None:
     ).analyze()
     ir_text = CodeGenerator(analysis).generate()
 
-    assert 'insertvalue {i32 (i8*, i32)*, i8*} zeroinitializer, i32 (i8*, i32)* @"increment"' in ir_text
+    assert 'insertvalue {i32 (i8*, i32)*, i8*} zeroinitializer, i32 (i8*, i32)* @"sigil__increment"' in ir_text
 
 
 def test_codegen_lowers_generic_nested_field_types() -> None:
@@ -298,7 +298,7 @@ def test_codegen_lowers_generic_calls_inside_generic_methods() -> None:
     analysis = SemanticAnalyzer(Parser(Lexer("nested-generic.sl", source.splitlines()).tokenize()).parse()).analyze()
     ir_text = CodeGenerator(analysis).generate()
 
-    assert 'define i8* @"identity.string"' in ir_text
+    assert 'define i8* @"sigil__identity.string"' in ir_text
 
 
 def test_codegen_handles_recursive_generic_layouts() -> None:

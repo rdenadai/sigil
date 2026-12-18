@@ -301,7 +301,7 @@ class JunctionFunctionCallsCodegenMixin(JunctionCallSupportCodegenMixin):
         callback = ir.Function(
             self.module,
             ir.FunctionType(ir.VoidType(), (pointer.as_pointer(), pointer)),
-            name=f".sigil.junction.call.{index}",
+            name=self._module_symbol_name(f".sigil.junction.call.{index}"),
         )
         arguments = [
             ASTNode(type=ASTType.IDENTIFIER, value=f"__nested_call_argument_{index}_{i}")
@@ -394,7 +394,7 @@ class JunctionFunctionCallsCodegenMixin(JunctionCallSupportCodegenMixin):
         callback = ir.Function(
             self.module,
             ir.FunctionType(ir.VoidType(), (pointer.as_pointer(), pointer)),
-            name=f".sigil.junction.call.{index}",
+            name=self._module_symbol_name(f".sigil.junction.call.{index}"),
         )
         builder = ir.IRBuilder(callback.append_basic_block("entry"))
         arguments = [None] * len(argument_types)

@@ -403,7 +403,7 @@ def test_native_unhandled_try_releases_protected_managed_local(tmp_path: Path) -
 
     assert result.returncode == 0, result.stderr
     assert result.stdout == "finally\ntrue\n"
-    compute_ir = _llvm_function((tmp_path / "build" / "program.ll").read_text(), "compute")
+    compute_ir = _llvm_function((tmp_path / "build" / "program.ll").read_text(), "sigil__compute")
     error_finally_ir = compute_ir.split("try_finally_error:", 1)[1].split("try_merge:", 1)[0]
     assert re.search(r'call void @"?sigil_list_release"?\(', error_finally_ir)
 
@@ -453,7 +453,7 @@ def test_native_error_in_catch_releases_catch_local_before_propagating(tmp_path:
 
     assert result.returncode == 0, result.stderr
     assert result.stdout == "true\n"
-    compute_ir = _llvm_function((tmp_path / "build" / "program.ll").read_text(), "compute")
+    compute_ir = _llvm_function((tmp_path / "build" / "program.ll").read_text(), "sigil__compute")
     assert re.search(r'call void @"?sigil_list_release"?\(', compute_ir)
 
 
@@ -882,7 +882,7 @@ def test_native_catch_return_releases_managed_locals_created_before_error(tmp_pa
 
     assert result.returncode == 0, result.stderr
     assert result.stdout == "true\n"
-    compute_ir = _llvm_function((tmp_path / "build" / "program.ll").read_text(), "compute")
+    compute_ir = _llvm_function((tmp_path / "build" / "program.ll").read_text(), "sigil__compute")
     catch_ir = compute_ir.split("try_catch_0:", 1)[1].split("try_next_catch_0:", 1)[0]
     assert re.search(r'call void @"?sigil_list_release"?\(', catch_ir)
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from src.analyzer.conversions import COLLECTION_LITERALS, merges_keys
-from src.analyzer.symbols import ClassSymbol, FunctionSymbol, RecordSymbol, VariableSymbol, qualified_codegen_name
+from src.analyzer.symbols import ClassSymbol, FunctionSymbol, RecordSymbol, VariableSymbol, linkable_codegen_name
 from src.analyzer.types import (
     INT8,
     INT32,
@@ -227,7 +227,7 @@ class DestructuringAnalyzerMixin:
                 is_initialized=True,
             )
             if not self._function_return_types:
-                symbol.codegen_name = qualified_codegen_name(getattr(self, "_module_namespace", None), name)
+                symbol.codegen_name = linkable_codegen_name(getattr(self, "_module_namespace", None), name)
             self.current_scope.define(name, symbol)
             self._track_receiver_aliases([(symbol, source)])
         node.metadata["destructuring_names"] = tuple(bindings)

@@ -170,7 +170,7 @@ class JunctionClosureCallsCodegenMixin(JunctionCallSupportCodegenMixin):
         callback = ir.Function(
             self.module,
             ir.FunctionType(ir.VoidType(), (pointer.as_pointer(), pointer)),
-            name=f".sigil.junction.call.{index}",
+            name=self._module_symbol_name(f".sigil.junction.call.{index}"),
         )
         receiver_name = f"__junction_callable_{index}"
         arguments = [
@@ -258,7 +258,7 @@ class JunctionClosureCallsCodegenMixin(JunctionCallSupportCodegenMixin):
         callback = ir.Function(
             self.module,
             ir.FunctionType(ir.VoidType(), (pointer.as_pointer(), pointer)),
-            name=f".sigil.junction.call.{index}",
+            name=self._module_symbol_name(f".sigil.junction.call.{index}"),
         )
         builder = ir.IRBuilder(callback.append_basic_block("entry"))
         address = builder.load(builder.gep(callback.args[0], [ir.Constant(ir.IntType(32), 0)]))

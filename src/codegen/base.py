@@ -8,7 +8,7 @@ from copy import copy
 from llvmlite import binding, ir
 
 from src.analyzer.result import AnalysisResult
-from src.analyzer.symbols import ClassSymbol, ModuleSymbol
+from src.analyzer.symbols import ClassSymbol, ModuleSymbol, qualified_codegen_name
 from src.codegen.expressions.lowering.intrinsics import emit_native_function
 from src.analyzer.types import (
     BOOL,
@@ -102,6 +102,8 @@ class CodegenBase:
         self._decorator_declaration_indices: dict[int, int] = {}
         self._decorated_function_slots: dict[str, ir.GlobalVariable] = {}
         self._decorated_function_signatures: dict[str, FunctionType] = {}
+        # Source names of decorated functions, for runtime messages, by codegen name.
+        self._decorated_function_source_names: dict[str, str] = {}
         self._decorated_class_tokens: dict[str, ir.GlobalVariable] = {}
         self._module_name = module_name
         self._module_initializers = module_initializers
@@ -276,6 +278,9 @@ class CodegenBase:
                     slot.initializer = ir.Constant(callable_type, None)
                     self._decorated_function_slots[specialized_name] = slot
                     self._decorated_function_signatures[specialized_name] = signature
+                    self._decorated_function_source_names[specialized_name] = self._specialized_function_name(
+                        declaration.name, function_arguments
+                    )
         for node in self._ast.get("body", []):
             if node.type != ASTType.FUNCTION_DECLARATION:
                 continue
@@ -294,6 +299,7 @@ class CodegenBase:
                 slot.initializer = ir.Constant(callable_type, None)
                 self._decorated_function_slots[function_name] = slot
                 self._decorated_function_signatures[function_name] = symbol.type
+                self._decorated_function_source_names[function_name] = declaration.name
         self._emit_record_protocol_witnesses()
         for node in self._ast.get("body", []):
             if node.type == ASTType.CLASS_DECLARATION:
@@ -518,6 +524,10 @@ class CodegenBase:
     ) -> None:
         self._extra_generic_specializations.setdefault(name, {})[arguments] = signature
         self._generic_specialization_index = None
+
+    def _module_symbol_name(self, name: str) -> str:
+        """Prefix a generated global with the module, so that two linked modules cannot both define it."""
+        return qualified_codegen_name(self._module_name, name)
 
     @staticmethod
     def _specialized_function_name(function_name: str, type_arguments: tuple[object, ...]) -> str:

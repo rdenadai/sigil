@@ -21,7 +21,7 @@ def test_codegen_lowers_named_callable_value_and_indirect_call() -> None:
     analysis = SemanticAnalyzer(Parser(tokens).parse()).analyze()
     ir_text = CodeGenerator(analysis).generate()
 
-    assert 'define i32 @"add"(i8*' in ir_text
+    assert 'define i32 @"sigil__add"(i8*' in ir_text
     assert "insertvalue {i32 (i8*, i32, i32)*, i8*}" in ir_text
     assert 'call i32 %"closure_function"(i8* %"closure_environment", i32 1, i32 2)' in ir_text
 
@@ -48,8 +48,8 @@ def test_codegen_passes_and_returns_typed_callable_values() -> None:
     analysis = SemanticAnalyzer(Parser(tokens).parse()).analyze()
     ir_text = CodeGenerator(analysis).generate()
 
-    assert 'define i32 @"apply"(i8*' in ir_text
-    assert 'define {i32 (i8*, i32, i32)*, i8*} @"factory"(i8*' in ir_text
+    assert 'define i32 @"sigil__apply"(i8*' in ir_text
+    assert 'define {i32 (i8*, i32, i32)*, i8*} @"sigil__factory"(i8*' in ir_text
     assert "extractvalue {i32 (i8*, i32, i32)*, i8*}" in ir_text
     assert 'call i32 %"closure_function"(i8* %"closure_environment", i32 %"value.1", i32 1)' in ir_text
 
@@ -68,7 +68,7 @@ def test_codegen_wraps_named_callable_in_option_return_abi() -> None:
     analysis = SemanticAnalyzer(Parser(tokens).parse()).analyze()
     ir_text = CodeGenerator(analysis).generate()
 
-    factory_ir = ir_text.split('define {i1, {i32 (i8*, i32)*, i8*}} @"factory"', 1)[1]
+    factory_ir = ir_text.split('define {i1, {i32 (i8*, i32)*, i8*}} @"sigil__factory"', 1)[1]
     assert "insertvalue {i1, {i32 (i8*, i32)*, i8*}}" in factory_ir
     assert "i1 1" in factory_ir
 
@@ -84,7 +84,7 @@ def test_codegen_wraps_lambda_in_option_return_abi() -> None:
     analysis = SemanticAnalyzer(Parser(tokens).parse()).analyze()
     ir_text = CodeGenerator(analysis).generate()
 
-    factory_ir = ir_text.split('define {i1, {i32 (i8*, i32)*, i8*}} @"factory"', 1)[1]
+    factory_ir = ir_text.split('define {i1, {i32 (i8*, i32)*, i8*}} @"sigil__factory"', 1)[1]
     assert "insertvalue {i1, {i32 (i8*, i32)*, i8*}}" in factory_ir
     assert "i1 1" in factory_ir
 
@@ -156,7 +156,7 @@ def test_codegen_releases_callable_parameter_after_returning_it() -> None:
     analysis = SemanticAnalyzer(Parser(tokens).parse()).analyze()
     ir_text = CodeGenerator(analysis).generate()
 
-    function_ir = ir_text.split('define {i32 (i8*, i32)*, i8*} @"keep"', 1)[1]
+    function_ir = ir_text.split('define {i32 (i8*, i32)*, i8*} @"sigil__keep"', 1)[1]
     assert function_ir.count('call void @"sigil_closure_release"') == 1
 
 
@@ -190,7 +190,7 @@ def test_codegen_extracts_option_callable_environment_for_ownership() -> None:
     analysis = SemanticAnalyzer(Parser(tokens).parse()).analyze()
     ir_text = CodeGenerator(analysis).generate()
 
-    clear_ir = ir_text.split('define i32 @"clear"', 1)[1]
+    clear_ir = ir_text.split('define i32 @"sigil__clear"', 1)[1]
     assert "extractvalue {i1, {i32 (i8*, i32)*, i8*}}" in clear_ir
     assert 'call void @"sigil_closure_release"(i8* %"option_payload"' not in clear_ir
     assert 'call void @"sigil_closure_release"(i8* %"option_callable_environment_to_release"' in clear_ir

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from llvmlite import ir
@@ -35,6 +36,7 @@ class JunctionCallSupportCodegenMixin:
         _builder: ir.IRBuilder
         _locals: dict[str, ir.Value]
         _local_semantic_types: dict[str, SemanticType]
+        _module_symbol_name: Callable[[str], str]
 
     def _junction_receiver_slot(self, name: str, node: ASTNode | None = None) -> ir.Value | None:
         resolved = node.metadata.get("resolved_receiver_symbol") if node is not None else None
@@ -105,7 +107,7 @@ class JunctionCallSupportCodegenMixin:
             callback = ir.Function(
                 self.module,
                 ir.FunctionType(ir.VoidType(), (pointer,)),
-                name=f".sigil.junction.tuple.print.{index}",
+                name=self._module_symbol_name(f".sigil.junction.tuple.print.{index}"),
             )
             builder = ir.IRBuilder(callback.append_basic_block("entry"))
             putchar = self.module.globals.get("putchar") or ir.Function(
