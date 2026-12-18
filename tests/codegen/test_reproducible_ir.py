@@ -8,6 +8,11 @@ from pathlib import Path
 
 import pytest
 
+from conftest import find_all
+from src.analyzer import SemanticAnalyzer
+from src.lexer import Lexer
+from src.parser import ASTType, Parser
+
 ROOT = Path(__file__).resolve().parents[2]
 
 # Each run gets its own hash seed and its own object addresses.
@@ -285,3 +290,28 @@ def compiled(tmp_path_factory: pytest.TempPathFactory) -> dict[str, list[str]]:
 def test_ir_is_the_same_on_every_run(compiled: dict[str, list[str]], name: str) -> None:
     first, *others = compiled[name]
     assert all(other == first for other in others)
+
+
+def test_hoisted_junction_receiver_names_do_not_depend_on_memory() -> None:
+    # Covers docs/examples/03-advanced/18-junctions.sl: a field chain before a call on a junction.
+    source = """\
+record Box:
+    items: list[int32]
+
+fn main() -> None:
+    let boxes: any[Box] = any(Box { items: [1] }, Box { items: [3] })
+    print(boxes.items.get(0))
+"""
+    results = [
+        SemanticAnalyzer(Parser(Lexer("junctions.sl", source.splitlines()).tokenize()).parse()).analyze()
+        for _ in range(2)
+    ]
+    names = [
+        [
+            str(node.value)
+            for node in find_all(result, ASTType.CLASS_MEMBER_ACCESS)
+            if "junction_receiver" in str(node.value)
+        ]
+        for result in results
+    ]
+    assert names[0] and names[0] == names[1]
