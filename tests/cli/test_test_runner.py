@@ -1,0 +1,70 @@
+"""`sigilc --test` paths that stop before native code: discovery, options, and compile errors.
+
+Coverage program: docs/examples/02-intermediate/20-tests.sl
+"""
+
+import sys
+
+import pytest
+
+import src.main as main_module
+from src.test_runner import discover
+
+
+def run_main(monkeypatch, *arguments: str) -> int:
+    monkeypatch.setattr(sys, "argv", ["sigilc", *arguments])
+    return main_module.main()
+
+
+def test_discover_finds_test_files_and_files_with_tests(tmp_path) -> None:
+    (tmp_path / "nested").mkdir()
+    (tmp_path / ".hidden").mkdir()
+    (tmp_path / "empty_test.sl").write_text("")
+    (tmp_path / "nested/with_tests.sl").write_text("fn f():\n    pass\n\ntest 'x':\n    assert true\n")
+    (tmp_path / "plain.sl").write_text("fn test() -> int32:\n    return 1\n# test 'not a declaration'\n")
+    (tmp_path / ".hidden/skipped_test.sl").write_text("")
+    assert discover(tmp_path) == [tmp_path / "empty_test.sl", tmp_path / "nested/with_tests.sl"]
+
+
+def test_discover_returns_a_file_as_is(tmp_path) -> None:
+    program = tmp_path / "plain.sl"
+    assert discover(program) == [program]
+
+
+@pytest.mark.parametrize("option", ["--check", "--run", "--format=json"])
+def test_test_mode_rejects_other_modes(tmp_path, monkeypatch, capsys, option) -> None:
+    program = tmp_path / "a_test.sl"
+    program.write_text("test 'x':\n    assert true\n")
+    assert run_main(monkeypatch, str(program), "--test", option) == 1
+    assert "--test cannot be combined" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("option", ["--filter=x", "--no-capture"])
+def test_runner_options_require_test_mode(tmp_path, monkeypatch, capsys, option) -> None:
+    program = tmp_path / "a.sl"
+    program.write_text("fn main():\n    pass\n")
+    assert run_main(monkeypatch, str(program), option) == 1
+    assert "require --test" in capsys.readouterr().err
+
+
+def test_missing_file_is_reported(tmp_path, monkeypatch, capsys) -> None:
+    assert run_main(monkeypatch, str(tmp_path / "missing.sl"), "--test") == 1
+    assert "not found" in capsys.readouterr().err
+
+
+def test_compile_error_stops_before_building(tmp_path, monkeypatch, capsys) -> None:
+    program = tmp_path / "bad_test.sl"
+    program.write_text("test 'same':\n    assert true\n\ntest 'same':\n    assert true\n")
+    build = tmp_path / "build"
+    assert run_main(monkeypatch, str(program), "--test", "--build-dir", str(build)) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "Duplicate test name 'same'" in captured.err
+    assert not build.exists()
+
+
+def test_check_reports_errors_inside_tests(tmp_path, monkeypatch, capsys) -> None:
+    program = tmp_path / "a_test.sl"
+    program.write_text("test 'wrong':\n    assert_eq(1, 'one')\n")
+    assert run_main(monkeypatch, str(program), "--check", "--format=json") == 0
+    assert "Cannot compare int32 with string" in capsys.readouterr().out
