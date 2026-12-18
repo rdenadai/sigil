@@ -447,7 +447,15 @@ class CallsCodegenMixin:
         if isinstance(receiver_type, EntryType) and member.type != ASTType.CALL_EXPRESSION:
             field_name = str(member.value)
             field_index = 0 if field_name == "key" else 1
-            return self._builder.extract_value(receiver, field_index, name=f"entry_{field_name}")
+            field_value = self._builder.extract_value(receiver, field_index, name=f"entry_{field_name}")
+            if member.type == ASTType.CLASS_MEMBER_ACCESS and member.children:
+                result = self._emit_member_access(
+                    member, field_value, receiver_type.elements[field_index], borrowed_result=borrowed_result
+                )
+                if member.metadata.get("owned_typeops_result"):
+                    node.metadata["owned_typeops_result"] = True
+                return result
+            return field_value
         if has_builtin_methods(receiver_type) and member.type == ASTType.CALL_EXPRESSION:
             return self._emit_builtin_member(node, member, receiver, receiver_type)  # type: ignore[attr-defined]
 
