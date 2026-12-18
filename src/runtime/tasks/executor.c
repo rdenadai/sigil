@@ -1,0 +1,395 @@
+#include "tasks.h"
+
+#include "../fiber/fiber.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+
+struct sigil_task {
+    uint64_t refcount;
+    uint8_t state;
+    uint8_t cancel_requested;
+    /* An await or join returned 1, so the body is unwinding and its result is discarded. */
+    uint8_t cancel_delivered;
+    sigil_task_body body;
+    sigil_task_native_start start;
+    sigil_task_native_cancel stop;
+    void *env;
+    sigil_task_release_fn release_env;
+    void *result;
+    sigil_task_release_fn release_result;
+    sigil_fiber *fiber;
+    sigil_task *ready_next;
+    /* Tasks parked in an await on this Task. */
+    sigil_task *waiters_head;
+    sigil_task *waiters_tail;
+    /* What this Task is parked on, and its links in that Task's waiter list. */
+    sigil_task *awaited;
+    sigil_task_scope *joining;
+    sigil_task *wait_prev;
+    sigil_task *wait_next;
+    /* The scope this Task belongs to once started, and its links among the members. */
+    sigil_task_scope *owner;
+    sigil_task *member_prev;
+    sigil_task *member_next;
+    /* Innermost scope opened by this Task, or NULL to start children in `owner`. */
+    sigil_task_scope *scope;
+};
+
+struct sigil_task_scope {
+    sigil_task_scope *parent;
+    sigil_task *members;
+    uint64_t live;
+    sigil_task *closer;
+};
+
+static struct {
+    uint8_t active;
+    sigil_task *current;
+    sigil_task *ready_head;
+    sigil_task *ready_tail;
+    sigil_task_scope root;
+    /* Started native operations: the backend will wake their Tasks. */
+    uint64_t native_pending;
+    void (*poll)(uint8_t block);
+    void (*shutdown)(void);
+} executor;
+
+static void die(const char *message) {
+    fputs(message, stderr);
+    fputc('\n', stderr);
+    abort();
+}
+
+static sigil_task *task_alloc(void *env, sigil_task_release_fn release_env, sigil_task_release_fn release_result) {
+    sigil_task *task = calloc(1, sizeof(*task));
+    if (task == NULL) abort();
+    task->refcount = 1;
+    task->state = SIGIL_TASK_COLD;
+    task->env = env;
+    task->release_env = release_env;
+    task->release_result = release_result;
+    return task;
+}
+
+sigil_task *sigil_task_new(sigil_task_body body, void *env, sigil_task_release_fn release_env,
+                           sigil_task_release_fn release_result) {
+    if (body == NULL) abort();
+    sigil_task *task = task_alloc(env, release_env, release_result);
+    task->body = body;
+    return task;
+}
+
+sigil_task *sigil_task_new_native(sigil_task_native_start start, sigil_task_native_cancel cancel, void *env,
+                                  sigil_task_release_fn release_env, sigil_task_release_fn release_result) {
+    if (start == NULL || cancel == NULL) abort();
+    sigil_task *task = task_alloc(env, release_env, release_result);
+    task->start = start;
+    task->stop = cancel;
+    return task;
+}
+
+static void release_env(sigil_task *task) {
+    void *env = task->env;
+    task->env = NULL;
+    if (env != NULL && task->release_env != NULL) task->release_env(env);
+}
+
+void sigil_task_retain(sigil_task *task) {
+    if (task != NULL) ++task->refcount;
+}
+
+void sigil_task_release(sigil_task *task) {
+    if (task == NULL || --task->refcount != 0) return;
+    /* Started Tasks hold a reference until they finish, so this one is cold or finished. */
+    release_env(task);
+    if (task->result != NULL && task->release_result != NULL) task->release_result(task->result);
+    free(task);
+}
+
+uint8_t sigil_task_status(const sigil_task *task) {
+    return task->state;
+}
+
+static void make_ready(sigil_task *task) {
+    task->state = SIGIL_TASK_READY;
+    task->ready_next = NULL;
+    if (executor.ready_tail == NULL) {
+        executor.ready_head = task;
+    } else {
+        executor.ready_tail->ready_next = task;
+    }
+    executor.ready_tail = task;
+}
+
+static sigil_task_scope *current_scope(void) {
+    sigil_task *task = executor.current;
+    if (task == NULL) return &executor.root;
+    return task->scope != NULL ? task->scope : task->owner;
+}
+
+static void start(sigil_task *task) {
+    if (!executor.active) die("spawn requires an active async executor");
+    sigil_task_scope *scope = current_scope();
+    task->owner = scope;
+    task->member_next = scope->members;
+    if (scope->members != NULL) scope->members->member_prev = task;
+    scope->members = task;
+    ++scope->live;
+    ++task->refcount; /* held by the executor until the Task finishes */
+    make_ready(task);
+}
+
+static void unlink_waiter(sigil_task *task) {
+    sigil_task *target = task->awaited;
+    if (task->wait_prev != NULL) {
+        task->wait_prev->wait_next = task->wait_next;
+    } else {
+        target->waiters_head = task->wait_next;
+    }
+    if (task->wait_next != NULL) {
+        task->wait_next->wait_prev = task->wait_prev;
+    } else {
+        target->waiters_tail = task->wait_prev;
+    }
+    task->awaited = NULL;
+    task->wait_prev = task->wait_next = NULL;
+}
+
+static void leave_scope(sigil_task *task) {
+    sigil_task_scope *scope = task->owner;
+    if (task->member_prev != NULL) {
+        task->member_prev->member_next = task->member_next;
+    } else {
+        scope->members = task->member_next;
+    }
+    if (task->member_next != NULL) task->member_next->member_prev = task->member_prev;
+    task->owner = NULL;
+    task->member_prev = task->member_next = NULL;
+    if (--scope->live == 0 && scope->closer != NULL) {
+        sigil_task *closer = scope->closer;
+        scope->closer = NULL;
+        closer->joining = NULL;
+        make_ready(closer);
+    }
+}
+
+/* Settle a started Task: wake its awaiters, leave its scope and drop the executor's reference. */
+static void finish(sigil_task *task, uint8_t state) {
+    if (task->scope != NULL) die("task finished with an open join scope");
+    task->state = state;
+    if (state == SIGIL_TASK_CANCELLED && task->result != NULL) {
+        void *result = task->result;
+        task->result = NULL;
+        if (task->release_result != NULL) task->release_result(result);
+    }
+    sigil_fiber_free(task->fiber);
+    task->fiber = NULL;
+    release_env(task);
+    while (task->waiters_head != NULL) {
+        sigil_task *waiter = task->waiters_head;
+        unlink_waiter(waiter);
+        if (state == SIGIL_TASK_CANCELLED) waiter->cancel_requested = 1;
+        make_ready(waiter);
+    }
+    leave_scope(task);
+    sigil_task_release(task);
+}
+
+static void task_entry(void *argument) {
+    sigil_task *task = argument;
+    task->result = task->body(task->env);
+}
+
+static void run(sigil_task *task) {
+    if (task->start != NULL) {
+        if (task->cancel_requested) {
+            finish(task, SIGIL_TASK_CANCELLED);
+            return;
+        }
+        task->state = SIGIL_TASK_WAITING;
+        ++executor.native_pending;
+        task->start(task, task->env);
+        return;
+    }
+    if (task->fiber == NULL) {
+        /* Cancelled before it ever ran: there is nothing to unwind. */
+        if (task->cancel_requested) {
+            task->cancel_delivered = 1;
+            finish(task, SIGIL_TASK_CANCELLED);
+            return;
+        }
+        task->fiber = sigil_fiber_new(task_entry, task);
+    }
+    task->state = SIGIL_TASK_RUNNING;
+    executor.current = task;
+    sigil_fiber_resume(task->fiber);
+    executor.current = NULL;
+    if (sigil_fiber_is_finished(task->fiber)) {
+        finish(task, task->cancel_delivered ? SIGIL_TASK_CANCELLED : SIGIL_TASK_DONE);
+    }
+}
+
+static sigil_task *running_task(const char *operation) {
+    sigil_task *task = executor.current;
+    if (task == NULL || sigil_fiber_current() != task->fiber) die(operation);
+    return task;
+}
+
+static uint8_t deliver_cancel(sigil_task *task) {
+    task->cancel_delivered = 1;
+    return 1;
+}
+
+void sigil_task_spawn(sigil_task *task) {
+    if (task->state == SIGIL_TASK_COLD) start(task);
+}
+
+uint8_t sigil_task_await(sigil_task *task, void **result) {
+    sigil_task *self = running_task("await outside a running task");
+    if (self->cancel_requested) return deliver_cancel(self);
+    if (task->state == SIGIL_TASK_COLD) start(task);
+    if (task->state != SIGIL_TASK_DONE && task->state != SIGIL_TASK_CANCELLED) {
+        self->state = SIGIL_TASK_WAITING;
+        self->awaited = task;
+        self->wait_prev = task->waiters_tail;
+        if (task->waiters_tail != NULL) {
+            task->waiters_tail->wait_next = self;
+        } else {
+            task->waiters_head = self;
+        }
+        task->waiters_tail = self;
+        sigil_fiber_suspend();
+        if (self->cancel_requested) return deliver_cancel(self);
+    }
+    if (task->state == SIGIL_TASK_CANCELLED) {
+        self->cancel_requested = 1;
+        return deliver_cancel(self);
+    }
+    *result = task->result;
+    return 0;
+}
+
+void sigil_task_cancel(sigil_task *task) {
+    if (task->state == SIGIL_TASK_DONE || task->state == SIGIL_TASK_CANCELLED || task->cancel_requested) return;
+    if (task->state == SIGIL_TASK_COLD) {
+        task->state = SIGIL_TASK_CANCELLED;
+        release_env(task);
+        return;
+    }
+    task->cancel_requested = 1;
+    if (task->state != SIGIL_TASK_WAITING) return; /* delivered when it next suspends or resumes */
+    if (task->start != NULL) {
+        --executor.native_pending;
+        task->stop(task->env);
+        finish(task, SIGIL_TASK_CANCELLED);
+        return;
+    }
+    if (task->awaited != NULL) unlink_waiter(task);
+    if (task->joining != NULL) {
+        task->joining->closer = NULL;
+        task->joining = NULL;
+    }
+    make_ready(task);
+}
+
+void sigil_task_complete(sigil_task *task, void *result) {
+    if (task->start == NULL || task->state != SIGIL_TASK_WAITING) die("native task completed twice");
+    --executor.native_pending;
+    task->result = result;
+    finish(task, SIGIL_TASK_DONE);
+}
+
+static void cancel_members(sigil_task_scope *scope) {
+    sigil_task *member = scope->members;
+    while (member != NULL) {
+        /* Cancelling a native member finishes it and unlinks it from the scope. */
+        sigil_task *next = member->member_next;
+        sigil_task_cancel(member);
+        member = next;
+    }
+}
+
+sigil_task_scope *sigil_task_scope_open(void) {
+    sigil_task *self = running_task("join scope outside a running task");
+    sigil_task_scope *scope = calloc(1, sizeof(*scope));
+    if (scope == NULL) abort();
+    scope->parent = self->scope;
+    self->scope = scope;
+    return scope;
+}
+
+uint8_t sigil_task_scope_close(sigil_task_scope *scope, uint8_t cancel_children) {
+    sigil_task *self = running_task("join scope outside a running task");
+    if (self->scope != scope) die("join scopes closed out of order");
+    uint8_t cancelled_members = cancel_children;
+    uint8_t suspended = 0;
+    if (cancel_children) cancel_members(scope);
+    while (scope->live > 0) {
+        if (self->cancel_requested && !cancelled_members) {
+            cancelled_members = 1;
+            cancel_members(scope);
+            continue;
+        }
+        suspended = 1;
+        self->state = SIGIL_TASK_WAITING;
+        self->joining = scope;
+        scope->closer = self;
+        sigil_fiber_suspend();
+    }
+    self->scope = scope->parent;
+    free(scope);
+    return suspended && self->cancel_requested ? deliver_cancel(self) : 0;
+}
+
+void sigil_task_set_wait_backend(void (*poll)(uint8_t block), void (*shutdown)(void)) {
+    executor.poll = poll;
+    executor.shutdown = shutdown;
+}
+
+/* Run each Task that is ready now once, so a busy queue cannot starve the wait backend. */
+static void run_ready_round(void) {
+    sigil_task *last = executor.ready_tail;
+    while (executor.ready_head != NULL) {
+        sigil_task *task = executor.ready_head;
+        executor.ready_head = task->ready_next;
+        if (executor.ready_head == NULL) executor.ready_tail = NULL;
+        task->ready_next = NULL;
+        uint8_t final = task == last;
+        run(task);
+        if (final) break;
+    }
+}
+
+uint8_t sigil_task_run_main(sigil_task *main, void **result) {
+    if (executor.active || main->state != SIGIL_TASK_COLD) abort();
+    executor.active = 1;
+    executor.root = (sigil_task_scope){0};
+    start(main);
+    uint8_t cancelled_children = 0;
+    for (;;) {
+        run_ready_round();
+        if (main->state == SIGIL_TASK_CANCELLED && !cancelled_children) {
+            cancelled_children = 1;
+            cancel_members(&executor.root);
+            continue;
+        }
+        if (executor.root.live == 0) break;
+        if (executor.native_pending > 0) {
+            if (executor.poll == NULL) die("native task without a wait backend");
+            executor.poll(executor.ready_head == NULL);
+        } else if (executor.ready_head == NULL) {
+            die("deadlock: all tasks are waiting");
+        }
+    }
+    if (executor.shutdown != NULL) executor.shutdown();
+    executor.poll = NULL;
+    executor.shutdown = NULL;
+    executor.active = 0;
+    if (main->state == SIGIL_TASK_CANCELLED) {
+        fputs("cancelled\n", stderr);
+        return 1;
+    }
+    *result = main->result;
+    return 0;
+}

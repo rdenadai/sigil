@@ -1,0 +1,77 @@
+#ifndef SIGIL_TASKS_H
+#define SIGIL_TASKS_H
+
+/* Task executor for async programs (SEP-023, SEP-040).
+ *
+ * Internal and unstable: compiler-generated code and the runtime call these
+ * functions; they are never exposed through FFI. One thread runs every Task.
+ * Refcounts are plain, like the rest of the runtime, so no function here may
+ * be called from another thread (libuv workers included).
+ *
+ * A Task is cold until spawned or first awaited. Started Tasks run from a FIFO
+ * ready queue on their own fiber until they finish or suspend in an await or a
+ * scope join. Cancellation is delivered only at those suspension points. The
+ * runtime stores results opaquely: a pointer plus the release callback given
+ * at creation. This header does not include uv.h. */
+
+#include <stdint.h>
+
+typedef struct sigil_task sigil_task;
+typedef struct sigil_task_scope sigil_task_scope;
+typedef void (*sigil_task_release_fn)(void *value);
+/* A Task body runs on the Task's fiber and returns its owned result, or NULL. */
+typedef void *(*sigil_task_body)(void *env);
+/* A native Task starts an operation on the loop thread and later calls sigil_task_complete. */
+typedef void (*sigil_task_native_start)(sigil_task *task, void *env);
+/* Stop a started native operation; it must never call sigil_task_complete afterwards. */
+typedef void (*sigil_task_native_cancel)(void *env);
+
+enum {
+    SIGIL_TASK_COLD,
+    SIGIL_TASK_READY,
+    SIGIL_TASK_RUNNING,
+    SIGIL_TASK_WAITING,
+    SIGIL_TASK_DONE,
+    SIGIL_TASK_CANCELLED,
+};
+
+/* New cold Tasks with refcount 1. `env` is released when the Task finishes or is
+ * freed while cold; the result is released with the Task. Callbacks may be NULL. */
+sigil_task *sigil_task_new(sigil_task_body body, void *env, sigil_task_release_fn release_env,
+                           sigil_task_release_fn release_result);
+sigil_task *sigil_task_new_native(sigil_task_native_start start, sigil_task_native_cancel cancel, void *env,
+                                  sigil_task_release_fn release_env, sigil_task_release_fn release_result);
+void sigil_task_retain(sigil_task *task);
+void sigil_task_release(sigil_task *task);
+uint8_t sigil_task_status(const sigil_task *task);
+
+/* Queue a cold Task in the current join scope; a no-op once started. */
+void sigil_task_spawn(sigil_task *task);
+/* From a running Task: start `task` if cold and wait for it. Returns 0 and stores the
+ * borrowed result (valid while `task` is alive), or 1 when the current Task is cancelled
+ * and must unwind; awaiting a cancelled Task cancels the awaiter. */
+uint8_t sigil_task_await(sigil_task *task, void **result);
+/* Idempotent; a no-op on finished Tasks. A cold Task is cancelled at once. */
+void sigil_task_cancel(sigil_task *task);
+
+/* Join scopes for `handle` in async code. Tasks started while a scope is the innermost
+ * one of the running Task (or of the Task that started it) belong to it. Close joins them
+ * and pops the scope; scopes close in LIFO order. With cancel_children, or when the closing
+ * Task is cancelled while it waits, the members are cancelled first. Returns 1 when the
+ * close suspended and the current Task is cancelled. */
+sigil_task_scope *sigil_task_scope_open(void);
+uint8_t sigil_task_scope_close(sigil_task_scope *scope, uint8_t cancel_children);
+
+/* Run a cold Task as async main: start the executor, run until every Task started under
+ * it has finished, then shut the wait backend down. Returns 0 with the borrowed main
+ * result, or prints `cancelled` to stderr and returns 1. Aborts with
+ * `deadlock: all tasks are waiting` when no Task can make progress. */
+uint8_t sigil_task_run_main(sigil_task *main, void **result);
+
+/* Wait backend interface, for native operations on the loop thread. */
+void sigil_task_complete(sigil_task *task, void *result);
+/* `poll(block)` handles pending events, waiting for one when `block` is set; `shutdown`
+ * runs after async main. Both are cleared after shutdown. */
+void sigil_task_set_wait_backend(void (*poll)(uint8_t block), void (*shutdown)(void));
+
+#endif
