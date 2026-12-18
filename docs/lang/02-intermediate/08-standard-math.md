@@ -74,4 +74,4 @@ or `sin` next to `import std.math`.
 [SEP-040](../../proposals/040-concurrent-executor-and-async-io.md) and are not
 available yet.
 
-[Previous: Pattern matching](07-match.md) | [Intermediate](README.md) | Next: [Advanced](../03-advanced/README.md)
+[Previous: Pattern matching](07-match.md) | [Intermediate](README.md) | Next: [Testing](09-testing.md)

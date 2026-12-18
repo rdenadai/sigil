@@ -51,8 +51,8 @@ project first.
 1. [Basics](01-basics/README.md): write files, bind values, calculate, branch,
    loop, and define functions. These pages are the recommended starting path.
 2. [Intermediate](02-intermediate/README.md): work with collections, ranges,
-   pipelines, classes, modules, and patterns. Read status blocks before using
-   partial or reserved features.
+   pipelines, classes, modules, and patterns, and test your code. Read status
+   blocks before using partial or reserved features.
 3. [Advanced](03-advanced/README.md): model data with records, protocols,
    generics, and explicit success or failure values.
 4. [Expert](04-expert/README.md): run lazy pipelines and supported synchronous
