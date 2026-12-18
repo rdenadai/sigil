@@ -111,3 +111,81 @@ fn main() -> None:
 """,
         "true\n[4, 5]\n[6, 7]\n",
     )
+
+
+STORE = """module store
+export let names: list[string] = ['a']
+
+export class Bag:
+    pub items: list[string] = []
+
+export let bag: Bag = Bag()
+"""
+
+
+@pytest.mark.parametrize(
+    ("body", "printed", "expected"),
+    [
+        ("store.names.append(input())", "store.names", "[a, a, x]\n"),
+        ("store.bag.items.append(input())", "store.bag.items", "[a, x]\n"),
+        ("print(store.names.contains(input()))", "store.names", "true\n[a, x]\n"),
+        ("let found: bool = store.names.contains(input())\n    print(found)", "store.names", "true\n[a, x]\n"),
+    ],
+)
+def test_module_variable_chain_reads_argument_once(tmp_path: Path, body: str, printed: str, expected: str) -> None:
+    # The input is read once: a second read would take 'two'.
+    (tmp_path / "store.sl").write_text(STORE, encoding="utf-8")
+    run_with_asan(
+        tmp_path,
+        f"""import store
+
+effect Name:
+    fn get() -> string:
+        ...
+
+fn fill() -> None & {{Name, Blocking}}:
+    {body}
+    let name: string = perform Name.get()
+    {printed}.append(name)
+    return None
+
+fn main() -> None:
+    handle fill():
+        effect Name.get() => resume 'x'
+    print({printed})
+""",
+        expected,
+        input_data="a\ntwo\n",
+    )
+
+
+@pytest.mark.parametrize("target", ["store.names", "store.bag.items"])
+def test_module_variable_chain_call_with_performed_argument(tmp_path: Path, target: str) -> None:
+    (tmp_path / "store.sl").write_text(STORE, encoding="utf-8")
+    prefix = "[a, " if target == "store.names" else "["
+    run_with_asan(
+        tmp_path,
+        f"""import store
+
+effect Name:
+    fn get() -> string:
+        ...
+
+fn fill() -> None & {{Name}}:
+    {target}.append(perform Name.get())
+    let found: bool = {target}.contains(perform Name.get())
+    print(found)
+    return None
+
+fn main() -> None:
+    handle fill():
+        effect Name.get() => resume 'x'
+    handle {target}.append(perform Name.get()):
+        effect Name.get() => resume 'y'
+    let seen: bool = handle {target}.contains(perform Name.get()):
+        effect Name.get() => resume 'y'
+    print(seen)
+    print({target})
+""",
+        f"true\ntrue\n{prefix}x, y]\n",
+    )

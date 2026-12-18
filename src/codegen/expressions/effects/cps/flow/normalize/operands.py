@@ -74,8 +74,15 @@ class OperandCPSCodegenMixin(StatementCPSCodegenMixin):
             replacements = dict(zip(map(id, call.children), arguments, strict=True))
             rebuilt.metadata["bound_arguments"] = [replacements.get(id(item), item) for item in bound]
         typed = [(rebuilt, call)]
+        copies = {id(call): rebuilt}
         for access in reversed(chain):
-            rebuilt = ASTNode(access.type, access.value, [rebuilt], access.token, dict(access.metadata))
+            metadata = dict(access.metadata)
+            # A module variable chain emits the member it names here, which must be the staged copy.
+            target = metadata.get("module_value_access")
+            if target is not None and id(target) in copies:
+                metadata["module_value_access"] = copies[id(target)]
+            rebuilt = ASTNode(access.type, access.value, [rebuilt], access.token, metadata)
+            copies[id(access)] = rebuilt
             typed.append((rebuilt, access))
         for node, source in typed:
             self._synthetic_node_types[id(node)] = self._node_semantic_type(source)
