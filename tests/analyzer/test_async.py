@@ -488,3 +488,26 @@ def test_optional_task_is_tested_against_none_not_as_a_task() -> None:
     assert messages(source + "    print(o is None)\n") == []
     # `==` with None follows the ordinary Option rule rather than the Task ban.
     assert messages(source + "    print(o == None)\n") == ["Cannot compare Option[Task[int32]] with none"]
+
+
+@pytest.mark.parametrize(
+    ("helper", "call", "message"),
+    [
+        (
+            "fn uniq[T](a: T) -> int32:\n    let s: set[T] = {a}\n    return len(s)\n",
+            "uniq(t)",
+            "Set element type 'Task[int32]' is not hashable",
+        ),
+        (
+            "fn keyed[T](a: T) -> int32:\n    let m: map[T, int32] = {a: 1}\n    return len(m)\n",
+            "keyed(t)",
+            "Map key type 'Task[int32]' is not hashable",
+        ),
+        ("fn same[T](a: T, b: T) -> bool:\n    return a == b\n", "same(t, t)", "Task values have no =="),
+        ("fn has[T](a: T, items: list[T]) -> bool:\n    return a in items\n", "has(t, [t])", "Task values have no =="),
+    ],
+)
+def test_task_bans_apply_to_generic_specializations(helper: str, call: str, message: str) -> None:
+    source = PRELUDE + helper + "\nasync fn main() -> None:\n    let t = fetch(1)\n    print(" + call + ")\n"
+    assert message in messages(source)
+    assert messages(source.replace("let t = fetch(1)", "let t = 1")) == []

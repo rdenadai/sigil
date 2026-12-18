@@ -10,12 +10,15 @@ from src.analyzer.schema import TypeMismatchError
 from src.analyzer.symbols import FunctionSymbol, RecordSymbol, qualified_codegen_name
 from src.analyzer.types import (
     NONE,
+    CollectionType,
     FunctionType,
     GenericType,
+    MapType,
     RecordType,
     ResultType,
     SemanticType,
     TaskType,
+    TypeParameterType,
     UnknownType,
 )
 from src.parser.schema import ASTFunctionDeclaration, ASTNode, ASTType
@@ -43,6 +46,7 @@ STATEMENT_BLOCKS = frozenset(
 )
 DISCARDED_TASK = "E0309"
 EXPRESSION_STATEMENT = "expression_statement"
+DEFERRED_TASK_COMPARISON = "deferred_task_comparison"
 TASK_SOURCES = frozenset(
     {
         ASTType.CALL_EXPRESSION,
@@ -154,6 +158,25 @@ class TaskAnalyzerMixin:
             return
         if self._holds_task(left) or self._holds_task(right):
             self._raise_error("Task values have no ==", node, TypeMismatchError, code="E0300")
+        if _mentions_type_parameter(left) or _mentions_type_parameter(right):
+            node.metadata[DEFERRED_TASK_COMPARISON] = (operator, left, right)
+
+    def _check_specialized_task_rules(
+        self: Any, body_node: ASTNode, body_type: SemanticType | None, bindings: dict[str, SemanticType], call: ASTNode
+    ) -> None:
+        """Repeat the Task bans of a generic body once its type parameters are known."""
+        if body_type is not None:
+            for part in _all_parts(self._substitute_type(body_type, bindings)):
+                if isinstance(part, CollectionType) and part.name.startswith("set["):
+                    self._reject_task_set_element(part.element, call)
+                elif isinstance(part, MapType) and self._holds_task(part.key):
+                    self._raise_error(f"Map key type '{part.key}' is not hashable", call)
+        comparison = body_node.metadata.get(DEFERRED_TASK_COMPARISON)
+        if comparison is not None:
+            operator, left, right = comparison
+            self._check_task_comparison(
+                operator, self._substitute_type(left, bindings), self._substitute_type(right, bindings), call
+            )
 
     def _reject_task_set_element(self: Any, element: SemanticType, node: ASTNode) -> None:
         if self._holds_task(element):
@@ -263,6 +286,17 @@ def _tag_expression_statements(body: list[Any]) -> None:
             pending.append(node.value)
         elif isinstance(node.value, list):
             pending.extend(node.value)
+
+
+def _all_parts(semantic_type: SemanticType) -> Iterator[SemanticType]:
+    yield semantic_type
+    if not isinstance(semantic_type, FunctionType):
+        for part in _type_parts(semantic_type):
+            yield from _all_parts(part)
+
+
+def _mentions_type_parameter(semantic_type: SemanticType) -> bool:
+    return any(isinstance(part, TypeParameterType) for part in _all_parts(semantic_type))
 
 
 def _type_parts(semantic_type: SemanticType) -> Iterator[SemanticType]:
