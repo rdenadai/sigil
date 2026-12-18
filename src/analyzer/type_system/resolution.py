@@ -1,0 +1,340 @@
+"""Resolve annotations, type parameters and type AST nodes to semantic types."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ProtocolSymbol, RecordSymbol
+from src.analyzer.types import (
+    ArrayType,
+    AssociatedType,
+    BOOL,
+    BYTE,
+    CALLABLE,
+    CHAR,
+    COMPLEX,
+    ClassType,
+    CollectionType,
+    ELLIPSIS,
+    EntryType,
+    FLOAT32,
+    FLOAT64,
+    FunctionType,
+    GenericType,
+    INT32,
+    INT64,
+    INT8,
+    IteratorType,
+    MapType,
+    NONE,
+    OBJECT,
+    OptionType,
+    RangeType,
+    ResultType,
+    STRING,
+    SemanticType,
+    TupleType,
+    TypeParameterType,
+    UnionType,
+    UnknownType,
+)
+from src.lexer.token import TokenAnnotationTypes
+from src.parser.schema import ASTNode, ASTType
+
+
+ANNOTATION_TYPES = {
+    TokenAnnotationTypes.BOOL: BOOL,
+    TokenAnnotationTypes.BYTE: BYTE,
+    TokenAnnotationTypes.INT8: INT8,
+    TokenAnnotationTypes.INT32: INT32,
+    TokenAnnotationTypes.INT64: INT64,
+    TokenAnnotationTypes.FLOAT32: FLOAT32,
+    TokenAnnotationTypes.FLOAT64: FLOAT64,
+    TokenAnnotationTypes.COMPLEX: COMPLEX,
+    TokenAnnotationTypes.STRING: STRING,
+    TokenAnnotationTypes.CHAR: CHAR,
+    TokenAnnotationTypes.NONE: NONE,
+    TokenAnnotationTypes.ELLIPSIS: ELLIPSIS,
+    TokenAnnotationTypes.OBJECT: OBJECT,
+    TokenAnnotationTypes.CALLABLE: CALLABLE,
+}
+
+
+class TypeResolutionMixin:
+    """Turn declared types into semantic types."""
+
+    def _annotation_type(self: Any, annotation: Any, type_name: str | None = None) -> SemanticType:
+        """Resolve an annotation and optional named type to a semantic type."""
+        if type_name:
+            if type_name == "Self":
+                if self._protocol_self_type is not None:
+                    return self._protocol_self_type
+                return self._class_stack[-1].type if self._class_stack else UnknownType("Self outside class")
+            parameter = self._lookup_type_parameter(type_name)
+            if parameter is not None:
+                return parameter
+            if type_name in self._protocol_associated_types:
+                return AssociatedType(type_name)
+            symbol = self.current_scope.lookup(type_name)
+            if isinstance(symbol, ProtocolSymbol):
+                if symbol.type_parameters:
+                    self._raise_error(
+                        f"Generic type '{type_name}' expects {len(symbol.type_parameters)} argument(s), got 0",
+                        node=None,
+                    )
+                return symbol.type
+            if isinstance(symbol, RecordSymbol) and symbol.type_parameters:
+                self._raise_error(
+                    f"Generic type '{type_name}' expects {len(symbol.type_parameters)} argument(s), got 0",
+                    node=None,
+                )
+            return symbol.type if isinstance(symbol, (ClassSymbol, RecordSymbol)) else ClassType(type_name)
+        if annotation in ANNOTATION_TYPES:
+            return ANNOTATION_TYPES[annotation]
+        return UnknownType(f"unknown annotation: {annotation}")
+
+    def _push_type_parameters(self: Any, names: tuple[str, ...]) -> None:
+        self._type_parameters.append({name: TypeParameterType(name) for name in names})
+
+    def _pop_type_parameters(self: Any) -> None:
+        self._type_parameters.pop()
+
+    def _type_parameter_names(self: Any, names: tuple[str, ...], node: ASTNode) -> tuple[str, ...]:
+        seen: set[str] = set()
+        for name in names:
+            if name in seen:
+                self._raise_error(f"Duplicate type parameter '{name}'", node)
+            seen.add(name)
+        return names
+
+    def _lookup_type_parameter(self: Any, name: str) -> TypeParameterType | None:
+        for parameters in reversed(self._type_parameters):
+            if name in parameters:
+                return parameters[name]
+        return None
+
+    def _type_parameter_bound(self: Any, name: str) -> ProtocolSymbol | None:
+        """Find protocol bound declared by the active function or class."""
+        function_name = self._current_function_name
+        function_scope = self.current_scope
+        if function_name == "<handler>" and self._handler_enclosing_functions:
+            function_name, function_scope = self._handler_enclosing_functions[-1]
+        if self._class_stack:
+            class_symbol = self._class_stack[-1]
+            method = class_symbol.methods.get(function_name)
+            if method and name in method.type_parameters:
+                index = method.type_parameters.index(name)
+                bound = method.type_parameter_bounds[index]
+                symbol = (
+                    self.current_scope.lookup(bound.value if isinstance(bound, ASTNode) else bound) if bound else None
+                )
+                return symbol if isinstance(symbol, ProtocolSymbol) else None
+            if name in class_symbol.type_parameters:
+                index = class_symbol.type_parameters.index(name)
+                bound = class_symbol.type_parameter_bounds[index]
+                symbol = (
+                    self.current_scope.lookup(bound.value if isinstance(bound, ASTNode) else bound) if bound else None
+                )
+                return symbol if isinstance(symbol, ProtocolSymbol) else None
+        symbol = function_scope.lookup(function_name)
+        if isinstance(symbol, FunctionSymbol) and name in symbol.type_parameters:
+            index = symbol.type_parameters.index(name)
+            bound = symbol.type_parameter_bounds[index]
+            candidate = (
+                self.current_scope.lookup(bound.value if isinstance(bound, ASTNode) else bound) if bound else None
+            )
+            return candidate if isinstance(candidate, ProtocolSymbol) else None
+        return None
+
+    def _type_parameter_bound_type(self: Any, name: str) -> SemanticType | None:
+        """Resolve the full protocol bound, including its type arguments."""
+        function_name = self._current_function_name
+        function_scope = self.current_scope
+        if function_name == "<handler>" and self._handler_enclosing_functions:
+            function_name, function_scope = self._handler_enclosing_functions[-1]
+        if self._class_stack:
+            class_symbol = self._class_stack[-1]
+            method = class_symbol.methods.get(function_name)
+            owner = method if method is not None and name in method.type_parameters else class_symbol
+            if name in owner.type_parameters:
+                index = owner.type_parameters.index(name)
+                bound = owner.type_parameter_bounds[index]
+                return self._type_from_ast(bound) if isinstance(bound, ASTNode) else self._annotation_type(None, bound)
+        symbol = function_scope.lookup(function_name)
+        if isinstance(symbol, FunctionSymbol) and name in symbol.type_parameters:
+            index = symbol.type_parameters.index(name)
+            bound = symbol.type_parameter_bounds[index]
+            return self._type_from_ast(bound) if isinstance(bound, ASTNode) else self._annotation_type(None, bound)
+        return None
+
+    def _validate_named_type(self: Any, type_name: str, node: ASTNode) -> SemanticType:
+        """Resolve a declared named type or raise an analysis error."""
+        if type_name == "Self":
+            if self._class_stack:
+                return self._class_stack[-1].type
+            self._raise_error("'Self' is only valid inside a class", node)
+        parameter = self._lookup_type_parameter(type_name)
+        if parameter is not None:
+            return parameter
+        symbol = self.current_scope.lookup(type_name)
+        if symbol is None:
+            self._raise_error(f"Unknown type '{type_name}'", node)
+        return symbol.type
+
+    def _declared_type(self: Any, declaration: Any) -> SemanticType:
+        declared = getattr(declaration, "declared_type", None)
+        if declared is not None:
+            return self._type_from_ast(declared)
+        return self._annotation_type(declaration.var_type, declaration.type_name)
+
+    def _type_from_ast(self: Any, node: ASTNode) -> SemanticType:
+        value = node.value
+        if node.type == ASTType.IDENTIFIER:
+            if str(value) == "Self":
+                if self._protocol_self_type is not None:
+                    return self._protocol_self_type
+                if not self._class_stack:
+                    return UnknownType("Self outside class")
+                class_symbol = self._class_stack[-1]
+                if not class_symbol.type_parameters:
+                    return class_symbol.type
+                return GenericType(
+                    class_symbol.type,
+                    tuple(
+                        self._lookup_type_parameter(name) or TypeParameterType(name)
+                        for name in class_symbol.type_parameters
+                    ),
+                )
+            if value in ANNOTATION_TYPES:
+                return self._annotation_type(value)
+            if str(value).lower() in {"option", "result", "union"}:
+                return UnknownType(f"generic type requires arguments: {value}")
+            if str(value) == "PipelineError":
+                return ClassType("PipelineError")
+            parameter = self._lookup_type_parameter(str(value))
+            if parameter is not None:
+                return parameter
+            if str(value) in self._protocol_associated_types:
+                return AssociatedType(str(value))
+            symbol = self.current_scope.lookup(str(value))
+            if isinstance(symbol, RecordSymbol) and symbol.type_parameters:
+                self._raise_error(
+                    f"Generic type '{value}' expects {len(symbol.type_parameters)} argument(s), got 0", node
+                )
+            if isinstance(symbol, ProtocolSymbol) and symbol.type_parameters:
+                self._raise_error(
+                    f"Generic type '{value}' expects {len(symbol.type_parameters)} argument(s), got 0", node
+                )
+            return symbol.type if symbol is not None else UnknownType(f"unknown type: {value}")
+        if node.type != ASTType.GENERIC_TYPE:
+            return UnknownType(f"invalid type node: {node.type}")
+        name = value.name.lower() if hasattr(value, "name") else str(value).lower()
+        named_associated = tuple(
+            (str(child.value), self._type_from_ast(child.children[0]))
+            for child in node.children
+            if child.type == ASTType.NAMED_ARGUMENT
+        )
+        if len({name for name, _ in named_associated}) != len(named_associated):
+            duplicate = next(
+                name for index, (name, _) in enumerate(named_associated) if name in dict(named_associated[:index])
+            )
+            self._raise_error(f"Duplicate associated type binding '{duplicate}'", node)
+        args = tuple(self._type_from_ast(child) for child in node.children if child.type != ASTType.NAMED_ARGUMENT)
+        positional_nodes = tuple(child for child in node.children if child.type != ASTType.NAMED_ARGUMENT)
+        if name == "array":
+            if len(node.children) != 2:
+                self._raise_error("Array type expects an element type and compile-time length", node)
+            element = self._type_from_ast(node.children[0])
+            self._reject_complex_collection_element(element, node)
+            length = self._constant_integer(node.children[1])
+            if length is None or length < 0 or length > 9223372036854775807:
+                self._raise_error("Array length must be a non-negative compile-time integer", node)
+            return ArrayType(element, length)
+        if name in {"list", "set"} and len(args) == 1:
+            self._reject_complex_collection_element(args[0], node)
+            return CollectionType(name, args[0])
+        if name == "map" and len(args) == 2:
+            self._reject_complex_collection_element(args[0], node)
+            self._reject_complex_collection_element(args[1], node)
+            self._validate_hashable_key(args[0], node)
+            return MapType(args[0], args[1])
+        if name == "tuple":
+            if len(args) == 2 and args[1] == ELLIPSIS:
+                return TupleType((args[0],), variadic=True)
+            if any(argument == ELLIPSIS for argument in args):
+                self._raise_error("Tuple ellipsis must be the final type argument", node)
+            return TupleType(args, variadic=False)
+        if name == "option" and len(args) == 1:
+            return OptionType(args[0])
+        if name == "range" and len(args) == 1:
+            if args[0] not in {BYTE, INT8, INT32, INT64}:
+                self._raise_error("Range values require integer bounds", node)
+            return RangeType(args[0])
+        if name == "result" and len(args) == 2:
+            return ResultType(args[0], args[1])
+        if name == "iterator" and len(args) == 1:
+            return IteratorType(args[0])
+        if name == "entry" and len(args) == 2:
+            return EntryType(args[0], args[1])
+        if name == "union":
+            self._reject_none_union_member(UnionType(args), node)
+            return UnionType(args)
+        if name == "callable" and len(args) >= 1:
+            self._validate_effect_names(node, tuple(node.metadata.get("effects", ())))
+            return FunctionType(
+                "callable", args[:-1], args[-1], effects=self._canonical_effects(node.metadata.get("effects", ()))
+            )
+        symbol = self.current_scope.lookup(str(value))
+        if isinstance(symbol, RecordSymbol):
+            expected = len(symbol.type_parameters)
+            if len(args) != expected:
+                self._raise_error(f"Generic type '{value}' expects {expected} argument(s), got {len(args)}", node)
+            for argument, argument_node in zip(args, positional_nodes, strict=True):
+                if isinstance(argument, UnknownType) and argument_node.type == ASTType.IDENTIFIER:
+                    self._raise_error(f"Unknown type '{argument_node.value}'", argument_node)
+            self._validate_type_parameter_bounds(symbol, dict(zip(symbol.type_parameters, args, strict=True)), node)
+            result = GenericType(symbol.type, args)
+            self._validate_record_application_type(result, node)
+            return result
+        if isinstance(symbol, ClassSymbol) and symbol.type_parameters:
+            if named_associated:
+                self._raise_error(f"Generic class '{symbol.name}' does not accept associated type bindings", node)
+            expected = len(symbol.type_parameters)
+            if len(args) != expected:
+                self._raise_error(f"Generic type '{value}' expects {expected} argument(s), got {len(args)}", node)
+            for argument, argument_node in zip(args, positional_nodes, strict=True):
+                if isinstance(argument, UnknownType) and argument_node.type == ASTType.IDENTIFIER:
+                    self._raise_error(f"Unknown type '{argument_node.value}'", argument_node)
+            bindings = dict(zip(symbol.type_parameters, args, strict=True))
+            self._validate_type_parameter_bounds(symbol, bindings, node)
+            result = GenericType(symbol.type, args, named_associated)
+            if not self._contains_type_parameter(result) and not self._contains_unknown(result):
+                self._deferred_generic_class_annotations.setdefault((id(symbol), args), (symbol, bindings, node))
+            return result
+        if isinstance(symbol, ProtocolSymbol):
+            expected = len(symbol.type_parameters)
+            if len(args) != expected:
+                self._raise_error(f"Generic type '{value}' expects {expected} argument(s), got {len(args)}", node)
+            for argument, argument_node in zip(
+                args, (child for child in node.children if child.type != ASTType.NAMED_ARGUMENT), strict=True
+            ):
+                if isinstance(argument, UnknownType) and argument_node.type == ASTType.IDENTIFIER:
+                    self._raise_error(f"Unknown type '{argument_node.value}'", argument_node)
+            self._validate_type_parameter_bounds(symbol, dict(zip(symbol.type_parameters, args, strict=True)), node)
+            invalid = [name for name, _ in named_associated if name not in symbol.associated_types]
+            if invalid:
+                self._raise_error(f"Unknown associated type '{invalid[0]}' on protocol '{symbol.name}'", node)
+            for name, argument in named_associated:
+                if isinstance(argument, UnknownType):
+                    self._raise_error(f"Unknown type for associated binding '{name}'", node)
+            canonical_bindings = tuple(
+                (name, value)
+                for name in symbol.associated_types
+                for binding_name, value in named_associated
+                if binding_name == name
+            )
+            return GenericType(symbol.type, args, canonical_bindings)
+        if symbol is not None:
+            self._raise_error(f"'{value}' is not a generic type", node)
+        self._raise_error(f"Unknown generic type '{value}'", node)
+        return UnknownType(f"unknown generic type: {value}")
