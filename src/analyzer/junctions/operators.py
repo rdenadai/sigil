@@ -69,7 +69,7 @@ class JunctionOperatorAnalyzerMixin:
             return node
         result_type = self._distribute_binary_type(operator.lower(), left_type, right_type, node)
         if node.type == ASTType.LOGICAL_EXPRESSION:
-            node.children = [left, right]
+            # Keep the parsed operands: a pipe analyzes its left side again as a call argument.
             return self._record_type(node, result_type) and node
         result = ASTNode(
             type=ASTType.BINARY_EXPRESSION,

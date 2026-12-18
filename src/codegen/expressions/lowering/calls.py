@@ -17,6 +17,14 @@ if TYPE_CHECKING:
 
 def emit_pipe(codegen: CoreCodegenMixin, node: ASTNode, expected_type: object | None) -> ir.Value:
     left, rhs = node.children
+    member_call = node.metadata.get("pipe_member_call")
+    if member_call is not None:
+        value = codegen._emit_expression(member_call, expected_type)
+        if member_call.metadata.get("owned_typeops_result"):
+            node.metadata["owned_typeops_result"] = True
+        else:
+            node.metadata.pop("owned_typeops_result", None)
+        return value
     if rhs.type not in {ASTType.IDENTIFIER, ASTType.CALL_EXPRESSION}:
         lowered = codegen._replace_pipe_placeholder(rhs, left)
         codegen._synthetic_node_types[id(lowered)] = codegen._node_semantic_type(node)

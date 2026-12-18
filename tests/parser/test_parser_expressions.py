@@ -504,11 +504,31 @@ def test_pipe_rejects_implicit_rebind(parse: Callable[[str], dict[str, Any]]) ->
     assert rebind and "Implicit rebind" in str(rebind[0])
 
 
-def test_pipe_member_access_rhs_rejected(parse: Callable[[str], dict[str, Any]]) -> None:
+@pytest.mark.parametrize(
+    ("stage", "leaf_type", "arguments"),
+    [("math.sqrt", ASTType.CLASS_MEMBER_ACCESS, 0), ("app.nums.add(1)", ASTType.CALL_EXPRESSION, 1)],
+)
+def test_pipe_qualified_rhs(
+    parse: Callable[[str], dict[str, Any]], stage: str, leaf_type: ASTType, arguments: int
+) -> None:
+    """The parser keeps the member chain as written; the analyzer inserts the value into its last member."""
+    ast = parse(f"fn main() -> None:\n    let y = 9 |> {stage} |> show\n")
+    pipe = find_first(ast, ASTType.PIPE_EXPRESSION)
+    assert pipe is not None
+    assert pipe.children[1].value == "show"
+    stage_node = pipe.children[0].children[1]
+    assert stage_node.type == ASTType.CLASS_MEMBER_ACCESS
+    while stage_node.children and stage_node.type == ASTType.CLASS_MEMBER_ACCESS:
+        stage_node = stage_node.children[0]
+    assert stage_node.type == leaf_type
+    assert len(stage_node.children) == arguments
+
+
+def test_pipe_member_access_after_call_rhs_rejected(parse: Callable[[str], dict[str, Any]]) -> None:
     from src.parser import ParserError
 
     with pytest.raises(ExceptionGroup) as excinfo:
-        parse("fn main() -> None:\n    let y = arr |> items.map\n")
+        parse("fn main() -> None:\n    let y = arr |> items.first().map\n")
     assert any(isinstance(e, ParserError) for e in excinfo.value.exceptions)
 
 

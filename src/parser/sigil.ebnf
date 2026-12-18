@@ -246,7 +246,7 @@ finally_clause = "finally", colon, block;
 expression = assignment_expression;
 assignment_expression = pipe_expression, [ walrus, expression ];
 pipe_expression = ternary_expression, { pipe, pipe_rhs };
-pipe_rhs = identifier | call_expression | placeholder_expression;
+pipe_rhs = call_expression | member_access | identifier | placeholder_expression;
 ternary_expression = range_expression,
                      [ question, expression, colon, expression ];
 range_expression = logical_or_expression, { range_operator, logical_or_expression };

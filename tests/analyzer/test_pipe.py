@@ -71,3 +71,27 @@ def test_collection_pipe_requires_to_list_terminal() -> None:
         )
 
     assert error.value.exceptions
+
+
+def test_qualified_pipe_stage_checks_like_member_call() -> None:
+    source = """
+        class Scale:
+            factor: int32
+
+            fn new(factor: int32) -> Scale:
+                self.factor = factor
+                return self
+
+            fn apply(self, value: int32) -> int32:
+                return value * self.factor
+
+        fn main() -> None:
+            let scale = Scale(3)
+            let value: VALUE_TYPE = 2 |> scale.apply
+        """
+
+    analyze(source.replace("VALUE_TYPE", "int32"))
+    with pytest.raises(ExceptionGroup) as error:
+        analyze(source.replace("VALUE_TYPE", "string"))
+
+    assert error.value.exceptions

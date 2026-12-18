@@ -924,12 +924,34 @@ class ExpressionAnalyzerMixin(
             self._record_type(rhs, self._node_type(result))
             self._record_type(node, self._node_type(result))
             return result
+        if rhs.type == ASTType.CLASS_MEMBER_ACCESS:
+            lowered = self._pipe_member_call(rhs, left)
+            result = self.visit(lowered)
+            # Codegen emits this call: its member chain holds the resolution metadata.
+            node.metadata["pipe_member_call"] = lowered
+            original, analyzed = rhs, lowered
+            while True:
+                if (semantic_type := self.node_types.get(id(analyzed))) is not None:
+                    self.node_types[id(original)] = semantic_type
+                if not original.children or original.type == ASTType.CALL_EXPRESSION:
+                    break
+                original, analyzed = original.children[0], analyzed.children[0]
+            self._record_type(node, self._node_type(result))
+            return result
         lowered_rhs = self._replace_placeholder(rhs, left)
         result = self._safe_visit(lowered_rhs)
         if isinstance(result, ASTNode):
             self._copy_pipe_analysis(result, rhs)
         self._record_type(node, self._node_type(result))
         return result
+
+    def _pipe_member_call(self, member: ASTNode, value: ASTNode) -> ASTNode:
+        """Copy a `m.f` or `m.f(a)` stage as the call `m.f(value)` or `m.f(value, a)`."""
+        if member.type == ASTType.CLASS_MEMBER_ACCESS and member.children:
+            inner = self._pipe_member_call(member.children[0], value)
+            return ASTNode(member.type, member.value, [inner], member.token, dict(member.metadata))
+        arguments = member.children if member.type == ASTType.CALL_EXPRESSION else []
+        return ASTNode(ASTType.CALL_EXPRESSION, member.value, [value, *arguments], member.token, dict(member.metadata))
 
     def _copy_pipe_analysis(self, analyzed: ASTNode, original: ASTNode) -> None:
         if analyzed.metadata.get("implicit_conversion") and not original.metadata.get("implicit_conversion"):
