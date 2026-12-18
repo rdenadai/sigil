@@ -135,3 +135,49 @@ fn main() -> None:
         "true\ntrue\nfalse\nfalse\nfalse\nfalse\ntrue\ntrue\ntrue\ntrue\nfalse\nfalse\n"
         "true\ntrue\ntrue\nfalse\nfalse\ntrue\ntrue\nfalse\ntrue\n",
     )
+
+
+# Coverage: docs/examples/03-advanced/16-protocols.sl
+def test_protocol_values_compare_record_content_and_class_identity(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """protocol Named:
+    name: string
+
+record Person:
+    name: string
+    age: int32
+
+record Pet:
+    name: string
+
+class User:
+    name: string = ''
+    fn new(name: string) -> User:
+        self.name := name
+        return self
+
+fn main() -> None:
+    let a: Named = Person { name: `Ana`, age: 30 }
+    let b: Named = Person { name: 'Ana', age: 30 }
+    let c: Named = Person { name: 'Ana', age: 31 }
+    let d: Named = Pet { name: 'Ana' }
+    print(a == b)
+    print(a == c)
+    print(a == d)
+    print(a != d)
+    let user = User(`Bo`)
+    let e: Named = user
+    let f: Named = user
+    let g: Named = User('Bo')
+    print(e == f)
+    print(e == g)
+    print(e == a)
+    let items: list[Named] = [a, e]
+    print(b in items)
+    print(g in items)
+    let unique: set[Named] = {a, b, c, d}
+    print(len(unique))
+""",
+        "true\nfalse\nfalse\ntrue\ntrue\nfalse\nfalse\ntrue\nfalse\n3\n",
+    )
