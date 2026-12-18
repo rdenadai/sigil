@@ -153,6 +153,11 @@ records are hashable. Floating-point fields follow IEEE comparison, as record
 The same rule applies to every protocol value that holds a record. A protocol
 value that holds a class compares by identity, like class `==`.
 
+This changes protocol values that hold records. Before, `==` on them failed to
+compile, and sets, map keys and `in` compared the boxes by identity. Now they
+compare record content, so a set of protocol values keeps one copy of equal
+records.
+
 ### Type tests
 
 A type test on a row value (`value is Person`, or a `Person` type pattern in
