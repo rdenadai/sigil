@@ -66,7 +66,9 @@ def test_each_test_runs_in_its_own_process(tmp_path: Path) -> None:
     assert "hidden output" not in result.stdout
     failures = result.stdout[result.stdout.index("failures:") :]
     assert "shown output" in failures
-    assert "assertion failed: assert_eq(`a{1}`, 'a2')\n  --> mixed_test.sl:22:5\n  left:  a1\n  right: a2" in failures
+    # The compiler runs from the repository root and names a file by its path from there when it can.
+    shown = program.relative_to(ROOT) if program.is_relative_to(ROOT) else program
+    assert f"assertion failed: assert_eq(`a{{1}}`, 'a2')\n  --> {shown}:22:5\n  left:  a1\n  right: a2" in failures
     assert "killed by signal SIGABRT" in failures
     assert "killed by signal SIGILL" in failures
 
@@ -139,3 +141,15 @@ def test_project_tests_import_from_the_project_root(tmp_path: Path) -> None:
     result = run_tests(tmp_path, project / "tests")
     assert result.returncode == 0, result.stdout + result.stderr
     assert result.stdout.endswith("test doubles from the root ... ok\n\n1 passed, 0 failed\n")
+
+
+def test_same_file_names_in_two_folders_keep_their_own_binaries(tmp_path: Path) -> None:
+    for folder, expected in (("a", 1), ("b", 2)):
+        (tmp_path / "suite" / folder).mkdir(parents=True)
+        (tmp_path / "suite" / folder / "x_test.sl").write_text(f"test 'from {folder}':\n    assert_eq(1, {expected})\n")
+    result = run_tests(tmp_path, tmp_path / "suite")
+    assert result.returncode == 1
+    assert "test from a ... ok\n" in result.stdout
+    assert "test from b ... FAILED\n" in result.stdout
+    assert (tmp_path / "build/a/x_test.test").is_file()
+    assert (tmp_path / "build/b/x_test.test").is_file()

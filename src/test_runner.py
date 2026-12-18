@@ -67,10 +67,17 @@ def _validate_source(path: Path) -> str | None:
     return None
 
 
-def _build(path: Path, build_dir_arg: Path, *, optimize: bool) -> TestBinary | None:
+def _display(path: Path) -> str:
+    """Name a source by its path from the working directory, or by its absolute path outside it."""
+    absolute = path.absolute()
+    return absolute.relative_to(Path.cwd()).as_posix() if absolute.is_relative_to(Path.cwd()) else str(absolute)
+
+
+def _build(path: Path, base: Path, build_dir_arg: Path, *, optimize: bool) -> TestBinary | None:
     """Compile one file in test mode; print its diagnostics and return None when it does not compile."""
     from src import main
 
+    display = _display(path)
     source_dir = path.parent.resolve()
     source_path = source_dir / path.name
     try:
@@ -85,15 +92,17 @@ def _build(path: Path, build_dir_arg: Path, *, optimize: bool) -> TestBinary | N
     errors: list[BaseException] = []
     try:
         lines = source.splitlines()
-        ast = Parser(Lexer(filename=path.name, lines=lines).tokenize(), lines).parse()
+        ast = Parser(Lexer(filename=display, lines=lines).tokenize(), lines).parse()
         project = find_project(source_path)
         root = project.root if project is not None else None
-        graph = load_module_graph(source_path, ast, main.MAX_INPUT_BYTES, entry_size=len(source_bytes), root=root)
+        graph = load_module_graph(
+            source_path, ast, main.MAX_INPUT_BYTES, entry_size=len(source_bytes), root=root, entry_filename=display
+        )
         analyses = analyze_module_graph(graph)
     except* (SemanticError, TypeMismatchError, ParserError, SyntaxError) as group:
         errors.extend(group.exceptions)
     if errors:
-        sys.stderr.write(diagnostics.render_text(errors, file=path.name, source=source))
+        sys.stderr.write(diagnostics.render_text(errors, file=display, source=source))
         return None
     names = [str(node.value) for node in analyses[graph.root_name]["body"] if node.type == ASTType.TEST_DECLARATION]
 
@@ -110,9 +119,14 @@ def _build(path: Path, build_dir_arg: Path, *, optimize: bool) -> TestBinary | N
         print(f"Error: refusing to operate on symlinked build dir '{build_dir}'.", file=sys.stderr)
         return None
     build_dir = build_dir.resolve(strict=False)
-    build_dir.mkdir(parents=True, exist_ok=True)
+    # Every source shares an absolute build folder, so each source folder gets its own subfolder there.
+    artifact_dir = build_dir / path.parent.relative_to(base) if build_dir_arg.is_absolute() else build_dir
+    artifact_dir.mkdir(parents=True, exist_ok=True)
+    if artifact_dir.resolve() != artifact_dir:
+        print(f"Error: refusing to operate on symlinked build dir '{artifact_dir}'.", file=sys.stderr)
+        return None
     stem = f"{path.stem}.test"
-    artifacts = [build_dir / f"{stem}{suffix}" for suffix in (".ll", "_opt.ll", ".o", "")]
+    artifacts = [artifact_dir / f"{stem}{suffix}" for suffix in (".ll", "_opt.ll", ".o", "")]
     for artifact in artifacts:
         if artifact.is_symlink():
             print(f"Error: refusing to overwrite symlinked artifact '{artifact}'.", file=sys.stderr)
@@ -179,9 +193,10 @@ def run_tests(target: Path, build_dir: Path, *, name_filter: str | None, capture
         if (problem := _validate_source(source)) is not None:
             print(f"Error: {problem}", file=sys.stderr)
             return 1
+    base = target if target.is_dir() else target.parent
     binaries = []
     for source in sources:
-        binary = _build(source, build_dir, optimize=optimize)
+        binary = _build(source, base, build_dir, optimize=optimize)
         if binary is None:
             return 1
         binaries.append(binary)
