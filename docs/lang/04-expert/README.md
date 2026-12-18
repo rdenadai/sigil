@@ -15,7 +15,7 @@ designs that cannot be run yet.
 5. [Hot reload](05-hot-reload.md) - reserved
 6. [Macros](06-macros.md) - reserved
 7. [Iterators and lazy pipelines](07-iterators.md) - implemented
-8. [Generators and yield](08-generators.md) - reserved
+8. [Generators and yield](08-generators.md) - implemented
 
 Runnable and reserved examples are in
 [`docs/examples/04-expert/`](../../examples/04-expert/). Read each page's

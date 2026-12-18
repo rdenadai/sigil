@@ -84,6 +84,9 @@ type-oriented codes are:
 | `E0323` | Type test on a subject that is not a union or `Option` ([SEP-043](043-union-type-patterns.md)) |
 | `E0324` | Ambiguous union member pattern ([SEP-043](043-union-type-patterns.md)) |
 | `E0325` | Union with class members related by inheritance ([SEP-043](043-union-type-patterns.md)) |
+| `E0326` | `yield` outside a generator body, or a generator without an `Iterator[T]` return ([SEP-041](041-generators-and-yield.md)) |
+| `E0327` | Generator returns a value ([SEP-041](041-generators-and-yield.md)) |
+| `E0328` | Effect, blocking call, or `yield` inside a `handle` in a generator ([SEP-041](041-generators-and-yield.md)) |
 
 The first mention of a type is fully printed. Repeated long types may be
 abbreviated. Human-readable notes point to declaration sites when available,
@@ -146,6 +149,7 @@ Coded errors include:
 - E0305 for interpolating a class without `to_string()`.
 - E0306 and E0307 for builtin calls (`Ok`, `Err`, `len`, `range`, `abs`,
   `min`, `max`, builtin methods) and `super(...)` arguments.
+- E0326-E0328 for generator rules (SEP 041).
 
 Junction, effect, and other uncategorized errors keep the legacy `semantic`
 and `type-mismatch` codes, as this SEP allows. Deferred by design: E0301 waits
