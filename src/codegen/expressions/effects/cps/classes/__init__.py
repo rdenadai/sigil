@@ -74,6 +74,12 @@ class ClassCPSCodegenMixin(ConstructorCPSCodegenMixin):
             if index < len(names):
                 renamed[names[index]] = binding_name
         owner = self._analysis["symbols"].get(method.metadata.get("resolved_method_owner"))
+        if owner is None and method.metadata.get("receiver_class"):
+            # The analyzer names no owner for a class imported through its module.
+            receiver_class = self._class_symbol_by_name(method.metadata["receiver_class"])
+            owner_name = self._method_owner(method.metadata["receiver_class"], str(method.value))
+            if receiver_class is not None and owner_name is not None:
+                owner = self._class_mro_symbol(receiver_class, owner_name)
         method_symbol = (
             owner.methods.get(str(method.value)) if isinstance(owner, (ClassSymbol, ProtocolSymbol)) else None
         )
