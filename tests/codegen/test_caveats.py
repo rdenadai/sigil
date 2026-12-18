@@ -377,6 +377,20 @@ def test_codegen_for_range_function_form_three_args() -> None:
     assert "sigil.range" in ir_text
 
 
+def test_codegen_for_wildcard_binding() -> None:
+    """`_` bindings still get a type, so codegen accepts them (docs/examples/02-intermediate/09-ranges.sl)."""
+    ir_text = _generate(
+        """
+        fn main() -> None:
+            for _ in range(3):
+                print('x')
+            for _, x in [1, 2]:
+                print(x)
+        """
+    )
+    binding.parse_assembly(ir_text).verify()
+
+
 def test_codegen_for_list_iteration() -> None:
     ir_text = _generate(
         """
