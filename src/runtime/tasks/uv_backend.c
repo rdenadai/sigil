@@ -59,7 +59,9 @@ static void sleep_start(sigil_task *task, void *env) {
     if (uv_timer_init(sigil_uv_loop(), &timer->handle) != 0) abort();
     timer->handle.data = timer;
     request->timer = timer;
-    /* A zero timeout fires on the next loop turn instead of spinning. */
+    /* The loop clock is cached since the last poll; CPU work since then would shorten the sleep.
+     * A zero timeout fires on the next loop turn instead of spinning. */
+    uv_update_time(sigil_uv_loop());
     if (uv_timer_start(&timer->handle, timer_fired, request->milliseconds, 0) != 0) abort();
 }
 

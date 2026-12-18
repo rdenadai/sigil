@@ -96,10 +96,28 @@ static void *zero_main(void *env) {
     return boxed(turns > 0);
 }
 
+static void *busy_main(void *env) {
+    (void)env;
+    sigil_task *sleep = sigil_task_sleep(1);
+    void *result;
+    assert(sigil_task_await(sleep, &result) == 0);
+    sigil_task_release(sleep);
+    /* CPU work between sleeps leaves the loop clock stale. */
+    double busy = now_ms();
+    while (now_ms() - busy < 200) {
+    }
+    double started = now_ms();
+    sleep = sigil_task_sleep(50);
+    assert(sigil_task_await(sleep, &result) == 0);
+    sigil_task_release(sleep);
+    return boxed(now_ms() - started >= 45);
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2);
     if (strcmp(argv[1], "overlap") == 0) return run_main(overlap_main);
     if (strcmp(argv[1], "cancel") == 0) return run_main(cancel_main);
+    if (strcmp(argv[1], "busy") == 0) return run_main(busy_main);
     if (strcmp(argv[1], "zero") == 0) {
         run_main(zero_main);
         woke = 0;
@@ -133,3 +151,9 @@ def test_zero_sleep_wakes_on_the_next_loop_turn(sleep_binary: Path) -> None:
     result = run_binary(sleep_binary, "zero")
     assert result.returncode == 0, result.stderr
     assert result.stdout == "| done 1 env=0 results=1\n| done 1 env=0 results=2\n"
+
+
+def test_sleep_after_cpu_work_waits_its_full_duration(sleep_binary: Path) -> None:
+    result = run_binary(sleep_binary, "busy")
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "| done 1 env=0 results=1\n"
