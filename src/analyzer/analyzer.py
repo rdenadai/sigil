@@ -51,6 +51,7 @@ from src.analyzer.types import (
 )
 from src.parser.schema import ASTNode, ASTType
 from src.analyzer.destructuring import DestructuringAnalyzerMixin
+from src.analyzer.unions import UnionAnalyzerMixin
 
 DEFINITIONS = {
     ASTType.FUNCTION_DECLARATION,
@@ -69,6 +70,7 @@ CALLS = {
 
 
 class SemanticAnalyzer(
+    UnionAnalyzerMixin,
     DestructuringAnalyzerMixin,
     JunctionAnalyzerMixin,
     EffectsAnalyzerMixin,

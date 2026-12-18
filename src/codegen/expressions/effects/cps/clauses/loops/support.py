@@ -138,11 +138,7 @@ class ClauseLoopSupportCPSCodegenMixin:
                 or self._cps_clause_simple_destructuring(child)
                 or self._cps_clause_pure_binding(child)
                 or self._cps_clause_perform_binding_supported(child)
-                or child.type == ASTType.ASSIGNMENT_EXPRESSION
-                and child.children[0].type == ASTType.IDENTIFIER
-                and child.children[0].value in bound
-                and self._node_semantic_type(child.children[0]) == INT32
-                and self._handle_computation_is_pure(child.children[1])
+                or self._cps_clause_loop_assignment(child, bound)
                 for arm in arms
                 for child in arm.children
             )
@@ -162,6 +158,19 @@ class ClauseLoopSupportCPSCodegenMixin:
             statement.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}
             and statement.children
             and str(statement.value.name) not in self._locals
+            and statement.children[0].type == ASTType.RESUME_EXPRESSION
+            and (
+                self._cps_scalar_type(self._node_semantic_type(statement))
+                # The branch steps release what they bind; the other in-place path keeps only scalars.
+                or allow_nested_resume
+                and self._cps_supported_operation_result(self._node_semantic_type(statement))
+            )
+        ):
+            return self._handle_computation_is_pure(statement.children[0].children[0])
+        if (
+            statement.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}
+            and statement.children
+            and str(statement.value.name) not in self._locals
             and self._cps_scalar_type(self._node_semantic_type(statement))
             and self._cps_effectful_call(statement.children[0]) is not None
             and all(self._handle_computation_is_pure(child) for child in statement.children[0].children)
@@ -175,7 +184,9 @@ class ClauseLoopSupportCPSCodegenMixin:
         if statement.type == ASTType.ASSIGNMENT_EXPRESSION:
             return (
                 statement.children[0].type == ASTType.IDENTIFIER
-                and self._local_semantic_types.get(str(statement.children[0].value)) == INT32
+                and self._cps_supported_operation_result(
+                    self._local_semantic_types.get(str(statement.children[0].value))
+                )
                 and (allow_nested_resume or str(statement.children[0].value) not in shared_names)
                 and self._handle_computation_is_pure(statement.children[1])
             )
@@ -183,6 +194,10 @@ class ClauseLoopSupportCPSCodegenMixin:
             return self._node_semantic_type(statement) == NONE and self._handle_computation_is_pure(statement)
         if allow_control and statement.type in {ASTType.BREAK_STATEMENT, ASTType.CONTINUE_STATEMENT}:
             return True
+        if allow_nested_resume and self._cps_clause_returned_resume(statement):
+            return self._handle_computation_is_pure(statement.children[0].children[0])
+        if allow_nested_resume and self._cps_clause_pure_binding(statement):
+            return str(statement.value.name) not in self._locals
         if allow_control and statement.type == ASTType.CONDITIONAL_STATEMENT:
             arms = self._cps_conditional_arms(statement)
             return (
@@ -228,23 +243,16 @@ class ClauseLoopSupportCPSCodegenMixin:
         effect = self._effect_symbol(str(clause.metadata.get("resolved_effect", clause.value[0])))
         operation_type = effect.operations[clause.value[1]][1]
         if not any(
-            child.type in {ASTType.MATCH_STATEMENT, ASTType.RESUME_EXPRESSION} for child in statement.children
-        ) and any(self._cps_clause_perform_binding_supported(child) for child in statement.children):
-            return all(
-                self._cps_clause_perform_binding_supported(child)
-                or self._cps_clause_perform_statement_supported(child)
-                or self._cps_clause_pure_binding(child)
-                or self._cps_clause_simple_destructuring(child)
-                or child.type == ASTType.ASSIGNMENT_EXPRESSION
-                and child.children[0].type == ASTType.IDENTIFIER
-                and child.children[0].value in bound
-                and self._node_semantic_type(child.children[0]) == INT32
-                and self._handle_computation_is_pure(child.children[1])
-                or child.type in {ASTType.BREAK_STATEMENT, ASTType.CONTINUE_STATEMENT}
-                or child.type == ASTType.CALL_EXPRESSION
-                and self._handle_computation_is_pure(child)
-                for child in statement.children
-            )
+            child.type == ASTType.RESUME_EXPRESSION
+            or child.type == ASTType.MATCH_STATEMENT
+            and not self._cps_clause_arm_block_match(child)
+            for child in statement.children
+        ) and any(self._cps_clause_staged_performs(child) for child in statement.children):
+            if self._cps_clause_staged_steps_supported(statement.children, bound):
+                return True
+            # A branch that resumes after its perform takes the nested resume path below.
+            if not any(self._cps_clause_nested_resume(child) for child in statement.children):
+                return False
         if any(
             child.type == ASTType.MATCH_STATEMENT
             and any(self._cps_clause_guard_performs(arm) for arm in child.children)
@@ -270,11 +278,7 @@ class ClauseLoopSupportCPSCodegenMixin:
                     )
                     for arm in child.children
                 )
-                or child.type == ASTType.ASSIGNMENT_EXPRESSION
-                and child.children[0].type == ASTType.IDENTIFIER
-                and child.children[0].value in bound
-                and self._node_semantic_type(child.children[0]) == INT32
-                and self._handle_computation_is_pure(child.children[1])
+                or self._cps_clause_loop_assignment(child, bound)
                 or child.type == ASTType.CALL_EXPRESSION
                 and self._handle_computation_is_pure(child)
                 or self._cps_clause_pure_binding(child)
@@ -293,19 +297,20 @@ class ClauseLoopSupportCPSCodegenMixin:
             ):
                 return True
         first_resume = next(
-            (index for index, child in enumerate(statement.children) if child.type == ASTType.RESUME_EXPRESSION), None
+            (
+                index
+                for index, child in enumerate(statement.children)
+                if self._cps_clause_loop_resume(child) is not None
+            ),
+            None,
         )
         return first_resume is not None and all(
             child.type == ASTType.CALL_EXPRESSION
             and self._cps_supported_operation_result(self._node_semantic_type(child))
             and self._handle_computation_is_pure(child)
-            or child.type == ASTType.RESUME_EXPRESSION
-            and self._cps_clause_value_supported(child.children[0], operation_type)
-            or child.type == ASTType.ASSIGNMENT_EXPRESSION
-            and child.children[0].type == ASTType.IDENTIFIER
-            and child.children[0].value in bound
-            and self._node_semantic_type(child.children[0]) == INT32
-            and self._handle_computation_is_pure(child.children[1])
+            or (resumed := self._cps_clause_loop_resume(child)) is not None
+            and self._cps_clause_value_supported(resumed.children[0], operation_type)
+            or self._cps_clause_loop_assignment(child, bound)
             or self._cps_clause_perform_binding_supported(child)
             or child.type in {ASTType.BREAK_STATEMENT, ASTType.CONTINUE_STATEMENT}
             and index > first_resume
@@ -315,9 +320,88 @@ class ClauseLoopSupportCPSCodegenMixin:
             for index, child in enumerate(statement.children)
         )
 
+    def _cps_clause_arm_block_match(self, statement):
+        """Report a match whose arms each run a block, as a match value that performs becomes in a clause."""
+        return statement.type == ASTType.MATCH_STATEMENT and all(
+            arm.children[-1].metadata.get("cps_clause_arm") for arm in statement.children
+        )
+
+    def _cps_clause_staged_performs(self, statement):
+        """Report a loop body statement that binds a perform, directly or in a branch."""
+        if self._cps_clause_arm_block_match(statement):
+            return True
+        if statement.type != ASTType.CONDITIONAL_STATEMENT:
+            return self._cps_clause_perform_binding_supported(statement)
+        arms = self._cps_conditional_arms(statement)
+        return arms is not None and any(
+            self._cps_clause_staged_performs(child) or self._cps_clause_perform_statement_supported(child)
+            for arm in arms
+            for child in arm.children
+        )
+
+    def _cps_clause_staged_steps_supported(self, statements, bound):
+        """Report whether a staged loop body, or a branch in it, runs only steps the clause stage suspends in."""
+        bound = set(bound)
+        for child in statements:
+            if child.type == ASTType.CONDITIONAL_STATEMENT:
+                arms = self._cps_conditional_arms(child)
+                if (
+                    arms is None
+                    or self._node_semantic_type(arms[0].value) != BOOL
+                    or not self._handle_computation_is_pure(arms[0].value)
+                    or not all(self._cps_clause_staged_steps_supported(arm.children, bound) for arm in arms)
+                ):
+                    return False
+                continue
+            if self._cps_clause_arm_block_match(child):
+                if not self._cps_clause_staged_match_supported(child, bound):
+                    return False
+                continue
+            if not (
+                self._cps_clause_perform_binding_supported(child)
+                or self._cps_clause_perform_statement_supported(child)
+                or self._cps_clause_pure_binding(child)
+                or self._cps_clause_simple_destructuring(child)
+                or self._cps_clause_loop_assignment(child, bound)
+                or child.type in {ASTType.BREAK_STATEMENT, ASTType.CONTINUE_STATEMENT}
+                or child.type == ASTType.CALL_EXPRESSION
+                and self._handle_computation_is_pure(child)
+            ):
+                return False
+            if child.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}:
+                bound.add(child.value.name)
+        return True
+
+    def _cps_clause_staged_match_supported(self, statement, bound):
+        return (
+            self._cps_supported_operation_result(self._node_semantic_type(statement.value))
+            and self._handle_computation_is_pure(statement.value)
+            and all(
+                self._handle_computation_is_pure(arm.children[0])
+                and (
+                    len(arm.children) == 2
+                    or self._node_semantic_type(arm.children[1]) == BOOL
+                    and self._handle_computation_is_pure(arm.children[1])
+                )
+                and self._cps_clause_staged_steps_supported(
+                    arm.children[-1].children[0].children, bound | set(self._pattern_binding_names(arm.children[0]))
+                )
+                for arm in statement.children
+            )
+        )
+
+    def _cps_clause_returned_resume(self, statement):
+        return (
+            statement.type == ASTType.RETURN_STATEMENT
+            and bool(statement.children)
+            and statement.children[0].type == ASTType.RESUME_EXPRESSION
+        )
+
     def _cps_clause_nested_loop_step_supported(self, child, operation_type, bound):
-        if child.type == ASTType.RESUME_EXPRESSION:
-            return self._cps_clause_value_supported(child.children[0], operation_type)
+        if (resumed := self._cps_clause_loop_resume(child)) is not None:
+            return self._cps_clause_value_supported(resumed.children[0], operation_type)
+        if self._cps_clause_returned_resume(child):
+            return self._cps_clause_value_supported(child.children[0].children[0], operation_type)
         if child.type == ASTType.CONDITIONAL_STATEMENT:
             arms = self._cps_conditional_arms(child)
             return (
@@ -332,24 +416,46 @@ class ClauseLoopSupportCPSCodegenMixin:
             )
         return (
             child.type in {ASTType.BREAK_STATEMENT, ASTType.CONTINUE_STATEMENT}
+            or self._cps_clause_pure_binding(child)
             or self._cps_clause_perform_binding_supported(child)
             or self._cps_clause_perform_statement_supported(child)
-            or child.type == ASTType.ASSIGNMENT_EXPRESSION
-            and child.children[0].type == ASTType.IDENTIFIER
-            and child.children[0].value in bound
-            and self._node_semantic_type(child.children[0]) == INT32
-            and self._handle_computation_is_pure(child.children[1])
+            or self._cps_clause_loop_assignment(child, bound)
             or child.type == ASTType.CALL_EXPRESSION
             and self._node_semantic_type(child) == NONE
             and self._handle_computation_is_pure(child)
         )
+
+    def _cps_clause_loop_assignment(self, statement, bound):
+        """Report a pure assignment to a clause local that a loop body may run in place."""
+        return (
+            statement.type == ASTType.ASSIGNMENT_EXPRESSION
+            and statement.children[0].type == ASTType.IDENTIFIER
+            and statement.children[0].value in bound
+            and self._cps_supported_operation_result(self._node_semantic_type(statement.children[0]))
+            and self._handle_computation_is_pure(statement.children[1])
+        )
+
+    def _cps_clause_loop_resume(self, statement):
+        """Return the resume a loop body statement runs: a bare resume or the initializer of a scalar binding."""
+        if statement.type == ASTType.RESUME_EXPRESSION:
+            return statement
+        if (
+            statement.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}
+            and statement.children
+            and statement.children[0].type == ASTType.RESUME_EXPRESSION
+            and self._cps_supported_operation_result(self._node_semantic_type(statement))
+        ):
+            return statement.children[0]
+        return None
 
     def _cps_clause_nested_resume(self, statement):
         if statement.type != ASTType.CONDITIONAL_STATEMENT:
             return False
         arms = self._cps_conditional_arms(statement)
         return arms is not None and any(
-            child.type == ASTType.RESUME_EXPRESSION or self._cps_clause_nested_resume(child)
+            self._cps_clause_loop_resume(child) is not None
+            or self._cps_clause_returned_resume(child)
+            or self._cps_clause_nested_resume(child)
             for arm in arms
             for child in arm.children
         )
@@ -385,9 +491,12 @@ class ClauseLoopSupportCPSCodegenMixin:
                 dict(statement.metadata),
             )
             return self._cps_clause_loop_flow_supported(loop, clause, bound)
-        if not any(child.type in {ASTType.MATCH_STATEMENT, ASTType.RESUME_EXPRESSION} for child in body) and any(
-            self._cps_clause_perform_binding_supported(child) for child in body
-        ):
+        if not any(
+            child.type == ASTType.RESUME_EXPRESSION
+            or child.type == ASTType.MATCH_STATEMENT
+            and not self._cps_clause_arm_block_match(child)
+            for child in body
+        ) and any(self._cps_clause_staged_performs(child) for child in body):
             loop = ASTNode(ASTType.LOOP_STATEMENT, children=body)
             if self._cps_clause_pure_loop(
                 statement, operation_type, bound, allow_match=True
@@ -410,17 +519,18 @@ class ClauseLoopSupportCPSCodegenMixin:
             and all(self._cps_clause_nested_loop_step_supported(child, operation_type, bound) for child in body)
         ):
             return True
-        first_resume = next((i for i, child in enumerate(body) if child.type == ASTType.RESUME_EXPRESSION), None)
+        first_resume = next((i for i, child in enumerate(body) if self._cps_clause_loop_resume(child)), None)
         return (
             self._cps_clause_pure_loop(statement, operation_type, bound)
             and first_resume is not None
             and all(
                 child.type in {ASTType.CALL_EXPRESSION, ASTType.RESUME_EXPRESSION, ASTType.ASSIGNMENT_EXPRESSION}
+                or self._cps_clause_loop_resume(child) is not None
                 or self._cps_clause_perform_binding_supported(child)
+                or self._cps_clause_pure_binding(child)
                 or child.type in {ASTType.BREAK_STATEMENT, ASTType.CONTINUE_STATEMENT}
                 and index > first_resume
                 or child.type == ASTType.CONDITIONAL_STATEMENT
-                and index > first_resume
                 and self._cps_clause_loop_control_supported(child, bound)
                 for index, child in enumerate(body)
             )
@@ -456,14 +566,14 @@ class ClauseLoopSupportCPSCodegenMixin:
             and all(
                 body.type == ASTType.ASSIGNMENT_EXPRESSION
                 and body.children[0].type == ASTType.IDENTIFIER
-                and self._node_semantic_type(body.children[0]) == INT32
+                and self._cps_supported_operation_result(self._node_semantic_type(body.children[0]))
                 and self._handle_computation_is_pure(body.children[1])
                 or body.type == ASTType.CALL_EXPRESSION
                 and self._cps_supported_operation_result(self._node_semantic_type(body))
                 and self._handle_computation_is_pure(body)
                 or operation_type is not None
-                and body.type == ASTType.RESUME_EXPRESSION
-                and self._cps_clause_value_supported(body.children[0], operation_type)
+                and (resumed := self._cps_clause_loop_resume(body)) is not None
+                and self._cps_clause_value_supported(resumed.children[0], operation_type)
                 or self._cps_clause_perform_binding_supported(body)
                 or body.type in {ASTType.BREAK_STATEMENT, ASTType.CONTINUE_STATEMENT}
                 or body.type == ASTType.CONDITIONAL_STATEMENT
@@ -471,8 +581,7 @@ class ClauseLoopSupportCPSCodegenMixin:
                 and body.type == ASTType.MATCH_STATEMENT
                 or allow_match
                 and self._cps_clause_perform_statement_supported(body)
-                or allow_match
-                and self._cps_clause_pure_binding(body)
+                or self._cps_clause_pure_binding(body)
                 or allow_match
                 and self._cps_clause_simple_destructuring(body)
                 for body in statement.children[len(statement.value) + 1 :]

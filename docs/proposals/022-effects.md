@@ -1,15 +1,15 @@
 ---
 sep: 022
-status: partial
+status: implemented
 proposed: 2026-09-11
 approved: 2026-10-08
-implemented:
+implemented: 2026-12-17
 superseded-by:
 ---
 # Algebraic Effects
 
-> **Status:** partial implementation; synchronous handlers run natively with
-> multi-shot ownership coverage, but lowering is not yet general.
+> **Status:** implemented; synchronous handlers run natively with multi-shot
+> ownership coverage.
 
 ## Overview
 
@@ -107,6 +107,11 @@ resumes through a `finally`, that `finally` therefore runs three times: once
 per clone and once for the abandoned original. It sees shared heap state as
 left by earlier branches. `abort` is terminal and discards the original plus
 any still-active clones, running each frame's due cleanup exactly once.
+This is the intended contract when a clause aborts after an outer clause has
+already resumed: `finally` runs once per continuation copy. A resumed clone
+that completed ran it when it completed; the abort runs it for each clone
+still active and for the original frame.
+[`20-effects.sl`](../examples/04-expert/20-effects.sl) shows the order.
 
 Synchronous `finally` cleanup cannot suspend. A direct `perform` or a call
 whose effective effects include a user-declared effect is rejected in a
@@ -217,6 +222,13 @@ the C3 constructor chain to evaluate a parent's default. Derived construction
 cannot hide `Blocking` from an inherited default; a supplied argument does not
 evaluate that default (SEP-007/012).
 
+Defaults belong to the function declaration, not to the `Callable` type. A
+call through a callable binding that may be reassigned must therefore pass
+every argument, and the compiler rejects omitted defaults there by design. The
+same holds for a qualified write on an imported callable member and for an
+immutable alias of a reassigned binding. This keeps the immediate effects of
+omitted defaults visible and never runs a stale target's defaults.
+
 Class field initializers selected for the concrete layout after C3 and field
 redeclarations run before the `new` body. Construction carries only those
 initializers' effective effects: a replaced or removed inherited initializer
@@ -272,33 +284,40 @@ including generic protocol witnesses. Synchronous `try/catch` inside a loop in
 One-shot frame park/wake hooks are available for
 SEP-023. A `try/catch` around a performed `Result` in an effectful function
 is covered by [`20b-effects-result-catch.sl`](../examples/04-expert/20b-effects-result-catch.sl).
-Lowering still selects supported AST shapes rather than covering every valid
-synchronous computation. The synchronous effects gate covers types with a
-supported clone-safe native value ABI. Handler-clause loops whose body resumes
-synchronously run iteratively, so long loops do not exhaust the native stack.
-A handler keeps its pending resumes on the heap, so a long loop may use
-`finally`, call other functions, forward operations, and suspend without
-exhausting the native stack. Two forms still keep native frames: a clause loop
-that resumes while the computation itself loops, and long runs of iterations
-that do not perform. The last one completes 50,000 iterations with the default
-8 MiB stack but overflows at 200,000. The
-[stack-bounded dispatch plan](../plans/2026-12-15-effects-stack-bounded-dispatch.md)
-continues that work. A request that the clause has finished with, because it
+The synchronous effects gate covers types with a supported clone-safe native
+value ABI; a value type without one is rejected at compile time. A clause may use the value of a `resume`
+inside a larger expression, such as `total := total + resume k`, a call
+argument, a condition, or a string template, and a clause loop may bind or
+assign `resume` values of any type with a clone-safe layout, also inside the
+arms of a branch, and may return a `resume` from a branch. A handler keeps its pending resumes on the heap, so a long loop may
+use `finally`, call other functions, forward operations, and suspend without
+exhausting the native stack. Iterations of an effectful loop that do not
+perform run in place, so 200,000 quiet iterations complete. A clause loop that
+resumes while the computation itself loops also waits on the heap, whether the
+resume is at the top level of its body, inside a branch, or in a loop whose
+condition calls an effectful function; see the
+[stack-bounded dispatch plan](../plans/2026-12-15-effects-stack-bounded-dispatch.md).
+A `perform` may appear in a ternary branch, a string template interpolation,
+either operand of `and` and `or`, and a loop condition, with the usual
+evaluation order and short-circuiting. Effectful loops may iterate lists of
+tuples or records, a `handle` may be an operand inside an effectful function,
+an effectful local lambda body may perform anywhere in its expression, and
+clause locals may wrap a record or class in an `Option`.
+Operation arguments and results may be unions of any members with a native
+union layout: scalars, `complex`, `string`, collections, records, generic
+records, tuples, options, and classes. These unions pass through `perform`,
+`resume`, `return`, and `abort`, clause locals and branches, effectful loops
+over lists of them, clause loops, and multi-shot clones. A request that the clause has finished with, because it
 returned a `resume`, runs its `finally` when its resume completes or when the
 handler suspends to an outer handler, whichever comes first. A clause with code
 left to run keeps its request until that code completes.
-Calls through mutable callable bindings
-that may be reassigned currently require explicit arguments: the compiler
-conservatively rejects omitted defaults rather than using a stale target's
-defaults. The same rule applies to qualified writes on imported callable
-members and to immutable aliases of a reassigned binding. Selected operations
-and returns support `complex` and unions, including selected nested `Option`,
+Calls through callable bindings that may be reassigned require explicit
+arguments by design, because defaults belong to the declaration and not to the
+`Callable` type; see Semantics. Operations
+and returns support `complex` and unions, including nested `Option`,
 `Result`, tuple, and record payloads, using clone-safe CPS representations.
-Other combinations remain unsupported; see the coverage limits in
-[SEP-033](033-surface-ergonomics.md#partial-effect-integration). A failing iterator inside a handler clause
+A failing iterator inside a handler clause
 releases the values owned by that clause before the error propagates. Async Task integration belongs to SEP-023.
-Keep this SEP partial until the remaining synchronous shapes have native
-coverage.
 
 ## Edge Cases
 

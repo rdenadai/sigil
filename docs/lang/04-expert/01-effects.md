@@ -1,11 +1,12 @@
 # Algebraic Effects
 
-**Availability: partial.** [SEP-022](../../proposals/022-effects.md) defines
-the accepted design. Synchronous handlers run natively with multi-shot and
-ownership coverage; lowering still rejects some valid compositions. Async Task
-integration is specified in [SEP-023](../../proposals/023-async-await.md).
-Selected `complex` and union operation values are clone-safe, including some
-nested forms; see the [SEP-033 coverage notes](../../proposals/033-surface-ergonomics.md#partial-effect-integration).
+**Availability: implemented.** [SEP-022](../../proposals/022-effects.md)
+defines the design. Synchronous handlers run natively with multi-shot and
+ownership coverage. Operation values may be `complex` or unions of any members,
+including records, tuples, options, and classes. Async Task integration is
+specified in [SEP-023](../../proposals/023-async-await.md). A call through a
+callable binding that may be reassigned must pass every argument: defaults
+belong to the function declaration, not to the `Callable` type.
 
 Use an effect when one function should describe an operation and its caller
 should decide how to provide it. A greeting can request a name without
@@ -50,12 +51,36 @@ A handler can also `abort` the handled computation with a compatible value
 instead of resuming it. Synchronous continuations are multi-shot: a handler
 can resume the same operation more than once, cloning suspended locals while
 sharing heap objects. The handler stays active during each resumed branch.
+A clause can use the value a `resume` returns, also inside a larger
+expression or a loop, for example to keep the best result of several resumed
+branches.
 See [`20-effects.sl`](../../examples/04-expert/20-effects.sl) for abort and
 multi-shot examples, and
 [`20b-effects-result-catch.sl`](../../examples/04-expert/20b-effects-result-catch.sl)
 for interaction with `Result` recovery.
 
 Each completed clone and the discarded original run their due `finally` once.
+This also holds when a clause aborts after an outer clause has resumed more
+than once: `finally` runs once per continuation copy. Below, `guarded` prints
+its cleanup line in a `finally`, and `Limit.check` is performed only when the
+picked value is 2. The first resumed branch completes and prints the line.
+The second branch reaches `Limit.check`, whose clause aborts; the abort
+discards that branch and the original frame, and each prints the line too. The
+line appears three times, then `-2`:
+
+```sigil
+let stopped: int32 = handle guarded():
+    effect Choice.pick():
+        let first: int32 = resume 1
+        let second: int32 = resume 2
+        return first + second
+    effect Limit.check(value) => abort -value
+print(stopped)
+```
+
+The full program is in
+[`20-effects.sl`](../../examples/04-expert/20-effects.sl).
+
 Cleanup cannot `perform` or call a function with user effects; pure calls such
 as `print()` remain valid.
 In synchronous code, `input()` and helpers carrying only `Blocking` may run in

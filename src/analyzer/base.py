@@ -222,7 +222,11 @@ class AnalyzerBase(NodeVisitor):
                 semantic_type.value, seen_records
             )
         if isinstance(semantic_type, UnionType):
-            return any(self._contains_complex_value(member, seen_records) for member in semantic_type.members)
+            # A union stores a complex member inline by value, so only nested complex values count.
+            return any(
+                member != COMPLEX and self._contains_complex_value(member, seen_records)
+                for member in semantic_type.members
+            )
         record_type = (
             semantic_type.base
             if isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, RecordType)
@@ -250,6 +254,17 @@ class AnalyzerBase(NodeVisitor):
             finally:
                 seen_records.remove(record_type.name)
         return False
+
+    def _reject_none_union_member(self, semantic_type: SemanticType, node: ASTNode | None) -> None:
+        """Reject a union with a None member; Option already expresses an absent value."""
+        if isinstance(semantic_type, UnionType) and NONE in semantic_type.members:
+            self._raise_error(
+                f"Union cannot include None: {semantic_type}",
+                node,
+                TypeMismatchError,
+                code="E0300",
+                help="Use Option[...] for a value that may be absent",
+            )
 
     def _reject_complex_collection_element(self, semantic_type: SemanticType, node: ASTNode) -> None:
         if self._contains_complex_value(semantic_type):
@@ -668,6 +683,7 @@ class AnalyzerBase(NodeVisitor):
         if name == "entry" and len(args) == 2:
             return EntryType(args[0], args[1])
         if name == "union":
+            self._reject_none_union_member(UnionType(args), node)
             return UnionType(args)
         if name == "callable" and len(args) >= 1:
             self._validate_effect_names(node, tuple(node.metadata.get("effects", ())))

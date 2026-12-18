@@ -198,7 +198,8 @@ class ScalarTypeOpsCodegenMixin:
         if isinstance(semantic_type, TupleType):
             return any(self._type_ops_contains_complex(item) for item in semantic_type.elements)
         if isinstance(semantic_type, UnionType):
-            return any(self._type_ops_contains_complex(item) for item in semantic_type.members)
+            # A complex member is stored inline by value, so only nested complex pointers count.
+            return any(item != COMPLEX and self._type_ops_contains_complex(item) for item in semantic_type.members)
         if isinstance(semantic_type, RecordType) or (
             isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, RecordType)
         ):

@@ -1,0 +1,591 @@
+"""Union members that are records, tuples, options, and classes, for docs/examples/03-advanced/15e-union-members.sl."""
+
+from pathlib import Path
+
+import pytest
+
+from tests.e2e.native_harness import E2E_SKIP, run_with_asan
+
+pytestmark = [pytest.mark.e2e, E2E_SKIP]
+
+DECLARATIONS = """record Point:
+    x: int32
+    name: string
+
+class Counter:
+    count: int32
+
+    fn new(count: int32):
+        self.count = count
+
+fn make(n: int32) -> (Union[int32, Point]):
+    if n > 0:
+        return Point { x: n, name: `p{n}` }
+    return n
+
+fn keep(value: Union[int32, Point]) -> (Union[int32, Point]):
+    return value
+
+"""
+
+
+def test_record_member_survives_copies_reassignment_and_calls(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        DECLARATIONS
+        + """fn main() -> None:
+    let a: Union[int32, Point] = Point { x: 1, name: `one` }
+    let b = make(2)
+    let copy = a
+    a := b
+    a := keep(a)
+    b := 5
+    for i in 0..3:
+        a := make(i)
+        a := Point { x: i, name: `loop{i}` }
+    let expected: Union[int32, Point] = Point { x: 1, name: `one` }
+    let last: Union[int32, Point] = Point { x: 2, name: 'loop2' }
+    print(a == last)
+    print(copy == expected)
+    print(keep(make(-1)) == make(-1))
+    print(make(3) != make(4))
+""",
+        "true\ntrue\ntrue\ntrue\n",
+    )
+
+
+def test_tuple_member_holds_managed_elements(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """fn main() -> None:
+    let items: list[int32] = [1, 2]
+    let value: Union[string, tuple[int32, string, list[int32]]] = (1, `t{1}`, items)
+    let copy = value
+    value := `s{2}`
+    value := (3, `t{3}`, [3])
+    items.append(3)
+    let expected: Union[string, tuple[int32, string, list[int32]]] = (1, 't1', [1, 2])
+    print(copy == expected)
+    let widened: Union[string, tuple[int64, string]] = (4, `w`)
+    let same: Union[string, tuple[int64, string]] = (4, 'w')
+    print(widened == same)
+""",
+        "true\ntrue\n",
+    )
+
+
+def test_option_member_accepts_values_and_none(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        DECLARATIONS
+        + """fn main() -> None:
+    let text: Union[int32, Option[string]] = `o{1}`
+    let point: Union[int32, Option[Point]] = Point { x: 1, name: `m` }
+    let copy = point
+    point := None
+    let empty: Union[int32, Option[Point]] = None
+    print(point == empty)
+    point := 4
+    text := None
+    text := `again`
+    let expected: Union[int32, Option[Point]] = Point { x: 1, name: 'm' }
+    let again: Union[int32, Option[string]] = 'again'
+    print(copy == expected)
+    print(text == again)
+""",
+        "true\ntrue\ntrue\n",
+    )
+
+
+def test_class_member_shares_the_instance(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        DECLARATIONS
+        + """fn holder() -> (Union[string, Counter]):
+    return Counter(9)
+
+fn main() -> None:
+    let counter = Counter(1)
+    let first: Union[int32, Counter] = counter
+    let second: Union[int32, Counter] = counter
+    let other: Union[int32, Counter] = Counter(1)
+    print(first == second)
+    print(first == other)
+    first := 3
+    second := Counter(2)
+    let nested: Union[int32, Option[Counter]] = counter
+    let pair: Union[int32, tuple[int32, Counter]] = (1, counter)
+    nested := 4
+    let owned = holder()
+    owned := `text`
+    print(counter.count)
+""",
+        "true\nfalse\n1\n",
+    )
+
+
+def test_members_in_collections_hash_and_release(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        DECLARATIONS
+        + """fn main() -> None:
+    let a = make(1)
+    let items: list[Union[int32, Point]] = [a, make(2), make(-1)]
+    items.append(make(6))
+    print(len(items))
+    let unique: set[Union[int32, Point]] = {a, make(1), make(-1), make(-1), make(2)}
+    print(len(unique))
+    let names: map[Union[int32, Point], string] = {make(2): `two`}
+    names.set(make(-3), `minus`)
+    print(names.get(make(2), `none`))
+    print(names.get(make(9), `none`))
+    let values: map[string, Union[int32, Point]] = {`k`: Point { x: 1, name: `k` }}
+    values.set(`k`, 3)
+    values.set(`j`, make(4))
+    print(len(values))
+    let mixed: list[Union[string, Counter]] = [Counter(1), `x`]
+    for item in mixed:
+        let copy = item
+        print(copy == item)
+""",
+        "4\n3\ntwo\nnone\n2\ntrue\ntrue\n",
+    )
+
+
+def test_member_returns_early_from_a_loop(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        DECLARATIONS
+        + """fn find(values: list[int32], target: int32) -> (Union[string, Point]):
+    let marker: Union[string, Point] = `start`
+    for value in values:
+        marker := Point { x: value, name: `v{value}` }
+        if value == target:
+            return marker
+    return `missing`
+
+fn first(values: list[Union[int32, Point]]) -> (Union[int32, Point]):
+    for value in values:
+        return value
+    return 0
+
+fn main() -> None:
+    print(find([1, 2, 3], 2) == find([2], 2))
+    print(find([1], 5) == find([], 5))
+    print(first([make(2), make(3)]) == make(2))
+""",
+        "true\ntrue\ntrue\n",
+    )
+
+
+def test_members_inside_class_fields_options_and_tuples(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        DECLARATIONS
+        + """class Holder:
+    value: Union[int32, Point]
+
+    fn new(value: Union[int32, Point]):
+        self.value = value
+
+fn main() -> None:
+    let holder = Holder(Point { x: 7, name: `h` })
+    holder.value := 8
+    holder.value := make(9)
+    print(holder.value == make(9))
+    let pair: tuple[Union[int32, Point], string] = (make(1), `q`)
+    let (member, label) = pair
+    print(member == make(1))
+    let present: Option[Union[int32, Point]] = make(2)
+    print((present ?? make(3)) == make(2))
+    let absent: Option[Union[int32, Point]] = None
+    print((absent ?? make(3)) == make(3))
+""",
+        "true\ntrue\ntrue\ntrue\n",
+    )
+
+
+@pytest.mark.parametrize(
+    ("handler", "expected"), [("let first = resume value\n            return first", "1\n"), ("abort 0", "0\n")]
+)
+def test_class_member_operation_result_survives_resume_and_abort(tmp_path: Path, handler: str, expected: str) -> None:
+    # Effect coverage for docs/examples/04-expert/20-effects.sl.
+    run_with_asan(
+        tmp_path,
+        DECLARATIONS
+        + """effect Choice:
+    fn pick() -> Union[int32, Counter]:
+        ...
+
+fn consume(value: Union[int32, Counter]) -> int32:
+    return 1
+
+fn choose() -> int32 & {Choice}:
+    let selected: Union[int32, Counter] = perform Choice.pick()
+    return consume(selected)
+
+fn main() -> None:
+    let value: Union[int32, Counter] = Counter(1)
+    let result: int32 = handle choose():
+        effect Choice.pick():
+            HANDLER
+    print(result)
+""".replace("HANDLER", handler),
+        expected,
+    )
+
+
+def test_subclass_instance_enters_base_class_member(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """class Base:
+    count: int32
+
+    fn new(count: int32):
+        self.count = count
+
+class Child(Base):
+    fn new(count: int32):
+        super(count)
+
+fn main() -> None:
+    let child = Child(1)
+    let first: Union[int32, Base] = child
+    let second: Union[int32, Base] = child
+    let other: Union[int32, Base] = Child(2)
+    print(first == second)
+    print(first == other)
+""",
+        "true\nfalse\n",
+    )
+
+
+def test_record_field_copies_and_freezes_the_active_member(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        DECLARATIONS
+        + """record Shape:
+    at: Union[int32, Point]
+    tag: Union[string, tuple[int32, list[int32]], Option[Point]]
+
+fn main() -> None:
+    let items: list[int32] = [1, 2]
+    let at: Union[int32, Point] = Point { x: 1, name: `n` }
+    let shape = Shape { at: at, tag: (1, items) }
+    items.append(3)
+    let other = Shape { at: make(2), tag: Point { x: 3, name: `o` } }
+    let plain = Shape { at: 4, tag: `t` }
+    print(shape == Shape { at: at, tag: (1, [1, 2]) })
+    print(other == plain)
+    let moved = Shape { ...other, at: 5 }
+    print(moved.tag == other.tag)
+    let shapes: list[Shape] = [shape, other, plain, moved]
+    print(len(shapes))
+""",
+        "true\nfalse\ntrue\n4\n",
+    )
+
+
+def test_narrow_union_converts_to_a_wider_union(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        DECLARATIONS
+        + """fn widen(value: Union[int32, string, Point]) -> (Union[int32, string, Point]):
+    return value
+
+fn narrow(n: int32) -> (Union[int32, string, Point]):
+    return make(n)
+
+record Shape:
+    at: Union[int32, string, Point]
+
+class Holder:
+    value: Union[int32, string, Point]
+
+    fn new(value: Union[int32, string, Point]):
+        self.value = value
+
+fn main() -> None:
+    let text: Union[int32, string] = `t{1}`
+    let wide_text: Union[int32, string, bool] = text
+    let same_text: Union[int32, string, bool] = 't1'
+    print(wide_text == same_text)
+    let point = make(1)
+    let wide: Union[int32, string, Point] = point
+    let copy = wide
+    wide := make(-2)
+    wide := point
+    print(widen(point) == copy)
+    print(narrow(2) == widen(make(2)))
+    let shapes = [Shape { at: point }, Shape { at: make(2) }]
+    let holder = Holder(make(3))
+    let items: list[Union[int32, string, Point]] = []
+    items.append(point)
+    items.append(make(4))
+    let named: map[string, Union[int32, string, Point]] = {}
+    named.set(`a`, point)
+    named.set(`b`, make(5))
+    print(len(shapes) + len(items) + len(named))
+""",
+        "true\ntrue\ntrue\n6\n",
+    )
+
+
+def test_class_fields_and_containers_accept_a_narrower_union(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        DECLARATIONS
+        + """fn narrow(n: int32) -> (Union[int32, string]):
+    if n > 0:
+        return `n{n}`
+    return n
+
+record Shape:
+    at: Union[int32, string, Point]
+
+class Holder:
+    value: Union[int32, string, Point]
+    other: Union[bool, int32, string] = true
+
+    fn new(value: Union[int32, string, Point]):
+        let small = narrow(0)
+        self.value = small
+        self.other := narrow(1)
+
+    fn update(self, value: Union[int32, string]) -> None:
+        self.value := value
+
+fn main() -> None:
+    let n = narrow(1)
+    let h = Holder(n)
+    h.value := narrow(2)
+    h.other := n
+    h.update(narrow(3))
+    h.update(n)
+    let items: list[Union[int32, string, Point]] = [n]
+    items.set(0, narrow(3))
+    let named: map[string, Union[int32, string, Point]] = {}
+    named.set('a', n)
+    let s = Shape { at: n }
+    let t = Shape { ...s, at: narrow(5) }
+    let w: Union[int32, string, Point] = 0
+    w := n
+    w := narrow(6)
+    let same: Union[int32, string, Point] = 'n1'
+    print(h.value == same)
+    let other: Union[bool, int32, string] = 'n1'
+    print(h.other == other)
+    print(t.at != s.at)
+    print(len(items) + len(named))
+""",
+        "true\ntrue\ntrue\n2\n",
+    )
+
+
+def test_generic_class_and_record_members(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """class Stack[T]:
+    items: list[T]
+
+    fn new(items: list[T]):
+        self.items = items
+
+record Box[T]:
+    item: T
+
+fn main() -> None:
+    let stack = Stack[string]([`a`])
+    let first: Union[int32, Stack[string]] = stack
+    let second: Union[int32, Stack[string]] = stack
+    print(first == second)
+    let boxed: Union[string, Box[string]] = Box { item: `b` }
+    let same: Union[string, Box[string]] = Box { item: 'b' }
+    print(boxed == same)
+""",
+        "true\ntrue\n",
+    )
+
+
+def test_union_compares_with_member_values(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        DECLARATIONS
+        + """fn word(n: int32) -> (Union[int32, string]):
+    if n > 0:
+        return `s{n}`
+    return n
+
+fn main() -> None:
+    let u: Union[int32, string] = 3
+    let s: Union[int32, string] = `s{1}`
+    let text = `s{1}`
+    print(u == 3)
+    print(3 == u)
+    print(u != 3)
+    print(3 != u)
+    print(u == 4)
+    print(u == 's1')
+    print(s == text)
+    print(text != s)
+    print(word(1) == `s{1}`)
+    print(`s{2}` != word(2))
+    print(word(0) == 0)
+    let big: Union[int64, string] = 3
+    print(big == 3)
+    let p: Union[int32, Point] = Point { x: 1, name: `p` }
+    print(p == Point { x: 1, name: 'p' })
+    print(Point { x: 2, name: 'p' } == p)
+    let wide: Union[bool, int32, string] = 3
+    print(wide == u)
+    print(s != wide)
+    let counter = Counter(1)
+    let held: Union[int32, Counter] = counter
+    let pair: Union[int32, tuple[int32, string]] = (1, `a`)
+    let maybe: Union[string, Option[int32]] = None
+    print(held == counter and pair == (1, 'a') and maybe == None)
+""",
+        "true\ntrue\nfalse\nfalse\nfalse\nfalse\ntrue\nfalse\ntrue\nfalse\ntrue\ntrue\ntrue\nfalse\ntrue\ntrue\ntrue\n",
+    )
+
+
+def test_union_collections_find_member_values(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """fn main() -> None:
+    let items: list[Union[int32, string]] = [1, `two`]
+    let keys: set[Union[int32, string]] = {1, `k`}
+    let named: map[string, Union[int32, string]] = {'a': 1}
+    let wide: list[Union[bool, int32, string]] = [true, `two`]
+    let narrow: Union[int32, string] = `two`
+    print(1 in items)
+    print(`two` in items)
+    print('three' not in items)
+    print(`k` in keys)
+    print(1 in named)
+    print(narrow in wide)
+""",
+        "true\ntrue\ntrue\ntrue\ntrue\ntrue\n",
+    )
+
+
+def test_mixed_literals_widen_members_and_unions(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """fn main() -> None:
+    let u: Union[int32, string] = `a{1}`
+    let w: Union[bool, int32] = true
+    let inferred = [3, `b{2}`, true]
+    let declared: list[Union[bool, int32, string]] = [u, 3, true]
+    let mixed = [u, w]
+    let wide: list[Union[bool, float64, int32, string]] = [u, 3]
+    let keys = {u, w, `a{1}`}
+    let named = {u: w, 'k': 3}
+    let nested: Union[int32, Union[string, bool]] = u
+    let flat: Union[bool, int32, string] = nested
+    print(len(inferred) + len(declared) + len(mixed) + len(wide))
+    print(len(keys))
+    print(len(named))
+    print(declared.get(0) == mixed.get(0))
+    print(flat == `a{1}` and nested == flat)
+""",
+        "10\n2\n2\ntrue\ntrue\n",
+    )
+
+
+def test_union_annotations_without_parentheses(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """record Tagged:
+    at: Union[int32, string]
+
+class Box:
+    value: Union[int32, string]
+
+    fn new(value: Union[int32, string]):
+        self.value = value
+
+    fn get(self) -> Union[int32, string]:
+        return self.value
+
+protocol Named:
+    fn name(self) -> Union[int32, string]
+
+fn pick(x: int32) -> Union[int32, string]:
+    if x > 0:
+        return `p{x}`
+    return x
+
+fn same[T](x: T) -> Union[T, string]:
+    return x
+
+fn main() -> None:
+    let echo = lambda x: Union[int32, string] -> Union[int32, string] => x
+    let items: list[Union[int32, string]] = [pick(1), pick(0)]
+    print(pick(1) == 'p1')
+    print(Box(pick(2)).get() == 'p2')
+    print(same[int32](3) == 3)
+    print(echo(4) == 4)
+    print(Tagged { at: pick(5) }.at == pick(5))
+    print(len(items))
+""",
+        "true\ntrue\ntrue\ntrue\ntrue\n2\n",
+    )
+
+
+def test_generic_record_specialized_only_as_a_union_member(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """record Box[T]:
+    item: T
+
+record Pair[T]:
+    left: T
+
+fn main() -> None:
+    let u: Union[int32, Box[string]] = 1
+    let v: Union[int32, Box[string]] = 1
+    print(u == v)
+    let maybe: Option[Union[int32, Pair[int64]]] = None
+    print(maybe is None)
+""",
+        "true\ntrue\n",
+    )
+
+
+def test_subclass_with_own_fields_converts_to_base_and_unions(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """class Base:
+    id: int32
+
+    fn new(id: int32):
+        self.id = id
+
+class Derived(Base):
+    name: string = `d`
+
+    fn new(id: int32):
+        super(id)
+
+class Holder:
+    item: Base
+
+    fn new(item: Base):
+        self.item = item
+
+fn up(d: Derived) -> Base:
+    return d
+
+fn main() -> None:
+    let d = Derived(3)
+    let base: Base = d
+    let h = Holder(d)
+    h.item := Derived(4)
+    let items: list[Base] = [d, Base(1)]
+    let v: Union[int32, Base] = d
+    print(base.id + h.item.id + up(d).id + len(items))
+    print(v == v)
+""",
+        "12\ntrue\n",
+    )

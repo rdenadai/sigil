@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, cast
 from llvmlite import ir  # type: ignore[import-untyped]
 
 from src.analyzer.expressions.comparisons import SPECIAL_COMPARISONS
-from src.codegen.expressions.comparisons import emit_membership_or_identity
+from src.codegen.expressions.comparisons import emit_membership_or_identity, emit_owned_equality
 from src.analyzer.types import (
     BOOL,
     BYTE,
@@ -19,6 +19,8 @@ from src.analyzer.types import (
     OptionType,
     ResultType,
     STRING,
+    RecordType,
+    TupleType,
 )
 from src.parser.schema import ASTNode, ASTType
 
@@ -27,10 +29,22 @@ if TYPE_CHECKING:
     from src.codegen.expressions.core import CoreCodegenMixin
 
 
+def _owned_equality_type(kind: object) -> bool:
+    """Report values whose equality operands are owned and released by the comparison itself."""
+    return isinstance(kind, (TupleType, RecordType, ClassType, OptionType)) or (
+        isinstance(kind, GenericType) and isinstance(kind.base, (RecordType, ClassType))
+    )
+
+
 def emit_logical(codegen: CoreCodegenMixin, node: ASTNode) -> ir.Value:
     operator = (node.value.value if hasattr(node.value, "value") else str(node.value)).lower()
     if operator in SPECIAL_COMPARISONS:
         return emit_membership_or_identity(cast("CodeGenerator", codegen), node, operator)
+    if operator in {"==", "!="} and all(
+        _owned_equality_type(codegen._substitute_type(codegen._node_semantic_type(child), codegen._type_substitutions))  # type: ignore[attr-defined]
+        for child in node.children
+    ):
+        return emit_owned_equality(cast("CodeGenerator", codegen), node, operator)
     left = codegen._emit_expression(node.children[0])
     if node.children[0].type == ASTType.STRING_LITERAL:
         codegen._track_expression_temporary(left, STRING)  # type: ignore[attr-defined]

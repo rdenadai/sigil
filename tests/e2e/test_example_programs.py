@@ -76,13 +76,18 @@ EXPECTED_OUTPUTS = {
     ),
     "02-intermediate/08f-set-methods.sl": "true\nfalse\ntrue\nfalse\n{sigil, runtime}\n0\n",
     "02-intermediate/08g-map-methods.sl": "true\n3\n20\n0\n[ana, caio]\n[10, 30]\n{}\n",
-    "02-intermediate/08-collections.sl": "[2, 3, 5, 7]\n[10, 20, 30]\n[10, 20]\n",
+    "02-intermediate/08-collections.sl": "[2, 3, 5, 7]\n[10, 20, 30]\n[10, 20]\ntrue\ntrue\n",
     "02-intermediate/09-ranges.sl": "0\n1\n2\n0\n1\n2\n3\n3\n2\n1\n0\n1\n2\n2\n3\n4\n10\n8\n6\n4\n2\n0\n10\n1\n20\n2\n30\n",
     "02-intermediate/10-pipe-operator.sl": "20\n-5\n5\n18\n",
     "02-intermediate/11-classes.sl": "15\ndefault\n3.14\n",
     "02-intermediate/14-match.sl": "one or two\neven in [3, 10]\nodd in [3, 10]\nother\nmatched even\n3\n",
     "02-intermediate/19-temperature-series.sl": "Alerts:\n[29, 34]\n",
     "03-advanced/15-records.sl": "Ana: 30\nBia: 0\ntrue\n",
+    "03-advanced/15e-union-members.sl": "true\n2\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\n",
+    "03-advanced/15f-union-patterns.sl": (
+        "zero\nnegative -4\nint 7\nempty text\ntext hi\norigin home\npoint 3\nlist from a, 2 more\nempty list\n"
+        "sensor 9\n0\n4\n2\nnothing\nnumber 12\ntext done\nwarm!\ntrue\n"
+    ),
     "03-advanced/17-result-and-try.sl": (
         "quantity: 3\nerror: quantity must be positive\nerror: no room for a spare item\n"
         "finished\nquantity: 2\nfinished\nquantity: 0\n"
@@ -106,7 +111,10 @@ EXPECTED_OUTPUTS = {
     "02-intermediate/12-modules-and-imports.sl": "6\n8\n",
     "02-intermediate/12b-standard-math.sl": "5\n180\ntrue\n4\n2\n2\n",
     "02-intermediate/13-decorators.sl": "called\nregistered\n42\ndefault\n",
-    "04-expert/20-effects.sl": "hello, mocked\nfallback\nchoice cleanup\nchoice cleanup\nchoice cleanup\n23\n",
+    "04-expert/20-effects.sl": (
+        "hello, mocked\nfallback\nchoice cleanup\nchoice cleanup\nchoice cleanup\n23\n"
+        "guarded cleanup\nguarded cleanup\nguarded cleanup\n-2\n"
+    ),
     "04-expert/20b-effects-result-catch.sl": "3\n9\n",
     "04-expert/20c-effect-input.sl": "Request: name?\nHello, Ada!\n",
     "04-expert/26-iterators.sl": "1\n2\n2\n3\n",

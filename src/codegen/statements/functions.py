@@ -213,6 +213,7 @@ class FunctionsCodegenMixin:
                     else:
                         target_type = INT32 if is_main and current_return_type is None else current_return_type
                         value = self._widen_scalar(statement.children[0], value, target_type)
+                        value = self._upcast_class(value, target_type)  # type: ignore[attr-defined]
                     if (
                         isinstance(source_type, JunctionType)
                         and isinstance(current_return_type, JunctionType)

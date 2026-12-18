@@ -32,6 +32,8 @@ from src.analyzer.unary_ternary import signed_integer_literal
 from src.lexer.token import TokenKeyword, TokenOperator
 from src.parser.schema import ASTNode, ASTType
 from src.lexer.scanners import decode_char_literal, decode_integer_literal
+from src.analyzer.expressions.comparisons import comparison_union
+from src.codegen.expressions.comparisons import emit_union_equality
 from src.codegen.expressions.lowering.calls import emit_identifier, emit_named_call, emit_pipe
 from src.codegen.expressions.lowering.effects import emit_handle
 from src.codegen.expressions.lowering.operators import emit_binary, emit_logical
@@ -76,6 +78,15 @@ class CoreCodegenMixin:
             return value
         return self._coerce_option_payload(value, target_type, source_type=source_type)
 
+    def _upcast_class(self, value: ir.Value, expected_type: object | None) -> ir.Value:
+        """Point a subclass instance at the base class layout that receives it."""
+        if not isinstance(expected_type, ClassType) or not isinstance(value.type, ir.PointerType):
+            return value
+        target = self._llvm_type(expected_type)  # type: ignore[attr-defined]
+        if value.type == target or not isinstance(target, ir.PointerType):
+            return value
+        return self._builder.bitcast(value, target, name="base_instance")  # type: ignore[attr-defined]
+
     def _emit_expression(self, node: ASTNode, expected_type: object | None = None) -> ir.Value:
         """Emit LLVM for an expression node."""
         if node.type == ASTType.PERFORM_EXPRESSION and node is getattr(self, "_active_effect_node", None):
@@ -84,6 +95,10 @@ class CoreCodegenMixin:
             return self._emit_deep_perform(node, self._active_effect_handler)
         if node.type == ASTType.HANDLE_EXPRESSION:
             return emit_handle(self, node, expected_type)
+        if "cps_option_part" in node.metadata:
+            # A clause reads whether its option local is present, or its payload; the node is never in source.
+            option = self._builder.load(self._locals[str(node.value)])  # type: ignore[attr-defined]
+            return self._builder.extract_value(option, node.metadata["cps_option_part"])  # type: ignore[attr-defined]
         if expected_type is not None and self._type_substitutions:  # type: ignore[has-type]
             expected_type = self._substitute_type(expected_type, self._type_substitutions)  # type: ignore[attr-defined,has-type]
         if node.type == ASTType.CUSTOM_NUMERIC_LITERAL:
@@ -334,7 +349,8 @@ class CoreCodegenMixin:
             raise self._error(f"Unsupported logical operator '{operator}'")
         left_semantic_type = self._node_semantic_type(node.children[0])
         right_semantic_type = self._node_semantic_type(node.children[1])
-        if operator in {"==", "!="} and (left_semantic_type == COMPLEX or right_semantic_type == COMPLEX):
+        union = comparison_union(left_semantic_type, right_semantic_type) if operator in {"==", "!="} else None
+        if union is None and operator in {"==", "!="} and COMPLEX in {left_semantic_type, right_semantic_type}:
             if not self._is_complex_value(left):
                 left = self._promote_to_complex(left, node.children[0])
             if not self._is_complex_value(right):
@@ -344,21 +360,24 @@ class CoreCodegenMixin:
             compare = self._builder.fcmp_unordered if operator == "!=" else self._builder.fcmp_ordered
             return compare(predicate, left, right, name="comparison")
         if operator in {"==", "!="}:
+            if union is not None:
+                result = emit_union_equality(self, node, left, right, union)  # type: ignore[arg-type]
+                return self._builder.xor(result, ir.Constant(ir.IntType(1), 1)) if operator == "!=" else result  # type: ignore[attr-defined]
             record_type = left_semantic_type
             if (
                 isinstance(record_type, RecordType)
                 or (isinstance(record_type, GenericType) and isinstance(record_type.base, RecordType))
                 or isinstance(record_type, OptionType)
-                or isinstance(record_type, ResultType)
+                or isinstance(record_type, (ResultType, UnionType))
                 or record_type == STRING
                 or isinstance(record_type, ClassType)
                 or (isinstance(record_type, GenericType) and isinstance(record_type.base, ClassType))
             ):
                 result = self._emit_typeops_equality(left, right, record_type)
-                if record_type == STRING:
+                if record_type == STRING or isinstance(record_type, UnionType):
                     for child, value in zip(node.children, (left, right), strict=True):
                         if child.metadata.get("owned_typeops_result") or not self._effect_value_is_borrowed(child):
-                            self._release_expression_temporary(value, STRING)
+                            self._release_expression_temporary(value, record_type)
                 return (
                     self._builder.xor(result, ir.Constant(ir.IntType(1), 1), name="tagged_not_equal")
                     if operator == "!="

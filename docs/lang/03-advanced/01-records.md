@@ -57,6 +57,14 @@ Generic records can be [protocol values](../../examples/03-advanced/15b-generic-
 Records with hashable fields can be [map keys or set elements](../../examples/03-advanced/15c-hashable-record-keys.sl).
 Collection fields are [copied and frozen](../../examples/03-advanced/15d-record-collection-immutability.sl)
 on construction, so mutating the original collection does not change the
-record.
+record. A field can also hold a union whose members are records, tuples, or
+options; construction freezes the active member, as
+[`15e-union-members.sl`](../../examples/03-advanced/15e-union-members.sl) shows.
+A union field or class field also accepts a narrower union. A nested union such
+as `Union[int32, Union[string, bool]]` is the same type as
+`Union[bool, int32, string]`, and a union cannot include `None`; use `Option`
+for an absent value. `Union[...]` needs no parentheses as a return type.
+A union stores a `complex` member by value, so such a union can also be a
+list element, set element, or map key.
 
 [Advanced](README.md) | Next: [Protocols](02-protocols.md)

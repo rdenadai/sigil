@@ -1,0 +1,83 @@
+"""Equality of tuples, records, classes, and options that own managed values."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from tests.e2e.native_harness import E2E_SKIP, run_with_asan
+
+
+# Coverage: docs/examples/02-intermediate/08-collections.sl
+pytestmark = [pytest.mark.e2e, E2E_SKIP]
+
+
+def test_tuples_compare_element_by_element(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """record Point:
+    x: int32
+    name: string
+
+fn pair(n: int32) -> tuple[int32, string]:
+    return (n, `p{n}`)
+
+fn same[T](left: T, right: T) -> bool:
+    return left == right
+
+fn main() -> None:
+    let a = (1, `x{1}`)
+    let b = (1, 'x1')
+    print(a == b)
+    print(a != b)
+    print((2, `x{1}`) != a)
+    print(pair(1) == (1, 'p1'))
+    print(pair(2) != pair(2))
+    let xs = [1, 2]
+    let c = (xs, Point { x: 1, name: `n` }, (1, `in`))
+    print(c == ([1, 2], Point { x: 1, name: 'n' }, (1, 'in')))
+    print(c != ([1], Point { x: 1, name: 'n' }, (1, 'in')))
+    print((1.5, 2) == (1.5, 2))
+    let v: tuple[int32, ...] = (1, 2, 3)
+    let w: tuple[int32, ...] = (1, 2)
+    print(v == w)
+    print(same((1, `s`), (1, 's')))
+    for i in 0..2:
+        print(pair(i) == (i, `p{i}`))
+""",
+        "true\nfalse\ntrue\ntrue\nfalse\ntrue\ntrue\ntrue\nfalse\ntrue\ntrue\ntrue\n",
+    )
+
+
+def test_record_class_and_option_results_release_after_comparison(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """record Point:
+    x: int32
+    name: string
+
+class Counter:
+    count: int32
+
+    fn new(count: int32):
+        self.count = count
+
+fn point(n: int32) -> Point:
+    return Point { x: n, name: `p{n}` }
+
+fn tag(n: int32) -> Option[string]:
+    return `t{n}`
+
+fn main() -> None:
+    let q = point(1)
+    print(point(1) == q)
+    print(q == Point { x: 1, name: `p{1}` })
+    print(Point { x: 1, name: 'p1' } != point(1))
+    let c = Counter(1)
+    print(Counter(1) == c)
+    print(c == c)
+    print(tag(1) == tag(1))
+""",
+        "true\ntrue\nfalse\nfalse\ntrue\ntrue\n",
+    )

@@ -21,6 +21,7 @@ from src.analyzer.types import (
     OptionType,
     RangeType,
     SemanticType,
+    UnionType,
     can_assign,
 )
 
@@ -31,9 +32,20 @@ _NUMBERS = {BYTE, INT8, INT32, INT64, FLOAT32, FLOAT64, COMPLEX}
 _VALUE_TYPES = _NUMBERS | {BOOL, CHAR, STRING}
 
 
+def comparison_union(left: SemanticType, right: SemanticType) -> UnionType | None:
+    """Return the union both equality operands convert to, when one operand fits the other's union."""
+    if left == right:
+        return None
+    for union, other in ((left, right), (right, left)):
+        if isinstance(union, UnionType) and can_assign(union, other):
+            return union
+    return None
+
+
 def _can_compare_element(element: SemanticType, item: SemanticType) -> bool:
     return (
         element == item
+        or comparison_union(element, item) is element
         or (element in _NUMBERS and item in _NUMBERS and can_assign(element, item))
         or (isinstance(element, OptionType) and (item == NONE or _can_compare_element(element.inner, item)))
     )

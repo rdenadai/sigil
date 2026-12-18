@@ -1,0 +1,847 @@
+---
+sep: 043
+status: implemented
+proposed: 2026-12-17
+approved: 2026-12-17
+implemented: 2026-12-17
+superseded-by:
+---
+# Union Type Patterns
+
+> **Status:** implemented. Type patterns, `is` type tests, exhaustiveness,
+> and narrowing work end to end; see [Status](#status) for known gaps in
+> related features.
+
+## Motivation
+
+`Union[A, B]` holds a value of one of its member types. The compiler stores the
+active member's tag next to the value, so `==` and hashing already compare
+member by member. There is no source form that reads the tag. A function that
+receives a union can only pass it on:
+
+```sigil
+fn setting(name: string) -> (Union[int64, float64, string, bool]):
+    ...
+
+fn main() -> None:
+    let timeout = setting('timeout')
+    print(timeout + 1)                 # error: no '+' for a union
+```
+
+The common workarounds all lose something:
+
+- An `Option` field per member (`as_int: Option[int64]`, `as_text: ...`) lets
+  two fields be set at once, and the compiler cannot check that every case is
+  handled.
+- A class hierarchy needs a wrapper class for each `int64` or `string` value
+  and scatters one decision over many classes.
+- A `string` tag next to the value is unchecked: a typo in a tag compiles.
+
+Real programs need the member back:
+
+```sigil
+record Click:
+    x: int32
+    y: int32
+
+record Key:
+    code: int32
+    shift: bool
+
+record Resize:
+    width: int32
+    height: int32
+
+fn handle(event: Union[Click, Key, Resize]) -> string:
+    return match event:
+        Click { x, y } => `click at {x},{y}`
+        Key { code, shift: true } => `shift+{code}`
+        Key { code } => `key {code}`
+        Resize { width, height } => `resize {width}x{height}`
+```
+
+```sigil
+fn total(values: list[Union[int64, string]]) -> int64:
+    let result: int64 = 0
+    for value in values:
+        if value is int64:
+            result += value                # value is int64 here
+    return result
+```
+
+This SEP adds two forms:
+
+1. **Type patterns** in `match` arms, such as `n: int32 => ...`,
+   `Point { x, y } => ...`, and `(a, b): tuple[int32, string] => ...`.
+2. **Type tests**, `value is T` and `value is not T`, with narrowing of a local
+   name inside the code that the test guards.
+
+`match` checks that every member is handled. Neither form adds a new runtime
+representation.
+
+## Current state
+
+The design builds on these facts. They were checked against `main` and the
+open PR #113 (`feat/native-union-payloads`) on 2026-12-17.
+
+- `Union[A, B]` is a type form. The analyzer stores its members sorted by name
+  and removes duplicates (`UnionType` in `src/analyzer/types.py`).
+- A value converts into a union by choosing one member: the exact type if it
+  is a member, else the first numeric member it widens to in the order
+  `int32`, `int64`, `float32`, `float64`, `complex`, else the first member it
+  is assignable to in sorted order.
+- The native layout is `{ i8 tag, i64 payload, inline members... }`. The tag
+  is the member's index in the sorted list. Scalars, strings, collections, and
+  class handles live in the `i64` payload. With PR #113, records, generic
+  records, fixed tuples, and options are stored inline after it.
+- Unions support `==`, hashing, map keys, set elements, record fields, copies,
+  and conversion to a wider union.
+- `match` has literal, range, list, tuple, record (with rest), class, `Ok` and
+  `Err`, OR, binding, and identifier patterns. Literal and record patterns
+  require the subject's exact type, so none of them accepts a union subject.
+- The parser requires a final catch-all arm: a bare `_`, an irrefutable tuple
+  pattern, or a rest-only list pattern. A `_` anywhere in a non-final arm is
+  rejected. There is no exhaustiveness check.
+- `x is y` compares identity. `x is None` tests absence on an `Option`. It
+  never narrows the type of `x`.
+- Class patterns never downcast ([SEP-033](033-surface-ergonomics.md)).
+
+## Syntax
+
+### Type patterns
+
+A type pattern is a pattern head followed by `:` and a type:
+
+```sigil
+match value:
+    n: int32 => ...                    # bind the int32 member to n
+    _: string => ...                   # test for the string member, bind nothing
+    n: Union[int64, float64] => ...    # bind any of these members, as a narrower union
+    (a, b): tuple[int32, string] => ...
+    [first, ...rest]: list[int32] => ...
+    Pair { left, right }: Pair[int32] => ...
+```
+
+The head can be a name, `_`, a tuple pattern, a list pattern, or a record or
+class pattern. The type after `:` selects the member; the head then matches
+the member's value as it would match a subject of that type.
+
+Record and class patterns already name a type, so on a union subject they
+select the member without an annotation:
+
+```sigil
+match shape:
+    Circle { radius } => ...
+    Rect { width, height } => ...
+    s: string => ...
+```
+
+A tuple or list pattern without an annotation selects the only member it can
+match. If more than one member could match, the annotation is required (see
+`E0324`).
+
+Literal and range patterns on a union subject select the member that the
+literal would be stored in, using the conversion rule above:
+
+```sigil
+match value:                           # Union[int64, string]
+    0 => 'zero'                        # int64 member equal to 0
+    1..=9 => 'digit'                   # int64 member in range
+    '' => 'empty'                      # string member equal to ''
+    n: int64 => `number {n}`
+    s: string => s
+```
+
+Guards, OR patterns, and `as` work as they do today:
+
+```sigil
+match value:
+    n: int32 if n < 0 => 'negative'
+    _: int32 or _: int64 => 'integer'
+    p: Point as whole => ...
+    _ => 'other'
+```
+
+### Type tests
+
+`expression is T` is `true` when the value's active member is `T`. `is not`
+negates it.
+
+```sigil
+if value is string:
+    print(len(value))                  # value is string here
+else if value is int64:
+    print(value + 1)                   # value is int64 here
+else:
+    print(value)                       # the remaining members
+
+if value is int64 and value > 0:
+    print(value * 2)                   # value is int64 on the right of `and`
+```
+
+### Grammar changes
+
+Diff against `src/parser/sigil.ebnf`:
+
+```diff
+ pattern_atom = wildcard_pattern
++             | type_pattern
+              | binding_pattern
+              | range_pattern
+              | tuple_pattern
+              | list_pattern
+              | struct_pattern
+              | result_pattern
+              | literal_pattern
+              | identifier_pattern
+              | parenthesized_pattern;
++(* A pattern head followed by `:` is a type pattern. The colon never
++   follows a pattern anywhere else in a match arm, so one token of
++   lookahead decides. In a catch clause the clause's own colon follows the
++   pattern, so a top-level type pattern there must be parenthesized:
++   `catch (e: ParseError):`. Inside a record or class pattern, the first
++   colon after a field name belongs to the field: `Shape { at: p: Point }`. *)
++type_pattern = type_pattern_head, colon, type;
++type_pattern_head = identifier | placeholder | tuple_pattern
++                  | list_pattern | struct_pattern;
+```
+
+```diff
+ comparison_expression = bitwise_or_expression,
+                         [ ordered_comparison_operator, bitwise_or_expression,
+                           { ordered_comparison_operator, bitwise_or_expression }
+-                        | non_chained_comparison_operator, bitwise_or_expression ];
++                        | non_chained_comparison_operator, bitwise_or_expression
++                        | identity_operator, ( type | bitwise_or_expression ) ];
+ ordered_comparison_operator = "<" | "<=" | ">" | ">=";
+-non_chained_comparison_operator = "==" | "!=" | "in" | "∈" | "not" "in"
+-                                | "is" | "is" "not";
+-comparison_operator = ordered_comparison_operator | non_chained_comparison_operator;
++non_chained_comparison_operator = "==" | "!=" | "in" | "∈" | "not" "in";
++identity_operator = "is" | "is" "not";
++(* The right operand of `is` is a type when it starts with a type keyword
++   other than `None` (`int32`, `string`, `list`, `tuple`, `Callable`,
++   `Union`, ...), or when it is a name or generic application that resolves
++   to a type (class, record, protocol, `Option[...]`, `Result[...]`).
++   Otherwise it is an expression and `is` compares identity. `x is None`
++   keeps its meaning from SEP-004. *)
++comparison_operator = ordered_comparison_operator | non_chained_comparison_operator
++                    | identity_operator;
+```
+
+The parser keeps two rules that the EBNF does not state, with these changes:
+
+- The final catch-all arm is no longer a parser rule. The analyzer checks it,
+  with the same message, for every subject that is not a union or an `Option`.
+  For those, the analyzer checks coverage instead (see
+  [Exhaustiveness](#exhaustiveness)).
+- `_: T` is a type test, not a wildcard. It may appear in any arm.
+
+### Syntax alternatives
+
+**Bare type names as patterns** (`int32 => ...`, `Point as p => ...`).
+Rejected. A bare identifier pattern already binds a name: `Point => ...`
+binds the subject to a new name `Point` today. Telling a type from a binder
+would need name lookup in the parser, the footgun Rust has with constants in
+patterns. Primitive type keywords would be unambiguous but user types would
+not, so the two would behave differently.
+
+**Type before name** (`int32 n => ...`, `Point p => ...`, as in C# and Dart).
+Rejected. Sigil writes the name first everywhere else: `let n: int32`,
+parameters, record fields, and `record_rest`. A second order only for
+patterns is harder to learn.
+
+**`name: Type`** (chosen). It reads like a declaration, needs one token of
+lookahead, and gives `_: T` for a test without a binding. It also extends to
+tuple, list, and record heads that need an annotation.
+
+For type tests:
+
+**`isinstance(value, T)` builtin.** Rejected. Types are not values in
+Sigil, the call would need special parsing, and a call result is a poor place
+to attach narrowing.
+
+**`value is type T` or a new `isa` keyword.** Unambiguous, but `is` already
+reads correctly and the only ambiguity is a name that is both a type and a
+value, which the analyzer resolves by lookup. `x is ClassName` passes
+analysis today and then fails to link, so no working program depends on the
+identity reading.
+
+**`if let n: int32 = value:`** (Rust, Swift). Rejected for now. It duplicates
+`match`, and narrowing covers the common case of a local name. `value is T as
+name` is not added either (see [Decisions](#decisions)).
+
+## Semantics
+
+### Members and flattening
+
+Union members follow these rules:
+
+- Nested unions flatten: `Union[int32, Union[string, bool]]` is
+  `Union[bool, int32, string]`. This applies to written types, substituted
+  type parameters, and inferred types (PR #116).
+- Duplicates merge. `Union[string, string]` has one member.
+- `Option[T]` and generic applications are ordinary members.
+  `Option[Union[A, B]]` stays an `Option`; it does not flatten into the union.
+- `None` is never a member. `Union[int32, None]` is error `E0300` ("Union
+  cannot include None"); `Option` expresses absence.
+- Two class members related by inheritance are never members of one union
+  (`E0325`, see [Overlapping members](#overlapping-members)).
+
+A type pattern or type test is resolved against the **subject member set**:
+
+| Subject type | Member set |
+|---|---|
+| `Union[M1, ..., Mn]` | `M1` ... `Mn` |
+| `Option[Union[M1, ..., Mn]]` | absence (`None`), `M1` ... `Mn` |
+| `Option[T]`, `T` not a union | absence (`None`), `T` |
+| any other type | not allowed (`E0323`) |
+
+The type `T` in `n: T` or `x is T` must be one member, or a union whose
+members are all members of the subject. Otherwise it is error `E0322`. A
+subclass of a class member is not a member: patterns never downcast, as in
+SEP-033.
+
+### Matching
+
+Arms are tried in source order. An arm matches when:
+
+1. its type test succeeds: the active member is the selected member, or one
+   of the selected members for a union type;
+2. its head pattern matches the member's value, as it would match a subject
+   of the member type; and
+3. its guard, if any, is `true`.
+
+The guard runs after the bindings, as today. The subject runs once.
+
+On an `Option` subject, the `None` literal pattern matches absence, and a type
+pattern for `T` matches presence. On a union subject, a `None` pattern is
+error `E0322`: a union has no `None` member. An empty `Option[T]` member is
+matched by `o: Option[T]`, and the arm tests `o` inside:
+
+```sigil
+match value:                           # Union[Option[int32], string]
+    o: Option[int32] => o is None ? 'missing' : 'number'
+    s: string => s
+```
+
+### Exhaustiveness
+
+For a union or `Option` subject, the analyzer checks that the arms cover every
+member of the subject member set. Coverage is per member, not per value:
+
+- An arm **covers** a member when it has no guard and its pattern is
+  irrefutable for that member. Irrefutable forms are `x: M`, `_: M`,
+  `x: Union[..., M, ...]`, a record or class pattern whose field patterns are
+  all names or `_`, an irrefutable tuple or rest-only list pattern of that
+  member, a bare name, and `_`. An OR pattern covers what its alternatives
+  cover.
+- Literal, range, and guarded arms never cover a member, with one exception:
+  on an `Option` subject, `None` covers absence, its only value. `true` and
+  `false` arms do not cover `bool`; write `b: bool` or `_`.
+- A missing member is error `E0320`, which lists every missing member. A
+  final `_` arm covers all remaining members.
+- An arm that cannot match because earlier arms cover every member it could
+  select is error `E0321`. This includes a final `_` after full coverage, to
+  match the existing rule that an arm after an irrefutable pattern is an
+  error.
+- A `match` statement and a `match` expression follow the same rule.
+
+For every other subject type, the existing rule stays: the final arm must be
+a catch-all.
+
+### Overlapping members
+
+Matching reads the stored tag. It does not inspect the value to find another
+member it could also fit. So:
+
+- **Numeric members.** In `Union[int32, int64]`, `n: int64` does not match a
+  value stored as `int32`, even a small one. The literal `5` is stored as
+  `int32` because `int32` is a member. Programs that need "any integer" write
+  `n: Union[int32, int64]`.
+- **`Option[T]` and `T`.** In `Union[Option[int32], int32]`, an `int32` value
+  is stored as `int32` (exact member), and an `Option[int32]` value as the
+  option.
+- **Base and derived classes.** In `Union[Base, string]`, a `Derived` object
+  is stored under `Base`, and `b: Base` matches it with static type `Base`.
+  A union with two class members related by inheritance, such as
+  `Union[Base, Derived]`, is error `E0325` wherever the type is written or
+  inferred: annotations, parameters, return types, fields, type arguments,
+  and the result of flattening or substitution. This includes generic class
+  instantiations, such as `Union[Box[int32], SpecialBox[int32]]` when
+  `SpecialBox[T]` extends `Box[T]`. The tag records only the static type at
+  the point of conversion, so a `Derived` object held in a `Base` variable
+  would be stored as `Base`, and no test could tell the user's intent. Write
+  the base class alone, or use separate unrelated classes. Dynamic class tests
+  are [future work](#future-work).
+- **Generic members.** `Union[Box[int32], Box[string]]` has two members. The
+  pattern `Box { value }` is ambiguous there (`E0324`); write
+  `Box { value }: Box[int32]`.
+
+### Bindings and ownership
+
+A binding introduced by a type pattern is an immutable local of the member
+type, like every match binding today. Its value is the member's value:
+
+| Member kind | Binding |
+|---|---|
+| scalars, `complex`, `string` | a copy |
+| records, generic records, fixed tuples | a copy of the stored value; it keeps its frozen state |
+| `Option[T]` | a copy of the option; a managed payload is retained |
+| `list`, `set`, `map` | the same collection handle, retained; frozen state is kept |
+| classes, generic classes | the same object handle, retained |
+| `x: Union[...]` (subset) | a new narrower union holding the same member value |
+
+So a method call through a class binding changes the object that the union
+holds, and a collection read through a binding sees the union's collection.
+A union that is a record field holds a frozen member (record construction
+freezes it), so a binding of that member is frozen too. The binding is
+released when the arm ends, on every exit: fallthrough, `return`, `break`,
+`continue`, and an effect `abort`.
+
+### Type tests
+
+`e is T` and `e is not T`:
+
+- `e` is any expression. It runs once.
+- The result is `bool`.
+- `T` follows the member rules above. A union `T` tests "any of these
+  members".
+- On an `Option` subject, `o is T` is `true` when the option is present and
+  its value is `T` (or, for `Option[Union[...]]`, when its active member is
+  `T`).
+- `e is None` and `e is not None` keep their SEP-004 meaning on an `Option`
+  subject: they test absence. On a union subject, including a union with
+  `Option` members, they are error `E0322`: a union cannot hold `None`. The
+  help text points at matching the `Option` member (`o: Option[T] => ...`)
+  and testing `o` inside the arm. On other types they keep their SEP-004
+  meaning.
+- A junction subject is error `E0323` (see [Junctions](#junctions)).
+- A subject whose static type is not a union or an `Option` is error `E0323`.
+  The answer would be known at compile time, and inside a generic body the
+  answer would differ between specializations.
+
+### Narrowing
+
+A type test can narrow a **local name**: a `let` or `const` binding, a
+parameter, or a match binding. Fields (`self.value`), index expressions, and
+calls are tested but never narrowed; bind them to a local first, or use
+`match`.
+
+The narrowed type is the selected member, or the narrower union for a union
+`T`. The negative type is the subject member set without the selected
+members: one member gives that member's type, more give a union. On an
+`Option[Union[...]]`, the negative type stays an `Option` of the remaining
+members.
+
+Where a narrowed type applies:
+
+| Form | Positive type in | Negative type in |
+|---|---|---|
+| `if x is T:` | the `if` block | each `else if` condition and block, and `else` |
+| `if x is T:` whose block always exits | | the statements after the `if` in the same block |
+| `loop x is T:` | the loop body | after the loop, when it has no `break` |
+| `a and b` | `b` | |
+| `a or b` | | `b` |
+| `not a` | swaps positive and negative | |
+| `c ? t : f` | `t` | `f` |
+| `assert x is T` | the statements after it in the same block | |
+
+"Always exits" means every path in the block ends in `return`, `break`,
+`continue`, or an effect `abort`. Parentheses are transparent.
+
+Narrowing ends:
+
+- **On assignment.** After `x := ...` or a compound assignment, `x` has its
+  declared type again, for the rest of the narrowed region.
+- **In loops.** If a loop inside the narrowed region assigns `x` anywhere in
+  its body or condition, `x` has its declared type in the whole loop and
+  after it, because the next iteration may see the new value.
+- **Closures.** Closures capture by value and cannot assign a captured name
+  ([SEP-007](007-functions.md)). A lambda or local function created inside the
+  narrowed region captures the narrowed value and keeps the narrowed type. A
+  closure created before the test does not.
+- **Effects.** A `perform` inside the region does not end narrowing. A
+  handler cannot assign the caller's locals, and resumption restores them.
+
+`x is None` and `x is not None` never narrow. On a union they are errors.
+On an `Option` subject, `if o is not None:` does not narrow `o` today, and
+narrowing it would change the type of `o` in existing programs, for example
+what `print(o)` shows. That change is [future work](#future-work).
+
+Narrowing is a static fact. It does not copy or retain anything; a use of a
+narrowed name reads the member from the union in place.
+
+### Generics
+
+A type parameter `T` in a union is an opaque member in the generic body.
+`Union[T, string]` has two members, and `t: T` and `s: string` cover it.
+
+The checks for `E0320`, `E0321`, `E0322`, and `E0324` run on the generic body
+only. A specialization never adds these errors. If a specialization merges
+members, for example `T = string`, both arms select the same tag and the
+first arm in source order wins. If `T` is itself a union, its members flatten
+into the subject, and the arm `t: T` matches any of them and binds `t` as a
+`T` union.
+
+A type pattern on a subject of type `T` (not a union containing `T`) is
+`E0323`. A type switch over type parameters is a different feature.
+
+### Records and classes
+
+A union field can be the subject of `match` or `is`, or be matched inside a
+record pattern: `Shape { at: p: Point } => ...`. A field is never narrowed.
+Record patterns on a union subject follow SEP-016 and SEP-033: fields may be
+omitted, `...rest` works, and generic arguments come from the selected
+member. Class patterns obey visibility and bind field values.
+
+### Option
+
+`Option[T]` and `Option[Union[...]]` subjects use the member sets above, so
+`match maybe: None => ..., n: int32 => ...` works on an `Option[int32]`, and:
+
+```sigil
+match lookup(key):                     # Option[Union[int64, string]]
+    None => 'missing'
+    n: int64 => `number {n}`
+    s: string => s
+```
+
+`??` and `?.` are unchanged and still apply only to `Option`.
+
+### Result
+
+A `Result` member would use `r: Result[T, E]`, and `Ok(...)` and `Err(...)`
+patterns would select the only `Result` member. Unions with `Result` members
+do not have a native layout yet, so this part waits for them. Catch clauses
+accept parenthesized type patterns for error unions,
+`catch (e: ParseError):`; the exhaustiveness rules of SEP-018 for `catch` do
+not change.
+
+### Effects
+
+A `perform` can be a `match` subject today; each resumption matches its own
+value. Type patterns work the same way:
+
+```sigil
+match perform Input.read():
+    n: int64 => print(n + 1)
+    s: string => print(s)
+```
+
+A handler clause can match a union argument and `resume` with any value
+assignable to the operation's result union. Native support follows SEP-022:
+operation results that are unions with record, tuple, or option members are
+not lowered yet, so type patterns on those values wait for that work.
+
+### Junctions
+
+Junctions ([SEP-019](019-junctions.md)) are not unions. A junction holds
+several values at once and threads operations over all of them; a union holds
+one value. A type test or type pattern on a junction subject is `E0323`.
+
+Distributing the test over the members and collapsing the result was
+rejected: the answer would depend on the `any` or `all` mode, and no single
+narrowed type could describe the junction afterwards. A test is also not
+needed: operations on a junction already thread over each member with that
+member's static type.
+
+## Diagnostics
+
+New codes, in the style of [SEP-034](034-structured-diagnostics.md). They use
+a free block so that other work on `E0309` and later does not collide.
+
+| Code | Meaning |
+|---|---|
+| `E0320` | `match` does not cover every member of a union or `Option` subject |
+| `E0321` | Arm can never match: earlier arms cover every member it selects |
+| `E0322` | Type is not a member of the subject; also `is None`, `is not None`, and a `None` pattern on a union subject |
+| `E0323` | Type test on a subject that is not a union or `Option` (includes junctions and type parameters) |
+| `E0324` | Ambiguous member: annotate the tuple, list, or generic record pattern |
+| `E0325` | Union has two class members related by inheritance, wherever the type is written or inferred |
+
+A plain use of a union where a member is expected stays `E0300`. Its help
+text should suggest `match` or `is`. Two examples:
+
+```text
+error[E0320]: match does not cover every member of Union[Point, int32, string]
+  --> shapes.sl:12:12
+   |
+12 |     return match value:
+   |            ^^^^^
+   = note: missing member: string
+   = help: add an arm such as `s: string => ...`, or a final `_` arm
+```
+
+```text
+error[E0322]: int64 is not a member of Union[int32, string]
+  --> sum.sl:4:17
+   |
+ 4 |     if value is int64:
+   |                 ^^^^^
+   = note: members are int32, string
+   = help: test for one of the members
+```
+
+```text
+error[E0322]: None is not a member of Union[Option[int32], string]
+  --> load.sl:6:8
+   |
+ 6 |     if value is None:
+   |        ^^^^^^^^^^^^^
+   = note: a union cannot hold None; absence lives in its Option members
+   = help: match the Option member, `o: Option[int32] => ...`, and test `o is None` inside it
+```
+
+```text
+error[E0325]: Union[Base, Derived] has class members related by inheritance
+  --> zoo.sl:9:14
+   |
+ 9 |     let pet: Union[Base, Derived] = Derived()
+   |              ^^^^^^^^^^^^^^^^^^^^
+   = note: Derived extends Base
+   = help: use Base alone, or members that are not related by inheritance
+```
+
+## Runtime model
+
+No new runtime ABI is needed beyond the layout of PR #113.
+
+- **Tag test.** A test reads field 0 of the union (`i8`) and compares it with
+  the member's index. A union `T` compares with a set of indices. A sequence
+  of unguarded arms may lower to one LLVM `switch` on the tag; guarded arms
+  test in order. Source order decides in both cases.
+- **Payload.** The member value comes from the `i64` payload or its inline
+  field, through the existing `_union_member_value` helper. A subset union
+  binding uses the existing union to union conversion
+  (`_map_union_value`).
+- **Option subjects.** The option's presence flag is tested first, then the
+  inner tag.
+- **Class members.** Only the tag is read. There is no vtable access, because
+  patterns select members and never downcast. Unions with related class
+  members do not exist (`E0325`), so the tag is always enough.
+- **Generics.** Each specialization has its own concrete union and tag
+  numbers; members that merge share one tag.
+- **Cost.** One byte load and one compare per tested arm, or one `switch`.
+  No allocation. A binding of a managed member costs one retain and one
+  release, the same as any other binding.
+- **Narrowing** emits no code at the test site. Each use of the narrowed name
+  extracts the member from the union.
+
+## Edge cases
+
+- `n: int32 or n: int64` is an error: OR alternatives must bind the same
+  names with the same types. Use `n: Union[int32, int64]`.
+- `not value is string` parses as `(not value) is string`, as with
+  `is None` today. Write `value is not string`.
+- `x is any[int32]` names a junction type, which is never a union member
+  (`E0322`); `x is any(1, 2)` stays an identity comparison.
+- A type pattern inside `let` destructuring is not allowed: `let` needs an
+  irrefutable pattern, and a type pattern is refutable on a union.
+- A union with one member, such as `Union[string]`, is covered by `s: string`.
+- In `catch`, `catch e:` keeps its meaning; a type pattern needs parentheses.
+- The right operand of `is` is looked up in the normal scope order. If the
+  name resolves to a value, `is` compares identity as before.
+
+## Compatibility
+
+No program that compiles and runs today changes meaning:
+
+- `name: Type` patterns, `_: Type`, and `e is T` with a non-`None` type were
+  parse errors, analysis errors, or link errors. `p is ClassName` passes
+  analysis today and fails to link; it becomes a type test.
+- The final catch-all rule moves from the parser to the analyzer with the
+  same message. It is relaxed only for union and `Option` subjects whose arms
+  cover every member.
+- `x is None` keeps its meaning on `Option` and non-union subjects. On a
+  union subject it becomes error `E0322`. It was always `false` there,
+  because a union cannot hold `None`, so the test was a bug.
+- A union with two class members related by inheritance becomes error
+  `E0325`. Such programs passed `--check` but crashed codegen when a
+  `Derived` value converted into the union.
+- Flattening nested unions accepts assignments that were rejected and changes
+  how such types print in diagnostics. Nested unions failed in codegen.
+- Member selection on conversion into a union does not change.
+
+## Alternatives considered
+
+- **Declared tagged unions** (`union Shape: Circle {...}`). The grammar
+  reserves `union_declaration` for this. It names variants instead of types,
+  so two variants can carry the same payload type, but it is a separate
+  nominal feature. It can reuse the coverage checks of this SEP later.
+- **Value-level exhaustiveness** (a full usefulness algorithm, so `true` and
+  `false` cover `bool`). Rejected for now: member-level coverage is simple,
+  predictable, and enough for unions. It can be added later without breaking
+  programs, because it only accepts more.
+- **Dynamic class tests** through an ancestry table in each vtable, so that
+  `d: Derived` matches a `Derived` object stored as `Base`. Rejected for this
+  SEP: it changes the vtable layout of every class, and it is a downcast,
+  which Sigil does not have elsewhere. See [Future work](#future-work).
+- **Value-based numeric matching** (`n: int64` also matches an `int32` member
+  that fits). Rejected: it hides which member is stored and breaks the rule
+  that one arm selects one tag.
+- **`None` as a union member**, or `None` matching an empty `Option`
+  member. Rejected: a union cannot hold `None` (PR #116), and `Option`
+  expresses absence. Two spellings of absence in one value would make `None`
+  patterns ambiguous.
+- **Warnings instead of `E0320`.** Rejected: a missing member is a bug that
+  the type system can prove, and a final `_` states the intent to ignore it.
+
+## Decisions
+
+The open questions were settled on 2026-12-17:
+
+1. **Downcasts.** Deferred to a future SEP. Type patterns and type tests read
+   the stored tag only.
+2. **`e is T as name`.** Not added. Use `match` with a type pattern, or bind
+   the expression to a local name first. It can be added later without
+   breaking programs.
+3. **Narrowing on `Option`.** Out of scope. `if o is not None:` does not
+   narrow `o`, because narrowing would change the type of `o` in existing
+   blocks. It needs its own change with a compatibility review.
+4. **`None` in unions.** `None` is never a union member, and `Option` covers
+   absence. `e is None`, `e is not None`, and a `None` pattern on a union
+   subject, including one with `Option` members, are error `E0322`, with help
+   to match the `Option` member and test inside it. On `Option` subjects,
+   `is None` and the `None` pattern keep their meaning.
+5. **Related class members.** A union with two class members related by
+   inheritance, including generic class instantiations, is error `E0325`
+   wherever the type is written or inferred, not only where it is tested.
+
+No open questions remain.
+
+## Future work
+
+- **Downcasts:** dynamic class tests (`x is Derived` on a `Base` value) with
+  class ancestry at runtime. This changes the vtable layout.
+- **Narrowing on `Option`:** `if o is not None:` narrowing `o` to `T`, after a
+  compatibility review.
+- **`e is T as name`:** a binding form for expressions that cannot be
+  narrowed, if `match` proves too heavy in practice.
+
+## Prerequisites and related gaps
+
+This SEP relies on, or leaves out, these current gaps. Items marked as a
+prerequisite land first, in their own changes.
+
+- **Prerequisite:** PR #113, native storage for record, generic record,
+  tuple, option, class, and generic class members.
+- **Prerequisite:** flatten nested unions in the analyzer and codegen, and
+  reject `None` as a union member (PR #116).
+- Unions with class members related by inheritance crash codegen when a
+  `Derived` value converts to `Union[Base, Derived]` (llvmlite store type
+  mismatch, seen on PR #113). `E0325` rejects these unions in the analyzer,
+  so codegen never sees them.
+- A union member that is a generic record specialization constructed nowhere
+  else in the program crashes codegen (`KeyError` on the layout name, seen on
+  PR #113).
+- An unparenthesized union return type, `-> Union[int32, string]`, crashes
+  the parser (`KeyError: 'UNION'`) on `main`. Examples write
+  `-> (Union[...])`.
+- Left out: `Result` members (no native layout).
+- Left out: effect operation results that are unions with record, tuple, or
+  option members (SEP-022 follow-up, listed in SEP-033).
+- Left out: union-valued ternaries, still rejected by SEP-004.
+- Left out: junction, protocol, and function members. Type patterns treat
+  any member that has a layout as a tag, but this SEP does not add layouts.
+
+## Implementation plan
+
+Each stage lands as its own change with tests.
+
+1. **Parser.** Parse `type_pattern` in `src/parser/matching.py` and a type
+   operand after `is` and `is not` in `src/parser/expressions.py`. Add AST
+   nodes for type patterns and type tests. Stop counting `_: T` as a
+   wildcard. Move the final catch-all check to the analyzer. Require
+   parentheses for top-level type patterns in `catch`. Update
+   `src/parser/sigil.ebnf` and run `tests/test_examples.py`.
+2. **Analyzer: types and diagnostics.** Compute the subject member set,
+   resolve pattern types (`E0322`, `E0323`, `E0324`, `E0325`), type literal,
+   range, record, class, tuple, and list patterns against the selected
+   member, and type the bindings. Type `is` and reclassify a name operand
+   that resolves to a type. Add JSON diagnostics tests for each code.
+3. **Analyzer: exhaustiveness.** Per-member coverage, `E0320` and `E0321`,
+   OR patterns, guards, generic bodies, and the moved catch-all rule for
+   other subjects.
+4. **Analyzer: narrowing.** Flow facts on local symbols for `if`, `else if`,
+   `else`, early exits, `loop`, `and`, `or`, `not`, ternaries, and `assert`;
+   invalidation on assignment and in loops; closures created in a narrowed
+   region.
+5. **Codegen.** Tag tests and `switch` lowering, payload extraction, subset
+   union rebinding, `Option` presence tests, narrowed reads, and binding
+   release on every arm exit.
+6. **Native tests.** One test per member kind (scalars, `complex`, `string`,
+   `list`, `set`, `map`, record, generic record, tuple, option, class,
+   generic class), guards, nested patterns, record field unions, narrowing
+   with assignment, loops, and closures, `perform` subjects, and early exits
+   from arms. ASan tests for bindings of managed members released on
+   `return`, `break`, `continue`, and `abort`.
+7. **Docs.** Add the coverage program, a section in
+   [the match guide](../lang/02-intermediate/07-match.md), and update this
+   SEP's status.
+
+### Coverage program
+
+`docs/examples/03-advanced/15f-union-patterns.sl` covers the feature and runs
+natively. The design sketch was:
+
+```sigil
+record Point:
+    x: int32
+    y: int32
+
+class Sensor:
+    pub id: int32
+
+    fn new(id: int32):
+        self.id = id
+
+fn describe(value: Union[int32, string, Point, Sensor]) -> string:
+    return match value:
+        0 => 'zero'
+        n: int32 if n < 0 => `negative {n}`
+        n: int32 => `int {n}`
+        s: string => `text {s}`
+        Point { x, y } => `point {x},{y}`
+        Sensor { id } => `sensor {id}`
+
+fn main() -> None:
+    print(describe(-3))                # negative -3
+    print(describe('hi'))              # text hi
+    print(describe(Point { x: 1, y: 2 }))   # point 1,2
+    print(describe(Sensor(7)))         # sensor 7
+
+    let value: Union[int64, string] = 'abc'
+    if value is string and len(value) > 2:
+        print(value)                   # abc
+
+    let maybe: Option[Union[int64, string]] = None
+    let kind = match maybe:
+        None => 'none'
+        _: int64 => 'number'
+        _: string => 'text'
+    print(kind)                        # none
+```
+
+## Status
+
+Implemented on 2026-12-17 in the parser, analyzer, and codegen, with native
+tests under ASan and the coverage program above.
+
+- Arms lower to one tag compare chain per arm, in source order. A single
+  `switch` for runs of unguarded arms is not used.
+- In direct code, entering a narrowed region reads a single member once into
+  a borrowed view. A name narrowed to a smaller union, and any narrowed read in
+  code that continuation lowering rewrites, takes the member where it is read.
+
+## See also
+
+- [Match](015-match.md)
+- [Records](016-records.md)
+- [Result and Try](018-result-and-try.md)
+- [Junctions](019-junctions.md)
+- [Generics](021-generics.md)
+- [Algebraic Effects](022-effects.md)
+- [Surface Ergonomics](033-surface-ergonomics.md)
+- [Structured Type Diagnostics](034-structured-diagnostics.md)
+- [SEP index](README.md#sep-index)

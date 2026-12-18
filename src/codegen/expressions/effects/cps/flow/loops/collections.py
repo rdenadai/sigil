@@ -2,7 +2,20 @@
 
 from llvmlite import ir  # type: ignore[import-untyped]
 
-from src.analyzer.types import BOOL, CHAR, INT32, INT64, NONE, STRING, ArrayType, CollectionType
+from src.analyzer.types import (
+    BOOL,
+    CHAR,
+    INT32,
+    INT64,
+    NONE,
+    STRING,
+    ArrayType,
+    CollectionType,
+    GenericType,
+    RecordType,
+    TupleType,
+    UnionType,
+)
 from src.parser.schema import ASTType
 
 from .iterators import IteratorCPSCodegenMixin
@@ -91,6 +104,11 @@ class SequenceLoopCPSCodegenMixin(IteratorCPSCodegenMixin):
                 self.module, ir.FunctionType(integer, (pointer,)), name="sigil_string_scalar_length"
             )
             length = self._builder.call(length_runtime, (source,))
+            carried = dict(self._locals)
+            head = loop_function.append_basic_block("effect_string_head")
+            self._builder.branch(head)
+            self._builder.position_at_end(head)
+            index = self._builder.load(index_slot)
             body = loop_function.append_basic_block("effect_string_body")
             completed = loop_function.append_basic_block("effect_string_done")
             self._builder.cbranch(self._builder.icmp_signed("<", index, length), body, completed)
@@ -114,6 +132,7 @@ class SequenceLoopCPSCodegenMixin(IteratorCPSCodegenMixin):
             self._locals = loop_locals
             self._local_semantic_types = loop_types
             self._restore_managed_tracking(loop_tracking)
+            iteration_tracking = self._cleanup_snapshot()
             scalar = self._entry_alloca(ir.IntType(32), "effect.string.scalar")
             self._emit_string_next_scalar(source, offset_slot, scalar)
             for iterator, value, semantic_type in zip(
@@ -131,6 +150,8 @@ class SequenceLoopCPSCodegenMixin(IteratorCPSCodegenMixin):
                 following = self._checked_integer_operation(
                     "+", self._builder.load(self._locals[index_name]), ir.Constant(integer, 1)
                 )
+                if self._cps_loop_branch_back(quiet, active_parent, ((index_name, following),)):
+                    return
                 arguments = (
                     following,
                     active_parent,
@@ -153,15 +174,19 @@ class SequenceLoopCPSCodegenMixin(IteratorCPSCodegenMixin):
                     on_continue=on_continue,
                 )
 
-            self._emit_cps_sequence(
-                loop.children[len(iterators) + 1 :],
-                function,
-                repeat,
-                cleanup=cleanup,
-                parent_frame=frame,
-                on_break=break_loop,
-                on_continue=repeat,
-            )
+            previous, quiet = self._cps_enter_quiet_loop(loop_function, head, frame, carried, iteration_tracking)
+            try:
+                self._emit_cps_sequence(
+                    loop.children[len(iterators) + 1 :],
+                    function,
+                    repeat,
+                    cleanup=cleanup,
+                    parent_frame=frame,
+                    on_break=break_loop,
+                    on_continue=repeat,
+                )
+            finally:
+                self._cps_quiet_loop = previous
         finally:
             if inherited:
                 pending.pop(id(frame), None)
@@ -195,7 +220,21 @@ class SequenceLoopCPSCodegenMixin(IteratorCPSCodegenMixin):
                 and collection.name.startswith(("list[", "set["))
             )
             and collection.element != NONE
-            and (self._cps_scalar_type(collection.element) or self._supported_managed_effect_type(collection.element))
+            and (
+                self._cps_scalar_type(collection.element)
+                or self._supported_managed_effect_type(collection.element)
+                or self._cps_loop_aggregate_element(collection.element)
+            )
+        )
+
+    def _cps_loop_aggregate_element(self, element):
+        """Report a tuple, record or union element that a loop binding can copy out of its collection."""
+        base = element.base if isinstance(element, GenericType) else element
+        return (
+            isinstance(base, (TupleType, RecordType))
+            and self._cps_supported_operation_result(element)
+            or isinstance(element, UnionType)
+            and self._cps_union_supported(element)
         )
 
     def _cps_collection_loop_supported(self, loop, names, result_type, types=None):
@@ -266,6 +305,11 @@ class SequenceLoopCPSCodegenMixin(IteratorCPSCodegenMixin):
             self._builder.store(loop_function.args[0], index_slot)
             self._locals[index_name] = index_slot
             self._local_semantic_types[index_name] = INT32
+            carried = dict(self._locals)
+            head = loop_function.append_basic_block("effect_list_head")
+            self._builder.branch(head)
+            self._builder.position_at_end(head)
+            index = self._builder.load(index_slot)
             collection = self._builder.load(self._locals[iterable_name])
             if collection_kind == "array":
                 length = ir.Constant(integer, collection_type.length)
@@ -277,7 +321,7 @@ class SequenceLoopCPSCodegenMixin(IteratorCPSCodegenMixin):
                 length = self._builder.trunc(self._builder.call(length_runtime, (collection,)), integer)
             body = loop_function.append_basic_block("effect_list_body")
             completed = loop_function.append_basic_block("effect_list_done")
-            self._builder.cbranch(self._builder.icmp_signed("<", loop_function.args[0], length), body, completed)
+            self._builder.cbranch(self._builder.icmp_signed("<", index, length), body, completed)
             loop_locals = self._locals.copy()
             loop_types = self._local_semantic_types.copy()
             loop_tracking = self._save_managed_tracking()
@@ -299,6 +343,7 @@ class SequenceLoopCPSCodegenMixin(IteratorCPSCodegenMixin):
             self._restore_managed_tracking(loop_tracking)
             self._locals[index_name] = index_slot
             self._local_semantic_types[index_name] = INT32
+            iteration_tracking = self._cleanup_snapshot()
             get_name = f"sigil_{collection_kind}_get"
             get_runtime = self.module.globals.get(get_name) or ir.Function(
                 self.module,
@@ -308,7 +353,7 @@ class SequenceLoopCPSCodegenMixin(IteratorCPSCodegenMixin):
             element = self._entry_alloca(self._collection_element_llvm_type(element_type), "effect.list.element")
             found = self._builder.call(
                 get_runtime,
-                (collection, self._builder.sext(loop_function.args[0], ir.IntType(64)), self._void_pointer(element)),
+                (collection, self._builder.sext(index, ir.IntType(64)), self._void_pointer(element)),
             )
             if collection_kind == "array":
                 self._trap_on_runtime_failure(found, "array_get")
@@ -317,7 +362,7 @@ class SequenceLoopCPSCodegenMixin(IteratorCPSCodegenMixin):
                 item = self._builder.trunc(item, ir.IntType(1))
             for iterator, value, semantic_type in zip(
                 iterators,
-                (loop_function.args[0], item)[-len(iterators) :],
+                (index, item)[-len(iterators) :],
                 (INT32, element_type)[-len(iterators) :],
                 strict=True,
             ):
@@ -325,13 +370,18 @@ class SequenceLoopCPSCodegenMixin(IteratorCPSCodegenMixin):
                 self._builder.store(value, slot)
                 self._locals[iterator.value] = slot
                 self._local_semantic_types[iterator.value] = semantic_type
-                if self._supported_managed_effect_type(semantic_type):
+                if self._supported_managed_effect_type(semantic_type) or self._cps_loop_aggregate_element(
+                    semantic_type
+                ):
+                    # The runtime copies the element out of the collection, so the binding owns it.
                     self._track_managed_local(slot, semantic_type)
 
             def repeat(active_parent):
                 following = self._checked_integer_operation(
                     "+", self._builder.load(self._locals[index_name]), ir.Constant(integer, 1)
                 )
+                if self._cps_loop_branch_back(quiet, active_parent, ((index_name, following),)):
+                    return
                 arguments = (following, active_parent) + tuple(self._builder.load(self._locals[name]) for name in names)
                 result = self._builder.call(loop_function, arguments)
                 self._release_cps_managed_locals()
@@ -348,14 +398,20 @@ class SequenceLoopCPSCodegenMixin(IteratorCPSCodegenMixin):
                     on_continue=on_continue,
                 )
 
-            self._emit_cps_sequence(
-                loop.children[len(iterators) + 1 :],
-                function,
-                repeat,
-                cleanup=cleanup,
-                parent_frame=loop_function.args[1],
-                on_break=break_loop,
+            previous, quiet = self._cps_enter_quiet_loop(
+                loop_function, head, loop_function.args[1], carried, iteration_tracking
             )
+            try:
+                self._emit_cps_sequence(
+                    loop.children[len(iterators) + 1 :],
+                    function,
+                    repeat,
+                    cleanup=cleanup,
+                    parent_frame=loop_function.args[1],
+                    on_break=break_loop,
+                )
+            finally:
+                self._cps_quiet_loop = previous
         finally:
             if inherited:
                 pending.pop(id(loop_function.args[1]), None)

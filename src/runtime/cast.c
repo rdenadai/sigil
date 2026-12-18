@@ -212,6 +212,14 @@ sigil_string *sigil_format_f64(double value) {
     return result;
 }
 
+sigil_string *sigil_format_complex(double real, double imag) {
+    char text[64];
+    /* Same text as sigil_print_complex. */
+    int written = snprintf(text, sizeof(text), imag < 0.0 ? "%g%gi" : "%g+%gi", real, imag);
+    if (written < 0) written = 0;
+    return sigil_string_new((const uint8_t *)text, (uint64_t)written, UINT64_MAX);
+}
+
 sigil_string *sigil_format_bool(int value) {
     char *text = format_value(4, &value);
     sigil_string *result = sigil_string_new((const uint8_t *)text, strlen(text), UINT64_MAX);

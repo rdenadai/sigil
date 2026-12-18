@@ -2,7 +2,7 @@
 
 from llvmlite import ir
 
-from src.analyzer.types import BOOL, NONE
+from src.analyzer.types import BOOL, NONE, OptionType, UnionType
 from src.parser.schema import ASTDeclaration, ASTNode, ASTType
 
 
@@ -25,11 +25,29 @@ class ClausePerformCPSCodegenMixin:
             statement.type in {ASTType.VARIABLE_DECLARATION, ASTType.CONSTANT_DECLARATION}
             and bool(statement.children)
             and self._cps_supported_operation_result(self._node_semantic_type(statement))
-            and self._node_semantic_type(statement.children[0]) == self._node_semantic_type(statement)
+            and (
+                self._node_semantic_type(statement.children[0]) == self._node_semantic_type(statement)
+                or self._cps_clause_wraps_option(statement)
+                or self._cps_clause_binds_none(statement)
+                # The analyzer already checked that the value fits one of the union's members.
+                or isinstance(self._node_semantic_type(statement), UnionType)
+            )
             and (
                 self._cps_cleanup_expression_is_synchronous(statement.children[0])
                 or self._cps_pure_record_literal(statement.children[0])
             )
+        )
+
+    def _cps_clause_wraps_option(self, statement):
+        """Report a binding such as `let p: Option[Point] = Point { ... }` that wraps its value."""
+        kind = self._node_semantic_type(statement)
+        return isinstance(kind, OptionType) and self._node_semantic_type(statement.children[0]) == kind.inner
+
+    def _cps_clause_binds_none(self, statement):
+        """Report `let p: Option[Point] = None`, whose literal has its own type in a match arm."""
+        return (
+            isinstance(self._node_semantic_type(statement), OptionType)
+            and statement.children[0].type == ASTType.NONE_LITERAL
         )
 
     def _emit_cps_clause_pure_binding(self, statement):
@@ -39,9 +57,14 @@ class ClausePerformCPSCodegenMixin:
         if self._type_ops_contains_complex(kind):
             value = self._cps_resume_value(statement.children[0], kind)
         else:
-            value = self._emit_expression(statement.children[0])
-            if self._cps_owned_value_type(kind) and self._effect_value_is_borrowed(statement.children[0]):
-                self._retain_managed(value, kind)
+            source = self._node_semantic_type(statement.children[0])
+            union = isinstance(kind, UnionType) and source != kind
+            expected = kind if union or self._cps_clause_binds_none(statement) else None
+            value = self._emit_expression(statement.children[0], expected)
+            if self._cps_owned_value_type(source) and self._effect_value_is_borrowed(statement.children[0]):
+                self._retain_managed(value, kind if union else source)
+            if self._cps_clause_wraps_option(statement):
+                value = self._coerce_option_payload(value, kind, source_type=source)
         slot = self._entry_alloca(value.type, statement.value.name)
         self._builder.store(value, slot)
         self._locals[statement.value.name] = slot
@@ -101,7 +124,7 @@ class ClausePerformCPSCodegenMixin:
                     node.children.append(ASTNode(ASTType.NONE_LITERAL, token=node.token))
                     self._synthetic_node_types[id(node.children[0])] = NONE
             statements = []
-            for position, item in enumerate(clause.children):
+            for position, item in enumerate(self._cps_clause_value_matches(clause.children)):
                 item = self._cps_clause_normalize_terminal_binding(item)
                 resumed = self._cps_clause_normalize_bound_resume(item, position)
                 if resumed is not None:
@@ -182,36 +205,36 @@ class ClausePerformCPSCodegenMixin:
                     statements = [*statements[:position], binding, conditional, *statements[position + 1 :]]
                     break
             if statements:
-                terminal = statements[-1]
-                action = (
-                    terminal.children[0]
-                    if terminal.type == ASTType.RETURN_STATEMENT and terminal.children
-                    else terminal
-                )
-                if (
-                    action.type in {ASTType.RESUME_EXPRESSION, ASTType.ABORT_EXPRESSION}
-                    and action.children
-                    and not self._handle_computation_is_pure(action.children[0])
-                ):
-                    argument = action.children[0]
-                    kind = self._node_semantic_type(argument)
-                    name = f".sigil.effect.clause.argument.{len(self.module.globals)}"
-                    binding = ASTNode(
-                        ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [argument], argument.token
-                    )
-                    identifier = ASTNode(ASTType.IDENTIFIER, name, token=argument.token)
-                    self._synthetic_node_types[id(binding)] = kind
-                    self._synthetic_node_types[id(identifier)] = kind
-                    prefix = self._cps_normalize_block([binding])[0]
-                    lowered = ASTNode(action.type, children=[identifier], token=action.token)
-                    returned = (
-                        ASTNode(ASTType.RETURN_STATEMENT, children=[lowered])
-                        if terminal.type == ASTType.RETURN_STATEMENT
-                        else lowered
-                    )
-                    statements = [*statements[:-1], *prefix, returned]
+                terminal = self._cps_clause_bind_action_argument(statements[-1], "terminal")
+                if terminal is not None:
+                    statements = [*statements[:-1], *terminal]
             clause.metadata["cps_clause_statements"] = self._cps_clause_lower_matches(statements)
         return clause.metadata["cps_clause_statements"]
+
+    def _cps_clause_bind_action_argument(self, terminal, position):
+        """Bind the argument of a `resume` or `abort` that performs, so the action itself does not."""
+        action = terminal.children[0] if terminal.type == ASTType.RETURN_STATEMENT and terminal.children else terminal
+        if (
+            action.type not in {ASTType.RESUME_EXPRESSION, ASTType.ABORT_EXPRESSION}
+            or not action.children
+            or self._handle_computation_is_pure(action.children[0])
+        ):
+            return None
+        argument = action.children[0]
+        kind = self._node_semantic_type(argument)
+        name = f".sigil.effect.clause.argument.{len(self.module.globals)}.{position}"
+        binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [argument], argument.token)
+        identifier = ASTNode(ASTType.IDENTIFIER, name, token=argument.token)
+        self._synthetic_node_types[id(binding)] = kind
+        self._synthetic_node_types[id(identifier)] = kind
+        prefix = self._cps_normalize_block([binding], f"argument.{position}")[0]
+        lowered = ASTNode(action.type, children=[identifier], token=action.token)
+        returned = (
+            ASTNode(ASTType.RETURN_STATEMENT, children=[lowered])
+            if terminal.type == ASTType.RETURN_STATEMENT
+            else lowered
+        )
+        return [*prefix, returned]
 
     def _cps_clause_perform_statement_supported(self, statement):
         if statement.type in {ASTType.CALL_EXPRESSION, ASTType.CLASS_MEMBER_ACCESS}:

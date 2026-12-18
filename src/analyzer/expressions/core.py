@@ -9,6 +9,7 @@ from src.analyzer.conversions import stores_elements, stores_key
 from src.analyzer.expressions.comparisons import (
     IDENTITY_OPERATORS,
     MEMBERSHIP_OPERATORS,
+    comparison_union,
     membership_targets,
     supports_identity,
 )
@@ -18,6 +19,7 @@ from src.analyzer.expressions.members import MemberExpressionAnalyzerMixin
 from src.analyzer.callables import CallableAnalyzerMixin
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.unary_ternary import UnaryTernaryAnalyzerMixin, signed_integer_literal
+from src.analyzer.unions.members import union_use_help
 from src.analyzer.symbols import (
     ClassSymbol,
     FunctionSymbol,
@@ -271,6 +273,23 @@ class ExpressionAnalyzerMixin(
         self._record_type(result, result_type)
         return result
 
+    def _rejects_type_identity(self, operator: str, operands: tuple[ASTNode, ASTNode], node: ASTNode) -> bool:
+        """Reject ``is`` with a type operand, which would otherwise read the type name as a value."""
+        if operator not in IDENTITY_OPERATORS or not any(
+            isinstance(operand.metadata.get("resolved_symbol"), (ClassSymbol, ProtocolSymbol, RecordSymbol))
+            for operand in operands
+        ):
+            return False
+        self._raise_error(
+            f"'{operator}' cannot test a value against a type",
+            node,
+            TypeMismatchError,
+            code="E0300",
+            help="Write the value on the left, as in `value is Type`",
+        )
+        self._record_type(node, BOOL)
+        return True
+
     def _validate_literal_divisor(self, operator: str, divisor: ASTNode, node: ASTNode) -> None:
         if operator not in {"/", "//", "%"}:
             return
@@ -337,7 +356,11 @@ class ExpressionAnalyzerMixin(
                 )
             return BOOL
         if operator in {"==", "!="}:
-            if left != right and not (left == COMPLEX and right in numeric or right == COMPLEX and left in numeric):
+            if (
+                left != right
+                and not (left == COMPLEX and right in numeric or right == COMPLEX and left in numeric)
+                and comparison_union(left, right) is None
+            ):
                 self._raise_error(f"Cannot compare {left} with {right}", node, TypeMismatchError, code="E0300")
             return BOOL
         if operator in MEMBERSHIP_OPERATORS:
@@ -463,7 +486,7 @@ class ExpressionAnalyzerMixin(
                         node,
                         TypeMismatchError,
                         code="E0300",
-                        help=f"Provide a value of type {symbol.type}",
+                        help=union_use_help(right_type, symbol.type, f"Provide a value of type {symbol.type}"),
                     )
                 self._record_type(node, symbol.type)
                 self._convert_storage(right, symbol.type)
@@ -616,7 +639,10 @@ class ExpressionAnalyzerMixin(
                 if assignment_operator in {"=", ":="}:
                     constant_narrowing = self._fold_integer(right, symbol.type)
         if not self._is_assignable(symbol.type, assigned_type, node) and not constant_narrowing:
-            self._raise_error(f"Cannot assign {right_type} to {symbol.type}", node, TypeMismatchError, code="E0300")
+            help = union_use_help(right_type, symbol.type, None)
+            self._raise_error(
+                f"Cannot assign {right_type} to {symbol.type}", node, TypeMismatchError, code="E0300", help=help
+            )
         symbol.is_initialized = True
         self._set_compile_time_integer(
             symbol, self._constant_integer(right) if assignment_operator in {"=", ":="} else None

@@ -3,8 +3,8 @@
 This plan removes the native stack limit of synchronous effect handlers
 ([SEP-022](../proposals/022-effects.md)). It continues the
 [effects implementation plan](2026-10-08-effects-async-implementation.md),
-whose frame traversal section already made clone and release iterative. SEP-022
-stays `partial` until the steps below and the remaining audits are complete.
+whose frame traversal section already made clone and release iterative. Every
+step below is implemented.
 
 ## Problem
 
@@ -134,15 +134,18 @@ clone still share that clone's handler environment.
 - `abort` discards every pending resume, including those that crossed a
   suspension. Before this plan, an abort after a suspension ended only the
   innermost level and ran the pending clause suffixes with the aborted value.
-- A clause loop that resumes synchronously needs the outcome itself, so it does
-  not defer its resumes. It enters the loop through a nested native call.
+- A resume at the top level of a clause loop body is staged like any other
+  clause resume: the rest of the iteration and the loop cursor wait in a pending
+  entry. A resume nested in a branch of the loop body, or in a loop whose
+  condition calls an effectful function, is staged the same way; iterations
+  that do not resume run in place in the loop function.
 - Clone and release use the existing worklist. Frame callbacks report children
   and never visit them.
 
 ## Implementation order
 
-Each step adds its failing test first and keeps the effects suite green. Steps 1
-to 4 are implemented; the programs in the first four rows of the table now
+Each step adds its failing test first and keeps the effects suite green. All
+steps are implemented; the programs in the first four rows of the table now
 complete 200,000 iterations natively and 50,000 under ASan.
 
 1. **Handlers inside effectful functions.** Run a handler from the dispatch
@@ -169,9 +172,16 @@ complete 200,000 iterations natively and 50,000 under ASan.
 5. **Synchronous clause loops.** Bound nesting when the computation itself
    loops under a clause that resumes inside a loop. The number of resumes is
    exponential unless branches exit early, so this has the lowest value.
+   Implemented for a resume at the top level of the loop body, which is
+   staged as a pending resume instead of a nested call. With one resume per
+   clause run, the computation completes 200,000 iterations natively and
+   50,000 under ASan. Tests: `cps/flow/clauses/loops/test_loop_stack.py`.
 6. **Quiet body loops.** Make `<function>.effect.loop.N` branch back to its
    head when an iteration completes without suspending (cycle 4). This is
-   independent of the handler work.
+   independent of the handler work. Implemented: code after a branch, `match`,
+   or optional access that performs runs in a join function, which reports a
+   quiet iteration back to the loop instead of calling it. Tests:
+   `cps/flow/test_quiet_loops.py`, with 200,000 iterations.
 
 ## Cost of forwarding
 

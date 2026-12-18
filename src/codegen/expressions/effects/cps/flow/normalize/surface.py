@@ -1,0 +1,392 @@
+"""Rewrite effectful surface forms into shapes the CPS lowering already handles.
+
+A ternary whose branch performs becomes a `match` on its condition, so only
+the chosen branch runs. A `match` subject that performs and that its statement
+evaluates first is bound to a local before the statement. A string template
+that performs binds its interpolations to locals before the statement that uses
+it, in their order, so the lowering sees a plain template of locals.
+"""
+
+from itertools import count
+
+from src.analyzer.types import BOOL, BYTE, FLOAT32, FLOAT64, INT8, INT32, INT64, STRING
+from src.lexer import TokenKeyword
+from src.parser.schema import ASTDeclaration, ASTNode, ASTType
+
+_NAMES = count()
+_LITERALS = {
+    ASTType.INTEGER_LITERAL,
+    ASTType.FLOAT_LITERAL,
+    ASTType.BOOLEAN_LITERAL,
+    ASTType.STRING_LITERAL,
+    ASTType.CHAR_LITERAL,
+    ASTType.BYTE_LITERAL,
+}
+# Expressions that evaluate every child, left to right, before their own work.
+_EAGER = {
+    ASTType.BINARY_EXPRESSION,
+    ASTType.UNARY_EXPRESSION,
+    ASTType.TUPLE_LITERAL,
+    ASTType.LIST_LITERAL,
+    ASTType.CALL_EXPRESSION,
+}
+# Nodes that may perform or hold code that performs. A subtree without them has nothing to rewrite. The check
+# is syntactic because record and class layouts are not registered yet when this pass runs.
+_ACTIVE = {
+    ASTType.PERFORM_EXPRESSION,
+    ASTType.RESUME_EXPRESSION,
+    ASTType.ABORT_EXPRESSION,
+    ASTType.HANDLE_EXPRESSION,
+    ASTType.HANDLER_CLAUSE,
+    ASTType.LAMBDA_EXPRESSION,
+    ASTType.CALL_EXPRESSION,
+    ASTType.SAFE_MEMBER_EXPRESSION,
+    ASTType.PIPE_EXPRESSION,
+    ASTType.STRING_TEMPLATE,
+    ASTType.RECORD_LITERAL,
+    ASTType.CUSTOM_NUMERIC_LITERAL,
+}
+_ARMS = {ASTType.IF_STATEMENT, ASTType.ELSE_IF_STATEMENT, ASTType.ELSE_STATEMENT}
+_BLOCKS = {ASTType.FUNCTION_DECLARATION, ASTType.LOOP_STATEMENT, ASTType.HANDLER_CLAUSE, *_ARMS}
+_TEMPLATE_STATEMENTS = {
+    ASTType.VARIABLE_DECLARATION,
+    ASTType.CONSTANT_DECLARATION,
+    ASTType.RETURN_STATEMENT,
+    ASTType.ASSIGNMENT_EXPRESSION,
+    ASTType.CALL_EXPRESSION,
+}
+
+
+class SurfaceCPSCodegenMixin:
+    def _cps_rewrite_effect_surface(self, nodes):
+        for node in nodes:
+            self._cps_surface_node(node)
+
+    # Handler clauses lower `and`, `or` and loop conditions that perform through their own staging.
+    _cps_surface_clause_depth = 0
+
+    def _cps_surface_node(self, node):
+        if node.type == ASTType.HANDLER_CLAUSE:
+            self._cps_surface_clause_depth += 1
+            try:
+                self._cps_surface_children(node)
+            finally:
+                self._cps_surface_clause_depth -= 1
+            return
+        self._cps_surface_children(node)
+
+    def _cps_surface_children(self, node):
+        # Statements first: a ternary that is a statement value becomes branches, whose blocks are visited below.
+        start = len(node.value) + 1 if node.type == ASTType.FOR_STATEMENT else 0 if node.type in _BLOCKS else None
+        if start is not None:
+            node.children[start:] = [
+                rewritten for statement in node.children[start:] for rewritten in self._cps_surface_statement(statement)
+            ]
+        for index, child in enumerate(node.children):
+            if isinstance(child, ASTNode) and not self._cps_surface_inert(child):
+                self._cps_surface_node(child)
+                node.children[index] = self._cps_surface_expression(child)
+        if isinstance(node.value, ASTNode) and not self._cps_surface_inert(node.value):
+            self._cps_surface_node(node.value)
+            node.value = self._cps_surface_expression(node.value)
+
+    def _cps_surface_inert(self, node):
+        """Report a subtree with nothing to rewrite, without walking it recursively when it is deep."""
+        return not _contains(node, _ACTIVE)
+
+    def _cps_surface_tree(self, node):
+        """Rewrite an expression and everything below it."""
+        self._cps_surface_node(node)
+        return self._cps_surface_expression(node)
+
+    def _cps_surface_expression(self, node):
+        if node.type == ASTType.TERNARY_EXPRESSION and len(node.children) == 3:
+            condition, taken, skipped = node.children
+            if not (self._handle_computation_is_pure(taken) and self._handle_computation_is_pure(skipped)):
+                return self._cps_surface_bool_match(node, condition, taken, skipped)
+        if (
+            not self._cps_surface_clause_depth
+            and node.type == ASTType.LOGICAL_EXPRESSION
+            and node.value in {TokenKeyword.AND, TokenKeyword.OR}
+            and len(node.children) == 2
+            and not all(self._handle_computation_is_pure(child) for child in node.children)
+        ):
+            left, right = node.children
+            if node.value == TokenKeyword.AND:
+                return self._cps_surface_bool_match(node, left, right, self._cps_surface_bool(node, "false"))
+            return self._cps_surface_bool_match(node, left, self._cps_surface_bool(node, "true"), right)
+        return node
+
+    def _cps_surface_bool_match(self, node, condition, taken, skipped):
+        kind = self._node_semantic_type(node)
+        arms = [
+            ASTNode(ASTType.MATCH_ARM, children=[self._cps_surface_bool(node, "true"), taken], token=node.token),
+            ASTNode(
+                ASTType.MATCH_ARM,
+                children=[ASTNode(ASTType.WILDCARD_PATTERN, token=node.token), skipped],
+                token=node.token,
+            ),
+        ]
+        match = ASTNode(ASTType.MATCH_EXPRESSION, condition, arms, node.token, dict(node.metadata))
+        self._analysis["node_types"][id(match)] = kind
+        return match
+
+    def _cps_surface_bool(self, node, value):
+        literal = ASTNode(ASTType.BOOLEAN_LITERAL, value, token=node.token)
+        self._analysis["node_types"][id(literal)] = BOOL
+        return literal
+
+    def _cps_surface_statement(self, statement):
+        """Bind what a statement evaluates first when the lowering needs it in a local."""
+        branches = self._cps_surface_ternary_statement(statement)
+        if branches is not None:
+            return branches
+        if (
+            not self._cps_surface_clause_depth
+            and statement.type == ASTType.LOOP_STATEMENT
+            and isinstance(statement.value, ASTNode)
+            and statement.value.type not in {ASTType.PERFORM_EXPRESSION, ASTType.CALL_EXPRESSION}
+            and not self._handle_computation_is_pure(statement.value)
+        ):
+            self._cps_surface_loop_condition(statement)
+            return [statement]
+        prefix = []
+        if statement.type == ASTType.CONDITIONAL_STATEMENT and isinstance(statement.children[0].value, ASTNode):
+            arm = statement.children[0]
+            arm.value = self._cps_surface_leading(self._cps_surface_tree(arm.value), prefix)
+            arm.value = self._cps_surface_spill_handles(arm.value, prefix) or arm.value
+        elif statement.type in _TEMPLATE_STATEMENTS - {ASTType.CALL_EXPRESSION}:
+            start = 1 if statement.type == ASTType.ASSIGNMENT_EXPRESSION else 0
+            if len(statement.children) > start:
+                value = self._cps_surface_tree(statement.children[start])
+                value = self._cps_surface_leading(value, prefix)
+                if value.type not in {ASTType.HANDLE_EXPRESSION, ASTType.STRING_TEMPLATE}:
+                    value = self._cps_surface_spill_handles(value, prefix) or value
+                statement.children[start] = value
+        elif statement.type == ASTType.CALL_EXPRESSION and any(
+            child.type != ASTType.STRING_TEMPLATE and self._cps_surface_spills(child) for child in statement.children
+        ):
+            statement = self._cps_surface_spill_handles(statement, prefix) or statement
+        if statement.type in _TEMPLATE_STATEMENTS:
+            self._cps_surface_templates(statement, prefix)
+        return [*prefix, statement]
+
+    def _cps_surface_ternary_statement(self, statement):
+        """Lower `return c ? a : b`, `v := c ? a : b` and `let v = c ? a : b` to branches when a branch performs."""
+        index = 1 if statement.type == ASTType.ASSIGNMENT_EXPRESSION else 0
+        if statement.type not in _TEMPLATE_STATEMENTS - {ASTType.CALL_EXPRESSION} or len(statement.children) <= index:
+            return None
+        value = statement.children[index]
+        if (
+            value.type != ASTType.TERNARY_EXPRESSION
+            or len(value.children) != 3
+            or all(self._handle_computation_is_pure(branch) for branch in value.children[1:])
+        ):
+            return None
+        condition, taken, skipped = value.children
+        prefix = []
+        if statement.type == ASTType.RETURN_STATEMENT:
+            bodies = [
+                ASTNode(ASTType.RETURN_STATEMENT, statement.value, [branch], statement.token)
+                for branch in (taken, skipped)
+            ]
+        else:
+            if statement.type == ASTType.ASSIGNMENT_EXPRESSION:
+                target = statement.children[0]
+                if target.type != ASTType.IDENTIFIER:
+                    return None
+                operator, kind, token = statement.value, self._node_semantic_type(target), statement.token
+            else:
+                kind = self._node_semantic_type(statement)
+                zero = self._cps_surface_zero(kind, value)
+                if zero is None:
+                    return None
+                statement.children[0] = zero
+                prefix.append(statement)
+                target, operator, token = None, None, None
+            bodies = []
+            for branch in (taken, skipped):
+                identifier = ASTNode(
+                    ASTType.IDENTIFIER, target.value if target else statement.value.name, token=branch.token
+                )
+                # The assignment operator is read from its token.
+                assignment = ASTNode(ASTType.ASSIGNMENT_EXPRESSION, operator, [identifier, branch], token)
+                for item in (identifier, assignment):
+                    self._analysis["node_types"][id(item)] = kind
+                bodies.append(assignment)
+        conditional = ASTNode(
+            ASTType.CONDITIONAL_STATEMENT,
+            children=[
+                ASTNode(ASTType.IF_STATEMENT, condition, [bodies[0]], value.token),
+                ASTNode(ASTType.ELSE_STATEMENT, children=[bodies[1]], token=value.token),
+            ],
+            token=value.token,
+        )
+        return [*prefix, *self._cps_surface_statement(conditional)]
+
+    def _cps_surface_zero(self, kind, node):
+        """Return a literal to declare a local of `kind` before the branch that assigns it, or None."""
+        literals = {
+            BOOL: (ASTType.BOOLEAN_LITERAL, "false"),
+            STRING: (ASTType.STRING_LITERAL, ""),
+            **{integer: (ASTType.INTEGER_LITERAL, "0") for integer in (BYTE, INT8, INT32, INT64)},
+            **{real: (ASTType.FLOAT_LITERAL, "0.0") for real in (FLOAT32, FLOAT64)},
+        }
+        if kind not in literals:
+            return None
+        literal_type, text = literals[kind]
+        literal = ASTNode(literal_type, text, token=node.token)
+        self._analysis["node_types"][id(literal)] = kind
+        return literal
+
+    def _cps_surface_leading(self, value, prefix):
+        """Bind the subject of a `match` that a statement evaluates first, when the subject performs."""
+        node = value
+        while node.type in {ASTType.UNARY_EXPRESSION, ASTType.BINARY_EXPRESSION} or (
+            node.type == ASTType.LOGICAL_EXPRESSION and node.value not in {TokenKeyword.AND, TokenKeyword.OR}
+        ):
+            if not node.children:
+                return value
+            node = node.children[0]
+        if (
+            node.type == ASTType.MATCH_EXPRESSION
+            and isinstance(node.value, ASTNode)
+            and not self._handle_computation_is_pure(node.value)
+        ):
+            node.value = self._cps_surface_bind(node.value, prefix)
+        return value
+
+    def _cps_surface_loop_condition(self, loop):
+        """Run an effectful `loop` condition as the first statements of an unconditional loop."""
+        prefix = []
+        identifier = self._cps_surface_bind(self._cps_surface_tree(loop.value), prefix)
+        negated = ASTNode(ASTType.UNARY_EXPRESSION, TokenKeyword.NOT, [identifier], loop.token)
+        self._analysis["node_types"][id(negated)] = BOOL
+        exit = ASTNode(
+            ASTType.CONDITIONAL_STATEMENT,
+            children=[ASTNode(ASTType.IF_STATEMENT, negated, [ASTNode(ASTType.BREAK_STATEMENT)], loop.token)],
+            token=loop.token,
+        )
+        loop.value = None
+        loop.children[:0] = [*prefix, exit]
+
+    def _cps_surface_spills(self, node):
+        """Report a `handle` or an effectful string template evaluated as part of `node`."""
+        return _contains_handle(node) or any(
+            not self._handle_computation_is_pure(template) for template in _templates(node)
+        )
+
+    def _cps_surface_spill_handles(self, node, prefix):
+        """Bind each `handle` or effectful template nested in an eagerly evaluated `node`, and the operands
+        evaluated before it.
+
+        The lowering reaches a template's interpolations only when the template is a statement value, so a
+        nested one is bound to a local first. A handler clause may assign locals of this function, so an
+        operand read before the `handle` is bound too. Returns None when the `handle` or template sits under an
+        operator that does not evaluate all its operands.
+        """
+        if not self._cps_surface_spills(node):
+            return node
+        if node.type == ASTType.HANDLE_EXPRESSION or node.type == ASTType.STRING_TEMPLATE:
+            return self._cps_surface_bind(node, prefix)
+        if (
+            node.type not in _EAGER
+            and not (node.type == ASTType.LOGICAL_EXPRESSION and node.value not in {TokenKeyword.AND, TokenKeyword.OR})
+            or any(child.type in {ASTType.NAMED_ARGUMENT, ASTType.SPREAD_EXPRESSION} for child in node.children)
+            or any(node.metadata.get("bound_argument_defaults", ()))
+        ):
+            return None
+        last = max(index for index, child in enumerate(node.children) if self._cps_surface_spills(child))
+        children = []
+        for index, child in enumerate(node.children):
+            if index < last and child.type not in _LITERALS:
+                child = self._cps_surface_bind(child, prefix)
+            elif index == last:
+                child = self._cps_surface_spill_handles(child, prefix)
+                if child is None:
+                    return None
+            children.append(child)
+        rebuilt = ASTNode(node.type, node.value, children, node.token, dict(node.metadata))
+        self._analysis["node_types"][id(rebuilt)] = self._node_semantic_type(node)
+        bound = node.metadata.get("bound_arguments")
+        if bound is not None:
+            replacements = dict(zip(map(id, node.children), children, strict=True))
+            rebuilt.metadata["bound_arguments"] = [replacements.get(id(item), item) for item in bound]
+        return rebuilt
+
+    def _cps_surface_templates(self, statement, prefix):
+        """Bind the interpolations of an effectful template that is the value or an argument of `statement`."""
+        start = 1 if statement.type == ASTType.ASSIGNMENT_EXPRESSION else 0
+        for index in range(start, len(statement.children)):
+            template = statement.children[index]
+            if template.type != ASTType.STRING_TEMPLATE or self._handle_computation_is_pure(template):
+                continue
+            if any(not self._handle_computation_is_pure(child) for child in statement.children[start:index]):
+                # An earlier operand performs too; moving this template ahead of it would reorder the effects.
+                return
+            impure = [i for i, part in enumerate(template.children) if not self._handle_computation_is_pure(part)]
+            if not impure:
+                continue
+            # A suspension from a handler clause cannot assign the clause's locals, unless a nested `handle` does.
+            stable = _LITERALS | (
+                {ASTType.IDENTIFIER} if self._cps_surface_clause_depth and not _contains_handle(template) else set()
+            )
+            parts = [
+                part if i > impure[-1] or part.type in stable else self._cps_surface_bind(part, prefix)
+                for i, part in enumerate(template.children)
+            ]
+            rebuilt = ASTNode(template.type, template.value, parts, template.token, dict(template.metadata))
+            self._cps_surface_type(rebuilt, STRING)
+            statement.children[index] = rebuilt
+
+    def _cps_surface_bind(self, expression, prefix):
+        kind = self._node_semantic_type(expression)
+        name = f".sigil.effect.surface.{next(_NAMES)}"
+        binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [expression], expression.token)
+        identifier = ASTNode(ASTType.IDENTIFIER, name, token=expression.token)
+        self._cps_surface_type(binding, kind)
+        self._cps_surface_type(identifier, kind)
+        prefix.extend(self._cps_surface_statement(binding))
+        return identifier
+
+    def _cps_surface_type(self, node, kind):
+        """Record the type of a node this pass creates.
+
+        The synthetic table is read first. Lowering may rebuild nodes after this pass, so a stale entry left
+        there by a collected node with the same id must not shadow this one.
+        """
+        self._synthetic_node_types[id(node)] = kind
+        self._analysis["node_types"][id(node)] = kind
+
+
+def _contains_handle(node):
+    """Report a `handle` evaluated as part of `node`; a lambda body runs later."""
+    return _contains(node, {ASTType.HANDLE_EXPRESSION}, skip={ASTType.LAMBDA_EXPRESSION})
+
+
+def _templates(node):
+    """Yield the string templates evaluated as part of `node`; a lambda body runs later."""
+    pending = [node]
+    while pending:
+        current = pending.pop()
+        if current.type == ASTType.STRING_TEMPLATE:
+            yield current
+            continue
+        if current.type == ASTType.LAMBDA_EXPRESSION:
+            continue
+        nested = current.value if isinstance(current.value, ASTNode) else None
+        pending.extend(child for child in (nested, *current.children) if isinstance(child, ASTNode))
+
+
+def _contains(node, types, skip=frozenset()):
+    """Report a node of one of `types` in `node`, without entering nodes of a `skip` type."""
+    pending = [node]
+    while pending:
+        current = pending.pop()
+        if current.type in types:
+            return True
+        if current.type in skip:
+            continue
+        nested = current.value if isinstance(current.value, ASTNode) else None
+        pending.extend(child for child in (nested, *current.children) if isinstance(child, ASTNode))
+    return False

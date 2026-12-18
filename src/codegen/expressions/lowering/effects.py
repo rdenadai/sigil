@@ -9,6 +9,7 @@ from llvmlite import ir  # type: ignore[import-untyped]
 from src.codegen.expressions.effects.frames import EffectAbort
 from src.analyzer.types import FunctionType
 from src.parser.schema import ASTNode, ASTType
+from src.specialization.nodes import walk_nodes
 
 if TYPE_CHECKING:
     from src.codegen.expressions.core import CoreCodegenMixin
@@ -132,3 +133,31 @@ def emit_handle(codegen: CoreCodegenMixin, node: ASTNode, expected_type: object 
         return codegen._emit_expression(computation, expected_type)
     except EffectAbort as aborted:
         return aborted.value
+
+
+def handled_functions_first(nodes: list[ASTNode]) -> list[ASTNode]:
+    """Order declarations so that a function is emitted before the functions that handle a call to it.
+
+    Lowering a `handle` reads the emitted body of the handled function to select the stack-bounded
+    dispatch, so a handled function declared later would otherwise take a narrower path.
+    """
+    functions = {node.value.name: node for node in nodes if node.type == ASTType.FUNCTION_DECLARATION}
+    ordered: list[ASTNode] = []
+    visited: set[int] = set()
+
+    def visit(node: ASTNode) -> None:
+        if id(node) in visited:
+            return
+        visited.add(id(node))
+        if node.type == ASTType.FUNCTION_DECLARATION:
+            for nested in walk_nodes(node.children):
+                computation = nested.children[0] if nested.type == ASTType.HANDLE_EXPRESSION else None
+                if computation is not None and computation.type == ASTType.CALL_EXPRESSION:
+                    handled = functions.get(computation.value)
+                    if handled is not None:
+                        visit(handled)
+        ordered.append(node)
+
+    for node in nodes:
+        visit(node)
+    return ordered

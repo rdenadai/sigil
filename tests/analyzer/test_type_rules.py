@@ -516,6 +516,68 @@ def test_ternary_supports_same_type_and_numeric_promotion() -> None:
     assert str(result["node_types"][id(result["body"][1].children[0])]) == "int64"
 
 
+def test_union_compares_with_member_and_narrower_union_values() -> None:
+    analyze(
+        """
+        let u: Union[int32, string] = 3
+        let wide: Union[bool, int32, string] = true
+        let a = u == 3
+        let b = 'x' != u
+        let c = wide == u
+        let d = u != wide
+        """
+    )
+
+
+def test_union_comparison_rejects_values_outside_the_union() -> None:
+    rejects(
+        """
+        let u: Union[int32, string] = 3
+        let a = u == 1.5
+        """,
+        "Cannot compare",
+    )
+    rejects(
+        """
+        let u: Union[int32, string] = 3
+        let wide: Union[bool, int32] = true
+        let a = u == wide
+        """,
+        "Cannot compare",
+    )
+
+
+TYPE_OPERANDS = """
+record Point:
+    x: int32
+class Counter:
+    count: int32
+    fn new(count: int32):
+        self.count = count
+fn main() -> None:
+    let c = Counter(1)
+    let p = Point {{ x: 1 }}
+    let u: Union[int32, Point] = p
+    let result = {comparison}
+"""
+
+
+@pytest.mark.parametrize(
+    ("comparison", "text"),
+    (
+        ("c is Counter", "requires a union or Option subject"),
+        ("p is Point", "requires a union or Option subject"),
+        ("Counter is not c", "cannot test a value against a type"),
+    ),
+)
+def test_identity_with_a_type_operand_is_a_type_test(comparison: str, text: str) -> None:
+    rejects(TYPE_OPERANDS.format(comparison=comparison), text)
+
+
+def test_identity_with_a_member_type_tests_the_union() -> None:
+    analyze(TYPE_OPERANDS.format(comparison="u is Point"))
+
+
 def test_ternary_rejects_none_result() -> None:
     rejects("let value = true ? None : None", "Ternary result cannot be none")
 

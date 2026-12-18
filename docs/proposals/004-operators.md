@@ -90,11 +90,18 @@ Needles may use the same type as the stored element, a supported numeric
 widening, or promotion into an optional element. Other type combinations
 are rejected during analysis.
 
+`==` and `!=` compare tuples element by element, and records, options and
+unions by content. When one operand is a union and the other is one of its
+member types or a narrower union, the other operand widens to that union, so
+the comparison is true only when the active members match and their values are
+equal. Membership tests widen a needle into a union element type the same way.
+
 `is` compares reference identity for class instances, collections, iterators
 and ranges. It compares equal-typed primitive values by value. `x is None`
 checks for absence when `x` is optional; a non-optional, non-`None` value is
 never `None`. `is not` negates the result. Other identity comparisons are
-rejected during analysis.
+rejected during analysis, including an operand that names a type, such as
+`value is Point`.
 
 Ternaries evaluate only their selected branch. Branches must produce one
 representable result type after existing numeric promotion; `none` and

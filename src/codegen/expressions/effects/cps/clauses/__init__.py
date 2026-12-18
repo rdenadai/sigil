@@ -7,18 +7,22 @@ from .conditions import ClauseConditionCPSCodegenMixin
 from .cleanup import ClauseTryCPSCodegenMixin
 from .flow import ClauseFlowCPSCodegenMixin
 from .matches import ClauseMatchCPSCodegenMixin
+from .resumes import ClauseResumeCPSCodegenMixin
 
 
 class ClauseCPSCodegenMixin(
-    ClauseTryCPSCodegenMixin, ClauseMatchCPSCodegenMixin, ClauseConditionCPSCodegenMixin, ClauseFlowCPSCodegenMixin
+    ClauseTryCPSCodegenMixin,
+    ClauseMatchCPSCodegenMixin,
+    ClauseConditionCPSCodegenMixin,
+    ClauseFlowCPSCodegenMixin,
+    ClauseResumeCPSCodegenMixin,
 ):
     def _cps_clause_scalar_assignment(self, statement):
         return (
             statement.type == ASTType.ASSIGNMENT_EXPRESSION
             and statement.children[0].type == ASTType.IDENTIFIER
             and statement.children[0].value in (self._local_semantic_types or {})
-            and self._local_semantic_types[statement.children[0].value] == INT32
-            and self._node_semantic_type(statement.children[1]) == INT32
+            and self._cps_supported_operation_result(self._local_semantic_types[statement.children[0].value])
             and self._handle_computation_is_pure(statement.children[1])
         )
 

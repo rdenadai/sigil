@@ -17,7 +17,12 @@ class StringTemplateCodegenMixin:
                 piece = self._emit_string_value(str(child.value))
             elif child_type == STRING:
                 piece = self._emit_expression(child, STRING)
-            elif child_type in {BOOL, BYTE, CHAR, INT8, INT32, INT64, FLOAT32, FLOAT64, COMPLEX}:
+            elif child_type == COMPLEX:
+                value = self._emit_expression(child, COMPLEX)  # type: ignore[attr-defined]
+                piece = self._format_complex_value(value)
+                if child.metadata.get("owned_typeops_result"):
+                    self._release_expression_temporary(value, COMPLEX)  # type: ignore[attr-defined]
+            elif child_type in {BOOL, BYTE, CHAR, INT8, INT32, INT64, FLOAT32, FLOAT64}:
                 value = self._emit_expression(child, child_type)
                 piece = self._format_string_value(value, child, child_type)
             elif isinstance(child_type, ClassType):
@@ -57,6 +62,19 @@ class StringTemplateCodegenMixin:
     def _format_string_value(self, value: ir.Value, node: ASTNode, semantic_type: object) -> ir.Value:
         cast_node = ASTNode(type=ASTType.CAST_EXPRESSION, children=[node], token=node.token)
         return self._cast_to_string(value, cast_node)
+
+    def _format_complex_value(self, value: ir.Value) -> ir.Value:
+        """Format a complex value with the same text as print."""
+        double = ir.DoubleType()
+        module = self.module  # type: ignore[attr-defined]
+        runtime = module.globals.get("sigil_format_complex") or ir.Function(
+            module, ir.FunctionType(ir.IntType(8).as_pointer(), (double, double)), name="sigil_format_complex"
+        )
+        builder = self._builder  # type: ignore[attr-defined]
+        loaded = builder.load(value, name="format_complex")
+        real = builder.extract_value(loaded, 0, name="format_complex_real")
+        imag = builder.extract_value(loaded, 1, name="format_complex_imag")
+        return builder.call(runtime, (real, imag), name="complex_as_string")
 
     def _emit_stringable(self, node: ASTNode, semantic_type: ClassType) -> ir.Value:
         if node.type not in {ASTType.IDENTIFIER, ASTType.CLASS_MEMBER_ACCESS}:

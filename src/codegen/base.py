@@ -42,7 +42,9 @@ from src.analyzer.types import (
     UnionType,
     UnknownType,
 )
+from src.codegen.expressions.lowering.effects import handled_functions_first
 from src.parser.schema import ASTNode, ASTType
+from src.codegen.union_typeops import union_member_inline
 from src.specialization.discovery import SpecializationDiscovery, class_symbol_by_name, iter_class_symbols
 from src.specialization.nodes import walk_nodes
 
@@ -199,11 +201,13 @@ class CodegenBase:
                 self._decorator_declaration_indices[id(declaration)] = len(self._decorator_declaration_indices)
             body.append(declaration)
         self._ast["body"] = body
+        self._cps_hoist_clause_resumes(body)  # type: ignore[attr-defined]
         self._generic_specialization_index = None
         self._effect_function_sources = {
             node.value.name: node for node in body if node.type == ASTType.FUNCTION_DECLARATION
         }
         self._effect_reaching_perform = None
+        self._cps_rewrite_effect_surface(body)  # type: ignore[attr-defined]
         for declaration in body:
             if declaration.type != ASTType.CLASS_DECLARATION or id(declaration) not in self._decorator_chains:
                 continue
@@ -315,7 +319,7 @@ class CodegenBase:
                     self._emit_vtable(self._specialized_class_name(class_name, type_arguments))
         self._emit_protocol_witnesses()
         function_specializations = None
-        for node in self._ast.get("body", []):
+        for node in handled_functions_first(self._ast.get("body", [])):
             if node.type == ASTType.FUNCTION_DECLARATION:
                 declaration = node.value
                 symbol = self._analysis["symbols"].get(declaration.name)
@@ -696,7 +700,12 @@ class CodegenBase:
             error = self._result_payload_llvm_type(semantic_type.error)
             return ir.LiteralStructType([ir.IntType(8), success, error])
         if isinstance(semantic_type, UnionType):
-            return ir.LiteralStructType([ir.IntType(8), ir.IntType(64)])
+            inline = [
+                self._union_inline_llvm_type(member)  # type: ignore[attr-defined]
+                for member in semantic_type.members
+                if union_member_inline(member)
+            ]
+            return ir.LiteralStructType([ir.IntType(8), ir.IntType(64), *inline])
         raise CodegenError(f"Unsupported LLVM type: {semantic_type}")
 
     def _result_payload_llvm_type(self, semantic_type: object) -> ir.Type:

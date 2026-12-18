@@ -5,8 +5,10 @@ from llvmlite import ir
 from src.analyzer.types import INT64, ClassType, IteratorType, ResultType
 from src.parser.schema import ASTType
 
+from .quiet import QuietLoopCPSCodegenMixin
 
-class IteratorCPSCodegenMixin:
+
+class IteratorCPSCodegenMixin(QuietLoopCPSCodegenMixin):
     def _cps_loop_binding_types(self, types, iterators):
         return {**(types or {}), **{item.value: self._node_semantic_type(item) for item in iterators}}
 
@@ -90,6 +92,11 @@ class IteratorCPSCodegenMixin:
             self._builder.store(loop_function.args[0], index_slot)
             self._locals[index_name] = index_slot
             self._local_semantic_types[index_name] = INT64
+            carried = dict(self._locals)
+            head = loop_function.append_basic_block("effect_iterator_head")
+            self._builder.branch(head)
+            self._builder.position_at_end(head)
+            index = self._builder.load(index_slot)
             cursor = self._builder.load(self._locals[iterable.value])
             element_type = iterator_type.element
             element = self._entry_alloca(self._collection_element_llvm_type(element_type), "effect.iterator.element")
@@ -132,12 +139,13 @@ class IteratorCPSCodegenMixin:
             self._restore_managed_tracking(tuple(items.copy() for items in loop_tracking))
             self._locals[index_name] = index_slot
             self._local_semantic_types[index_name] = INT64
+            iteration_tracking = self._cleanup_snapshot()
             item = self._builder.load(element)
             if self._llvm_type(element_type) == ir.IntType(1):
                 item = self._builder.trunc(item, ir.IntType(1))
             for iterator, value, semantic_type in zip(
                 iterators,
-                (loop_function.args[0], item)[-len(iterators) :],
+                (index, item)[-len(iterators) :],
                 (INT64, element_type)[-len(iterators) :],
                 strict=True,
             ):
@@ -152,6 +160,8 @@ class IteratorCPSCodegenMixin:
                 following = self._checked_integer_operation(
                     "+", self._builder.load(self._locals[index_name]), ir.Constant(integer, 1)
                 )
+                if self._cps_loop_branch_back(quiet, active_parent, ((index_name, following),)):
+                    return
                 arguments = (following, active_parent) + tuple(self._builder.load(self._locals[name]) for name in names)
                 result = self._builder.call(loop_function, arguments)
                 self._release_cps_managed_locals()
@@ -168,14 +178,20 @@ class IteratorCPSCodegenMixin:
                     on_continue=on_continue,
                 )
 
-            self._emit_cps_sequence(
-                loop.children[len(iterators) + 1 :],
-                function,
-                repeat,
-                cleanup=cleanup,
-                parent_frame=loop_function.args[1],
-                on_break=break_loop,
+            previous, quiet = self._cps_enter_quiet_loop(
+                loop_function, head, loop_function.args[1], carried, iteration_tracking
             )
+            try:
+                self._emit_cps_sequence(
+                    loop.children[len(iterators) + 1 :],
+                    function,
+                    repeat,
+                    cleanup=cleanup,
+                    parent_frame=loop_function.args[1],
+                    on_break=break_loop,
+                )
+            finally:
+                self._cps_quiet_loop = previous
         finally:
             if inherited:
                 pending.pop(id(loop_function.args[1]), None)

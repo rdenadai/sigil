@@ -24,7 +24,7 @@ from src.analyzer.types import (
     UnionType,
 )
 from src.parser.schema import ASTNode, ASTType
-from src.codegen.union_typeops import union_member_for_value
+from src.codegen.union_typeops import union_member_for_value, union_member_inline
 
 if TYPE_CHECKING:
     from src.codegen.expressions.core import CoreCodegenMixin
@@ -92,6 +92,17 @@ def emit_option(
 
 def emit_union(codegen: CoreCodegenMixin, node: ASTNode, semantic_type: UnionType, llvm_type: ir.Type) -> ir.Value:
     source_type = codegen._node_semantic_type(node)
+    if isinstance(source_type, UnionType):
+        # The conversion returns its own reference, so release an owned source.
+        source = codegen._emit_expression(node)
+        result = codegen._prepare_destructuring_assignment_value(source, source_type, semantic_type)  # type: ignore[attr-defined]
+        if node.metadata.get("owned_typeops_result"):
+            codegen._release_expression_temporary(source, source_type)  # type: ignore[attr-defined]
+        elif not codegen._junction_expression_is_borrowed(node):  # type: ignore[attr-defined]
+            codegen._release_managed(source, source_type)  # type: ignore[attr-defined]
+        node.metadata["owned_typeops_result"] = True
+        codegen._track_expression_temporary(result, semantic_type)  # type: ignore[attr-defined]
+        return result
     actual_type = union_member_for_value(source_type, semantic_type)
     if actual_type is None:
         raise codegen._error("Union literal does not match any member")
@@ -107,7 +118,7 @@ def emit_union(codegen: CoreCodegenMixin, node: ASTNode, semantic_type: UnionTyp
     elif actual_type == BOOL:
         boolean = codegen._emit_expression(node)
         payload = codegen._builder.zext(boolean, ir.IntType(64), name="union_boolean_payload")
-    elif actual_type == COMPLEX or codegen._union_member_managed_handle(actual_type):
+    elif codegen._union_member_managed_handle(actual_type):
         handle = codegen._emit_expression(node)
         if node.metadata.get("owned_typeops_result"):
             owned_handle = handle
@@ -121,6 +132,14 @@ def emit_union(codegen: CoreCodegenMixin, node: ASTNode, semantic_type: UnionTyp
         if payload.type.width < 64:
             extend = codegen._builder.sext if actual_type in {INT8, INT32} else codegen._builder.zext
             payload = extend(payload, ir.IntType(64), name="union_integer_payload")
+    elif union_member_inline(actual_type):
+        member_value = codegen._emit_expression(node, actual_type)
+        boxed = codegen._box_union_value(member_value, actual_type, semantic_type)  # type: ignore[attr-defined]
+        # The union copies a complex value's parts, so the source keeps its own cleanup.
+        if node.metadata.get("owned_typeops_result") and actual_type != COMPLEX:
+            codegen._forget_expression_temporary(member_value)  # type: ignore[attr-defined]
+            codegen._track_expression_temporary(boxed, semantic_type)  # type: ignore[attr-defined]
+        return boxed
     elif actual_type in {FLOAT32, FLOAT64}:
         value = codegen._emit_expression(node)
         if source_type != actual_type:
@@ -132,7 +151,8 @@ def emit_union(codegen: CoreCodegenMixin, node: ASTNode, semantic_type: UnionTyp
     else:
         raise codegen._error("Unsupported Union payload type")
     if isinstance(payload, ir.Constant):
-        return ir.Constant(llvm_type, [ir.Constant(ir.IntType(8), tag), payload])
+        inline = [ir.Constant(field, None) for field in llvm_type.elements[2:]]
+        return ir.Constant(llvm_type, [ir.Constant(ir.IntType(8), tag), payload, *inline])
     result = codegen._builder.insert_value(ir.Constant(llvm_type, None), ir.Constant(ir.IntType(8), tag), 0)
     boxed = codegen._builder.insert_value(result, payload, 1, name="union_payload")
     if owned_handle is not None:

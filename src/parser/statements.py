@@ -302,7 +302,7 @@ class StatementParserMixin(DeclarationStatementParserMixin, MatchParserMixin):
                     identifier = self._match({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER})
                     pattern = ASTNode(type=ASTType.IDENTIFIER, value=identifier.value, token=identifier)
                 elif current and current.type != TokenDelimiter.COLON:
-                    pattern = self._match_pattern()
+                    pattern = self._match_pattern(allow_type=False)
                     if self._accept({TokenKeyword.AS}):
                         identifier = self._match({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER})
                         pattern = ASTNode(
@@ -379,15 +379,9 @@ class StatementParserMixin(DeclarationStatementParserMixin, MatchParserMixin):
                     return_type_name = str(return_type_node.value)
                 else:
                     token_an = self._current_token()
-                is_named_generic = (
-                    token_an.type == TokenIdentifier.IDENTIFIER
-                    and self._next_token() is not None
-                    and self._next_token().type == TokenDelimiter.LBRACKET
-                )
                 is_junction_type = token_an.type in {TokenKeyword.ANY, TokenKeyword.ALL}
-                if not grouped_return and (
-                    token_an.type in COLLECTION_ANNOTATIONS or is_named_generic or is_junction_type
-                ):
+                is_generic = self._looks_like_generic_type()  # type: ignore[attr-defined]
+                if not grouped_return and (token_an.type in COLLECTION_ANNOTATIONS or is_generic or is_junction_type):
                     return_type_node = self._parse_type(allow_effects=False)
                     if return_type_node.value in COLLECTION_ANNOTATIONS:
                         attr_type = return_type_node.value

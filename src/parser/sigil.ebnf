@@ -187,6 +187,7 @@ match_arm = pattern, [ "if", expression ], double_arrow, expression, newline;
 pattern = or_pattern;
 or_pattern = pattern_atom, { "or", pattern_atom };
 pattern_atom = wildcard_pattern
+             | type_pattern
              | binding_pattern
              | range_pattern
              | tuple_pattern
@@ -212,6 +213,18 @@ field_pattern = identifier, [ colon, pattern ];
 literal_pattern = literal;
 identifier_pattern = identifier;
 parenthesized_pattern = lparen, pattern, rparen;
+(* A pattern head followed by `:` is a type pattern. The colon never
+   follows a pattern anywhere else in a match arm, so one token of
+   lookahead decides. In a catch clause the clause's own colon follows the
+   pattern, so a top-level type pattern there must be parenthesized:
+   `catch (e: ParseError):`. Inside a record or class pattern, the first
+   colon after a field name belongs to the field: `Shape { at: p: Point }`.
+   A match needs no final catch-all arm in the grammar; the analyzer checks
+   coverage. `_: T` is a type test, not a wildcard, so it may appear in any
+   arm. *)
+type_pattern = type_pattern_head, colon, type;
+type_pattern_head = identifier | placeholder | tuple_pattern
+                  | list_pattern | struct_pattern;
 
 return_statement = "return", [ expression ];
 assert_statement = "assert", expression;
@@ -243,11 +256,20 @@ coalesce_expression = comparison_expression, [ "??", coalesce_expression ];
 comparison_expression = bitwise_or_expression,
                         [ ordered_comparison_operator, bitwise_or_expression,
                           { ordered_comparison_operator, bitwise_or_expression }
-                        | non_chained_comparison_operator, bitwise_or_expression ];
+                        | non_chained_comparison_operator, bitwise_or_expression
+                        | identity_operator, ( type | bitwise_or_expression ) ];
 ordered_comparison_operator = "<" | "<=" | ">" | ">=";
-non_chained_comparison_operator = "==" | "!=" | "in" | "∈" | "not" "in"
-                                | "is" | "is" "not";
-comparison_operator = ordered_comparison_operator | non_chained_comparison_operator;
+non_chained_comparison_operator = "==" | "!=" | "in" | "∈" | "not" "in";
+identity_operator = "is" | "is" "not";
+(* The right operand of `is` is a type when it starts with a type keyword
+   other than `None` (`int32`, `string`, `list`, `tuple`, `Callable`,
+   `Union`, ...), a junction type (`any[...]`), or a capitalized name
+   applied to type arguments (`Option[int32]`, `Box[string]`). A bare name
+   is parsed as an expression; the analyzer reads it as a type when it
+   resolves to a class, record, or protocol. Otherwise `is` compares
+   identity. `x is None` keeps its meaning from SEP-004. *)
+comparison_operator = ordered_comparison_operator | non_chained_comparison_operator
+                    | identity_operator;
 bitwise_or_expression = bitwise_xor_expression, { bar, bitwise_xor_expression };
 bitwise_xor_expression = bitwise_and_expression, { caret, bitwise_and_expression };
 bitwise_and_expression = shift_expression, { ampersand, shift_expression };
@@ -352,7 +374,7 @@ base_type = junction_type | task_type | generic_type | function_type | primitive
 task_type = "Task", lbracket, type, rbracket;
 junction_type = ( "any" | "all" | "∃" | "∀" ), lbracket, type, { comma, type }, rbracket;
   generic_type = "array", lbracket, type, comma, expression, rbracket
-                 | ( "list" | "set" | "map" ), lbracket,
+                 | ( "list" | "set" | "map" | "Union" ), lbracket,
                    type, { comma, type }, rbracket
                 | identifier, lbracket, type_argument,
                   { comma, type_argument }, rbracket

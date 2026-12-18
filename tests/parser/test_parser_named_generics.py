@@ -36,6 +36,24 @@ def test_named_generic_function_return_is_preserved() -> None:
     assert declaration.return_type_node.value == "Result"
 
 
+def test_union_function_and_method_returns_need_no_parentheses() -> None:
+    ast = parse(
+        "fn compute() -> Union[int32, string]:\n    return 1\n"
+        "class Box:\n    value: int32\n    fn get(self) -> Union[int32, string]:\n        return 1\n"
+    )
+
+    declaration = ast["body"][0].value
+    method = ast["body"][1].children[1].value.fn
+
+    for function in (declaration, method):
+        assert function.return_type == TokenAnnotationTypes.OBJECT
+        assert function.return_type_node.type == ASTType.GENERIC_TYPE
+        assert [child.value for child in function.return_type_node.children] == [
+            TokenAnnotationTypes.INT32,
+            TokenAnnotationTypes.STRING,
+        ]
+
+
 def test_named_generic_function_parameter_is_preserved() -> None:
     ast = parse("fn first(values: list[int32]) -> int32:\n    return values[0]\n")
 
