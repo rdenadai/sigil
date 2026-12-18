@@ -15,3 +15,11 @@ fn main() -> None:
 
     scores.clear()
     print(scores)
+
+    # A list read from a map is the stored list, so `append` changes the map.
+    let groups: map[int64, list[string]] = {}
+    for word in ['ant', 'wasp', 'bee']:
+        if not groups.contains(len(word)):
+            groups.set(len(word), [])
+        groups.get(len(word), []).append(word)
+    print(groups)

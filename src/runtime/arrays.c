@@ -26,19 +26,20 @@ sigil_array *sigil_array_new(const sigil_type_ops *ops, const void *values, uint
         return NULL;
     }
     for (uint64_t index = 0; index < length; ++index) {
-        void *destination = array_at(array, index);
-        const void *source = (const uint8_t *)values + index * ops->size;
-        if (ops->copy != NULL) ops->copy(destination, source);
-        else memcpy(destination, source, (size_t)ops->size);
-        if (ops->retain != NULL && !ops->copy_owns) ops->retain(destination);
+        sigil_value_copy(ops, array_at(array, index), (const uint8_t *)values + index * ops->size);
     }
     return array;
 }
 
 sigil_array *sigil_array_copy_frozen(const sigil_array *source) {
     if (source == NULL) return NULL;
-    sigil_array *copy = sigil_array_new(&source->ops, source->data, source->length);
-    if (copy == NULL || sigil_array_freeze(copy)) return copy;
+    /* Elements get frozen copies, as in sigil_list_new_frozen. */
+    sigil_type_ops ops = source->ops;
+    ops.shared = 0;
+    sigil_array *copy = sigil_array_new(&ops, source->data, source->length);
+    if (copy == NULL) return NULL;
+    copy->ops.shared = source->ops.shared;
+    if (sigil_array_freeze(copy)) return copy;
     sigil_array_release(copy);
     return NULL;
 }
@@ -92,15 +93,12 @@ uint64_t sigil_array_version(const sigil_array *array) { return array == NULL ? 
 
 uint8_t sigil_array_get(const sigil_array *array, uint64_t index, void *destination) {
     if (array == NULL || destination == NULL || index >= array->length) return 0;
-    const void *source = array_at(array, index);
-    if (array->ops.copy != NULL) array->ops.copy(destination, source);
-    else memcpy(destination, source, (size_t)array->ops.size);
-    if (array->ops.retain != NULL && !array->ops.copy_owns) array->ops.retain(destination);
+    sigil_value_copy(&array->ops, destination, array_at(array, index));
     return 1;
 }
 
 uint8_t sigil_array_set(sigil_array *array, uint64_t index, const void *value) {
-    if (array == NULL || value == NULL || index >= array->length || array->frozen) return 0;
+    if (array == NULL || value == NULL || index >= array->length || sigil_refuse_frozen(array->frozen, "array")) return 0;
     uint8_t *destination = array_at(array, index);
     uint8_t changed = array->ops.content_equals != NULL
         ? !array->ops.content_equals(destination, value)
@@ -108,9 +106,7 @@ uint8_t sigil_array_set(sigil_array *array, uint64_t index, const void *value) {
         ? memcmp(destination, value, (size_t)array->ops.size) != 0
         : !array->ops.equals(destination, value);
     if (array->ops.release != NULL) array->ops.release(destination);
-    if (array->ops.copy != NULL) array->ops.copy(destination, value);
-    else memcpy(destination, value, (size_t)array->ops.size);
-    if (array->ops.retain != NULL && !array->ops.copy_owns) array->ops.retain(destination);
+    sigil_value_copy(&array->ops, destination, value);
     if (changed) ++array->mutation_version;
     return 1;
 }

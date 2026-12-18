@@ -349,8 +349,7 @@ static uint8_t adapter_next(struct SigilIterator *iterator, void *output) {
                 adapter->callback_target, adapter->environment, input, output
             );
             if (adapter->skip && status == 1) {
-                if (adapter->ops->copy != NULL) adapter->ops->copy(output, input);
-                else memcpy(output, input, (size_t)adapter->ops->size);
+                sigil_value_copy(adapter->ops, output, input);
             }
             if (adapter->ops->release != NULL) adapter->ops->release(input);
             if (status != 0 || !adapter->skip) {

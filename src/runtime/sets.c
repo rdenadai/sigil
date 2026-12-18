@@ -141,7 +141,7 @@ uint8_t sigil_set_contains(const sigil_set *set, const void *value) {
 }
 
 uint8_t sigil_set_remove(sigil_set *set, const void *value, void *destination) {
-    if (set == NULL || value == NULL || destination == NULL || set->list->frozen) return 0;
+    if (set == NULL || value == NULL || destination == NULL || sigil_refuse_frozen(set->list->frozen, "set")) return 0;
     uint8_t found;
     uint64_t slot = sigil_set_slot(set, value, &found);
     if (!found) return 0;
@@ -152,7 +152,7 @@ uint8_t sigil_set_remove(sigil_set *set, const void *value, void *destination) {
 }
 
 uint8_t sigil_set_insert(sigil_set *set, const void *value) {
-    if (set == NULL || value == NULL || set->list->frozen || sigil_set_contains(set, value)) return 0;
+    if (set == NULL || value == NULL || sigil_refuse_frozen(set->list->frozen, "set") || sigil_set_contains(set, value)) return 0;
     if (set->index_capacity == 0) {
         if (!sigil_set_rebuild_index(set, 8)) return 0;
     } else if ((set->list->length + 1) * 10 >= set->index_capacity * 7) {
@@ -213,13 +213,13 @@ void sigil_print_set(const sigil_set *set, sigil_value_printer print) {
 }
 
 uint8_t sigil_set_add(sigil_set *set, const void *value) {
-    if (set == NULL || value == NULL || set->list->frozen) return SIGIL_MEMBER_FAILED;
+    if (set == NULL || value == NULL || sigil_refuse_frozen(set->list->frozen, "set")) return SIGIL_MEMBER_FAILED;
     if (sigil_set_contains(set, value)) return SIGIL_MEMBER_UNCHANGED;
     return sigil_set_insert(set, value) ? SIGIL_MEMBER_CHANGED : SIGIL_MEMBER_FAILED;
 }
 
 uint8_t sigil_set_discard(sigil_set *set, const void *value) {
-    if (set == NULL || value == NULL || set->list->frozen) return SIGIL_MEMBER_FAILED;
+    if (set == NULL || value == NULL || sigil_refuse_frozen(set->list->frozen, "set")) return SIGIL_MEMBER_FAILED;
     if (!sigil_set_contains(set, value)) return SIGIL_MEMBER_UNCHANGED;
     const sigil_type_ops *ops = &set->list->ops;
     void *removed = sigil_alloc_payload(1, (size_t)ops->size, ops->alignment);
@@ -231,7 +231,7 @@ uint8_t sigil_set_discard(sigil_set *set, const void *value) {
 }
 
 uint8_t sigil_set_clear(sigil_set *set) {
-    if (set == NULL || !sigil_list_clear(set->list)) return 0;
+    if (set == NULL || sigil_refuse_frozen(set->list->frozen, "set") || !sigil_list_clear(set->list)) return 0;
     if (set->index_capacity != 0) memset(set->index, 0, (size_t)set->index_capacity * sizeof(*set->index));
     return 1;
 }

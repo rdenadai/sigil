@@ -1,17 +1,7 @@
 #include "lists_internal.h"
 
 #include <stdbool.h>
-
-static void sigil_value_copy(const sigil_type_ops *ops, void *destination, const void *source) {
-    if (ops->copy != NULL) {
-        ops->copy(destination, source);
-    } else {
-        memcpy(destination, source, (size_t)ops->size);
-    }
-    if (ops->retain != NULL && !ops->copy_owns) {
-        ops->retain(destination);
-    }
-}
+#include <stdio.h>
 
 static void sigil_value_release(const sigil_type_ops *ops, void *value) {
     if (ops->release != NULL) {
@@ -118,12 +108,22 @@ sigil_list *sigil_list_new(const sigil_type_ops *ops, const void *values, uint64
     return list;
 }
 
-sigil_list *sigil_list_copy_frozen(const sigil_list *source) {
-    if (source == NULL) return NULL;
-    sigil_list *copy = sigil_list_new(&source->ops, source->data, source->length);
-    if (copy == NULL || sigil_list_freeze(copy)) return copy;
-    sigil_list_release(copy);
+/* Freezing must not reach collections that other names still change, so the
+ * frozen list holds frozen copies of them instead of the collections themselves. */
+sigil_list *sigil_list_new_frozen(const sigil_type_ops *ops, const void *values, uint64_t length) {
+    if (ops == NULL) return NULL;
+    sigil_type_ops snapshot = *ops;
+    snapshot.shared = 0;
+    sigil_list *list = sigil_list_new(&snapshot, values, length);
+    if (list == NULL) return NULL;
+    list->ops.shared = ops->shared;
+    if (sigil_list_freeze(list)) return list;
+    sigil_list_release(list);
     return NULL;
+}
+
+sigil_list *sigil_list_copy_frozen(const sigil_list *source) {
+    return source == NULL ? NULL : sigil_list_new_frozen(&source->ops, source->data, source->length);
 }
 
 sigil_list *sigil_list_tail(const sigil_list *source, uint64_t start) {
@@ -227,7 +227,7 @@ uint8_t sigil_list_get(const sigil_list *list, uint64_t index, void *destination
 }
 
 uint8_t sigil_list_pop(sigil_list *list, uint64_t index, void *destination) {
-    if (list == NULL || destination == NULL || list->frozen || index >= list->length) return 0;
+    if (list == NULL || destination == NULL || sigil_refuse_frozen(list->frozen, "list") || index >= list->length) return 0;
     uint8_t *removed = sigil_list_at(list, index);
     memcpy(destination, removed, (size_t)list->ops.size);
     if (index + 1 < list->length) {
@@ -239,7 +239,7 @@ uint8_t sigil_list_pop(sigil_list *list, uint64_t index, void *destination) {
 }
 
 uint8_t sigil_list_append(sigil_list *list, const void *value) {
-    if (list == NULL || value == NULL || list->frozen || list->length == UINT64_MAX) {
+    if (list == NULL || value == NULL || sigil_refuse_frozen(list->frozen, "list") || list->length == UINT64_MAX) {
         return 0;
     }
     uint8_t *temporary = sigil_alloc_payload(1, (size_t)list->ops.size, list->ops.alignment);
@@ -261,7 +261,7 @@ uint8_t sigil_list_extend(sigil_list *list, const sigil_list *source) {
     if (list == NULL || source == NULL || list == source) return 0;
     if (list->ops.size != source->ops.size || list->ops.alignment != source->ops.alignment) return 0;
     if (source->length == 0) return 1;
-    if (list->frozen || source->length > UINT64_MAX - list->length) return 0;
+    if (sigil_refuse_frozen(list->frozen, "list") || source->length > UINT64_MAX - list->length) return 0;
     if (!sigil_list_reserve(list, list->length + source->length)) return 0;
     for (uint64_t i = 0; i < source->length; ++i) {
         sigil_value_copy(&list->ops, sigil_list_at(list, list->length), sigil_list_at(source, i));
@@ -269,6 +269,11 @@ uint8_t sigil_list_extend(sigil_list *list, const sigil_list *source) {
         ++list->mutation_version;
     }
     return 1;
+}
+
+uint8_t sigil_refuse_frozen(uint8_t frozen, const char *kind) {
+    if (frozen) fprintf(stderr, "cannot change a frozen %s\n", kind);
+    return frozen;
 }
 
 uint8_t sigil_list_freeze(sigil_list *list) {
@@ -295,7 +300,7 @@ static uint8_t sigil_value_unchanged(const sigil_type_ops *ops, const void *stor
 }
 
 uint8_t sigil_list_set(sigil_list *list, uint64_t index, const void *value) {
-    if (list == NULL || value == NULL || list->frozen || index >= list->length) return 0;
+    if (list == NULL || value == NULL || sigil_refuse_frozen(list->frozen, "list") || index >= list->length) return 0;
     uint8_t *stored = sigil_list_at(list, index);
     uint8_t unchanged = sigil_value_unchanged(&list->ops, stored, value);
     if (list->ops.release == NULL) {
@@ -314,7 +319,7 @@ uint8_t sigil_list_set(sigil_list *list, uint64_t index, const void *value) {
 }
 
 uint8_t sigil_list_insert(sigil_list *list, uint64_t index, const void *value) {
-    if (list == NULL || value == NULL || list->frozen || index > list->length || list->length == UINT64_MAX) return 0;
+    if (list == NULL || value == NULL || sigil_refuse_frozen(list->frozen, "list") || index > list->length || list->length == UINT64_MAX) return 0;
     if (!sigil_list_reserve(list, list->length + 1)) return 0;
     uint8_t *slot = sigil_list_at(list, index);
     memmove(slot + list->ops.size, slot, (size_t)((list->length - index) * list->ops.size));
@@ -325,13 +330,13 @@ uint8_t sigil_list_insert(sigil_list *list, uint64_t index, const void *value) {
 }
 
 uint8_t sigil_list_pop_last(sigil_list *list, void *destination) {
-    if (list == NULL || list->frozen) return SIGIL_MEMBER_FAILED;
+    if (list == NULL || sigil_refuse_frozen(list->frozen, "list")) return SIGIL_MEMBER_FAILED;
     if (list->length == 0) return SIGIL_MEMBER_UNCHANGED;
     return sigil_list_pop(list, list->length - 1, destination) ? SIGIL_MEMBER_CHANGED : SIGIL_MEMBER_FAILED;
 }
 
 uint8_t sigil_list_clear(sigil_list *list) {
-    if (list == NULL || list->frozen) return 0;
+    if (list == NULL || sigil_refuse_frozen(list->frozen, "list")) return 0;
     if (list->length == 0) return 1;
     for (uint64_t i = 0; i < list->length; ++i) {
         sigil_value_release(&list->ops, sigil_list_at(list, i));
@@ -342,7 +347,7 @@ uint8_t sigil_list_clear(sigil_list *list) {
 }
 
 uint8_t sigil_list_reverse(sigil_list *list) {
-    if (list == NULL || list->frozen) return 0;
+    if (list == NULL || sigil_refuse_frozen(list->frozen, "list")) return 0;
     uint8_t changed = 0;
     for (uint64_t i = 0; i < list->length / 2; ++i) {
         uint8_t *left = sigil_list_at(list, i);
@@ -404,7 +409,7 @@ static const sigil_compare sigil_comparisons[] = {
 };
 
 uint8_t sigil_list_sort(sigil_list *list, uint8_t element) {
-    if (list == NULL || list->frozen || element >= sizeof(sigil_comparisons) / sizeof(*sigil_comparisons)) return 0;
+    if (list == NULL || sigil_refuse_frozen(list->frozen, "list") || element >= sizeof(sigil_comparisons) / sizeof(*sigil_comparisons)) return 0;
     sigil_compare compare = sigil_comparisons[element];
     uint64_t length = list->length;
     size_t size = (size_t)list->ops.size;

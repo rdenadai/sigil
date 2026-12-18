@@ -10,7 +10,8 @@ superseded-by:
 
 > **Status:** implemented. Arrays use reference-backed handles with shared
 > mutation versions, fixed tuples snapshot class elements deeply, and
-> `tuple[T, ...]` values use immutable runtime handles. `print` accepts
+> `tuple[T, ...]` values use immutable runtime handles. A list, set, or map
+> nested in another collection is shared, not copied. `print` accepts
 > collections of primitive values, nested to any depth.
 
 ## Overview
@@ -183,6 +184,36 @@ Class graphs with a recursive field path are rejected when used in a tuple
 snapshot. This prevents snapshot cloning from recursing indefinitely; recursive
 class layouts remain valid outside snapshot boundaries.
 
+A change to a frozen collection stops the program. Before it stops, the runtime
+prints `cannot change a frozen list` to stderr, with `set`, `map`, or `array`
+in place of `list` for the other collections.
+
+### Nested Collections
+
+A list, set, or map stored in another collection is not copied. The outer
+collection holds the same object, so a change made through one name is visible
+through every other name:
+
+```sigil
+let groups: map[string, list[int32]] = {}
+let inner: list[int32] = [1]
+groups.set('x', inner)
+inner.append(2)
+groups.get('x', []).append(3)
+print(groups)                # {x: [1, 2, 3]}
+```
+
+The rule covers collection literals, `append`, `insert`, `set`, `get`, `pop`,
+`remove`, the lists that `values()` returns, `for` loop variables, and iterator
+items, including the `value` of a map `Entry`. Only direct elements and map
+values are shared. Arrays and class objects stored in a collection, and
+collections inside an `Option`, a union, or a record element, are still
+stored as copies.
+
+A tuple or a record stores a frozen copy of each nested collection. Building
+the tuple never freezes the collection that the program still holds, and a
+collection read back from the tuple stays frozen.
+
 ## Sets
 
 Sets use braces without key separators:
@@ -274,7 +305,8 @@ accepts `byte`, `int8`, `int32`, `int64`, `float32`, `float64`, `char`, and
 code point. In a floating-point list, NaN values come after all numbers.
 
 The methods that change a list trap when the list is frozen, which is the case
-for a list reachable through a tuple. `set` with an equal value, and `sort`,
+for a list reachable through a tuple. A list read from another collection is
+not frozen; see [Nested Collections](#nested-collections). `set` with an equal value, and `sort`,
 `reverse`, or `clear` on a list that already has the resulting elements, do not
 change the list and so keep its [active iterators](#iterator-invalidation)
 valid.

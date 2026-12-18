@@ -108,6 +108,28 @@ fn main() -> None:
 This prints `{ink: 4}`. See
 [`08g-map-methods.sl`](../../examples/02-intermediate/08g-map-methods.sl).
 
+### Collections Inside Collections
+
+A list, set, or map stored in another collection is the same object, not a
+copy. Changing the list that `get` returns changes the list in the map, which
+makes grouping by key short:
+
+```sigil
+fn main() -> None:
+    let groups: map[int64, list[string]] = {}
+    for word in ['ant', 'wasp', 'bee']:
+        if not groups.contains(len(word)):
+            groups.set(len(word), [])
+        groups.get(len(word), []).append(word)
+    print(groups)
+```
+
+This prints `{3: [ant, bee], 4: [wasp]}`. The same holds for `set`: after
+`groups.set(key, inner)`, a change to `inner` is visible through `groups`. A
+collection inside a tuple is different: the tuple keeps a frozen copy, and a
+change to that copy stops the program with `cannot change a frozen list`. See
+[SEP-009](../../proposals/009-collections.md#nested-collections).
+
 ## Conversion
 
 **Status: implemented.** See [SEP-009](../../proposals/009-collections.md#implicit-conversion).
