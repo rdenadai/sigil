@@ -339,7 +339,7 @@ class ClauseConditionCPSCodegenMixin:
             request_key, environment_key = keys
             values = {name: self._builder.load(self._locals[name]) for name, _, _ in captures}
             if not borrows:
-                for name in managed & current_managed:
+                for name in sorted(managed & current_managed):
                     values[name] = self._cps_clause_acquire(values[name], self._local_semantic_types[name])
             result = self._builder.call(
                 function,
@@ -349,7 +349,7 @@ class ClauseConditionCPSCodegenMixin:
                     *values.values(),
                 ),
             )
-            for name in current_owned if borrows else current_owned - managed:
+            for name in sorted(current_owned if borrows else current_owned - managed):
                 self._cps_clause_release(self._builder.load(self._locals[name]), self._local_semantic_types[name])
             return result
 

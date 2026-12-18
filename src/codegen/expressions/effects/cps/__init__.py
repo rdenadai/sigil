@@ -54,18 +54,18 @@ class RuntimeCPSCodegenMixin(
             return {}
         return {
             (effect_name, operation): (parameters, returned)
-            for effect_name in signature.effects - {"Blocking"}
+            for effect_name in sorted(signature.effects - {"Blocking"})
             if (effect := self._effect_symbol(effect_name)) is not None
             for operation, (parameters, returned) in effect.operations.items()
         }
 
     def _emit_cps_mapped_step(self, step, increment, expression, *, deferred=False):
         layouts = self._cps_map_operation_layouts(expression)
-        distinct = set(layouts.values())
+        distinct = list(dict.fromkeys(layouts.values()))
         if not distinct:
             return self._emit_cps_map(step, increment, deferred=deferred)
         if len(distinct) == 1:
-            parameters, operation_type = next(iter(distinct))
+            parameters, operation_type = distinct[0]
             return self._emit_cps_map(
                 step, increment, deferred=deferred, argument_types=parameters, operation_type=operation_type
             )
@@ -87,7 +87,7 @@ class RuntimeCPSCodegenMixin(
                 self._builder.icmp_unsigned("==", tag, ir.Constant(ir.IntType(8), 1)), pending, completed
             )
             self._builder.position_at_end(completed)
-            parameters, operation_type = next(iter(distinct))
+            parameters, operation_type = distinct[0]
             self._builder.ret(
                 self._emit_cps_map(
                     dispatcher.args[0],

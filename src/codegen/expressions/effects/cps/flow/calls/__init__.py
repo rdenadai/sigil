@@ -202,7 +202,7 @@ class CallCPSCodegenMixin:
                         effects |= nested.effects
         layouts = {
             (name, operation): (parameters, returned)
-            for name in effects - {"Blocking"}
+            for name in sorted(effects - {"Blocking"})
             for operation, (parameters, returned) in self._effect_symbol(name).operations.items()
         }
         if self._builder.function is getattr(self, "_cps_inline_loop", None):

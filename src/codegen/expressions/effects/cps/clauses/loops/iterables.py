@@ -177,7 +177,7 @@ class ClauseIterableLoopCPSCodegenMixin(ClauseLoopBodyCPSCodegenMixin):
                     *(self._builder.load(self._locals[capture]) for capture, _, _ in captures),
                 ),
             )
-            for local in current_owned:
+            for local in sorted(current_owned):
                 kind = self._local_semantic_types[local]
                 self._cps_clause_release(self._builder.load(self._locals[local]), kind)
             return result
@@ -348,7 +348,7 @@ class ClauseIterableLoopCPSCodegenMixin(ClauseLoopBodyCPSCodegenMixin):
                         payload, self._builder.bitcast(error, payload_type.elements[2]), 2
                     )
                     outcome = self._builder.insert_value(ir.Constant(outcome_type, None), payload, 1)
-                    for local in stage_owned:
+                    for local in sorted(stage_owned):
                         self._cps_clause_release(
                             self._builder.load(self._locals[local]), self._local_semantic_types[local]
                         )
@@ -401,7 +401,7 @@ class ClauseIterableLoopCPSCodegenMixin(ClauseLoopBodyCPSCodegenMixin):
 
                 def next_iteration(current_managed, current_owned):
                     loop_captures = {capture for capture, _, _ in captures}
-                    for local in current_owned - loop_captures:
+                    for local in sorted(current_owned - loop_captures):
                         kind = self._local_semantic_types[local]
                         self._release_typeops_value(self._builder.load(self._locals[local]), kind)
                     current_owned = current_owned & loop_captures
@@ -460,7 +460,7 @@ class ClauseIterableLoopCPSCodegenMixin(ClauseLoopBodyCPSCodegenMixin):
                     self._builder.branch(merged)
                     self._builder.position_at_end(continuing)
                     capture_names = {shadowed.get(capture, capture) for capture, _, _ in captures}
-                    for local in current_owned - capture_names:
+                    for local in sorted(current_owned - capture_names):
                         self._cps_clause_release(
                             self._builder.load(self._locals[local]), self._local_semantic_types[local]
                         )
@@ -639,7 +639,7 @@ class ClauseIterableLoopCPSCodegenMixin(ClauseLoopBodyCPSCodegenMixin):
             ),
         )
         if not owns_request:
-            for local in owned_names:
+            for local in sorted(owned_names):
                 self._cps_clause_release(self._builder.load(self._locals[local]), self._local_semantic_types[local])
         if string:
             self._release_managed(source, STRING)

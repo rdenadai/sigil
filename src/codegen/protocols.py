@@ -540,7 +540,7 @@ class ProtocolCodegenMixin:
             )
             converted_builder.ret(converted_builder.insert_value(ir.Constant(return_type, None), converted, 1))
             layouts = {}
-            for effect_name in implementation.type.effects - {"Blocking"}:
+            for effect_name in sorted(implementation.type.effects - {"Blocking"}):
                 effect = self._effect_symbol(effect_name)
                 if not isinstance(effect, EffectSymbol):
                     raise self._error(f"Unknown effect '{effect_name}' in protocol implementation")

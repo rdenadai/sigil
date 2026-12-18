@@ -207,9 +207,9 @@ class ClauseFrameCPSCodegenMixin:
         return self._builder.call(binder, (step, environment))
 
     def _emit_cps_clause_select(self, step, environment, continuation, layouts, *, abort_continuation=None):
-        kinds = set(layouts.values())
+        kinds = list(dict.fromkeys(layouts.values()))
         if len(kinds) == 1:
-            argument_types, operation_type = next(iter(kinds))
+            argument_types, operation_type = kinds[0]
             return self._emit_cps_clause_bind(
                 step, environment, continuation, argument_types, operation_type, abort_continuation=abort_continuation
             )
@@ -232,7 +232,7 @@ class ClauseFrameCPSCodegenMixin:
                 self._builder.icmp_unsigned("==", tag, ir.Constant(ir.IntType(8), 1)), pending, finished
             )
             self._builder.position_at_end(finished)
-            argument_types, operation_type = next(iter(kinds))
+            argument_types, operation_type = kinds[0]
             self._builder.ret(
                 self._emit_cps_clause_bind(
                     selector.args[0],

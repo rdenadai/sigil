@@ -59,7 +59,7 @@ class ClauseMatchCPSCodegenMixin(ClauseMatchValueCPSCodegenMixin):
         if options.get("handler_environment") is not None:
             arguments.append(options["handler_environment"])
         result = self._builder.call(tail, arguments)
-        for name in options.get("owned_names", frozenset()):
+        for name in sorted(options.get("owned_names", frozenset())):
             kind = self._local_semantic_types[name]
             value = self._builder.load(self._locals[name])
             self._cps_clause_release(value, kind)

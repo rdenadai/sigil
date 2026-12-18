@@ -79,6 +79,164 @@ fn main() -> int32:
     let text: Box[string] = Box[string]('ok')
     return read_int(number) + read_string(text) - 41
 """,
+    "handler_clause_bind": """\
+effect Choice:
+    fn first() -> int32:
+        ...
+    fn guard() -> bool:
+        ...
+fn choose() -> int32 & {Choice}:
+    return perform Choice.first()
+fn guard_value() -> bool & {Choice}:
+    return perform Choice.guard()
+fn route(callback: Callable[int32] & {Choice}) -> int32 & {Choice}:
+    return handle callback():
+        effect Choice.first():
+            match 1:
+                1 if guard_value() => print('accepted')
+                _ => print('rejected')
+            return resume 1
+fn main() -> None:
+    let result: int32 = handle route(choose):
+        effect Choice.first() => resume 0
+        effect Choice.guard():
+            return resume false
+    print(result)
+""",
+    "handler_shared_captures": """\
+effect Choice:
+    fn first() -> int32:
+        ...
+    fn second() -> int32:
+        ...
+
+fn choose() -> int32 & {Choice}:
+    return perform Choice.first()
+
+fn route(callback: Callable[int32] & {Choice}) -> int32 & {Choice}:
+    let seen: int32 = 0
+    let result: int32 = handle callback():
+        effect Choice.first():
+            let selected: int32 = perform Choice.second()
+            seen := seen + 1
+            return resume selected
+    print(seen)
+    return result
+
+fn main() -> None:
+    let result: int32 = handle route(choose):
+        effect Choice.first() => resume 0
+        effect Choice.second():
+            let first: int32 = resume 2
+            let second: int32 = resume 3
+            return first + second
+    print(result)
+""",
+    "handler_operation_layouts": """\
+effect Ask:
+    fn note(text: string) -> int32:
+        ...
+
+effect Outer:
+    fn word() -> string:
+        ...
+
+fn describe() -> string & {Ask}:
+    let first: int32 = perform Ask.note('abc')
+    return `{first}`
+
+fn route() -> string & {Outer}:
+    let total: string = handle describe():
+        effect Ask.note(text):
+            return resume 10 * match len(text):
+                3 => len(perform Outer.word())
+                _ => 0
+    return total
+
+fn main() -> None:
+    let result: string = handle route():
+        effect Outer.word():
+            let short: string = resume `w`
+            let long: string = resume `xyz`
+            return `{short}|{long}`
+    print(result)
+""",
+    "handler_mapped_step": """\
+effect Choice:
+    fn first(value: int32) -> int32:
+        ...
+    fn second(label: string) -> string:
+        ...
+
+fn inner() -> int32 & {Choice}:
+    let first: int32 = perform Choice.first(2)
+    let second: string = perform Choice.second('label')
+    return first + len(second)
+
+fn outer() -> int32 & {Choice}:
+    return inner() + 5
+
+fn main() -> None:
+    let result: int32 = handle outer():
+        effect Choice.first(value) => resume value
+        effect Choice.second(label) => resume label
+    print(result)
+""",
+    "handler_loop_releases": """\
+effect Choice:
+    fn first() -> int32:
+        ...
+    fn next(text: string) -> int32:
+        ...
+fn choose() -> int32 & {Choice}:
+    return perform Choice.first()
+fn route(callback: Callable[int32] & {Choice}) -> int32 & {Choice}:
+    return handle callback():
+        effect Choice.first():
+            let label: string = 'value'
+            let total: int32 = 0
+            let left = 0..2
+            let right = 0..2
+            for first in left:
+                let one = perform Choice.next(label)
+                print(one)
+                total := total + one
+            print(99)
+            let first_total = total
+            for second in right:
+                let two = perform Choice.next(label)
+                print(two)
+                total := total + two
+            print(99)
+            return resume first_total + (total - first_total)
+fn main() -> None:
+    let result: int32 = handle route(choose):
+        effect Choice.first() => resume 0
+        effect Choice.next(text):
+            print(text)
+            abort 9
+    print(result)
+""",
+    "handler_clause_releases": """\
+effect Choice:
+    fn pick() -> tuple[complex, list[string]]:
+        ...
+fn choose() -> tuple[complex, list[string]] & {Choice}:
+    return perform Choice.pick()
+fn main() -> None:
+    let text = input()
+    let (number, labels) = handle choose():
+        effect Choice.pick():
+            if true:
+                let first = resume (complex(1.0, 2.0), [text])
+                let (number, labels) = first
+                print(labels)
+                return first
+            else:
+                abort (complex(0.0, 0.0), [text])
+    print(number)
+    print(labels)
+""",
 }
 
 

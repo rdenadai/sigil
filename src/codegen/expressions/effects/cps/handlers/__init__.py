@@ -21,7 +21,7 @@ class HandlerSignatureCPSCodegenMixin:
         slots = dict(original)
         parent = self._builder.bitcast(environment, layout.as_pointer())
         zero = ir.Constant(ir.IntType(32), 0)
-        for name in names:
+        for name in sorted(names):
             index = original[name][0]
             slot = self._builder.gep(parent, (zero, ir.Constant(ir.IntType(32), index)))
             self._locals[name] = slot
