@@ -1,0 +1,77 @@
+#define _DEFAULT_SOURCE
+#include "tasks.h"
+
+#include <stdlib.h>
+#include <uv.h>
+
+/* The libuv wait backend. Only async programs compile and link this file.
+ * Callbacks run on the loop thread and only queue Tasks; Sigil code never runs
+ * inside them, and no Sigil retain or release happens on a libuv worker. */
+
+static uv_loop_t loop;
+static uint8_t loop_open;
+
+static void poll_loop(uint8_t block) {
+    uv_run(&loop, block ? UV_RUN_ONCE : UV_RUN_NOWAIT);
+}
+
+static void close_loop(void) {
+    /* Every Task has finished; this only runs pending close callbacks. */
+    uv_run(&loop, UV_RUN_DEFAULT);
+    if (uv_loop_close(&loop) != 0) abort();
+    loop_open = 0;
+}
+
+uv_loop_t *sigil_uv_loop(void) {
+    if (!loop_open) {
+        if (uv_loop_init(&loop) != 0) abort();
+        loop_open = 1;
+        sigil_task_set_wait_backend(poll_loop, close_loop);
+    }
+    return &loop;
+}
+
+typedef struct {
+    uv_timer_t handle;
+    sigil_task *task;
+} sleep_timer;
+
+typedef struct {
+    uint64_t milliseconds;
+    sleep_timer *timer;
+} sleep_request;
+
+static void timer_closed(uv_handle_t *handle) {
+    free(handle->data);
+}
+
+static void timer_fired(uv_timer_t *handle) {
+    sleep_timer *timer = handle->data;
+    uv_close((uv_handle_t *)handle, timer_closed);
+    sigil_task_complete(timer->task, NULL);
+}
+
+static void sleep_start(sigil_task *task, void *env) {
+    sleep_request *request = env;
+    sleep_timer *timer = malloc(sizeof(*timer));
+    if (timer == NULL) abort();
+    timer->task = task;
+    if (uv_timer_init(sigil_uv_loop(), &timer->handle) != 0) abort();
+    timer->handle.data = timer;
+    request->timer = timer;
+    /* A zero timeout fires on the next loop turn instead of spinning. */
+    if (uv_timer_start(&timer->handle, timer_fired, request->milliseconds, 0) != 0) abort();
+}
+
+static void sleep_cancel(void *env) {
+    sleep_request *request = env;
+    uv_timer_stop(&request->timer->handle);
+    uv_close((uv_handle_t *)&request->timer->handle, timer_closed);
+}
+
+sigil_task *sigil_task_sleep(uint64_t milliseconds) {
+    sleep_request *request = malloc(sizeof(*request));
+    if (request == NULL) abort();
+    *request = (sleep_request){milliseconds, NULL};
+    return sigil_task_new_native(sleep_start, sleep_cancel, request, free, NULL);
+}

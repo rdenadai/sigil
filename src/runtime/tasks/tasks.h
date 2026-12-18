@@ -12,7 +12,7 @@
  * ready queue on their own fiber until they finish or suspend in an await or a
  * scope join. Cancellation is delivered only at those suspension points. The
  * runtime stores results opaquely: a pointer plus the release callback given
- * at creation. This header does not include uv.h. */
+ * at creation. This header does not include uv.h; only uv_backend.c does. */
 
 #include <stdint.h>
 
@@ -73,5 +73,10 @@ void sigil_task_complete(sigil_task *task, void *result);
 /* `poll(block)` handles pending events, waiting for one when `block` is set; `shutdown`
  * runs after async main. Both are cleared after shutdown. */
 void sigil_task_set_wait_backend(void (*poll)(uint8_t block), void (*shutdown)(void));
+
+/* libuv backend (uv_backend.c, linked only into async programs). */
+struct uv_loop_s *sigil_uv_loop(void);
+/* A cold native Task that completes with a NULL result after `milliseconds`. */
+sigil_task *sigil_task_sleep(uint64_t milliseconds);
 
 #endif
