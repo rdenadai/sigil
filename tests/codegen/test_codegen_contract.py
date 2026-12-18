@@ -1,4 +1,5 @@
 import re
+from pathlib import Path
 from textwrap import dedent
 
 import pytest
@@ -8,6 +9,8 @@ from src.analyzer import SemanticAnalyzer
 from src.codegen import CodeGenerator
 from src.codegen.codegen import CodegenError
 from src.lexer import Lexer
+from src.module_compiler import analyze_module_graph, compile_module_graph
+from src.module_graph import load_module_graph
 from src.parser import Parser
 
 
@@ -29,6 +32,29 @@ def test_codegen_emits_typed_main() -> None:
     assert "llvm.sadd.with.overflow.i32" in ir_text
     assert 'call void @"llvm.trap"()' in ir_text
     assert "target triple" in ir_text
+
+
+def test_codegen_lowers_std_math_calls_and_callable_entry_point(tmp_path: Path) -> None:
+    # docs/examples/02-intermediate/12b-standard-math.sl: direct calls use the intrinsic.
+    source = tmp_path / "main.sl"
+    source.write_text("""import std.math as math
+from std.math import sqrt as root
+
+fn main() -> None:
+    print(math.sqrt(x=16))
+    print(root(25))
+    let callback = root
+    print(callback(36))
+""")
+    ast = Parser(Lexer(source.name, source.read_text().splitlines()).tokenize()).parse()
+    graph = load_module_graph(source, ast)
+    llvm_module = binding.parse_assembly(compile_module_graph(graph, analyze_module_graph(graph)))
+    llvm_module.verify()
+    main = str(llvm_module.get_function("main"))
+    wrapper = str(llvm_module.get_function("sigil_module_3_std_4_math___sqrt"))
+    assert main.count("call double @llvm.sqrt.f64") == 2
+    assert "@sigil_module_3_std_4_math___sqrt" in main
+    assert wrapper.count("call double @llvm.sqrt.f64") == 1
 
 
 @pytest.mark.parametrize(("kind", "instruction"), [("byte", "zext"), ("int8", "sext")])

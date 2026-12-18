@@ -51,6 +51,7 @@ class FunctionSymbol(Symbol):
     type_parameter_bounds: tuple[str | Any | None, ...] = ()
     is_builtin: bool = False
     is_pub: bool = False
+    native_intrinsic: str | None = field(default=None, kw_only=True)
 
 
 @dataclass(slots=True)

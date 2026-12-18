@@ -9,6 +9,7 @@ from llvmlite import binding, ir
 
 from src.analyzer.result import AnalysisResult
 from src.analyzer.symbols import ClassSymbol, ModuleSymbol
+from src.codegen.expressions.lowering.intrinsics import emit_native_function
 from src.analyzer.types import (
     BOOL,
     ArrayType,
@@ -186,6 +187,8 @@ class CodegenBase:
 
     def generate(self) -> str:
         """Return LLVM IR after validating semantic metadata."""
+        for symbol in self._analysis.get("native_functions", ()):
+            emit_native_function(self, symbol)
         body = []
         for node in self._ast.get("body", []):
             decorators = []

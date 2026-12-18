@@ -67,6 +67,74 @@ def test_check_imports_std_math_without_writing(
     assert list(tmp_path.iterdir()) == [source]
 
 
+def test_check_std_math_native_exports_without_llvm(tmp_path: Path) -> None:
+    (tmp_path / "bridge.sl").write_text("from std.math import sqrt as root\nexport root\n")
+    source = tmp_path / "main.sl"
+    source.write_text("from bridge import root\nfn main() -> None:\n    print(root(x=16))\n")
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import sys; from src.main import main; status = main(); "
+            "assert 'llvmlite' not in sys.modules; raise SystemExit(status)",
+            str(source),
+            "--check",
+            "--format=json",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert json.loads(result.stdout)["diagnostics"] == []
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["bridge.sl", "main.sl"]
+
+
+@pytest.mark.parametrize(
+    ("source_text", "message"),
+    [
+        ("fn main() -> None:\n    print(sqrt(16))\n", "sqrt"),
+        ("import std.math as math\nfn main() -> None:\n    print(math.sqrt('text'))\n", "float64"),
+    ],
+)
+def test_check_std_math_native_functions_use_normal_resolution_and_types(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], source_text: str, message: str
+) -> None:
+    source = tmp_path / "main.sl"
+    source.write_text(source_text)
+    errors = check_program(monkeypatch, capsys, source, tmp_path / "build")["diagnostics"]
+    assert len(errors) == 1
+    assert message in errors[0]["message"]
+
+
+def test_check_std_math_native_function_is_visible_inside_its_module(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    shipped = tmp_path / "shipped"
+    shipped.mkdir()
+    (shipped / "math.sl").write_text(
+        "module std.math\nexport fn root(x: float64) -> float64:\n    return sqrt(x)\n"
+    )
+    monkeypatch.setattr(module_graph, "STD_MODULE_ROOT", shipped)
+    source = tmp_path / "main.sl"
+    source.write_text("from std.math import root\nfn main() -> None:\n    print(root(16))\n")
+    assert check_program(monkeypatch, capsys, source, tmp_path / "build")["diagnostics"] == []
+
+
+def test_check_std_math_rejects_redeclaration_of_native_function(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    shipped = tmp_path / "shipped"
+    shipped.mkdir()
+    (shipped / "math.sl").write_text("module std.math\nfn sqrt(x: float64) -> float64:\n    return x\n")
+    monkeypatch.setattr(module_graph, "STD_MODULE_ROOT", shipped)
+    source = tmp_path / "main.sl"
+    source.write_text("import std.math\n")
+    errors = check_program(monkeypatch, capsys, source, tmp_path / "build")["diagnostics"]
+    assert len(errors) == 1
+    assert errors[0]["file"] == "<std>/math.sl"
+    assert "sqrt" in errors[0]["message"] and "already declared" in errors[0]["message"]
+
+
 def test_check_reports_std_semantic_error_without_installation_path(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

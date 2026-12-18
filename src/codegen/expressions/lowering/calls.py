@@ -6,7 +6,8 @@ from typing import TYPE_CHECKING
 
 from llvmlite import ir  # type: ignore[import-untyped]
 
-from src.analyzer.symbols import FunctionSymbol
+from src.analyzer.symbols import FunctionSymbol, Symbol, VariableSymbol
+from src.codegen.expressions.lowering.intrinsics import emit_native_intrinsic
 from src.analyzer.types import NONE, FunctionType, GenericType, ResultType
 from src.parser.schema import ASTNode, ASTType
 
@@ -42,6 +43,13 @@ def emit_pipe(codegen: CoreCodegenMixin, node: ASTNode, expected_type: object | 
     else:
         node.metadata.pop("owned_typeops_result", None)
     return value
+
+
+def _module_global_slot(codegen: CoreCodegenMixin, symbol: Symbol, name: str) -> ir.GlobalVariable:
+    slot = codegen.module.globals.get(name)
+    if not isinstance(slot, ir.GlobalVariable):
+        slot = ir.GlobalVariable(codegen.module, codegen._llvm_type(symbol.type), name=name)
+    return slot
 
 
 def emit_identifier(codegen: CoreCodegenMixin, node: ASTNode, semantic_type: object) -> ir.Value:
@@ -80,13 +88,13 @@ def emit_identifier(codegen: CoreCodegenMixin, node: ASTNode, semantic_type: obj
                 ir.Constant(codegen._callable_value_type(signature), None), function, 0, name="recursive_function"
             )
             return codegen._builder.insert_value(value, environment, 1, name="recursive_closure")
-    if codegen_name and not isinstance(getattr(symbol, "type", None), FunctionType):
+    if codegen_name and (
+        isinstance(symbol, VariableSymbol) or not isinstance(getattr(symbol, "type", None), FunctionType)
+    ):
         constant_integer = getattr(symbol, "compile_time_integer", None)
         if constant_integer is not None and not getattr(symbol, "is_mutable", True):
             return ir.Constant(codegen._llvm_type(symbol.type), constant_integer)
-        global_value = codegen.module.globals.get(codegen_name)
-        if not isinstance(global_value, ir.GlobalVariable):
-            global_value = ir.GlobalVariable(codegen.module, codegen._llvm_type(symbol.type), name=codegen_name)
+        global_value = _module_global_slot(codegen, symbol, codegen_name)
         return codegen._builder.load(global_value, name=str(node.value))
     function_name = codegen_name or str(node.value)
     if node.metadata.get("local_function") and node.metadata.get("function_declaration_id") is not None:
@@ -282,8 +290,14 @@ def emit_named_call(
         function_name = codegen._specialized_function_name(function_name, resolved_type_arguments)
     function = codegen.module.globals.get(function_name)
     symbol = node.metadata.get("resolved_symbol") or codegen._analysis["symbols"].get(str(node.value))
+    native_intrinsic = (
+        symbol.native_intrinsic
+        if isinstance(symbol, FunctionSymbol) and node.metadata.get("codegen_name") == symbol.codegen_name
+        else None
+    )
     if (
-        not isinstance(function, ir.Function)
+        native_intrinsic is None
+        and not isinstance(function, ir.Function)
         and node.metadata.get("codegen_name")
         and isinstance(getattr(symbol, "type", None), FunctionType)
     ):
@@ -331,12 +345,19 @@ def emit_named_call(
     if (
         isinstance(symbol, FunctionSymbol)
         and not node.metadata.get("local_function")
-        and isinstance(function, ir.Function)
+        and (native_intrinsic is not None or isinstance(function, ir.Function))
     ):
-        result = codegen._builder.call(function, [codegen._null_environment(), *arguments], name="call")
+        builder = codegen._builder
+        if native_intrinsic is not None:
+            result = emit_native_intrinsic(builder, native_intrinsic, arguments)
+        else:
+            result = builder.call(function, [codegen._null_environment(), *arguments], name="call")
         codegen._release_call_temporaries(temporaries)
         return codegen._mark_owned_typeops_result(node, result)
-    slot = codegen._locals.get(str(node.value))
+    if isinstance(symbol, VariableSymbol) and symbol.codegen_name is not None:
+        slot = _module_global_slot(codegen, symbol, symbol.codegen_name)
+    else:
+        slot = codegen._locals.get(str(node.value))
     if slot is not None:
         closure = codegen._builder.load(slot, name="closure")
         function_pointer = codegen._builder.extract_value(closure, 0, name="closure_function")

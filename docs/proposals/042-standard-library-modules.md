@@ -9,7 +9,8 @@ superseded-by:
 # Standard Library Modules
 
 > **Status:** partial. The compiler resolves `std.math` and ships its constants
-> and Sigil helpers. Native functions are not yet available.
+> and Sigil helpers, plus the native functions `sqrt`, `floor`, `ceil`, `trunc`,
+> and `round`. The remaining native functions are not yet available.
 
 ## Motivation
 

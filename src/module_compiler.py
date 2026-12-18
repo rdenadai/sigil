@@ -6,6 +6,7 @@ from typing import Any
 
 from src.analyzer import SemanticAnalyzer
 from src.analyzer.schema import SemanticError, SemanticExceptionGroup, TypeMismatchError
+from src.analyzer.standard import standard_functions
 from src.analyzer.symbols import ClassSymbol, ModuleSymbol, RecordSymbol
 from src.analyzer.types import (
     ArrayType,
@@ -33,12 +34,16 @@ def analyze_module_graph(graph: ModuleGraph) -> dict[str, Any]:
     for name in graph.initialization_order:
         unit = graph.modules[name]
         namespace = name if len(graph.modules) > 1 else None
-        analyzer = SemanticAnalyzer(unit.ast, modules=modules, module_name=namespace)
+        # Only the graph resolver can assign a bundled module key, independent of source declarations.
+        native_functions = standard_functions(name)
+        analyzer = SemanticAnalyzer(unit.ast, modules=modules, module_name=namespace, native_functions=native_functions)
         try:
             analysis = analyzer.analyze()
         except* (SemanticError, TypeMismatchError) as errors:
             attach_filename(errors, unit.filename)
             raise
+        if native_functions:
+            analysis["native_functions"] = native_functions
         analyzers.append((name, analyzer, unit))
         analyses[name] = analysis
         modules[name] = ModuleSymbol(
