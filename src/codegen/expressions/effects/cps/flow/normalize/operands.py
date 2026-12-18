@@ -32,13 +32,17 @@ class OperandCPSCodegenMixin(StatementCPSCodegenMixin):
         )
 
     def _cps_normalize_call_statement(self, statement, position):
-        """Bind the arguments of a call statement up to its last impure one, such as `values.append(perform E.op())`."""
-        member = statement.type == ASTType.CLASS_MEMBER_ACCESS
-        call = statement.children[0] if member and len(statement.children) == 1 else statement
+        """Bind the arguments of a call statement up to its last impure one, such as `values.append(perform E.op())`.
+
+        The call may end a member chain such as `entry.value.append(...)`; the receiver chain is kept as is.
+        """
+        chain, call = [], statement
+        while call.type == ASTType.CLASS_MEMBER_ACCESS and len(call.children) == 1:
+            chain.append(call)
+            call = call.children[0]
         if (
             call.type != ASTType.CALL_EXPRESSION
-            or member
-            and isinstance(statement.metadata.get("junction_receiver_expression"), ASTNode)
+            or any(isinstance(access.metadata.get("junction_receiver_expression"), ASTNode) for access in chain)
             or any(argument.type in {ASTType.NAMED_ARGUMENT, ASTType.SPREAD_EXPRESSION} for argument in call.children)
             or any(call.metadata.get("bound_argument_defaults", ()))
         ):
@@ -69,12 +73,36 @@ class OperandCPSCodegenMixin(StatementCPSCodegenMixin):
         if bound is not None:
             replacements = dict(zip(map(id, call.children), arguments, strict=True))
             rebuilt.metadata["bound_arguments"] = [replacements.get(id(item), item) for item in bound]
-        if member:
-            rebuilt = ASTNode(statement.type, statement.value, [rebuilt], statement.token, dict(statement.metadata))
-        for node, source in ((rebuilt, statement), *(((rebuilt.children[0], call),) if member else ())):
+        typed = [(rebuilt, call)]
+        for access in reversed(chain):
+            rebuilt = ASTNode(access.type, access.value, [rebuilt], access.token, dict(access.metadata))
+            typed.append((rebuilt, access))
+        for node, source in typed:
             self._synthetic_node_types[id(node)] = self._node_semantic_type(source)
             self._analysis["node_types"][id(node)] = self._node_semantic_type(source)
         return [*stages, rebuilt]
+
+    def _cps_normalize_chain_value(self, statement, expression, position):
+        """Stage the arguments of a call that ends a member chain, such as `entry.value.contains(perform E.op())`."""
+        if (
+            expression.type != ASTType.CLASS_MEMBER_ACCESS
+            or len(expression.children) != 1
+            or expression.children[0].type != ASTType.CLASS_MEMBER_ACCESS
+        ):
+            return None
+        staged = self._cps_normalize_call_statement(expression, f"{position}.chain")
+        if staged is None:
+            return None
+        *stages, member = staged
+        children = (
+            [statement.children[0], member]
+            if statement.type == ASTType.ASSIGNMENT_EXPRESSION
+            else [member, *statement.children[1:]]
+        )
+        rewritten = ASTNode(statement.type, statement.value, children, statement.token, dict(statement.metadata))
+        self._synthetic_node_types[id(rewritten)] = self._node_semantic_type(statement)
+        self._analysis["node_types"][id(rewritten)] = self._node_semantic_type(statement)
+        return [*stages, rewritten]
 
     def _cps_normalized_operands(self, expression):
         result_type = self._node_semantic_type(expression)

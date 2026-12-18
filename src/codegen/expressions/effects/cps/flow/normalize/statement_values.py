@@ -347,6 +347,9 @@ class StatementValueCPSCodegenMixin(OperandCPSCodegenMixin):
                 self._analysis["node_types"][id(rewritten)] = self._node_semantic_type(statement)
                 normalized = self._cps_normalize_statement(rewritten, f"{position}.member")
                 return [*staged, *(normalized or [rewritten])]
+        chained = self._cps_normalize_chain_value(statement, expression, position)
+        if chained is not None:
+            return chained
         if (
             statement.type in {ASTType.DESTRUCTURING_DECLARATION, ASTType.DESTRUCTURING_ASSIGNMENT}
             and expression.type == ASTType.MATCH_EXPRESSION
