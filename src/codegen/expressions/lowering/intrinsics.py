@@ -10,8 +10,14 @@ from src.analyzer.symbols import FunctionSymbol
 
 
 def emit_native_intrinsic(builder: ir.IRBuilder, name: str, arguments: list[ir.Value]) -> ir.Value:
-    intrinsic = builder.module.declare_intrinsic(name, [arguments[0].type])
-    return builder.call(intrinsic, arguments)
+    """Call an LLVM intrinsic, or the C function ``name`` when it has no ``llvm.`` prefix."""
+    if name.startswith("llvm."):
+        return builder.call(builder.module.declare_intrinsic(name, [arguments[0].type]), arguments)
+    module = builder.module
+    function = module.globals.get(name)
+    if function is None:
+        function = ir.Function(module, ir.FunctionType(ir.DoubleType(), [ir.DoubleType()] * len(arguments)), name=name)
+    return builder.call(function, arguments)
 
 
 def emit_native_function(codegen: Any, symbol: FunctionSymbol) -> None:

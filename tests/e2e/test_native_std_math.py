@@ -95,6 +95,131 @@ fn main() -> Result[None, PipelineError]:
     assert result.stdout == "3\n6\n"
 
 
+# Results of the C library can differ in the last digits, so they are compared with a tolerance.
+_KNOWN_VALUES = [
+    ("cbrt(-27)", "-3.0"),
+    ("hypot(3, 4)", "5.0"),
+    ("hypot(1e300, 1e300) / 1e300", "sqrt(2)"),
+    ("pow(2, 10)", "1024.0"),
+    ("exp(1)", "E"),
+    ("log(E)", "1.0"),
+    ("log2(8)", "3.0"),
+    ("log10(1000)", "3.0"),
+    ("sin(PI / 2)", "1.0"),
+    ("cos(PI)", "-1.0"),
+    ("tan(PI / 4)", "1.0"),
+    ("asin(1)", "PI / 2"),
+    ("acos(-1)", "PI"),
+    ("atan(1)", "PI / 4"),
+    ("atan2(1, -1)", "3.0 * PI / 4"),
+    ("atan2(-1, -1)", "-3.0 * PI / 4"),
+]
+
+_ONE_ARGUMENT = "sqrt cbrt floor ceil trunc round exp log log2 log10 sin cos tan asin acos atan".split()
+
+_SPECIAL_VALUES = [
+    *(f"is_nan({name}(nan))" for name in _ONE_ARGUMENT),
+    *(f"is_nan({name}(-1))" for name in ("sqrt", "log")),
+    *(f"is_nan({name}(2))" for name in ("asin", "acos")),
+    *(f"{name}(zero) == -infinity" for name in ("log", "log2", "log10")),
+    "exp(1000) == infinity",
+    *(f"is_nan({name}({sign}infinity))" for name in ("sin", "cos", "tan") for sign in ("", "-")),
+    *(
+        f"{name}({sign}infinity) == {sign}infinity"
+        for name in ("floor", "ceil", "trunc", "round")
+        for sign in ("", "-")
+    ),
+    "pow(3, 0) == 1.0",
+    "pow(nan, 0) == 1.0",
+    "is_nan(pow(-8, 1.0 / 3.0))",
+    "atan2(0, 0) == zero",
+]
+
+
+@pytest.mark.parametrize("optimize", [False, True], ids=["default", "optimized"])
+def test_std_math_c_library_values(tmp_path: Path, optimize: bool) -> None:
+    if optimize and shutil.which("opt") is None:
+        pytest.skip("opt is required for optimized native tests")
+    checks = [f"    assert(near({call}, {expected}))" for call, expected in _KNOWN_VALUES]
+    checks += [f"    assert({check})" for check in _SPECIAL_VALUES]
+    result = run_program(
+        tmp_path,
+        "from std.math import "
+        + ", ".join(sorted({*_ONE_ARGUMENT, "hypot", "pow", "atan2", "is_nan", "PI", "E"}))
+        + """
+
+fn near(actual: float64, expected: float64) -> bool:
+    return abs(actual - expected) <= 1e-12 * max(float64(1), abs(expected))
+
+fn main() -> None:
+    let zero: float64 = 0.0
+    let nan = zero / zero
+    let infinity = 1.0 / zero
+"""
+        + "\n".join(checks)
+        + "\n    print(true)\n",
+        capture_native_output=True,
+        optimize=optimize,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "true\n"
+
+
+def test_std_math_c_library_functions_are_ordinary_functions(tmp_path: Path) -> None:
+    (tmp_path / "bridge.sl").write_text("from std.math import atan2 as angle\nexport angle\n")
+    result = run_program(
+        tmp_path,
+        """import std.math as math
+from std.math import hypot
+from bridge import angle
+
+fn main() -> Result[None, PipelineError]:
+    assert(math.atan2(x=-1, y=0) == math.PI)
+    assert(angle(x=1, y=0) == 0.0)
+    assert((3.0 |> hypot(4)) == 5.0)
+    let callback = math.cbrt
+    assert(callback(-8) == -2.0)
+    let roots: list[float64] = [1.0, 1000.0]
+    for value in transform(roots, math.log10):
+        print(value)
+    return Ok(None)
+""",
+        capture_native_output=True,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "0\n3\n"
+
+
+def test_user_functions_named_like_c_symbols_do_not_collide(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """import std.math as math
+
+fn atan2(value: int32) -> int32:
+    return value + 1
+
+fn sin(value: int32) -> int32:
+    return value * 2
+
+fn pow(value: int32) -> int32:
+    return value * 3
+
+fn main() -> None:
+    let base: float64 = 2.0
+    print(atan2(1))
+    print(sin(1))
+    print(pow(1))
+    print(math.atan2(0, -1) == math.PI)
+    print(math.sin(0))
+    print(math.pow(2, 10))
+    print(base ** 3.0)
+""",
+        capture_native_output=True,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "2\n2\n3\ntrue\n0\n1024\n8\n"
+
+
 def test_std_math_in_suspending_function_and_handler(tmp_path: Path) -> None:
     run_with_asan(
         tmp_path,
