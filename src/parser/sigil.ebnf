@@ -15,7 +15,13 @@
 (* ------------------------------------------------------------------------- *)
 
 program = { source_item }, eof;
-source_item = statement | effect_declaration | module_declaration | export_declaration;
+source_item = statement | effect_declaration | module_declaration | export_declaration
+            | test_declaration;
+
+(* `test` is a contextual keyword: a top-level `test` followed by a string
+   literal starts a test declaration. Everywhere else `test` is an ordinary
+   identifier. The block is checked like the body of `fn () -> None`. *)
+test_declaration = "test", string_literal, colon, block;
 
 statement = declaration
           | macro_invocation

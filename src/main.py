@@ -249,7 +249,7 @@ def main():
     ast = None
     if not errors:
         try:
-            p = Parser(tokens)
+            p = Parser(tokens, source_code.splitlines())
             p.parse()
             ast = p.ast
         except* ParserError as eg:

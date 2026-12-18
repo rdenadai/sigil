@@ -69,9 +69,11 @@ class ParserBase:
         def _looks_like_valid_type_application(self) -> bool:
             raise NotImplementedError
 
-    def __init__(self, tokens: list[Token]):
+    def __init__(self, tokens: list[Token], source_lines: list[str] | None = None):
         self.tokens = tokens
         self.pos = 0
+        # Source lines let assertions report the text of their expression.
+        self._source_lines = source_lines
         self._ast: dict[str, Any] = {"type": ASTType.PROGRAM, "body": []}
         self._errors: list[ParserError] = []
         # Depth before each token (and at end of input), even after a cursor jump.
@@ -116,6 +118,18 @@ class ParserBase:
         """Moves the cursor back by one token (clamped to zero)."""
         self.pos -= 1
         self.pos = max(self.pos, 0)
+
+    def _source_text(self, start: int) -> str | None:
+        """Return the source text from the token at ``start`` to the last consumed token, on one line."""
+        if self._source_lines is None or start >= self.pos:
+            return None
+        first, last = self.tokens[start], self.tokens[self.pos - 1]
+        if last.end_column is None or last.line > len(self._source_lines):
+            return None
+        lines = self._source_lines[first.line - 1 : last.line]
+        lines[-1] = lines[-1][: last.end_column - 1]
+        lines[0] = lines[0][first.column - 1 :]
+        return " ".join(line.strip() for line in lines)
 
     def _match(self, expected_types: set[str]) -> Token:
         """Consume token if it matches expected_type, else raise SyntaxError."""

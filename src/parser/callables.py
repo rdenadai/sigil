@@ -19,6 +19,7 @@ class CallableParserMixin:
     """Parse function calls, call arguments, and lambda expressions."""
 
     def _call_expression(self) -> ASTNode:
+        start = self.pos  # type: ignore[attr-defined]
         identifier_token = self._match(
             {TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER, TokenAnnotationTypes.COMPLEX, TokenKeyword.SUPER}
         )
@@ -49,6 +50,10 @@ class CallableParserMixin:
         )
         if type_arguments:
             node.metadata["type_arguments"] = tuple(type_arguments)
+        if identifier_token.value in {"assert_eq", "assert_ne"}:
+            text = self._source_text(start)  # type: ignore[attr-defined]
+            if text is not None:
+                node.metadata["source_text"] = text
         return node
 
     def _call_argument(self) -> ASTNode:
