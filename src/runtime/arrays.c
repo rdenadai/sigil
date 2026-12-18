@@ -98,7 +98,7 @@ uint8_t sigil_array_get(const sigil_array *array, uint64_t index, void *destinat
 }
 
 uint8_t sigil_array_set(sigil_array *array, uint64_t index, const void *value) {
-    if (array == NULL || value == NULL || index >= array->length || array->frozen) return 0;
+    if (array == NULL || value == NULL || index >= array->length || sigil_refuse_frozen(array->frozen, "array")) return 0;
     uint8_t *destination = array_at(array, index);
     uint8_t changed = array->ops.content_equals != NULL
         ? !array->ops.content_equals(destination, value)

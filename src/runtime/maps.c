@@ -283,7 +283,7 @@ uint8_t sigil_map_get(const sigil_map *map, const void *key, void *value_destina
 }
 
 uint8_t sigil_map_remove(sigil_map *map, const void *key, void *key_destination, void *value_destination) {
-    if (map == NULL || key == NULL || key_destination == NULL || value_destination == NULL || map->frozen) return 0;
+    if (map == NULL || key == NULL || key_destination == NULL || value_destination == NULL || sigil_refuse_frozen(map->frozen, "map")) return 0;
     uint8_t found;
     uint64_t slot = sigil_map_slot(map, key, &found);
     if (found) {
@@ -307,7 +307,7 @@ uint8_t sigil_map_remove(sigil_map *map, const void *key, void *key_destination,
 }
 
 uint8_t sigil_map_set(sigil_map *map, const void *key, const void *value) {
-    if (map == NULL || key == NULL || value == NULL || map->frozen) return 0;
+    if (map == NULL || key == NULL || value == NULL || sigil_refuse_frozen(map->frozen, "map")) return 0;
     uint8_t found;
     uint64_t slot = map->index_capacity == 0 ? 0 : sigil_map_slot(map, key, &found);
     if (map->index_capacity != 0 && found) {
@@ -395,7 +395,7 @@ uint8_t sigil_map_contains(const sigil_map *map, const void *key) {
 }
 
 uint8_t sigil_map_take(sigil_map *map, const void *key, void *value_destination) {
-    if (map == NULL || key == NULL || map->frozen) return SIGIL_MEMBER_FAILED;
+    if (map == NULL || key == NULL || sigil_refuse_frozen(map->frozen, "map")) return SIGIL_MEMBER_FAILED;
     if (!sigil_map_contains(map, key)) return SIGIL_MEMBER_UNCHANGED;
     void *removed = sigil_alloc_payload(1, (size_t)map->key_ops.size, map->key_ops.alignment);
     if (removed == NULL) return SIGIL_MEMBER_FAILED;
@@ -406,7 +406,7 @@ uint8_t sigil_map_take(sigil_map *map, const void *key, void *value_destination)
 }
 
 uint8_t sigil_map_clear(sigil_map *map) {
-    if (map == NULL || map->frozen) return 0;
+    if (map == NULL || sigil_refuse_frozen(map->frozen, "map")) return 0;
     if (map->length == 0) return 1;
     for (uint64_t i = 0; i < map->length; ++i) {
         if (map->key_ops.release != NULL) map->key_ops.release(sigil_map_at(map->keys, i, &map->key_ops));

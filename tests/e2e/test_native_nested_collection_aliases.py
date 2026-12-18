@@ -122,3 +122,4 @@ def test_list_reached_through_a_tuple_stays_frozen(tmp_path: Path) -> None:
 
     assert result.returncode != 0
     assert result.stdout == ""
+    assert result.stderr == "cannot change a frozen list\n"
