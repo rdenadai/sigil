@@ -976,6 +976,10 @@ class EffectsCodegenMixin(
             and node.children
             and node.children[0].type == ASTType.CALL_EXPRESSION
         ):
+            if node.metadata.get("module_member_call") and self._cps_pure_class_constructor(  # type: ignore[attr-defined]
+                node.children[0]
+            ):
+                return True
             return self._effect_member_call_is_pure(node.children[0])
         if node.type == ASTType.SAFE_MEMBER_EXPRESSION and len(node.children) == 2:
             receiver, access = node.children
