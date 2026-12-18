@@ -13,6 +13,7 @@ from src.analyzer.expressions.comparisons import (
     membership_targets,
     supports_identity,
 )
+from src.analyzer.expressions.literal_operands import LiteralOperandAnalyzerMixin
 from src.analyzer.expressions.numeric_literals import NumericLiteralAnalyzerMixin
 from src.lexer.scanners import decode_char_literal, decode_integer_literal, decode_string_value
 from src.analyzer.expressions.members import MemberExpressionAnalyzerMixin
@@ -81,6 +82,7 @@ def _has_stringable_method(symbol: ClassSymbol) -> bool:
 
 
 class ExpressionAnalyzerMixin(
+    LiteralOperandAnalyzerMixin,
     NumericLiteralAnalyzerMixin,
     MemberExpressionAnalyzerMixin,
     UnaryTernaryAnalyzerMixin,
@@ -347,6 +349,7 @@ class ExpressionAnalyzerMixin(
         return node
 
     def _binary_result(self, operator: str, left: SemanticType, right: SemanticType, node: ASTNode) -> SemanticType:
+        left, right = self._literal_operand_types(node, left, right)
         integers = {BYTE, INT8, INT32, INT64}
         numeric = integers | {FLOAT32, FLOAT64, COMPLEX}
         if operator in {"and", "or"}:

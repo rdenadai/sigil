@@ -54,6 +54,13 @@ can bind while evaluating an expression. See
 surface. The `**=` compound operator remains a documented semantic gap; use
 `x = x ** y` until that form is implemented.
 
+A numeric literal operand takes the type of the other operand, as it would in
+a declaration: with `count: int64`, `count + 1`, `count == 0` and `count += 1`
+all use `int64`. An integer literal takes any integer or float type, and a
+float literal any float type. The value must fit, so `small + 300` is an error
+for an `int8`. A float literal next to an integer and an integer literal next
+to a `byte` still need a cast.
+
 ## Optional access and fallback
 
 **Status: implemented.** See [SEP-033](../../proposals/033-surface-ergonomics.md).

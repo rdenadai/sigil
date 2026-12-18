@@ -272,3 +272,32 @@ def test_float_operators_distribute_over_junctions(tmp_path):
 """,
         "",
     )
+
+
+def test_numeric_literals_take_the_other_operand_type(tmp_path, optimize):
+    source = """fn main() -> None:
+    let wide: int64 = 7
+    wide += 2
+    wide %= 4
+    print(wide + 2)
+    print(2 * wide)
+    print(wide == 1)
+    print(0 < wide < 1_000)
+    print(wide << 2)
+    let small: int8 = 7
+    print(small + -128)
+    small -= 8
+    print(small)
+    let real: float64 = 7.5
+    real %= 2
+    print(real * -0.5)
+    print(real + 2)
+    print(2 + 3.5)
+    print(3_000_000_000 + 1)
+"""
+    result = run_program(tmp_path, source, capture_native_output=True, optimize=optimize)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines() == [
+        "3", "2", "true", "true", "4", "-121", "-1", "-0.75", "3.5", "5.5", "3000000001"
+    ]  # fmt: skip
+
