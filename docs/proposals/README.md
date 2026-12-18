@@ -96,15 +96,15 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [037](037-test-runner.md) | Built-in Test Runner | partial | 2026-09-22 | 2026-12-18 |  | |
 | [038](038-ffi.md) | Foreign Function Interface | proposed | 2026-09-22 |  |  | |
 | [039](039-package-manager.md) | Package Manager and Single-File Scripts | proposed | 2026-09-22 |  |  | |
-| [040](040-concurrent-executor-and-async-io.md) | Concurrent Executor and Async I/O | proposed | 2026-10-08 |  |  | |
+| [040](040-concurrent-executor-and-async-io.md) | Concurrent Executor and Async I/O | accepted | 2026-10-08 | 2026-12-18 |  | |
 | [041](041-generators-and-yield.md) | Generators and Yield | proposed | 2026-10-08 |  |  | |
 | [042](042-standard-library-modules.md) | Standard Library Modules | implemented | 2026-12-16 | 2026-12-17 | 2026-12-18 | |
 | [043](043-union-type-patterns.md) | Union Type Patterns | implemented | 2026-12-17 | 2026-12-17 | 2026-12-17 | |
 
 ## Implementation order for effects and async
 
-The accepted effect and Task contracts lead into the proposed runtime and
-generator contracts: implement SEP-022's suspension/ownership first, then
+The effect and Task contracts lead into the runtime and generator
+contracts: implement SEP-022's suspension/ownership first, then
 SEP-023's cold Tasks and async main, then SEP-040's libuv I/O and platform
 delivery. SEP-041 is an independent later generator implementation over the
 already implemented Iterator contract in SEP-028. See the
