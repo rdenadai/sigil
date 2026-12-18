@@ -37,6 +37,7 @@ def test_literal_operand_takes_the_other_operand_type(parse, declaration, expres
         ("    let value: int8 = 7\n    let result = value + 300", "Value 300 out of range for int8"),
         ("    let value: int8 = 7\n    value += 128", "Value 128 out of range for int8"),
         ("    let value: int32 = 7\n    let result = value + 2.5", "between int32 and float32"),
+        ("    let value: int32 = 7\n    value **= 0.5", "between int32 and float32"),
         ("    let value: byte = b'a'\n    let result = value == 97", "Cannot compare byte with int32"),
     ],
 )

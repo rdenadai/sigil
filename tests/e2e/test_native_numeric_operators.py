@@ -301,3 +301,42 @@ def test_numeric_literals_take_the_other_operand_type(tmp_path, optimize):
         "3", "2", "true", "true", "4", "-121", "-1", "-0.75", "3.5", "5.5", "3000000001"
     ]  # fmt: skip
 
+
+def test_power_assignment_updates_every_numeric_target(tmp_path):
+    source = """fn main() -> None:
+    let wide: int64 = 3
+    wide **= 3
+    let small: int8 = 2
+    small **= 6
+    let real: float64 = 1.5
+    real **= 2
+    let single: float32 = 4.0
+    single **= 0.5
+    let low: byte = b'\\x03'
+    low **= 5
+    let maybe: Option[int32] = 3
+    maybe **= 2
+    print(wide)
+    print(small)
+    print(real)
+    print(single)
+    print(low)
+    print(maybe ?? 0)
+"""
+    run_asan(tmp_path, source, "27\n64\n2.25\n2\n243\n9\n")
+
+
+@pytest.mark.parametrize(
+    ("declaration", "exponent"),
+    [("let value: int32 = 7", "-1"), ("let value: int8 = 2", "7"), ("let value: byte = b'\\x10'", "2")],
+    ids=["negative-exponent", "int8-overflow", "byte-overflow"],
+)
+def test_power_assignment_traps_when_the_result_cannot_be_stored(tmp_path, declaration, exponent):
+    source = f"""fn main() -> None:
+    {declaration}
+    value **= {exponent}
+    print(value)
+"""
+    result = run_program(tmp_path, source, capture_native_output=True)
+    assert result.returncode < 0, result.stderr
+    assert result.stdout == ""

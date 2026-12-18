@@ -621,6 +621,14 @@ class AssignmentsCodegenMixin:
                     self._guard_int_to_byte(value)
                     return self._builder.trunc(value, left.type, name="compound_byte_shift")
                 return value
+            if operator == "**":
+                if semantic_type != BYTE:
+                    return self._emit_integer_power(left, right)
+                # A byte power runs in int32, then traps unless the result fits a byte again.
+                wide = ir.IntType(32)
+                value = self._emit_integer_power(self._builder.zext(left, wide), self._builder.zext(right, wide))
+                self._guard_int_to_byte(value)
+                return self._builder.trunc(value, left.type, name="compound_byte_power")
             operations = {
                 "&": self._builder.and_,
                 "|": self._builder.or_,

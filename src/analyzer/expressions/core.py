@@ -659,8 +659,6 @@ class ExpressionAnalyzerMixin(
     ) -> SemanticType:
         if operator in {"=", ":="}:
             return value_type
-        if operator == "**=":
-            self._raise_error("Compound operator '**=' is not supported", node)
         payload_type = target_type.inner if isinstance(target_type, OptionType) else target_type
         self._binary_result(operator[:-1], payload_type, value_type, node)
         return target_type

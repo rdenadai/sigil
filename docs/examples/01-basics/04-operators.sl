@@ -8,6 +8,7 @@ fn main() -> None:
     x -= 1
     x *= 3
     x /= 2
+    x **= 2
 
     # A numeric literal takes the type of the other operand.
     let total: int64 = 5_000_000_000

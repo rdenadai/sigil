@@ -13,8 +13,8 @@ superseded-by:
 
 ## Reserved operators
 
-The compound operator `**=` is lexed and parsed but rejected by the semantic
-analyzer.
+The compound operator `**=` is supported for numeric targets, except junction
+members, which still reject it.
 Postfix `x++` and `x--` are lowered by the native code generator and return the
 old value before storing the update.
 
