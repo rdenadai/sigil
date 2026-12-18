@@ -19,6 +19,7 @@ from src.lexer.scanners import decode_char_literal, decode_integer_literal, deco
 from src.analyzer.expressions.members import MemberExpressionAnalyzerMixin
 from src.analyzer.callables import CallableAnalyzerMixin
 from src.analyzer.schema import TypeMismatchError
+from src.analyzer.tasks import contains_task
 from src.analyzer.unary_ternary import UnaryTernaryAnalyzerMixin, signed_integer_literal
 from src.analyzer.unions.members import union_use_help
 from src.analyzer.symbols import (
@@ -359,6 +360,8 @@ class ExpressionAnalyzerMixin(
                 )
             return BOOL
         if operator in {"==", "!="}:
+            if contains_task(left) or contains_task(right):
+                self._raise_error("Task values have no ==", node, TypeMismatchError, code="E0300")
             if (
                 left != right
                 and not (left == COMPLEX and right in numeric or right == COMPLEX and left in numeric)
@@ -807,10 +810,12 @@ class ExpressionAnalyzerMixin(
         self._expected_expression_type = return_type
         previous_finally = self._in_finally
         self._in_finally = False
+        self._async_contexts.append(False)
         try:
             for child in node.children:
                 self._safe_visit(child)
         finally:
+            self._async_contexts.pop()
             self._in_finally = previous_finally
             self._expected_expression_type = previous_expected
             self._current_effects = previous_effects

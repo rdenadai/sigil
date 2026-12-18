@@ -78,6 +78,7 @@ type-oriented codes are:
 | `E0306` | Wrong number of arguments |
 | `E0307` | Wrong argument type |
 | `E0308` | Record field not found |
+| `E0309` | Cold `Task` discarded as an expression statement ([SEP-023](023-async-await.md)) |
 | `E0320` | `match` does not cover every member of a union or `Option` subject ([SEP-043](043-union-type-patterns.md)) |
 | `E0321` | Match arm can never match ([SEP-043](043-union-type-patterns.md)) |
 | `E0322` | Type is not a member of the subject ([SEP-043](043-union-type-patterns.md)) |

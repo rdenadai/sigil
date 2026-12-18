@@ -119,10 +119,11 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
                         )
                         for parameter in function.params
                     )
-                    returns = (
+                    returns = self._task_returns(  # type: ignore[attr-defined]
+                        function,
                         self._type_from_ast(function.return_type_node)
                         if function.return_type_node is not None
-                        else self._annotation_type(function.return_type, function.return_type_name)
+                        else self._annotation_type(function.return_type, function.return_type_name),
                     )
                     previous_scope = self.current_scope
                     previous_collecting = self._collecting_default_effects
@@ -363,10 +364,12 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
             else self._annotation_type(param.value, param.type_name)
             for param in function.params
         )
-        returns = (
+        self._validate_async_declaration(function, node)  # type: ignore[attr-defined]
+        returns = self._task_returns(  # type: ignore[attr-defined]
+            function,
             self._type_from_ast(function.return_type_node)
             if function.return_type_node is not None
-            else self._annotation_type(function.return_type, function.return_type_name)
+            else self._annotation_type(function.return_type, function.return_type_name),
         )
         if function.name == "new":
             if (

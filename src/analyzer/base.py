@@ -134,6 +134,10 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
         self._collecting_initializer_effects = False
         self._in_finally = False
         self._finally_catch_depth = 0
+        # One entry per function, lambda, or test body: True while it is async.
+        self._async_contexts: list[bool] = []
+        self._uses_async = False
+        self._visit_parent: ASTNode | None = None
         self._pending_callable_default_checks: list[tuple[ASTNode, VariableSymbol]] = []
         self._queued_callable_default_checks: set[int] = set()
         self._reported_callable_default_checks: set[int] = set()
@@ -516,13 +520,15 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
     def _finish(self) -> AnalysisResult:
         if self.diagnostics:
             raise SemanticExceptionGroup("Semantic analysis errors occurred", self.diagnostics)
-        return AnalysisResult(
+        result = AnalysisResult(
             self._ast,
             node_types=self.node_types,
             symbols=self.current_scope.symbols,
             scopes=self.scopes,
             diagnostics=self.diagnostics,
         )
+        result["uses_async"] = self._uses_async
+        return result
 
     def analyze(self) -> AnalysisResult:
         for node in record_dependency_order(self._ast.get("body", [])):
