@@ -17,8 +17,9 @@ fn show[T: Display](value: T) -> string:
 
 ## Migrating older declarations
 
-Protocol methods previously allowed a bare signature. Replace it with a colon
-and an indented `...` or `pass`; implementation methods do not change.
+A protocol method may still be written as a bare signature, but the preferred
+form adds a colon and an indented `...` or `pass`. Implementation methods do not
+change.
 
 ```sigil
 # Before

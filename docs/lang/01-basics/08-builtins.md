@@ -7,9 +7,9 @@ ordinary calls and are available from every source file.
 
 | Function | Signature | Behavior |
 |---|---|---|
-| `print(value)` | `(T) -> None` | Writes supported scalar values and a newline to stdout; collections are not printable values. |
+| `print(value)` | `(T) -> None` | Writes the value and a newline to stdout. Scalars, strings, collections, tuples, options, results, and records print in their literal form. |
 | `input()` | `() -> string` | Reads one line; EOF returns an empty string. |
-| `len(value)` | `(string or collection) -> int32` | Counts current string bytes and elements in arrays, lists, sets, and maps. |
+| `len(value)` | `(string or collection) -> int32` | Counts the Unicode scalar values of a string and the elements of an array, list, set, or map. |
 | `abs(value)` | `(numeric) -> numeric` | Preserves the numeric type. |
 | `min(a, b)` / `max(a, b)` | `(numeric, numeric) -> numeric` | Selects the smaller or larger same-typed numeric value. |
 | `range(...)` | `range(stop)`, `range(start, stop[, step])` | Creates an integer range for iteration. |
@@ -34,8 +34,8 @@ used throughout the corpus. See [`08-builtins-and-casts.sl`](../../examples/01-b
 coverage in [`test_native_builtins.py`](../../../tests/e2e/test_native_builtins.py).
 
 String length counts Unicode scalar values, and embedded NUL values are
-preserved. Lazy iterator functions such as `transform`, `filter`, and
-`to_list` are future design, not current built-ins. They are documented in
-[SEP-029](../../proposals/029-lazy-pipeline-operations.md).
+preserved. The lazy iterator functions `transform`, `filter`, and `to_list` are
+also built in; see [Iterators and lazy pipelines](../04-expert/07-iterators.md)
+and [SEP-029](../../proposals/029-lazy-pipeline-operations.md).
 
 [Previous: Functions](07-functions.md) | [Basics](README.md) | Next: [Casts](09-casts.md)

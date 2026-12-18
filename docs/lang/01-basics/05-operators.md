@@ -58,8 +58,10 @@ A numeric literal operand takes the type of the other operand, as it would in
 a declaration: with `count: int64`, `count + 1`, `count == 0` and `count += 1`
 all use `int64`. An integer literal takes any integer or float type, and a
 float literal any float type. The value must fit, so `small + 300` is an error
-for an `int8`. A float literal next to an integer and an integer literal next
-to a `byte` still need a cast.
+for an `int8`. A float literal next to an integer still needs a cast. A `byte`
+does not take integer literals: `b + 1` works because byte arithmetic promotes
+to `int32` (see [casts](09-casts.md)), but a comparison needs a byte literal or a
+cast, as in `b == b'\x05'` or `int32(b) == 5`.
 
 ## Optional access and fallback
 
