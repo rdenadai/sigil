@@ -402,3 +402,42 @@ fn main() -> None:
 """,
         "Ana\n4\n",
     )
+
+
+_SPECIALIZED_BOXING = """protocol Named:
+    name: string
+
+record Person:
+    name: string
+
+class User:
+    name: string = 'x'
+
+fn show(value: Named) -> int32:
+    return len(value.name)
+
+fn count[T: Named](value: T) -> int32:
+    let named: Named = value
+    let unique: set[Named] = {value, named}
+    let lookup: map[string, Named] = {`k`: value}
+    let items: list[Named] = [value]
+    let fixed: array[Named, 2] = ![value, value]
+    return show(value) + show(value) + len(unique) + len(lookup) + len(items) + len(fixed)
+
+fn main() -> None:
+    let user = User()
+    let person = Person { name: `Ana` }
+"""
+
+
+# Coverage: docs/examples/03-advanced/16-protocols.sl
+@pytest.mark.parametrize(
+    ("calls", "expected"),
+    [
+        ("    print(count(user))\n    print(count(person))\n    print(count(user))\n", "7\n11\n7\n"),
+        ("    print(count(person))\n    print(count(user))\n    print(count(person))\n", "11\n7\n11\n"),
+    ],
+    ids=["class-first", "record-first"],
+)
+def test_generic_specializations_box_records_and_borrow_classes(tmp_path: Path, calls: str, expected: str) -> None:
+    run_with_asan(tmp_path, f"{_SPECIALIZED_BOXING}{calls}    print(user.name)\n", f"{expected}x\n")

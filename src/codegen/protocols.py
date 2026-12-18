@@ -665,6 +665,8 @@ class ProtocolCodegenMixin:
         return adapter.bitcast(ir.IntType(8).as_pointer())
 
     def _emit_protocol_value(self, node: ASTNode, protocol_type: object) -> ir.Value:
+        # Generic specializations share this node, so ownership marked for a boxed record must not reach a class.
+        node.metadata.pop("owned_typeops_result", None)
         actual_type = self._analysis["node_types"].get(id(node))
         if actual_type is not None and self._type_substitutions:
             actual_type = self._substitute_type(actual_type, self._type_substitutions)
