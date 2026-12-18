@@ -551,12 +551,15 @@ uint8_t sigil_iterator_next(void *value, void *output) {
     }
     if (iterator->adapter) return adapter_next(iterator, output);
     if (iterator->pull != NULL) {
+        /* The pulled body may drop the last other reference to this iterator; release it afterwards. */
+        sigil_iterator_retain(iterator);
         uint8_t code = SIGIL_ERROR_SOURCE_MUTATED;
         uint8_t status = iterator->pull(iterator->source, output, &code);
         if (status == 2) {
             iterator->error = 2;
             iterator->error_code = code;
         }
+        sigil_iterator_release(iterator);
         return status;
     }
     if (iterator->index >= iterator->length(iterator->source)) {

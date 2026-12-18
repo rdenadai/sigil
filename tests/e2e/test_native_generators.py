@@ -249,3 +249,34 @@ fn main() -> Result[None, PipelineError]:
 """,
         "1\n2\na1\nb2\n[3, 4]\n[5]\n6\nc3\n[3, 4]\n[7]\n[d4]\n",
     )
+
+
+@E2E_SKIP
+def test_generator_dropped_during_its_own_pull_finishes_after_it(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """class Holder:
+    it: Iterator[int32]
+
+    fn new(it: Iterator[int32]):
+        self.it = it
+
+    fn values(self) -> Iterator[int32]:
+        try:
+            self.it := iter([5])
+            yield 1
+            yield 2
+        finally:
+            print('released')
+
+fn main() -> Result[None, PipelineError]:
+    let holder = Holder(iter([0]))
+    holder.it := holder.values()
+    let first: Option[int32] = try next(holder.it)
+    print(first ?? -1)
+    let second: Option[int32] = try next(holder.it)
+    print(second ?? -1)
+    return Ok(None)
+""",
+        "released\n1\n5\n",
+    )
