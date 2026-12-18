@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -167,8 +168,38 @@ def test_bin_wrapper_keeps_the_working_directory(tmp_path: Path, script: str, mo
         "--project",
         str(ROOT),
         "python",
+        "-P",
         "-m",
         module,
         "x.sl",
         "--run",
     ]
+
+
+@pytest.mark.parametrize(("script", "usage"), [("sigil", "usage: sigil "), ("sigilc", "usage: sigilc ")])
+def test_bin_wrapper_ignores_a_src_package_in_the_working_directory(tmp_path: Path, script: str, usage: str) -> None:
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src/__init__.py").write_text("")
+    fake_bin = tmp_path / "fake-bin"
+    fake_bin.mkdir()
+    fake_uv = fake_bin / "uv"
+    # Like `uv run --project <root>` with the project installed: <root> is on the path, after the script folder.
+    fake_uv.write_text('#!/bin/sh\nshift 2\nexport PYTHONPATH="$1"\nshift\nexec "$@"\n')
+    fake_uv.chmod(0o755)
+    environment = {
+        **os.environ,
+        "PATH": f"{fake_bin}{os.pathsep}{Path(sys.executable).parent}{os.pathsep}{os.environ['PATH']}",
+    }
+
+    result = subprocess.run(
+        [str(ROOT / "bin" / script), "--help"],
+        cwd=tmp_path,
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.startswith(usage)
