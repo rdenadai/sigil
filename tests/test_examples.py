@@ -32,9 +32,7 @@ RESERVED_FEATURES: dict[str, set[str]] = {
 # Map example paths to reasons for known gaps after parsing.
 SEMANTIC_FAILURES: dict[str, str] = {}
 
-CODEGEN_FAILURES: dict[str, str] = {
-    "04-expert/21b-generators.sl": "codegen does not lower generators yet",
-}
+CODEGEN_FAILURES: dict[str, str] = {}
 
 
 class _ExpectedExampleFailure(Exception):

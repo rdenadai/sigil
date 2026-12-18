@@ -11,6 +11,8 @@ from src.analyzer.types import (
     FunctionType,
     ResultType,
 )
+from src.analyzer.generators import GENERATOR_BODY_RESULT
+from src.codegen.statements.generators import ENVIRONMENT
 from src.parser.schema import ASTNode, ASTType
 
 
@@ -110,8 +112,13 @@ class LambdasCodegenMixin:
                     self._retain_managed(capture, capture_type)
                 self._builder.store(capture, field_pointer)
         function = ir.Function(self.module, self._callable_function_type(signature), name=name)
+        public = function
+        element = self._generator_element(node, self._type_substitutions)  # type: ignore[attr-defined]
+        if element is not None:
+            function = self._generator_body(public, element)  # type: ignore[attr-defined]
         if (
-            not capture_names
+            element is None
+            and not capture_names
             and signature.effects - {"Blocking"}
             and self._emit_simple_effect_entry(node, function, signature)
         ):
@@ -149,7 +156,7 @@ class LambdasCodegenMixin:
         setattr(self, "_active_try_handler", None)
         setattr(self, "_pending_finally_values", [])
         setattr(self, "_active_match_guard_snapshot", None)
-        self._current_return_type = signature.returns
+        self._current_return_type = signature.returns if element is None else GENERATOR_BODY_RESULT
         self._current_effect_signature = signature if signature.effects - {"Blocking"} else None
         if capture_names:
             environment_argument = function.args[0]
@@ -162,7 +169,7 @@ class LambdasCodegenMixin:
                 for index, (capture, capture_type) in enumerate(zip(capture_names, capture_types, strict=True))
             }
         self._recursive_functions = {
-            declaration.name: (function, function.args[0], signature),
+            declaration.name: (public, function.args[0], signature),
         }
         offset = 1
         for parameter, argument, parameter_type in zip(
@@ -194,7 +201,16 @@ class LambdasCodegenMixin:
             emitted = self._emit_lambda_cps_entry(operation, function, signature)
         if not emitted:
             emitted = self._emit_function_block(node.children, name)
-        if not emitted:
+        if element is not None:
+            self._finish_generator(  # type: ignore[attr-defined]
+                public,
+                function,
+                [ENVIRONMENT, *signature.parameters],
+                emitted_return=emitted,
+                token=node.token,
+                function_name=name,
+            )
+        elif not emitted:
             if signature.returns == NONE:
                 self._release_lists()
                 if signature.effects - {"Blocking"}:
@@ -228,7 +244,7 @@ class LambdasCodegenMixin:
         setattr(self, "_pending_finally_values", saved_pending_finally)
         setattr(self, "_active_match_guard_snapshot", saved_guard_snapshot)
         closure_type = self._callable_value_type(signature)
-        closure = self._builder.insert_value(ir.Constant(closure_type, None), function, 0, name="local_function")
+        closure = self._builder.insert_value(ir.Constant(closure_type, None), public, 0, name="local_function")
         environment_value = (
             self._builder.bitcast(environment, ir.IntType(8).as_pointer())
             if environment is not None

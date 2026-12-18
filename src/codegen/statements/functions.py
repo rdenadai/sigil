@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from llvmlite import ir
 
 from src.analyzer.types import (
@@ -18,6 +20,8 @@ from src.analyzer.types import (
     ResultType,
     UnionType,
 )
+from src.analyzer.generators import GENERATOR_BODY_RESULT
+from src.codegen.statements.generators import ENVIRONMENT
 from src.parser.schema import ASTNode, ASTType
 
 
@@ -60,6 +64,11 @@ class FunctionsCodegenMixin:
         function = self.module.globals.get(function_name)
         if not isinstance(function, ir.Function):
             function = ir.Function(self.module, function_type, name=function_name)
+        public = function
+        element = self._generator_element(node, type_substitutions)  # type: ignore[attr-defined]
+        if element is not None:
+            function = self._generator_body(public, element)  # type: ignore[attr-defined]
+            signature = replace(signature, returns=GENERATOR_BODY_RESULT)
         self._builder = ir.IRBuilder(function.append_basic_block("entry"))
         self._locals = {}
         self._local_semantic_types = {}
@@ -96,7 +105,16 @@ class FunctionsCodegenMixin:
         finally:
             self._type_substitutions = previous_substitutions
             self._current_effect_signature = previous_effect_signature
-        if not emitted_return:
+        if element is not None:
+            self._finish_generator(
+                public,
+                function,
+                [ENVIRONMENT, *signature.parameters],
+                emitted_return=emitted_return,
+                token=node.token,
+                function_name=declaration.name,
+            )
+        elif not emitted_return:
             if signature.returns != NONE:
                 raise self._error(f"Function '{declaration.name}' has no supported return")
             self._release_lists()
@@ -175,9 +193,18 @@ class FunctionsCodegenMixin:
                     self._builder.branch(self._constructor_inline_exit)
                     return True
                 current_return_type = getattr(self, "_current_return_type", None)
-                if not statement.children and not is_main and current_return_type != NONE and not self._is_constructor:
+                generator_return = not statement.children and self._in_generator_body()  # type: ignore[attr-defined]
+                if (
+                    not statement.children
+                    and not is_main
+                    and current_return_type != NONE
+                    and not self._is_constructor
+                    and not generator_return
+                ):
                     raise self._error(f"Function '{function_name}' requires a return value")
-                if not statement.children and current_return_type == NONE:
+                if generator_return:
+                    value = self._generator_finished()  # type: ignore[attr-defined]
+                elif not statement.children and current_return_type == NONE:
                     value = ir.Constant(ir.IntType(32), 0)
                 elif (
                     statement.children
@@ -319,6 +346,11 @@ class FunctionsCodegenMixin:
                         self._release_managed(value, semantic_type)
             elif statement.type == ASTType.ASSERT_STATEMENT:
                 self._emit_assert(statement)
+            elif statement.type == ASTType.YIELD_STATEMENT:
+                self._emit_yield(statement, function_name)  # type: ignore[attr-defined]
+            elif statement.type == ASTType.YIELD_FROM_STATEMENT:
+                if self._emit_yield_from(statement, function_name):  # type: ignore[attr-defined]
+                    return True
             elif statement.type in {ASTType.BREAK_STATEMENT, ASTType.CONTINUE_STATEMENT}:
                 self._emit_loop_exit("break" if statement.type == ASTType.BREAK_STATEMENT else "continue")
                 return True
