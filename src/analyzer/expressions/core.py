@@ -19,7 +19,6 @@ from src.lexer.scanners import decode_char_literal, decode_integer_literal, deco
 from src.analyzer.expressions.members import MemberExpressionAnalyzerMixin
 from src.analyzer.callables import CallableAnalyzerMixin
 from src.analyzer.schema import TypeMismatchError
-from src.analyzer.tasks import contains_task
 from src.analyzer.unary_ternary import UnaryTernaryAnalyzerMixin, signed_integer_literal
 from src.analyzer.unions.members import union_use_help
 from src.analyzer.symbols import (
@@ -360,8 +359,7 @@ class ExpressionAnalyzerMixin(
                 )
             return BOOL
         if operator in {"==", "!="}:
-            if contains_task(left) or contains_task(right):
-                self._raise_error("Task values have no ==", node, TypeMismatchError, code="E0300")
+            self._check_task_comparison(operator, left, right, node)  # type: ignore[attr-defined]
             if (
                 left != right
                 and not (left == COMPLEX and right in numeric or right == COMPLEX and left in numeric)
@@ -370,6 +368,7 @@ class ExpressionAnalyzerMixin(
                 self._raise_error(f"Cannot compare {left} with {right}", node, TypeMismatchError, code="E0300")
             return BOOL
         if operator in MEMBERSHIP_OPERATORS:
+            self._check_task_comparison(operator, left, right, node)  # type: ignore[attr-defined]
             if not membership_targets(left, right):
                 self._raise_error(
                     f"Cannot check membership of {left} in {right}", node, TypeMismatchError, code="E0300"

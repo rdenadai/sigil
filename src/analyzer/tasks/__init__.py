@@ -7,8 +7,17 @@ from dataclasses import fields
 from typing import Any
 
 from src.analyzer.schema import TypeMismatchError
-from src.analyzer.symbols import FunctionSymbol, qualified_codegen_name
-from src.analyzer.types import NONE, FunctionType, RecordType, ResultType, SemanticType, TaskType, UnknownType
+from src.analyzer.symbols import FunctionSymbol, RecordSymbol, qualified_codegen_name
+from src.analyzer.types import (
+    NONE,
+    FunctionType,
+    GenericType,
+    RecordType,
+    ResultType,
+    SemanticType,
+    TaskType,
+    UnknownType,
+)
 from src.parser.schema import ASTFunctionDeclaration, ASTNode, ASTType
 
 TASK_BUILTINS = frozenset({"spawn", "cancel"})
@@ -116,8 +125,38 @@ class TaskAnalyzerMixin:
             )
         return "main must return None, int32, or Result[None, PipelineError]"
 
+    def _holds_task(self: Any, semantic_type: SemanticType, seen: frozenset[str] = frozenset()) -> bool:
+        """True when a value of this type holds a Task, directly or through record fields."""
+        if isinstance(semantic_type, TaskType):
+            return True
+        if isinstance(semantic_type, FunctionType) or semantic_type.name in seen:
+            return False
+        seen = seen | {semantic_type.name}
+        parts = [*_type_parts(semantic_type), *self._record_field_types(semantic_type)]
+        return any(self._holds_task(part, seen) for part in parts)
+
+    def _record_field_types(self: Any, semantic_type: SemanticType) -> list[SemanticType]:
+        generic = isinstance(semantic_type, GenericType)
+        record_type = semantic_type.base if isinstance(semantic_type, GenericType) else semantic_type
+        if not isinstance(record_type, RecordType):
+            return []
+        symbol = self.current_scope.lookup(record_type.name) or self._lookup_symbol_by_codegen_name(record_type.name)
+        if not isinstance(symbol, RecordSymbol):
+            return []
+        bindings = dict(zip(symbol.type_parameters, semantic_type.arguments, strict=True)) if generic else {}
+        return [self._substitute_type(field.type, bindings) for field in symbol.fields.values()]
+
+    def _check_task_comparison(
+        self: Any, operator: str, left: SemanticType, right: SemanticType, node: ASTNode
+    ) -> None:
+        # Comparing an Option with None tests presence, not the Task itself.
+        if operator in {"==", "!="} and NONE in (left, right):
+            return
+        if self._holds_task(left) or self._holds_task(right):
+            self._raise_error("Task values have no ==", node, TypeMismatchError, code="E0300")
+
     def _reject_task_set_element(self: Any, element: SemanticType, node: ASTNode) -> None:
-        if contains_task(element):
+        if self._holds_task(element):
             self._raise_error(f"Set element type '{element}' is not hashable", node)
 
     def _check_blocking_in_async(self: Any, node: ASTNode) -> None:
@@ -226,20 +265,12 @@ def _tag_expression_statements(body: list[Any]) -> None:
             pending.extend(node.value)
 
 
-def contains_task(semantic_type: SemanticType) -> bool:
-    """True when a value of this type holds a Task, which has no `==`."""
-    if isinstance(semantic_type, TaskType):
-        return True
-    if isinstance(semantic_type, FunctionType):
-        return False
+def _type_parts(semantic_type: SemanticType) -> Iterator[SemanticType]:
     for field in fields(semantic_type):
         value = getattr(semantic_type, field.name)
-        if any(
-            isinstance(item, SemanticType) and contains_task(item)
-            for item in (value if isinstance(value, tuple) else (value,))
-        ):
-            return True
-    return False
+        for item in value if isinstance(value, tuple) else (value,):
+            if isinstance(item, SemanticType):
+                yield item
 
 
 def _lexical_nodes(nodes: Iterable[Any]) -> Iterator[ASTNode]:
@@ -265,4 +296,4 @@ def _lexical_nodes(nodes: Iterable[Any]) -> Iterator[ASTNode]:
             pending.extend(node.value)
 
 
-__all__ = ["ASYNC_MAIN_ERRORS", "TASK_BUILTINS", "TaskAnalyzerMixin", "contains_task"]
+__all__ = ["ASYNC_MAIN_ERRORS", "TASK_BUILTINS", "TaskAnalyzerMixin"]

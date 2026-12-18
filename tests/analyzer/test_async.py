@@ -463,3 +463,28 @@ def test_async_protocol_requirement_cannot_declare_effects() -> None:
         "protocol Source:\n    async fn read(self) -> int32 & {Log}\n"
     )
     assert "async functions cannot declare effects" in messages(source)
+
+
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        ("    print(a == a)\n", "Task values have no =="),
+        ("    let s: set[Job] = {a}\n", "Set element type 'Job' is not hashable"),
+        ("    let s = {a}\n", "Set element type 'Job' is not hashable"),
+        ("    let has = t in [t]\n", "Task values have no =="),
+        ("    let has = a in [a]\n", "Task values have no =="),
+    ],
+)
+def test_task_bans_reach_records_and_membership(body: str, message: str) -> None:
+    source = PRELUDE + (
+        "record Job:\n    task: Task[int32]\n\n"
+        "async fn main() -> None:\n    let t = fetch(1)\n    let a = Job { task: t }\n" + body
+    )
+    assert message in messages(source)
+
+
+def test_optional_task_is_tested_against_none_not_as_a_task() -> None:
+    source = PRELUDE + "async fn main() -> None:\n    let o: Option[Task[int32]] = fetch(1)\n"
+    assert messages(source + "    print(o is None)\n") == []
+    # `==` with None follows the ordinary Option rule rather than the Task ban.
+    assert messages(source + "    print(o == None)\n") == ["Cannot compare Option[Task[int32]] with none"]
