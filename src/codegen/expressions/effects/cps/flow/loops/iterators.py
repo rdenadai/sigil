@@ -153,8 +153,7 @@ class IteratorCPSCodegenMixin(QuietLoopCPSCodegenMixin):
                 self._builder.store(value, slot)
                 self._locals[iterator.value] = slot
                 self._local_semantic_types[iterator.value] = semantic_type
-                if self._managed_runtime(semantic_type, "release") is not None:
-                    self._track_managed_local(slot, semantic_type)
+                self._track_managed_local(slot, semantic_type)
 
             def repeat(active_parent):
                 following = self._checked_integer_operation(
