@@ -59,8 +59,13 @@ RUNTIME_SOURCES = (
 )
 
 
-# C runtime files linked, with libuv, only into programs that request the async runtime
-ASYNC_RUNTIME_SOURCES: tuple[str, ...] = ()
+# C runtime files linked, with libuv, only into programs that request the async runtime.
+# They live in subfolders, so ordinary programs and the top-level source list never see them.
+ASYNC_RUNTIME_SOURCES = (
+    "fiber/fiber.c",
+    "tasks/executor.c",
+    "tasks/uv_backend.c",
+)
 
 
 def runtime_inputs() -> list[str]:
