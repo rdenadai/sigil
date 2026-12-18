@@ -348,7 +348,10 @@ class ClassCodegenMixin:
             method_name = f"{owner_class_name}.{call.value}.{self._specialized_function_suffix(method_type_arguments)}"
             if isinstance(self.module.globals.get(method_name), ir.Function):
                 continue
-            method_parameters = signature.parameters if method.is_static else signature.parameters[1:]
+            # A method declared without `self` still takes the receiver, but its signature does not list it.
+            method_parameters = (
+                signature.parameters[1:] if signature.parameter_names[:1] == ("self",) else signature.parameters
+            )
             argument_types = [self._result_payload_llvm_type(parameter) for parameter in method_parameters]
             if not method.is_static:
                 argument_types.insert(0, self._class_types[owner_class_name].as_pointer())
