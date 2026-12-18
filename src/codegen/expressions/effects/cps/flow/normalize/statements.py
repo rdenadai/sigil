@@ -411,7 +411,9 @@ class StatementCPSCodegenMixin:
         if expression.type != ASTType.PIPE_EXPRESSION:
             return expression
         left, right = expression.children
-        if right.type == ASTType.IDENTIFIER:
+        if "pipe_member_call" in expression.metadata:
+            lowered = expression.metadata["pipe_member_call"]
+        elif right.type == ASTType.IDENTIFIER:
             lowered = ASTNode(ASTType.CALL_EXPRESSION, right.value, [left], right.token, dict(expression.metadata))
         elif right.type == ASTType.CALL_EXPRESSION:
             lowered = ASTNode(

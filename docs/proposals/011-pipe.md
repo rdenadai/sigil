@@ -21,11 +21,14 @@ semantic analysis and code generation.
 
 ```text
 pipe       = expression, { '|>', pipe_rhs }
-pipe_rhs   = identifier | call_expression | placeholder_expression
+pipe_rhs   = call_expression | member_access | identifier | placeholder_expression
 placeholder_expression = '_', expression_operator, expression
 ```
 
 The simple form names a callable. The call form supplies explicit arguments.
+Both forms may be qualified: `value |> math.sqrt` is `math.sqrt(value)`, and
+`value |> obj.scale(2)` is `obj.scale(value, 2)`. The piped value goes into
+the last member of the chain, so the stage resolves like the plain call.
 The placeholder form uses `_` where the piped value is intended to participate
 in an expression.
 
@@ -62,9 +65,11 @@ let rows = records
 
 ## Edge cases
 
-- The RHS must be an identifier, a function call, or a placeholder expression.
-- Member access, literals, and arbitrary parenthesized RHS expressions are not
-  accepted as pipe RHS forms by the current parser.
+- The RHS must be an identifier, a member access, a function call, or a
+  placeholder expression.
+- Literals and arbitrary parenthesized RHS expressions are not accepted as
+  pipe RHS forms. A member chain must end at the callable: `x |> a.f().g` is
+  rejected.
 - A bare `_` is lexed as the placeholder token; names such as `_value` are
   ordinary identifiers.
 - Pipe chains are left-nested.

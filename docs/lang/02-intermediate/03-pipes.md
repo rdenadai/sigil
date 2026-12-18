@@ -39,6 +39,8 @@ It prints:
   argument, so the result is `-5`. Reversing the arguments would give `5`.
 - `_` stands for the incoming value in a stage. In `10 |> _ - 1 |> _ * 2`,
   the second `_` is `9`, so the result is `18`.
+- A stage can name a module function or a method. `9.0 |> math.sqrt` is
+  `math.sqrt(9.0)`, and `x |> scale.apply(2)` is `scale.apply(x, 2)`.
 
 The pipe forwards the whole value. It does not automatically call a function
 on each element of a list. Use an adapter such as `transform` or `filter` for

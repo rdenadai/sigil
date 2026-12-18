@@ -411,8 +411,9 @@ class ExpressionParserMixin(PrimaryExpressionParserMixin):
     def _pipe_rhs(self, lhs: ASTNode) -> ASTNode:
         """Parse the RHS of `|>`.
 
-        Accepts three shapes:
+        Accepts four shapes:
         - IDENTIFIER followed by LPAREN -> function call form `f(a, b)`
+        - NAME|self|super then DOT     -> qualified form `m.f` or `m.f(a, b)`
         - IDENTIFIER                    -> simple identifier form `f`
         - PLACEHOLDER (`_`)             -> placeholder expression form
         Rejects anything else, and rejects the implicit-rebind form where the
@@ -430,6 +431,15 @@ class ExpressionParserMixin(PrimaryExpressionParserMixin):
             and next_token.type == TokenDelimiter.LPAREN
         ):
             return self._factor()  # CALL_EXPRESSION path handles `f(...)`
+
+        # `|> m.f` -> m.f(value), `|> m.f(a)` -> m.f(value, a). The analyzer
+        # inserts the value into the last member of the chain.
+        if (
+            current.type in {TokenIdentifier.IDENTIFIER, TokenKeyword.SELF, TokenKeyword.SUPER}
+            and (next_token := self._next_token()) is not None
+            and next_token.type == TokenDelimiter.DOT
+        ):
+            return self._factor()
 
         # `|> _ op rhs`  -> value op rhs
         if current.type == TokenIdentifier.PLACEHOLDER:
