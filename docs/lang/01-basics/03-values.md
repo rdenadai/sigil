@@ -36,6 +36,9 @@ lose information. See
 - A number widens without a cast where a wider type is declared, such as an
   `int32` variable assigned to an `int64` or `float64` binding. Use an explicit
   [cast](09-casts.md) for every narrower conversion.
+- A numeric literal next to an operator takes the other operand's type when it
+  fits, so `count + 1` stays `int64` for an `int64` count. See
+  [operators](05-operators.md).
 - `char` is one Unicode scalar value. String loops bind `char`; use an explicit
   conversion when a numeric code point or UTF-8 byte is required.
 

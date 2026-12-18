@@ -48,11 +48,18 @@ toward zero. Both `>>` and `>>=` zero-fill, including for signed values.
 Byte compound shifts accept counts from `0` through `31` and trap if the
 result cannot fit back into a byte.
 
-Assignment operators include `=`, `+=`, `-=`, `*=`, and `/=`. The walrus form
-can bind while evaluating an expression. See
+Assignment operators include `=`, `+=`, `-=`, `*=`, `/=`, `//=`, `%=`, and
+`**=`. The walrus form can bind while evaluating an expression. See
 [`04-operators.sl`](../../examples/01-basics/04-operators.sl) for the full
-surface. The `**=` compound operator remains a documented semantic gap; use
-`x = x ** y` until that form is implemented.
+surface. Integer `**=` traps on a negative exponent or when the result does
+not fit the target, like `**`.
+
+A numeric literal operand takes the type of the other operand, as it would in
+a declaration: with `count: int64`, `count + 1`, `count == 0` and `count += 1`
+all use `int64`. An integer literal takes any integer or float type, and a
+float literal any float type. The value must fit, so `small + 300` is an error
+for an `int8`. A float literal next to an integer and an integer literal next
+to a `byte` still need a cast.
 
 ## Optional access and fallback
 

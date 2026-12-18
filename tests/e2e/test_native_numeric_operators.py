@@ -272,3 +272,71 @@ def test_float_operators_distribute_over_junctions(tmp_path):
 """,
         "",
     )
+
+
+def test_numeric_literals_take_the_other_operand_type(tmp_path, optimize):
+    source = """fn main() -> None:
+    let wide: int64 = 7
+    wide += 2
+    wide %= 4
+    print(wide + 2)
+    print(2 * wide)
+    print(wide == 1)
+    print(0 < wide < 1_000)
+    print(wide << 2)
+    let small: int8 = 7
+    print(small + -128)
+    small -= 8
+    print(small)
+    let real: float64 = 7.5
+    real %= 2
+    print(real * -0.5)
+    print(real + 2)
+    print(2 + 3.5)
+    print(3_000_000_000 + 1)
+"""
+    result = run_program(tmp_path, source, capture_native_output=True, optimize=optimize)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines() == [
+        "3", "2", "true", "true", "4", "-121", "-1", "-0.75", "3.5", "5.5", "3000000001"
+    ]  # fmt: skip
+
+
+def test_power_assignment_updates_every_numeric_target(tmp_path):
+    source = """fn main() -> None:
+    let wide: int64 = 3
+    wide **= 3
+    let small: int8 = 2
+    small **= 6
+    let real: float64 = 1.5
+    real **= 2
+    let single: float32 = 4.0
+    single **= 0.5
+    let low: byte = b'\\x03'
+    low **= 5
+    let maybe: Option[int32] = 3
+    maybe **= 2
+    print(wide)
+    print(small)
+    print(real)
+    print(single)
+    print(low)
+    print(maybe ?? 0)
+"""
+    run_asan(tmp_path, source, "27\n64\n2.25\n2\n243\n9\n")
+
+
+@pytest.mark.parametrize(
+    ("declaration", "exponent"),
+    [("let value: int32 = 7", "-1"), ("let value: int8 = 2", "7"), ("let value: byte = b'\\x10'", "2")],
+    ids=["negative-exponent", "int8-overflow", "byte-overflow"],
+)
+def test_power_assignment_traps_when_the_result_cannot_be_stored(tmp_path, declaration, exponent):
+    source = f"""fn main() -> None:
+    {declaration}
+    value **= {exponent}
+    print(value)
+"""
+    result = run_program(tmp_path, source, capture_native_output=True)
+    assert result.returncode < 0, result.stderr
+    assert result.stdout == ""
