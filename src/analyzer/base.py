@@ -46,6 +46,7 @@ from src.analyzer.type_system import (
     ANNOTATION_TYPES,
     AssignabilityMixin,
     ProtocolConformanceMixin,
+    RowTypeMixin,
     TypeResolutionMixin,
 )
 from src.analyzer.schema import SemanticError, SemanticExceptionGroup, TypeMismatchError
@@ -80,7 +81,7 @@ class NodeVisitor:
         self._raise_error(f"No semantic visitor for {node.type}", node)
 
 
-class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceMixin, NodeVisitor):
+class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceMixin, RowTypeMixin, NodeVisitor):
     """State shared by the analyzer's expression and statement mixins."""
 
     if TYPE_CHECKING:
