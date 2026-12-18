@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from src.analyzer.symbols import FunctionSymbol, linkable_codegen_name
-from src.analyzer.types import BOOL, NONE, FunctionType, UnknownType, is_printable
+from src.analyzer.types import BOOL, NONE, FunctionType, UnknownType
 from src.lexer import TokenOperator
 from src.parser.schema import ASTNode, ASTType
 
@@ -42,7 +42,6 @@ class TestingAnalyzerMixin:
         if result != BOOL and not isinstance(result, UnknownType):
             self._raise_error(f"{node.value} requires operands that compare to bool, got {result}", node)
         node.metadata["assert_comparison"] = comparison
-        node.metadata["assert_printable"] = all(is_printable(self._node_type(child)) for child in node.children)
         self._record_type(node, NONE)
         return node
 

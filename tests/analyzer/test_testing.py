@@ -106,7 +106,6 @@ def test_assert_eq_adopts_literal_types_like_equality() -> None:
     assert analysis["node_types"][id(call)] == NONE
     assert analysis["node_types"][id(call.children[1])] == INT64
     assert analysis["node_types"][id(call.metadata["assert_comparison"])] == BOOL
-    assert call.metadata["assert_printable"]
 
 
 @pytest.mark.parametrize("call", ["assert_eq(1, 'x')", "assert_ne(1, 'x')"])

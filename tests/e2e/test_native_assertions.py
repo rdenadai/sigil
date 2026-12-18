@@ -104,3 +104,45 @@ test 'never runs':
     assert result.returncode == 0, result.stderr
     assert result.stdout == "main\n"
     assert "test" not in (tmp_path / "build/program.ll").read_text()
+
+
+def test_assertions_in_effectful_and_generic_functions(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """effect Log:
+    fn write(message: string) -> string:
+        ...
+
+fn logged() -> int32 & {Log}:
+    let first = perform Log.write('a')
+    assert_eq(first, 'a!')
+    assert_eq(perform Log.write('b'), 'b!')
+    return 1
+
+fn same[T](a: T, b: T) -> None:
+    assert_eq(a, b)
+
+fn main() -> None:
+    let value: int32 = handle logged():
+        effect Log.write(message) => resume `{message}!`
+    same(value, 1)
+    same('x', 'x')
+    print(value)
+""",
+        "1\n",
+    )
+
+
+def test_failed_generic_assert_eq_prints_specialized_values(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn same[T](a: T, b: T) -> None:
+    assert_eq(a, b)
+
+fn main() -> None:
+    same('x', 'y')
+""",
+        capture_native_output=True,
+    )
+    assert result.returncode == -6
+    assert result.stderr == "assertion failed: assert_eq(a, b)\n  --> program.sl:2:5\n  left:  x\n  right: y\n"

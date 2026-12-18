@@ -7,7 +7,7 @@ from typing import Any
 from llvmlite import ir  # type: ignore[import-untyped]
 
 from src.analyzer.symbols import module_initializer_name
-from src.analyzer.types import BOOL
+from src.analyzer.types import BOOL, is_printable
 from src.codegen.expressions.comparisons import _emit_owned_operands
 from src.parser.schema import ASTNode, ASTType
 
@@ -28,7 +28,9 @@ class TestingCodegenMixin:
 
     def _emit_assert_comparison(self: Any, node: ASTNode) -> ir.Value:
         """Lower assert_eq/assert_ne: evaluate each operand once, compare, and report both on failure."""
-        comparison = node.metadata["assert_comparison"]
+        # Effect lowering may rebuild the call with bound operands, so they come from the call itself.
+        source = node.metadata["assert_comparison"]
+        comparison = ASTNode(source.type, source.value, node.children, source.token)
         values, types, temporaries = _emit_owned_operands(self, comparison)
         operands = []
         for index, (value, kind) in enumerate(zip(values, types, strict=True)):
@@ -50,7 +52,7 @@ class TestingCodegenMixin:
         pointer = ir.IntType(8).as_pointer()
         report = self._assert_runtime("sigil_assert_report", (pointer,))
         self._builder.call(report, (self._assertion_message(node, str(node.value)),))
-        if node.metadata.get("assert_printable"):
+        if all(is_printable(kind) for kind in types):
             tracked = list(self._expression_temporaries)
             label = self._assert_runtime("sigil_assert_label", (pointer,))
             for operand, text in zip(operands, ("  left:  ", "  right: "), strict=True):
