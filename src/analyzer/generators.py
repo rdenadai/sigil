@@ -108,7 +108,7 @@ class GeneratorAnalyzerMixin:
 
     def _visit_YieldStatement(self: Any, node: ASTNode) -> None:
         element = self._generator_element(node, "yield")
-        value = self._visit_declared(node.children[0], element)
+        value = self._visit_expecting(node.children[0], element)
         self._contextualize_literal(value, element)
         actual = self._node_type(value)
         if not self._is_assignable(element, actual, node.children[0]):

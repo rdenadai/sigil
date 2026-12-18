@@ -193,3 +193,23 @@ def test_generic_loop_over_a_list_pulls_each_specialization_type() -> None:
 
     assert "store i32 %" in function_body(ir_text, '"sigil__each.int32.generator"')
     assert "store i32 %" not in function_body(ir_text, '"sigil__each.string.generator"')
+
+
+def test_yielded_results_take_the_element_type() -> None:
+    ir_text = generate(
+        """
+        fn results() -> Iterator[Result[string, string]]:
+            yield Ok('fine')
+            yield Err(`bad{1}`)
+
+        fn main() -> Result[None, PipelineError]:
+            for result in results():
+                match result:
+                    Ok(text) => print(text)
+                    Err(message) => print(message)
+                    _ => print('')
+            return Ok(None)
+        """
+    )
+
+    assert function_body(ir_text, '"sigil__results.generator"').count('call i8 @"sigil_generator_yield"') == 2
