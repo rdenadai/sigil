@@ -207,3 +207,45 @@ fn main() -> Result[None, PipelineError]:
     assert result.returncode == -6
     assert result.stdout == "7\n"
     assert result.stderr.startswith("assertion failed: assert_ne(value, 8)")
+
+
+@E2E_SKIP
+def test_generic_generators_over_lists_of_each_type(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """fn each[T](values: list[T]) -> Iterator[T]:
+    for value in values:
+        yield value
+
+fn each_from[T](values: list[T]) -> Iterator[T]:
+    yield from values
+
+class Box[T]:
+    items: list[T]
+
+    fn new(items: list[T]):
+        self.items = items
+
+    fn walk(self) -> Iterator[T]:
+        for item in self.items:
+            yield item
+
+fn main() -> Result[None, PipelineError]:
+    for number in each([1, 2]):
+        print(number)
+    for word in each([`a{1}`, `b{2}`]):
+        print(word)
+    let inner: list[int32] = [3, 4]
+    for values in each([inner, [5]]):
+        print(values)
+    for number in Box[int32]([6]).walk():
+        print(number)
+    for word in Box[string]([`c{3}`]).walk():
+        print(word)
+    print(inner)
+    print(try to_list(each_from([7])))
+    print(try to_list(each_from([`d{4}`])))
+    return Ok(None)
+""",
+        "1\n2\na1\nb2\n[3, 4]\n[5]\n6\nc3\n[3, 4]\n[7]\n[d4]\n",
+    )

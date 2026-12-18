@@ -173,3 +173,23 @@ def test_yield_from_pulls_a_cursor_over_its_source() -> None:
     assert body.count("sigil_list_iterator_new") == 1
     assert body.count('call i8 @"sigil_generator_yield"') == 2
     assert 'call i8* @"sigil__inner"' in body
+
+
+def test_generic_loop_over_a_list_pulls_each_specialization_type() -> None:
+    ir_text = generate(
+        """
+        fn each[T](values: list[T]) -> Iterator[T]:
+            for value in values:
+                yield value
+
+        fn main() -> Result[None, PipelineError]:
+            for number in each([1, 2]):
+                print(number)
+            for word in each([`a{1}`]):
+                print(word)
+            return Ok(None)
+        """
+    )
+
+    assert "store i32 %" in function_body(ir_text, '"sigil__each.int32.generator"')
+    assert "store i32 %" not in function_body(ir_text, '"sigil__each.string.generator"')

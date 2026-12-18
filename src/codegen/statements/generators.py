@@ -189,14 +189,15 @@ class GeneratorCodegenMixin:
         """Return `iter(source)`, kept on the source node so that its id stays unique.
 
         A `for` over a collection in a generator pulls this checked cursor because the
-        consumer runs between pulls and may change the collection.
+        consumer runs between pulls and may change the collection. The type is written on
+        every emission: each specialization of a generic generator has its own element.
         """
         cursor = source.metadata.get("generator_cursor_node")
         if cursor is None:
             cursor = ASTNode(ASTType.CALL_EXPRESSION, "iter", [source], source.token)
             cursor.metadata["is_builtin_call"] = True
-            self._analysis["node_types"][id(cursor)] = IteratorType(element)
             source.metadata["generator_cursor_node"] = cursor
+        self._analysis["node_types"][id(cursor)] = IteratorType(element)
         return cursor
 
     def _iterator_loop_index(self: Any, node: ASTNode, index: ir.Value) -> tuple[ir.Value, SemanticType]:
