@@ -252,6 +252,33 @@ static void *borrowed_main(void *env) {
     return NULL;
 }
 
+static sigil_task *native;
+
+static void idle_poll(uint8_t block) {
+    (void)block;
+}
+
+static void native_start(sigil_task *started, void *env) {
+    (void)started;
+    (void)env;
+    sigil_task_set_wait_backend(idle_poll, NULL);
+}
+
+/* Breaks the stop contract: completes the Task it was asked to stop. */
+static void native_stop_completes(void *env) {
+    (void)env;
+    sigil_task_complete(native, NULL);
+}
+
+static void *stop_completes_main(void *env) {
+    (void)env;
+    native = sigil_task_new_native(native_start, native_stop_completes, NULL, NULL, NULL);
+    sigil_task_spawn(native);
+    assert(yield_now() == 0);
+    sigil_task_cancel(native);
+    return NULL;
+}
+
 static void *root_join_main(void *env) {
     (void)env;
     static job child = {"child", 3};
@@ -316,6 +343,7 @@ int main(int argc, char **argv) {
     if (strcmp(name, "late_spawn") == 0) return run_main(late_spawn_main);
     if (strcmp(name, "late_spawn_cancelled") == 0) return run_main(late_spawn_cancelled_main);
     if (strcmp(name, "borrowed") == 0) return run_main(borrowed_main);
+    if (strcmp(name, "stop_completes") == 0) return run_main(stop_completes_main);
     if (strcmp(name, "deadlock") == 0) return run_main(deadlock_main);
     if (strcmp(name, "spawn_outside") == 0) {
         sigil_task *orphan = sigil_task_new(noop, NULL, NULL, NULL);
@@ -395,3 +423,9 @@ def test_spawn_requires_an_active_executor(executor_binary: Path) -> None:
     result = run_binary(executor_binary, "spawn_outside")
     assert result.returncode != 0
     assert "spawn requires an active async executor" in result.stderr
+
+
+def test_native_stop_that_completes_its_task_traps(executor_binary: Path) -> None:
+    result = run_binary(executor_binary, "stop_completes")
+    assert result.returncode != 0
+    assert "task finished twice" in result.stderr

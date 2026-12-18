@@ -23,7 +23,8 @@ typedef void (*sigil_task_release_fn)(void *value);
 typedef void *(*sigil_task_body)(void *env);
 /* A native Task starts an operation on the loop thread and later calls sigil_task_complete. */
 typedef void (*sigil_task_native_start)(sigil_task *task, void *env);
-/* Stop a started native operation; it must never call sigil_task_complete afterwards. */
+/* Stop a started native operation. It must not call sigil_task_complete, neither during the
+ * stop nor afterwards: the executor finishes the Task as cancelled and traps on a second finish. */
 typedef void (*sigil_task_native_cancel)(void *env);
 
 enum {

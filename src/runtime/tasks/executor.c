@@ -183,6 +183,7 @@ static void leave_scope(sigil_task *task) {
 
 /* Settle a started Task: wake its awaiters, leave its scope and drop the executor's reference. */
 static void finish(sigil_task *task, uint8_t state) {
+    if (task->state == SIGIL_TASK_DONE || task->state == SIGIL_TASK_CANCELLED) die("task finished twice");
     if (task->scope != NULL) die("task finished with an open join scope");
     task->state = state;
     if (state == SIGIL_TASK_CANCELLED && task->result != NULL) {
