@@ -57,6 +57,42 @@ fn main() -> None:
     assert wrapper.count("call double @llvm.sqrt.f64") == 1
 
 
+def _compile_graph(source: Path) -> str:
+    ast = Parser(Lexer(source.name, source.read_text().splitlines()).tokenize()).parse()
+    graph = load_module_graph(source, ast)
+    return compile_module_graph(graph, analyze_module_graph(graph))
+
+
+def test_codegen_lowers_std_math_c_symbols_without_exposing_them(tmp_path: Path) -> None:
+    # docs/examples/02-intermediate/12b-standard-math.sl: a C symbol is only a lowering.
+    source = tmp_path / "main.sl"
+    source.write_text("""import std.math as math
+
+fn atan2(value: int32) -> int32:
+    return value
+
+fn main() -> None:
+    print(math.atan2(x=1, y=0))
+    print(atan2(1))
+""")
+    llvm_module = binding.parse_assembly(_compile_graph(source))
+    llvm_module.verify()
+    main = str(llvm_module.get_function("main"))
+    wrapper = str(llvm_module.get_function("sigil_module_3_std_4_math___atan2"))
+    assert main.count("call double @atan2(") == 1
+    assert wrapper.count("call double @atan2(") == 1
+    assert llvm_module.get_function("atan2").is_declaration
+
+
+def test_codegen_without_std_imports_emits_no_native_functions(tmp_path: Path) -> None:
+    # docs/examples/02-intermediate/12b-standard-math.sl: only programs that import std.math pay for it.
+    source = tmp_path / "main.sl"
+    source.write_text("fn sin(x: float64) -> float64:\n    return x\n\nfn main() -> None:\n    print(sin(1.0))\n")
+    ir_text = _compile_graph(source)
+    assert "std" not in ir_text
+    assert "define double @sin(" in ir_text
+
+
 @pytest.mark.parametrize(("kind", "instruction"), [("byte", "zext"), ("int8", "sext")])
 @pytest.mark.parametrize("nested", [False, True])
 def test_codegen_widens_main_status_to_i32(kind: str, instruction: str, nested: bool) -> None:

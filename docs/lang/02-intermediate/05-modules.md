@@ -36,27 +36,20 @@ and its local module source under [`app/`](../../examples/02-intermediate/app/).
 
 ## Standard library
 
-**Status: partial.** [SEP-042](../../proposals/042-standard-library-modules.md)
-adds `std.math` with `PI`, `TAU`, `E`, `clamp`, `radians`, `degrees`, `is_nan`,
-`is_finite`, `sqrt`, `floor`, `ceil`, `trunc`, and `round`. Import it explicitly:
+**Status: implemented.** [SEP-042](../../proposals/042-standard-library-modules.md)
+ships `std.math` with the compiler. Import it explicitly:
 
 ```sigil
 import std.math as math
 
 fn main() -> None:
-    print(math.clamp(x=7, low=0, high=5))
     print(math.sqrt(16))
-    print(math.round(2.5))  # 2: ties round to even
 ```
-
-The five native functions take and return `float64`; arguments can widen under
-the usual call rules.
 
 `import std.math` looks only in the compiler's standard library. `import math`
 still looks for a local `math.sl`. Rename any local `std/` directory whose
 modules you import. `std` itself is not a module. See
-[`12b-standard-math.sl`](../../examples/02-intermediate/12b-standard-math.sl)
-for a runnable example. The remaining math functions, `std.io`, and `std.net` remain
-unavailable.
+[Standard math](08-standard-math.md) for its contents. `std.io` and `std.net`
+remain unavailable.
 
 [Previous: Classes](04-classes.md) | [Intermediate](README.md) | Next: [Decorators](06-decorators.md)

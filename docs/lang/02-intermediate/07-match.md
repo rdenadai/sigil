@@ -141,4 +141,4 @@ such as `Union[Base, Derived]`, is error `E0325`.
 [`15f-union-patterns.sl`](../../examples/03-advanced/15f-union-patterns.sl)
 runs these examples.
 
-[Previous: Decorators](06-decorators.md) | [Intermediate](README.md) | Next: [Advanced](../03-advanced/README.md)
+[Previous: Decorators](06-decorators.md) | [Intermediate](README.md) | Next: [Standard math](08-standard-math.md)
