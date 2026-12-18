@@ -126,6 +126,7 @@ src/std/
   net.sl         std.net    (SEP-040)
   process.sl     std.process  (SEP-044)
   shared.sl      std.shared   (SEP-044)
+  worker.sl      std.worker   (SEP-045)
 ```
 
 Every module has a `.sl` file, even when most of its functions are native.
@@ -160,7 +161,10 @@ The rules are:
 - To pass one as a value, the compiler emits a small function that uses the
   normal calling convention. A direct call uses the lowering itself.
 - Its result is not a compile-time constant, so it cannot be an array length.
-- A native function cannot have default values or type parameters.
+- A native function cannot have default values or type parameters. The one
+  exception: `std.worker` natives take type parameters, and their lowering
+  receives the type-ops descriptor of each type argument
+  ([SEP-045](045-workers-and-isolates.md)).
 - The C symbol is never visible to the program. A user function named `atan2`
   must not collide with it when the program links.
 

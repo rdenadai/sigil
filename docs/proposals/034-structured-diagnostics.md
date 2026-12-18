@@ -84,6 +84,9 @@ type-oriented codes are:
 | `E0323` | Type test on a subject that is not a union or `Option` ([SEP-043](043-union-type-patterns.md)) |
 | `E0324` | Ambiguous union member pattern ([SEP-043](043-union-type-patterns.md)) |
 | `E0325` | Union with class members related by inheritance ([SEP-043](043-union-type-patterns.md)) |
+| `E0329` | Type is not sendable between workers ([SEP-045](045-workers-and-isolates.md)) |
+| `E0330` | Worker entry is not a top-level function with one parameter ([SEP-045](045-workers-and-isolates.md)) |
+| `E0331` | Worker entry has a user effect ([SEP-045](045-workers-and-isolates.md)) |
 
 The first mention of a type is fully printed. Repeated long types may be
 abbreviated. Human-readable notes point to declaration sites when available,
