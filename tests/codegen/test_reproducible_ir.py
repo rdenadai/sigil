@@ -237,6 +237,19 @@ fn main() -> None:
     print(number)
     print(labels)
 """,
+    "branch_closure_releases": """\
+fn main() -> None:
+    let base: int32 = 1
+    if base > 0:
+        fn first(value: int32) -> int32:
+            return value + base
+        fn second(value: int32) -> int32:
+            return value - base
+        fn third(value: int32) -> int32:
+            return value * base
+        print(first(1) + second(2) + third(3))
+    print(base)
+""",
 }
 
 
