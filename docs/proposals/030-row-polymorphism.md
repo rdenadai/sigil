@@ -1,14 +1,14 @@
 ---
 sep: 030
-status: accepted
+status: implemented
 proposed: 2026-09-21
 approved: 2026-12-18
-implemented:
+implemented: 2026-12-18
 superseded-by:
 ---
 # Row Polymorphism
 
-> **Status:** accepted
+> **Status:** implemented
 
 ## Motivation
 
@@ -213,7 +213,11 @@ All resolved on 2026-12-18:
 
 ## Status
 
-Accepted. Implementation in progress.
+Implemented. The parser, analyzer and native code generator support open and
+closed rows, row tails, rows in every allowed type position, row equality and
+hashing, and rows across modules. The runnable example is
+[`16c-row-types.sl`](../examples/03-advanced/16c-row-types.sl), and the user
+guide page is [Row types](../lang/03-advanced/07-row-types.md).
 
 ## See also
 
