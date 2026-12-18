@@ -34,7 +34,9 @@ SEMANTIC_FAILURES: dict[str, str] = {
     "04-expert/21-async-await.sl": "std.io is not available until the async runtime lands",
 }
 
-CODEGEN_FAILURES: dict[str, str] = {}
+CODEGEN_FAILURES: dict[str, str] = {
+    "04-expert/21a-async-tasks.sl": "async code generation is not implemented yet",
+}
 
 
 class _ExpectedExampleFailure(Exception):

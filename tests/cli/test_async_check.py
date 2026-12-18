@@ -69,3 +69,15 @@ def test_check_accepts_imported_async_functions(tmp_path: Path, monkeypatch: pyt
     source.write_text("from lib import fetch\n\nasync fn main() -> None:\n    print(await fetch(1))\n")
 
     assert run_main(monkeypatch, str(source), "--check") == 0
+
+
+def test_compiling_async_code_fails_with_a_stable_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = tmp_path / "tasks.sl"
+    source.write_text(VALID)
+
+    assert run_main(monkeypatch, str(source), "--build-dir", str(tmp_path / "build")) == 1
+    assert capsys.readouterr().err == (
+        "Error: LLVM code generation failed: async code generation is not implemented yet (SEP-023)\n"
+    )
