@@ -419,3 +419,18 @@ def test_user_spawn_does_not_make_a_test_async(program: str) -> None:
     test = next(node for node in analysis["body"] if node.type == ASTType.TEST_DECLARATION)
     assert test.children[0].value.is_async is False
     assert analysis["uses_async"] is False
+
+
+def test_user_task_class_wins_over_the_compiler_task() -> None:
+    plain = (
+        "class Task:\n    value: int32\n    fn new(self, value: int32) -> Self:\n        self.value = value\n\n"
+        "fn main() -> None:\n    let xs: list[Task] = [Task(1)]\n    let o: Option[Task] = None\n"
+    )
+    assert messages(plain) == []
+    generic = (
+        "class Task[T]:\n    value: T\n    fn new(self, value: T) -> Self:\n        self.value = value\n\n"
+        "fn main() -> None:\n    let t: Task[int32] = Task(1)\n    print(t.value)\n"
+    )
+    analysis = analyze(generic)
+    assert analysis["uses_async"] is False
+    assert not any(isinstance(kind, TaskType) for kind in analysis["node_types"].values())

@@ -211,7 +211,7 @@ class TypeResolutionMixin:
                 return self._annotation_type(value)
             if str(value).lower() in {"option", "result", "union"}:
                 return UnknownType(f"generic type requires arguments: {value}")
-            if str(value) == "Task":
+            if str(value) == "Task" and self.current_scope.lookup("Task") is None:
                 self._raise_error("Task requires a result type: Task[T]", node)
             if str(value) == "PipelineError":
                 return ClassType("PipelineError")
@@ -280,7 +280,8 @@ class TypeResolutionMixin:
             return ResultType(args[0], args[1])
         if name == "iterator" and len(args) == 1:
             return IteratorType(args[0])
-        if str(value) == "Task":
+        if str(value) == "Task" and self.current_scope.lookup("Task") is None:
+            # A user type named Task wins; the compiler-owned Task applies only when nothing else is declared.
             return self._task_type_from_ast(args, node)
         if name == "entry" and len(args) == 2:
             return EntryType(args[0], args[1])
