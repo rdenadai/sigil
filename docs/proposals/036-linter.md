@@ -68,7 +68,7 @@ comment scanning or a lossless token layer.
 ## Examples
 
 ```text
-sigilc lint --strict src/
+sigil lint --strict src/
 warning[L0001]: unused variable `temporary`
 ```
 
