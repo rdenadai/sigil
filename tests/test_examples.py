@@ -10,7 +10,7 @@ import pytest
 from llvmlite import binding
 
 from src.analyzer.schema import SemanticError
-from src.codegen.base import CodegenError
+from src.codegen.base import ASYNC_CODEGEN_MISSING, CodegenError
 from src.lexer.lexer import Lexer
 from src.module_compiler import analyze_module_graph, compile_module_graph
 from src.module_graph import load_module_graph
@@ -34,8 +34,9 @@ SEMANTIC_FAILURES: dict[str, str] = {
     "04-expert/21-async-await.sl": "std.io is not available until the async runtime lands",
 }
 
+# Each reason quotes the CodegenError message the example must stop with.
 CODEGEN_FAILURES: dict[str, str] = {
-    "04-expert/21a-async-tasks.sl": "async code generation is not implemented yet",
+    "04-expert/21a-async-tasks.sl": ASYNC_CODEGEN_MISSING,
 }
 
 
@@ -125,7 +126,8 @@ def test_example_compiles_to_verified_llvm(path: Path) -> None:
     try:
         llvm_ir = compile_module_graph(graph, analyses)
     except CodegenError as error:
-        if path.relative_to(EXAMPLES_DIR).as_posix() in CODEGEN_FAILURES:
+        expected = CODEGEN_FAILURES.get(path.relative_to(EXAMPLES_DIR).as_posix())
+        if expected is not None and expected in str(error):
             raise _ExpectedExampleFailure from error
         raise
     binding.parse_assembly(llvm_ir).verify()
