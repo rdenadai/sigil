@@ -91,6 +91,7 @@ class ASTType(StrEnum):
     ELSE_STATEMENT = "ElseStatement"
     TERNARY_EXPRESSION = "TernaryExpression"
     TRY_EXPRESSION = "TryExpression"
+    AWAIT_EXPRESSION = "AwaitExpression"
     COALESCE_EXPRESSION = "CoalesceExpression"
     SAFE_MEMBER_EXPRESSION = "SafeMemberExpression"
     PIPE_EXPRESSION = "PipeExpression"
@@ -194,6 +195,7 @@ class ASTFunctionDeclaration:
             ``return_type`` is ``OBJECT``, else ``None``.
         return_type_node: ``GENERIC_TYPE`` AST node for parameterized
             return annotations like ``list[int32]``, else ``None``.
+        is_async: ``async fn``; a call yields ``Task[return type]``.
     """
 
     name: str
@@ -204,6 +206,7 @@ class ASTFunctionDeclaration:
     type_parameters: tuple[str, ...] = ()
     type_parameter_bounds: tuple[str | ASTNode | None, ...] = ()
     effects: tuple[str, ...] = ()
+    is_async: bool = False
 
 
 @dataclass(slots=True)

@@ -504,6 +504,11 @@ class ExpressionParserMixin(PrimaryExpressionParserMixin):
         token = self._match({TokenKeyword.TRY})
         return ASTNode(type=ASTType.TRY_EXPRESSION, children=[self._expression()], token=token)
 
+    def _await_expression(self) -> ASTNode:
+        """Parse ``await expr``; its operand binds exactly like ``try``'s."""
+        token = self._match({TokenKeyword.AWAIT})
+        return ASTNode(type=ASTType.AWAIT_EXPRESSION, children=[self._expression()], token=token)
+
     def _has_expression_ahead(self) -> bool:
         """True if the next token can start an expression (not layout/closing)."""
         tok = self._current_token()

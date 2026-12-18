@@ -196,7 +196,7 @@ class GenericParserMixin:
 
         self._match({TokenDelimiter.RBRACKET})
         node = ASTNode(type=ASTType.GENERIC_TYPE, value=type_name, children=args, token=token)
-        if allow_effects and type_name == TokenAnnotationTypes.CALLABLE:
+        if allow_effects and (type_name == TokenAnnotationTypes.CALLABLE or type_name == "Task"):
             node.metadata["effects"] = self._effect_clause()
         return node
 
