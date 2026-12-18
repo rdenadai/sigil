@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import signal
 import subprocess
 import sys
 from pathlib import Path
@@ -45,6 +46,23 @@ def test_concurrent_runs_of_one_script_all_succeed(tmp_path: Path) -> None:
     ]
     results = [(run.communicate(timeout=300), run.returncode) for run in runs]
     assert [(stdout, status) for (stdout, _), status in results] == [("hello\n", 0)] * 6, results
+
+
+def test_signal_exit_status_follows_the_shell_convention(tmp_path: Path) -> None:
+    (tmp_path / "trap.sl").write_text(
+        "fn divide(a: int32, b: int32) -> int32:\n    return a // b\n\nfn main():\n    print(divide(1, 0))\n"
+    )
+    environment = {**os.environ, "PYTHONPATH": str(ROOT)}
+    result = subprocess.run(
+        [sys.executable, "-m", "src.cli", "trap.sl"],
+        cwd=tmp_path,
+        env=environment,
+        capture_output=True,
+        text=True,
+        timeout=180,
+        check=False,
+    )
+    assert result.returncode == 128 + signal.SIGILL, result.stderr
 
 
 def test_link_flags_link_a_library(tmp_path: Path) -> None:

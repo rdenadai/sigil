@@ -124,7 +124,8 @@ bin/sigil docs/examples/01-basics/02-variables.sl     # same thing
 ```
 
 Compiler options go before the file. Every argument after the file goes to the
-program; a single `--` right after the file is dropped. A file that starts with
+program; a single `--` right after the file is dropped. `sigil run` exits with the
+program's status, or 128 + N when signal N kills it, as a shell does. A file that starts with
 `#!/usr/bin/env sigil` runs as a script when `sigil` is on your `PATH`.
 
 **Compile only:**

@@ -44,6 +44,21 @@ def assert_private_copy(program: str, executable: Path) -> None:
     assert not path.parent.exists()
 
 
+def test_killed_program_exits_with_128_plus_the_signal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    patch_toolchain(monkeypatch)
+    toolchain = main_module.run_command
+
+    def killed(command: list[str], **options: object) -> SimpleNamespace:
+        # Only the program runs without a time limit; it dies of SIGSEGV.
+        result = toolchain(command, **options)
+        return SimpleNamespace(returncode=-11) if options.get("timeout", 60) is None else result
+
+    monkeypatch.setattr(main_module, "run_command", killed)
+    source = write_program(tmp_path / "main.sl")
+
+    assert sigil([str(source)]) == 139
+
+
 def test_file_shorthand_runs_with_every_later_argument(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     calls = patch_toolchain(monkeypatch)
     source = write_program(tmp_path / "script.sl")

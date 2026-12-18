@@ -115,7 +115,8 @@ def main(argv: list[str] | None = None) -> int:
         )
     finally:
         shutil.rmtree(private, ignore_errors=True)
-    return result.returncode
+    # A shell reports a program killed by signal N as 128 + N.
+    return 128 - result.returncode if result.returncode < 0 else result.returncode
 
 
 @contextmanager
