@@ -284,3 +284,21 @@ fn g() -> Iterator[int32]:
 """
     )
     assert ("E0326", "yield is not allowed in a lambda") in errors(source)
+
+
+def test_yield_in_an_async_function_is_rejected() -> None:
+    ast = Parser(Lexer("generators.sl", ["fn g() -> Iterator[int32]:", "    yield 1"]).tokenize()).parse()
+    declaration = ast["body"][0]
+
+    class AsyncDeclaration(type(declaration.value)):  # type: ignore[misc]
+        is_async = True
+
+    declaration.value = AsyncDeclaration(
+        **{name: getattr(declaration.value, name) for name in declaration.value.__dataclass_fields__}
+    )
+    with pytest.raises(ExceptionGroup) as raised:
+        SemanticAnalyzer(ast).analyze()
+
+    assert [(error.code, error.message) for error in raised.value.exceptions] == [
+        ("E0326", "yield is not allowed in an async function")
+    ]
