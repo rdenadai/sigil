@@ -90,7 +90,7 @@ fn main() -> None:
     )
 
     assert result.returncode == 0, result.stderr
-    assert result.stdout == "[1, 2]\n"
+    assert result.stdout == "(1, 2)\n"
 
 
 @E2E_SKIP

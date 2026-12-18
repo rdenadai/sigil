@@ -269,7 +269,7 @@ def test_call_spread_print_list_and_tuple(tmp_path):
     let nested = (pair,)
     print(...nested)
 """,
-        "[1, 2]\n[first 1, second 2]\n",
+        "[1, 2]\n(first 1, second 2)\n",
     )
 
 

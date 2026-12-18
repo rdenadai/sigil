@@ -124,7 +124,7 @@ def test_native_collection_printing_for_float32_values(tmp_path) -> None:
     )
 
     assert result.returncode == 0, result.stderr
-    assert result.stdout == "[1.5, 2.5]\n[3.5, 4.5]\n[5.5, 6.5]\n"
+    assert result.stdout == "[1.5, 2.5]\n[3.5, 4.5]\n(5.5, 6.5)\n"
 
 
 @E2E_SKIP
@@ -146,7 +146,7 @@ def test_native_collection_printing_for_byte_and_char_values(tmp_path) -> None:
     )
 
     assert result.returncode == 0, result.stderr
-    assert result.stdout == "[97, 98]\n['x', 'y']\n['m', 'n']\n"
+    assert result.stdout == "[97, 98]\n['x', 'y']\n('m', 'n')\n"
 
 
 @E2E_SKIP
@@ -168,7 +168,7 @@ def test_native_collection_printing_for_string_values(tmp_path) -> None:
     )
 
     assert result.returncode == 0, result.stderr
-    assert result.stdout == "[ana, bia]\n[caio, duda]\n[eva, fabi]\n"
+    assert result.stdout == "[ana, bia]\n[caio, duda]\n(eva, fabi)\n"
 
 
 @E2E_SKIP
@@ -236,9 +236,15 @@ def test_native_collection_printing_for_int64_sets(tmp_path) -> None:
         ("let value: set[byte] = {byte(200)}", "{200}"),
         ("let value: map[string, string] = {'key': 'text'}", "{key: text}"),
         ("let value: map[int64, bool] = {1: true}", "{1: true}"),
-        ("let value: map[string, list[tuple[int32, string]]] = {'a': [(1, 'b')]}", "{a: [[1, b]]}"),
+        ("let value: map[string, list[tuple[int32, string]]] = {'a': [(1, 'b')]}", "{a: [(1, b)]}"),
         ("let value: array[list[string], 1] = ![['a', 'b']]", "[[a, b]]"),
-        ("let value: tuple[bool, float64, string] = (true, 1.5, 'a')", "[true, 1.5, a]"),
+        ("let value: tuple[bool, float64, string] = (true, 1.5, 'a')", "(true, 1.5, a)"),
+        ("let value: tuple[int32] = (-2,)", "(-2,)"),
+        ("let value: tuple[] = ()", "()"),
+        ("let value: tuple[int32, ...] = (1, 2)", "(1, 2)"),
+        ("let value: tuple[string, ...] = ('a',)", "(a,)"),
+        ("let value: list[tuple[int32, int32]] = [(1, 2)]", "[(1, 2)]"),
+        ("let value: tuple[list[int32], tuple[int32]] = ([1], (2,))", "([1], (2,))"),
     ],
 )
 def test_print_collection(tmp_path, declaration, expected):
@@ -263,4 +269,4 @@ fn main() -> None:
     show(['b'])
     show([1, 2])
 """
-    run_with_asan(tmp_path, source, "[[a!]]\n[a!, a]\n[b]\n[1, 2]\n")
+    run_with_asan(tmp_path, source, "[[a!]]\n(a!, a)\n[b]\n[1, 2]\n")

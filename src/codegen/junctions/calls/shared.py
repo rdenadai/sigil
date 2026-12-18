@@ -113,7 +113,7 @@ class JunctionCallSupportCodegenMixin:
             putchar = self.module.globals.get("putchar") or ir.Function(
                 self.module, ir.FunctionType(ir.IntType(32), (ir.IntType(32),)), name="putchar"
             )
-            builder.call(putchar, (ir.Constant(ir.IntType(32), ord("[")),))
+            builder.call(putchar, (ir.Constant(ir.IntType(32), ord("(")),))
             tuple_value = builder.bitcast(callback.args[0], self._llvm_type(semantic_type).as_pointer())
             for member_index, printer in enumerate(printers):
                 if member_index:
@@ -123,7 +123,9 @@ class JunctionCallSupportCodegenMixin:
                     tuple_value, [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), member_index)]
                 )
                 builder.call(printer, (builder.bitcast(member, pointer),))
-            builder.call(putchar, (ir.Constant(ir.IntType(32), ord("]")),))
+            closing = ",)" if len(printers) == 1 else ")"
+            for character in closing:
+                builder.call(putchar, (ir.Constant(ir.IntType(32), ord(character)),))
             builder.ret_void()
             return callback
         suffixes = {

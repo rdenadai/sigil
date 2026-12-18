@@ -73,7 +73,7 @@ fn main() -> None:
     let widened_lists: any[all[list[int64]]] = any(narrow_lists)
     print(widened_lists.get(0))  # any(all(1, 3))
     let pairs: any[tuple[int32, string]] = any((1, 'x'), (2, 'y'))
-    print(pairs)  # any([1, 'x'], [2, 'y'])
+    print(pairs)  # any((1, 'x'), (2, 'y'))
     let span: range[int32] = 1..=2
     let spans: any[range[int32]] = any(span)
     print(spans == spans)  # any(true)

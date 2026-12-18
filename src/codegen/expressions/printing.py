@@ -55,16 +55,18 @@ class CollectionPrintingCodegenMixin:
         if isinstance(semantic_type, TupleType) and not semantic_type.variadic:
             zero = ir.Constant(ir.IntType(32), 0)
             source = builder.bitcast(printer.args[0], self._llvm_type(semantic_type).as_pointer())
-            self._emit_print_character(builder, "[")
+            self._emit_print_character(builder, "(")
             for index, element_printer in enumerate(element_printers):
                 if index:
                     self._emit_print_character(builder, ",")
                     self._emit_print_character(builder, " ")
                 item = builder.gep(source, [zero, ir.Constant(ir.IntType(32), index)])
                 builder.call(element_printer, (builder.bitcast(item, pointer),))
-            self._emit_print_character(builder, "]")
+            if len(element_printers) == 1:
+                self._emit_print_character(builder, ",")
+            self._emit_print_character(builder, ")")
         else:
-            kind = "list" if isinstance(semantic_type, TupleType) else semantic_type.name.partition("[")[0]
+            kind = "tuple" if isinstance(semantic_type, TupleType) else semantic_type.name.partition("[")[0]
             runtime = self._printing_runtime(f"sigil_print_{kind}", 1 + len(element_printers))
             source = builder.load(builder.bitcast(printer.args[0], pointer.as_pointer()))
             builder.call(runtime, (source, *(builder.bitcast(item, pointer) for item in element_printers)))

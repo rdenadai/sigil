@@ -76,7 +76,7 @@ EXPECTED_OUTPUTS = {
     ),
     "02-intermediate/08f-set-methods.sl": "true\nfalse\ntrue\nfalse\n{sigil, runtime}\n0\n",
     "02-intermediate/08g-map-methods.sl": "true\n3\n20\n0\n[ana, caio]\n[10, 30]\n{}\n{3: [ant, bee], 4: [wasp]}\n",
-    "02-intermediate/08-collections.sl": "[2, 3, 5, 7]\n[10, 20, 30]\n[10, 20]\ntrue\ntrue\n",
+    "02-intermediate/08-collections.sl": "[2, 3, 5, 7]\n[10, 20, 30]\n(10, 20)\ntrue\ntrue\n",
     "02-intermediate/09-ranges.sl": "0\n1\n2\n0\n1\n2\n3\n3\n2\n1\n0\n1\n2\n2\n3\n4\n10\n8\n6\n4\n2\n0\n10\n1\n20\n2\n30\n",
     "02-intermediate/10-pipe-operator.sl": "20\n-5\n5\n18\n",
     "02-intermediate/11-classes.sl": "15\ndefault\n3.14\n",
@@ -98,7 +98,7 @@ EXPECTED_OUTPUTS = {
         "any(1, 'x')\nany(all(1, 2), 3)\nany()\nany(11, 21, 12, 22)\nany(2, 3)\nany(1, 2)\n"
         "any(2, 3)\nany(4, 9)\nany(1, 3)\nany(all(1, 2), 3)\nany(all(5, 5), 5)\n"
         "any(1, 2)\nany(2, 3)\nany(9, 9)\nany(all(2, 3), 4)\n"
-        "any(all(1, 3))\nany([1, 'x'], [2, 'y'])\nany(true)\nany(true)\nany(true)\nany(true)\nany(5)\n"
+        "any(all(1, 3))\nany((1, 'x'), (2, 'y'))\nany(true)\nany(true)\nany(true)\nany(true)\nany(5)\n"
     ),
     "03-advanced/19-custom-numeric-literals.sl": "10\n-10\n3.5\n40\n60\n-10\n10\n-10\n",
     "03-advanced/21-temperature-monitor.sl": (

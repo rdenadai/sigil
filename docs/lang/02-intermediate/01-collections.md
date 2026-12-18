@@ -158,7 +158,9 @@ number. Convert each key with an explicit cast, such as `float64(key)`.
 
 `print` accepts arrays, lists, sets, maps and tuples, nested to any depth, when
 the innermost values are numbers, booleans, characters or strings. For example,
-`map[string, list[int32]]` prints as `{a: [1, 2]}`. A collection of records,
+`map[string, list[int32]]` prints as `{a: [1, 2]}`. Tuples print in
+parentheses: `(1, a)`, a one-element tuple as `(1,)`, and the empty tuple as
+`()`. A collection of records,
 classes, options or results does not compile in a `print`.
 Fixed and variadic tuples containing `complex` support native lowering.
 

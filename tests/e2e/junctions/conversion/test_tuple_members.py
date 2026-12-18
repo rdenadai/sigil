@@ -70,7 +70,7 @@ def test_native_compiler_prints_tuple_junction_members(tmp_path: Path) -> None:
     )
 
     assert result.returncode == 0, result.stderr
-    assert result.stdout == "any([1, 'x'], [2, 'y'])\nany(all([1, 'x'], [2, 'y']))\n"
+    assert result.stdout == "any((1, 'x'), (2, 'y'))\nany(all((1, 'x'), (2, 'y')))\n"
 
 
 @E2E_SKIP
@@ -88,7 +88,7 @@ def test_native_compiler_prints_and_compares_complex_tuple_junction_members(tmp_
     )
 
     assert result.returncode == 0, result.stderr
-    assert result.stdout == "any([1+2i, 3.5], [4+0i, 7.5])\nany(true, false, false, true)\n"
+    assert result.stdout == "any((1+2i, 3.5), (4+0i, 7.5))\nany(true, false, false, true)\n"
 
 
 @E2E_SKIP
@@ -108,7 +108,7 @@ fn main() -> None:
     )
 
     assert result.returncode == 0, result.stderr
-    assert result.stdout == "any(all([2+0i, 'one']))\n"
+    assert result.stdout == "any(all((2+0i, 'one')))\n"
 
 
 @E2E_SKIP
@@ -295,4 +295,4 @@ fn main() -> None:
     )
 
     assert result.returncode == 0, result.stderr
-    assert result.stdout == "all([2, 'one'], [3, 'two'])\nany(all([4, 'four']))\n"
+    assert result.stdout == "all((2, 'one'), (3, 'two'))\nany(all((4, 'four')))\n"

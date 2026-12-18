@@ -26,7 +26,7 @@ fn main() -> None:
     print(head)
     print(tail ?? ('none',))
 """,
-        "[a1, b2]\n[a1, b2]\na1\n[b2]\n",
+        "(a1, b2)\n(a1, b2)\na1\n(b2,)\n",
     )
 
 
@@ -41,5 +41,5 @@ fn main() -> None:
     print(label((`v{1}`, 'w'), false))
     print(label((`v{2}`,), true))
 """,
-        "[v1, w]\n[wide]\n",
+        "(v1, w)\n(wide,)\n",
     )
