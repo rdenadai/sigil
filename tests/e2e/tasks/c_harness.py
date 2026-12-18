@@ -37,7 +37,9 @@ def libuv_flags() -> tuple[str, ...] | None:
     return tuple(found.stdout.split()) if found.returncode == 0 else None
 
 
-def build_c(directory: Path, source: str, sources: list[Path], *, asan: bool, libuv: bool = False) -> Path:
+def build_c(
+    directory: Path, source: str, sources: list[Path], *, asan: bool, libuv: bool = False, optimize: bool = False
+) -> Path:
     """Compile `source` with the given runtime files; skip when a required tool is unavailable."""
     if asan and not _asan_available():
         pytest.skip("AddressSanitizer runtime is unavailable")
@@ -51,9 +53,11 @@ def build_c(directory: Path, source: str, sources: list[Path], *, asan: bool, li
     program.write_text(source)
     output = directory / "harness"
     sanitizer = ["-fsanitize=address", "-fno-omit-frame-pointer"] if asan else []
+    if optimize:
+        sanitizer.append("-O2")
     built = subprocess.run(
         ["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-Wno-unused-function", "-g", *sanitizer, "-I", str(RUNTIME)]
-        + [str(program), *map(str, sources), *flags, "-o", str(output)],
+        + [str(program), *map(str, sources), *flags, "-lm", "-o", str(output)],
         capture_output=True,
         text=True,
         check=False,
@@ -69,6 +73,8 @@ def run_binary(binary: Path, *args: str) -> subprocess.CompletedProcess[str]:
     )
 
 
-def run_c(tmp_path: Path, source: str, sources: list[Path], *, asan: bool) -> subprocess.CompletedProcess[str]:
+def run_c(
+    tmp_path: Path, source: str, sources: list[Path], *, asan: bool, optimize: bool = False
+) -> subprocess.CompletedProcess[str]:
     """Compile `source` with the given runtime files and run it."""
-    return run_binary(build_c(tmp_path, source, sources, asan=asan))
+    return run_binary(build_c(tmp_path, source, sources, asan=asan, optimize=optimize))
