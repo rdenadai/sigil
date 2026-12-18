@@ -356,7 +356,8 @@ def test_coalesce_nested_list_preserves_frozen_element(tmp_path):
         tmp_path,
         """fn main() -> None:
     let missing: Option[list[list[float32]]] = None
-    let source: list[list[int32]] = [[1]]
+    let frozen: tuple[list[list[int32]], int32] = ([[1]], 0)
+    let (source, _) = frozen
     let result = missing ?? source
     let inner = result.get(0)
     inner.append(2.0)

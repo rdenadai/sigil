@@ -67,6 +67,8 @@ class TypeOpsCodegenMixin(
                 ir.Constant(ir.IntType(8), int(self._type_ops_copy_owns(semantic_type))),
                 *[callback.bitcast(ir.IntType(8).as_pointer()) for callback in callbacks[:-1]],
                 callbacks[-1].bitcast(ir.IntType(8).as_pointer()),
+                # Containers keep nested lists, sets and maps as aliases; see sigil_type_ops.shared.
+                ir.Constant(ir.IntType(8), int(isinstance(semantic_type, (CollectionType, MapType)))),
             ],
         )
         self._type_ops_cache[semantic_type] = descriptor
@@ -296,6 +298,7 @@ class TypeOpsCodegenMixin(
                 pointer,
                 pointer,
                 pointer,
+                ir.IntType(8),
             )
 
     def _new_type_ops_function(self, name: str, return_type: ir.Type, arguments: tuple[ir.Type, ...]) -> ir.Function:

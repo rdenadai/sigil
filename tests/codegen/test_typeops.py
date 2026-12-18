@@ -171,7 +171,7 @@ def test_codegen_emits_hash_callback_at_end_of_typeops_abi() -> None:
     ir_text = CodeGenerator(analysis).generate()
 
     binding.parse_assembly(ir_text).verify()
-    assert '%"sigil.type_ops" = type {i64, i64, i8, i8*, i8*, i8*, i8*, i8*, i8*, i8*}' in ir_text
+    assert '%"sigil.type_ops" = type {i64, i64, i8, i8*, i8*, i8*, i8*, i8*, i8*, i8*, i8}' in ir_text
     assert 'define i64 @".sigil.typeops.int32.hash"' in ir_text
 
 

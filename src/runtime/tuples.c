@@ -3,10 +3,7 @@
 /* Variadic tuples reuse list storage internally, but expose only tuple symbols
  * to the compiler. Tuple lowering never emits mutable list operations. */
 sigil_tuple *sigil_tuple_new(const sigil_type_ops *ops, const void *values, uint64_t length) {
-    sigil_tuple *tuple = (sigil_tuple *)sigil_list_new(ops, values, length);
-    if (tuple == NULL || sigil_list_freeze((sigil_list *)tuple)) return tuple;
-    sigil_list_release((sigil_list *)tuple);
-    return NULL;
+    return (sigil_tuple *)sigil_list_new_frozen(ops, values, length);
 }
 
 sigil_tuple *sigil_tuple_copy_frozen(const sigil_tuple *tuple) {

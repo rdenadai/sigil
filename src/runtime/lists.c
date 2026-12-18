@@ -2,17 +2,6 @@
 
 #include <stdbool.h>
 
-static void sigil_value_copy(const sigil_type_ops *ops, void *destination, const void *source) {
-    if (ops->copy != NULL) {
-        ops->copy(destination, source);
-    } else {
-        memcpy(destination, source, (size_t)ops->size);
-    }
-    if (ops->retain != NULL && !ops->copy_owns) {
-        ops->retain(destination);
-    }
-}
-
 static void sigil_value_release(const sigil_type_ops *ops, void *value) {
     if (ops->release != NULL) {
         ops->release(value);
@@ -118,12 +107,22 @@ sigil_list *sigil_list_new(const sigil_type_ops *ops, const void *values, uint64
     return list;
 }
 
-sigil_list *sigil_list_copy_frozen(const sigil_list *source) {
-    if (source == NULL) return NULL;
-    sigil_list *copy = sigil_list_new(&source->ops, source->data, source->length);
-    if (copy == NULL || sigil_list_freeze(copy)) return copy;
-    sigil_list_release(copy);
+/* Freezing must not reach collections that other names still change, so the
+ * frozen list holds frozen copies of them instead of the collections themselves. */
+sigil_list *sigil_list_new_frozen(const sigil_type_ops *ops, const void *values, uint64_t length) {
+    if (ops == NULL) return NULL;
+    sigil_type_ops snapshot = *ops;
+    snapshot.shared = 0;
+    sigil_list *list = sigil_list_new(&snapshot, values, length);
+    if (list == NULL) return NULL;
+    list->ops.shared = ops->shared;
+    if (sigil_list_freeze(list)) return list;
+    sigil_list_release(list);
     return NULL;
+}
+
+sigil_list *sigil_list_copy_frozen(const sigil_list *source) {
+    return source == NULL ? NULL : sigil_list_new_frozen(&source->ops, source->data, source->length);
 }
 
 sigil_list *sigil_list_tail(const sigil_list *source, uint64_t start) {

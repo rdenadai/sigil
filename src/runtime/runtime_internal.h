@@ -109,7 +109,22 @@ typedef struct {
     sigil_type_ops_equals equals;
     sigil_type_ops_hash hash;
     sigil_type_ops_equals content_equals;
+    /* Lists, sets and maps: a container stores and returns the value itself, not a
+     * frozen copy, so a nested collection stays one object. Snapshots still copy. */
+    uint8_t shared;
 } sigil_type_ops;
+
+/* Copy a value into or out of a container slot; the destination owns its copy. */
+static inline void sigil_value_copy(const sigil_type_ops *ops, void *destination, const void *source) {
+    if (ops->copy != NULL && !ops->shared) {
+        ops->copy(destination, source);
+    } else {
+        memcpy(destination, source, (size_t)ops->size);
+    }
+    if (ops->retain != NULL && (ops->shared || !ops->copy_owns)) {
+        ops->retain(destination);
+    }
+}
 
 typedef void (*sigil_junction_print)(const void *value);
 typedef struct sigil_junction sigil_junction;
@@ -223,6 +238,7 @@ typedef struct sigil_map sigil_map;
 typedef struct sigil_array sigil_array;
 
 sigil_list *sigil_list_new(const sigil_type_ops *ops, const void *values, uint64_t length);
+sigil_list *sigil_list_new_frozen(const sigil_type_ops *ops, const void *values, uint64_t length);
 sigil_list *sigil_list_copy_frozen(const sigil_list *source);
 sigil_list *sigil_list_tail(const sigil_list *source, uint64_t start);
 sigil_list *sigil_list_retype(const sigil_list *source, const sigil_type_ops *target_ops,
