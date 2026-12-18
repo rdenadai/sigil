@@ -34,7 +34,7 @@ def test_integer_union_injection_preserves_signed_runtime_value(kind: str, tag: 
     ir_text += """
 define void @encode_into({i8, i64}* %out, i32 %value) {
 entry:
-    %result = call {i8, i64} @encode(i8* null, i32 %value)
+    %result = call {i8, i64} @sigil__encode(i8* null, i32 %value)
     store {i8, i64} %result, {i8, i64}* %out
     ret void
 }
@@ -63,7 +63,7 @@ def test_boolean_union_injection_preserves_runtime_value() -> None:
     ir_text += """
 define void @encode_into({i8, i64}* %out, i1 %value) {
 entry:
-    %result = call {i8, i64} @encode(i8* null, i1 %value)
+    %result = call {i8, i64} @sigil__encode(i8* null, i1 %value)
     store {i8, i64} %result, {i8, i64}* %out
     ret void
 }
@@ -142,7 +142,7 @@ def test_small_primitive_union_preserves_payload(kind, argument_type, ctype, val
     ir_text += f"""
 define void @encode_into({{i8, i64}}* %out, {argument_type} %value) {{
 entry:
-    %result = call {{i8, i64}} @encode(i8* null, {argument_type} %value)
+    %result = call {{i8, i64}} @sigil__encode(i8* null, {argument_type} %value)
     store {{i8, i64}} %result, {{i8, i64}}* %out
     ret void
 }}

@@ -24,6 +24,7 @@ from src.analyzer.symbols import (
     ProtocolSymbol,
     RecordSymbol,
     VariableSymbol,
+    linkable_codegen_name,
     qualified_codegen_name,
 )
 from src.analyzer.types import (
@@ -238,7 +239,7 @@ class SemanticAnalyzer(
             if node.type == ASTType.MAIN_DECLARATION:
                 function_symbol.codegen_name = "main"
             else:
-                function_symbol.codegen_name = qualified_codegen_name(self._module_namespace, name)
+                function_symbol.codegen_name = linkable_codegen_name(self._module_namespace, name)
             self.current_scope.define(name, function_symbol)
         for node in self._ast.get("body", []):
             node = self._decorated_declaration(node)

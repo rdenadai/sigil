@@ -14,7 +14,7 @@ from src.analyzer.symbols import (
     NumericLiteralSymbol,
     Symbol,
     VariableSymbol,
-    qualified_codegen_name,
+    linkable_codegen_name,
 )
 from src.analyzer.unary_ternary import signed_integer_literal
 from src.analyzer.unions.members import union_use_help
@@ -220,7 +220,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
         if isinstance(declared, FunctionType) and self._function_body_stack:
             self._callable_binding_bodies[id(symbol)] = self._function_body_stack[-1]
         if not self._function_return_types:
-            symbol.codegen_name = qualified_codegen_name(getattr(self, "_module_namespace", None), name)
+            symbol.codegen_name = linkable_codegen_name(getattr(self, "_module_namespace", None), name)
         self._track_receiver_aliases([(symbol, value)])
         self.current_scope.define(name, symbol)
         node.metadata["declared_symbol"] = symbol

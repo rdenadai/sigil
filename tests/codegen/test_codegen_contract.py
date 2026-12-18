@@ -90,7 +90,8 @@ def test_codegen_without_std_imports_emits_no_native_functions(tmp_path: Path) -
     source.write_text("fn sin(x: float64) -> float64:\n    return x\n\nfn main() -> None:\n    print(sin(1.0))\n")
     ir_text = _compile_graph(source)
     assert "std" not in ir_text
-    assert "define double @sin(" in ir_text
+    assert "define double @sigil__sin(" in ir_text
+    assert "@sin(" not in ir_text
 
 
 @pytest.mark.parametrize(("kind", "instruction"), [("byte", "zext"), ("int8", "sext")])
@@ -293,7 +294,7 @@ def test_codegen_lowers_protocol_parameter_and_witness_dispatch() -> None:
     binding.parse_assembly(ir_text).verify()
     assert "sigil.protocol.Sized" in ir_text
     assert "sigil.witness.Sized.Box" in ir_text
-    assert 'define i32 @"read"' in ir_text
+    assert 'define i32 @"sigil__read"' in ir_text
     assert "protocol_field_read" in ir_text
 
 
@@ -663,8 +664,8 @@ def test_codegen_lowers_typed_function_and_call() -> None:
         )
     ).generate()
 
-    assert 'define i32 @"add"(i8* %".1", i32 %".2", i32 %".3")' in ir_text
-    assert 'call i32 @"add"(i8* null, i32 1, i32 2)' in ir_text
+    assert 'define i32 @"sigil__add"(i8* %".1", i32 %".2", i32 %".3")' in ir_text
+    assert 'call i32 @"sigil__add"(i8* null, i32 1, i32 2)' in ir_text
 
 
 def test_codegen_lowers_variadic_tuple_to_verified_runtime_handle() -> None:
@@ -696,7 +697,7 @@ def test_codegen_lowers_assignments_inside_functions() -> None:
         )
     ).generate()
 
-    assert 'define i32 @"update"(i8* %".1")' in ir_text
+    assert 'define i32 @"sigil__update"(i8* %".1")' in ir_text
     assert "store i32 2" in ir_text
     assert 'load i32, i32* %"value"' in ir_text
 
@@ -716,7 +717,7 @@ def test_codegen_lowers_conditional_inside_function() -> None:
         )
     ).generate()
 
-    assert 'define i32 @"choose"(i8* %".1", i1 %".2")' in ir_text
+    assert 'define i32 @"sigil__choose"(i8* %".1", i1 %".2")' in ir_text
     assert "br i1" in ir_text
     assert ir_text.count("ret i32") >= 2
 
@@ -758,7 +759,7 @@ def test_codegen_preserves_termination_through_all_conditional_branches() -> Non
     ).generate()
 
     binding.parse_assembly(ir_text)
-    assert ir_text.count('define i32 @"choose"') == 1
+    assert ir_text.count('define i32 @"sigil__choose"') == 1
     assert ir_text.count("ret i32") >= 3
 
 

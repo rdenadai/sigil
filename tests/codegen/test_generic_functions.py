@@ -27,10 +27,10 @@ def test_codegen_monomorphizes_generic_identity_and_pair() -> None:
         """
     )
 
-    assert 'define i32 @"identity.int32"(i8*' in ir_text
-    assert 'define i32 @"pair.int32"(i8*' in ir_text
-    assert 'call i32 @"identity.int32"(i8* null, i32 41)' in ir_text
-    assert 'call i32 @"pair.int32"(i8* null, i32 %"first.1", i32 1)' in ir_text
+    assert 'define i32 @"sigil__identity.int32"(i8*' in ir_text
+    assert 'define i32 @"sigil__pair.int32"(i8*' in ir_text
+    assert 'call i32 @"sigil__identity.int32"(i8* null, i32 41)' in ir_text
+    assert 'call i32 @"sigil__pair.int32"(i8* null, i32 %"first.1", i32 1)' in ir_text
 
 
 def test_codegen_specializes_nested_generic_calls() -> None:
@@ -47,7 +47,7 @@ def test_codegen_specializes_nested_generic_calls() -> None:
         """
     )
 
-    assert 'call i32 @"identity.int32"(i8* null' in ir_text
+    assert 'call i32 @"sigil__identity.int32"(i8* null' in ir_text
 
 
 def test_codegen_lowers_specialized_generic_function_value() -> None:
@@ -62,7 +62,7 @@ def test_codegen_lowers_specialized_generic_function_value() -> None:
         """
     )
 
-    assert 'insertvalue {i32 (i8*, i32)*, i8*} zeroinitializer, i32 (i8*, i32)* @"identity.int32"' in ir_text
+    assert 'insertvalue {i32 (i8*, i32)*, i8*} zeroinitializer, i32 (i8*, i32)* @"sigil__identity.int32"' in ir_text
 
 
 def test_codegen_does_not_collect_unresolved_generic_decorator_specialization() -> None:
@@ -102,6 +102,6 @@ def test_codegen_monomorphizes_generic_function_value_inside_generic_function() 
         """
     )
 
-    assert 'define i32 @"identity.int32"' in ir_text
-    assert 'define i32 @"apply.int32"' in ir_text
-    assert 'i32 (i8*, i32)* @"identity.int32"' in ir_text
+    assert 'define i32 @"sigil__identity.int32"' in ir_text
+    assert 'define i32 @"sigil__apply.int32"' in ir_text
+    assert 'i32 (i8*, i32)* @"sigil__identity.int32"' in ir_text

@@ -24,6 +24,11 @@ def qualified_codegen_name(module_name: str | None, name: str) -> str:
     return f"{module_codegen_prefix(module_name)}__{name}" if module_name else name
 
 
+def linkable_codegen_name(module_name: str | None, name: str) -> str:
+    """Name a function or global so that it can never replace a C library or runtime symbol."""
+    return qualified_codegen_name(module_name, name) if module_name else f"sigil__{name}"
+
+
 def module_initializer_name(module_name: str) -> str:
     return f".sigil.module.init.{module_codegen_prefix(module_name)}"
 

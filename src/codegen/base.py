@@ -102,6 +102,8 @@ class CodegenBase:
         self._decorator_declaration_indices: dict[int, int] = {}
         self._decorated_function_slots: dict[str, ir.GlobalVariable] = {}
         self._decorated_function_signatures: dict[str, FunctionType] = {}
+        # Source names of decorated functions, for runtime messages, by codegen name.
+        self._decorated_function_source_names: dict[str, str] = {}
         self._decorated_class_tokens: dict[str, ir.GlobalVariable] = {}
         self._module_name = module_name
         self._module_initializers = module_initializers
@@ -276,6 +278,9 @@ class CodegenBase:
                     slot.initializer = ir.Constant(callable_type, None)
                     self._decorated_function_slots[specialized_name] = slot
                     self._decorated_function_signatures[specialized_name] = signature
+                    self._decorated_function_source_names[specialized_name] = self._specialized_function_name(
+                        declaration.name, function_arguments
+                    )
         for node in self._ast.get("body", []):
             if node.type != ASTType.FUNCTION_DECLARATION:
                 continue
@@ -294,6 +299,7 @@ class CodegenBase:
                 slot.initializer = ir.Constant(callable_type, None)
                 self._decorated_function_slots[function_name] = slot
                 self._decorated_function_signatures[function_name] = symbol.type
+                self._decorated_function_source_names[function_name] = declaration.name
         self._emit_record_protocol_witnesses()
         for node in self._ast.get("body", []):
             if node.type == ASTType.CLASS_DECLARATION:

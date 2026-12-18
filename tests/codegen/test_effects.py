@@ -839,7 +839,7 @@ fn main() -> None:
 
     ir = CodeGenerator(analysis).generate()
     binding.parse_assembly(ir).verify()
-    assert re.search(r'call .*@"choose"\(', ir)
+    assert re.search(r'call .*@"sigil__choose"\(', ir)
     assert "unsupported_effect:" not in ir
 
 
@@ -864,7 +864,7 @@ fn main() -> None:
 
     ir = CodeGenerator(analysis).generate()
     binding.parse_assembly(ir).verify()
-    assert re.search(r'call .*@"choose"\(', ir)
+    assert re.search(r'call .*@"sigil__choose"\(', ir)
     assert "unsupported_effect:" not in ir
 
 
@@ -889,7 +889,7 @@ fn main() -> None:
 
     ir = CodeGenerator(analysis).generate()
     binding.parse_assembly(ir).verify()
-    assert len(re.findall(r'call .*@"choose"\(', ir)) == 2
+    assert len(re.findall(r'call .*@"sigil__choose"\(', ir)) == 2
 
 
 def test_cps_resume_function_handles_direct_perform() -> None:
@@ -978,7 +978,7 @@ fn main() -> None:
 
     ir = CodeGenerator(analysis).generate()
     binding.parse_assembly(ir).verify()
-    assert re.search(r'define private .*@"choose\.effect\.stage\.', ir)
+    assert re.search(r'define private .*@"sigil__choose\.effect\.stage\.', ir)
 
 
 def test_cps_resume_function_runs_suffix_with_managed_capture() -> None:
@@ -1002,7 +1002,7 @@ fn main() -> None:
 
     ir = CodeGenerator(analysis).generate()
     binding.parse_assembly(ir).verify()
-    assert re.search(r'define private .*@"choose\.effect\.stage\.', ir)
+    assert re.search(r'define private .*@"sigil__choose\.effect\.stage\.', ir)
     assert "sigil_string_retain" in ir
 
 
@@ -1024,7 +1024,7 @@ fn main() -> None:
 
     ir = CodeGenerator(analysis).generate()
     binding.parse_assembly(ir).verify()
-    assert '@"choose"' in ir
+    assert '@"sigil__choose"' in ir
 
 
 def test_mutable_callable_dispatch_emits_verified_llvm() -> None:

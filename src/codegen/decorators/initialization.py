@@ -173,7 +173,8 @@ class DecoratorCodegenMixin:
                 ir.FunctionType(ir.VoidType(), (ir.IntType(8).as_pointer(),)),
                 name="sigil_assert_fail",
             )
-            message = self._emit_string(f"decorated function '{name}' called before initialization")
+            source_name = self._decorated_function_source_names[name]  # type: ignore[attr-defined]
+            message = self._emit_string(f"decorated function '{source_name}' called before initialization")
             builder.call(report, (message,))
             trap = self.module.globals.get("llvm.trap") or ir.Function(
                 self.module, ir.FunctionType(ir.VoidType(), ()), name="llvm.trap"

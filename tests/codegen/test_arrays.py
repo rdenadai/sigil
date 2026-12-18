@@ -250,7 +250,7 @@ def test_codegen_uses_declared_array_element_type_on_return() -> None:
     ir_text = CodeGenerator(analysis).generate()
 
     binding.parse_assembly(ir_text).verify()
-    assert 'define i8* @"make"' in ir_text
+    assert 'define i8* @"sigil__make"' in ir_text
 
 
 def test_codegen_tracks_managed_array_elements() -> None:

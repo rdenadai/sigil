@@ -399,8 +399,7 @@ Each step is one pull request with its tests.
    `implemented`.
 
 It is complete when the import table and every `std.math` table above have
-native tests, and programs without `std` imports still produce the same LLVM
-IR as before step 1.
+native tests, and programs without `std` imports declare no `std` symbols.
 
 ## Alternatives considered
 

@@ -224,7 +224,7 @@ def test_codegen_retains_borrowed_junction_write_return_value() -> None:
             let result: string = write_name(boxes, `kept`)
         """
     )
-    write_ir = ir_text.split('define i8* @"write_name"', maxsplit=1)[1].split("\ndefine ", maxsplit=1)[0]
+    write_ir = ir_text.split('define i8* @"sigil__write_name"', maxsplit=1)[1].split("\ndefine ", maxsplit=1)[0]
     assert write_ir.count('call void @"sigil_string_retain"') >= 2
 
 
@@ -392,7 +392,7 @@ def test_codegen_keeps_junction_receiver_alive_while_evaluating_field_write_valu
     )
     main_ir = ir_text.split('define i32 @"main"', maxsplit=1)[1].split("\ndefine ", maxsplit=1)[0]
     receiver_retain = main_ir.index('call void @"sigil_junction_retain"')
-    value_call = main_ir.index('call i32 @"next_value"')
+    value_call = main_ir.index('call i32 @"sigil__next_value"')
     field_write = main_ir.index('call void @"sigil_junction_map_write"')
     receiver_release = main_ir.index('call void @"sigil_junction_release"', field_write)
     assert receiver_retain < value_call < field_write < receiver_release
@@ -592,7 +592,7 @@ def test_codegen_lowers_print_inside_generic_function() -> None:
         """
     )
     assert 'call void @"sigil_print_i32"' in ir_text
-    assert 'define i32 @"show.int32"' in ir_text
+    assert 'define i32 @"sigil__show.int32"' in ir_text
 
 
 def test_codegen_lowers_len_inside_generic_function() -> None:
@@ -608,7 +608,7 @@ def test_codegen_lowers_len_inside_generic_function() -> None:
             return length(xs)
         """
     )
-    assert 'define i32 @"length.int32"' in ir_text
+    assert 'define i32 @"sigil__length.int32"' in ir_text
     assert "getelementptr" in ir_text
     assert "load" in ir_text
 
