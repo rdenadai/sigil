@@ -19,29 +19,43 @@ syntax.
 
 ## Syntax
 
-Project metadata lives in `sigil.toml`:
+Project metadata lives in one `sigil.toml`, found by walking up from the
+target path. Its sections are `[package]`, `[dependencies]`, and `[lint]`
+(SEP-036); there is no `[fmt]` section.
 
 ```toml
 [package]
 name = "example"
 version = "0.1.0"
-edition = "2026"
 
 [dependencies]
 json = "0.5.1"
 local = { path = "../local" }
 ```
 
-Resolved versions and checksums are stored in `sigil.lock`. Commands are:
+`[package] name` must be an identifier. Resolved versions and checksums are
+stored in a generated `sigil.lock` next to `sigil.toml`.
+
+One `sigil` command holds every tool:
 
 ```text
+sigil run <file.sl> [args...]     compile and run (implemented)
+sigil build <file.sl>             compile to a native executable (implemented)
+sigil check <file.sl>             stop after semantic analysis (implemented)
+sigil test <file-or-directory>    run tests, SEP-037 (implemented)
+sigil fmt [path]                  SEP-035
+sigil lint [path]                 SEP-036
 sigil new <name>
 sigil add <package>
 sigil remove <package>
 sigil update [package]
 sigil tree
-sigil run script.sl
 ```
+
+`sigil <file.sl>` is short for `sigil run <file.sl>`. `sigilc <file.sl>
+[--run|--check|--test|...]` keeps its flags: it is the VS Code extension
+contract. Both commands are installed through `[project.scripts]` in
+`pyproject.toml`. An unknown subcommand is an error.
 
 Scripts may use a shebang and receive arguments after `--`:
 
@@ -58,11 +72,19 @@ selected version, source, and checksum in the lock file. A locked build must
 not silently change resolved versions. Resolution is staged as path
 dependencies first, then registry, git sources, and workspaces.
 
-`sigil run file.sl` is a future script-mode command, distinct from the
-current direct `sigilc file.sl --run` invocation. It compiles one file without
-requiring a manifest, supports a shebang, forwards arguments after `--`, and
-caches artifacts by source hash, compiler version, and dependency hash. It
-preserves the normal compiler diagnostic format.
+In project mode the module root is the directory holding `sigil.toml`: local
+imports of every file in the project, test files included, resolve from it,
+and an entry file is named by its path from it, like an imported module.
+Without `sigil.toml`, imports resolve from the folder of the compiled file.
+Folder commands (`test`, `fmt`, `lint`) share one discovery rule: every `*.sl`
+file, skipping hidden folders and symlinks.
+
+`sigil run file.sl` compiles one file without requiring a manifest, supports a
+shebang, and preserves the normal compiler diagnostic format. Compiler options
+go before the file; every argument after the file goes to the program, and a
+single `--` right after the file is dropped. Unlike `sigilc --run`, it does not
+stop the program after 10 seconds. Caching artifacts by source hash, compiler
+version, and dependency hash is still to come.
 
 Registry access, publishing, workspaces, and remote `sigil exec` are later
 layers. The first implementation should use a local registry fixture or a
@@ -80,8 +102,8 @@ sigil add json@0.5.1
 sigil run tools/check.sl -- --verbose
 ```
 
-The public `sigil` command name is proposed; the current compiler wrapper is
-`sigilc`.
+`sigil run`, `build`, `check`, and `test` exist today; the package commands
+are proposed. `sigilc` remains for the editor.
 
 ## Edge cases
 
@@ -106,9 +128,11 @@ The public `sigil` command name is proposed; the current compiler wrapper is
 
 ## Status
 
-The package manager and script runner are proposed. Implementation should begin
-with manifest parsing, path dependencies, lockfile generation, and local
-single-file execution. Network registry and publishing are separate milestones.
+The package manager is proposed. The `sigil` command with `run`, `build`,
+`check`, and `test`, `sigil.toml` discovery with `[package] name` and
+`version`, and the project module root are implemented; other sections are
+ignored for now. Next come path dependencies, lockfile generation, and the
+remaining subcommands. Network registry and publishing are separate milestones.
 
 ## See also
 

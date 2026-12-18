@@ -18,9 +18,8 @@ requiring a configuration ecosystem.
 
 ## Syntax
 
-The formatter adds CLI commands, not language syntax. The current executable
-is named `sigilc`; the public `sigil fmt` spelling requires a wrapper or CLI
-rename and must be decided with the package-manager work.
+The formatter adds CLI commands, not language syntax. It is a subcommand of
+the `sigil` command (SEP-039); `sigil fmt` is not implemented yet.
 
 ```text
 sigil fmt [path]
@@ -63,9 +62,9 @@ let unusual   =   [1,  2]
 ## Examples
 
 ```text
-sigilc fmt --check src/
-sigilc fmt --diff file.sl
-cat file.sl | sigilc fmt --stdin
+sigil fmt --check src/
+sigil fmt --diff file.sl
+cat file.sl | sigil fmt --stdin
 ```
 
 `sigil` may become the installed public name later; the proposal does not make

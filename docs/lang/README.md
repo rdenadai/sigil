@@ -27,14 +27,20 @@ Install the prerequisites described in the root
 [`README.md`](../../README.md), then compile one of the passing examples:
 
 ```sh
-uv run python -m src.main docs/examples/01-basics/01-comments-and-layout.sl --run
+uv run sigil run docs/examples/01-basics/01-comments-and-layout.sl
 ```
 
 The compiler produces native artifacts under `build/` and runs the resulting
-program. Use `--check` when you only need lexing, parsing, and semantic
-analysis; use `--run` when the example is marked `passing` and has complete
+program. Use `sigil check` when you only need lexing, parsing, and semantic
+analysis; use `sigil run` when the example is marked `passing` and has complete
 code generation. The canonical status is the
 [example index](../examples/README.md).
+
+`sigil build` compiles without running, and `sigil test` runs tests. Every
+argument after the file in `sigil run` goes to the program. A file that starts
+with `#!/usr/bin/env sigil` runs as a script. `sigilc <file.sl> --run` and
+`python -m src.main` still work; see the root README for every flag, link
+flags, and `sigil.toml` projects.
 
 ## Build a Small Project
 

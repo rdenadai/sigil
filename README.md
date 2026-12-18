@@ -98,52 +98,93 @@ The Sigil compiler is built with a modular architecture, following a classic mul
 
 ## How to Run
 
-Use the [`bin/sigilc`](bin/sigilc) wrapper, or `uv run python -m src.main`
-directly. The wrapper runs from the checkout root; direct invocation resolves
-relative source paths from the current directory. Build artifacts default to
-`build/` next to the source file. A relative `--build-dir` also resolves from
-the source file's directory. On POSIX, native builds reuse C runtime objects
-in `.sigil-runtime/` inside the build directory.
+`uv sync` installs two commands in the project environment:
+
+- `sigil` runs, builds, checks, and tests programs.
+- `sigilc` is the original compiler entry point. Its flags stay stable because
+  the VS Code extension calls it.
+
+Run them with `uv run sigil ...`, or use the [`bin/sigil`](bin/sigil) and
+[`bin/sigilc`](bin/sigilc) wrappers from any folder. The wrappers keep your
+working directory, so relative paths work. `uv run python -m src.main` and
+`uv run python -m src.cli` also work from the checkout root.
+
+Build artifacts default to `build/` next to the source file. A relative
+`--build-dir` also resolves from the source file's directory. On POSIX, native
+builds reuse C runtime objects in `.sigil-runtime/` inside the build directory.
 
 See the [example index](docs/examples/README.md) for runnable examples and
 examples that demonstrate reserved syntax.
 
-**Compile:**
-
-```sh
-bin/sigilc docs/examples/01-basics/02-variables.sl
-```
-
-Add `--verbose` when compiling to print tokens, AST, semantic analysis, and
-LLVM IR to stdout.
-
 **Compile and run:**
 
 ```sh
-bin/sigilc docs/examples/01-basics/02-variables.sl --run
+bin/sigil run docs/examples/01-basics/02-variables.sl
+bin/sigil docs/examples/01-basics/02-variables.sl     # same thing
 ```
 
-**Compile with optimizations:**
+Compiler options go before the file. Every argument after the file goes to the
+program; a single `--` right after the file is dropped. A file that starts with
+`#!/usr/bin/env sigil` runs as a script when `sigil` is on your `PATH`.
 
-The experimental `--optimize` flag runs LLVM optimizations at `-O3` and saves
-textual LLVM IR as `<name>_opt.ll` in the build directory. `--optm` is kept as
-a temporary alias.
+**Compile only:**
 
 ```sh
-bin/sigilc docs/examples/01-basics/02-variables.sl --optimize --run
+bin/sigil build docs/examples/01-basics/02-variables.sl
 ```
+
+Add `--verbose` to print tokens, AST, semantic analysis, and LLVM IR to stdout.
+The experimental `--optimize` flag runs LLVM optimizations at `-O3` and saves
+textual LLVM IR as `<name>_opt.ll` in the build directory.
 
 **Stop after semantic analysis (no codegen, no build artifacts):**
 
 ```sh
-bin/sigilc <file.sl> --check
+bin/sigil check <file.sl>
+bin/sigil check --format=json <file.sl>
 ```
 
 It exits 1 when it reports an error, so scripts and CI can use it as a gate.
+With `--format=json` it prints a diagnostic envelope on stdout and exits 0.
 
-**JSON diagnostics on stdout (used by the VS Code extension on every
-keystroke):**
+**Run tests:**
 
 ```sh
-bin/sigilc <file.sl> --check --format=json
+bin/sigil test <file-or-folder>
 ```
+
+See [Testing](docs/lang/02-intermediate/09-testing.md).
+
+**Link C libraries:**
+
+```sh
+bin/sigil build --link-lib=m --link-search=/opt/lib --link-arg=-Wl,--as-needed <file.sl>
+```
+
+The three flags repeat and apply only at the link step. Write `--link-arg=...`
+with `=` when the value starts with `-`. With cl.exe on Windows, libraries are
+passed as `name.lib` and folders as `/LIBPATH:`.
+
+**Projects:** a folder with a `sigil.toml` file is a project:
+
+```toml
+[package]
+name = "demo"
+version = "0.1.0"
+```
+
+The compiler finds the nearest `sigil.toml` above the file it builds and
+resolves local imports from that folder, so `tests/util_test.sl` imports
+`lib.util` like `app/main.sl` does. Without `sigil.toml`, imports resolve from
+the folder of the file being compiled.
+
+**`sigilc` equivalents:**
+
+```sh
+bin/sigilc <file.sl>                       # sigil build
+bin/sigilc <file.sl> --run                 # sigil run (stops the program after 10 s)
+bin/sigilc <file.sl> --check --format=json # sigil check --format=json
+bin/sigilc --test <file-or-folder>         # sigil test
+```
+
+`sigilc` also accepts the link flags.
