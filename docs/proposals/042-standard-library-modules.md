@@ -1,16 +1,16 @@
 ---
 sep: 042
-status: partial
+status: implemented
 proposed: 2026-12-16
 approved: 2026-12-17
-implemented:
+implemented: 2026-12-18
 superseded-by:
 ---
 # Standard Library Modules
 
-> **Status:** partial. The compiler resolves `std.math` and ships its constants
-> and Sigil helpers, plus the native functions `sqrt`, `floor`, `ceil`, `trunc`,
-> and `round`. The remaining native functions are not yet available.
+> **Status:** implemented. The compiler resolves `std.math` and ships every
+> constant, helper, and native function in the tables below. `std.io` and
+> `std.net` belong to SEP-040.
 
 ## Motivation
 

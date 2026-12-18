@@ -93,7 +93,8 @@ fn main() -> None:
 
 `std` is reserved as the first part of an import path
 ([SEP-042](042-standard-library-modules.md)). Explicit imports such as
-`import std.math` load files shipped with the compiler. Other paths resolve
+`import std.math` load files shipped with the compiler; `std.math` is the
+first such module. Other paths resolve
 under the entry directory, so `import math` still looks for a local `math.sl`.
 An existing local `std/` directory must be renamed if its modules are imported.
 `std.io` and `std.net` are planned in [SEP-040](040-concurrent-executor-and-async-io.md).
@@ -121,7 +122,8 @@ Implemented across parser, module loading, semantic analysis, LLVM codegen, and
 native linking. Local modules support explicit exports and re-exports, aliases,
 cycle diagnostics, imported functions and types, shared exported values, and
 dependency-ordered initialization. No package registry or implicit standard
-library lookup is implemented. The `std` root requires explicit imports.
+library lookup is implemented. The `std` root requires explicit imports and
+ships `std.math` ([SEP-042](042-standard-library-modules.md)).
 
 ## See also
 
@@ -130,6 +132,8 @@ library lookup is implemented. The `std` root requires explicit imports.
   bring into scope.
 - [Primitive types](003-primitive-types.md) for imported type
   names.
+- [Standard Library Modules](042-standard-library-modules.md) for the `std`
+  root and `std.math`.
 - [Concurrent Executor and Async I/O](040-concurrent-executor-and-async-io.md)
   for proposed compiler-owned `std` modules.
 - [Intermediate index](README.md)
