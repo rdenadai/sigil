@@ -86,7 +86,7 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [027](027-macros.md) | Hygienic Macros | reserved | 2026-09-11 |  |  | |
 | [028](028-iterator-values-and-consumption.md) | Iterator Values and Consumption | implemented | 2026-09-21 | 2026-09-22 | 2026-09-29 | |
 | [029](029-lazy-pipeline-operations.md) | Lazy Pipeline Operations | implemented | 2026-09-21 | 2026-09-22 | 2026-09-29 | |
-| [030](030-row-polymorphism.md) | Row Polymorphism | proposed | 2026-09-21 |  |  | |
+| [030](030-row-polymorphism.md) | Row Polymorphism | accepted | 2026-09-21 | 2026-12-18 |  | |
 | [031](031-numeric-literal-separators.md) | Numeric Literal Separators | implemented | 2026-09-22 | 2026-09-23 | 2026-09-28 | |
 | [032](032-chained-comparisons.md) | Chained Comparisons | implemented | 2026-09-22 | 2026-10-05 | 2026-10-05 | |
 | [033](033-surface-ergonomics.md) | Surface Ergonomics | implemented | 2026-09-22 | 2026-11-04 | 2026-12-17 | |

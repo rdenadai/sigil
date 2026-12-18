@@ -77,6 +77,12 @@ their object through the ownership runtime. A `Self` argument crossing
 an erased protocol boundary is checked against the receiver witness; a mismatch
 traps rather than invoking an incompatible implementation.
 
+Two values of the same protocol type compare with `==` and `!=`. Values that
+hold records are equal only when both hold the same record type and that
+record's `==` holds. Values that hold classes compare by identity, like class
+`==`. A record value and a class value are never equal. Hashing follows the
+same rule, so protocol values work in sets and as map keys.
+
 **Effect typing (SEP-022; synchronous partial, async pending SEP-023):** an
 implementing method's effective effects must be a subset of those in the
 protocol requirement, including inferred `Blocking`. A pure protocol method
