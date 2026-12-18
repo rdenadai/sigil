@@ -162,3 +162,47 @@ fn main() -> None:
 """,
         "200\n",
     )
+
+
+@pytest.mark.parametrize(
+    ("source_type", "literal", "header", "key"),
+    [
+        ("int32", "5", "i in 0..xs", "['a', '', 'bb', 'c', 'dd'].get(i)"),
+        ("set[string]", "{'a', '', 'bb', 'c', 'dd'}", "x in xs", "x"),
+        ("list[string]", "['a', '', 'bb', 'c', 'dd']", "x in iter(xs)", "x"),
+    ],
+)
+def test_continue_in_nested_branches_after_perform(
+    tmp_path: Path, source_type: str, literal: str, header: str, key: str
+) -> None:
+    run_with_asan(
+        tmp_path,
+        f"""effect Ask:
+    fn get(key: string) -> int32:
+        ...
+
+fn work(xs: {source_type}) -> Result[int32, PipelineError] & {{Ask}}:
+    let total: int32 = 0
+    for {header}:
+        let v: int32 = perform Ask.get({key})
+        if v > 0:
+            if v == 2:
+                continue
+            else:
+                total += 1
+        else:
+            continue
+        total += 100
+    return Ok(total)
+
+fn main() -> Result[None, PipelineError]:
+    let xs: {source_type} = {literal}
+    let result: Result[int32, PipelineError] = handle work(xs):
+        effect Ask.get(key) => resume len(key)
+    match result:
+        Ok(total) => print(total)
+        _ => print('error')
+    return Ok(None)
+""",
+        "202\n",
+    )

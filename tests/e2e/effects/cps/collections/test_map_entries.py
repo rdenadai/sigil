@@ -67,3 +67,73 @@ fn main() -> Result[None, PipelineError]:
 """,
         expected,
     )
+
+
+def test_multishot_resume_over_map_entries_with_continue(tmp_path: Path) -> None:
+    # Each operation resumes twice and the clones share one cursor, so the second resume of 'a' finds it spent.
+    run_with_asan(
+        tmp_path,
+        """effect Pick:
+    fn choose(key: string) -> int32:
+        ...
+
+fn walk(groups: map[string, list[string]]) -> Result[int32, PipelineError] & {Pick}:
+    let total: int32 = 0
+    for entry in iter(groups):
+        let v: int32 = perform Pick.choose(entry.key)
+        if v == 0:
+            continue
+        print(`{entry.key} taken`)
+        total += int32(len(entry.value))
+    return Ok(total)
+
+fn main() -> Result[None, PipelineError]:
+    let groups: map[string, list[string]] = {'a': ['x'], 'b': ['y', 'z']}
+    let result: Result[int32, PipelineError] = handle walk(groups):
+        effect Pick.choose(key):
+            let skipped: Result[int32, PipelineError] = resume 0
+            let taken: Result[int32, PipelineError] = resume 1
+            return taken
+    match result:
+        Ok(total) => print(total)
+        _ => print('error')
+    print(groups)
+    return Ok(None)
+""",
+        "b taken\na taken\n1\n{a: [x], b: [y, z]}\n",
+    )
+
+
+def test_effectful_iterator_loop_releases_record_elements(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """record Item:
+    name: string
+    tags: list[string]
+
+effect Log:
+    fn note(value: string) -> bool:
+        ...
+
+fn walk(items: list[Item]) -> Result[int32, PipelineError] & {Log}:
+    let count: int32 = 0
+    for item in iter(items):
+        let keep: bool = perform Log.note(item.name)
+        if not keep:
+            break
+        count += int32(len(item.tags))
+    return Ok(count)
+
+fn main() -> Result[None, PipelineError]:
+    let items: list[Item] = [Item { name: 'a', tags: ['x'] }, Item { name: 'b', tags: ['y', 'z'] }, Item { name: 'c', tags: [] }]
+    let result: Result[int32, PipelineError] = handle walk(items):
+        effect Log.note(value):
+            print(value)
+            return resume value != 'c'
+    match result:
+        Ok(count) => print(count)
+        _ => print('error')
+    return Ok(None)
+""",
+        "a\nb\nc\n3\n",
+    )
