@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.e2e.native_harness import E2E_SKIP, compile_program
+from tests.e2e.native_harness import E2E_SKIP, ROOT, compile_program
 
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
@@ -118,3 +118,10 @@ def test_compile_errors_keep_their_diagnostics(tmp_path: Path) -> None:
     assert result.stdout == ""
     assert "Cannot compare int32 with string" in result.stderr
     assert "bad_test.sl:2:5" in result.stderr
+
+
+def test_example_tests_pass(tmp_path: Path) -> None:
+    example = ROOT / "docs/examples/02-intermediate/20-tests.sl"
+    result = run_tests(tmp_path, example)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.stdout.endswith("\n3 passed, 0 failed\n")
