@@ -33,7 +33,11 @@ json = "0.5.1"
 local = { path = "../local" }
 ```
 
-`[package] name` must be an identifier. Resolved versions and checksums are
+Like git's `safe.directory`, the walk skips a `sigil.toml` that another user
+owns (POSIX) or that cannot be read, and keeps going up. A file planted in a
+shared folder such as `/tmp` therefore never becomes the module root, and an
+unreadable one never fails every check. A malformed `sigil.toml` that the user
+owns is an error. `[package] name` must be an identifier. Resolved versions and checksums are
 stored in a generated `sigil.lock` next to `sigil.toml`.
 
 One `sigil` command holds every tool:

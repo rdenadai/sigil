@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import pytest
 
 import src.main as main_module
+from src.cli import project as project_module
 from src.cli.project import Project, find_project, source_files
 from src.module_graph import ModuleGraphError
 
@@ -103,3 +105,37 @@ def test_broken_manifest_is_a_check_diagnostic(tmp_path: Path, capsys: pytest.Ca
     diagnostics = check(entry, capsys)
     assert diagnostics[0]["message"] == "[package] name must be an identifier"
     assert diagnostics[0]["file"] == str(tmp_path / "sigil.toml")
+
+
+def test_manifest_of_another_user_is_ignored(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    make_project(tmp_path)
+    (tmp_path / "linked").mkdir()
+    (tmp_path / "linked/sigil.toml").symlink_to(tmp_path / "sigil.toml")
+    other_user = os.getuid() + 1
+    monkeypatch.setattr(project_module.os, "getuid", lambda: other_user)
+
+    assert find_project(tmp_path / "app/start.sl") is None
+    assert find_project(tmp_path / "linked") is None
+
+
+@pytest.mark.skipif(os.name != "posix" or os.geteuid() == 0, reason="needs a file the user cannot read")
+def test_unreadable_manifest_is_ignored(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    entry = tmp_path / "app/start.sl"
+    entry.parent.mkdir()
+    entry.write_text("fn main() -> int32:\n    return 0\n")
+    manifest = tmp_path / "sigil.toml"
+    manifest.write_text(MANIFEST)
+    manifest.chmod(0)
+    try:
+        assert find_project(entry) is None
+        assert check(entry, capsys) == []
+    finally:
+        manifest.chmod(0o644)
+
+
+def test_check_json_in_a_project_writes_nothing(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    entry = make_project(tmp_path)
+    before = sorted(tmp_path.rglob("*"))
+
+    assert check(entry, capsys) == []
+    assert sorted(tmp_path.rglob("*")) == before
