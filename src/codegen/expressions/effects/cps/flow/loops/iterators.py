@@ -188,6 +188,7 @@ class IteratorCPSCodegenMixin(QuietLoopCPSCodegenMixin):
                     cleanup=cleanup,
                     parent_frame=loop_function.args[1],
                     on_break=break_loop,
+                    on_continue=repeat,
                 )
             finally:
                 self._cps_quiet_loop = previous
