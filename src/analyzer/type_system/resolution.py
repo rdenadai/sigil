@@ -190,6 +190,8 @@ class TypeResolutionMixin:
         return self._annotation_type(declaration.var_type, declaration.type_name)
 
     def _type_from_ast(self: Any, node: ASTNode) -> SemanticType:
+        if node.type == ASTType.ROW_TYPE:
+            return self._row_type_from_ast(node)
         value = node.value
         if node.type == ASTType.IDENTIFIER:
             if str(value) == "Self":

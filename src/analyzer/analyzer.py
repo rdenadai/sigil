@@ -502,6 +502,7 @@ class SemanticAnalyzer(
         self._predeclare_protocols()
         self._predeclare_records()
         self._predeclare_classes()
+        self._lower_row_tails()
         self._predeclare_effects()
         self._predeclare_compile_time_values()
         self._predeclare_effect_functions()

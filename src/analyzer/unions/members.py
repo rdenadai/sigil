@@ -16,6 +16,7 @@ from src.analyzer.types import (
     UnknownType,
 )
 from src.parser.schema import ASTNode
+from src.analyzer.type_system.rows import is_row_type
 
 
 def subject_members(subject: SemanticType) -> tuple[SemanticType, ...] | None:
@@ -78,6 +79,15 @@ class UnionMemberMixin(AnalyzerBase):
                 code="E0323",
                 note="A junction holds several values at once; it is not a union",
                 help="Operations on a junction already apply to each member with its own type",
+            )
+        if is_row_type(subject):
+            self._raise_error(
+                f"Type test on row value of type {subject}",
+                node,
+                TypeMismatchError,
+                code="E0313",
+                note="A row hides the record type it holds",
+                help="Use a row tail '...R' to keep the caller's record type",
             )
         if members is None:
             self._raise_error(

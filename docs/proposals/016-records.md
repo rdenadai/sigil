@@ -56,16 +56,16 @@ active member of a union, as shown in
 [`15e-union-members.sl`](../examples/03-advanced/15e-union-members.sl). See
 [SEP-033](033-surface-ergonomics.md) for the narrower synchronous effect coverage.
 
-Open row types are a separate proposed type notation defined by
-[SEP-030](030-row-polymorphism.md). For example:
+Row types ([SEP-030](030-row-polymorphism.md)) let a function accept any
+record with the listed fields. For example:
 
 ```sigil
 fn greet(person: { name: string, age: int8, ... }) -> string:
-  return `Hello {person.name}`
+    return `Hello {person.name}`
 ```
 
-This notation is illustrative only: current `type` grammar does not include
-row types.
+Only records satisfy rows. A row value reads the record through its protocol
+witness, so the record stays immutable.
 
 ## Status
 
