@@ -26,29 +26,36 @@ def _nodes(value: object) -> list[ASTNode]:
     return []
 
 
+def _yields_below(nodes: list[ASTNode]) -> list[tuple[ASTNode, bool]]:
+    """Return the yields under these nodes, and whether each sits in a `handle`, outside nested bodies."""
+    found: list[tuple[ASTNode, bool]] = []
+    pending = [(child, False) for child in nodes]
+    while pending:
+        current, handled = pending.pop()
+        if current.type in NESTED_BODIES:
+            continue
+        if current.type in YIELDS:
+            found.append((current, handled))
+        handled = handled or current.type == ASTType.HANDLE_EXPRESSION
+        pending.extend((child, handled) for child in (*current.children, *_nodes(current.value)))
+    return found
+
+
 class GeneratorAnalyzerMixin:
     """Find generators, check `yield`, and keep their bodies free of effects."""
 
     def _own_yields(self: Any, node: ASTNode) -> list[ASTNode]:
         """Return the yields of a function body, rejecting one inside a `handle`."""
-        found: list[ASTNode] = []
-        pending = [(child, False) for child in node.children]
-        while pending:
-            current, handled = pending.pop()
-            if current.type in NESTED_BODIES:
-                continue
-            if current.type in YIELDS:
-                if handled:
-                    self._raise_error(
-                        "yield is not allowed inside a handle in a generator",
-                        current,
-                        code="E0328",
-                        help="Move the yield out of the handled computation and its clauses",
-                    )
-                found.append(current)
-            handled = handled or current.type == ASTType.HANDLE_EXPRESSION
-            pending.extend((child, handled) for child in (*current.children, *_nodes(current.value)))
-        return found
+        found = _yields_below(node.children)
+        for current, handled in found:
+            if handled:
+                self._raise_error(
+                    "yield is not allowed inside a handle in a generator",
+                    current,
+                    code="E0328",
+                    help="Move the yield out of the handled computation and its clauses",
+                )
+        return [current for current, _ in found]
 
     def _enter_generator_body(self: Any, node: ASTNode, return_type: SemanticType) -> SemanticType:
         """Push the yield context of a function body; return the type its body is checked against."""
@@ -163,6 +170,8 @@ class GeneratorAnalyzerMixin:
         if self._active_generator_element() is None:
             return
         bindings = node.value if isinstance(node.value, list) else []
+        if self._in_finally or not _yields_below(node.children[len(bindings) + 1 :]):
+            return
         if isinstance(self._node_type(node.children[len(bindings)]), (ArrayType, CollectionType)):
             # The consumer runs between pulls and may change the source: check it like an iterator.
             node.metadata["generator_cursor"] = True

@@ -6,7 +6,7 @@ import pytest
 
 from src.analyzer import SemanticAnalyzer
 from src.lexer import Lexer
-from src.parser import ASTType, Parser
+from src.parser import ASTNode, ASTType, Parser
 from conftest import find_all, find_first
 
 
@@ -250,6 +250,38 @@ def test_loop_over_a_mutable_source_uses_a_checked_cursor() -> None:
 
     loops = find_all(result, ASTType.FOR_STATEMENT)
     assert [loop.metadata.get("generator_cursor", False) for loop in loops] == [True, False]
+
+
+def test_only_loops_that_yield_outside_finally_use_a_checked_cursor() -> None:
+    result = analyze(
+        """
+        fn g(values: list[int32]) -> Iterator[int32]:
+            try:
+                for value in values:
+                    if value > 0:
+                        yield value
+                for value in values:
+                    let show = lambda item: int32 -> int32 => item
+                    print(show(value))
+            finally:
+                for value in values:
+                    print(value)
+        """
+    )
+
+    loops: list[ASTNode] = []
+    pending = list(result["body"])
+    while pending:
+        node = pending.pop(0)
+        if node.type == ASTType.FOR_STATEMENT:
+            loops.append(node)
+        values = node.value if isinstance(node.value, list) else [node.value]
+        pending.extend(child for child in (*node.children, *values) if isinstance(child, ASTNode))
+    assert sorted((loop.token.line, loop.metadata.get("generator_cursor", False)) for loop in loops) == [
+        (4, True),
+        (7, False),
+        (11, False),
+    ]
 
 
 def test_yield_from_checks_the_source_elements() -> None:
