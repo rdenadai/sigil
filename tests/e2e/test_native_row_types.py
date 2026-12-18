@@ -130,3 +130,65 @@ fn main() -> None:
 """,
         "true\nfalse\nfalse\ntrue\n",
     )
+
+
+def test_optional_records_convert_to_optional_rows_and_protocols(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """protocol Named:
+    name: string
+
+record Person:
+    name: string
+    age: int32
+
+fn find(flag: bool) -> Option[Person]:
+    if flag:
+        return Person { name: `Bo`, age: 2 }
+    return None
+
+fn label(value: Option[{ name: string, ... }]) -> string:
+    return value?.name ?? 'none'
+
+fn main() -> None:
+    let o: Option[Person] = Person { name: `Ana`, age: 1 }
+    let r: Option[{ name: string, ... }] = o
+    let n: Option[Named] = o
+    let empty: Option[Person] = None
+    let e: Option[Named] = empty
+    print(r?.name ?? 'none')
+    print(n?.name ?? 'none')
+    print(e?.name ?? 'none')
+    let f: Option[{ name: string, ... }] = find(true)
+    print(f?.name ?? 'none')
+    print(label(o))
+    print(label(find(true)))
+    print(label(find(false)))
+    print(o?.name ?? 'none')
+""",
+        "Ana\nAna\nnone\nBo\nAna\nBo\nnone\nAna\n",
+    )
+
+
+def test_optional_records_widen_to_optional_protocols_in_returns_and_lists(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """protocol Named:
+    name: string
+
+record Person:
+    name: string
+    age: int32
+
+fn widen(value: Option[Person]) -> Option[Named]:
+    return value
+
+fn main() -> None:
+    let o: Option[Person] = Person { name: `Ana`, age: 1 }
+    print(widen(o)?.name ?? 'none')
+    let items: list[Option[Named]] = [o, None]
+    print(len(items))
+    print(o?.name ?? 'none')
+""",
+        "Ana\n2\nAna\n",
+    )
