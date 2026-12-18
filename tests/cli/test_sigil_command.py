@@ -131,7 +131,10 @@ def test_unknown_subcommand_is_an_error(command: str, capsys: pytest.CaptureFixt
     with pytest.raises(SystemExit) as stopped:
         sigil([command])
     assert stopped.value.code == 2
-    assert f"invalid choice: '{command}' (choose from run, build, check, test)" in capsys.readouterr().err
+    error = capsys.readouterr().err
+    # Python 3.13 patch releases differ on quoting the choices, so check the parts.
+    assert f"invalid choice: '{command}'" in error
+    assert all(choice in error for choice in ("run", "build", "check", "test"))
 
 
 def test_sigilc_run_keeps_its_time_limit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
