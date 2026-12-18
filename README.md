@@ -139,6 +139,8 @@ bin/sigilc docs/examples/01-basics/02-variables.sl --optimize --run
 bin/sigilc <file.sl> --check
 ```
 
+It exits 1 when it reports an error, so scripts and CI can use it as a gate.
+
 **JSON diagnostics on stdout (used by the VS Code extension on every
 keystroke):**
 

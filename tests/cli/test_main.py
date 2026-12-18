@@ -312,7 +312,7 @@ def test_check_text_names_imported_file_for_uncoded_error(
     source = tmp_path / "main.sl"
     source.write_text("import library.bad\n")
 
-    assert run_main(monkeypatch, str(source), "--check") == 0
+    assert run_main(monkeypatch, str(source), "--check") == 1
 
     text = capsys.readouterr().err
     assert "Undefined variable 'undefined_name'" in text
@@ -327,7 +327,7 @@ def test_check_text_renders_stable_type_error_code(
 
     rc = run_main(monkeypatch, str(source), "--check")
 
-    assert rc == 0
+    assert rc == 1
     captured = capsys.readouterr()
     assert "error[E0300]: Cannot assign string to int32" in captured.err
     assert "--> bad.sl:2:" in captured.err
@@ -632,7 +632,7 @@ def test_check_text_adds_record_field_note_and_help(
 
     rc = run_main(monkeypatch, str(source), "--check")
 
-    assert rc == 0
+    assert rc == 1
     rendered = capsys.readouterr().err
     assert "error[E0303]: Cannot assign string to int32" in rendered
     assert "= note: Record field 'x' is declared as int32" in rendered
@@ -663,7 +663,7 @@ def test_check_text_adds_super_argument_help(
 
     rc = run_main(monkeypatch, str(source), "--check")
 
-    assert rc == 0
+    assert rc == 1
     rendered = capsys.readouterr().err
     assert "error[E0306]: Missing required super argument 'right'" in rendered
     assert "--> bad.sl:11:" in rendered
@@ -733,7 +733,7 @@ def test_check_text_format_prints_errors_on_stderr(
 
     rc = run_main(monkeypatch, str(source), "--build-dir", str(tmp_path / "build"), "--check")
 
-    assert rc == 0
+    assert rc == 1
     captured = capsys.readouterr()
     assert captured.out == ""
     assert "Error: " in captured.err

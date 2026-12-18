@@ -8,7 +8,7 @@ Two non-codegen modes are also supported:
 
   --check         Stop after semantic analysis. Does not write build artifacts
                   or invoke any LLVM tool. Safe to call on dirty or partial
-                  sources.
+                  sources. Exits 1 when it reports an error.
 
   --format=json   Emit a machine-readable diagnostic envelope on stdout instead
                   of human-readable text. Always used together with --check
@@ -135,8 +135,9 @@ def main():
 
     --check stops after semantic analysis (no codegen, no build artifacts,
     no LLVM tooling). With --format=json, errors are emitted as a structured
-    JSON envelope on stdout; otherwise human-readable text is printed to
-    stderr.
+    JSON envelope on stdout and the exit status is 0; otherwise
+    human-readable text is printed to stderr and the exit status is 1 when
+    there are errors.
 
     Returns:
         0 when analysis succeeds (with or without diagnostics), 1 on
@@ -308,10 +309,11 @@ def main():
 
     if args.check:
         if args.format == "json":
+            # The editor reads the result from the envelope, so a completed check exits 0.
             diagnostics.emit(errors, file=input_file.name, out=sys.stdout)
-        else:
-            sys.stderr.write(diagnostics.render_text(errors, file=input_file.name, source=source_code))
-        return 0
+            return 0
+        sys.stderr.write(diagnostics.render_text(errors, file=input_file.name, source=source_code))
+        return 1 if errors else 0
 
     if errors:
         sys.stderr.write(diagnostics.render_text(errors, file=input_file.name, source=source_code))
