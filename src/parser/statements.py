@@ -429,6 +429,20 @@ class StatementParserMixin(DeclarationStatementParserMixin, MatchParserMixin):
             token=token,
         )
 
+    def _yield_statement(self) -> ASTNode:
+        """Parse `yield value` or `yield from source`; a bare `yield` has no meaning."""
+        token = self._match({TokenKeyword.YIELD})
+        delegated = self._current_token() is not None and self._current_token().type == TokenKeyword.FROM
+        if delegated:
+            self._advance()
+        if not self._has_expression_ahead():
+            raise ParserError("yield requires a value", token.type, token.value, token)
+        return ASTNode(
+            type=ASTType.YIELD_FROM_STATEMENT if delegated else ASTType.YIELD_STATEMENT,
+            children=[self._expression()],
+            token=token,
+        )
+
     def _break_statement(self) -> ASTNode:
         token = self._match({TokenKeyword.BREAK})
         return ASTNode(type=ASTType.BREAK_STATEMENT, token=token)
@@ -624,6 +638,8 @@ class StatementParserMixin(DeclarationStatementParserMixin, MatchParserMixin):
             return self._conditional_statement()
         if token.type == TokenKeyword.RETURN:
             return self._return_statement()
+        if token.type == TokenKeyword.YIELD:
+            return self._yield_statement()
         if token.type == TokenKeyword.BREAK:
             return self._break_statement()
         if token.type == TokenKeyword.CONTINUE:

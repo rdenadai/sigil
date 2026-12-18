@@ -317,7 +317,6 @@ factor = junction_literal
         | heap_expression
         | region_expression
         | async_expression
-        | yield_expression
         | until_expression
         | quote_expression
         | parenthesized_expression
@@ -464,7 +463,10 @@ heap_expression = "to_heap", expression;
 region_expression = "to_region", expression;
 
 async_expression = "await", expression;
-yield_statement = "yield", [ "from", expression | expression ];
+(* `yield` is a statement only and always takes a value. A function whose
+   body contains `yield` or `yield from` is a generator; it declares
+   `Iterator[T]` as its return type. *)
+yield_statement = "yield", [ "from" ], expression;
 
 reload_declaration = "reloadable", function_declaration;
 migration_declaration = "migrate", identifier, colon, block;

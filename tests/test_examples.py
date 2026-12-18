@@ -23,7 +23,6 @@ MODULE_SUPPORT_FILES = {"02-intermediate/app/math.sl"}
 # Map example paths to the reserved tokens currently rejected by the parser.
 RESERVED_FEATURES: dict[str, set[str]] = {
     "04-expert/21-async-await.sl": {"ASYNC", "AWAIT"},
-    "04-expert/21b-generators.sl": {"YIELD"},
     "04-expert/22-regions-and-defer.sl": {"REGION", "DEFER", "ERRDEFER"},
     "04-expert/23-linear-types.sl": {"LINEAR"},
     "04-expert/24-hot-reload.sl": {"LIVE", "RELOADABLE"},
@@ -31,7 +30,9 @@ RESERVED_FEATURES: dict[str, set[str]] = {
 }
 
 # Map example paths to reasons for known gaps after parsing.
-SEMANTIC_FAILURES: dict[str, str] = {}
+SEMANTIC_FAILURES: dict[str, str] = {
+    "04-expert/21b-generators.sl": "the analyzer does not accept yield yet",
+}
 
 CODEGEN_FAILURES: dict[str, str] = {}
 

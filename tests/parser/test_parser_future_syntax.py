@@ -206,17 +206,6 @@ def test_async_and_await(parse: Callable[[str], dict[str, Any]]) -> None:
     assert [node.children[0].value for node in awaits] == ["fetch", "fetch_user"]
 
 
-@future("docs/examples/04-expert/21b-generators.sl: yield and yield from")
-def test_generator_yield_and_delegation(parse: Callable[[str], dict[str, Any]]) -> None:
-    ast = parse(
-        "fn counter(start: int32) -> Iterator[int32]:\n    yield start\n    yield from [start + 1, start + 2]\n"
-    )
-    assert find_first(ast, "YieldStatement") is not None
-    delegation = find_first(ast, "YieldFromStatement")
-    assert delegation is not None
-    assert delegation.children[0].type == ASTType.LIST_LITERAL
-
-
 @future("docs/examples/04-expert/22-regions-and-defer.sl: region allocation and cleanup")
 def test_region_alloc_defer_and_escape(parse: Callable[[str], dict[str, Any]]) -> None:
     ast = parse(
