@@ -30,6 +30,12 @@ guarded one would also classify `4` as odd. `return match` returns the selected
 value. A `match` statement, by contrast, uses the selected arm for its action
 and discards the value.
 
+A number pattern takes the type of the value it is matched against, as a
+literal operand does. An integer such as `0` or `-3` matches any integer or
+float subject, and a float such as `1.5` matches any float subject. The value
+must fit the type: `300` against an `int8` is an error. Range endpoints follow
+the same rule. `byte` subjects need a `byte(...)` value, not a bare literal.
+
 The first four lines of output from
 [`14-match.sl`](../../examples/02-intermediate/14-match.sl) are the results
 above. The same program also matches a tuple: `(1, b)` requires its first item

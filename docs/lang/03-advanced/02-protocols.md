@@ -44,5 +44,9 @@ The complete rules for witness lookup and dynamic dispatch are exercised by
   required members match.
 - Associated types and specialized witnesses are distinct per concrete type;
   see the second corpus example for that case.
+- A collection literal can mix classes when its declared element type is a
+  protocol: `let items: list[Display] = [Box(1), Tag('z')]` checks each class
+  against `Display`. The same holds for sets, map values, arrays, arguments and
+  return values.
 
 [Previous: Records](01-records.md) | [Advanced](README.md) | Next: [Result](03-result.md)

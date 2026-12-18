@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import overload
 
-from src.analyzer.schema import TypeMismatchError
+from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.analyzer.symbols import ClassSymbol, ProtocolSymbol
 from src.analyzer.types import (
     AssociatedType,
@@ -374,6 +374,10 @@ class GenericAnalyzerMixin:
         indices = {name: index for index, name in enumerate(names)}
         position = 0
         result: list[ASTNode] = []
+        # A lambda whose parameter type is a type parameter is visited last, once the other
+        # arguments have bound it, so an unannotated lambda parameter gets the concrete type.
+        hints: dict[str, SemanticType] = {}
+        lambdas: list[tuple[int, ASTNode, SemanticType]] = []
         for argument in node.children:
             if argument.type == ASTType.SPREAD_EXPRESSION:
                 previous = self._expected_expression_type
@@ -396,7 +400,19 @@ class GenericAnalyzerMixin:
             if argument.type != ASTType.NAMED_ARGUMENT:
                 position += 1
             kind = parameters[index] if index is not None and index < len(parameters) else None
+            generic = kind if kind is not None and self._contains_type_parameter(kind) else None  # type: ignore[attr-defined]
+            if generic is not None and value.type == ASTType.LAMBDA_EXPRESSION:
+                lambdas.append((len(result), value, generic))
+                result.append(value)
+                continue
             result.append(self._visit_expecting(value, kind))
+            if generic is not None:
+                try:
+                    self._infer_type_arguments(generic, self._node_type(value), hints, value)  # type: ignore[attr-defined]
+                except SemanticError:
+                    pass
+        for slot, value, generic in lambdas:
+            result[slot] = self._visit_expecting(value, self._substitute_type(generic, hints))  # type: ignore[attr-defined]
         return result
 
     def _contextualize_spread_literals(self, argument, parameters, position):
@@ -455,6 +471,7 @@ class GenericAnalyzerMixin:
                         for child in item.children
                     )
                 )
+                element_type = self._declared_protocol_element(element_type, expected.element, item)  # type: ignore[attr-defined]
                 kind = (
                     ArrayType(element_type, len(item.children))
                     if item.type == ASTType.ARRAY_LITERAL
@@ -475,7 +492,11 @@ class GenericAnalyzerMixin:
                     item,
                     MapType(
                         self._common_elements(tuple(self._node_type(key) for key in keys)),
-                        self._common_elements(tuple(self._node_type(value) for value in entries)),
+                        self._declared_protocol_element(  # type: ignore[attr-defined]
+                            self._common_elements(tuple(self._node_type(value) for value in entries)),
+                            expected.value,
+                            item,
+                        ),
                     ),
                 )
                 continue

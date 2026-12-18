@@ -764,7 +764,7 @@ class ExpressionAnalyzerMixin(
             if param.declared_type is not None
             else (
                 expected_parameters[index]
-                if index < len(expected_parameters)
+                if index < len(expected_parameters) and not param.has_annotation
                 else self._annotation_type(param.value, param.type_name)
             )
             for index, param in enumerate(declaration.params)

@@ -2,11 +2,12 @@ from textwrap import dedent
 
 import pytest
 
+from conftest import find_all, find_first
 from src.analyzer import SemanticAnalyzer
 from src import diagnostics
-from src.analyzer.types import BOOL
+from src.analyzer.types import BOOL, FLOAT32, FLOAT64, INT8, INT64
 from src.lexer import Lexer
-from src.parser import Parser
+from src.parser import ASTType, Parser
 
 
 def analyze(source: str):
@@ -710,4 +711,69 @@ fn main() -> int32:
 def test_analyzer_requires_final_catch_all_for_plain_subjects(arms: str, message: str) -> None:
     with pytest.raises(ExceptionGroup) as error:
         analyze("fn main() -> None:\n    let value = 1\n    let out = match value:\n" + arms + "    print(out)\n")
+    assert any(message in str(item) for item in error.value.exceptions)
+
+
+@pytest.mark.parametrize(
+    ("subject", "kind", "patterns"),
+    [
+        ("int64", INT64, ["0", "-3", "5000000000", "-10..=-5"]),
+        ("int8", INT8, ["-128", "127", "1..=5"]),
+        ("float64", FLOAT64, ["1.0", "-2.5", "3"]),
+        ("float32", FLOAT32, ["1", "-2.5"]),
+    ],
+)
+def test_numeric_literal_pattern_takes_subject_type(subject: str, kind, patterns: list[str]) -> None:
+    # docs/examples/02-intermediate/14-match.sl
+    arms = "".join(f"        {pattern} => 1\n" for pattern in patterns)
+    result = analyze(f"fn classify(value: {subject}) -> int32:\n    return match value:\n{arms}        _ => 0\n")
+
+    match = find_first(result["body"][0], ASTType.MATCH_EXPRESSION)
+    patterns = [arm.children[0] for arm in match.children[1:-1]]
+    endpoints = [child for pattern in patterns if pattern.type == ASTType.RANGE_PATTERN for child in pattern.children]
+    literals = [pattern for pattern in patterns if pattern.type != ASTType.RANGE_PATTERN] + endpoints
+    assert {result["node_types"][id(literal)] for literal in literals} == {kind}
+
+
+def test_numeric_literal_field_pattern_takes_record_field_type() -> None:
+    # docs/examples/02-intermediate/14-match.sl
+    result = analyze("""
+    record R:
+        n: int64
+        f: float64
+
+    fn classify(r: R) -> int32:
+        return match r:
+            R { n: -1, f: 0.5 } => 1
+            R { n: 3 } => 2
+            _ => 0
+    """)
+
+    fields = find_all(result["body"][1], ASTType.STRUCT_PATTERN)
+    types = [result["node_types"][id(field.children[0])] for pattern in fields for field in pattern.children]
+    assert types == [INT64, FLOAT64, INT64]
+
+
+@pytest.mark.parametrize(
+    ("subject", "pattern", "message"),
+    [
+        ("int8", "300", "Value 300 out of range for int8"),
+        ("int8", "-129", "Value -129 out of range for int8"),
+        ("int32", "1.5", "Match pattern type does not match subject"),
+        ("byte", "3", "Match pattern type does not match subject"),
+        ("int64", "1..=2.5", "Match range endpoints must match the integer subject type"),
+    ],
+)
+def test_numeric_literal_pattern_rejects_value_the_subject_cannot_hold(
+    subject: str, pattern: str, message: str
+) -> None:
+    # docs/examples/02-intermediate/14-match.sl
+    with pytest.raises(ExceptionGroup) as error:
+        analyze(f"""
+        fn classify(value: {subject}) -> int32:
+            return match value:
+                {pattern} => 1
+                _ => 0
+        """)
+
     assert any(message in str(item) for item in error.value.exceptions)

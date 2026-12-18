@@ -207,8 +207,8 @@ class PatternAnalyzerMixin(AnalyzerBase):
             if subject_type not in {INT8, INT32, INT64}:
                 self._raise_error("Range pattern requires an integer subject", pattern, TypeMismatchError, code="E0300")
             left, right = pattern.children
-            left_type = self._node_type(self._safe_visit(left))
-            right_type = self._node_type(self._safe_visit(right))
+            left_type = self._pattern_literal_type(left, subject_type)
+            right_type = self._pattern_literal_type(right, subject_type)
             if left_type != subject_type or right_type != subject_type:
                 self._raise_error(
                     "Match range endpoints must match the integer subject type",
@@ -295,11 +295,16 @@ class PatternAnalyzerMixin(AnalyzerBase):
                     field,
                 )
             return struct_bindings
-        literal = self._safe_visit(pattern)
-        literal_type = self._node_type(literal)
+        literal_type = self._pattern_literal_type(pattern, subject_type)
         if literal_type != subject_type and subject_type not in {UnknownType()}:
             self._raise_error("Match pattern type does not match subject", pattern, TypeMismatchError, code="E0300")
         return {}
+
+    def _pattern_literal_type(self, pattern: ASTNode, subject_type: SemanticType) -> SemanticType:
+        """Visit a literal pattern; a numeric literal takes the subject's type as it would as an operand."""
+        self._safe_visit(pattern)
+        self._adopt_operand_type(pattern, subject_type)  # type: ignore[attr-defined]
+        return self._node_type(pattern)
 
     def _add_pattern_binding(
         self,
