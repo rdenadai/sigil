@@ -98,6 +98,17 @@ def test_yield_inside_finally_is_rejected() -> None:
     assert errors(source) == [("E0326", "yield is not allowed inside finally")]
 
 
+def test_return_inside_finally_in_a_generator_is_rejected() -> None:
+    source = """
+        fn g() -> Iterator[int32]:
+            try:
+                yield 1
+            finally:
+                return
+        """
+    assert errors(source) == [(None, "return is not allowed inside finally")]
+
+
 def test_try_body_may_yield() -> None:
     analyze(
         """

@@ -213,3 +213,47 @@ def test_yielded_results_take_the_element_type() -> None:
     )
 
     assert function_body(ir_text, '"sigil__results.generator"').count('call i8 @"sigil_generator_yield"') == 2
+
+
+def test_static_method_generators_yield_wrapped_and_upcast_values() -> None:
+    ir_text = generate(
+        """
+        class Animal:
+            name: string = 'animal'
+
+        class Dog(Animal):
+            name: string = 'dog'
+
+        class Source:
+            static fn maybe() -> Iterator[Option[int32]]:
+                yield 1
+                yield None
+
+            static fn mixed() -> Iterator[Union[int32, string]]:
+                yield 1
+                yield 'two'
+
+            static fn animals() -> Iterator[Animal]:
+                yield Dog()
+                yield Animal()
+
+            static fn flags() -> Iterator[bool]:
+                yield true
+                yield 1 < 2
+
+        fn main() -> Result[None, PipelineError]:
+            for value in Source.maybe():
+                print(value ?? -1)
+            for value in Source.mixed():
+                print(value is int32)
+            for animal in Source.animals():
+                print(animal.name)
+            for flag in Source.flags():
+                print(flag)
+            return Ok(None)
+        """
+    )
+
+    for name in ("maybe", "mixed", "animals", "flags"):
+        body = function_body(ir_text, f'"Source.{name}.generator"')
+        assert body.count('call i8 @"sigil_generator_yield"') == 2
