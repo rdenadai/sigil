@@ -397,3 +397,25 @@ def test_generic_async_functions_infer_through_tasks() -> None:
         "    let n: int32 = await run(fetch(2))\n"
     )
     assert messages(source) == []
+
+
+def test_builtin_spawn_marks_a_test_async() -> None:
+    analysis = analyze(PRELUDE + "test 'spawns':\n    let t = spawn(fetch(1))\n    assert_eq(await t, 1)\n")
+    test = next(node for node in analysis["body"] if node.type == ASTType.TEST_DECLARATION)
+    assert test.children[0].value.is_async is True
+
+
+@pytest.mark.parametrize(
+    "program",
+    [
+        "fn spawn(value: int32) -> int32:\n    return value\n\n"
+        "test 'shadowed spawn':\n    let name = input()\n    assert_eq(spawn(1), 1)\n",
+        "class Job:\n    fn spawn(self) -> int32:\n        return 1\n\n"
+        "test 'method named spawn':\n    let name = input()\n    assert_eq(Job().spawn(), 1)\n",
+    ],
+)
+def test_user_spawn_does_not_make_a_test_async(program: str) -> None:
+    analysis = analyze(program)
+    test = next(node for node in analysis["body"] if node.type == ASTType.TEST_DECLARATION)
+    assert test.children[0].value.is_async is False
+    assert analysis["uses_async"] is False

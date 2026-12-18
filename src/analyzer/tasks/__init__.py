@@ -201,9 +201,14 @@ class TaskAnalyzerMixin:
         return node
 
     def _mark_async_test(self: Any, function: ASTNode) -> None:
-        """A test body that awaits or spawns runs under the executor, like async main."""
+        """A test body that awaits or calls builtin `spawn` runs under the executor, like async main."""
+        spawn = self.current_scope.lookup("spawn")
+        builtin_spawn = isinstance(spawn, FunctionSymbol) and spawn.is_builtin
         if any(
-            node.type == ASTType.AWAIT_EXPRESSION or node.type == ASTType.CALL_EXPRESSION and node.value == "spawn"
+            node.type == ASTType.AWAIT_EXPRESSION
+            or builtin_spawn
+            and node.type == ASTType.CALL_EXPRESSION
+            and node.value == "spawn"
             for node in _lexical_nodes(function.children)
         ):
             function.value.is_async = True
@@ -226,11 +231,19 @@ def contains_task(semantic_type: SemanticType) -> bool:
 
 
 def _lexical_nodes(nodes: Iterable[Any]) -> Iterator[ASTNode]:
-    """Yield the nodes of a body, without entering nested functions or lambdas."""
+    """Yield the nodes of a body, without entering nested functions or lambdas, nor method calls."""
     pending = list(nodes)
     while pending:
         node = pending.pop()
         if not isinstance(node, ASTNode) or node.type in {ASTType.FUNCTION_DECLARATION, ASTType.LAMBDA_EXPRESSION}:
+            continue
+        if node.type == ASTType.CLASS_MEMBER_ACCESS:
+            # `obj.spawn()` names a method, not the builtin: keep only its arguments.
+            pending.extend(
+                argument
+                for member in node.children
+                for argument in (member.children if member.type == ASTType.CALL_EXPRESSION else (member,))
+            )
             continue
         yield node
         pending.extend(node.children)
