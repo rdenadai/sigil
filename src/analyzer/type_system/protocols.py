@@ -125,6 +125,64 @@ class ProtocolConformanceMixin:
                 code=error_code,
                 help=f"Provide a type that satisfies protocol '{protocol_type.name}'",
             )
+        bindings, inferred_bindings, concrete_bindings = self._class_protocol_bindings(
+            protocol_type,
+            protocol_symbol,
+            class_symbol,
+            value_type,
+            node,
+            protocol_arguments,
+            associated_bindings,
+            error_code=error_code,
+        )
+        implementation_bindings = {
+            name: inferred_bindings.get(name, value)
+            for name in protocol_symbol.associated_types
+            if (value := concrete_bindings.get(name)) is not None
+        }
+        implementation = (
+            GenericType(protocol_symbol.type, protocol_arguments, tuple(implementation_bindings.items()))
+            if protocol_arguments or implementation_bindings
+            else protocol_symbol.type
+        )
+        existing = class_symbol.protocol_implementations.get(protocol_symbol.name)
+        if existing is not None and not isinstance(value_type, GenericType) and existing != implementation:
+            self._raise_error(
+                f"Class '{class_symbol.name}' has conflicting associated type bindings for protocol "
+                f"'{protocol_symbol.name}'",
+                node,
+                code=error_code,
+            )
+        self._validate_protocol_fields(
+            protocol_type, protocol_symbol, class_symbol, value_type, concrete_bindings, node, error_code
+        )
+        self._validate_protocol_methods(
+            protocol_type, protocol_symbol, class_symbol, value_type, bindings, concrete_bindings, node, error_code
+        )
+        if not isinstance(value_type, GenericType) or existing is None:
+            class_symbol.protocol_implementations[protocol_symbol.name] = implementation
+        if isinstance(value_type, GenericType):
+            class_symbol.protocol_specializations.setdefault(protocol_symbol.name, {})[value_type.arguments] = (
+                GenericType(
+                    protocol_symbol.type,
+                    protocol_arguments,
+                    tuple((name, concrete_bindings[name]) for name in protocol_symbol.associated_types),
+                )
+            )
+
+    def _class_protocol_bindings(
+        self: Any,
+        protocol_type: ProtocolType,
+        protocol_symbol: ProtocolSymbol,
+        class_symbol: ClassSymbol,
+        value_type: SemanticType,
+        node: ASTNode | None,
+        protocol_arguments: tuple[SemanticType, ...],
+        associated_bindings: dict[str, SemanticType] | None,
+        *,
+        error_code: str,
+    ) -> tuple[dict[str, SemanticType], dict[str, SemanticType], dict[str, SemanticType]]:
+        """Bind protocol parameters, Self and associated types; return declared, inferred and concrete bindings."""
         bindings = dict(zip(protocol_symbol.type_parameters, protocol_arguments, strict=True))
         if associated_bindings:
             bindings.update(associated_bindings)
@@ -159,63 +217,44 @@ class ProtocolConformanceMixin:
                 node,
                 code=error_code,
             )
-        implementation_bindings = {
-            name: inferred_bindings.get(name, value)
-            for name in protocol_symbol.associated_types
-            if (value := concrete_bindings.get(name)) is not None
-        }
-        implementation = (
-            GenericType(protocol_symbol.type, protocol_arguments, tuple(implementation_bindings.items()))
-            if protocol_arguments or implementation_bindings
-            else protocol_symbol.type
-        )
-        existing = class_symbol.protocol_implementations.get(protocol_symbol.name)
-        if existing is not None and not isinstance(value_type, GenericType) and existing != implementation:
-            self._raise_error(
-                f"Class '{class_symbol.name}' has conflicting associated type bindings for protocol "
-                f"'{protocol_symbol.name}'",
-                node,
-                code=error_code,
+        return bindings, inferred_bindings, concrete_bindings
+
+    def _protocol_member_owner(
+        self: Any,
+        protocol_type: ProtocolType,
+        class_symbol: ClassSymbol,
+        kind: str,
+        name: str,
+        node: ASTNode | None,
+        error_code: str,
+    ) -> tuple[str, ClassSymbol]:
+        """Find the first class in the MRO that declares the protocol member, or raise if none does."""
+        members = "attributes" if kind == "field" else "methods"
+        for owner_name in (class_symbol.name,) + class_symbol.mro[1:]:
+            owner = (
+                class_symbol
+                if owner_name == class_symbol.name
+                else self.current_scope.lookup(owner_name) or class_symbol.base_symbols.get(owner_name)
             )
+            if isinstance(owner, ClassSymbol) and name in getattr(owner, members):
+                return owner_name, owner
+        return self._raise_error(f"Protocol '{protocol_type.name}' requires {kind} '{name}'", node, code=error_code)
+
+    def _validate_protocol_fields(
+        self: Any,
+        protocol_type: ProtocolType,
+        protocol_symbol: ProtocolSymbol,
+        class_symbol: ClassSymbol,
+        value_type: SemanticType,
+        concrete_bindings: dict[str, SemanticType],
+        node: ASTNode | None,
+        error_code: str,
+    ) -> None:
         for name, field in protocol_symbol.attributes.items():
-            actual = next(
-                (
-                    owner.attributes[name]
-                    for owner_name in (class_symbol.name,) + class_symbol.mro[1:]
-                    if isinstance(
-                        owner := (
-                            class_symbol
-                            if owner_name == class_symbol.name
-                            else self.current_scope.lookup(owner_name) or class_symbol.base_symbols.get(owner_name)
-                        ),
-                        ClassSymbol,
-                    )
-                    and name in owner.attributes
-                ),
-                None,
+            owner_name, owner = self._protocol_member_owner(
+                protocol_type, class_symbol, "field", name, node, error_code
             )
-            if actual is None:
-                self._raise_error(
-                    f"Protocol '{protocol_type.name}' requires field '{name}'",
-                    node,
-                    code=error_code,
-                )
-            owner_name = next(
-                (
-                    owner_name
-                    for owner_name in (class_symbol.name,) + class_symbol.mro[1:]
-                    if isinstance(
-                        owner := (
-                            class_symbol
-                            if owner_name == class_symbol.name
-                            else self.current_scope.lookup(owner_name) or class_symbol.base_symbols.get(owner_name)
-                        ),
-                        ClassSymbol,
-                    )
-                    and name in owner.attributes
-                ),
-                class_symbol.name,
-            )
+            actual = owner.attributes[name]
             actual_type = self._substitute_type(
                 actual.type, self._base_type_bindings(class_symbol, owner_name, value_type)
             )
@@ -227,42 +266,24 @@ class ProtocolConformanceMixin:
                 self._raise_error(
                     f"Protocol '{protocol_type.name}' field '{name}' must be mutable", node, code=error_code
                 )
+
+    def _validate_protocol_methods(
+        self: Any,
+        protocol_type: ProtocolType,
+        protocol_symbol: ProtocolSymbol,
+        class_symbol: ClassSymbol,
+        value_type: SemanticType,
+        bindings: dict[str, SemanticType],
+        concrete_bindings: dict[str, SemanticType],
+        node: ASTNode | None,
+        error_code: str,
+    ) -> None:
         for name, method in protocol_symbol.methods.items():
-            actual = next(
-                (
-                    owner.methods[name]
-                    for owner_name in (class_symbol.name,) + class_symbol.mro[1:]
-                    if isinstance(
-                        owner := (
-                            class_symbol
-                            if owner_name == class_symbol.name
-                            else self.current_scope.lookup(owner_name) or class_symbol.base_symbols.get(owner_name)
-                        ),
-                        ClassSymbol,
-                    )
-                    and name in owner.methods
-                ),
-                None,
+            owner_name, owner = self._protocol_member_owner(
+                protocol_type, class_symbol, "method", name, node, error_code
             )
-            if actual is None:
-                self._raise_error(f"Protocol '{protocol_type.name}' requires method '{name}'", node, code=error_code)
+            actual = owner.methods[name]
             expected = self._substitute_protocol_type(method.type, concrete_bindings)
-            owner_name = next(
-                (
-                    owner_name
-                    for owner_name in (class_symbol.name,) + class_symbol.mro[1:]
-                    if isinstance(
-                        owner := (
-                            class_symbol
-                            if owner_name == class_symbol.name
-                            else self.current_scope.lookup(owner_name) or class_symbol.base_symbols.get(owner_name)
-                        ),
-                        ClassSymbol,
-                    )
-                    and name in owner.methods
-                ),
-                class_symbol.name,
-            )
             actual_signature = self._substitute_type(
                 actual.type, self._base_type_bindings(class_symbol, owner_name, value_type)
             )
@@ -290,16 +311,6 @@ class ProtocolConformanceMixin:
                     node,
                     code=error_code,
                 )
-        if not isinstance(value_type, GenericType) or existing is None:
-            class_symbol.protocol_implementations[protocol_symbol.name] = implementation
-        if isinstance(value_type, GenericType):
-            class_symbol.protocol_specializations.setdefault(protocol_symbol.name, {})[value_type.arguments] = (
-                GenericType(
-                    protocol_symbol.type,
-                    protocol_arguments,
-                    tuple((name, concrete_bindings[name]) for name in protocol_symbol.associated_types),
-                )
-            )
 
     def _validate_record_protocol_conformance(
         self: Any,
