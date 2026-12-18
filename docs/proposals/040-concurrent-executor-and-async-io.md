@@ -323,7 +323,12 @@ the runtime call it; it is never exposed through FFI. It has three layers:
   `__sanitizer_start_switch_fiber` and `__sanitizer_finish_switch_fiber`.
   Functions: `sigil_fiber_new(entry, argument)`, `sigil_fiber_resume`,
   `sigil_fiber_suspend`, `sigil_fiber_current`, `sigil_fiber_is_finished`,
-  `sigil_fiber_free`. Resuming a running fiber traps.
+  `sigil_fiber_free`. Resuming a running fiber traps. A new fiber starts with
+  the default floating-point control state (MXCSR and the x87 control word on
+  x86-64), not its creator's, and keeps its own across switches. x86-64 CET
+  shadow stacks are not supported by the custom switch. Linked Sigil programs
+  never enable them: the llc object carries no SHSTK property, so the
+  executable does not either.
 - `src/runtime/tasks/executor.c` (`tasks.h`): the scheduler core. It does not
   include `uv.h`. Tasks are refcounted with plain counts and have the states
   cold, ready, running, waiting, done, and cancelled. A result is an opaque
@@ -341,7 +346,10 @@ the runtime call it; it is never exposed through FFI. It has three layers:
 - `src/runtime/tasks/uv_backend.c`: the libuv wait backend, compiled and
   linked only into async programs. It registers itself with the executor on
   first use. `sigil_task_sleep(milliseconds)` returns a cold native Task that
-  completes on a libuv timer; cancelling it stops the timer.
+  completes on a libuv timer; cancelling it stops the timer. The std layer
+  validates the duration and returns `Err(invalid_argument)` for negative
+  values; the runtime takes any `uint64` and sleeps almost forever on huge
+  ones.
 
 ## Implementation sequence
 

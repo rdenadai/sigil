@@ -8,7 +8,13 @@
  * page, committed lazily by the OS). `resume` switches from the running context
  * into a fiber; `suspend` switches from the running fiber back to the context
  * that resumed it. Single thread: a fiber is always resumed on the thread that
- * created it. */
+ * created it.
+ *
+ * A new fiber starts with the default floating-point control state (MXCSR 0x1F80
+ * and x87 control word 0x037F on x86-64), not its creator's; each fiber then keeps
+ * its own across switches. x86-64 CET shadow stacks are not supported by the custom
+ * switch. Linked Sigil programs never enable them: the llc object carries no SHSTK
+ * property, so the linker drops it from the executable. */
 
 #include <stddef.h>
 #include <stdint.h>

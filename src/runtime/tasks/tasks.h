@@ -79,7 +79,8 @@ void sigil_task_set_wait_backend(void (*poll)(uint8_t block), void (*shutdown)(v
 
 /* libuv backend (uv_backend.c, linked only into async programs). */
 struct uv_loop_s *sigil_uv_loop(void);
-/* A cold native Task that completes with a NULL result after `milliseconds`. */
+/* A cold native Task that completes with a NULL result after `milliseconds`. The std layer
+ * validates the duration: values near UINT64_MAX sleep almost forever. */
 sigil_task *sigil_task_sleep(uint64_t milliseconds);
 
 #endif
