@@ -214,6 +214,17 @@ async code stops with "async code generation is not implemented yet
 test blocks are recorded by the analyzer but cannot run yet. `yield` is
 specified separately by SEP-041.
 
+These runtime parts wait for async code generation and the Task runtime:
+
+- stackful Tasks with one guarded C stack each, the context switch, and its
+  ASan fiber annotations (Runtime model);
+- dynamic handle scopes for spawned Tasks, and the rule that only
+  `async main` and `handle` join children;
+- `cancel` on a completed Task as a no-op, and delivery of cancellation only
+  at the next `await`;
+- the `deadlock: all tasks are waiting` abort;
+- the internal Task ABI, which is never exposed through FFI.
+
 ## Edge cases
 
 - `await` requires an expression and is not a standalone declaration modifier.
