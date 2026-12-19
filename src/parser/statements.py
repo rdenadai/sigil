@@ -157,20 +157,20 @@ class StatementParserMixin(DeclarationStatementParserMixin, ExternParserMixin, M
             self._advance()
         return body
 
-    def _get_wrapped_params(self, *, allow_self: bool = False, allow_variadic: bool = False) -> list[ASTTypeValue]:
+    def _get_wrapped_params(self, *, allow_self: bool = False) -> list[ASTTypeValue]:
         """Parses a comma-separated parameter list (name[: type][= default]).
 
         ``self`` is accepted only when the caller identifies an instance
-        method. With ``allow_variadic`` a trailing ``...`` ends the list; the
-        caller reads it from ``self._variadic_parameters``. Callers check for
-        an empty parameter list before calling.
+        method. Callers check for an empty parameter list before calling.
         """
+        return self._parse_params(allow_self=allow_self, allow_variadic=False)[0]
+
+    def _parse_params(self, *, allow_self: bool, allow_variadic: bool) -> tuple[list[ASTTypeValue], bool]:
+        """Parse a parameter list; with ``allow_variadic`` a trailing ``...`` ends it and the flag is True."""
         params: list[ASTTypeValue] = []
-        self._variadic_parameters = False
         while True:
             if allow_variadic and params and self._accept({TokenLiteral.ELLIPSIS}):
-                self._variadic_parameters = True
-                break
+                return params, True
             accepted_names = {TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER}
             if allow_self:
                 accepted_names.add(TokenKeyword.SELF)
@@ -207,7 +207,7 @@ class StatementParserMixin(DeclarationStatementParserMixin, ExternParserMixin, M
                 self._match({TokenDelimiter.COMMA})
             else:
                 break
-        return params
+        return params, False
 
     def _conditional_statement(self) -> ASTNode:
         """Parses if, match, loop, and for statements.
@@ -372,11 +372,10 @@ class StatementParserMixin(DeclarationStatementParserMixin, ExternParserMixin, M
 
         self._match({TokenDelimiter.LPAREN})
 
-        params = []
+        params: list[ASTTypeValue] = []
         variadic = False
         if (token := self._current_token()) and token.type != TokenDelimiter.RPAREN:
-            params = self._get_wrapped_params(allow_self=allow_self, allow_variadic=extern)
-            variadic = self._variadic_parameters
+            params, variadic = self._parse_params(allow_self=allow_self, allow_variadic=extern)
 
         self._match({TokenDelimiter.RPAREN})
 
