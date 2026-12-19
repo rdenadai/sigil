@@ -18,6 +18,7 @@ from src.analyzer.types import (
     TypeParameterType,
     substitute_type,
 )
+from src.analyzer.generators import GENERATOR_BODY_RESULT
 from src.parser.schema import ASTNode, ASTType
 
 
@@ -1127,6 +1128,10 @@ class ClassCodegenMixin:
             finally:
                 self._type_substitutions = previous_substitutions
                 self._method_owner_index = previous_owner_index
+        public = function
+        element = self._generator_element(node, substitutions)  # type: ignore[attr-defined]
+        if element is not None:
+            function = self._generator_body(public, element)  # type: ignore[attr-defined]
         self._builder = ir.IRBuilder(function.append_basic_block("entry"))
         self._locals = {}
         self._local_semantic_types = {}
@@ -1138,7 +1143,11 @@ class ClassCodegenMixin:
         self._closure_locals = {}
         self._loop_targets = []
         self._is_constructor = is_constructor
-        self.__dict__["_current_return_type"] = self._substitute_type(symbol.type.returns, substitutions or {})
+        self.__dict__["_current_return_type"] = (
+            GENERATOR_BODY_RESULT
+            if element is not None
+            else self._substitute_type(symbol.type.returns, substitutions or {})
+        )
         layout_source = self._class_source_name(layout_name)
         layout_mro = self._analysis["symbols"][layout_source].mro
         self._method_owner_index = layout_mro.index(class_name.split(".", 1)[0])
@@ -1214,7 +1223,16 @@ class ClassCodegenMixin:
         finally:
             self._type_substitutions = previous_substitutions
             self.__dict__["_current_effect_signature"] = previous_effect_signature
-        if not emitted_return:
+        if element is not None:
+            self._finish_generator(  # type: ignore[attr-defined]
+                public,
+                function,
+                [*([] if is_static else [ClassType(class_name)]), *method_types],
+                emitted_return=emitted_return,
+                token=node.token,
+                function_name=f"{class_name}.{declaration.name}",
+            )
+        elif not emitted_return:
             if is_constructor:
                 self._release_lists()
                 self._builder.ret(self._builder.load(self._locals["self"], name="implicit_self"))

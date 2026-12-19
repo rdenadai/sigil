@@ -60,13 +60,19 @@ RUNTIME_SOURCES = (
 )
 
 
+# The stackful fibers shared by async Tasks and generators.
+FIBER_RUNTIME_SOURCES = ("fiber/fiber.c",)
+
 # C runtime files linked, with libuv, only into programs that request the async runtime.
 # They live in subfolders, so ordinary programs and the top-level source list never see them.
 ASYNC_RUNTIME_SOURCES = (
-    "fiber/fiber.c",
+    *FIBER_RUNTIME_SOURCES,
     "tasks/executor.c",
     "tasks/uv_backend.c",
 )
+
+# C runtime files linked only into programs that define a generator.
+GENERATOR_RUNTIME_SOURCES = (*FIBER_RUNTIME_SOURCES, "fiber/generator.c")
 
 
 def runtime_inputs() -> list[str]:
@@ -79,6 +85,12 @@ def async_runtime_inputs() -> list[str]:
     """Return the C sources of the async runtime; tests can supply prebuilt objects instead."""
     runtime_dir = Path(__file__).with_name("runtime")
     return [str(runtime_dir / source) for source in ASYNC_RUNTIME_SOURCES]
+
+
+def generator_runtime_inputs() -> list[str]:
+    """Return the C sources of the generator runtime; tests can supply prebuilt objects instead."""
+    runtime_dir = Path(__file__).with_name("runtime")
+    return [str(runtime_dir / source) for source in GENERATOR_RUNTIME_SOURCES]
 
 
 def c_compiler() -> str:
@@ -121,11 +133,18 @@ def run_command(
 
 
 def link_program(
-    obj_path: Path, exec_path: Path, build_dir: Path, link: LinkOptions, *, async_runtime: bool = False
+    obj_path: Path,
+    exec_path: Path,
+    build_dir: Path,
+    link: LinkOptions,
+    *,
+    async_runtime: bool = False,
+    generators: bool = False,
 ) -> bool:
     """Link a program object with the C runtime; print the problem and return False when the runtime is not ready.
 
-    `async_runtime` adds the async runtime sources and libuv; other programs link as before.
+    `async_runtime` adds the async runtime sources and libuv; `generators` adds the generator runtime.
+    Other programs link as before.
     """
     from src.runtime_build import cached_runtime_inputs
 
@@ -136,6 +155,10 @@ def link_program(
         cflags, libuv = libuv_flags(compiler)
         inputs += async_runtime_inputs()
         link = link.extended(libuv)
+    if generators:
+        inputs += generator_runtime_inputs()
+    # Async Tasks and generators share the fiber runtime: link each source once.
+    inputs = list(dict.fromkeys(inputs))
     try:
         runtime_objects = cached_runtime_inputs(inputs, build_dir, compiler, run_command, cflags=cflags)
     except OSError as error:
@@ -419,7 +442,8 @@ def run_pipeline(args: Namespace) -> int:
         output_ll = opt_ll_path
 
     run_command(["llc", str(output_ll), "-filetype=obj", "-o", str(obj_path)], timeout=60)
-    if not link_program(obj_path, exec_path, build_dir, link_options(args)):
+    uses_generators = any(module.get("uses_generators") for module in module_analyses.values())
+    if not link_program(obj_path, exec_path, build_dir, link_options(args), generators=uses_generators):
         return 1
 
     if args.run:
