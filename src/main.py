@@ -10,9 +10,9 @@ Two non-codegen modes are also supported:
                   or invoke any LLVM tool. Safe to call on dirty or partial
                   sources. Exits 1 when it reports an error.
 
-  --format=json   Emit a machine-readable diagnostic envelope on stdout instead
-                  of human-readable text. Always used together with --check
-                  by the VS Code extension.
+  --format=json   Emit a machine-readable envelope on stdout instead of
+                  human-readable text: diagnostics with --check (always used
+                  by the VS Code extension), test results with --test.
 
   --test          Compile the tests of a file, or of every test file under a
                   directory, and run each test in its own process. See
@@ -185,7 +185,7 @@ def build_parser() -> ArgumentParser:
         "--format",
         choices=["text", "json"],
         default="text",
-        help="Diagnostic output format. json requires --check.",
+        help="Output format. json requires --check or --test.",
     )
     parser.add_argument(
         "--verbose", action="store_true", help="Print tokens, AST, analyzer result, and LLVM IR to stdout"
@@ -196,6 +196,7 @@ def build_parser() -> ArgumentParser:
     )
     parser.add_argument("--filter", help="With --test, run only the tests whose name contains this text")
     parser.add_argument("--no-capture", action="store_true", help="With --test, show the output of passing tests")
+    parser.add_argument("--fail-fast", action="store_true", help="With --test, stop after the first failing test")
     add_link_arguments(parser)
     return parser
 
@@ -221,8 +222,8 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
 
     if args.test:
-        if args.check or args.run or args.format == "json":
-            print("Error: --test cannot be combined with --check, --run, or --format=json", file=sys.stderr)
+        if args.check or args.run:
+            print("Error: --test cannot be combined with --check or --run", file=sys.stderr)
             return 1
         from src.test_runner import run_tests
 
@@ -233,13 +234,15 @@ def main(argv: list[str] | None = None) -> int:
             capture=not args.no_capture,
             optimize=args.optimize,
             link=link_options(args),
+            fail_fast=args.fail_fast,
+            json_output=args.format == "json",
         )
-    if args.filter is not None or args.no_capture:
-        print("Error: --filter and --no-capture require --test", file=sys.stderr)
+    if args.filter is not None or args.no_capture or args.fail_fast:
+        print("Error: --filter, --no-capture, and --fail-fast require --test", file=sys.stderr)
         return 1
 
     if args.format == "json" and not args.check:
-        print("Error: --format=json requires --check", file=sys.stderr)
+        print("Error: --format=json requires --check or --test", file=sys.stderr)
         return 1
     return run_pipeline(args)
 

@@ -127,6 +127,11 @@ def build_diagnostic(exc: BaseException, default_file: str) -> dict[str, Any]:
     }
 
 
+def build_diagnostics(exceptions: list[BaseException], file: str) -> list[dict[str, Any]]:
+    """Return one diagnostic object per exception, exception groups flattened."""
+    return [build_diagnostic(sub, file) for exc in exceptions for sub in _flatten(exc)]
+
+
 def render_text(exceptions: list[BaseException], file: str, source: str | None = None) -> str:
     """Render diagnostics for humans while preserving legacy output for uncoded errors."""
     rendered: list[str] = []
@@ -188,15 +193,10 @@ def emit(
     ``sys.stdout`` (e.g. ``capsys``) still capture the output.
     """
     target = sys.stdout if out is None else out
-    diagnostics: list[dict[str, Any]] = []
-    for exc in exceptions:
-        for sub in _flatten(exc):
-            diagnostics.append(build_diagnostic(sub, file))
-
     payload = {
         "schema": SCHEMA_VERSION,
         "file": file,
-        "diagnostics": diagnostics,
+        "diagnostics": build_diagnostics(exceptions, file),
     }
     target.write(json.dumps(payload, indent=2))
     target.write("\n")
