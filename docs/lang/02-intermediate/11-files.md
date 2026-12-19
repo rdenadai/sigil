@@ -92,7 +92,16 @@ fn count(path: string) -> Result[int32, IoError]:
 
 `file.lines()` feeds lazy pipelines. A failure inside one is a `PipelineError`,
 so a `for` loop over it belongs in a function that returns
-`Result[_, PipelineError]`.
+`Result[_, PipelineError]`. Open the file
+outside it, with `from std.fs import File` for the type:
+
+```sigil
+fn longest(file: File) -> Result[int32, PipelineError]:
+    let size = 0
+    for line in file.lines():
+        size := len(line) > size ? len(line) : size
+    return Ok(size)
+```
 
 ## Buffers and standard streams
 

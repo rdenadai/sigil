@@ -93,7 +93,7 @@ file, whose name starts with `.sigil-`.
   back must not damage it silently. For a lenient read, pass the result of
   `fs.read_bytes` to `io.decode_utf8`.
 - Newlines are never translated. `write_text` writes exactly the text given.
-- `read_lines` splits at `\n` and drops a `\r` before it, as `input()` does.
+- `read_lines` splits at `\n` and drops a `\r` before it.
   A final line without a newline counts. An empty file has no lines.
 - A byte order mark is ordinary content.
 
@@ -135,7 +135,7 @@ method that the file was not opened for, such as `write` after `fs.open`, is
 
 `seek` takes only an absolute position. The end is `try file.size()`.
 Seeking past the end is allowed; a later write fills the gap with zeros.
-`seek`, `position`, `size` and `truncate` on a pipe or a terminal are
+`seek`, `position`, `size`, `truncate` and `sync` on a pipe or a terminal are
 `Err(invalid_argument)`.
 
 ### Buffering and closing
@@ -322,9 +322,11 @@ call through `Reader` or `Writer` cannot, because the protocol has the effect.
 | `io.stdout()` | a `File` that writes; shares its buffer with `print` |
 | `io.stderr()` | a `File` that writes without buffering |
 
-Closing one of them, or dropping its last copy, flushes it and leaves the
-descriptor open. `io.stdin()` and `io.read_line()` have separate buffers, as
-SEP-040 says of `input()`.
+Closing one of them flushes it and leaves the descriptor open. Dropping it does
+nothing: `io.stdout().write('x')` stays in the buffer that `print` uses, which
+is written when it is full, when it is flushed, and when the program ends.
+`io.stdin()` and `io.read_line()` have separate buffers, as SEP-040 says of
+`input()`.
 
 ## Errors
 
@@ -341,7 +343,9 @@ SEP-040 says of `input()`.
 `io.read_file` and `io.write_file` use the same codes: a directory is
 `is_directory` there too, in place of the `invalid_argument` of SEP-040. Other
 non-regular files stay `invalid_argument` for them. The synchronous functions
-accept devices and pipes, since they may wait.
+accept devices and pipes, since they may wait. Writing to a named pipe whose
+reader has gone is `io_failure`. On standard output it ends the program, as it
+does for `print` and for most programs in a shell pipeline.
 
 `message` names the operation and the path:
 `read_text 'notes.txt': No such file or directory`.
@@ -359,7 +363,8 @@ async `main`.
   and its natives are private entries of the SEP-042 table, so only the standard
   modules can make one.
 - An open file is a C stream, so `print`, `input()`, and the files of the
-  standard streams share their buffers.
+  standard streams share their buffers. A pipe or a terminal opened with `edit`
+  gets two, one for each direction.
 - What Sigil code can express at a fair cost stays in Sigil: `walk`, `glob`, and
   all of `std.path`. `read_lines` is native, because it checks and splits the
   file in one pass. `copy` is native, because it compares the open files and

@@ -6,6 +6,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <signal.h>
 #include <stdio.h>
 #include <sys/stat.h>
 #include <time.h>
@@ -197,7 +198,7 @@ void sigil_fs_read_lines(const sigil_string *path, const sigil_type_ops *string_
         const uint8_t *feed = memchr(line, '\n', file.length - start);
         size_t length = feed != NULL ? (size_t)(feed - line) : file.length - start;
         size_t next = start + length + 1;
-        if (length > 0 && line[length - 1] == '\r') --length;
+        if (feed != NULL && length > 0 && line[length - 1] == '\r') --length;
         uint64_t bad_offset;
         sigil_string *decoded = sigil_string_from_utf8(line, length, &bad_offset);
         if (decoded == NULL) {
@@ -234,13 +235,23 @@ static int close_written(int descriptor, int error) {
     return close(descriptor) != 0 && error == 0 && errno != EINTR ? errno : error;
 }
 
+/* Let a write to a pipe that nobody reads any more return an error instead of ending the program. */
+static void expect_broken_pipe(int descriptor) {
+    struct stat details;
+    struct sigaction action;
+    if (fstat(descriptor, &details) != 0 || !S_ISFIFO(details.st_mode)) return;
+    if (sigaction(SIGPIPE, NULL, &action) == 0 && action.sa_handler == SIG_DFL) signal(SIGPIPE, SIG_IGN);
+}
+
 static int write_contents(const sigil_string *path, int flags, const uint8_t *bytes, size_t length) {
     char *name = system_path(path);
     if (name == NULL) return EINVAL;
     int descriptor = open_retrying(name, O_WRONLY | O_CREAT | flags);
     int error = descriptor < 0 ? errno : 0;
     free(name);
-    return error != 0 ? error : close_written(descriptor, sigil_file_write_all(descriptor, NULL, bytes, length));
+    if (error != 0) return error;
+    expect_broken_pipe(descriptor);
+    return close_written(descriptor, sigil_file_write_all(descriptor, NULL, bytes, length));
 }
 
 /* Create a file that did not exist in `directory`, which ends in a slash or is empty.
@@ -347,6 +358,7 @@ static int copy_contents(int source, int target, const struct stat *from) {
     if (S_ISREG(to.st_mode)) {
         if (fchmod(target, from->st_mode & 0777) != 0 || ftruncate(target, 0) != 0) return errno;
     }
+    expect_broken_pipe(target);
     enum { CHUNK = 1 << 18 };
     uint8_t *bytes = allocate(CHUNK);
     int error = 0;
@@ -426,6 +438,7 @@ void sigil_fs_open_file(const sigil_string *path, int32_t how, file_result *resu
         result->error = sigil_file_system_error(error, chosen->operation, path);
         return;
     }
+    if (chosen->access & FILE_WRITES) expect_broken_pipe(descriptor);
     /* Report the position where an append will write. A pipe has none. */
     if (chosen->flags & O_APPEND) fseeko(stream, 0, SEEK_END);
     result->ok = 1;
