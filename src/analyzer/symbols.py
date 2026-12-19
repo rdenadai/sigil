@@ -80,6 +80,8 @@ class FunctionSymbol(Symbol):
     is_builtin: bool = False
     is_pub: bool = False
     native_intrinsic: str | None = field(default=None, kw_only=True)
+    # A native that only the Sigil file of its own std module can call.
+    is_private_native: bool = field(default=False, kw_only=True)
     c_function: CFunction | None = field(default=None, kw_only=True)
 
 

@@ -52,6 +52,7 @@ typedef struct {
 sigil_string *sigil_string_new(const uint8_t *bytes, uint64_t byte_length, uint64_t scalar_length);
 sigil_string *sigil_string_new_static(const uint8_t *bytes, uint64_t byte_length, uint64_t scalar_length);
 sigil_string *sigil_string_from_input(const uint8_t *bytes, uint64_t byte_length);
+sigil_string *sigil_string_from_utf8(const uint8_t *bytes, uint64_t byte_length, uint64_t *bad_offset);
 sigil_string *sigil_string_from_scalar(uint32_t scalar);
 uint8_t sigil_string_to_scalar(const sigil_string *value, uint32_t *scalar);
 void sigil_string_retain(sigil_string *value);

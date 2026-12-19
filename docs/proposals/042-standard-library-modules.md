@@ -95,7 +95,7 @@ is not searched because 'std' is reserved
 For any other unknown name, the error lists the modules that exist:
 
 ```text
-Error: SemanticError: unknown standard module 'std.maths'; available: std.io, std.math, std.net
+Error: SemanticError: unknown standard module 'std.maths'; available: std.fs, std.io, std.math, std.net
 ```
 
 `std` is reserved only as the first part of a module path. `app.std.tools`,
@@ -123,7 +123,9 @@ Each module is one file under `src/std/`, shipped with the compiler:
 ```text
 src/std/
   math.sl        std.math
-  io.sl          std.io     (SEP-040)
+  io.sl          std.io     (SEP-040, SEP-056)
+  fs.sl          std.fs     (SEP-056)
+  path.sl        std.path   (SEP-056)
   net.sl         std.net    (SEP-040)
   process.sl     std.process  (SEP-044)
   shared.sl      std.shared   (SEP-044)
@@ -391,8 +393,9 @@ SEP-040 owns these modules. This SEP gives them:
 
 `std.io` ships with `sleep`, `read_line`, `decode_utf8`, `encode_utf8`, and
 `IoError`; `std.net` ships with `resolve`, `connect`, `read`, `write`, `close`,
-`NetError`, and `TcpStream`. A native that waits returns a Task made in C, and importing its
-module links libuv (SEP-040).
+`NetError`, and `TcpStream`. A native that waits returns a Task made in C, and
+a program that uses one links libuv (SEP-040).
+[SEP-056](056-files-and-io-buffers.md) adds files and buffers.
 
 They also need SEP-023 tasks and the native executor. `std.math` needs neither,
 so it can land first and test the import mechanism on its own.

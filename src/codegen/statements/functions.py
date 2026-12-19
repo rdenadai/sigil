@@ -21,6 +21,7 @@ from src.analyzer.types import (
     UnionType,
 )
 from src.analyzer.generators import GENERATOR_BODY_RESULT
+from src.analyzer.standard import STD_ERRORS
 from src.codegen.statements.generators import ENVIRONMENT
 from src.codegen.statements.ownership import DISCARDED_EXPRESSIONS
 from src.parser.schema import ASTNode, ASTType
@@ -28,7 +29,14 @@ from src.parser.schema import ASTNode, ASTType
 
 class FunctionsCodegenMixin:
     def _main_result_status(self, value, std_error=None):
-        """Report an Err on stderr and return the exit status; `std_error` names the std module of an error record."""
+        """Report an Err on stderr and return the exit status; `std_error` names the std module of an error record.
+
+        A synchronous main owns its error record and releases it here; a Task releases the one of `async main`.
+        """
+        owned_error = None
+        if std_error is None and isinstance(self._current_return_type, ResultType):
+            std_error = STD_ERRORS.get(self._current_return_type.error)
+            owned_error = self._current_return_type.error if std_error is not None else None
         tag = self._builder.extract_value(value, 0, name="main_result_tag")
         is_ok = self._builder.icmp_unsigned("==", tag, ir.Constant(ir.IntType(8), 1))
         error = self._builder.extract_value(value, 2, name="main_result_error")
@@ -48,6 +56,8 @@ class FunctionsCodegenMixin:
             self.module, ir.FunctionType(ir.VoidType(), [pointer] * len(arguments)), name=name
         )
         self._builder.call(report, arguments)
+        if owned_error is not None:
+            self._release_managed(error, owned_error)
         self._builder.branch(status_block)
         self._builder.position_at_end(status_block)
         return self._builder.zext(self._builder.xor(is_ok, ir.Constant(ir.IntType(1), 1)), ir.IntType(32))

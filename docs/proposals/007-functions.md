@@ -57,9 +57,9 @@ rule: bare `return` ends the iterator without a value.
 Use `fn main() -> int32` with an integer expression for an explicit status.
 `fn main() -> Result[None, PipelineError]` is implemented by SEP-018:
 `Ok(None)` exits with status `0`, while `Err(error)` is rendered to stderr and
-exits nonzero. SEP-023/040 specify an unavailable async entry extension for
-`Result[None, IoError]` and `Result[None, NetError]`; those types and boundaries
-are not yet available.
+exits nonzero. `Result[None, IoError]` works the same way with the record of
+`std.io` (SEP-056). `async main` also accepts `Result[None, NetError]`
+(SEP-040).
 
 Top-level functions may appear before or after `main`. A named function inside
 another function or block is visible from its declaration to the end of that

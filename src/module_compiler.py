@@ -245,6 +245,14 @@ def compile_module_graph(
     linked_module = llvm_modules[0]
     for dependency_module in llvm_modules[1:]:
         binding.link_modules(linked_module, dependency_module)
+    native_functions = [symbol for analysis in analyses.values() for symbol in analysis.get("native_functions", ())]
+    if native_functions:
+        # Drop the callable forms of unused natives, so the program only refers to the C code it needs.
+        for symbol in native_functions:
+            linked_module.get_function(symbol.codegen_name).linkage = binding.Linkage.internal
+        passes = binding.create_module_pass_manager()
+        passes.add_global_dce_pass()
+        passes.run(linked_module)
     if library:
         public = {symbol.c_function.symbol for symbol in c_exports(graph, analyses) if symbol.c_function is not None}
         for value in [*linked_module.functions, *linked_module.global_variables]:

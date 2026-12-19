@@ -3,7 +3,7 @@
 
 #include "runtime_internal.h"
 
-/* Sets, strings and std.net read list storage directly; no other runtime file should. */
+/* Sets, strings, std.net and std.fs read list storage directly; no other runtime file should. */
 struct sigil_list {
     uint64_t refcount;
     uint64_t length;

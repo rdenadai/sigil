@@ -521,7 +521,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                 and return_type.success == NONE
                 and isinstance(return_type.error, ClassType)
                 and return_type.error.name == "PipelineError"
-            ) or self._is_async_main_result(node, return_type)  # type: ignore[attr-defined]
+            ) or self._is_std_main_result(node, return_type)  # type: ignore[attr-defined]
             if not is_pipeline_result and return_type not in {NONE, INT32}:
                 self._raise_error(self._main_return_error(node), node)  # type: ignore[attr-defined]
             self._main_returns_status = return_type == INT32 or is_pipeline_result

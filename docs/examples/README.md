@@ -62,6 +62,7 @@ docs/examples/
 | [`02-intermediate/19-temperature-series.sl`](02-intermediate/19-temperature-series.sl) | Monitor stage 2: filter and collect readings with a pipe | passing |
 | `02-intermediate/20-tests.sl` | `test` blocks, `assert_eq`, `assert_ne`, `assert_matches`, and handlers as mocks; run with `--test` | passing |
 | `02-intermediate/21-packages/main.sl` | A project with a path dependency in `sigil.toml` and its `sigil.lock` | passing |
+| `02-intermediate/22-files.sl` | Whole files, directories, and `main() -> Result[None, IoError]` | passing |
 | `03-advanced/15-records.sl` | Records | passing |
 | `03-advanced/15b-generic-records-as-protocol-values.sl` | Generic records used as field-only protocol values | passing |
 | `03-advanced/15c-hashable-record-keys.sl` | Records as hashable map keys and deduplicated set values | passing |

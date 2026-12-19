@@ -160,7 +160,7 @@ cc -Ibuild main.c build/libmathlib.a -lm -o main
 first call into the library sets the module's globals, such as `offset`. A
 library cannot define `main`. A C program can link several Sigil libraries
 built by the same compiler version; only their exports are visible to it. If a
-library imports `std.io` or `std.net`, the C program must link libuv itself:
+library waits with `std.io` or `std.net`, the C program must link libuv itself:
 add `-luv`.
 
 An export cannot use the name of a C library function that Sigil itself

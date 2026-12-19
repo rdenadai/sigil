@@ -17,16 +17,18 @@ from src.cli.toolchain import libuv_flags
 from src.main import (
     ASYNC_RUNTIME_SOURCES,
     EVENT_LOOP_SOURCES,
+    FILE_RUNTIME_SOURCES,
     GENERATOR_RUNTIME_SOURCES,
     RUNTIME_SOURCES,
     async_runtime_inputs,
     event_loop_inputs,
+    file_runtime_inputs,
     generator_runtime_inputs,
     runtime_inputs,
 )
 
 # Async Tasks and generators share the fiber runtime: build and link each source once.
-NATIVE_RUNTIME_SOURCES = tuple(dict.fromkeys((*RUNTIME_SOURCES, *GENERATOR_RUNTIME_SOURCES)))
+NATIVE_RUNTIME_SOURCES = tuple(dict.fromkeys((*RUNTIME_SOURCES, *FILE_RUNTIME_SOURCES, *GENERATOR_RUNTIME_SOURCES)))
 # The Task executor objects an async program adds to them.
 TASK_RUNTIME_SOURCES = tuple(source for source in ASYNC_RUNTIME_SOURCES if source not in NATIVE_RUNTIME_SOURCES)
 
@@ -69,7 +71,8 @@ def _runtime_objects(*flags: str) -> Path:
     directory = Path(tempfile.mkdtemp(prefix="sigil-runtime-"))
     atexit.register(shutil.rmtree, directory, ignore_errors=True)
     # Generators and async programs also link fiber objects; they keep their base names.
-    sources = list(dict.fromkeys([*runtime_inputs(), *generator_runtime_inputs(), *async_runtime_inputs()]))
+    inputs = [*runtime_inputs(), *file_runtime_inputs(), *generator_runtime_inputs(), *async_runtime_inputs()]
+    sources = list(dict.fromkeys(inputs))
     subprocess.run(["cc", *flags, "-c", *sources], cwd=directory, check=True, timeout=120)
     return directory
 

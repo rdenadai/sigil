@@ -73,6 +73,8 @@ fn atan2(value: int32) -> int32:
 
 fn main() -> None:
     print(math.atan2(x=1, y=0))
+    let angle: Callable[float64, float64, float64] = math.atan2
+    print(angle(0, 1))
     print(atan2(1))
 """)
     llvm_module = binding.parse_assembly(_compile_graph(source))

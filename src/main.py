@@ -19,6 +19,7 @@ Two non-codegen modes are also supported:
                   src/test_runner.py.
 """
 
+import re
 import subprocess
 import sys
 import traceback
@@ -81,9 +82,13 @@ ASYNC_RUNTIME_SOURCES = (
     "tasks/executor.c",
 )
 # The libuv wait backend and the natives that wait on it, linked with libuv only into programs that run an event
-# loop or import a module with such natives.
+# loop or use such natives.
 EVENT_LOOP_SOURCES = ("tasks/uv_backend.c", "std/io.c", "std/net.c")
-EVENT_LOOP_MODULES = frozenset({"std.io", "std.net"})
+EVENT_LOOP_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_(?:io|net)_", re.MULTILINE)
+
+# The natives of std.fs, linked only into programs that use them.
+FILE_RUNTIME_SOURCES = ("std/fs.c",)
+FILE_SYMBOLS = re.compile(r"^declare [^\n]*@sigil_fs_", re.MULTILINE)
 
 # C runtime files linked only into programs that define a generator.
 GENERATOR_RUNTIME_SOURCES = (*FIBER_RUNTIME_SOURCES, "fiber/generator.c")
@@ -107,10 +112,14 @@ def event_loop_inputs() -> list[str]:
     return [str(runtime_dir / source) for source in EVENT_LOOP_SOURCES]
 
 
-def _runs_event_loop(analyses: dict, root_name: str, *, test_mode: bool) -> bool:
-    """Whether the program needs libuv: it has `async main`, runs async tests, or imports std.io or std.net."""
-    if EVENT_LOOP_MODULES & analyses.keys():
-        return True
+def file_runtime_inputs() -> list[str]:
+    """Return the C sources of std.fs; tests can supply prebuilt objects instead."""
+    runtime_dir = Path(__file__).with_name("runtime")
+    return [str(runtime_dir / source) for source in FILE_RUNTIME_SOURCES]
+
+
+def _runs_root_task(analyses: dict, root_name: str, *, test_mode: bool) -> bool:
+    """Whether the program runs an event loop of its own: it has `async main` or runs async tests."""
     for node in analyses[root_name]["body"]:
         if node.type == ASTType.MAIN_DECLARATION and node.value.is_async:
             return True
@@ -119,15 +128,15 @@ def _runs_event_loop(analyses: dict, root_name: str, *, test_mode: bool) -> bool
     return False
 
 
-def runtime_link_options(analyses: dict, root_name: str, *, test_mode: bool = False) -> dict[str, bool]:
-    """The `async_runtime`, `event_loop`, and `generators` arguments of `link_program` for an analyzed graph."""
-    # A std module with waiting natives creates Tasks even when no Sigil code uses async syntax.
-    uses_async = bool(EVENT_LOOP_MODULES & analyses.keys()) or any(
-        module.get("uses_async") for module in analyses.values()
-    )
+def runtime_link_options(analyses: dict, root_name: str, llvm_ir: str, *, test_mode: bool = False) -> dict[str, bool]:
+    """The runtime arguments of `link_program` for an analyzed graph and its linked LLVM IR."""
+    # A native that waits creates Tasks even when no Sigil code uses async syntax.
+    waits = EVENT_LOOP_SYMBOLS.search(llvm_ir) is not None
+    uses_async = waits or any(module.get("uses_async") for module in analyses.values())
     return {
         "async_runtime": uses_async,
-        "event_loop": uses_async and _runs_event_loop(analyses, root_name, test_mode=test_mode),
+        "event_loop": waits or (uses_async and _runs_root_task(analyses, root_name, test_mode=test_mode)),
+        "files": FILE_SYMBOLS.search(llvm_ir) is not None,
         "generators": any(module.get("uses_generators") for module in analyses.values()),
     }
 
@@ -185,18 +194,20 @@ def link_program(
     *,
     async_runtime: bool = False,
     event_loop: bool = False,
+    files: bool = False,
     generators: bool = False,
 ) -> bool:
     """Link a program object with the C runtime; print the problem and return False when the runtime is not ready.
 
     `async_runtime` adds the fiber and Task executor sources; `event_loop` also adds the libuv wait backend and
-    libuv; `generators` adds the generator runtime. Other programs link as before.
+    libuv; `files` adds the natives of std.fs; `generators` adds the generator runtime. Other programs link as
+    before.
     """
     from src.runtime_build import cached_runtime_inputs
 
     compiler = c_compiler()
     inputs, cflags, libuv = _runtime_sources(
-        compiler, async_runtime=async_runtime, event_loop=event_loop, generators=generators
+        compiler, async_runtime=async_runtime, event_loop=event_loop, files=files, generators=generators
     )
     if libuv is not None:
         link = link.extended(libuv)
@@ -210,7 +221,7 @@ def link_program(
 
 
 def _runtime_sources(
-    compiler: str, *, async_runtime: bool, event_loop: bool, generators: bool
+    compiler: str, *, async_runtime: bool, event_loop: bool, files: bool, generators: bool
 ) -> tuple[list[str], list[str], LinkOptions | None]:
     """The C runtime inputs, their compile flags, and the libuv link options when the event loop needs them."""
     inputs = runtime_inputs()
@@ -221,6 +232,8 @@ def _runtime_sources(
     if event_loop:
         cflags, libuv = libuv_flags(compiler)
         inputs += event_loop_inputs()
+    if files:
+        inputs += file_runtime_inputs()
     if generators:
         inputs += generator_runtime_inputs()
     # Async Tasks and generators share the fiber runtime: link each source once.
@@ -234,6 +247,7 @@ def archive_library(
     *,
     async_runtime: bool = False,
     event_loop: bool = False,
+    files: bool = False,
     generators: bool = False,
 ) -> bool:
     """Pack the program object and the C runtime into a static library that a C program links.
@@ -245,7 +259,7 @@ def archive_library(
 
     compiler = c_compiler()
     inputs, cflags, _ = _runtime_sources(
-        compiler, async_runtime=async_runtime, event_loop=event_loop, generators=generators
+        compiler, async_runtime=async_runtime, event_loop=event_loop, files=files, generators=generators
     )
     try:
         runtime_objects = cached_runtime_inputs(inputs, build_dir, compiler, run_command, cflags=cflags)
@@ -589,7 +603,7 @@ def run_pipeline(args: Namespace) -> int:
     # A static library is linked into programs that may be position independent.
     relocation = ["-relocation-model=pic"] if "staticlib" in emit else []
     run_command(["llc", str(output_ll), *relocation, "-filetype=obj", "-o", str(obj_path)], timeout=60)
-    runtime_options = runtime_link_options(module_analyses, module_graph.root_name)
+    runtime_options = runtime_link_options(module_analyses, module_graph.root_name, llvm_ir)
     if "staticlib" in emit and not archive_library(obj_path, library_path, build_dir, **runtime_options):
         return 1
     if "exe" in emit and not link_program(obj_path, exec_path, build_dir, link_options(args), **runtime_options):

@@ -215,12 +215,15 @@ def test_natives_lower_to_the_runtime(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("source", "linked"),
     [
-        ("import std.net\n\n" + SYNC, True),
+        (
+            "from std.net import TcpStream\n\nfn keep(stream: TcpStream) -> TcpStream:\n    return stream\n\n" + SYNC,
+            True,
+        ),
         ("import net\n\n" + SYNC, False),
     ],
     ids=["std.net", "local net.sl"],
 )
 def test_std_net_links_libuv_without_an_async_entry(tmp_path: Path, source: str, linked: bool) -> None:
-    _, analyses = analyze(tmp_path, source, net="export fn read(count: int32) -> int32:\n    return count\n")
-    options = runtime_link_options(analyses, ENTRY_MODULE_KEY)
+    graph, analyses = analyze(tmp_path, source, net="export fn read(count: int32) -> int32:\n    return count\n")
+    options = runtime_link_options(analyses, ENTRY_MODULE_KEY, compile_module_graph(graph, analyses))
     assert (options["async_runtime"], options["event_loop"]) == (linked, linked)

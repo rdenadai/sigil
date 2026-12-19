@@ -391,7 +391,8 @@ E0307 signature mismatch.
 - Views and atomics lower to direct calls of small C functions
   (`sigil_shared_get_i64`, ...) that do the bounds check and the access.
   They are leaf calls with no refcount traffic.
-- Linking: importing `std.process` links libuv, like `std.io` (SEP-040).
+- Linking: using a native of `std.process` that waits links libuv, like those
+  of `std.io` (SEP-056).
   Importing `std.shared` links no libuv; on Linux it adds `-lrt` (a stub on
   glibc 2.34 and later, required before). macOS needs no flag.
 - Platforms: Linux in CI, macOS best effort, Windows deferred, as SEP-040

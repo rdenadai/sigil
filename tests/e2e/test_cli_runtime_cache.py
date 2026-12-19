@@ -117,7 +117,8 @@ def test_unchanged_runtime_is_not_preprocessed_again(tmp_path: Path, runtime_fix
     os.utime(header, ns=(status.st_atime_ns, status.st_mtime_ns))
     assert build("13\n") == 2
 
-    (tmp_path / "build/.sigil-runtime/inputs.json").write_text("{")
+    [manifest] = (tmp_path / "build/.sigil-runtime").glob("inputs-*.json")
+    manifest.write_text("{")
     assert build("13\n") == 1
     assert build("13\n") == 0
     assert log.read_text().splitlines() == ["compile"] * 4
@@ -140,3 +141,19 @@ def test_runtime_cache_retries_failure_and_shares_concurrent_build(tmp_path: Pat
         assert result.returncode == 0, result.stderr
         assert result.stdout == "8\n"
     assert log.read_text().splitlines() == ["compile"] * 4
+
+
+def test_programs_with_different_runtime_sources_share_a_build_folder(tmp_path: Path) -> None:
+    """The first program needs every source of the second one, and more."""
+    # docs/examples/02-intermediate/22-files.sl
+    generator = "fn one() -> Iterator[int32]:\n    yield 1\n\n"
+    main = "fn main() -> Result[None, PipelineError]:\n    for i in one():\n        print(i)\n"
+    (tmp_path / "more.sl").write_text(
+        "import std.fs as fs\n\n" + generator + main + "    print(fs.exists('.'))\n    return Ok(None)\n"
+    )
+    (tmp_path / "less.sl").write_text(generator + main + "    return Ok(None)\n")
+    # A process of its own, because the shared test compiler links prebuilt objects.
+    for name, output in (("more", "1\ntrue\n"), ("less", "1\n"), ("more", "1\ntrue\n")):
+        command = [sys.executable, "-m", "src.main", str(tmp_path / f"{name}.sl"), "--run"]
+        result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, timeout=120)
+        assert (result.returncode, result.stdout) == (0, output), result.stderr

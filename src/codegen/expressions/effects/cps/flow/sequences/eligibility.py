@@ -57,8 +57,8 @@ def _cps_sequence_pure_expression(self, expression, types):
         signature = expression.metadata.get("specialized_signature") or getattr(symbol, "type", None)
         return (
             isinstance(signature, FunctionType)
-            and not signature.effects
-            and not any(signature.default_effects)
+            and not signature.effects - {"Blocking"}
+            and not any(effects - {"Blocking"} for effects in signature.default_effects)
             and all(self._cps_sequence_pure_expression(argument, types) for argument in expression.children)
         )
     return expression.type in {

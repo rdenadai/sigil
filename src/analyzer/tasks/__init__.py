@@ -29,6 +29,7 @@ from src.parser.schema import ASTFunctionDeclaration, ASTNode, ASTType
 TASK_BUILTINS = frozenset({"spawn", "cancel"})
 # `async main` may also fail with these records, matched by std module identity, never by bare name.
 ASYNC_MAIN_ERRORS = (IO_ERROR, NET_ERROR)
+SYNC_MAIN_ERRORS = (IO_ERROR,)
 # Nodes whose children are a statement list.
 STATEMENT_BLOCKS = frozenset(
     {
@@ -114,12 +115,11 @@ class TaskAnalyzerMixin:
         if self._class_stack and declaration.name == "new":
             self._raise_error("Constructor 'new' cannot be async", node)
 
-    def _is_async_main_result(self: Any, node: ASTNode, return_type: SemanticType) -> bool:
+    def _is_std_main_result(self: Any, node: ASTNode, return_type: SemanticType) -> bool:
         return (
-            node.value.is_async
-            and isinstance(return_type, ResultType)
+            isinstance(return_type, ResultType)
             and return_type.success == NONE
-            and return_type.error in ASYNC_MAIN_ERRORS
+            and return_type.error in (ASYNC_MAIN_ERRORS if node.value.is_async else SYNC_MAIN_ERRORS)
         )
 
     @staticmethod
@@ -129,7 +129,7 @@ class TaskAnalyzerMixin:
                 "async main must return None, int32, Result[None, PipelineError], "
                 "Result[None, IoError], or Result[None, NetError]"
             )
-        return "main must return None, int32, or Result[None, PipelineError]"
+        return "main must return None, int32, Result[None, PipelineError], or Result[None, IoError]"
 
     def _held_handle(self: Any, semantic_type: SemanticType, seen: frozenset[str] = frozenset()) -> str | None:
         """The kind of handle, such as Task, that a value of this type holds directly or through record fields."""
@@ -223,7 +223,9 @@ class TaskAnalyzerMixin:
             self._raise_error(
                 "Blocking call in async fn would stop every Task",
                 node,
-                help="Await io.read_line() from std.io instead of calling input()",
+                help="Await io.read_line() from std.io instead of calling input()"
+                if node.value == "input"
+                else "The call reads input or uses files. Async code can await io.read_line(); std.fs is synchronous only",
             )
 
     def _visit_AwaitExpression(self: Any, node: ASTNode) -> ASTNode:
