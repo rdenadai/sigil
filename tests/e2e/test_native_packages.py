@@ -44,16 +44,25 @@ def test_path_dependency_runs(tmp_path: Path) -> None:
 
 @pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
 def test_sigil_run_fetches_a_git_dependency(tmp_path: Path) -> None:
+    # The user's git config (signing, hooks) stays out of the repository and of the fetch.
+    environment = {
+        **os.environ,
+        "PYTHONPATH": str(ROOT),
+        "XDG_CACHE_HOME": str(tmp_path / "cache"),
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "GIT_CONFIG_NOSYSTEM": "1",
+    }
     repository = tmp_path / "repos/greet"
     write(repository, GREET)
     for command in (["init", "--quiet"], ["add", "--all"], ["commit", "--quiet", "-m", "one"], ["tag", "v0.2.0"]):
-        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *command], cwd=repository, check=True)
+        subprocess.run(
+            ["git", "-c", "user.name=t", "-c", "user.email=t@t", *command], cwd=repository, env=environment, check=True
+        )
     script = tmp_path / "tool.sl"
     script.write_text(
         f'# /// sigil\n# [dependencies]\n# greet = {{ git = "file://{repository}", version = "^0.2" }}\n# ///\n'
         "import greet.words\n\nfn main() -> None:\n    print(greet.words.hello('git'))\n"
     )
-    environment = {**os.environ, "PYTHONPATH": str(ROOT), "XDG_CACHE_HOME": str(tmp_path / "cache")}
     result = subprocess.run(
         [sys.executable, "-m", "src.cli", "run", str(script)],
         cwd=tmp_path,

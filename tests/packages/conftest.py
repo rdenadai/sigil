@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 from collections.abc import Callable
@@ -14,9 +15,14 @@ GIT_SKIP = pytest.mark.skipif(shutil.which("git") is None, reason="git is requir
 
 @pytest.fixture(autouse=True)
 def cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Point `$XDG_CACHE_HOME` at the test folder, so no test reads or writes the user's cache."""
+    """Point `$XDG_CACHE_HOME` at the test folder, so no test reads or writes the user's cache.
+
+    The user's git config is left out too: commit signing, hooks, or rewrites there must not change a test.
+    """
     folder = tmp_path / "xdg-cache"
     monkeypatch.setenv("XDG_CACHE_HOME", str(folder))
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
     return folder / "sigil"
 
 
