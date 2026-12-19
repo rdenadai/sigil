@@ -69,6 +69,23 @@ def test_compile_error_stops_before_building(tmp_path, monkeypatch, capsys) -> N
     assert not build.exists()
 
 
+def test_file_in_place_of_the_build_folder_is_reported(tmp_path, monkeypatch, capsys) -> None:
+    program = tmp_path / "nested/some_test.sl"
+    program.parent.mkdir()
+    program.write_text("test 'a':\n    assert true\n")
+    (program.parent / "build").write_text("")
+    # An absolute build folder holds one subfolder per source folder; an executable may have its name.
+    (tmp_path / "out").mkdir()
+    (tmp_path / "out/nested").write_text("")
+
+    assert run_main(monkeypatch, str(program), "--test") == 1
+    taken = program.parent / "build"
+    assert f"Error: build dir '{taken}' is not a directory; pass --build-dir" in capsys.readouterr().err
+    assert run_main(monkeypatch, str(tmp_path), "--test", "--build-dir", str(tmp_path / "out")) == 1
+    taken = tmp_path / "out/nested"
+    assert f"Error: build dir '{taken}' is not a directory; pass --build-dir" in capsys.readouterr().err
+
+
 def test_check_reports_errors_inside_tests(tmp_path, monkeypatch, capsys) -> None:
     program = tmp_path / "a_test.sl"
     program.write_text("test 'wrong':\n    assert_eq(1, 'one')\n")

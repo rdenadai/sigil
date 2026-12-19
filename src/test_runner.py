@@ -154,7 +154,12 @@ def _build(
     build_dir = build_dir.resolve(strict=False)
     # Every source shares an absolute build folder, so each source folder gets its own subfolder there.
     artifact_dir = build_dir / path.parent.relative_to(base) if build_dir_arg.is_absolute() else build_dir
-    artifact_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        artifact_dir.mkdir(parents=True, exist_ok=True)
+    except (FileExistsError, NotADirectoryError) as error:
+        # A script named `build` beside the source, or an executable named like a source folder, is in the way.
+        print(f"Error: build dir '{error.filename}' is not a directory; pass --build-dir", file=sys.stderr)
+        return None
     if artifact_dir.resolve() != artifact_dir:
         print(f"Error: refusing to operate on symlinked build dir '{artifact_dir}'.", file=sys.stderr)
         return None
