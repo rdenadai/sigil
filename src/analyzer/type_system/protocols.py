@@ -17,6 +17,7 @@ from src.analyzer.types import (
     SemanticType,
     TypeParameterType,
     can_assign,
+    UnknownType,
 )
 from src.parser.schema import ASTNode
 
@@ -95,6 +96,9 @@ class ProtocolConformanceMixin:
         *,
         error_code: str = "E0305",
     ) -> None:
+        if isinstance(value_type, UnknownType):
+            # The value already has an error of its own.
+            return
         if is_row_type(protocol_type):
             self._validate_row_conformance(protocol_type, value_type, node)
             return

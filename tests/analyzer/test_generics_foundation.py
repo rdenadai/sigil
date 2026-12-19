@@ -446,3 +446,20 @@ def test_arguments_decide_type_parameters_before_the_expected_type() -> None:
             print(read(same(3)))
         """
     )
+
+
+def test_a_value_with_an_error_does_not_report_its_protocol_too() -> None:
+    with pytest.raises(ExceptionGroup) as raised:
+        analyze(
+            """
+            protocol Shape:
+                sides: int32
+
+            fn read(value: Shape) -> int32:
+                return value.sides
+
+            fn main() -> None:
+                print(read(missing))
+            """
+        )
+    assert [error.message for error in raised.value.exceptions] == ["Undefined variable 'missing'"]
