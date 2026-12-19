@@ -199,3 +199,22 @@ def test_program_cannot_call_its_own_assert_matches() -> None:
         """
     )
     assert any("assert_matches is a builtin that takes a pattern" in item for item in found)
+
+
+@pytest.mark.parametrize("pattern", ["`{perform Log.write('a')}`", "`{tag()}`"])
+def test_assert_matches_pattern_cannot_perform_an_effect(pattern: str) -> None:
+    found = errors(
+        f"""
+        effect Log:
+            fn write(message: string) -> string:
+                ...
+
+        fn tag() -> string & {{Log}}:
+            return perform Log.write('t')
+
+        fn logged() -> int32 & {{Log}}:
+            assert_matches('a!', {pattern})
+            return 1
+        """
+    )
+    assert any("An assert_matches pattern cannot perform an effect" in item for item in found)

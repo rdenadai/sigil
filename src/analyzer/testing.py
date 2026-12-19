@@ -60,6 +60,9 @@ class TestingAnalyzerMixin:
             self._analyze_pattern(node.metadata["assert_pattern"], self._node_type(value))
         finally:
             self._leave_scope(previous_scope)
+        if self._pending_initializer_effects(node.metadata["assert_pattern"]):
+            # Effect lowering only rewrites the value; a pattern is matched where it stands.
+            self._raise_error("An assert_matches pattern cannot perform an effect; bind the value with let first", node)
         self._record_type(node, NONE)
         return node
 
