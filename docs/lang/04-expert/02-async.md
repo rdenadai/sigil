@@ -1,18 +1,18 @@
 # Async and Await
 
 **Availability: partial.** [SEP-023](../../proposals/023-async-await.md)
-defines the accepted language design. `sigilc --check` parses and type-checks
-async code. Compiling or running it fails with "async code generation is not
-implemented yet (SEP-023)". The concurrent executor and the `std.io` and
-`std.net` modules come with
+defines the accepted language design. Async programs compile and run on a
+single-threaded Task executor; Linux is the tested platform. The `std.io` and
+`std.net` modules, and Windows support, come later with
 [SEP-040](../../proposals/040-concurrent-executor-and-async-io.md).
 
 An `async fn` call returns a cold `Task[T]`: its body starts when the Task is
 awaited or passed to builtin `spawn`. `await` yields `T` without blocking the
 one thread that runs Sigil Tasks. It binds like `try`, so write
 `(await t) + 1` to await only `t`. `await` works only inside `async fn` and
-never in `finally`; `spawn` works only inside `async fn`; `cancel(task)` works
-anywhere. Failures of domain operations remain explicit in
+never in `finally` or inside a `handle` expression; `spawn` works only inside
+`async fn`; `cancel(task)` works anywhere. A cancelled Task stops at its next
+`await` and runs its due `finally` blocks. Failures of domain operations remain explicit in
 `Task[Result[T, E]]`. An `Err` from a spawned child that is never awaited
 remains unobserved data; `async main` waits for cleanup but does not fail
 implicitly.
@@ -33,7 +33,10 @@ Calling an async function and dropping the Task as a statement is error
 so either form can override, witness, or be passed as the other. There are no
 async lambdas. Task values can be stored and captured, but have no `==`, cannot
 be printed, and cannot be map keys or set elements. Async functions and Task
-types cannot declare effects; handle effects inside the async body.
+types cannot declare effects; handle effects inside the async body. A
+`handle` waits for the Tasks spawned inside it before it returns. If every
+Task is waiting and none can wake, the program aborts with
+`deadlock: all tasks are waiting`.
 
 `Task` and `spawn`/`cancel` are not keywords; `async`/`await` are. `input()`
 carries the compiler-owned `Blocking` effect, propagated through helpers and

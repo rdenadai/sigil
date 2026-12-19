@@ -1,6 +1,6 @@
 ---
 sep: 023
-status: accepted
+status: partial
 proposed: 2026-09-11
 approved: 2026-10-08
 implemented:
@@ -8,7 +8,8 @@ superseded-by:
 ---
 # Async and Await
 
-> **Status:** accepted design; the front end checks async code, the Task runtime is pending.
+> **Status:** partial. Async programs compile and run on the Task executor;
+> `std.io`, `std.net`, and Windows are pending.
 
 ## Overview
 
@@ -84,6 +85,17 @@ A Task spawned while a handle `H` is active belongs to `H`'s scope. The scope
 is dynamic: it follows the handler that is active when `spawn` runs, not the
 lexical position of the `async fn`. Every `handle` in async code joins the
 Tasks spawned in its scope before it returns.
+
+`await` is not allowed inside a `handle` expression, neither in its
+computation nor in a clause body. A Task must not suspend while one of its
+own effect handlers is active: the handler frames of a synchronous
+effectful callee would stay on the Task stack across the suspension, and
+cancellation could not unwind through them. Await before the `handle` and
+pass the result in. An `async fn` declared inside a clause body is a
+separate function and may use `await`. Because `spawn` is only valid
+lexically inside an async body, and no Task can await inside a `handle`, a
+Task joins a `handle` scope exactly when the `spawn` is written inside that
+`handle`.
 
 ## Scheduling and result semantics
 
@@ -200,30 +212,33 @@ user effect handlers: each `resume` creates a distinct async branch whose own
 
 ## Status
 
-The front end is implemented. The parser reads `async fn`, `await`, and
-`Task[T] & {E}`; the analyzer applies every typing rule above, including
-`E0309`, the `Blocking` checks, and the `async main` return types.
-`sigilc --check` accepts valid async programs, and
-[`21a-async-tasks.sl`](../examples/04-expert/21a-async-tasks.sl) covers the
-front end. Code generation is not implemented: compiling a module that uses
-async code stops with "async code generation is not implemented yet
-(SEP-023)", so that example is a strict codegen xfail. The Task runtime,
-`std.io`, and `std.net` come with SEP-040. The canonical
-[`21-async-await.sl`](../examples/04-expert/21-async-await.sl) imports
-`std.io` and stays a strict semantic xfail until that module exists. Async
-test blocks are recorded by the analyzer but cannot run yet. `yield` is
-specified separately by SEP-041.
+The front end and code generation are implemented. The parser reads
+`async fn`, `await`, and `Task[T] & {E}`; the analyzer applies every typing
+rule above, including `E0309`, the `Blocking` checks, and the `async main`
+return types. Code generation lowers async functions, methods, and local
+functions to cold Task factories, and `await`, `spawn`, and `cancel` to
+executor calls. A cancelled `await` leaves through the ordinary return
+path, so due `finally` blocks run and locals are released. `async main` and
+async test blocks run their body as the root Task, and a `handle` that
+spawns opens a join scope. `sigilc`, `sigil run`, `sigil build`, and
+`sigil test` link the executor and libuv only when some module uses async
+code. [`21a-async-tasks.sl`](../examples/04-expert/21a-async-tasks.sl)
+runs end to end.
 
-These runtime parts wait for async code generation and the Task runtime:
+Not implemented yet:
 
-- stackful Tasks with one guarded C stack each, the context switch, and its
-  ASan fiber annotations (Runtime model);
-- dynamic handle scopes for spawned Tasks, and the rule that only
-  `async main` and `handle` join children;
-- `cancel` on a completed Task as a no-op, and delivery of cancellation only
-  at the next `await`;
-- the `deadlock: all tasks are waiting` abort;
-- the internal Task ABI, which is never exposed through FFI.
+- `async main` returning `Result[None, IoError]` or
+  `Result[None, NetError]`: both records come from `std.io` and `std.net`
+  (SEP-040), so code generation rejects them until those modules exist.
+  The canonical [`21-async-await.sl`](../examples/04-expert/21-async-await.sl)
+  imports `std.io` and stays a strict semantic xfail.
+- Windows: the context switch exists for x86-64 SysV and aarch64 only.
+- A `Task[T]` member of a `Union` stops code generation with "Unsupported
+  Union payload type", like an `Iterator[T]` member.
+- A string template cannot contain `await`; the parser rejects the token
+  inside `{...}`. Bind the awaited value to a local first.
+
+`yield` is specified separately by SEP-041.
 
 ## Edge cases
 
@@ -247,6 +262,8 @@ These runtime parts wait for async code generation and the Task runtime:
 - Child ownership: dynamic, by the active `handle`; only `async main` and
   `handle` join children.
 - `await` in `finally`: rejected. `spawn` in `finally`: allowed.
+- `await` inside a `handle` expression: rejected (see Effects across Task
+  boundaries).
 - Discarded cold Task statement: error `E0309`.
 
 ## See also

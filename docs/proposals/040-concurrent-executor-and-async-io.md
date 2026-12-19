@@ -1,6 +1,6 @@
 ---
 sep: 040
-status: accepted
+status: partial
 proposed: 2026-10-08
 approved: 2026-12-18
 implemented:
@@ -8,9 +8,8 @@ superseded-by:
 ---
 # Concurrent Executor and Async I/O
 
-> **Status:** accepted. The C runtime core (fibers, Task executor, libuv
-> timers) exists with C-level tests. No Sigil program can use it yet: codegen,
-> `std.io`, and `std.net` are not implemented.
+> **Status:** partial. Sigil programs run on the Task executor through
+> SEP-023 code generation. `std.io`, `std.net`, and Windows are pending.
 
 ## Motivation
 
@@ -276,8 +275,10 @@ Libuv is a justified native C dependency: maintaining separate epoll, kqueue,
 and IOCP reactors would multiply correctness and ownership risks. This SEP
 does not add a Python dependency. Libuv is the system package, found through
 `pkg-config libuv` with `-luv` as the fallback, and linked dynamically. It is
-linked only when the program has `async fn main` or imports `std.io` or
-`std.net`; other programs build without libuv headers. CI installs
+linked only when some module of the program uses async code, which includes
+`async fn main` and every import of `std.io` or `std.net`. A synchronous
+`main` can still create and drop cold Tasks, so the executor must be present
+whenever any Task exists. Other programs build without libuv headers. CI installs
 `libuv1-dev`. Linux is the CI platform, macOS is best effort, and Windows is
 deferred, so this SEP stays `partial` until Windows is delivered. The build must locate, link, and package
 libuv on all supported platforms. The current CLI selects `cl.exe` on Windows
@@ -383,11 +384,24 @@ the runtime call it; it is never exposed through FFI. It has three layers:
 
 ## Status
 
-This design is accepted. The C runtime core exists: fibers, the Task
-executor with join scopes, cancellation and deadlock detection, and libuv
-timers. C harnesses in `tests/e2e/tasks/` cover it, including ASan runs.
-No Sigil program can use it yet. Codegen for async functions, the CLI's
-libuv linking, and the `std.io` and `std.net` natives are still missing.
+This design is accepted and partly implemented. The C runtime core exists:
+fibers, the Task executor with join scopes, cancellation and deadlock
+detection, and libuv timers. C harnesses in `tests/e2e/tasks/` cover it,
+including ASan runs. Steps 1 and 2 of the implementation sequence are done:
+SEP-023 code generation runs async Sigil programs on the executor, and the
+CLI, the test runner, and the native test harness link the executor and
+libuv when a module uses async code. Native Sigil programs in
+`tests/e2e/tasks/test_async_programs.py` cover scheduling, cancellation,
+join scopes, deadlock, and async main under ASan.
+
+Still missing:
+
+- the `std.io` and `std.net` modules and their natives, `io.sleep`
+  included, so a Sigil program cannot wait on a timer yet;
+- `async main` returning `Result[None, IoError]` or
+  `Result[None, NetError]`, which needs those modules;
+- a native test of a sleep fan-out, which needs `io.sleep`;
+- macOS and Windows CI runners, and Windows fibers.
 SEP-022 and SEP-023 own the language syntax and Task type; SEP-013 owns import
 resolution, and SEP-018 owns existing `Result` and `PipelineError` behavior.
 
