@@ -129,6 +129,21 @@ def test_imports_used_in_types_and_bases_are_used(tmp_path: Path) -> None:
     assert lint(tmp_path, source) == []
 
 
+def test_imports_used_only_in_effect_operation_signatures_are_used(tmp_path: Path) -> None:
+    (tmp_path / "shapes.sl").write_text("export record Pt:\n    x: int32\n\nexport record Box:\n    w: int32\n")
+    source = (
+        "from shapes import Pt, Box\n\n"
+        "effect Draw:\n"
+        "    fn draw(p: Pt) -> None:\n"
+        "        ...\n"
+        "    fn make() -> Box:\n"
+        "        ...\n\n"
+        "fn main() -> None:\n"
+        "    print(1)\n"
+    )
+    assert lint(tmp_path, source) == []
+
+
 def test_code_after_return_break_and_continue_is_unreachable(tmp_path: Path) -> None:
     source = (
         "fn f(value: int32) -> int32:\n"
