@@ -35,6 +35,7 @@ from src.cli.toolchain import LinkOptions, add_link_arguments, libuv_flags, link
 from src.lexer import Lexer
 from src.module_graph import load_module_graph, read_module_bytes
 from src.module_compiler import analyze_module_graph, compile_module_graph
+from src.packages import load_packages
 from src.parser import Parser
 from src.parser.schema import ParserError
 
@@ -351,7 +352,10 @@ def run_pipeline(args: Namespace) -> int:
         try:
             project = find_project(source_path)
             root = project.root if project is not None else None
-            module_graph = load_module_graph(source_path, ast, MAX_INPUT_BYTES, entry_size=size, root=root)
+            packages = load_packages(source_path, root, source_code)
+            module_graph = load_module_graph(
+                source_path, ast, MAX_INPUT_BYTES, entry_size=size, root=root, packages=packages
+            )
         except* (SemanticError, TypeMismatchError, ParserError, SyntaxError) as eg:
             errors.extend(eg.exceptions)
 

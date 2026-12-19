@@ -6,11 +6,14 @@ import os
 import stat
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from src.lexer import Lexer
 from src.parser import ASTNode, ASTType, Parser
 from src.analyzer.schema import SemanticError
+
+if TYPE_CHECKING:
+    from src.packages.model import Resolution
 
 MAX_MODULE_COUNT = 256
 MAX_MODULE_GRAPH_BYTES = 100 * 1024 * 1024
@@ -45,12 +48,23 @@ MODULE_INITIALIZER_STATEMENTS = {
 
 
 class ModuleGraphError(SemanticError):
-    def __init__(self, message: str, filename: str, node: ASTNode | None = None) -> None:
+    def __init__(
+        self,
+        message: str,
+        filename: str,
+        node: ASTNode | None = None,
+        *,
+        line: int | None = None,
+        code: str | None = None,
+        help: str | None = None,
+    ) -> None:
         token = node.token if node is not None else None
         super().__init__(
             message,
-            line=getattr(token, "line", None),
+            line=getattr(token, "line", line),
             column=getattr(token, "column", None),
+            code=code,
+            help=help,
         )
         self.filename = filename
 
@@ -205,10 +219,12 @@ def load_module_graph(
     entry_size: int | None = None,
     root: Path | None = None,
     entry_filename: str | None = None,
+    packages: Resolution | None = None,
 ) -> ModuleGraph:
     """Load imports and return modules in dependency initialization order.
 
     Local imports resolve from `root`: the entry's folder by default, or the folder of a project's `sigil.toml`.
+    The first part of an import that names one of `packages` resolves in that package's folder instead.
     """
     max_bytes = min(max_bytes, MAX_MODULE_BYTES)
     max_graph_bytes = min(max_graph_bytes, MAX_MODULE_GRAPH_BYTES)
@@ -236,12 +252,72 @@ def load_module_graph(
     if max_modules < 1:
         raise ModuleGraphError("module count exceeds the graph limit", entry_filename)
 
+    def package_of(name: str) -> str | None:
+        """The package that holds module `name`; the program's own modules and standard modules have none."""
+        first = name.split(".")[0]
+        return first if packages is not None and first in packages.packages and name != root_name else None
+
     def source_root(name: str) -> Path:
+        package = package_of(name)
+        if package is not None:
+            package_root = packages.packages[package].root if packages is not None else None
+            assert package_root is not None
+            return package_root
         return STD_MODULE_ROOT if name.startswith("std.") else root
 
     def relative_name(name: str, path: Path) -> str:
         relative = path.relative_to(source_root(name)).as_posix()
-        return f"<std>/{relative}" if name.startswith("std.") else relative
+        prefix = "std" if name.startswith("std.") else package_of(name)
+        return f"<{prefix}>/{relative}" if prefix is not None else relative
+
+    def check_package_import(module_name: str, importer: ModuleUnit, node: ASTNode | None) -> bool:
+        """Apply the import rules of packages; return whether `module_name` lives in a package."""
+        if packages is None:
+            return False
+        first = module_name.split(".")[0]
+        owner = package_of(importer.name)
+        if owner is not None:
+            if first != owner and first not in packages.packages[owner].dependencies:
+                raise ModuleGraphError(
+                    f"package '{owner}' cannot import '{module_name}': '{first}' is not one of its dependencies",
+                    importer.filename,
+                    node,
+                    code="E0341",
+                    help=f"a module of '{owner}' imports its own modules as '{owner}.<module>'",
+                )
+        elif first in packages.dependencies:
+            for local in (root / first, root / f"{first}.sl"):
+                # A path dependency may live in the folder of its own name; nothing else may take that name.
+                if os.path.lexists(local) and local.resolve() != packages.packages[first].root:
+                    raise ModuleGraphError(
+                        f"local '{local.relative_to(root).as_posix()}' has the name of the dependency '{first}'",
+                        importer.filename,
+                        node,
+                        code="E0339",
+                        help="rename the local module or the dependency key",
+                    )
+        elif first in packages.packages:
+            raise ModuleGraphError(
+                f"'{first}' is not a dependency of this program",
+                importer.filename,
+                node,
+                code="E0341",
+                help=f"add '{first}' to [dependencies]",
+            )
+        else:
+            return False
+        package = packages.packages[first]
+        if package.root is None:
+            raise ModuleGraphError(
+                package.missing or f"package '{first}' is not available", importer.filename, node, code="E0342"
+            )
+        if module_name == first:
+            raise ModuleGraphError(
+                f"'{first}' is a package, not a module; import one of its modules, such as '{first}.<module>'",
+                importer.filename,
+                node,
+            )
+        return True
 
     def imports_in(ast: dict[str, Any], filename: str) -> tuple[str, ...]:
         dependencies: list[str] = []
@@ -315,9 +391,10 @@ def load_module_graph(
             raise ModuleGraphError(
                 f"standard module '{importer.name}' cannot import local '{module_name}'", filename, node
             )
+        in_package = not standard and check_package_import(module_name, importer, node)
         module_root = source_root(module_name)
         parts = module_name.split(".")
-        if standard:
+        if standard or in_package:
             parts = parts[1:]
         candidate = module_root.joinpath(*parts).with_suffix(".sl")
         try:

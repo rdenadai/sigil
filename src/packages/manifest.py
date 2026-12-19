@@ -1,0 +1,211 @@
+"""Read the `[dependencies]` of a `sigil.toml` or of a script's `# /// sigil` block, and edit them in place."""
+
+from __future__ import annotations
+
+import re
+import stat
+import tomllib
+from collections.abc import Callable
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from src.packages.model import Dependency, Manifest, PackageError
+from src.packages.version import VersionRange, parse_range
+
+MANIFEST_FILE = "sigil.toml"
+_IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+_SECTION = re.compile(r"\s*\[\s*([^\]]*?)\s*\]\s*(#.*)?$")
+_KEY = re.compile(r"""\s*(["']?)([A-Za-z0-9_-]+)\1\s*=""")
+_SCP_URL = re.compile(r"[A-Za-z0-9._-]+@[A-Za-z0-9.-]+:[^-].*")
+_URL_SCHEMES = {"https", "http", "ssh", "git", "file"}
+_DEPENDENCY_KEYS = {"path", "git", "tag", "rev", "version"}
+SCRIPT_START = "# /// sigil"
+SCRIPT_END = "# ///"
+
+
+def read_manifest(path: Path, display: str) -> Manifest:
+    """Read the manifest of a package folder; it must be a regular file, not a symlink."""
+    try:
+        if not stat.S_ISREG(path.lstat().st_mode):
+            raise PackageError(f"'{display}' is not a regular file", display)
+        text = path.read_bytes().decode("utf-8")
+    except FileNotFoundError:
+        raise PackageError(f"package has no manifest '{display}'", display) from None
+    except (OSError, UnicodeError) as error:
+        raise PackageError(f"cannot read '{display}': {error}", display) from None
+    return parse_manifest(text, display)
+
+
+def parse_manifest(text: str, display: str, *, script: bool = False, first_line: int = 1) -> Manifest:
+    """Parse manifest text; `first_line` is where a script block's TOML starts in the script."""
+    try:
+        data = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as error:
+        raise PackageError(f"cannot read dependencies: {error}", display) from None
+    name = version = None
+    if not script:
+        package = data.get("package")
+        package = package if isinstance(package, dict) else {}
+        name = package.get("name")
+        if not isinstance(name, str) or not _IDENTIFIER.fullmatch(name):
+            raise PackageError("[package] name must be an identifier", display)
+        version = package.get("version")
+        if version is not None and not isinstance(version, str):
+            raise PackageError("[package] version must be a string", display)
+    table = data.get("dependencies", {})
+    if not isinstance(table, dict):
+        raise PackageError("[dependencies] must be a table", display)
+    lines = dependency_lines(text)
+    dependencies = tuple(
+        _dependency(key, value, display, None if key not in lines else lines[key] + first_line - 1)
+        for key, value in sorted(table.items())
+    )
+    return Manifest(name, version, dependencies, display)
+
+
+def _dependency(name: str, value: object, display: str, line: int | None) -> Dependency:
+    def fail(message: str) -> PackageError:
+        return PackageError(f"dependency '{name}': {message}", display, line=line)
+
+    if not _IDENTIFIER.fullmatch(name) or name == "std":
+        raise fail("a dependency key must be an identifier other than 'std'")
+    if isinstance(value, str):
+        return Dependency(name, version=_range(value, fail), line=line)
+    if not isinstance(value, dict):
+        raise fail('expected a version string or a table such as { path = "..." }')
+    unknown = sorted(set(value) - _DEPENDENCY_KEYS)
+    if unknown:
+        raise fail(f"unknown key '{unknown[0]}'")
+    if any(not isinstance(item, str) or not item for item in value.values()):
+        raise fail("every value must be a non-empty string")
+    if ("path" in value) == ("git" in value):
+        raise fail("give exactly one of 'path' and 'git'")
+    if "path" in value:
+        if len(value) > 1:
+            raise fail("a path dependency takes only 'path'")
+        return Dependency(name, path=value["path"], line=line)
+    if sum(key in value for key in ("tag", "rev", "version")) > 1:
+        raise fail("give at most one of 'tag', 'rev', and 'version'")
+    problem = git_url_problem(value["git"])
+    if problem is not None:
+        raise fail(problem)
+    for key in ("tag", "rev"):
+        if key in value and (value[key].startswith("-") or any(char.isspace() for char in value[key])):
+            raise fail(f"invalid {key} '{value[key]}'")
+    return Dependency(
+        name,
+        git=value["git"],
+        tag=value.get("tag"),
+        rev=value.get("rev"),
+        version=_range(value.get("version", "*"), fail),
+        line=line,
+    )
+
+
+def _range(text: str, fail: Callable[[str], PackageError]) -> VersionRange:
+    try:
+        return parse_range(text)
+    except ValueError as error:
+        raise fail(str(error)) from None
+
+
+def git_url_problem(url: str) -> str | None:
+    """Explain why `url` may not be a git source, or return None.
+
+    Only URLs of known transports and absolute paths pass. A leading `-` would read as a git option, `::`
+    selects a transport helper such as `ext::`, which runs commands, and a password must not live in a manifest.
+    """
+    if url.startswith("-") or any(char.isspace() or ord(char) < 32 for char in url) or "::" in url:
+        return f"invalid git URL '{url}'"
+    if "://" in url:
+        parts = urlsplit(url)
+        if parts.scheme not in _URL_SCHEMES:
+            return f"unsupported git URL scheme '{parts.scheme}'"
+        if parts.password is not None or (parts.scheme.startswith("http") and parts.username is not None):
+            return "a git URL must not hold credentials"
+        return None
+    if Path(url).is_absolute() or _SCP_URL.fullmatch(url):
+        return None
+    return f"git dependency '{url}' must be a URL or an absolute path"
+
+
+def dependency_lines(text: str) -> dict[str, int]:
+    """Return the 1-based line of each `[dependencies]` key, for diagnostics."""
+    found: dict[str, int] = {}
+    section = None
+    for number, line in enumerate(text.splitlines(), 1):
+        header = _SECTION.match(line)
+        if header is not None:
+            section = header[1].replace(" ", "")
+            if section.startswith("dependencies."):
+                found.setdefault(section.removeprefix("dependencies.").strip("\"'"), number)
+            continue
+        key = _KEY.match(line)
+        if section == "dependencies" and key is not None:
+            found.setdefault(key[2], number)
+    return found
+
+
+def script_block(source: str, display: str) -> tuple[str, int] | None:
+    """Return the TOML of a `# /// sigil` block at the top of a script and its first line, or None.
+
+    The block may follow a shebang, blank lines, and comments. Each line inside it starts with `#`.
+    """
+    lines = source.splitlines()
+    for start, line in enumerate(lines):
+        if line.rstrip() == SCRIPT_START:
+            break
+        if line.strip() and not line.lstrip().startswith("#"):
+            return None
+    else:
+        return None
+    body: list[str] = []
+    for line in lines[start + 1 :]:
+        if line.rstrip() == SCRIPT_END:
+            return "\n".join(body) + "\n", start + 2
+        if line != "#" and not line.startswith("# "):
+            break
+        body.append(line[2:])
+    raise PackageError(f"'{SCRIPT_START}' block has no closing '{SCRIPT_END}' line", display, line=start + 1)
+
+
+def edit_dependency(text: str, name: str, value: str | None) -> str:
+    """Set (or with None, remove) the `name = value` line of `[dependencies]`, keeping the rest of the text."""
+    lines = text.splitlines(keepends=True)
+    headers = [(index, _SECTION.match(line)) for index, line in enumerate(lines)]
+    sections = [(index, match[1].replace(" ", "")) for index, match in headers if match is not None]
+    if any(section == f"dependencies.{name}" for _, section in sections):
+        raise ValueError(f"'{name}' is declared as a [dependencies.{name}] table; edit sigil.toml by hand")
+    start = next((index for index, section in sections if section == "dependencies"), None)
+    if start is None:
+        if value is None:
+            raise ValueError(f"'{name}' is not a dependency")
+        prefix = text if not text or text.endswith("\n") else text + "\n"
+        return f"{prefix}{'\n' if prefix.strip() else ''}[dependencies]\n{name} = {value}\n"
+    end = next((index for index, _ in sections if index > start), len(lines))
+    entry = next((index for index in range(start + 1, end) if _key_is(lines[index], name)), None)
+    if value is None:
+        if entry is None:
+            raise ValueError(f"'{name}' is not a dependency")
+        del lines[entry]
+    elif entry is not None:
+        lines[entry] = f"{name} = {value}\n"
+    else:
+        last = max((index for index in range(start, end) if lines[index].strip()), default=start)
+        if not lines[last].endswith("\n"):
+            lines[last] += "\n"
+        lines.insert(last + 1, f"{name} = {value}\n")
+    return "".join(lines)
+
+
+def _key_is(line: str, name: str) -> bool:
+    key = _KEY.match(line)
+    return key is not None and key[2] == name
+
+
+def toml_string(text: str) -> str:
+    """Quote `text` as a TOML basic string."""
+    escaped = text.replace("\\", "\\\\").replace('"', '\\"')
+    return (
+        '"' + "".join(char if ord(char) >= 32 and ord(char) != 127 else f"\\u{ord(char):04x}" for char in escaped) + '"'
+    )

@@ -21,6 +21,7 @@ from src.cli.toolchain import LinkOptions
 from src.lexer import Lexer
 from src.module_compiler import analyze_module_graph, compile_module_graph
 from src.module_graph import load_module_graph, read_module_bytes
+from src.packages import load_packages
 from src.parser import ASTType, Parser
 from src.parser.schema import ParserError
 
@@ -97,7 +98,13 @@ def _build(path: Path, base: Path, build_dir_arg: Path, *, optimize: bool, link:
         project = find_project(source_path)
         root = project.root if project is not None else None
         graph = load_module_graph(
-            source_path, ast, main.MAX_INPUT_BYTES, entry_size=len(source_bytes), root=root, entry_filename=display
+            source_path,
+            ast,
+            main.MAX_INPUT_BYTES,
+            entry_size=len(source_bytes),
+            root=root,
+            entry_filename=display,
+            packages=load_packages(source_path, root, source),
         )
         analyses = analyze_module_graph(graph)
     except* (SemanticError, TypeMismatchError, ParserError, SyntaxError) as group:
