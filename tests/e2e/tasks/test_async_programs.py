@@ -314,3 +314,18 @@ def test_an_async_test_releases_its_root_task_under_asan(tmp_path: Path) -> None
         timeout=30,
     )
     assert checked.returncode == 0, checked.stderr
+
+
+def test_a_synchronous_main_uses_tasks_without_libuv(tmp_path: Path) -> None:
+    source = (
+        "async fn fetch(name: string) -> string:\n    return `got {name}`\n\n"
+        "fn main() -> None:\n"
+        "    let cold = fetch('a')\n"
+        "    cancel(cold)\n"
+        "    let tasks: list[Task[string]] = [fetch('b'), fetch('c')]\n"
+        "    print(len(tasks))\n"
+    )
+    run_with_asan(tmp_path, source, "2\n")
+    linked = subprocess.run(["ldd", str(tmp_path / "build/program")], capture_output=True, text=True, check=False)
+    assert linked.returncode == 0, linked.stderr
+    assert "libuv" not in linked.stdout

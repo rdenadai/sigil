@@ -221,8 +221,9 @@ executor calls. A cancelled `await` leaves through the ordinary return
 path, so due `finally` blocks run and locals are released. `async main` and
 async test blocks run their body as the root Task, and a `handle` that
 spawns opens a join scope. `sigilc`, `sigil run`, `sigil build`, and
-`sigil test` link the executor and libuv only when some module uses async
-code. [`21a-async-tasks.sl`](../examples/04-expert/21a-async-tasks.sl)
+`sigil test` link the executor only when some module uses async code, and
+libuv only for `async main` or an async test (SEP-040).
+[`21a-async-tasks.sl`](../examples/04-expert/21a-async-tasks.sl)
 runs end to end.
 
 Not implemented yet:

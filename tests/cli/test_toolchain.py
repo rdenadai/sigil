@@ -118,22 +118,29 @@ def patch_toolchain(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
     monkeypatch.setattr(main_module, "c_compiler", lambda: "cc")
     monkeypatch.setattr(main_module, "runtime_inputs", lambda: ["prebuilt.o"])
     monkeypatch.setattr(main_module, "async_runtime_inputs", lambda: ["async.o"])
+    monkeypatch.setattr(main_module, "event_loop_inputs", lambda: ["uv_backend.o"])
     monkeypatch.setattr(main_module, "libuv_flags", lambda compiler: (["-I/uv"], LinkOptions(args=("-luv",))))
     return calls
 
 
-def test_async_runtime_adds_its_sources_and_libuv(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_async_runtime_adds_its_sources_and_the_event_loop_adds_libuv(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     calls = patch_toolchain(monkeypatch)
     user = LinkOptions(libs=("m",))
+    link = main_module.link_program
 
-    assert main_module.link_program(tmp_path / "p.o", tmp_path / "p", tmp_path, user, async_runtime=True)
-    assert main_module.link_program(tmp_path / "p.o", tmp_path / "p", tmp_path, user)
+    assert link(tmp_path / "p.o", tmp_path / "p", tmp_path, user, async_runtime=True, event_loop=True)
+    assert link(tmp_path / "p.o", tmp_path / "p", tmp_path, user, async_runtime=True)
+    assert link(tmp_path / "p.o", tmp_path / "p", tmp_path, user)
 
     platform = ["-no-pie", "-lm"] if sys.platform.startswith("linux") else []
     output = ["-o", str(tmp_path / "p")]
+    program = str(tmp_path / "p.o")
     assert calls == [
-        ["cc", "-I/uv", str(tmp_path / "p.o"), "prebuilt.o", "async.o", "-lm", "-luv", *platform, *output],
-        ["cc", str(tmp_path / "p.o"), "prebuilt.o", "-lm", *platform, *output],
+        ["cc", "-I/uv", program, "prebuilt.o", "async.o", "uv_backend.o", "-lm", "-luv", *platform, *output],
+        ["cc", program, "prebuilt.o", "async.o", "-lm", *platform, *output],
+        ["cc", program, "prebuilt.o", "-lm", *platform, *output],
     ]
 
 
@@ -166,9 +173,6 @@ def test_check_accepts_link_flags_without_linking(tmp_path: Path, monkeypatch: p
 
 def test_async_runtime_sources_live_in_subfolders() -> None:
     runtime = Path(main_module.__file__).with_name("runtime")
-    assert main_module.async_runtime_inputs() == [
-        str(runtime / "fiber/fiber.c"),
-        str(runtime / "tasks/executor.c"),
-        str(runtime / "tasks/uv_backend.c"),
-    ]
+    assert main_module.async_runtime_inputs() == [str(runtime / "fiber/fiber.c"), str(runtime / "tasks/executor.c")]
+    assert main_module.event_loop_inputs() == [str(runtime / "tasks/uv_backend.c")]
     assert not set(main_module.async_runtime_inputs()) & set(main_module.runtime_inputs())

@@ -275,10 +275,12 @@ Libuv is a justified native C dependency: maintaining separate epoll, kqueue,
 and IOCP reactors would multiply correctness and ownership risks. This SEP
 does not add a Python dependency. Libuv is the system package, found through
 `pkg-config libuv` with `-luv` as the fallback, and linked dynamically. It is
-linked only when some module of the program uses async code, which includes
-`async fn main` and every import of `std.io` or `std.net`. A synchronous
-`main` can still create and drop cold Tasks, so the executor must be present
-whenever any Task exists. Other programs build without libuv headers. CI installs
+linked only when the program has `async fn main` or imports `std.io` or
+`std.net`; other programs build without libuv headers. `sigil test` also
+links it for a file with an async test, which runs like `async main`. A
+synchronous `main` can still create, cancel, and drop cold Tasks, so the
+fiber and executor sources are linked whenever any module uses async code;
+without a wait backend the executor runs Tasks but no native operation. CI installs
 `libuv1-dev`. Linux is the CI platform, macOS is best effort, and Windows is
 deferred, so this SEP stays `partial` until Windows is delivered. The build must locate, link, and package
 libuv on all supported platforms. The current CLI selects `cl.exe` on Windows
@@ -345,7 +347,8 @@ the runtime call it; it is never exposed through FFI. It has three layers:
   A started Task belongs to the innermost join scope of the Task that started
   it, or to the async `main` root scope.
 - `src/runtime/tasks/uv_backend.c`: the libuv wait backend, compiled and
-  linked only into async programs. It registers itself with the executor on
+  linked with libuv only into programs that link libuv (see Toolchain and
+  delivery gates). It registers itself with the executor on
   first use. `sigil_task_sleep(milliseconds)` returns a cold native Task that
   completes on a libuv timer; cancelling it stops the timer. The std layer
   validates the duration and returns `Err(invalid_argument)` for negative
@@ -389,8 +392,9 @@ fibers, the Task executor with join scopes, cancellation and deadlock
 detection, and libuv timers. C harnesses in `tests/e2e/tasks/` cover it,
 including ASan runs. Steps 1 and 2 of the implementation sequence are done:
 SEP-023 code generation runs async Sigil programs on the executor, and the
-CLI, the test runner, and the native test harness link the executor and
-libuv when a module uses async code. Native Sigil programs in
+CLI, the test runner, and the native test harness link the fiber and
+executor sources when a module uses async code, and the libuv backend with
+libuv only for `async main` and async tests. Native Sigil programs in
 `tests/e2e/tasks/test_async_programs.py` cover scheduling, cancellation,
 join scopes, deadlock, and async main under ASan.
 

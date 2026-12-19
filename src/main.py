@@ -34,7 +34,7 @@ from src.cli.toolchain import LinkOptions, add_link_arguments, libuv_flags, link
 from src.lexer import Lexer
 from src.module_graph import load_module_graph, read_module_bytes
 from src.module_compiler import analyze_module_graph, compile_module_graph
-from src.parser import Parser
+from src.parser import ASTType, Parser
 from src.parser.schema import ParserError
 
 # Maximum accepted input file size (10 MiB)
@@ -58,13 +58,15 @@ RUNTIME_SOURCES = (
 )
 
 
-# C runtime files linked, with libuv, only into programs that request the async runtime.
+# C runtime files linked only into programs that use async code.
 # They live in subfolders, so ordinary programs and the top-level source list never see them.
 ASYNC_RUNTIME_SOURCES = (
     "fiber/fiber.c",
     "tasks/executor.c",
-    "tasks/uv_backend.c",
 )
+# The libuv wait backend, linked with libuv only into programs that run an event loop.
+EVENT_LOOP_SOURCES = ("tasks/uv_backend.c",)
+EVENT_LOOP_MODULES = frozenset({"std.io", "std.net"})
 
 
 def runtime_inputs() -> list[str]:
@@ -77,6 +79,24 @@ def async_runtime_inputs() -> list[str]:
     """Return the C sources of the async runtime; tests can supply prebuilt objects instead."""
     runtime_dir = Path(__file__).with_name("runtime")
     return [str(runtime_dir / source) for source in ASYNC_RUNTIME_SOURCES]
+
+
+def event_loop_inputs() -> list[str]:
+    """Return the C sources of the libuv wait backend; tests can supply prebuilt objects instead."""
+    runtime_dir = Path(__file__).with_name("runtime")
+    return [str(runtime_dir / source) for source in EVENT_LOOP_SOURCES]
+
+
+def runs_event_loop(analyses: dict, root_name: str, *, test_mode: bool = False) -> bool:
+    """Whether the program needs libuv: it has `async main`, runs async tests, or imports std.io or std.net."""
+    if EVENT_LOOP_MODULES & analyses.keys():
+        return True
+    for node in analyses[root_name]["body"]:
+        if node.type == ASTType.MAIN_DECLARATION and node.value.is_async:
+            return True
+        if test_mode and node.type == ASTType.TEST_DECLARATION and node.children[0].value.is_async:
+            return True
+    return False
 
 
 def c_compiler() -> str:
@@ -119,11 +139,18 @@ def run_command(
 
 
 def link_program(
-    obj_path: Path, exec_path: Path, build_dir: Path, link: LinkOptions, *, async_runtime: bool = False
+    obj_path: Path,
+    exec_path: Path,
+    build_dir: Path,
+    link: LinkOptions,
+    *,
+    async_runtime: bool = False,
+    event_loop: bool = False,
 ) -> bool:
     """Link a program object with the C runtime; print the problem and return False when the runtime is not ready.
 
-    `async_runtime` adds the async runtime sources and libuv; other programs link as before.
+    `async_runtime` adds the fiber and Task executor sources; `event_loop` also adds the libuv wait backend and
+    libuv. Other programs link as before.
     """
     from src.runtime_build import cached_runtime_inputs
 
@@ -131,8 +158,10 @@ def link_program(
     inputs = runtime_inputs()
     cflags: list[str] = []
     if async_runtime:
-        cflags, libuv = libuv_flags(compiler)
         inputs += async_runtime_inputs()
+    if event_loop:
+        cflags, libuv = libuv_flags(compiler)
+        inputs += event_loop_inputs()
         link = link.extended(libuv)
     try:
         runtime_objects = cached_runtime_inputs(inputs, build_dir, compiler, run_command, cflags=cflags)
@@ -409,7 +438,14 @@ def run_pipeline(args: Namespace) -> int:
 
     run_command(["llc", str(output_ll), "-filetype=obj", "-o", str(obj_path)], timeout=60)
     uses_async = any(module.get("uses_async") for module in module_analyses.values())
-    if not link_program(obj_path, exec_path, build_dir, link_options(args), async_runtime=uses_async):
+    if not link_program(
+        obj_path,
+        exec_path,
+        build_dir,
+        link_options(args),
+        async_runtime=uses_async,
+        event_loop=uses_async and runs_event_loop(module_analyses, module_graph.root_name),
+    ):
         return 1
 
     if args.run:

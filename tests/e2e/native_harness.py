@@ -14,7 +14,14 @@ from pathlib import Path
 import pytest
 
 from src.cli.toolchain import libuv_flags
-from src.main import ASYNC_RUNTIME_SOURCES, RUNTIME_SOURCES, async_runtime_inputs, runtime_inputs
+from src.main import (
+    ASYNC_RUNTIME_SOURCES,
+    EVENT_LOOP_SOURCES,
+    RUNTIME_SOURCES,
+    async_runtime_inputs,
+    event_loop_inputs,
+    runtime_inputs,
+)
 
 
 ROOT = Path(__file__).parents[2]
@@ -53,19 +60,28 @@ def _runtime_objects(*flags: str) -> Path:
     directory = Path(tempfile.mkdtemp(prefix="sigil-runtime-"))
     atexit.register(shutil.rmtree, directory, ignore_errors=True)
     subprocess.run(["cc", *flags, "-c", *runtime_inputs()], cwd=directory, check=True, timeout=120)
-    # Async programs also link the Task runtime; its objects keep their base names.
+    # Async programs also link the Task runtime and the libuv backend; their objects keep their base names.
     cflags, _ = libuv_flags("cc")
-    subprocess.run(["cc", *flags, *cflags, "-c", *async_runtime_inputs()], cwd=directory, check=True, timeout=120)
+    sources = [*async_runtime_inputs(), *event_loop_inputs()]
+    subprocess.run(["cc", *flags, *cflags, "-c", *sources], cwd=directory, check=True, timeout=120)
     return directory
 
 
 def _async_link_inputs(runtime: Path, program: Path) -> list[str]:
-    """The Task runtime objects and libuv, when the program uses async code."""
-    if "@sigil_task_" not in program.read_text():
+    """The Task runtime objects when the program uses async code, plus libuv when it runs a root Task.
+
+    A root Task comes from `async main` or an async test, the programs `sigilc` links with libuv.
+    """
+    ir_text = program.read_text()
+    if "@sigil_task_" not in ir_text:
         return []
+    objects = [str((runtime / Path(source).name).with_suffix(".o")) for source in ASYNC_RUNTIME_SOURCES]
+    if "@sigil_task_run_main" not in ir_text:
+        return objects
     _, libuv = libuv_flags("cc")
     return [
-        *(str((runtime / Path(source).name).with_suffix(".o")) for source in ASYNC_RUNTIME_SOURCES),
+        *objects,
+        *(str((runtime / Path(source).name).with_suffix(".o")) for source in EVENT_LOOP_SOURCES),
         *libuv.args,
         *(f"-L{folder}" for folder in libuv.search),
         *(f"-l{library}" for library in libuv.libs),
