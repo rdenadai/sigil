@@ -19,7 +19,7 @@ from tempfile import mkdtemp
 
 from src.cli.toolchain import add_link_arguments, link_options
 
-COMMANDS = ("run", "build", "check", "test")
+COMMANDS = ("run", "build", "check", "test", "lint")
 
 
 def _add_build_options(parser: ArgumentParser) -> None:
@@ -52,6 +52,10 @@ def _parser() -> ArgumentParser:
     test.add_argument("--filter", help="Run only the tests whose name contains this text")
     test.add_argument("--no-capture", action="store_true", help="Show the output of passing tests")
     test.add_argument("file", type=Path, help="Test file or directory")
+
+    lint = commands.add_parser("lint", help="Report lint findings in files and directories")
+    lint.add_argument("--format", choices=["text", "json"], default="text", help="Diagnostic output format")
+    lint.add_argument("paths", nargs="*", type=Path, help="Files or directories (default: the current directory)")
     return parser
 
 
@@ -60,6 +64,10 @@ def main(argv: list[str] | None = None) -> int:
     if arguments and arguments[0] not in COMMANDS and arguments[0].lower().endswith(".sl"):
         arguments = ["run", *arguments]
     args = _parser().parse_args(arguments)
+    if args.command == "lint":
+        from src.linter import run_lint
+
+        return run_lint(args.paths, output_format=args.format)
 
     from src import main as compiler
 

@@ -1,0 +1,238 @@
+"""The lint rules: what each one reports, and the valid code it leaves alone."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from src.linter import LintDiagnostic, lint_source
+from src.linter.config import LintConfig
+
+
+def lint(tmp_path: Path, source: str) -> list[tuple[str | None, int | None]]:
+    path = tmp_path / "main.sl"
+    path.write_text(source)
+    findings = lint_source(source, "main.sl", path, LintConfig())
+    assert all(isinstance(finding, LintDiagnostic) for finding in findings), findings
+    return [(finding.rule, finding.line) for finding in findings]  # type: ignore[attr-defined]
+
+
+def test_unused_local_and_write_only_variables_are_reported(tmp_path: Path) -> None:
+    source = (
+        "fn main() -> None:\n"
+        "    let unused = 1\n"
+        "    let written = 0\n"
+        "    written := 5\n"
+        "    let read = 2\n"
+        "    print(read)\n"
+    )
+    assert lint(tmp_path, source) == [("unused-variable", 2), ("unused-variable", 3)]
+
+
+def test_unused_variable_message_and_span(tmp_path: Path) -> None:
+    path = tmp_path / "main.sl"
+    source = "fn main() -> None:\n    let count = 1\n"
+    path.write_text(source)
+    [finding] = lint_source(source, "main.sl", path, LintConfig())
+    assert (str(finding), finding.code, finding.line, finding.column, finding.end_column) == (
+        "unused variable `count`",
+        "L0001",
+        2,
+        9,
+        14,
+    )
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "    let a = 1\n    let f = lambda n: int32 -> int32 => n + a\n    print(f(2))\n",
+        "    let t = 5\n    print(`t is {t}`)\n",
+        "    let total = 0\n    total := total + 1\n    print(total)\n",
+        "    let base = 2\n    print(base |> double)\n",
+        "    let p = Point { x: 1, y: 2 }\n    print(Point { ...p, x: 3 }.x)\n",
+        "    let limit = 3\n    match 2:\n        1 => print(1)\n        n if n < limit => print(n)\n        _ => print(0)\n",
+        "    let _skipped = 1\n    let _ = 2\n",
+        "    for _ in 0..3:\n        print(1)\n",
+        "    let (first, second) = (1, 2)\n    print(first + second)\n",
+    ],
+)
+def test_uses_the_walk_can_see_are_not_reported(tmp_path: Path, body: str) -> None:
+    prelude = (
+        "record Point:\n    x: int32\n    y: int32\n\n"
+        "fn double(value: int32) -> int32:\n    return value * 2\n\n"
+        "fn main() -> None:\n"
+    )
+    assert lint(tmp_path, prelude + body) == []
+
+
+def test_pattern_bindings_follow_the_variable_rules(tmp_path: Path) -> None:
+    source = (
+        "fn main() -> None:\n"
+        "    let (first, _second) = (1, 2)\n"
+        "    for index in 0..2:\n"
+        "        print(1)\n"
+        "    match (1, 2):\n"
+        "        (1, n) => print(1)\n"
+        "        (_, m) => print(m)\n"
+    )
+    assert lint(tmp_path, source) == [("unused-variable", 2), ("unused-variable", 3), ("unused-variable", 6)]
+
+
+def test_exported_module_names_and_parameters_are_never_unused(tmp_path: Path) -> None:
+    source = (
+        "export let shared: int32 = 1\n"
+        "export let (width, height) = (10, 20)\n"
+        "const hidden: int32 = 2\n"
+        "const reexported: int32 = 3\n"
+        "export reexported\n\n"
+        "fn main(argument: int32) -> None:\n"
+        "    print(1)\n"
+    )
+    assert lint(tmp_path, source) == [("unused-variable", 3)]
+
+
+def test_unused_imports(tmp_path: Path) -> None:
+    (tmp_path / "util.sl").write_text(
+        "export fn double(value: int32) -> int32:\n    return value * 2\n\n"
+        "export fn triple(value: int32) -> int32:\n    return value * 3\n"
+    )
+    source = (
+        "from util import double, triple\n"
+        "import util\n"
+        "import util as u\n\n"
+        "fn main() -> None:\n"
+        "    print(double(1))\n"
+        "    print(u.double(2))\n"
+    )
+    findings = lint(tmp_path, source)
+    assert findings == [("unused-import", 1), ("unused-import", 2)]
+
+
+def test_an_import_used_only_through_a_member_name_is_unused(tmp_path: Path) -> None:
+    (tmp_path / "util.sl").write_text("export fn triple(value: int32) -> int32:\n    return value * 3\n")
+    source = "from util import triple\nimport util\n\nfn main() -> None:\n    print(util.triple(1))\n"
+    assert lint(tmp_path, source) == [("unused-import", 1)]
+
+
+def test_imports_used_in_types_and_bases_are_used(tmp_path: Path) -> None:
+    (tmp_path / "shapes.sl").write_text(
+        "export record Point:\n    x: int32\n    y: int32\n\nexport class Base:\n    pub v: int32 = 0\n"
+    )
+    source = (
+        "from shapes import Point, Base\n\n"
+        "class Child(Base):\n    pub w: int32 = 1\n\n"
+        "fn first(points: list[Point]) -> int32:\n    return len(points)\n\n"
+        "fn main() -> None:\n    print(first([]))\n"
+    )
+    assert lint(tmp_path, source) == []
+
+
+def test_code_after_return_break_and_continue_is_unreachable(tmp_path: Path) -> None:
+    source = (
+        "fn f(value: int32) -> int32:\n"
+        "    for i in 0..3:\n"
+        "        if i == 1:\n"
+        "            continue\n"
+        "            print(i)\n"
+        "        if i == 2:\n"
+        "            break\n"
+        "            print(i)\n"
+        "    return value\n"
+        "    print(1)\n"
+        "    print(2)\n\n"
+        "fn main() -> None:\n"
+        "    print(f(1))\n"
+    )
+    assert lint(tmp_path, source) == [("unreachable-code", 5), ("unreachable-code", 8), ("unreachable-code", 10)]
+
+
+def test_returning_branches_are_reachable(tmp_path: Path) -> None:
+    source = (
+        "fn f(value: int32) -> int32:\n"
+        "    if value > 1:\n"
+        "        return 1\n"
+        "    else:\n"
+        "        return 2\n\n"
+        "fn g(value: int32) -> int32:\n"
+        "    try:\n"
+        "        return value\n"
+        "    finally:\n"
+        "        print(0)\n\n"
+        "fn main() -> None:\n"
+        "    print(f(1) + g(1))\n"
+    )
+    assert lint(tmp_path, source) == []
+
+
+def test_shadowed_variables(tmp_path: Path) -> None:
+    source = (
+        "fn f(value: int32) -> int32:\n"
+        "    let total = value\n"
+        "    if value > 1:\n"
+        "        let total = 2\n"
+        "        print(total)\n"
+        "    for i in 0..2:\n"
+        "        let value = i\n"
+        "        print(value)\n"
+        "    match (value, 1):\n"
+        "        (total, 1) => print(total)\n"
+        "        _ => print(0)\n"
+        "    return total\n\n"
+        "fn main() -> None:\n"
+        "    print(f(1))\n"
+    )
+    assert lint(tmp_path, source) == [
+        ("shadowed-variable", 4),
+        ("shadowed-variable", 7),
+        ("shadowed-variable", 10),
+    ]
+
+
+def test_sibling_scopes_and_globals_are_not_shadowed(tmp_path: Path) -> None:
+    source = (
+        "let limit: int32 = 3\n\n"
+        "fn f(value: int32) -> int32:\n"
+        "    let limit = value\n"
+        "    for i in 0..2:\n"
+        "        print(i)\n"
+        "    for i in 0..2:\n"
+        "        print(i)\n"
+        "    let g = lambda value: int32 -> int32 => value + limit\n"
+        "    let _value = 1\n"
+        "    return g(1)\n\n"
+        "fn main() -> None:\n"
+        "    print(f(limit))\n"
+    )
+    assert lint(tmp_path, source) == []
+
+
+def test_duplicate_match_arms(tmp_path: Path) -> None:
+    source = (
+        "fn pick(value: int32) -> int32:\n"
+        "    return match value:\n"
+        "        1 or 2 => 1\n"
+        "        2 => 2\n"
+        "        3 if value > 0 => 3\n"
+        "        3 => 4\n"
+        "        4 or 2 => 5\n"
+        "        _ => 0\n\n"
+        "fn pair(p: tuple[int32, int32]) -> int32:\n"
+        "    return match p:\n"
+        "        (1, a) => a\n"
+        "        (1, b) => b\n"
+        "        (2, c) => c\n"
+        "        _ => 0\n\n"
+        "fn main() -> None:\n"
+        "    print(pick(1) + pair((1, 2)))\n"
+    )
+    assert lint(tmp_path, source) == [("duplicate-match-arm", 4), ("duplicate-match-arm", 13)]
+
+
+def test_a_file_that_does_not_compile_gets_no_lint_findings(tmp_path: Path) -> None:
+    path = tmp_path / "main.sl"
+    source = "fn main() -> None:\n    let unused = missing\n"
+    path.write_text(source)
+    problems = lint_source(source, "main.sl", path, LintConfig())
+    assert problems and not any(isinstance(problem, LintDiagnostic) for problem in problems)
