@@ -248,3 +248,40 @@ fn main() -> None:
 """,
         "4\n" * 4,
     )
+
+
+def test_none_joins_values_in_literals_for_every_declared_option(tmp_path: Path) -> None:
+    run_asan(
+        tmp_path,
+        """class Holder:
+    pub one: Option[string] = None
+    pub many: list[Option[string]] = [None, 'a']
+    pub maybe: Option[list[Option[string]]] = None
+    pub fn fill(self) -> None:
+        self.many := [None, `b{1}`, None]
+        self.maybe := ['c', None]
+
+fn count(values: list[Option[string]] = [None, 'd']) -> int32:
+    return len(values)
+
+fn listed() -> Result[list[Option[string]], string]:
+    return Ok([`e{1}`, None])
+
+fn run() -> None:
+    let holder = Holder()
+    print(holder.one ?? 'none')
+    print(count(holder.many))
+    holder.fill()
+    print(count(holder.many))
+    print(count(holder.maybe ?? []))
+    print(count([None, `f{2}`, 'g', None]) + count())
+    match listed():
+        Ok(values) => print(count(values))
+        _ => print('error')
+
+fn main() -> None:
+    run()
+    run()
+""",
+        "none\n2\n3\n2\n6\n2\n" * 2,
+    )

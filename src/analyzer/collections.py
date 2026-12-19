@@ -182,7 +182,9 @@ class CollectionAnalyzerMixin(AnalyzerBase):
         self._convert_storage(node, MapType(key_type, value_type))
         return node
 
-    def _common_elements(self, elements: tuple[SemanticType, ...], node: ASTNode | None = None) -> SemanticType:
+    def _common_elements(
+        self, elements: tuple[SemanticType, ...], node: ASTNode | None = None, *, declared: bool = False
+    ) -> SemanticType:
         if not elements:
             return UnknownType("empty collection requires context")
         result = elements[0]
@@ -192,7 +194,7 @@ class CollectionAnalyzerMixin(AnalyzerBase):
         while isinstance(expected, OptionType):
             expected = expected.inner
         # A declared element type converts None into its own Option instead.
-        if not isinstance(expected, (ArrayType, CollectionType, MapType)):
+        if not declared and not isinstance(expected, (ArrayType, CollectionType, MapType)):
             self._reject_none_union_member(result, node)
         return result
 
