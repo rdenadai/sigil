@@ -13,6 +13,7 @@ from src.module_graph import ModuleGraphError
 
 PROJECT_FILE = "sigil.toml"
 _IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+_TOML_POSITION = re.compile(r" \(at line (?P<line>\d+), column (?P<column>\d+)\)$")
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,19 +49,44 @@ def find_project(target: Path) -> Project | None:
         except OSError:
             continue
         try:
-            package = tomllib.loads(contents.decode("utf-8")).get("package")
-        except (UnicodeError, tomllib.TOMLDecodeError) as error:
+            text = contents.decode("utf-8")
+            package = tomllib.loads(text).get("package")
+        except UnicodeError as error:
             raise ModuleGraphError(f"cannot read project file: {error}", str(manifest)) from None
+        except tomllib.TOMLDecodeError as error:
+            # Python 3.13 reports the position only inside the message; 3.14 adds lineno and colno.
+            found = _TOML_POSITION.search(str(error))
+            message = str(error)[: found.start()] if found else str(error)
+            line, column = (int(found["line"]), int(found["column"])) if found else (None, None)
+            raise _located(f"cannot read project file: {message}", manifest, line, column) from None
         if not isinstance(package, dict):
             package = {}
         name = package.get("name")
         if not isinstance(name, str) or not _IDENTIFIER.fullmatch(name):
-            raise ModuleGraphError("[package] name must be an identifier", str(manifest))
+            raise _located("[package] name must be an identifier", manifest, *_package_key(text, "name"))
         version = package.get("version")
         if version is not None and not isinstance(version, str):
-            raise ModuleGraphError("[package] version must be a string", str(manifest))
+            raise _located("[package] version must be a string", manifest, *_package_key(text, "version"))
         return Project(folder.resolve(), name, version)
     return None
+
+
+def _located(message: str, manifest: Path, line: int | None, column: int | None) -> ModuleGraphError:
+    error = ModuleGraphError(message, str(manifest))
+    error.line, error.column = line, column
+    return error
+
+
+def _package_key(text: str, key: str) -> tuple[int | None, int | None]:
+    """Return where `key = ...` is written under `[package]`, or no location when it is absent or written inline."""
+    section = None
+    for number, line in enumerate(text.splitlines(), 1):
+        stripped = line.strip()
+        if stripped.startswith("["):
+            section = stripped
+        elif section == "[package]" and re.match(rf"{key}\s*=", stripped):
+            return number, line.index(key) + 1
+    return None, None
 
 
 def source_files(directory: Path) -> list[Path]:

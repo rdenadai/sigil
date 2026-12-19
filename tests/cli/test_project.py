@@ -46,18 +46,25 @@ def test_no_manifest_means_no_project(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    ("manifest", "message"),
+    ("manifest", "message", "location"),
     [
-        ("[package\n", "cannot read project file"),
-        ("[dependencies]\n", "[package] name must be an identifier"),
-        ('[package]\nname = "my-app"\n', "[package] name must be an identifier"),
-        ('[package]\nname = "app"\nversion = 1\n', "[package] version must be a string"),
+        ("[package\n", "cannot read project file: Expected ']' at the end of a table declaration", (1, 9)),
+        ("[package]\nname = \n", "cannot read project file: Invalid value", (2, 8)),
+        ("[dependencies]\n", "[package] name must be an identifier", (None, None)),
+        ('[package]\nversion = "1"\n  name = "my-app"\n', "[package] name must be an identifier", (3, 3)),
+        ('[other]\nname = "x"\n[package]\nname = 3\n', "[package] name must be an identifier", (4, 1)),
+        ('[package]\nname = "app"\nversion = 1\n', "[package] version must be a string", (3, 1)),
     ],
 )
-def test_invalid_manifest_is_an_error(tmp_path: Path, manifest: str, message: str) -> None:
+def test_invalid_manifest_is_an_error(
+    tmp_path: Path, manifest: str, message: str, location: tuple[int | None, int | None]
+) -> None:
     (tmp_path / "sigil.toml").write_text(manifest)
-    with pytest.raises(ModuleGraphError, match=message.replace("[", r"\[")):
+    with pytest.raises(ModuleGraphError) as error:
         find_project(tmp_path)
+    assert error.value.message == message
+    assert (error.value.line, error.value.column) == location
+    assert error.value.code is None
 
 
 def test_symlinked_manifest_is_refused(tmp_path: Path) -> None:

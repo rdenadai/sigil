@@ -37,7 +37,9 @@ Like git's `safe.directory`, the walk skips a `sigil.toml` that another user
 owns (POSIX) or that cannot be read, and keeps going up. A file planted in a
 shared folder such as `/tmp` therefore never becomes the module root, and an
 unreadable one never fails every check. A malformed `sigil.toml` that the user
-owns is an error. `[package] name` must be an identifier. Resolved versions and checksums are
+owns is an error. `[package] name` must be an identifier. A project file error
+names `sigil.toml` and carries the line and column of the TOML syntax error or
+of the offending `[package]` key; it has no error code. Resolved versions and checksums are
 stored in a generated `sigil.lock` next to `sigil.toml`.
 
 One `sigil` command holds every tool:
