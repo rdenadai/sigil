@@ -1,0 +1,112 @@
+"""`sigil fmt`: format files in place, report or diff the files that would change, or format standard input."""
+
+from __future__ import annotations
+
+import difflib
+import sys
+from pathlib import Path
+
+from src import diagnostics
+from src.cli.project import source_files
+from src.formatter.layout import FormatError, format_source
+from src.main import MAX_INPUT_BYTES
+from src.module_graph import read_module_bytes
+
+STDIN_NAME = "<stdin>"
+
+
+def run_fmt(paths: list[Path], *, check: bool, diff: bool, stdin: bool, output_format: str) -> int:
+    """Return 0 on success, 1 when a file has errors or, with `check` or `diff`, would change, and 2 on misuse."""
+    if stdin and paths:
+        return _usage("--stdin takes no paths")
+    if output_format == "json" and not stdin:
+        return _usage("--format=json needs --stdin")
+    if stdin:
+        return _format_stdin(output_format)
+    status = 0
+    for path in _targets(paths or [Path(".")]):
+        status = max(status, _format_file(path, check=check, diff=diff))
+    return status
+
+
+def _usage(message: str) -> int:
+    print(f"Error: {message}.", file=sys.stderr)
+    return 2
+
+
+def _targets(paths: list[Path]) -> list[Path]:
+    found: list[Path] = []
+    for path in paths:
+        found.extend(source_files(path) if path.is_dir() and not path.is_symlink() else [path])
+    return found
+
+
+def _format_stdin(output_format: str) -> int:
+    source = sys.stdin.read()
+    try:
+        sys.stdout.write(format_source(source, STDIN_NAME))
+    except ExceptionGroup as group:
+        if output_format == "json":
+            # A client tells the envelope from formatted source by the exit status.
+            diagnostics.emit(list(group.exceptions), file=STDIN_NAME, out=sys.stdout)
+        else:
+            sys.stderr.write(diagnostics.render_text(list(group.exceptions), file=STDIN_NAME, source=source))
+        return 1
+    except FormatError as error:
+        print(f"Error: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def _read(path: Path) -> str | None:
+    """The file's source, or None after reporting why it cannot be formatted."""
+    problem = None
+    if path.suffix.lower() != ".sl":
+        problem = f"'{path}' is not a .sl file."
+    elif path.is_symlink():
+        problem = f"refusing to follow symlink '{path}'."
+    elif not path.is_file():
+        problem = f"File '{path}' not found." if not path.exists() else f"'{path}' is not a regular file."
+    if problem is None:
+        folder = path.parent.resolve()
+        try:
+            return read_module_bytes(folder, folder / path.name, MAX_INPUT_BYTES).decode("utf-8")
+        except OverflowError:
+            problem = f"'{path}' exceeds the {MAX_INPUT_BYTES}-byte size limit."
+        except (OSError, UnicodeError) as error:
+            problem = f"cannot read '{path}': {error}"
+    print(f"Error: {problem}", file=sys.stderr)
+    return None
+
+
+def _format_file(path: Path, *, check: bool, diff: bool) -> int:
+    source = _read(path)
+    if source is None:
+        return 1
+    try:
+        formatted = format_source(source, path.name)
+    except ExceptionGroup as group:
+        print(f"{path}: not formatted", file=sys.stderr)
+        sys.stderr.write(diagnostics.render_text(list(group.exceptions), file=str(path), source=source))
+        return 1
+    except FormatError as error:
+        print(f"Error: {error}", file=sys.stderr)
+        return 1
+    if formatted == source:
+        return 0
+    if check:
+        print(f"would reformat {path}")
+        return 1
+    if diff:
+        sys.stdout.write(_unified_diff(path, source, formatted))
+        return 1
+    path.write_bytes(formatted.encode("utf-8"))
+    return 0
+
+
+def _unified_diff(path: Path, before: str, after: str) -> str:
+    lines = difflib.unified_diff(
+        before.splitlines(keepends=True), after.splitlines(keepends=True), str(path), str(path)
+    )
+    # A last line without its newline still has to end the diff line.
+    return "".join(line if line.endswith(("\n", "\r")) else f"{line}\n\\ No newline at end of file\n" for line in lines)

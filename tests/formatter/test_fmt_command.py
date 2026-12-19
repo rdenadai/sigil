@@ -1,0 +1,151 @@
+"""`sigil fmt` formats files in place, checks or diffs them, and formats standard input."""
+
+from __future__ import annotations
+
+import io
+import json
+from pathlib import Path
+
+import pytest
+
+from src.cli import main as sigil
+
+MESSY = "fn main() -> None:\n  let x:int32=1\n"
+CLEAN = "fn main() -> None:\n    let x: int32 = 1\n"
+BROKEN = "fn main(:\n"
+
+
+def test_formats_files_in_place_and_leaves_clean_files_alone(tmp_path: Path) -> None:
+    messy, clean = tmp_path / "messy.sl", tmp_path / "clean.sl"
+    messy.write_text(MESSY)
+    clean.write_text(CLEAN)
+
+    assert sigil(["fmt", str(messy), str(clean)]) == 0
+    assert messy.read_text() == CLEAN
+    assert clean.read_text() == CLEAN
+
+
+def test_check_exits_1_and_names_the_file_without_writing(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    messy = tmp_path / "messy.sl"
+    messy.write_text(MESSY)
+
+    assert sigil(["fmt", "--check", str(messy)]) == 1
+    assert capsys.readouterr().out == f"would reformat {messy}\n"
+    assert messy.read_text() == MESSY
+
+    messy.write_text(CLEAN)
+    assert sigil(["fmt", "--check", str(messy)]) == 0
+
+
+def test_diff_prints_a_unified_diff_without_writing(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    messy = tmp_path / "messy.sl"
+    messy.write_text(MESSY)
+
+    assert sigil(["fmt", "--diff", str(messy)]) == 1
+    out = capsys.readouterr().out
+    assert f"--- {messy}\n+++ {messy}\n" in out
+    assert "-  let x:int32=1\n+    let x: int32 = 1\n" in out
+    assert messy.read_text() == MESSY
+
+
+def test_diff_shows_a_missing_final_newline(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    path = tmp_path / "main.sl"
+    path.write_text(CLEAN.rstrip("\n"))
+
+    assert sigil(["fmt", "--diff", str(path)]) == 1
+    assert "\\ No newline at end of file\n" in capsys.readouterr().out
+
+
+def test_parse_errors_leave_the_file_unchanged(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    broken, messy = tmp_path / "broken.sl", tmp_path / "messy.sl"
+    broken.write_text(BROKEN)
+    messy.write_text(MESSY)
+
+    assert sigil(["fmt", str(broken), str(messy)]) == 1
+    assert broken.read_text() == BROKEN
+    assert messy.read_text() == CLEAN  # One bad file does not stop the others.
+    assert capsys.readouterr().err.startswith(f"{broken}: not formatted\n")
+
+
+def test_directories_are_searched_for_source_files(tmp_path: Path) -> None:
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / ".hidden").mkdir()
+    nested, hidden, other = tmp_path / "pkg" / "a.sl", tmp_path / ".hidden" / "b.sl", tmp_path / "notes.txt"
+    for path in (nested, hidden, other):
+        path.write_text(MESSY)
+    (tmp_path / "link.sl").symlink_to(hidden)
+
+    assert sigil(["fmt", str(tmp_path)]) == 0
+    assert nested.read_text() == CLEAN
+    assert hidden.read_text() == MESSY
+    assert other.read_text() == MESSY
+
+
+def test_default_target_is_the_current_directory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (tmp_path / "main.sl").write_text(MESSY)
+    monkeypatch.chdir(tmp_path)
+
+    assert sigil(["fmt", "--check"]) == 1
+
+
+def test_explicit_paths_that_are_not_source_files_are_errors(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    text = tmp_path / "notes.txt"
+    text.write_text(MESSY)
+    link = tmp_path / "link.sl"
+    link.symlink_to(text)
+
+    assert sigil(["fmt", str(text), str(link), str(tmp_path / "missing.sl")]) == 1
+    err = capsys.readouterr().err
+    assert "is not a .sl file" in err
+    assert "refusing to follow symlink" in err
+    assert "not found" in err
+    assert text.read_text() == MESSY
+
+
+def test_stdin_writes_the_formatted_source(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    monkeypatch.setattr("sys.stdin", io.StringIO(MESSY))
+
+    assert sigil(["fmt", "--stdin"]) == 0
+    assert capsys.readouterr().out == CLEAN
+
+
+def test_stdin_reports_parse_errors_as_text(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr("sys.stdin", io.StringIO(BROKEN))
+
+    assert sigil(["fmt", "--stdin"]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err.startswith("Error: ")
+
+
+def test_stdin_reports_parse_errors_as_a_json_envelope(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr("sys.stdin", io.StringIO("let s = 'open\n"))
+
+    assert sigil(["fmt", "--stdin", "--format=json"]) == 1
+    envelope = json.loads(capsys.readouterr().out)
+    assert envelope["schema"] == "sigilc.diagnostics/1"
+    assert envelope["file"] == "<stdin>"
+    assert envelope["diagnostics"][0]["stage"] == "lexer"
+    assert envelope["diagnostics"][0]["line"] == 1
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [["fmt", "--stdin", "main.sl"], ["fmt", "--format=json", "main.sl"]],
+    ids=["stdin-with-paths", "json-without-stdin"],
+)
+def test_misused_options_exit_2(arguments: list[str], capsys: pytest.CaptureFixture[str]) -> None:
+    assert sigil(arguments) == 2
+    assert capsys.readouterr().err.startswith("Error: ")
+
+
+def test_check_and_diff_are_exclusive() -> None:
+    with pytest.raises(SystemExit) as raised:
+        sigil(["fmt", "--check", "--diff"])
+    assert raised.value.code == 2

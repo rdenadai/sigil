@@ -126,7 +126,7 @@ def test_test_uses_the_runner(tmp_path: Path, capsys: pytest.CaptureFixture[str]
     assert "Duplicate test name 'same'" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("command", ["fmt", "lint", "new", "script"])
+@pytest.mark.parametrize("command", ["lint", "new", "script"])
 def test_unknown_subcommand_is_an_error(command: str, capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit) as stopped:
         sigil([command])
