@@ -238,3 +238,59 @@ fn main() -> None:
 """,
         "false\nfalse\n2\nfalse\nfalse\ntrue\nfalse\n2\n1\n",
     )
+
+
+# Coverage: docs/examples/03-advanced/16-protocols.sl
+def test_protocol_and_row_membership_box_record_and_class_needles(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """protocol Named:
+    name: string
+
+record Pet:
+    name: string
+    tags: list[string]
+
+record Box[T]:
+    name: string
+    item: T
+
+class User:
+    name: string = 'u'
+
+fn pet(name: string) -> Pet:
+    return Pet { name: name, tags: [name] }
+
+fn has[T: Named](x: T, items: list[Named]) -> bool:
+    return x in items
+
+fn main() -> None:
+    let p = pet('a')
+    let user = User()
+    let n: Named = p
+    let r: { name: string, ... } = p
+    let ns: list[Named] = [n, user]
+    let rs: list[{ name: string, ... }] = [r]
+    let ss: set[Named] = {n}
+    let ms: map[Named, int32] = {n: 1}
+    print(ns.contains(n))
+    print(rs.contains(r))
+    print(ss.contains(pet('a')))
+    print(Pet { name: 'a', tags: ['a'] } in ss)
+    print(p in ns)
+    print(pet('b') in ns)
+    print(pet('a') not in rs)
+    print(user in ns)
+    print(User() in ns)
+    print(p in ms)
+    print(Box[int32] { name: 'x', item: 1 } in ns)
+    let hits = 0
+    for name in ['a', 'b', 'a']:
+        if pet(name) in ss:
+            hits += 1
+    print(hits)
+    print(has(pet('a'), ns))
+    print(has(User(), ns))
+""",
+        "true\ntrue\ntrue\ntrue\ntrue\nfalse\nfalse\ntrue\nfalse\ntrue\nfalse\n2\ntrue\nfalse\n",
+    )

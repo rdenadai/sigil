@@ -13,6 +13,9 @@ from src.module_graph import ModuleGraphError
 
 PROJECT_FILE = "sigil.toml"
 _IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+_TOML_POSITION = re.compile(r" \((?:at line (?P<line>\d+), column (?P<column>\d+)|at end of document)\)$")
+# `[package]`, `[ package ]`, or `[package] # comment`; the group is the table name.
+_TABLE_HEADER = re.compile(r"\[\s*([^\[\]]*?)\s*\]\s*(?:#.*)?$")
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,19 +51,64 @@ def find_project(target: Path) -> Project | None:
         except OSError:
             continue
         try:
-            package = tomllib.loads(contents.decode("utf-8")).get("package")
-        except (UnicodeError, tomllib.TOMLDecodeError) as error:
+            text = contents.decode("utf-8")
+            package = tomllib.loads(text).get("package")
+        except UnicodeError as error:
             raise ModuleGraphError(f"cannot read project file: {error}", str(manifest)) from None
+        except tomllib.TOMLDecodeError as error:
+            message, line, column = _toml_error(str(error), text)
+            raise _located(f"cannot read project file: {message}", manifest, line, column) from None
         if not isinstance(package, dict):
             package = {}
         name = package.get("name")
         if not isinstance(name, str) or not _IDENTIFIER.fullmatch(name):
-            raise ModuleGraphError("[package] name must be an identifier", str(manifest))
+            raise _located("[package] name must be an identifier", manifest, *_package_key(text, "name"))
         version = package.get("version")
         if version is not None and not isinstance(version, str):
-            raise ModuleGraphError("[package] version must be a string", str(manifest))
+            raise _located("[package] version must be a string", manifest, *_package_key(text, "version"))
         return Project(folder.resolve(), name, version)
     return None
+
+
+def display_path(path: Path) -> str:
+    """Name a source by its path from the working directory, or by its absolute path outside it."""
+    try:
+        cwd = Path.cwd()
+    except FileNotFoundError:
+        # The working directory was deleted; only an absolute path still names the file.
+        return str(path)
+    absolute = cwd / path
+    return absolute.relative_to(cwd).as_posix() if absolute.is_relative_to(cwd) else str(absolute)
+
+
+def _located(message: str, manifest: Path, line: int | None, column: int | None) -> ModuleGraphError:
+    error = ModuleGraphError(message, str(manifest))
+    error.line, error.column = line, column
+    return error
+
+
+def _toml_error(error: str, text: str) -> tuple[str, int | None, int | None]:
+    """Split a tomllib message from its position; Python 3.13 reports it only inside the message."""
+    found = _TOML_POSITION.search(error)
+    if found is None:
+        return error, None, None
+    if found["line"] is None:
+        # The end of the document, counted the way tomllib counts positions.
+        return error[: found.start()], text.count("\n") + 1, len(text) - text.rfind("\n")
+    return error[: found.start()], int(found["line"]), int(found["column"])
+
+
+def _package_key(text: str, key: str) -> tuple[int | None, int | None]:
+    """Return where `key = ...` is written under `[package]`, or no location when it is absent or written inline."""
+    section = None
+    for number, line in enumerate(text.splitlines(), 1):
+        stripped = line.strip()
+        if stripped.startswith("["):
+            header = _TABLE_HEADER.match(stripped)
+            section = header.group(1) if header else None
+        elif section == "package" and re.match(rf"{key}\s*=", stripped):
+            return number, line.index(key) + 1
+    return None, None
 
 
 def source_files(directory: Path) -> list[Path]:

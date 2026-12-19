@@ -9,7 +9,8 @@ import pytest
 
 import src.main as main_module
 import src.test_runner as test_runner_module
-from src.test_runner import _display, discover
+from src.cli.project import display_path
+from src.test_runner import discover
 
 
 def run_main(monkeypatch, *arguments: str) -> int:
@@ -48,9 +49,10 @@ def test_runner_options_require_test_mode(tmp_path, monkeypatch, capsys, option)
     assert "require --test" in capsys.readouterr().err
 
 
-def test_missing_file_is_reported(tmp_path, monkeypatch, capsys) -> None:
-    assert run_main(monkeypatch, str(tmp_path / "missing.sl"), "--test") == 1
-    assert "not found" in capsys.readouterr().err
+@pytest.mark.parametrize("name", ["missing.sl", "missing_dir"])
+def test_missing_file_is_reported(tmp_path, monkeypatch, capsys, name) -> None:
+    assert run_main(monkeypatch, str(tmp_path / name), "--test") == 1
+    assert f"No such file or directory: '{tmp_path / name}'" in capsys.readouterr().err
 
 
 def test_compile_error_stops_before_building(tmp_path, monkeypatch, capsys) -> None:
@@ -86,8 +88,8 @@ def test_internal_codegen_error_is_reported_without_traceback(tmp_path, monkeypa
 
 def test_sources_are_named_from_the_working_directory(tmp_path, monkeypatch) -> None:
     monkeypatch.chdir(tmp_path)
-    assert _display(tmp_path / "tests/math_test.sl") == "tests/math_test.sl"
-    assert _display(tmp_path.parent / "other_test.sl") == str(tmp_path.parent / "other_test.sl")
+    assert display_path(tmp_path / "tests/math_test.sl") == "tests/math_test.sl"
+    assert display_path(tmp_path.parent / "other_test.sl") == str(tmp_path.parent / "other_test.sl")
 
 
 def test_compile_errors_name_the_file_by_its_path(tmp_path, monkeypatch, capsys) -> None:
