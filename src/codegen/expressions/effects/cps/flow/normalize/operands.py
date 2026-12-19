@@ -68,7 +68,11 @@ class OperandCPSCodegenMixin(StatementCPSCodegenMixin):
             for item in (identifier, binding):
                 self._synthetic_node_types[self._keep_synthetic_node(item)] = kind
                 self._analysis["node_types"][self._keep_synthetic_node(item)] = kind
-            stages.extend(self._cps_normalize_statement(binding, f"{position}.argument.{index}") or [binding])
+            # The surface pass sees the call, not this binding: bind what a template argument interpolates.
+            for offset, staged in enumerate(self._cps_surface_statement(binding)):
+                stages.extend(
+                    self._cps_normalize_statement(staged, f"{position}.argument.{index}.{offset}") or [staged]
+                )
             arguments.append(identifier)
         rebuilt = ASTNode(call.type, call.value, arguments, call.token, dict(call.metadata))
         bound = call.metadata.get("bound_arguments")

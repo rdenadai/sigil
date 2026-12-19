@@ -41,3 +41,41 @@ fn main() -> None:
 """,
         "31\n32\n6\n",
     )
+
+
+def test_method_arguments_perform_inside_templates_ternaries_and_and(tmp_path: Path) -> None:
+    # docs/examples/04-expert/20-effects.sl: a perform nested in a method argument runs once, in order.
+    run_with_asan(
+        tmp_path,
+        """effect Name:
+    fn get() -> string:
+        ...
+
+class Bag:
+    pub items: list[string] = []
+    fn add(self, v: string) -> None & {Name}:
+        self.items.append(`{v}:{perform Name.get()}`)
+
+fn work(c: bool) -> None & {Name}:
+    let xs: list[string] = []
+    let m: map[string, string] = {}
+    xs.append(`<{perform Name.get()}>`)
+    xs.append(c ? perform Name.get() : 'z')
+    xs.append(c and perform Name.get() == 'N1' ? 'y' : 'n')
+    m.set('k', `{perform Name.get()}!`)
+    let b = Bag()
+    b.add('x')
+    print(xs)
+    print(m)
+    print(b.items)
+
+fn main() -> None:
+    for c in [true, false]:
+        let k: int32 = 0
+        handle work(c):
+            effect Name.get():
+                k += 1
+                return resume `N{k}`
+""",
+        "[<N1>, N2, n]\n{k: N4!}\n[x:N5]\n[<N1>, z, n]\n{k: N2!}\n[x:N3]\n",
+    )

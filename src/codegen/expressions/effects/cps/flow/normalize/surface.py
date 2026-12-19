@@ -82,10 +82,17 @@ class SurfaceCPSCodegenMixin:
             node.children[start:] = [
                 rewritten for statement in node.children[start:] for rewritten in self._cps_surface_statement(statement)
             ]
+        arguments = _arguments(node)
         for index, child in enumerate(node.children):
             if isinstance(child, ASTNode) and not self._cps_surface_inert(child):
                 self._cps_surface_node(child)
-                node.children[index] = self._cps_surface_expression(child)
+                computation = node.type == ASTType.HANDLE_EXPRESSION and index == 0
+                node.children[index] = self._cps_surface_expression(child, computation=computation)
+        bound = node.metadata.get("bound_arguments")
+        if bound is not None:
+            # A call emits its arguments from this list, so it must hold the rewritten arguments too.
+            rewritten = {id(old): new for old, new in zip(arguments, _arguments(node), strict=True) if old is not new}
+            node.metadata["bound_arguments"] = [rewritten.get(id(item), item) for item in bound]
         if isinstance(node.value, ASTNode) and not self._cps_surface_inert(node.value):
             self._cps_surface_node(node.value)
             node.value = self._cps_surface_expression(node.value)
@@ -99,10 +106,14 @@ class SurfaceCPSCodegenMixin:
         self._cps_surface_node(node)
         return self._cps_surface_expression(node)
 
-    def _cps_surface_expression(self, node):
+    def _cps_surface_expression(self, node, computation=False):
         if node.type == ASTType.TERNARY_EXPRESSION and len(node.children) == 3:
             condition, taken, skipped = node.children
-            if not (self._handle_computation_is_pure(taken) and self._handle_computation_is_pure(skipped)):
+            # A performing condition becomes a `match` subject, which the lowering binds before the match. A
+            # handled computation lowers such a ternary itself.
+            if not (self._handle_computation_is_pure(taken) and self._handle_computation_is_pure(skipped)) or not (
+                computation or self._handle_computation_is_pure(condition)
+            ):
                 return self._cps_surface_bool_match(node, condition, taken, skipped)
         if (
             not self._cps_surface_clause_depth
@@ -357,6 +368,14 @@ class SurfaceCPSCodegenMixin:
         """
         self._synthetic_node_types[self._keep_synthetic_node(node)] = kind
         self._analysis["node_types"][self._keep_synthetic_node(node)] = kind
+
+
+def _arguments(node):
+    """Return the children of `node`, reading a named argument as its value."""
+    return [
+        child.children[0] if child.type == ASTType.NAMED_ARGUMENT and child.children else child
+        for child in node.children
+    ]
 
 
 def _contains_handle(node):
