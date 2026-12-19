@@ -101,6 +101,8 @@ def test_default_build_is_unchanged(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     [
         (["--check", "--emit=header"], "--emit cannot be combined with --check"),
         (["--run", "--emit=staticlib"], "--run requires --emit=exe"),
+        (["--emit=exe", "--emit=staticlib"], "need separate builds"),
+        (["--test", "--emit=header"], "--test cannot be combined with --check, --run, --emit"),
     ],
 )
 def test_invalid_emit_combinations(

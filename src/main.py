@@ -252,8 +252,8 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
 
     if args.test:
-        if args.check or args.run or args.format == "json":
-            print("Error: --test cannot be combined with --check, --run, or --format=json", file=sys.stderr)
+        if args.check or args.run or args.format == "json" or args.emit:
+            print("Error: --test cannot be combined with --check, --run, --emit, or --format=json", file=sys.stderr)
             return 1
         from src.test_runner import run_tests
 
@@ -270,6 +270,9 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     if args.emit and args.check:
         print("Error: --emit cannot be combined with --check", file=sys.stderr)
+        return 1
+    if args.emit and {"exe", "staticlib"} <= set(args.emit):
+        print("Error: --emit=exe and --emit=staticlib need separate builds", file=sys.stderr)
         return 1
     if args.run and args.emit and "exe" not in args.emit:
         print("Error: --run requires --emit=exe", file=sys.stderr)
