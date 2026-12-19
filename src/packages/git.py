@@ -166,9 +166,12 @@ class GitFetcher:
         staging_root.mkdir(parents=True, exist_ok=True)
         staging = Path(mkdtemp(dir=staging_root))
         try:
-            with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
-                # The data filter refuses absolute names, `..`, and links that leave the folder.
-                tar.extractall(staging, filter="data")
+            try:
+                with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
+                    # The data filter refuses absolute names, `..`, and links that leave the folder.
+                    tar.extractall(staging, filter="data")
+            except tarfile.TarError as error:
+                raise GitError(f"refusing to extract commit {commit[:12]}: {error}") from None
             checksum = tree_checksum(staging)
             target = self.cache / "src" / checksum.removeprefix("sha256:")
             target.parent.mkdir(parents=True, exist_ok=True)

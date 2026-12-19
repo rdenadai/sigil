@@ -235,3 +235,15 @@ def test_symlinked_path_dependency_is_noted_and_locked_at_its_target(
     assert "warning: path dependency 'greet' follows a symlink to '../greet'" in capsys.readouterr().err
     assert 'source = "path+../greet"' in (tmp_path / "app/sigil.lock").read_text()
     assert check(folder / "main.sl", capsys) == []
+
+
+def test_symlink_out_of_a_package_is_not_extracted(tmp_path: Path, git_package, cache: Path, capsys) -> None:
+    evil = git_package("evil", {})
+    (evil / "escape").symlink_to("/etc/passwd")
+    git(evil, "add", "--all")
+    git(evil, "commit", "--quiet", "-m", "link")
+    folder = app(tmp_path, f'evil = {{ git = "file://{evil}", rev = "HEAD" }}\n', "fn main() -> None:\n    print(1)\n")
+    assert sigil(["fetch", str(folder)]) == 1
+    assert "cannot fetch package 'evil'" in capsys.readouterr().err
+    assert not (cache / "src").exists() or not any((cache / "src").iterdir())
+    assert not any((cache / "tmp").iterdir())
