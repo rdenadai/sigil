@@ -191,7 +191,7 @@ class DestructuringAnalyzerMixin:
             return
         if self._contains_unknown(self._node_type(value)):
             self._raise_error("Inferred value has no concrete type (Unknown)", node)
-        if self._destructuring_has_void(self._node_type(value)):
+        if self._node_type(value) == NONE:
             self._raise_error("Destructuring None requires a concrete type", node)
         self._validate_destructuring_literals(value, node)
         bindings: dict[str, tuple[SemanticType, ASTNode]] = {}
@@ -385,13 +385,6 @@ class DestructuringAnalyzerMixin:
         else:
             snapshot = (value.metadata["destructuring_integer"],) if "destructuring_integer" in value.metadata else None
             self._validate_literal_range(self._node_type(value), value, node, integer_snapshot=snapshot)
-
-    @staticmethod
-    def _destructuring_has_void(semantic_type: SemanticType) -> bool:
-        return semantic_type == NONE or (
-            isinstance(semantic_type, TupleType)
-            and any(DestructuringAnalyzerMixin._destructuring_has_void(item) for item in semantic_type.elements)
-        )
 
     def _destructuring_bindings(  # type: ignore[misc]
         self: SemanticAnalyzer,

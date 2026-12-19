@@ -56,7 +56,8 @@ def emit_pipe(codegen: CoreCodegenMixin, node: ASTNode, expected_type: object | 
 def _module_global_slot(codegen: CoreCodegenMixin, symbol: Symbol, name: str) -> ir.GlobalVariable:
     slot = codegen.module.globals.get(name)
     if not isinstance(slot, ir.GlobalVariable):
-        slot = ir.GlobalVariable(codegen.module, codegen._llvm_type(symbol.type), name=name)
+        llvm_type = codegen._result_payload_llvm_type(symbol.type)  # type: ignore[attr-defined]
+        slot = ir.GlobalVariable(codegen.module, llvm_type, name=name)
     return slot
 
 

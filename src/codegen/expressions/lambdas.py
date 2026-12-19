@@ -70,7 +70,9 @@ class LambdasCodegenMixin:
         ]
         environment_type = self.module.context.get_identified_type(f"sigil.env.{name}")
         if environment_type.is_opaque:
-            environment_type.set_body(*[self._llvm_type(capture_type) for capture_type in capture_types])
+            environment_type.set_body(
+                *[self._result_payload_llvm_type(capture_type) for capture_type in capture_types]  # type: ignore[attr-defined]
+            )
         environment = None
         if capture_names:
             destructor = self._emit_closure_destructor(name, environment_type, capture_types)
@@ -288,7 +290,9 @@ class LambdasCodegenMixin:
         ]
         environment_type = self.module.context.get_identified_type(f"sigil.env.{name}")
         if environment_type.is_opaque:
-            environment_type.set_body(*[self._llvm_type(capture_type) for capture_type in capture_types])
+            environment_type.set_body(
+                *[self._result_payload_llvm_type(capture_type) for capture_type in capture_types]  # type: ignore[attr-defined]
+            )
         environment_pointer_type = environment_type.as_pointer()
         environment = None
         if capture_names:

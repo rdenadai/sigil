@@ -456,7 +456,7 @@ class CodegenBase:
             if node.type == ASTType.DESTRUCTURING_DECLARATION:
                 for name in node.metadata["destructuring_names"]:
                     symbol = self._analysis["symbols"][name]
-                    llvm_type = self._llvm_type(symbol.type)
+                    llvm_type = self._result_payload_llvm_type(symbol.type)
                     global_value = ir.GlobalVariable(self.module, llvm_type, name=symbol.codegen_name)
                     global_value.initializer = ir.Constant(llvm_type, None)
                 continue
@@ -469,7 +469,11 @@ class CodegenBase:
                 continue
             semantic_type = self._analysis["node_types"][id(node)]
             length = len(node.children[0].children) if node.children[0].type == ASTType.ARRAY_LITERAL else None
-            llvm_type = self._llvm_type(semantic_type, length=length)
+            llvm_type = (
+                self._result_payload_llvm_type(semantic_type)
+                if semantic_type == NONE
+                else self._llvm_type(semantic_type, length=length)
+            )
             global_value = ir.GlobalVariable(self.module, llvm_type, name=codegen_name)
             global_value.initializer = ir.Constant(llvm_type, None)
 

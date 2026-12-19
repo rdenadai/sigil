@@ -194,3 +194,24 @@ def test_union_reassignment_releases_the_replaced_value(tmp_path) -> None:
 """,
         "done\n",
     )
+
+
+def test_native_none_bindings_run_initializers_once(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """let G: None = print(9)
+let (GA, GB) = (3, None)
+
+fn take(value: None) -> int32:
+    return 5
+
+fn main() -> None:
+    let x: None = print(1)
+    let (a, b) = (2, x)
+    let f = lambda -> int32 => take(b) + take(G)
+    print(a + GA + take(GB) + f())
+""",
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines() == ["9", "1", "20"]
