@@ -193,7 +193,12 @@ class UnionMemberMixin(AnalyzerBase):
         # A literal that mixes protocol values and records infers the union; a declared element type avoids it.
         collection = _LITERAL_COLLECTIONS.get(node.type) if node is not None else None
         if collection is not None:
-            help = f"Annotate the {collection} as {collection}[{member}], or u{help[1:]}"
+            misfit = next((other for other in union.members if not self._conforms(member, other, node)), None)
+            help = (
+                f"Annotate the {collection} as {collection}[{member}], or u{help[1:]}"
+                if misfit is None
+                else f"{misfit} does not satisfy {member}, so leave it out of the {collection}, or u{help[1:]}"
+            )
         try:
             self._raise_error(
                 f"{union} has {'row type' if row else 'protocol'} member {member}",
@@ -205,6 +210,12 @@ class UnionMemberMixin(AnalyzerBase):
             )
         except SemanticError as error:
             self.diagnostics.append(error)
+
+    def _conforms(self, protocol: SemanticType, value: SemanticType, node: ASTNode | None) -> bool:
+        try:
+            return self._is_assignable(protocol, value, node)
+        except SemanticError:
+            return False
 
     def _reject_related_union(self, semantic_type: SemanticType, node: ASTNode | None) -> None:
         """Reject a union with two class members related by inheritance (E0325), once per type."""
