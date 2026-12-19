@@ -11,9 +11,11 @@ from src.analyzer.types import CollectionType, OptionType, ResultType, SemanticT
 
 
 def _returned_list(returns: SemanticType) -> CollectionType | None:
-    """The list that a native returns, directly or as the success of the Task it creates."""
-    if isinstance(returns, TaskType) and isinstance(returns.result, ResultType):
-        returns = returns.result.success
+    """The list that a native returns, directly, as the success of a Result, or inside the Task it creates."""
+    if isinstance(returns, TaskType):
+        returns = returns.result
+    if isinstance(returns, ResultType):
+        returns = returns.success
         if isinstance(returns, OptionType):
             returns = returns.inner
     return returns if isinstance(returns, CollectionType) else None
@@ -25,6 +27,7 @@ def emit_native_intrinsic(
     """Call the LLVM intrinsic of a native function, or its C function when the name has no ``llvm.`` prefix.
 
     A C function that returns a list takes the type-ops descriptor of its elements as an extra last argument.
+    One that returns a Result directly writes it through a pointer, after the other arguments.
     """
     name, returns = symbol.native_intrinsic, symbol.signature.returns
     assert name is not None
@@ -34,12 +37,20 @@ def emit_native_intrinsic(
     if returned_list is not None:
         descriptor = codegen._type_ops_descriptor(returned_list.element)
         arguments = [*arguments, builder.bitcast(descriptor, ir.IntType(8).as_pointer())]
+    return_type = codegen._llvm_type(returns)
+    slot = None
+    if isinstance(returns, ResultType):
+        with builder.goto_entry_block():
+            slot = builder.alloca(return_type, name="native_result")
+        arguments = [*arguments, slot]
+        return_type = ir.VoidType()
     module = builder.module
     function = module.globals.get(name)
     if function is None:
-        function_type = ir.FunctionType(codegen._llvm_type(returns), [argument.type for argument in arguments])
+        function_type = ir.FunctionType(return_type, [argument.type for argument in arguments])
         function = ir.Function(module, function_type, name=name)
-    return builder.call(function, arguments)
+    result = builder.call(function, arguments)
+    return result if slot is None else builder.load(slot)
 
 
 def emit_native_function(codegen: Any, symbol: FunctionSymbol) -> None:

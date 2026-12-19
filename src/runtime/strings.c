@@ -170,6 +170,22 @@ sigil_string *sigil_string_from_input(const uint8_t *bytes, uint64_t byte_length
     return result;
 }
 
+/* Returns NULL, and the offset of the first bad byte, when the bytes are not UTF-8. */
+sigil_string *sigil_string_from_utf8(const uint8_t *bytes, uint64_t byte_length, uint64_t *bad_offset) {
+    uint64_t offset = 0;
+    uint64_t scalars = 0;
+    while (offset < byte_length) {
+        uint64_t before = offset;
+        uint32_t scalar;
+        if (decode_scalar(bytes, byte_length, &offset, &scalar) < 0) {
+            *bad_offset = before;
+            return NULL;
+        }
+        scalars++;
+    }
+    return sigil_string_new(bytes, byte_length, scalars);
+}
+
 /* io.decode_utf8 of std.io: `bytes` is a list[byte], and invalid UTF-8 becomes U+FFFD. */
 sigil_string *sigil_string_decode_utf8(const sigil_list *bytes) {
     return sigil_string_from_input(bytes->data, bytes->length);

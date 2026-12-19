@@ -1,0 +1,126 @@
+"""Imports, types, effects, and linking of `std.fs`.
+
+Coverage program: docs/examples/02-intermediate/22-files.sl.
+"""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import pytest
+from llvmlite import binding
+
+from src.main import runtime_link_options
+from src.module_compiler import compile_module_graph
+from src.module_graph import ENTRY_MODULE_KEY
+from tests.cli.std_modules import analyze, errors
+
+SYNC = "fn main() -> None:\n    print(1)\n"
+
+
+def linked(tmp_path: Path, source: str, **modules: str) -> dict[str, bool]:
+    graph, analyses = analyze(tmp_path, source, **modules)
+    return runtime_link_options(analyses, ENTRY_MODULE_KEY, compile_module_graph(graph, analyses))
+
+
+def test_every_export_has_its_documented_type(tmp_path: Path) -> None:
+    analyze(
+        tmp_path,
+        "import std.fs as fs\n"
+        "from std.fs import FileInfo\n"
+        "from std.io import IoError\n\n"
+        "fn main() -> None:\n"
+        "    let text: Result[string, IoError] = fs.read_text(path='a')\n"
+        "    let data: Result[list[byte], IoError] = fs.read_bytes(path='a')\n"
+        "    let lines: Result[list[string], IoError] = fs.read_lines(path='a')\n"
+        "    let written: Result[None, IoError] = fs.write_text(path='a', text='b')\n"
+        "    let stored: Result[None, IoError] = fs.write_bytes(path='a', data=[byte(1)])\n"
+        "    let added: Result[None, IoError] = fs.append_text(path='a', text='b')\n"
+        "    let found: Result[FileInfo, IoError] = fs.info('a', follow=false)\n"
+        "    let names: Result[list[string], IoError] = fs.list_dir(path='a')\n"
+        "    let made: Result[None, IoError] = fs.make_dir('a', parents=true)\n"
+        "    let moved: Result[None, IoError] = fs.rename(source='a', target='b')\n"
+        "    let gone: Result[None, IoError] = fs.remove(path='b')\n"
+        "    let cleared: Result[None, IoError] = fs.remove_dir('b', recursive=false)\n"
+        "    let checks: list[bool] = [fs.exists('a'), fs.is_file('a'), fs.is_dir('a')]\n"
+        "    let reader: Callable[string, Result[string, IoError]] & {Blocking} = fs.read_text\n",
+    )
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["stat_path", "stat_link", "make_one_dir", "make_all_dirs", "remove_empty_dir", "remove_tree", "has_kind"],
+)
+def test_the_helpers_of_the_module_stay_private(tmp_path: Path, name: str) -> None:
+    imported = errors(tmp_path, f"from std.fs import {name}\n\n{SYNC}")
+    assert f"Unknown symbol '{name}' in module 'std.fs'" in imported
+    member = errors(tmp_path, f"import std.fs as fs\n\nfn main() -> None:\n    let x = fs.{name}('a')\n")
+    assert f"Unknown member '{name}' on module 'std.fs'" in member
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "    let text = fs.read_text('a')\n",
+        "    let found = fs.exists('a')\n",
+        "    let size = measure('a')\n",
+    ],
+    ids=["native", "Sigil function of the module", "user function"],
+)
+def test_async_code_cannot_use_files(tmp_path: Path, body: str) -> None:
+    helper = "fn measure(path: string) -> bool:\n    return fs.is_file(path)\n\n"
+    source = "import std.fs as fs\n\n" + helper + "async fn main() -> None:\n" + body
+    with pytest.raises(ExceptionGroup) as caught:
+        analyze(tmp_path, source)
+    [error] = caught.value.exceptions
+    assert "Blocking call in async fn" in str(error)
+    assert "std.fs is synchronous only" in error.help
+
+
+def test_a_native_result_comes_back_through_a_pointer_outside_loops(tmp_path: Path) -> None:
+    graph, analyses = analyze(
+        tmp_path,
+        "import std.fs as fs\n\nfn main() -> None:\n    for i in 0..3:\n        let data = fs.read_bytes('a')\n",
+    )
+    llvm_module = binding.parse_assembly(compile_module_graph(graph, analyses))
+    llvm_module.verify()
+    entry = next(iter(llvm_module.get_function("main").blocks))
+    call = re.search(r"call void @sigil_fs_read_bytes\(i8\* \S+, i8\* \S+, .* (%\S+)\)", str(llvm_module))
+    assert call is not None
+    # A slot in the loop body would grow the stack on every turn.
+    assert f"{call[1]} = alloca" in str(entry)
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("from std.fs import FileInfo\n\n" + SYNC, (True, False)),
+        ("import std.fs as fs\n\nfn main() -> None:\n    print(fs.exists('a'))\n", (True, False)),
+        ("import std.io as io\n\nfn main() -> None:\n    print(io.decode_utf8([byte(65)]))\n", (False, False)),
+        (
+            "import std.fs as fs\nimport std.io as io\n\nfn main() -> None:\n"
+            "    let pause = io.sleep\n    print(fs.exists('a'))\n",
+            (True, True),
+        ),
+    ],
+    ids=["import only", "use", "std.io without waiting", "waiting native as a value"],
+)
+def test_the_runtime_is_linked_by_use(tmp_path: Path, source: str, expected: tuple[bool, bool]) -> None:
+    options = linked(tmp_path, source)
+    assert (options["files"], options["event_loop"]) == expected
+    assert options["async_runtime"] == expected[1]
+
+
+@pytest.mark.parametrize(
+    ("error", "accepted"), [("IoError", True), ("NetError", False)], ids=["std.io", "std.net needs async main"]
+)
+def test_a_synchronous_main_returns_the_error_of_std_io(tmp_path: Path, error: str, accepted: bool) -> None:
+    module = {"IoError": "std.io", "NetError": "std.net"}[error]
+    source = f"from {module} import {error}\n\nfn main() -> Result[None, {error}]:\n    return Ok(None)\n"
+    if accepted:
+        analyze(tmp_path, source)
+    else:
+        assert "main must return None, int32, Result[None, PipelineError], or Result[None, IoError]" in errors(
+            tmp_path, source
+        )

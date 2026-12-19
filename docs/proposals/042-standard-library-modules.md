@@ -95,7 +95,7 @@ is not searched because 'std' is reserved
 For any other unknown name, the error lists the modules that exist:
 
 ```text
-Error: SemanticError: unknown standard module 'std.maths'; available: std.io, std.math, std.net
+Error: SemanticError: unknown standard module 'std.maths'; available: std.fs, std.io, std.math, std.net
 ```
 
 `std` is reserved only as the first part of a module path. `app.std.tools`,
@@ -393,9 +393,9 @@ SEP-040 owns these modules. This SEP gives them:
 
 `std.io` ships with `sleep`, `read_line`, `decode_utf8`, `encode_utf8`, and
 `IoError`; `std.net` ships with `resolve`, `connect`, `read`, `write`, `close`,
-`NetError`, and `TcpStream`. A native that waits returns a Task made in C, and importing its
-module links libuv (SEP-040). [SEP-056](056-files-and-io-buffers.md) changes
-that rule to the use of such a native, and adds files and buffers.
+`NetError`, and `TcpStream`. A native that waits returns a Task made in C, and
+a program that uses one links libuv (SEP-040).
+[SEP-056](056-files-and-io-buffers.md) adds files and buffers.
 
 They also need SEP-023 tasks and the native executor. `std.math` needs neither,
 so it can land first and test the import mechanism on its own.

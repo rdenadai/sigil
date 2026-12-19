@@ -1,6 +1,6 @@
 ---
 sep: 056
-status: accepted
+status: partial
 proposed: 2026-12-19
 approved: 2026-12-19
 implemented:
@@ -8,7 +8,8 @@ superseded-by:
 ---
 # Files, Paths, and I/O Buffers
 
-> **Status:** accepted. Design only; nothing is implemented.
+> **Status:** partial. Step 1 of the delivery is implemented: whole-file calls
+> without `atomic`, directories, and `IoError` from a synchronous `main`.
 
 ## Motivation
 
@@ -55,8 +56,8 @@ block the calling thread. They carry the compiler-owned `Blocking` effect
 ([SEP-022](022-effects.md)), like `input()`:
 
 - synchronous code calls them with no annotation;
-- an `async fn` that reaches one of them is a check error. The help names
-  `io.read_file` or `io.write_file` where one applies.
+- an `async fn` that reaches one of them is a check error. Once `io.read_file`
+  and `io.write_file` exist, the help names them.
 
 `std.path` and the UTF-8 helpers do not block and work everywhere.
 
@@ -316,7 +317,8 @@ SEP-040 says of `input()`.
 non-regular files stay `invalid_argument` for them. The synchronous functions
 accept devices and pipes, since they may wait.
 
-`message` names the operation and the path: `open 'notes.txt': no such file`.
+`message` names the operation and the path:
+`read_text 'notes.txt': No such file or directory`.
 An empty path, or one with a NUL character, is `invalid_argument`.
 
 A synchronous `main` may return `Result[None, IoError]`. An error is printed
@@ -329,16 +331,21 @@ async `main`.
   private compiler-owned handle, the type that flushes and closes on its last
   release. The handle type and its natives are private entries of the SEP-042
   table, so only the module can make one.
-- Everything that Sigil code can express stays in Sigil: `read_lines`, `walk`,
-  `glob`, `copy`, and all of `std.path`.
+- What Sigil code can express at a fair cost stays in Sigil: `walk`, `glob`,
+  `copy`, and all of `std.path`. `read_lines` is native, because it checks and
+  splits the file in one pass.
 - Descriptors are opened with `O_CLOEXEC`. Interrupted calls are retried, and
   short writes are continued.
 - `remove_dir(recursive=true)` uses `openat`, `fstatat` and `unlinkat` with
   `O_NOFOLLOW`.
 - Importing `std.io` links libuv today. `std.fs` imports `std.io` for
   `IoError`, so the rule becomes: libuv is linked when a module **uses** a
-  native that waits, not when it imports `std.io`. This amends SEP-040 and
+  native that waits, not when it imports `std.io`. The compiler drops the
+  callable forms of unused natives and looks at what remains. This amends SEP-040 and
   SEP-042.
+- A native that returns a `Result` directly writes it through a pointer, its
+  last argument. A record that large has no portable return convention between
+  LLVM and C.
 - The fixed element size of `list[byte]` makes whole-file reads one
   allocation. A file larger than memory fails like any allocation; use `read`.
 

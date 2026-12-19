@@ -209,8 +209,6 @@ class CodegenBase:
 
     def generate(self) -> str:
         """Return LLVM IR after validating semantic metadata."""
-        for symbol in self._analysis.get("native_functions", ()):
-            emit_native_function(self, symbol)
         body = []
         tests = []
         for node in self._ast.get("body", []):
@@ -256,6 +254,8 @@ class CodegenBase:
         self._declare_class_types()
         self._declare_record_types()
         self._declare_protocol_types()
+        for symbol in self._analysis.get("native_functions", ()):
+            emit_native_function(self, symbol)
         self._collect_generic_method_specializations()
         for node in self._ast.get("body", []):
             if node.type != ASTType.CLASS_DECLARATION:

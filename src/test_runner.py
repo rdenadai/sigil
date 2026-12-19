@@ -176,7 +176,7 @@ def _build(
         main.run_command(["opt", "-O3", "-S", str(ll_path), "-o", str(opt_path)], timeout=120)
         ll_path = opt_path
     main.run_command(["llc", str(ll_path), "-filetype=obj", "-o", str(obj_path)], timeout=60)
-    runtime_options = main.runtime_link_options(analyses, graph.root_name, test_mode=True)
+    runtime_options = main.runtime_link_options(analyses, graph.root_name, llvm_ir, test_mode=True)
     if not main.link_program(obj_path, executable, build_dir, link, **runtime_options):
         return None
     return TestBinary(path, executable, names, display)

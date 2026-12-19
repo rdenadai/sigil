@@ -16,15 +16,13 @@ from typing import Any
 
 from llvmlite import ir  # type: ignore[import-untyped]
 
-from src.analyzer.standard import IO_ERROR, NET_ERROR
+from src.analyzer.standard import STD_ERRORS
 from src.analyzer.symbols import module_initializer_name
 from src.analyzer.types import INT32, NONE, FunctionType, ResultType, SemanticType, TaskType
 from src.codegen.tasks.frames import POINTER, TaskFrameCodegenMixin
 from src.parser.schema import ASTNode, ASTType
 
 UNIT = ir.Constant(ir.IntType(8), 0)
-# The error records of `async main`, with the word that names them on stderr.
-STD_ERRORS: dict[SemanticType, str] = {IO_ERROR: "io", NET_ERROR: "net"}
 
 
 class TaskCodegenMixin(TaskFrameCodegenMixin):

@@ -112,6 +112,7 @@ EXPECTED_OUTPUTS = {
     "02-intermediate/12-modules-and-imports.sl": "6\n8\n",
     "02-intermediate/21-packages/main.sl": "[** sigil **]\n",
     "02-intermediate/12b-standard-math.sl": "5\n180\ntrue\n4\n2\n2\n5\n-3\n1024\n3\n45\n1\n",
+    "02-intermediate/22-files.sl": "milk\nbread\ncoffee\n[notes.txt]\nfile of 18 bytes\nfalse\nnot_found\n",
     "02-intermediate/13-decorators.sl": "called\nregistered\n42\ndefault\n",
     "04-expert/20-effects.sl": (
         "hello, mocked\nfallback\nchoice cleanup\nchoice cleanup\nchoice cleanup\n23\n"

@@ -112,7 +112,7 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [053](053-persistent-collections.md) | Persistent Collections | proposed | 2026-12-19 |  |  | |
 | [054](054-property-based-testing.md) | Property-Based Testing | proposed | 2026-12-19 |  |  | |
 | [055](055-static-verification.md) | Static Verification | proposed | 2026-12-19 |  |  | |
-| [056](056-files-and-io-buffers.md) | Files, Paths, and I/O Buffers | accepted | 2026-12-19 | 2026-12-19 |  | |
+| [056](056-files-and-io-buffers.md) | Files, Paths, and I/O Buffers | partial | 2026-12-19 | 2026-12-19 |  | |
 
 ## Implementation order for effects and async
 

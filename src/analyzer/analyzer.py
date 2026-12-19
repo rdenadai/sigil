@@ -502,7 +502,8 @@ class SemanticAnalyzer(
         self._register_builtins()
         for symbol in self._native_symbols:
             self.current_scope.define(symbol.name, symbol)
-            self.exported_symbols[symbol.name] = symbol
+            if not getattr(symbol, "is_private_native", False):
+                self.exported_symbols[symbol.name] = symbol
         self._predeclare_imports()
         if self.diagnostics:
             return self._finish()

@@ -16,6 +16,7 @@ pipelines, and object-oriented code.
 8. [Standard math](08-standard-math.md) - implemented
 9. [Testing](09-testing.md) - partial
 10. [Packages](10-packages.md) - partial
+11. [Files](11-files.md) - partial
 
 The matching runnable programs are in
 [`docs/examples/02-intermediate/`](../../examples/02-intermediate/).

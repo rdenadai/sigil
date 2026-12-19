@@ -6,11 +6,7 @@ from llvmlite import ir
 
 from src.analyzer.symbols import module_initializer_name
 from src.codegen.ffi import FFI_INIT
-from src.analyzer.types import (
-    ClassType,
-    ResultType,
-    NONE,
-)
+from src.analyzer.types import ResultType
 from src.parser.schema import ASTType
 
 
@@ -43,8 +39,8 @@ class EntryPointCodegenMixin:
             if not isinstance(initializer, ir.Function):
                 initializer = ir.Function(self.module, ir.FunctionType(ir.VoidType(), ()), name=function_name)
             self._builder.call(initializer, ())
-        main_returns_result = node.value.return_type_name == "Result"
-        self._current_return_type = ResultType(NONE, ClassType("PipelineError")) if main_returns_result else None
+        declared = node.metadata.get("declared_return_type")
+        self._current_return_type = declared if isinstance(declared, ResultType) else None
         if not getattr(self, "_module_initializers", ()):
             self._emit_decorator_initializer_call()
         if not self._emit_function_block(node.children, "main", is_main=True):

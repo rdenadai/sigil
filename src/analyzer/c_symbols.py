@@ -20,11 +20,13 @@ COMPILER_C_FUNCTIONS: dict[str, tuple[tuple[str, ...], str]] = {
 # name. A test rebuilds the runtime and checks this list.
 RUNTIME_C_SYMBOLS = frozenset(
     {
-        "abort", "aligned_alloc", "atexit", "calloc", "close", "dup2", "fflush", "fgetc", "fprintf", "fputc",
-        "fputs", "free", "fwrite", "htons", "malloc", "memchr", "memcmp", "memcpy", "memmove", "memset", "mmap",
-        "mprotect", "munmap", "open", "poll", "printf", "putchar", "puts", "raise", "read", "realloc",
-        "sigaction", "sigaltstack", "sigemptyset", "signal", "snprintf", "stderr", "stdin", "stdout",
-        "strcasecmp", "strcmp", "strerror", "strlen", "strncmp", "strtod", "strtoll", "uv_async_init",
+        "abort", "aligned_alloc", "atexit", "calloc", "close", "closedir", "dup2", "fdopendir", "fflush",
+        "fgetc", "fprintf", "fputc", "fputs", "free", "fstat", "fwrite", "htons", "lstat", "malloc", "memchr",
+        "memcmp", "memcpy", "memmove", "memset", "mkdir", "mmap", "mprotect", "munmap", "open", "openat",
+        "opendir", "poll", "printf", "putchar", "puts", "qsort", "raise", "read", "readdir", "realloc",
+        "rename", "rewinddir", "rmdir", "sigaction", "sigaltstack", "sigemptyset", "signal", "snprintf", "stat",
+        "stderr", "stdin", "stdout", "stpcpy", "strcasecmp", "strcmp", "strcspn", "strerror", "strlen",
+        "strncmp", "strrchr", "strspn", "strtod", "strtoll", "unlink", "unlinkat", "uv_async_init",
         "uv_async_send", "uv_buf_init", "uv_cancel", "uv_close", "uv_cond_init", "uv_cond_signal",
         "uv_cond_wait", "uv_freeaddrinfo", "uv_getaddrinfo", "uv_handle_get_type", "uv_ip4_name", "uv_ip6_name",
         "uv_is_closing", "uv_loop_close", "uv_loop_init", "uv_mutex_init", "uv_mutex_lock", "uv_mutex_unlock",

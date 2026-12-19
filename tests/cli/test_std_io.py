@@ -82,9 +82,11 @@ def test_async_main_rejects_a_local_record_named_io_error(tmp_path: Path) -> Non
     assert "async main must return" in imported
 
 
-def test_a_synchronous_main_cannot_return_io_error(tmp_path: Path) -> None:
+def test_a_synchronous_main_reports_io_error_too(tmp_path: Path) -> None:
     source = "from std.io import IoError\n\n" + MAIN.format(error="IoError").removeprefix("async ")
-    assert "main must return None, int32, or Result[None, PipelineError]" in errors(tmp_path, source)
+    graph, analyses = analyze(tmp_path, source)
+    llvm_module = binding.parse_assembly(compile_module_graph(graph, analyses))
+    assert "call void @sigil_std_error_report(" in str(llvm_module.get_function("main"))
 
 
 def test_natives_lower_to_the_runtime(tmp_path: Path) -> None:
@@ -114,16 +116,21 @@ SYNC = "fn main() -> None:\n    print(1)\n"
 @pytest.mark.parametrize(
     ("source", "modules", "linked"),
     [
-        ("import std.io\n\n" + SYNC, {}, True),
-        ("from lib import sleep\n\n" + SYNC, {"lib": "from std.io import sleep\nexport sleep\n"}, True),
+        ("import std.io as io\n\nfn main() -> None:\n    cancel(io.sleep(1))\n", {}, True),
+        (
+            "from lib import sleep\n\nfn main() -> None:\n    let pause = sleep\n",
+            {"lib": "from std.io import sleep\nexport sleep\n"},
+            True,
+        ),
+        ("import std.io\n\n" + SYNC, {}, False),
         ("import std.math\n\n" + SYNC, {}, False),
         ("import io\n\n" + SYNC, {"io": "export fn sleep(ms: int64) -> int64:\n    return ms\n"}, False),
     ],
-    ids=["std.io", "re-export", "std.math", "local io.sl"],
+    ids=["std.io", "re-export as a value", "unused std.io", "std.math", "local io.sl"],
 )
-def test_only_std_io_links_libuv_without_an_async_entry(
+def test_only_a_waiting_native_links_libuv_without_an_async_entry(
     tmp_path: Path, source: str, modules: dict[str, str], linked: bool
 ) -> None:
-    _, analyses = analyze(tmp_path, source, **modules)
-    options = runtime_link_options(analyses, ENTRY_MODULE_KEY)
+    graph, analyses = analyze(tmp_path, source, **modules)
+    options = runtime_link_options(analyses, ENTRY_MODULE_KEY, compile_module_graph(graph, analyses))
     assert (options["async_runtime"], options["event_loop"]) == (linked, linked)
