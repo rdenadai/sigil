@@ -286,16 +286,14 @@ class ForeignFunctionAnalyzerMixin:
                 if contains_c_pointer(field.type) and isinstance(symbol.declaration, ASTNode):
                     self._record_c_pointer_error(f"Field '{field_name}' of '{name}'", field.type, symbol.declaration)
         pending = list(self._ast.get("body", []))
-        reported: set[int] = set()
         while pending:
             node = pending.pop()
-            pending.extend(node.children)
             semantic_type = self.node_types.get(id(node))
-            if semantic_type is None or id(node) in reported:
-                continue
-            if any(contains_c_pointer(member) for member in _members(semantic_type)):
-                reported.add(id(node))
+            if semantic_type is not None and any(contains_c_pointer(member) for member in _members(semantic_type)):
+                # The value's parts hold the same pointer; one error per value is enough.
                 self._record_c_pointer_error("A value", semantic_type, node)
+                continue
+            pending.extend(node.children)
 
     def _record_c_pointer_error(self: Any, owner: str, semantic_type: SemanticType, node: ASTNode) -> None:
         self.diagnostics.append(

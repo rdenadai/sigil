@@ -352,3 +352,10 @@ def test_c_pointer_cannot_be_a_generic_base_argument() -> None:
 @pytest.mark.parametrize("name", ["double", "int32_t", "_Exit", "long", "namespace", "INT32_MAX", "a__b"])
 def test_export_name_must_be_declarable_in_c(name: str) -> None:
     assert_error(f"extern 'C' fn {name}() -> int32:\n    return 0\n", "E0332", "keyword or reserved name")
+
+
+def test_stored_c_pointer_is_reported_once() -> None:
+    codes = [
+        item.code for item in errors(LIBC + "fn main() -> int32:\n    let items = [getenv(env_name())]\n    return 0\n")
+    ]
+    assert codes == ["E0338"]
