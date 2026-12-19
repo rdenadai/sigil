@@ -5,10 +5,15 @@ Coverage program: docs/examples/04-expert/21a-async-tasks.sl.
 
 import re
 
+import pytest
+
 from src.analyzer import SemanticAnalyzer
+from src.analyzer.tasks import ASYNC_MAIN_ERRORS
+from src.analyzer.types import NONE, ResultType
 from src.codegen import CodeGenerator
+from src.codegen.base import CodegenError
 from src.lexer import Lexer
-from src.parser import Parser
+from src.parser import ASTType, Parser
 
 SQUARE = "async fn square(value: int32) -> int32:\n    return value * value\n\n"
 
@@ -164,3 +169,15 @@ def test_task_values_in_collections_use_task_reference_counts() -> None:
     # The list holds its Tasks through the element type operations, which count Task references.
     assert 'call void @"sigil_task_retain"' in function(ir_text, ".sigil.typeops.Task[int32].retain")
     assert 'call void @"sigil_task_release"' in function(ir_text, ".sigil.typeops.Task[int32].release")
+
+
+@pytest.mark.parametrize("error", ASYNC_MAIN_ERRORS, ids=str)
+def test_async_main_cannot_return_std_io_errors_yet(error) -> None:
+    # The analyzer accepts these only for the records std.io and std.net will export.
+    source = "async fn main() -> Result[None, PipelineError]:\n    return Ok(None)\n"
+    analysis = SemanticAnalyzer(Parser(Lexer("tasks.sl", source.splitlines()).tokenize()).parse()).analyze()
+    main = next(node for node in analysis["body"] if node.type == ASTType.MAIN_DECLARATION)
+    main.metadata["declared_return_type"] = ResultType(NONE, error)
+
+    with pytest.raises(CodegenError, match="async main cannot return .* until std.io and std.net exist"):
+        CodeGenerator(analysis).generate()
