@@ -164,3 +164,33 @@ def test_none_call_subjects_match_and_compare_equal(tmp_path: Path) -> None:
     assert result.returncode != 0
     assert result.stdout.splitlines() == ["1", "2", "4", "5"]
     assert "assert_ne(print(5), None)" in result.stderr
+
+
+def test_none_calls_compare_and_pass_as_arguments(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """class K:
+    pub n: int32 = 0
+
+    fn take(self, x: None) -> int32:
+        return 2
+
+fn nothing() -> None:
+    return None
+
+fn take(x: None) -> int32:
+    return 1
+
+fn main() -> None:
+    assert nothing() == None
+    assert None == nothing()
+    if nothing() != None:
+        print('wrong')
+    let x: None = None
+    assert x == nothing()
+    print(nothing() == None)
+    print(take(print(0)))
+    print(K().take(nothing()))
+""",
+        "true\n0\n1\n2\n",
+    )

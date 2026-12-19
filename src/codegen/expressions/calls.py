@@ -958,6 +958,8 @@ class CallsCodegenMixin:
                 if is_default
                 else emit_caller_expression(node, emission_type)
             )
+            if isinstance(argument.type, ir.VoidType):
+                argument = ir.Constant(ir.IntType(8), 0)  # A None call passes its i8 placeholder.
             argument = self._acquire_member_argument(node, argument, emission_type)
             argument, retyped = self._retype_junction_value(node, argument, expected_type)
             argument = self._own_typeops_argument(node, argument, emission_type or source_type)
