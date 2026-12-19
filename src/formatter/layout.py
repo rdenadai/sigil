@@ -1,0 +1,143 @@
+"""Format Sigil source line by line.
+
+The lexer's INDENT and DEDENT tokens give each code line its depth; comments
+are the text between a line's last token and its end. There is no syntax
+tree: a result is accepted only when it lexes to the same tokens and comments
+as the input.
+"""
+
+from __future__ import annotations
+
+from src.formatter.spacing import LAYOUT, join_units, line_units, same_tokens
+from src.lexer import Lexer, Token, TokenIndentation
+from src.parser import Parser, ParserError
+
+INDENT = "    "
+OFF = "# sigil-fmt: off"
+ON = "# sigil-fmt: on"
+
+
+class FormatError(Exception):
+    """The result would not lex to the input's tokens and comments: a formatter bug, so nothing is written."""
+
+
+def format_source(source: str, filename: str = "<stdin>") -> str:
+    """Return `source` in canonical form.
+
+    Raises the lexer's or parser's ExceptionGroup when the source does not parse or nests too deeply for the
+    parser, and FormatError when the result would change the tokens or the comments.
+    """
+    lines = source.splitlines()
+    tokens = Lexer(filename, lines).tokenize()
+    try:
+        Parser(tokens, lines).parse()
+    except RecursionError:
+        raise ExceptionGroup("Parsing errors occurred", [ParserError("Source nests too deeply to parse")]) from None
+    formatted = _format_lines(lines, tokens)
+    try:
+        same = _fingerprint(formatted.splitlines(), None) == _fingerprint(lines, tokens)
+    except ExceptionGroup:
+        same = False
+    if not same:
+        raise FormatError(f"formatting '{filename}' would change its tokens; the file was left unchanged")
+    return formatted
+
+
+def _by_line(tokens: list[Token]) -> dict[int, list[Token]]:
+    lines: dict[int, list[Token]] = {}
+    for token in tokens:
+        if token.type not in LAYOUT:
+            lines.setdefault(token.line, []).append(token)
+    return lines
+
+
+def _comment(line: str, tokens: list[Token] | None) -> str:
+    """The comment of a line, without the whitespace around it, or ''."""
+    if tokens is None:
+        return line.strip()
+    return line[(tokens[-1].end_column or 1) - 1 :].strip()
+
+
+def _fingerprint(lines: list[str], tokens: list[Token] | None) -> tuple[list[tuple[str, str]], list[str]]:
+    """Tokens without blank-line NEWLINEs or indentation widths, and the comments in order."""
+    if tokens is None:
+        tokens = Lexer("<formatted>", lines).tokenize()
+    signature: list[tuple[str, str]] = []
+    for token in tokens:
+        if token.type == TokenIndentation.NEWLINE and (not signature or signature[-1][0] == TokenIndentation.NEWLINE):
+            continue
+        signature.append((token.type, "" if token.type == TokenIndentation.INDENT else token.value))
+    by_line = _by_line(tokens)
+    comments = [_comment(line, by_line.get(number)) for number, line in enumerate(lines, 1)]
+    return signature, [comment for comment in comments if comment]
+
+
+def _levels(tokens: list[Token]) -> dict[int, int]:
+    """The indentation level of every code line."""
+    levels: dict[int, int] = {}
+    level = 0
+    for token in tokens:
+        if token.type == TokenIndentation.INDENT:
+            level += 1
+        elif token.type == TokenIndentation.DEDENT:
+            level -= 1
+        elif token.type not in LAYOUT:
+            levels.setdefault(token.line, level)
+    return levels
+
+
+def _code(line: str, tokens: list[Token]) -> str:
+    """The canonical text of a code line, its comment two spaces after the code."""
+    start, end = tokens[0].column - 1, (tokens[-1].end_column or 1) - 1
+    code = join_units(line_units(line, tokens))
+    if not same_tokens(code, tokens):
+        code = line[start:end]  # Joining two tokens would make one: keep the line as written.
+    comment = line[end:].strip()
+    return f"{code}  {comment}" if comment else code
+
+
+def _comment_level(column: int, stack: list[int], following: tuple[int, int] | None) -> int:
+    """A comment line joins the deepest open level, or the next code line's, that starts at or before it."""
+    candidates = list(enumerate(stack))
+    if following is not None:
+        candidates.append(following)
+    return max((level for level, width in candidates if width <= column), default=0)
+
+
+def _format_lines(lines: list[str], tokens: list[Token]) -> str:
+    by_line = _by_line(tokens)
+    levels = _levels(tokens)
+    widths = {number: len(lines[number - 1]) - len(lines[number - 1].lstrip(" ")) for number in by_line}
+    following: dict[int, tuple[int, int] | None] = {}
+    after: tuple[int, int] | None = None
+    for number in range(len(lines), 0, -1):
+        following[number] = after
+        if number in by_line:
+            after = (levels[number], widths[number])
+
+    out: list[str] = []
+    stack: list[int] = []  # Source width of each level open at the last code line.
+    blank = 0
+    off = False
+    for number, line in enumerate(lines, 1):
+        stripped = line.strip()
+        if not stripped:
+            if off:
+                out.append(line)
+            else:
+                blank += 1
+            continue
+        if number in by_line:
+            level = levels[number]
+            stack = stack[:level] + [widths[number]]
+            text = line[widths[number] :] if off else _code(line, by_line[number])
+        else:
+            level = _comment_level(len(line) - len(line.lstrip()), stack, following[number])
+            off = off and stripped != ON
+            text = line.lstrip() if off else stripped
+        if out and blank:
+            out.extend([""] * min(blank, 2 if level == 0 else 1))
+        blank = 0
+        out.append(INDENT * level + text)
+        off = off or stripped == OFF
+    return "".join(f"{line}\n" for line in out)

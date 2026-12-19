@@ -147,3 +147,39 @@ fn main() -> None:
 """,
         "100\n4\n4\n",
     )
+
+
+def test_effectful_function_calls_qualified_static_method(tmp_path: Path) -> None:
+    (tmp_path / "tags.sl").write_text(
+        """module tags
+effect Num:
+    fn get() -> int32:
+        ...
+
+export Num
+export class Tag:
+    static pub fn make(tag: string) -> string & {Num}:
+        return `{tag}{perform Num.get()}`
+""",
+        encoding="utf-8",
+    )
+    run_with_asan(
+        tmp_path,
+        """import tags
+from tags import Num
+
+fn work() -> string & {Num}:
+    print(tags.Tag.make('p'))
+    let b = tags.Tag.make('y')
+    return b
+
+fn main() -> None:
+    let k: int32 = 0
+    let s: string = handle work():
+        effect Num.get():
+            k += 1
+            return resume k
+    print(s)
+""",
+        "p1\ny2\n",
+    )

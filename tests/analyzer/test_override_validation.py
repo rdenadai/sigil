@@ -44,7 +44,28 @@ def test_override_keyword_requires_inherited_method() -> None:
     """
     with pytest.raises(ExceptionGroup) as error:
         SemanticAnalyzer(Parser(Lexer("override.sl", source.splitlines()).tokenize()).parse()).analyze()
-    assert any("only valid" in str(item) for item in error.value.exceptions)
+    assert any(
+        "'override' is only valid on a method that overrides an inherited method; 'get' does not" in str(item)
+        for item in error.value.exceptions
+    )
+
+
+def test_inherited_method_requires_override_keyword() -> None:
+    source = """
+    class Base:
+        fn get(self) -> int32:
+            return 1
+
+    class Child(Base):
+        fn get(self) -> int32:
+            return 2
+    """
+    with pytest.raises(ExceptionGroup) as error:
+        SemanticAnalyzer(Parser(Lexer("override.sl", source.splitlines()).tokenize()).parse()).analyze()
+    assert any(
+        "Method 'get' overrides an inherited method and requires 'override'" in str(item)
+        for item in error.value.exceptions
+    )
 
 
 def test_override_parameter_names_must_match() -> None:

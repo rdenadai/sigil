@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from src.analyzer.expressions.comparisons import is_protocol_value
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.symbols import VariableSymbol
 from src.analyzer.types import (
@@ -157,7 +158,7 @@ class BuiltinMemberAnalyzerMixin:
         supported = (
             element in SORTABLE_ELEMENTS
             if method == "list.sort"
-            else isinstance(element, (PrimitiveType, ClassType)) or record
+            else isinstance(element, (PrimitiveType, ClassType)) or record or is_protocol_value(element)
         )
         if not supported:
             self._raise_error(f"{method} does not support element type {element}", node, TypeMismatchError)
