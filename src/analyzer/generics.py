@@ -301,7 +301,9 @@ class GenericAnalyzerMixin:
             inferred.update(selected)
         bindings.update({name: bindings.get(name, value) for name, value in inferred.items()})
         for name in type_parameters:
-            if name not in bindings or isinstance(bindings[name], (TypeParameterType, UnknownType)):
+            # A written type argument may name a type parameter in scope, such as `Counter[T]()` in a generic body.
+            unresolved = UnknownType if explicit_nodes else (TypeParameterType, UnknownType)
+            if name not in bindings or isinstance(bindings[name], unresolved):
                 self._raise_error(f"Could not infer type parameter '{name}'", node)
         self._validate_type_parameter_bounds(symbol, bindings, node)
         resolved = tuple(bindings[name] for name in type_parameters)

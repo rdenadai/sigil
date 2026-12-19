@@ -31,6 +31,10 @@ A declared type also selects it: `let box: Box[int64] = Box(3)` builds a
 `Box[int64]`. Generic classes are invariant, so `Box[int32]` is not assignable
 to `Box[int64]`.
 
+A generic function can name its own type parameter in a class it builds:
+`fn wrap[T](value: T) -> Box[T]: return Box[T](value)` builds a `Box[int32]`
+for `wrap(1)`.
+
 Generic support is partial: the examples cover functions, classes, bounds, and
 protocol specialization, while some future combinations remain proposal work.
 

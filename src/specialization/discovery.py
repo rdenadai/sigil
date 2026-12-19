@@ -82,7 +82,8 @@ class SpecializationDiscovery:
                 call.value == class_name or call.metadata.get("codegen_name") == codegen_name
             ):
                 arguments = call.metadata.get("resolved_type_arguments")
-                if arguments:
+                # A call in a generic body names its own type parameters; each body specialization adds its layout.
+                if arguments and not any(self._contains_unresolved_type(argument) for argument in arguments):
                     specializations.add(tuple(arguments))
         nodes = list(walk_nodes(self._ast))
         for decorators in self._decorator_chains.values():
@@ -246,6 +247,10 @@ class SpecializationDiscovery:
                 nested_name = str(call.value)
                 local_symbol = self._analysis["symbols"].get(nested_name)
                 if call.metadata.get("codegen_name") != getattr(local_symbol, "codegen_name", None):
+                    continue
+                if isinstance(local_symbol, ClassSymbol):
+                    # `Counter[T]()` in a generic body constructs one class layout per specialization.
+                    self._extra_class_specializations.setdefault(nested_name, set()).add(concrete_arguments)
                     continue
                 nested_specializations = all_specializations.setdefault(nested_name, {})
                 if concrete_arguments not in nested_specializations:
