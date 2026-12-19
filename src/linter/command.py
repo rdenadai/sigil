@@ -126,27 +126,38 @@ class _Linter:
         config = self.config(source_path, display)
         if config is None:
             return
-        problems = lint_source(source, display, source_path, config)
-        if self.fix:
-            fixed_source, fixed = fix_imports(source, [p for p in problems if isinstance(p, LintDiagnostic)])
-            # A fix that a false finding drove must not break the program: the result has to compile.
-            if fixed and any(
-                not isinstance(problem, LintDiagnostic)
-                for problem in lint_source(fixed_source, display, source_path, config)
-            ):
-                fixed = []
-            if fixed:
-                try:
-                    replace_source(path, fixed_source)
-                except OSError as error:
-                    self.error(f"cannot write '{display}': {error}")
-                else:
-                    source = fixed_source
-                    problems = [problem for problem in problems if all(problem is not done for done in fixed)]
+        try:
+            problems = lint_source(source, display, source_path, config)
+            if self.fix:
+                source, problems = self.apply_fix(path, source, source_path, config, problems)
+        except Exception as error:
+            # A compiler or linter bug in one file must not lose the report of the others.
+            self.error(f"internal error while linting '{display}': {error!r}")
+            return
         if any(not isinstance(problem, LintDiagnostic) for problem in problems):
             self.rendered.append(f"{display}: not linted; it does not compile\n")
         if problems:
             self.report(problems, display, source)
+
+    def apply_fix(
+        self, path: Path, source: str, source_path: Path, config: LintConfig, problems: list[BaseException]
+    ) -> tuple[str, list[BaseException]]:
+        """Rewrite `path` with the fixes; return its source and the problems left to report."""
+        fixed_source, fixed = fix_imports(source, [p for p in problems if isinstance(p, LintDiagnostic)])
+        if not fixed:
+            return source, problems
+        # A fix that a false finding drove must not break the program: the result has to compile.
+        if any(
+            not isinstance(problem, LintDiagnostic)
+            for problem in lint_source(fixed_source, str(path), source_path, config)
+        ):
+            return source, problems
+        try:
+            replace_source(path, fixed_source)
+        except OSError as error:
+            self.error(f"cannot write '{path}': {error}")
+            return source, problems
+        return fixed_source, [problem for problem in problems if all(problem is not done for done in fixed)]
 
 
 def _flatten(problems: list[BaseException]) -> list[BaseException]:

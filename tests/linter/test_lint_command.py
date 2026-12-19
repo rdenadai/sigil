@@ -9,6 +9,7 @@ import pytest
 
 import src.main as main_module
 from src.cli import main as sigil
+from src.linter import command
 
 UNUSED = "fn main() -> None:\n    let unused = 1\n"
 CLEAN = "fn main() -> None:\n    print(1)\n"
@@ -130,3 +131,27 @@ def test_check_never_reports_lint_findings(tmp_path: Path, capsys: pytest.Captur
     assert json.loads(capsys.readouterr().out)["diagnostics"] == []
     assert sigil(["check", str(path)]) == 0
     assert capsys.readouterr() == ("", "")
+
+
+def test_an_internal_error_in_one_file_keeps_the_others(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    real = command.name_findings
+
+    def crash_on_a(program, lines):  # type: ignore[no-untyped-def]
+        if any("crash" in line for line in lines):
+            raise RecursionError("maximum recursion depth exceeded")
+        return real(program, lines)
+
+    monkeypatch.setattr(command, "name_findings", crash_on_a)
+    (tmp_path / "a.sl").write_text("fn main() -> None:\n    print('crash')\n")
+    (tmp_path / "b.sl").write_text(UNUSED)
+
+    assert sigil(["lint", "--format=json", str(tmp_path)]) == 1
+
+    captured = capsys.readouterr()
+    assert [item["file"] for item in json.loads(captured.out)["diagnostics"]] == [str(tmp_path / "b.sl")]
+    assert captured.err == (
+        f"Error: internal error while linting '{tmp_path / 'a.sl'}': "
+        "RecursionError('maximum recursion depth exceeded')\n"
+    )
