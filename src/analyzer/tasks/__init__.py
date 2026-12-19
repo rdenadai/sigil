@@ -223,6 +223,13 @@ class TaskAnalyzerMixin:
             self._raise_error("await is only valid inside async fn", node)
         if self._in_finally:
             self._raise_error("await is not allowed inside finally", node)
+        if self._handle_depth:
+            self._raise_error(
+                "await is not allowed inside a handle expression",
+                node,
+                note="A Task cannot suspend while an effect handler is active",
+                help="await before the handle, and pass the result in",
+            )
         value = self._visit_expecting(node.children[0], None)
         value_type = self._node_type(value)
         if isinstance(value_type, UnknownType):
@@ -232,6 +239,13 @@ class TaskAnalyzerMixin:
             self._raise_error(f"await expects a Task, got {value_type}", node, TypeMismatchError, code="E0300")
         self._record_type(node, value_type.result)
         return node
+
+    def _visit_HandleExpression(self: Any, node: ASTNode) -> ASTNode:
+        self._handle_depth += 1
+        try:
+            return super()._visit_HandleExpression(node)  # type: ignore[misc]
+        finally:
+            self._handle_depth -= 1
 
     def _visit_CallExpression(self: Any, node: ASTNode) -> ASTNode:
         name = str(node.value)

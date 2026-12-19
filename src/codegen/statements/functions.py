@@ -52,14 +52,17 @@ class FunctionsCodegenMixin:
     def _restore_local_scope(self, saved_scope) -> None:
         self._locals, self._local_semantic_types, self._generic_local_slots = saved_scope
 
-    def _emit_function(self, node, signature=None, function_name=None, type_substitutions=None):
-        """Emit LLVM for a top-level function."""
+    def _emit_function(self, node, signature=None, function_name=None, type_substitutions=None, *, task_body=False):
+        """Emit LLVM for a top-level function; `task_body` emits the body that an async function's Task runs."""
         declaration = node.value
         symbol = self._analysis["symbols"].get(declaration.name)
         if not symbol or not isinstance(symbol.type, FunctionType):
             raise self._error(f"Missing signature for function '{declaration.name}'")
         signature = signature or symbol.type
         function_name = function_name or getattr(symbol, "codegen_name", None) or declaration.name
+        if declaration.is_async and not task_body:
+            self._emit_async_function(node, signature, function_name, type_substitutions)
+            return
         function_type = self._callable_function_type(signature)
         function = self.module.globals.get(function_name)
         if not isinstance(function, ir.Function):
@@ -100,11 +103,14 @@ class FunctionsCodegenMixin:
             self._track_managed_local(slot, parameter_type)
         previous_substitutions = self._type_substitutions
         self._type_substitutions = type_substitutions or {}
+        previous_task_body = self._in_task_body
+        self._in_task_body = task_body
         try:
             emitted_return = self._emit_function_block(node.children, declaration.name)
         finally:
             self._type_substitutions = previous_substitutions
             self._current_effect_signature = previous_effect_signature
+            self._in_task_body = previous_task_body
         if element is not None:
             self._finish_generator(
                 public,
@@ -283,44 +289,8 @@ class FunctionsCodegenMixin:
                 ):
                     return_type = getattr(self, "_current_return_type", None)
                     self._retain_managed(value, return_type)
-                active_handler = getattr(self, "_active_try_handler", None)
-                return_handler = active_handler
-                while return_handler is not None and return_handler.get("return_finally") is None:
-                    return_handler = return_handler.get("enclosing")
-                if return_handler is not None:
-                    self._release_superseded_finally_values(return_handler)  # type: ignore[attr-defined]
-                    return_handler["return_used"] = True
-                    self._builder.store(value, return_handler["return_slot"])
-                    if statement.children and statement.children[0].metadata.get("owned_typeops_result"):
-                        self._forget_expression_temporary(value)  # type: ignore[attr-defined]
-                    self._drain_expression_temporaries()  # type: ignore[attr-defined]
-                    self._unwind_to_handler(return_handler)  # type: ignore[attr-defined]
-                    self._builder.branch(return_handler["return_finally"])
-                    return True
-                self._release_superseded_finally_values(returning=True)  # type: ignore[attr-defined]
-                if statement.children and statement.children[0].metadata.get("owned_typeops_result"):
-                    self._forget_expression_temporary(value)
-                self._drain_expression_temporaries()
-                self._release_lists()
-                if is_main and isinstance(current_return_type, ResultType):
-                    self._builder.ret(self._main_result_status(value))
-                elif current_return_type == NONE:
-                    if getattr(self, "_current_effect_signature", None) is not None:
-                        outcome_type = self._effect_outcome_type(NONE)
-                        if value.type != outcome_type:
-                            value = ir.Constant(outcome_type, None)
-                        self._builder.ret(value)
-                    else:
-                        self._builder.ret_void()
-                else:
-                    if getattr(self, "_current_effect_signature", None) is not None:
-                        outcome_type = self._effect_outcome_type(current_return_type)
-                        if value.type != outcome_type:
-                            outcome = self._builder.insert_value(
-                                ir.Constant(outcome_type, None), ir.Constant(ir.IntType(8), 0), 0
-                            )
-                            value = self._builder.insert_value(outcome, value, 1)
-                    self._builder.ret(value)
+                owned = bool(statement.children and statement.children[0].metadata.get("owned_typeops_result"))
+                self._emit_return_exit(value, is_main, owned=owned)
                 return True
             elif statement.type == ASTType.CALL_EXPRESSION:
                 value = self._emit_expression(statement)
@@ -337,6 +307,7 @@ class FunctionsCodegenMixin:
                 ASTType.UNARY_EXPRESSION,
                 ASTType.TERNARY_EXPRESSION,
                 ASTType.TRY_EXPRESSION,
+                ASTType.AWAIT_EXPRESSION,
                 ASTType.HANDLE_EXPRESSION,
                 ASTType.COALESCE_EXPRESSION,
                 ASTType.SAFE_MEMBER_EXPRESSION,
@@ -378,6 +349,48 @@ class FunctionsCodegenMixin:
                 raise self._error(f"Unsupported statement in function: {statement.type}")
             self._drain_expression_temporaries()
         return False
+
+    def _emit_return_exit(self, value, is_main: bool, *, owned: bool = False) -> None:
+        """Return `value`: run the finally blocks due, then release the locals. `owned` drops its tracking."""
+        current_return_type = getattr(self, "_current_return_type", None)
+        active_handler = getattr(self, "_active_try_handler", None)
+        return_handler = active_handler
+        while return_handler is not None and return_handler.get("return_finally") is None:
+            return_handler = return_handler.get("enclosing")
+        if return_handler is not None:
+            self._release_superseded_finally_values(return_handler)  # type: ignore[attr-defined]
+            return_handler["return_used"] = True
+            self._builder.store(value, return_handler["return_slot"])
+            if owned:
+                self._forget_expression_temporary(value)  # type: ignore[attr-defined]
+            self._drain_expression_temporaries()  # type: ignore[attr-defined]
+            self._unwind_to_handler(return_handler)  # type: ignore[attr-defined]
+            self._builder.branch(return_handler["return_finally"])
+            return
+        self._release_superseded_finally_values(returning=True)  # type: ignore[attr-defined]
+        if owned:
+            self._forget_expression_temporary(value)
+        self._drain_expression_temporaries()
+        self._release_lists()
+        if is_main and isinstance(current_return_type, ResultType):
+            self._builder.ret(self._main_result_status(value))
+        elif current_return_type == NONE:
+            if getattr(self, "_current_effect_signature", None) is not None:
+                outcome_type = self._effect_outcome_type(NONE)
+                if value.type != outcome_type:
+                    value = ir.Constant(outcome_type, None)
+                self._builder.ret(value)
+            else:
+                self._builder.ret_void()
+        else:
+            if getattr(self, "_current_effect_signature", None) is not None:
+                outcome_type = self._effect_outcome_type(current_return_type)
+                if value.type != outcome_type:
+                    outcome = self._builder.insert_value(
+                        ir.Constant(outcome_type, None), ir.Constant(ir.IntType(8), 0), 0
+                    )
+                    value = self._builder.insert_value(outcome, value, 1)
+            self._builder.ret(value)
 
     def _emit_pending_value_finally(self, statements, function_name, is_main, slot, semantic_type):
         previous = getattr(self, "_pending_finally_values", [])

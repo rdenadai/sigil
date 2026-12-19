@@ -1,5 +1,5 @@
 # Async functions, cold Tasks, spawn, await, and cancel, without I/O.
-# sigilc --check accepts it; code generation lands with the executor (SEP-023, SEP-040).
+# It compiles and runs on the Task executor (SEP-023, SEP-040).
 
 async fn square(value: int32) -> int32:
     return value * value

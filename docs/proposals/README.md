@@ -79,7 +79,7 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [020](020-custom-numeric-literals.md) | Custom Numeric Literals | implemented | 2026-09-11 | 2026-10-07 | 2026-10-07 | |
 | [021](021-generics.md) | Generics | implemented | 2026-09-15 | 2026-09-15 | 2026-09-22 | |
 | [022](022-effects.md) | Algebraic Effects | implemented | 2026-09-11 | 2026-10-08 | 2026-12-17 | |
-| [023](023-async-await.md) | Async and Await | accepted | 2026-09-11 | 2026-10-08 |  | |
+| [023](023-async-await.md) | Async and Await | partial | 2026-09-11 | 2026-10-08 |  | |
 | [024](024-regions.md) | Regions and Cleanup | reserved | 2026-09-11 |  |  | |
 | [025](025-linear-types.md) | Linear and Affine Values | reserved | 2026-09-11 |  |  | |
 | [026](026-hot-reload.md) | Hot Reload | reserved | 2026-09-11 |  |  | |
@@ -96,7 +96,7 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [037](037-test-runner.md) | Built-in Test Runner | partial | 2026-09-22 | 2026-12-18 |  | |
 | [038](038-ffi.md) | Foreign Function Interface | partial | 2026-09-22 | 2026-12-18 |  | |
 | [039](039-package-manager.md) | Package Manager and Single-File Scripts | proposed | 2026-09-22 |  |  | |
-| [040](040-concurrent-executor-and-async-io.md) | Concurrent Executor and Async I/O | accepted | 2026-10-08 | 2026-12-18 |  | |
+| [040](040-concurrent-executor-and-async-io.md) | Concurrent Executor and Async I/O | partial | 2026-10-08 | 2026-12-18 |  | |
 | [041](041-generators-and-yield.md) | Generators and Yield | implemented | 2026-10-08 | 2026-12-18 | 2026-12-18 | |
 | [042](042-standard-library-modules.md) | Standard Library Modules | implemented | 2026-12-16 | 2026-12-17 | 2026-12-18 | |
 | [043](043-union-type-patterns.md) | Union Type Patterns | implemented | 2026-12-17 | 2026-12-17 | 2026-12-17 | |
