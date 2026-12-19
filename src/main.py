@@ -21,7 +21,7 @@ Two non-codegen modes are also supported:
 
 import subprocess
 import sys
-from argparse import ArgumentParser
+from argparse import ArgumentParser, Namespace
 from dataclasses import fields, is_dataclass
 from pathlib import Path
 from pprint import pformat, pprint
@@ -29,6 +29,8 @@ from reprlib import Repr
 
 from src import diagnostics
 from src.analyzer.schema import SemanticError, TypeMismatchError
+from src.cli.project import find_project
+from src.cli.toolchain import LinkOptions, add_link_arguments, libuv_flags, link_command, link_options
 from src.lexer import Lexer
 from src.module_graph import load_module_graph, read_module_bytes
 from src.module_compiler import analyze_module_graph, compile_module_graph
@@ -56,10 +58,25 @@ RUNTIME_SOURCES = (
 )
 
 
+# C runtime files linked, with libuv, only into programs that request the async runtime.
+# They live in subfolders, so ordinary programs and the top-level source list never see them.
+ASYNC_RUNTIME_SOURCES = (
+    "fiber/fiber.c",
+    "tasks/executor.c",
+    "tasks/uv_backend.c",
+)
+
+
 def runtime_inputs() -> list[str]:
     """Return the C runtime sources; tests can supply prebuilt objects instead."""
     runtime_dir = Path(__file__).with_name("runtime")
     return [str(runtime_dir / source) for source in RUNTIME_SOURCES]
+
+
+def async_runtime_inputs() -> list[str]:
+    """Return the C sources of the async runtime; tests can supply prebuilt objects instead."""
+    runtime_dir = Path(__file__).with_name("runtime")
+    return [str(runtime_dir / source) for source in ASYNC_RUNTIME_SOURCES]
 
 
 def c_compiler() -> str:
@@ -72,7 +89,7 @@ def c_compiler() -> str:
 
 
 def run_command(
-    command: list[str], capture_output: bool = True, timeout: int = 60, check: bool = True
+    command: list[str], capture_output: bool = True, timeout: int | None = 60, check: bool = True
 ) -> subprocess.CompletedProcess[str]:
     """Run a subprocess with captured output and timeout defaults."""
     try:
@@ -101,6 +118,31 @@ def run_command(
     return result
 
 
+def link_program(
+    obj_path: Path, exec_path: Path, build_dir: Path, link: LinkOptions, *, async_runtime: bool = False
+) -> bool:
+    """Link a program object with the C runtime; print the problem and return False when the runtime is not ready.
+
+    `async_runtime` adds the async runtime sources and libuv; other programs link as before.
+    """
+    from src.runtime_build import cached_runtime_inputs
+
+    compiler = c_compiler()
+    inputs = runtime_inputs()
+    cflags: list[str] = []
+    if async_runtime:
+        cflags, libuv = libuv_flags(compiler)
+        inputs += async_runtime_inputs()
+        link = link.extended(libuv)
+    try:
+        runtime_objects = cached_runtime_inputs(inputs, build_dir, compiler, run_command, cflags=cflags)
+    except OSError as error:
+        print(f"Error preparing C runtime: {error}", file=sys.stderr)
+        return False
+    run_command(link_command(compiler, [str(obj_path), *runtime_objects], str(exec_path), link, cflags=cflags))
+    return True
+
+
 class _BoundedDump(Repr):
     def repr1(self, value: object, level: int) -> str:
         if isinstance(value, dict):
@@ -125,24 +167,8 @@ def _dump(value: object, *, pretty: bool = False) -> str:
         return _BoundedDump(maxlevel=16).repr(value)
 
 
-def main():
-    """CLI entry point: compiles a .sl file to a native executable.
-
-    Stages: input validation -> lex -> parse -> analyze -> LLVM IR ->
-    optional opt -O3 -> llc (object) -> C compiler (link). With --run,
-    executes the resulting binary. With --verbose, prints tokens, AST,
-    analysis result, and IR to stdout.
-
-    --check stops after semantic analysis (no codegen, no build artifacts,
-    no LLVM tooling). With --format=json, errors are emitted as a structured
-    JSON envelope on stdout and the exit status is 0; otherwise
-    human-readable text is printed to stderr and the exit status is 1 when
-    there are errors.
-
-    Returns:
-        0 when analysis succeeds (with or without diagnostics), 1 on
-        validation/pipeline failure, 124 on timeout.
-    """
+def build_parser() -> ArgumentParser:
+    """Return the `sigilc` argument parser. Its flags are the VS Code extension contract."""
     parser = ArgumentParser(prog="sigilc")
     parser.add_argument("file", type=Path, help="File to be processed")
     parser.add_argument("--run", action="store_true", help="Run the generated executable")
@@ -169,7 +195,29 @@ def main():
     )
     parser.add_argument("--filter", help="With --test, run only the tests whose name contains this text")
     parser.add_argument("--no-capture", action="store_true", help="With --test, show the output of passing tests")
-    args = parser.parse_args()
+    add_link_arguments(parser)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    """CLI entry point: compiles a .sl file to a native executable.
+
+    Stages: input validation -> lex -> parse -> analyze -> LLVM IR ->
+    optional opt -O3 -> llc (object) -> C compiler (link). With --run,
+    executes the resulting binary. With --verbose, prints tokens, AST,
+    analysis result, and IR to stdout.
+
+    --check stops after semantic analysis (no codegen, no build artifacts,
+    no LLVM tooling). With --format=json, errors are emitted as a structured
+    JSON envelope on stdout and the exit status is 0; otherwise
+    human-readable text is printed to stderr and the exit status is 1 when
+    there are errors.
+
+    Returns:
+        0 when analysis succeeds (with or without diagnostics), 1 on
+        validation/pipeline failure, 124 on timeout.
+    """
+    args = build_parser().parse_args(argv)
 
     if args.test:
         if args.check or args.run or args.format == "json":
@@ -178,7 +226,12 @@ def main():
         from src.test_runner import run_tests
 
         return run_tests(
-            args.file, args.build_dir, name_filter=args.filter, capture=not args.no_capture, optimize=args.optimize
+            args.file,
+            args.build_dir,
+            name_filter=args.filter,
+            capture=not args.no_capture,
+            optimize=args.optimize,
+            link=link_options(args),
         )
     if args.filter is not None or args.no_capture:
         print("Error: --filter and --no-capture require --test", file=sys.stderr)
@@ -187,7 +240,16 @@ def main():
     if args.format == "json" and not args.check:
         print("Error: --format=json requires --check", file=sys.stderr)
         return 1
+    return run_pipeline(args)
 
+
+def build_dir_for(input_file: Path, build_dir_arg: Path) -> Path:
+    """Return the build folder of a source: a relative `--build-dir` resolves from the source's folder."""
+    return build_dir_arg if build_dir_arg.is_absolute() else input_file.parent.resolve() / build_dir_arg
+
+
+def run_pipeline(args: Namespace) -> int:
+    """Compile `args.file`; with `args.run`, run it and return its exit status."""
     input_file: Path = args.file
     if input_file.suffix.lower() != ".sl":
         print("Error: Input file must have a .sl extension.", file=sys.stderr)
@@ -218,8 +280,7 @@ def main():
         return 1
 
     size = len(source_bytes)
-    build_dir_arg: Path = args.build_dir
-    build_dir_path = build_dir_arg if build_dir_arg.is_absolute() else source_dir / build_dir_arg
+    build_dir_path = build_dir_for(input_file, args.build_dir)
     name = input_file.stem
     token_path = build_dir_path / f"{name}_tokens.txt"
     ast_path = build_dir_path / f"{name}_ast.txt"
@@ -287,7 +348,9 @@ def main():
     module_graph = None
     if not errors and ast is not None:
         try:
-            module_graph = load_module_graph(source_path, ast, MAX_INPUT_BYTES, entry_size=size)
+            project = find_project(source_path)
+            root = project.root if project is not None else None
+            module_graph = load_module_graph(source_path, ast, MAX_INPUT_BYTES, entry_size=size, root=root)
         except* (SemanticError, TypeMismatchError, ParserError, SyntaxError) as eg:
             errors.extend(eg.exceptions)
 
@@ -345,19 +408,8 @@ def main():
         output_ll = opt_ll_path
 
     run_command(["llc", str(output_ll), "-filetype=obj", "-o", str(obj_path)], timeout=60)
-    from src.runtime_build import cached_runtime_inputs
-
-    compiler = c_compiler()
-    try:
-        runtime_objects = cached_runtime_inputs(runtime_inputs(), build_dir, compiler, run_command)
-    except OSError as error:
-        print(f"Error preparing C runtime: {error}", file=sys.stderr)
+    if not link_program(obj_path, exec_path, build_dir, link_options(args)):
         return 1
-    link_command = [compiler, str(obj_path), *runtime_objects]
-    if sys.platform.startswith("linux"):
-        link_command.extend(["-no-pie", "-lm"])
-    link_command.extend(["-o", str(exec_path)])
-    run_command(link_command, timeout=60)
 
     if args.run:
         result = run_command([str(exec_path)], timeout=10, check=False, capture_output=False)

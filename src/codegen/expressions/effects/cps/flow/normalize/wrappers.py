@@ -210,7 +210,7 @@ class WrapperCPSCodegenMixin(StatementCPSCodegenMixin):
         if len(node.children) < 2:
             return None
         result_type = self._node_semantic_type(computation)
-        if not self._cps_supported_operation_result(result_type):
+        if result_type != NONE and not self._cps_supported_operation_result(result_type):
             return None
         effects = set()
         referenced = set()
@@ -236,10 +236,17 @@ class WrapperCPSCodegenMixin(StatementCPSCodegenMixin):
             parameter_names=tuple(capture for capture, _ in captures),
             effects=frozenset(effects),
         )
+        body = [ASTNode(ASTType.RETURN_STATEMENT, children=[computation])]
+        if result_type == NONE:
+            # A call returning None runs as a statement, as it would in a function body.
+            none = ASTNode(ASTType.NONE_LITERAL)
+            self._synthetic_node_types[self._keep_synthetic_node(none)] = NONE
+            self._analysis["node_types"][self._keep_synthetic_node(none)] = NONE
+            body = [computation, ASTNode(ASTType.RETURN_STATEMENT, children=[none])]
         source = ASTNode(
             ASTType.FUNCTION_DECLARATION,
             ASTFunctionDeclaration(name, [ASTTypeValue(capture, None) for capture, _ in captures], None),
-            [ASTNode(ASTType.RETURN_STATEMENT, children=[computation])],
+            body,
             metadata={"cps_normalized": True},
         )
         function = ir.Function(self.module, self._callable_function_type(signature), name=name)

@@ -139,10 +139,10 @@ variable declarations and parameters. Use a typed `Callable[...]` signature.
 
 SEP-022 specifies `Callable[P, R] & {E}` for a callable that may perform `E`
 when invoked. The parser and analyzer support this suffix and effectful lambda
-typing; synchronous native lowering remains partial. Cold `Task[T] & {E}`
-depends on the pending SEP-023 implementation. In function return annotations, parentheses distinguish a
-returned effectful Task from an effectful factory: `-> (Task[T] & {E})` versus
-`-> Task[T] & {E}`. See [Async and Await](023-async-await.md).
+typing; synchronous native lowering remains partial. Tasks carry no effect
+set: `-> Task[T] & {E}` describes a factory that performs `E` when it runs, and
+`async fn ... & {E}` or `Task[T] & {E}` with a non-empty set is rejected. See
+[Async and Await](023-async-await.md).
 
 Defaults require an explicit parameter type. Parameters may use earlier
 parameters in their defaults, but cannot refer to themselves, later parameters,

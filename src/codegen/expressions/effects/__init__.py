@@ -922,7 +922,7 @@ class EffectsCodegenMixin(
         """Report whether a resolved method call performs no effect."""
         if member.metadata.get("builtin_member"):
             return all(self._handle_computation_is_pure(argument) for argument in member.children)
-        owner = self._analysis["symbols"].get(member.metadata.get("resolved_method_owner"))
+        owner = self._method_owner_symbol(member)
         method = owner.methods.get(str(member.value)) if isinstance(owner, ClassSymbol) else None
         signature = member.metadata.get("specialized_signature") or getattr(method, "type", None)
         if not isinstance(signature, FunctionType) or signature.effects:
@@ -980,6 +980,10 @@ class EffectsCodegenMixin(
             and node.children
             and node.children[0].type == ASTType.CALL_EXPRESSION
         ):
+            if node.metadata.get("module_member_call") and self._cps_pure_class_constructor(  # type: ignore[attr-defined]
+                node.children[0]
+            ):
+                return True
             return self._effect_member_call_is_pure(node.children[0])
         if node.type == ASTType.SAFE_MEMBER_EXPRESSION and len(node.children) == 2:
             receiver, access = node.children

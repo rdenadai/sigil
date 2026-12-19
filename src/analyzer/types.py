@@ -120,6 +120,17 @@ class IteratorType(SemanticType):
 
 
 @dataclass(frozen=True, slots=True, eq=False)
+class TaskType(SemanticType):
+    """Compiler-owned handle for a cold or running async computation."""
+
+    result: SemanticType
+
+    def __init__(self, result: SemanticType) -> None:
+        object.__setattr__(self, "name", f"Task[{result}]")
+        object.__setattr__(self, "result", result)
+
+
+@dataclass(frozen=True, slots=True, eq=False)
 class UnionType(SemanticType):
     members: tuple[SemanticType, ...]
 
@@ -293,6 +304,8 @@ def substitute_type(semantic_type: SemanticType, substitutions: dict[str, Semant
         )
     if isinstance(semantic_type, IteratorType):
         return IteratorType(substitute_type(semantic_type.element, substitutions))
+    if isinstance(semantic_type, TaskType):
+        return TaskType(substitute_type(semantic_type.result, substitutions))
     if isinstance(semantic_type, EntryType):
         return EntryType(
             substitute_type(semantic_type.elements[0], substitutions),
@@ -598,6 +611,7 @@ __all__ = [
     "ProtocolType",
     "ResultType",
     "IteratorType",
+    "TaskType",
     "RangeType",
     "STRING",
     "CHAR",

@@ -176,7 +176,7 @@ class ClauseFlowCPSCodegenMixin(
         return effects
 
     def _cps_clause_safe_member_effects(self, member):
-        owner = self._analysis["symbols"].get(member.metadata.get("resolved_method_owner"))
+        owner = self._method_owner_symbol(member)
         symbol = owner.methods.get(str(member.value)) if isinstance(owner, ClassSymbol) else None
         method = member.metadata.get("specialized_signature") or getattr(symbol, "type", None)
         return method.effects if isinstance(method, FunctionType) else frozenset()

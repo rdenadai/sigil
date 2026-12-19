@@ -203,28 +203,38 @@ def load_module_graph(
     max_modules: int = MAX_MODULE_COUNT,
     *,
     entry_size: int | None = None,
+    root: Path | None = None,
+    entry_filename: str | None = None,
 ) -> ModuleGraph:
-    """Load imports and return modules in dependency initialization order."""
+    """Load imports and return modules in dependency initialization order.
+
+    Local imports resolve from `root`: the entry's folder by default, or the folder of a project's `sigil.toml`.
+    """
     max_bytes = min(max_bytes, MAX_MODULE_BYTES)
     max_graph_bytes = min(max_graph_bytes, MAX_MODULE_GRAPH_BYTES)
     max_modules = min(max_modules, MAX_MODULE_COUNT)
-    root = entry_path.parent.resolve()
-    entry = root / entry_path.name
+    entry = entry_path.parent.resolve() / entry_path.name
+    root = entry.parent if root is None else root.resolve()
+    entry_filename = entry_filename or entry.name
     if entry.is_symlink():
-        raise ModuleGraphError("entry module cannot be a symlink", entry.name)
+        raise ModuleGraphError("entry module cannot be a symlink", entry_filename)
+    if not entry.is_relative_to(root):
+        raise ModuleGraphError("entry module is outside the module root", entry_filename)
+    # An entry in a project folder is named by its path, like an imported module.
+    entry_name = ".".join(entry.relative_to(root).with_suffix("").parts)
     root_name = ENTRY_MODULE_KEY
     modules: dict[str, ModuleUnit] = {}
     paths: dict[Path, str] = {entry: root_name}
     try:
         total_source_bytes = entry.stat().st_size if entry_size is None else entry_size
     except OSError as error:
-        raise ModuleGraphError(f"cannot inspect entry module: {error}", entry.name) from None
+        raise ModuleGraphError(f"cannot inspect entry module: {error}", entry_filename) from None
     if total_source_bytes > max_bytes:
-        raise ModuleGraphError("entry module exceeds the source size limit", entry.name)
+        raise ModuleGraphError("entry module exceeds the source size limit", entry_filename)
     if total_source_bytes > max_graph_bytes:
-        raise ModuleGraphError("total module source exceeds the graph size limit", entry.name)
+        raise ModuleGraphError("total module source exceeds the graph size limit", entry_filename)
     if max_modules < 1:
-        raise ModuleGraphError("module count exceeds the graph limit", entry.name)
+        raise ModuleGraphError("module count exceeds the graph limit", entry_filename)
 
     def source_root(name: str) -> Path:
         return STD_MODULE_ROOT if name.startswith("std.") else root
@@ -396,13 +406,13 @@ def load_module_graph(
         nonlocal total_source_bytes
         if name in modules:
             return
-        filename = relative_name(name, path)
+        filename = entry_filename if path == entry else relative_name(name, path)
         if len(modules) >= max_modules:
             raise ModuleGraphError("module count exceeds the graph limit", filename)
         if path != entry and any(node.type == ASTType.MAIN_DECLARATION for node in ast.get("body", [])):
             main_node = next(node for node in ast["body"] if node.type == ASTType.MAIN_DECLARATION)
             raise ModuleGraphError("only the entry module can declare main", filename, main_node)
-        expected_name = entry.stem if path == entry else name
+        expected_name = entry_name if path == entry else name
         validate_module_declaration(ast, filename, expected_name, standard=name.startswith("std."))
         for statement in ast.get("body", []):
             if statement.type not in MODULE_INITIALIZER_STATEMENTS:

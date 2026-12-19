@@ -129,7 +129,7 @@ class ClauseMatchCPSCodegenMixin(ClauseMatchValueCPSCodegenMixin):
                 method = self._runtime_cps_method_signature(access)
                 if method is None and access.children:
                     member = access.children[0]
-                    owner = self._analysis["symbols"].get(member.metadata.get("resolved_method_owner"))
+                    owner = self._method_owner_symbol(member)
                     symbol = owner.methods.get(str(member.value)) if isinstance(owner, ClassSymbol) else None
                     method = member.metadata.get("specialized_signature") or getattr(symbol, "type", None)
                 if isinstance(method, FunctionType):

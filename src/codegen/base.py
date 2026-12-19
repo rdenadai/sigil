@@ -49,6 +49,10 @@ from src.specialization.discovery import SpecializationDiscovery, class_symbol_b
 from src.specialization.nodes import walk_nodes
 
 
+# Stable until async lowering lands (SEP-023); `--check` still accepts async programs.
+ASYNC_CODEGEN_MISSING = "async code generation is not implemented yet (SEP-023)"
+
+
 class CodegenError(Exception):
     """Raised when LLVM IR generation fails."""
 
@@ -197,6 +201,8 @@ class CodegenBase:
 
     def generate(self) -> str:
         """Return LLVM IR after validating semantic metadata."""
+        if self._analysis.get("uses_async"):
+            raise CodegenError(ASYNC_CODEGEN_MISSING)
         for symbol in self._analysis.get("native_functions", ()):
             emit_native_function(self, symbol)
         body = []

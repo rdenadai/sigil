@@ -10,6 +10,20 @@ from .constructors import ConstructorCPSCodegenMixin
 
 
 class ClassCPSCodegenMixin(ConstructorCPSCodegenMixin):
+    def _method_owner_symbol(self, call):
+        """Return the class or protocol that defines a resolved method call.
+
+        The owner is named as the receiver class sees it. A class imported
+        through its module is not a top-level symbol, so it is found through
+        the receiver class.
+        """
+        owner_name = call.metadata.get("resolved_method_owner")
+        receiver_name = call.metadata.get("receiver_class")
+        receiver = self._class_symbol_by_name(receiver_name) if receiver_name else None
+        if receiver is not None and owner_name is not None:
+            return self._class_mro_symbol(receiver, owner_name)
+        return self._analysis["symbols"].get(owner_name)
+
     def _emit_cps_method_argument_handle(self, node):
         access = node.children[0]
         if access.type != ASTType.CLASS_MEMBER_ACCESS or not access.children or len(node.children) < 2:
@@ -73,13 +87,7 @@ class ClassCPSCodegenMixin(ConstructorCPSCodegenMixin):
             identifiers[index] = identifier
             if index < len(names):
                 renamed[names[index]] = binding_name
-        owner = self._analysis["symbols"].get(method.metadata.get("resolved_method_owner"))
-        if owner is None and method.metadata.get("receiver_class"):
-            # The analyzer names no owner for a class imported through its module.
-            receiver_class = self._class_symbol_by_name(method.metadata["receiver_class"])
-            owner_name = self._method_owner(method.metadata["receiver_class"], str(method.value))
-            if receiver_class is not None and owner_name is not None:
-                owner = self._class_mro_symbol(receiver_class, owner_name)
+        owner = self._method_owner_symbol(method)
         method_symbol = (
             owner.methods.get(str(method.value)) if isinstance(owner, (ClassSymbol, ProtocolSymbol)) else None
         )
@@ -255,8 +263,11 @@ class ClassCPSCodegenMixin(ConstructorCPSCodegenMixin):
             if any(not self._handle_computation_is_pure(argument) for argument in member.children):
                 return None
             return signature
-        owner = member.metadata.get("resolved_method_owner") or str(node.value)
-        class_symbol = self._analysis["symbols"].get(owner)
+        class_symbol = (
+            self._method_owner_symbol(member)
+            if member.metadata.get("resolved_method_owner")
+            else self._analysis["symbols"].get(str(node.value))
+        )
         if not isinstance(class_symbol, ClassSymbol):
             return None
         method = class_symbol.methods.get(str(member.value))
