@@ -19,7 +19,7 @@ fn count(source: Reader) -> Result[int32, IoError]:
     return Ok(total)
 
 fn main() -> Result[None, IoError]:
-    let path = 'build/example-report.txt'
+    let path = 'example-open-files.txt'
     let rows = ['milk', 'bread', 'coffee']
 
     # The same function writes to a file, to memory, and to the terminal.
