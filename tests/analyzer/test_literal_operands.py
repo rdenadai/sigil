@@ -62,3 +62,23 @@ def test_float_literals_take_the_declared_float_type(parse, declaration, expecte
     literals = find_all(ast, ASTType.FLOAT_LITERAL)
     assert literals
     assert all(node_types[id(literal)] == expected for literal in literals)
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "let x: float64 = a * (1.0 / 3.0)",
+        "let x: float64 = 2.0 * 3.0 * a",
+        "let x: float64 = (a + 0.1) * (0.2 - 0.1)",
+        "let x: float64 = 0.0\n    x := a * (2.0 + 1.0)",
+        "print(scale(a))",
+        "print(pick[float32](a * (1.0 - 0.5)))",
+    ],
+)
+def test_mixed_float_arithmetic_keeps_the_operand_type(parse, statement):
+    source = (
+        "fn scale(a: float32) -> float64:\n    return a * (1.0 - 0.5)\n"
+        "fn pick[T](v: T) -> T:\n    return v\n"
+        f"fn main() -> None:\n    let a: float32 = 1.5\n    {statement}\n"
+    )
+    SemanticAnalyzer(parse(source)).analyze()
