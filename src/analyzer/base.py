@@ -118,6 +118,8 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
         self._type_parameters: list[dict[str, TypeParameterType]] = []
         self._expected_expression_type: SemanticType | None = None
         self._option_inference_nodes: dict[int, set[int]] = {}
+        # Declarations whose only value so far is None, by symbol id; an assignment gives them a type.
+        self.open_option_declarations: dict[int, ASTNode] = {}
         self._protocol_self_type: SemanticType | None = None
         self._protocol_associated_types: tuple[str, ...] = ()
         self._top_level_compile_time_values: dict[str, int] = {}

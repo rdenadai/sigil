@@ -8,8 +8,9 @@ import sys
 import pytest
 
 from src import module_graph
-from src.analyzer.schema import SemanticError
+from src.analyzer.schema import SemanticError, SemanticExceptionGroup
 from src.lexer import Lexer
+from src.module_compiler import analyze_module_graph
 from src.module_graph import MAX_MODULE_COUNT, load_module_graph
 from src.parser import Parser
 
@@ -361,3 +362,25 @@ def test_module_graph_loads_a_chain_up_to_the_module_limit(tmp_path: Path) -> No
 
     assert len(graph.modules) == MAX_MODULE_COUNT
     assert len(graph.initialization_order) == MAX_MODULE_COUNT
+
+
+# docs/examples/01-basics/02-variables.sl: a binding needs a type before it can be compiled.
+def test_none_binding_without_a_type_is_reported(tmp_path: Path) -> None:
+    entry = tmp_path / "main.sl"
+    source = """let shared = None
+fn store() -> None:
+    shared := 4
+fn main() -> None:
+    let open = None
+    let filled = None
+    filled := 'a'
+    let _ = None
+    store()
+"""
+    entry.write_text(source)
+
+    with pytest.raises(SemanticExceptionGroup) as raised:
+        analyze_module_graph(load_module_graph(entry, parse(entry, source)))
+
+    (error,) = raised.value.exceptions
+    assert (error.message, error.line) == ("Cannot infer the type of 'open' from None", 5)

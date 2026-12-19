@@ -58,9 +58,11 @@ declarations without an initializer. Type compatibility and const enforcement
 belong to semantic analysis.
 
 `None` as a value belongs to `Option[T]`. An unannotated declaration such as
-`let value = None` implicitly infers `Option[Unknown]`; an explicit
-`Option[T]` annotation is preferred when the contained type is known. `None`
-as a return annotation remains the empty return type.
+`let value = None` implicitly infers `Option[Unknown]` and takes its contained
+type from the first assignment; a module that never assigns one is rejected,
+because the binding has no type to compile. An explicit `Option[T]` annotation
+is preferred when the contained type is known. `None` as a return annotation
+remains the empty return type.
 
 `byte` is an unsigned numeric value from `0` to `255`. `char` is one Unicode
 scalar value and is distinct from both `byte` and `string`. A `string` is

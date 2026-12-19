@@ -644,6 +644,7 @@ class ExpressionAnalyzerMixin(
         if isinstance(symbol.type, OptionType) and isinstance(symbol.type.inner, UnknownType):
             original_type = symbol.type
             symbol.type = OptionType(right_type)
+            self.open_option_declarations.pop(id(symbol), None)
             for node_id in self._option_inference_nodes.pop(id(symbol), ()):
                 if self.node_types.get(node_id) is original_type:
                     self.node_types[node_id] = symbol.type
