@@ -235,7 +235,7 @@ class GenericAnalyzerMixin:
             open_names = [
                 name
                 for name in type_parameters
-                if isinstance(inferred.get(name), TypeParameterType | None) or self._contains_unknown(inferred[name])
+                if isinstance(inferred.get(name), TypeParameterType | None) or self._contains_unknown(inferred[name])  # type: ignore[attr-defined]
             ]
             if open_names and self._expected_expression_type is not None:
                 # The arguments decide first: the result may still convert to the expected type.

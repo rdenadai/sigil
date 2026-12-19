@@ -310,7 +310,7 @@ class FunctionsCodegenMixin:
                 value = self._active_cps_resume(statement.children[0])
                 self._release_managed(value, self._node_semantic_type(statement))
             elif statement.type in DISCARDED_EXPRESSIONS:
-                self._emit_discarded_expression(statement)
+                self._emit_discarded_expression(statement)  # type: ignore[attr-defined]
             elif statement.type == ASTType.ASSERT_STATEMENT:
                 self._emit_assert(statement)
             elif statement.type == ASTType.YIELD_STATEMENT:

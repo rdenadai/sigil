@@ -173,7 +173,7 @@ class ProtocolCodegenMixin:
                 continue
             class_name = class_symbol.codegen_name or source_class_name
             class_specializations = (
-                self._class_specializations(source_class_name) if class_symbol.type_parameters else [()]
+                self._class_specializations(source_class_name) if class_symbol.type_parameters else [()]  # type: ignore[attr-defined]
             )
             classes.append((source_class_name, class_symbol, class_name, class_specializations))
         for source_class_name, class_symbol, class_name, class_specializations in classes:
