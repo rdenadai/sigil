@@ -138,3 +138,19 @@ def test_edit_refuses_table_form_and_unknown_names() -> None:
 )
 def test_toml_string_round_trips(text: str) -> None:
     assert tomllib.loads(f"value = {toml_string(text)}")["value"] == text
+
+
+def test_second_script_block_is_an_error() -> None:
+    source = "# /// sigil\n# [dependencies]\n# ///\n# /// sigil\n# [dependencies]\n# ///\nfn main():\n    print(1)\n"
+    with pytest.raises(PackageError, match="only one") as raised:
+        script_block(source, "tool.sl")
+    assert raised.value.line == 4
+
+
+def test_toml_error_in_a_script_block_has_its_file_line() -> None:
+    source = "#!/usr/bin/env sigil\n# /// sigil\n# [dependencies]\n# x = {\n# ///\n"
+    text, first_line = script_block(source, "tool.sl") or ("", 0)
+    with pytest.raises(PackageError, match="cannot read script block") as raised:
+        parse_manifest(text, "tool.sl", script=True, first_line=first_line)
+    assert raised.value.line == 4
+    assert "(at line" not in raised.value.message

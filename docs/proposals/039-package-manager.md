@@ -100,8 +100,9 @@ import text.banner
 ```
 
 Paths start at the script's folder, and its lock file is `<script>.lock`, such
-as `tool.sl.lock`. A block without its closing line is an error, and so is a
-block in a file that belongs to a project.
+as `tool.sl.lock`. A block without its closing line is an error, and so are a
+second block and a block in a file that belongs to a project. A TOML error in
+the block is reported at its line in the script.
 
 ## Semantics
 

@@ -19,6 +19,7 @@ _KEY = re.compile(r"""\s*(["']?)([A-Za-z0-9_-]+)\1\s*=""")
 _SCP_URL = re.compile(r"[A-Za-z0-9._][A-Za-z0-9._-]*@[A-Za-z0-9][A-Za-z0-9.-]*:[^-].*")
 _URL_SCHEMES = {"https", "http", "ssh", "git", "file"}
 _DEPENDENCY_KEYS = {"path", "git", "tag", "rev", "version"}
+_TOML_POSITION = re.compile(r" \(at line (\d+), column \d+\)$")
 SCRIPT_START = "# /// sigil"
 SCRIPT_END = "# ///"
 
@@ -45,8 +46,12 @@ def parse_manifest(text: str, display: str, *, script: bool = False, first_line:
     try:
         data = tomllib.loads(text)
     except tomllib.TOMLDecodeError as error:
+        # The position tomllib reports counts lines of `text`; the diagnostic counts lines of the file.
+        message, position = str(error), _TOML_POSITION.search(str(error))
+        line = None if position is None else int(position[1]) + first_line - 1
+        message = message if position is None else message[: position.start()]
         what = "script block" if script else "project file"
-        raise PackageError(f"cannot read {what}: {error}", display) from None
+        raise PackageError(f"cannot read {what}: {message}", display, line=line) from None
     name = version = None
     if not script:
         package = data.get("package")
@@ -172,8 +177,11 @@ def script_block(source: str, display: str) -> tuple[str, int] | None:
     else:
         return None
     body: list[str] = []
-    for line in lines[start + 1 :]:
+    for end, line in enumerate(lines[start + 1 :], start + 1):
         if line.rstrip() == SCRIPT_END:
+            for later, other in enumerate(lines[end + 1 :], end + 2):
+                if other.rstrip() == SCRIPT_START:
+                    raise PackageError(f"a script can have only one '{SCRIPT_START}' block", display, line=later)
             return "\n".join(body) + "\n", start + 2
         if line != "#" and not line.startswith("# "):
             break
