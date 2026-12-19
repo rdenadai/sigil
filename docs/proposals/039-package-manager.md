@@ -147,13 +147,15 @@ becomes an extra source root, like `std`: `import json.parse` loads
 alone is an error, as `import std` is.
 
 - The program may import its own local modules, `std.*`, and the packages it
-  declares. Importing a package it does not declare, such as a dependency of
-  a dependency, is E0341.
+  declares. Only declared packages are package roots for the program: a local
+  module named like a dependency of a dependency is still found. Importing a
+  package it does not declare, when no local module has its name, is E0341.
 - A package's modules may import only `<own name>.*`, `std.*`, and the
   packages that package declares; anything else is E0341.
 - A local module or folder with the name of a dependency (`json.sl` or `json/`
   under the module root) is E0339, unless that folder is the path dependency
-  itself.
+  itself. The analyzer finds modules by name, so one module name that would
+  hold both a local module and a package module is E0339 too.
 - A declared package that is not available is E0342 when a module imports it:
   a git package that is not fetched, or a registry package. The message says
   to run `sigil fetch`.
@@ -295,6 +297,8 @@ Not implemented yet:
 - Program arguments through `std.env.args()`.
 - Caching build artifacts by source hash, compiler version, and dependency
   hash.
+- Verifying a cached tree when it is used. The checksum is checked when a
+  package is fetched; a tree already in the cache is trusted.
 
 ## See also
 

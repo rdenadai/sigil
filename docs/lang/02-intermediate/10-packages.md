@@ -34,7 +34,8 @@ fn main() -> None:
 Inside a package, a module imports its siblings through the package name, such
 as `import text.frame`. A package may import only its own modules, `std`
 modules, and the packages it declares. A program may import only the packages
-it declares itself, not the dependencies of its dependencies.
+it declares itself, not the dependencies of its dependencies; a local module
+with the name of such a package is still found.
 
 The dependency key must be an identifier and must match the package's
 `[package] name`. A local module or folder with the name of a dependency is an
