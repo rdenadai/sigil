@@ -124,6 +124,9 @@ src/std/
   math.sl        std.math
   io.sl          std.io     (SEP-040)
   net.sl         std.net    (SEP-040)
+  process.sl     std.process  (SEP-044)
+  shared.sl      std.shared   (SEP-044)
+  worker.sl      std.worker   (SEP-045)
 ```
 
 Every module has a `.sl` file, even when most of its functions are native.
@@ -150,14 +153,18 @@ The rules are:
 
 - A native function is an export of its module, next to the exports of the
   `.sl` file. A name in both places is an error in the compiler, caught by a
-  test.
+  test. An entry marked `private` is visible only inside its own `.sl` file,
+  so a Sigil wrapper can add defaults to it ([SEP-044](044-process.md)).
 - It behaves like any other function. It accepts named arguments, can be
   passed as a `Callable`, works in `transform` and after `|>`, and can be
   re-exported.
 - To pass one as a value, the compiler emits a small function that uses the
   normal calling convention. A direct call uses the lowering itself.
 - Its result is not a compile-time constant, so it cannot be an array length.
-- A native function cannot have default values or type parameters.
+- A native function cannot have default values or type parameters. The one
+  exception: `std.worker` natives take type parameters, and their lowering
+  receives the type-ops descriptor of each type argument
+  ([SEP-045](045-workers-and-isolates.md)).
 - The C symbol is never visible to the program. A user function named `atan2`
   must not collide with it when the program links.
 
@@ -374,7 +381,8 @@ SEP-040 owns these modules. This SEP gives them:
 
 - the reserved root and the lookup rule;
 - a `.sl` file each, with the plain records `IoError` and `NetError`;
-- native functions whose table entries return `Task` values and carry effects.
+- native functions whose table entries return `Task` values and carry no
+  effect set: awaiting one needs no handler (SEP-040).
 
 They also need SEP-023 tasks and the native executor. `std.math` needs neither,
 so it can land first and test the import mechanism on its own.

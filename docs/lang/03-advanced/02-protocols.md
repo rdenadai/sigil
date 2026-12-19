@@ -49,5 +49,8 @@ The complete rules for witness lookup and dynamic dispatch are exercised by
   protocol: `let items: list[Display] = [Box(1), Tag('z')]` checks each class
   against `Display`. The same holds for sets, map values, arrays, arguments and
   return values.
+- `==` on two protocol values compares records by content and classes by
+  identity. A record and a class are never equal. Sets, map keys and `in` use
+  the same rule, so equal records count once.
 
 [Previous: Records](01-records.md) | [Advanced](README.md) | Next: [Result](03-result.md)

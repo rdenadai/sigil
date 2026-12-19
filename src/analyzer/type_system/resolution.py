@@ -177,6 +177,8 @@ class TypeResolutionMixin:
         if parameter is not None:
             return parameter
         symbol = self.current_scope.lookup(type_name)
+        if symbol is None and type_name == "Task":
+            self._raise_error("Task requires a result type: Task[T]", node)
         if symbol is None:
             self._raise_error(f"Unknown type '{type_name}'", node)
         return symbol.type
@@ -188,6 +190,8 @@ class TypeResolutionMixin:
         return self._annotation_type(declaration.var_type, declaration.type_name)
 
     def _type_from_ast(self: Any, node: ASTNode) -> SemanticType:
+        if node.type == ASTType.ROW_TYPE:
+            return self._row_type_from_ast(node)
         value = node.value
         if node.type == ASTType.IDENTIFIER:
             if str(value) == "Self":
@@ -209,6 +213,8 @@ class TypeResolutionMixin:
                 return self._annotation_type(value)
             if str(value).lower() in {"option", "result", "union"}:
                 return UnknownType(f"generic type requires arguments: {value}")
+            if str(value) == "Task" and self.current_scope.lookup("Task") is None:
+                self._raise_error("Task requires a result type: Task[T]", node)
             if str(value) == "PipelineError":
                 return ClassType("PipelineError")
             parameter = self._lookup_type_parameter(str(value))
@@ -252,6 +258,8 @@ class TypeResolutionMixin:
             return ArrayType(element, length)
         if name in {"list", "set"} and len(args) == 1:
             self._reject_complex_collection_element(args[0], node)
+            if name == "set":
+                self._reject_task_set_element(args[0], node)
             return CollectionType(name, args[0])
         if name == "map" and len(args) == 2:
             self._reject_complex_collection_element(args[0], node)
@@ -274,6 +282,9 @@ class TypeResolutionMixin:
             return ResultType(args[0], args[1])
         if name == "iterator" and len(args) == 1:
             return IteratorType(args[0])
+        if str(value) == "Task" and self.current_scope.lookup("Task") is None:
+            # A user type named Task wins; the compiler-owned Task applies only when nothing else is declared.
+            return self._task_type_from_ast(args, node)
         if name == "entry" and len(args) == 2:
             return EntryType(args[0], args[1])
         if name == "union":

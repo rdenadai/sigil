@@ -1,0 +1,208 @@
+"""The `sigil` command maps its subcommands onto the `sigilc` pipeline and test runner."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+import src.main as main_module
+from src.cli import main as sigil
+
+ROOT = Path(__file__).parents[2]
+
+
+def patch_toolchain(monkeypatch: pytest.MonkeyPatch) -> list[tuple[list[str], dict[str, object]]]:
+    calls: list[tuple[list[str], dict[str, object]]] = []
+
+    def fake_run_command(command: list[str], **options: object) -> SimpleNamespace:
+        calls.append((command, options))
+        if "-o" in command:
+            Path(command[command.index("-o") + 1]).write_text("")
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(main_module, "run_command", fake_run_command)
+    monkeypatch.setattr(main_module, "runtime_inputs", lambda: ["prebuilt.o"])
+    return calls
+
+
+def write_program(path: Path) -> Path:
+    path.write_text("#!/usr/bin/env sigil\nfn main() -> None:\n    let x: int32 = 1\n")
+    return path
+
+
+def assert_private_copy(program: str, executable: Path) -> None:
+    """A run executes its own link to the binary, in a folder of the build folder that it removes afterwards."""
+    path = Path(program)
+    assert path.name == executable.name
+    assert path.parent.parent == executable.parent
+    assert path.parent.name.startswith(".run-")
+    assert not path.parent.exists()
+
+
+def test_killed_program_exits_with_128_plus_the_signal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    patch_toolchain(monkeypatch)
+    toolchain = main_module.run_command
+
+    def killed(command: list[str], **options: object) -> SimpleNamespace:
+        # Only the program runs without a time limit; it dies of SIGSEGV.
+        result = toolchain(command, **options)
+        return SimpleNamespace(returncode=-11) if options.get("timeout", 60) is None else result
+
+    monkeypatch.setattr(main_module, "run_command", killed)
+    source = write_program(tmp_path / "main.sl")
+
+    assert sigil([str(source)]) == 139
+
+
+def test_file_shorthand_runs_with_every_later_argument(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = patch_toolchain(monkeypatch)
+    source = write_program(tmp_path / "script.sl")
+    monkeypatch.chdir(tmp_path)
+
+    assert sigil(["script.sl", "a", "--verbose"]) == 0
+
+    command, options = calls[-1]
+    assert_private_copy(command[0], tmp_path / "build" / "script")
+    assert command[1:] == ["a", "--verbose"]
+    # A script is not stopped after the ten seconds that `sigilc --run` allows.
+    assert options["timeout"] is None
+    assert source.exists()
+
+
+def test_run_options_go_before_the_file_and_one_separator_is_dropped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = patch_toolchain(monkeypatch)
+    source = write_program(tmp_path / "main.sl")
+    build = tmp_path / "out"
+
+    assert sigil(["run", "--optimize", "--build-dir", str(build), str(source), "--", "--", "-x"]) == 0
+
+    assert calls[0][0][0] == "opt"
+    assert_private_copy(calls[-1][0][0], build / "main")
+    assert calls[-1][0][1:] == ["--", "-x"]
+
+
+def test_build_compiles_without_running(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = patch_toolchain(monkeypatch)
+    source = write_program(tmp_path / "main.sl")
+
+    assert sigil(["build", str(source), "--build-dir", str(tmp_path / "build")]) == 0
+
+    assert [command[0] for command, _ in calls] == ["llc", main_module.c_compiler()]
+
+
+def test_check_json_writes_the_diagnostics_envelope(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    source = tmp_path / "bad.sl"
+    source.write_text("fn main():\n    let x: int32 = 'text'\n")
+
+    assert sigil(["check", "--format=json", str(source)]) == 0
+
+    envelope = json.loads(capsys.readouterr().out)
+    assert envelope["schema"] == "sigilc.diagnostics/1"
+    assert envelope["diagnostics"]
+    assert not (tmp_path / "build").exists()
+
+
+def test_check_text_exits_one_on_errors(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    source = tmp_path / "bad.sl"
+    source.write_text("fn main():\n    let x: int32 = 'text'\n")
+
+    assert sigil(["check", str(source)]) == 1
+    assert "bad.sl" in capsys.readouterr().err
+
+
+def test_test_uses_the_runner(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    program = tmp_path / "bad_test.sl"
+    program.write_text("test 'same':\n    assert true\n\ntest 'same':\n    assert true\n")
+
+    assert sigil(["test", str(program), "--build-dir", str(tmp_path / "build")]) == 1
+    assert "Duplicate test name 'same'" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("command", ["fmt", "lint", "new", "script"])
+def test_unknown_subcommand_is_an_error(command: str, capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as stopped:
+        sigil([command])
+    assert stopped.value.code == 2
+    error = capsys.readouterr().err
+    # Python 3.13 patch releases differ on quoting the choices, so check the parts.
+    assert f"invalid choice: '{command}'" in error
+    assert all(choice in error for choice in ("run", "build", "check", "test"))
+
+
+def test_sigilc_run_keeps_its_time_limit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = patch_toolchain(monkeypatch)
+    source = write_program(tmp_path / "main.sl")
+
+    assert main_module.main([str(source), "--build-dir", str(tmp_path / "build"), "--run"]) == 0
+
+    assert calls[-1] == ([str(tmp_path / "build" / "main")], {"timeout": 10, "check": False, "capture_output": False})
+
+
+@pytest.mark.parametrize(("script", "module"), [("sigil", "src.cli"), ("sigilc", "src.main")])
+def test_bin_wrapper_keeps_the_working_directory(tmp_path: Path, script: str, module: str) -> None:
+    fake_bin = tmp_path / "fake-bin"
+    fake_bin.mkdir()
+    fake_uv = fake_bin / "uv"
+    fake_uv.write_text('#!/bin/sh\npwd\nprintf "%s\\n" "$@"\n')
+    fake_uv.chmod(0o755)
+    environment = {**os.environ, "PATH": f"{fake_bin}{os.pathsep}{os.environ['PATH']}"}
+
+    result = subprocess.run(
+        [str(ROOT / "bin" / script), "x.sl", "--run"],
+        cwd=tmp_path,
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+
+    assert result.stdout.splitlines() == [
+        str(tmp_path),
+        "run",
+        "--project",
+        str(ROOT),
+        "python",
+        "-P",
+        "-m",
+        module,
+        "x.sl",
+        "--run",
+    ]
+
+
+@pytest.mark.parametrize(("script", "usage"), [("sigil", "usage: sigil "), ("sigilc", "usage: sigilc ")])
+def test_bin_wrapper_ignores_a_src_package_in_the_working_directory(tmp_path: Path, script: str, usage: str) -> None:
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src/__init__.py").write_text("")
+    fake_bin = tmp_path / "fake-bin"
+    fake_bin.mkdir()
+    fake_uv = fake_bin / "uv"
+    # Like `uv run --project <root>` with the project installed: <root> is on the path, after the script folder.
+    fake_uv.write_text('#!/bin/sh\nshift 2\nexport PYTHONPATH="$1"\nshift\nexec "$@"\n')
+    fake_uv.chmod(0o755)
+    environment = {
+        **os.environ,
+        "PATH": f"{fake_bin}{os.pathsep}{Path(sys.executable).parent}{os.pathsep}{os.environ['PATH']}",
+    }
+
+    result = subprocess.run(
+        [str(ROOT / "bin" / script), "--help"],
+        cwd=tmp_path,
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.startswith(usage)

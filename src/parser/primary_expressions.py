@@ -122,6 +122,21 @@ class PrimaryExpressionParserMixin(CallableParserMixin, NumericLiteralParserMixi
         if token.type == TokenKeyword.TRY:
             return self._try_expression()
 
+        if token.type == TokenKeyword.AWAIT:
+            return self._await_expression()
+
+        if token.type == TokenKeyword.ASYNC and getattr(self._next_token(), "type", None) in {
+            TokenKeyword.LAMBDA,
+            TokenKeywordSpecial.LAMBDA_SPECIAL,
+        }:
+            raise ParserError(
+                "Async lambdas are not supported; declare a local async fn",
+                token.type,
+                token.value,
+                token.line,
+                token.column,
+            )
+
         if token.type == TokenKeyword.PERFORM:
             return self._perform_expression()
 

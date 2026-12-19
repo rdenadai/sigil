@@ -9,7 +9,7 @@ import pytest
 
 import src.main as main_module
 import src.test_runner as test_runner_module
-from src.test_runner import discover
+from src.test_runner import _display, discover
 
 
 def run_main(monkeypatch, *arguments: str) -> int:
@@ -82,3 +82,17 @@ def test_internal_codegen_error_is_reported_without_traceback(tmp_path, monkeypa
     err = capsys.readouterr().err
     assert "internal compiler error in code generation: AssertionError('void element')" in err
     assert "Traceback" not in err
+
+
+def test_sources_are_named_from_the_working_directory(tmp_path, monkeypatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    assert _display(tmp_path / "tests/math_test.sl") == "tests/math_test.sl"
+    assert _display(tmp_path.parent / "other_test.sl") == str(tmp_path.parent / "other_test.sl")
+
+
+def test_compile_errors_name_the_file_by_its_path(tmp_path, monkeypatch, capsys) -> None:
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests/bad_test.sl").write_text("test 'wrong':\n    assert_eq(1, 'one')\n")
+    monkeypatch.chdir(tmp_path)
+    assert run_main(monkeypatch, "tests", "--test") == 1
+    assert "--> tests/bad_test.sl:2:5" in capsys.readouterr().err

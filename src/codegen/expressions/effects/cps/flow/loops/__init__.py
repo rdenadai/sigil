@@ -298,6 +298,7 @@ class LoopCPSCodegenMixin(SequenceLoopCPSCodegenMixin):
                     cleanup=cleanup,
                     parent_frame=loop_function.args[4],
                     on_break=break_loop,
+                    on_continue=repeat,
                 )
             finally:
                 self._cps_inline_loop = previous_inline_loop

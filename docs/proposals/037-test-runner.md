@@ -9,7 +9,7 @@ superseded-by:
 # Built-in Test Runner
 
 > **Status:** partial. Test declarations, `assert_eq`, `assert_ne`, located
-> `assert` failures, and the `sigilc --test` runner with `--filter` and
+> `assert` failures, and the `sigil test` runner with `--filter` and
 > `--no-capture` work end to end. `assert_matches`, `--fail-fast`, JSON
 > results, coverage, fixtures, snapshot tests, and documentation tests remain.
 > See [Testing](../lang/02-intermediate/09-testing.md).
@@ -50,13 +50,15 @@ assert_matches(value, pattern)
 Runner commands are:
 
 ```text
-sigilc --test <file-or-directory>
-sigilc --test <file-or-directory> --filter=add
-sigilc --test <file-or-directory> --no-capture
-sigilc --test <file-or-directory> --fail-fast      (not implemented)
-sigilc --test <file-or-directory> --format=json    (rejected for now)
-sigilc --test <file-or-directory> --coverage       (not implemented)
+sigil test <file-or-directory>
+sigil test <file-or-directory> --filter=add
+sigil test <file-or-directory> --no-capture
+sigil test <file-or-directory> --fail-fast      (not implemented)
+sigil test <file-or-directory> --format=json    (rejected for now)
+sigil test <file-or-directory> --coverage       (not implemented)
 ```
+
+`sigilc --test <file-or-directory>` takes the same options.
 
 ## Semantics
 
@@ -124,15 +126,15 @@ extensions once source mapping is reliable.
 ## Examples
 
 ```text
-sigilc --test math_test.sl --filter=addition
+sigil test math_test.sl --filter=addition
 running 1 test from math_test.sl
 test addition works ... ok
 
 1 passed, 0 failed
 ```
 
-The installed public command may later be spelled `sigil test`; the current
-compiler entry point is `sigilc`, run from source as `python -m src.main`.
+`sigil test` is the public spelling (SEP-039); `sigilc --test` and
+`python -m src.main --test` remain.
 [`20-tests.sl`](../examples/02-intermediate/20-tests.sl) is the runnable
 coverage program.
 
@@ -164,8 +166,10 @@ coverage program.
 ## Status
 
 Implemented: the `test` declaration through parser, analyzer, and codegen,
-`assert_eq`, `assert_ne`, located `assert` failures, and the `sigilc --test`
+`assert_eq`, `assert_ne`, located `assert` failures, and the `sigil test`
 runner with discovery, isolation, `--filter`, `--no-capture`, and exit status.
+In a project, the folder that holds `sigil.toml` is the module root of test
+files.
 
 Missing: `assert_matches`, `--fail-fast`, JSON results, coverage, fixtures,
 snapshot tests, and documentation tests.

@@ -212,6 +212,7 @@ class EffectsAnalyzerMixin:
                     self._inferred_effects[-1].add(effect)
                 continue
             if effect == "Blocking":
+                self._check_blocking_in_async(node)  # type: ignore[attr-defined]
                 if self._inferred_effects:
                     self._inferred_effects[-1].add(effect)
                 continue

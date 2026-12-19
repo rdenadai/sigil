@@ -83,7 +83,7 @@ assignment_operator = equal | walrus | compound_operator;
 compound_operator = "+=" | "-=" | "*=" | "/=" | "//=" | "%=" | "**="
                    | "&=" | "|=" | "^=" | "<<=" | ">>=";
 
-function_declaration = [ async ], [ reloadable ], function_keyword,
+function_declaration = [ "async" ], [ reloadable ], function_keyword,
                           function_name, [ type_parameters ], lparen, [ parameter_list ], rparen,
                          [ arrow, function_return_type ], [ effect_clause ], colon, block;
 function_keyword = "fn" | "function";
@@ -93,8 +93,10 @@ parameter = identifier, [ colon, type ], [ equal, expression ];
 method_parameter = ( "self" | identifier ), [ colon, type ], [ equal, expression ];
 effect_clause = ampersand, lbrace, effect_type, { comma, effect_type }, rbrace;
 (* Unparenthesized `-> Task[T] & {E}` describes an effectful factory.
-   `-> (Task[T] & {E})` describes a pure factory returning a Task with
-   latent effects. The same grouping applies to Callable return values. *)
+   `-> (Callable[...] & {E})` describes a pure factory returning an effectful
+   callable. `async fn ... & {E}` and `Task[T] & {E}` parse, but semantic
+   analysis rejects a non-empty effect set on them (SEP-023). `async fn f() -> T`
+   has the type of `fn f() -> Task[T]`. *)
 function_return_type = plain_type | lparen, type, rparen;
 
 class_declaration = [ "abstract" ], "class", identifier,
@@ -113,7 +115,7 @@ class_member = [ "static" ], [ "pub" ], [ "const" ], identifier,
               | method_declaration;
 (* Class attributes and methods are private by default. `pub` explicitly opts
    a member into the public interface; there is no `private` modifier. *)
-method_declaration = [ "override" ], [ async ], [ reloadable ], function_keyword,
+method_declaration = [ "override" ], [ "async" ], [ reloadable ], function_keyword,
                       identifier, lparen, [ method_parameter,
                       { comma, method_parameter } ], rparen,
                        [ arrow, function_return_type ], [ effect_clause ], colon, block;
@@ -132,7 +134,7 @@ protocol_declaration = "protocol", identifier, [ type_parameters ], colon,
                       protocol_block;
 protocol_block = indent, { protocol_member }, dedent;
 protocol_member = protocol_method_signature | associated_type | protocol_field;
-protocol_method_signature = function_keyword, identifier, lparen,
+protocol_method_signature = [ "async" ], function_keyword, identifier, lparen,
                      [ method_parameter, { comma, method_parameter } ], rparen,
                      [ arrow, function_return_type ], [ effect_clause ], ( newline | colon, signature_stub );
 signature_stub = newline, indent, ( ellipsis | "pass" ), newline, dedent;
@@ -160,7 +162,7 @@ exportable_declaration = variable_declaration | function_declaration
                        | protocol_declaration | literal_declaration;
 decorator_statement = "@", expression, newline, decorated_declaration;
 decorated_declaration = decorated_function_declaration | class_declaration;
-decorated_function_declaration = [ async ], [ reloadable ], function_keyword,
+decorated_function_declaration = [ "async" ], [ reloadable ], function_keyword,
                                  identifier, [ type_parameters ], lparen,
                                  [ parameter_list ], rparen, [ arrow, function_return_type ],
                                  [ effect_clause ], colon, block;
@@ -316,7 +318,7 @@ factor = junction_literal
         | allocation_expression
         | heap_expression
         | region_expression
-        | async_expression
+        | await_expression
         | yield_expression
         | until_expression
         | quote_expression
@@ -375,7 +377,12 @@ type = plain_type | effectful_type;
 plain_type = [ type_qualifier ], base_type;
 effectful_type = ( function_type | task_type ), effect_clause;
 type_qualifier = "linear" | "affine" | "count" | "at_least";
-base_type = junction_type | task_type | generic_type | function_type | primitive_type | custom_type;
+base_type = row_type | junction_type | task_type | generic_type | function_type | primitive_type | custom_type;
+(* A row lists at least one field. A `...` tail, when present, is the last
+   item; `...R` names a type parameter declared as `R: row`. A `{` in a type
+   position always starts a row; an effect clause starts with `&`. *)
+row_type = lbrace, row_field, { comma, row_field }, [ comma, ellipsis, [ identifier ] ], [ comma ], rbrace;
+row_field = identifier, colon, type;
 (* `Task` is a compiler-owned generic type name, not a lexer keyword. *)
 task_type = "Task", lbracket, type, rbracket;
 junction_type = ( "any" | "all" | "∃" | "∀" ), lbracket, type, { comma, type }, rbracket;
@@ -399,6 +406,8 @@ effect_type = identifier;
 type_parameters = lbracket, type_parameter, { comma, type_parameter }, rbracket;
 type_parameter = identifier | bounded_type_parameter;
 bounded_type_parameter = identifier, colon, type;
+(* As a bound, the identifier `row` is a contextual kind keyword: `R: row`
+   declares a row tail parameter. Elsewhere `row` is an ordinary name. *)
 
 literal = integer_literal | float_literal | complex_literal
          | boolean_literal | string_literal | char_literal | byte_literal
@@ -463,7 +472,9 @@ allocation_expression = "alloc", [ "to", "region" ], expression;
 heap_expression = "to_heap", expression;
 region_expression = "to_region", expression;
 
-async_expression = "await", expression;
+(* `await` binds exactly like `try`: its operand is a whole expression.
+   There are no async lambdas. *)
+await_expression = "await", expression;
 yield_statement = "yield", [ "from", expression | expression ];
 
 reload_declaration = "reloadable", function_declaration;

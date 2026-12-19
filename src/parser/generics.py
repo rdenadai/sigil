@@ -1,6 +1,16 @@
 """Generic type grammar for the parser."""
 
-from src.lexer import Token, TokenAnnotationTypes, TokenDelimiter, TokenIdentifier, TokenKeyword, TokenOperator
+from typing import Any
+
+from src.lexer import (
+    Token,
+    TokenAnnotationTypes,
+    TokenDelimiter,
+    TokenIdentifier,
+    TokenKeyword,
+    TokenLiteral,
+    TokenOperator,
+)
 from src.parser.constants import TYPE_ANNOTATIONS
 from src.parser.schema import ASTNode, ASTType, ParserError
 
@@ -145,8 +155,12 @@ class GenericParserMixin:
             custom, or collection without parameters). ``GENERIC_TYPE`` node
             when the annotation is parameterized (e.g. ``list[int32]``,
             ``map[int32, string]``). ``GENERIC_TYPE.children`` carries the
-            element (or key, value) type AST.
+            element (or key, value) type AST. ``ROW_TYPE`` node for a row
+            type such as ``{ name: string, ... }``.
         """
+        current = self._current_token()  # type: ignore[attr-defined]
+        if current is not None and current.type == TokenDelimiter.LBRACE:
+            return self._parse_row_type()
         token = self._match(
             TYPE_ANNOTATIONS
             | {
@@ -196,14 +210,47 @@ class GenericParserMixin:
 
         self._match({TokenDelimiter.RBRACKET})
         node = ASTNode(type=ASTType.GENERIC_TYPE, value=type_name, children=args, token=token)
-        if allow_effects and type_name == TokenAnnotationTypes.CALLABLE:
+        if allow_effects and (type_name == TokenAnnotationTypes.CALLABLE or type_name == "Task"):
             node.metadata["effects"] = self._effect_clause()
         return node
 
+    def _parse_row_type(self: Any) -> ASTNode:
+        """Parse ``{ label: Type, ... }``, ``{ label: Type }`` or ``{ label: Type, ...R }``."""
+        token = self._match({TokenDelimiter.LBRACE})
+        fields: list[ASTNode] = []
+        is_open = False
+        tail: str | None = None
+        while not self._accept({TokenDelimiter.RBRACE}):
+            current = self._current_token()
+            if is_open and current is not None:
+                raise ParserError(
+                    "A row tail must be the last item", current.type, current.value, current.line, current.column
+                )
+            if self._accept({TokenLiteral.ELLIPSIS}):
+                is_open = True
+                name = self._accept({TokenIdentifier.IDENTIFIER})
+                tail = name.value if name is not None else None
+            else:
+                label = self._match({TokenIdentifier.IDENTIFIER})
+                self._match({TokenDelimiter.COLON})
+                fields.append(
+                    ASTNode(type=ASTType.ROW_FIELD, value=label.value, children=[self._parse_type()], token=label)
+                )
+            if not self._accept({TokenDelimiter.COMMA}):
+                self._match({TokenDelimiter.RBRACE})
+                break
+        if not fields:
+            raise ParserError("A row type needs at least one field", token.type, token.value, token.line, token.column)
+        return ASTNode(
+            type=ASTType.ROW_TYPE, value="<row>", children=fields, token=token, metadata={"open": is_open, "tail": tail}
+        )
+
     def _looks_like_generic_type(self) -> bool:
-        """Return whether current tokens begin a generic type annotation."""
+        """Return whether current tokens begin a generic type annotation or a row type."""
         token = self._current_token()
         next_token = self._next_token()
+        if token is not None and token.type == TokenDelimiter.LBRACE:
+            return True
         return (
             token is not None
             and token.type

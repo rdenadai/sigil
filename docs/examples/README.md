@@ -69,6 +69,7 @@ docs/examples/
 | `03-advanced/15f-union-patterns.sl` | Match a union by member type, `is` type tests, and narrowing | passing |
 | `03-advanced/16-protocols.sl` | Protocols | passing |
 | `03-advanced/16b-generic-protocol-specializations.sl` | Generic protocol with distinct witness specializations | passing |
+| `03-advanced/16c-row-types.sl` | Row types, closed rows and row tails | passing |
 | `03-advanced/17-result-and-try.sl` | `Result`, `try`, `try expr` | passing |
 | `03-advanced/18-junctions.sl` | Junction values, distribution, collapse, narrowing, and printing | passing |
 | `03-advanced/19-custom-numeric-literals.sl` | Numeric suffix declarations, conversion, signed payloads, and arithmetic | passing |
@@ -77,7 +78,8 @@ docs/examples/
 | `04-expert/20-effects.sl` | Effects and handlers | passing |
 | `04-expert/20b-effects-result-catch.sl` | Effects and Result recovery | passing |
 | [`04-expert/20c-effect-input.sl`](04-expert/20c-effect-input.sl) | Answer an input request with a synchronous effect handler | passing |
-| `04-expert/21-async-await.sl` | Cold Tasks, async main, spawn, and await | xfail reserved |
+| `04-expert/21-async-await.sl` | Cold Tasks, async main, spawn, and await over `std.io` | xfail semantic (`std.io` pending) |
+| [`04-expert/21a-async-tasks.sl`](04-expert/21a-async-tasks.sl) | Async functions, cold Tasks, spawn, await, and cancel without I/O | xfail codegen (`--check` passes) |
 | `04-expert/21b-generators.sl` | Pure `yield` and `yield from` iterators | xfail reserved |
 | `04-expert/22-regions-and-defer.sl` | `region`, `defer`, `errdefer` | xfail reserved |
 | `04-expert/23-linear-types.sl` | `linear`, `affine` | xfail reserved |

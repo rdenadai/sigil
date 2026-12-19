@@ -19,6 +19,7 @@ from src.analyzer.types import (
     INT8,
     INT64,
     IteratorType,
+    TaskType,
     JunctionType,
     MapType,
     OptionType,
@@ -33,6 +34,7 @@ from src.analyzer.types import (
     substitute_type,
 )
 from src.parser.schema import ASTNode, ASTType
+from src.analyzer.type_system.rows import ROW_KIND
 
 
 def _holds_int8(kind: object) -> bool:
@@ -88,6 +90,10 @@ class GenericAnalyzerMixin:
         for bound in getattr(symbol, "type_parameter_bounds", ()):
             if bound is None:
                 continue
+            if bound == ROW_KIND:
+                self._raise_error(  # type: ignore[attr-defined]
+                    "Row tail parameters ('R: row') are only valid on functions and methods", node, code="E0314"
+                )
             if not isinstance(bound, ASTNode):
                 protocol = self._bound_protocol_symbol(str(bound), symbol)
                 if protocol is None or not isinstance(protocol.type, ProtocolType):
@@ -613,6 +619,7 @@ class GenericAnalyzerMixin:
             (ResultType, ("success", "error")),
             (RangeType, ("element",)),
             (IteratorType, ("element",)),
+            (TaskType, ("result",)),
         )
         if isinstance(expected, ClassValueType) and isinstance(actual, ClassValueType):
             self._infer_type_arguments(expected.instance, actual.instance, bindings, node)

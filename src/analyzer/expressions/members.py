@@ -12,6 +12,7 @@ from src.analyzer.symbols import (
     ModuleSymbol,
     ProtocolSymbol,
     RecordSymbol,
+    Symbol,
     VariableSymbol,
     qualified_codegen_name,
 )
@@ -26,6 +27,7 @@ from src.analyzer.types import (
     UnknownType,
 )
 from src.parser.schema import ASTNode, ASTType
+from src.analyzer.type_system.rows import is_row_type
 
 
 class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
@@ -259,7 +261,11 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
                 return node
             attribute = protocol.attributes.get(member_name)
             if attribute is None:
-                self._raise_error(f"Unknown member '{member_name}' on '{protocol.name}'", member)
+                self._raise_error(
+                    f"Unknown member '{member_name}' on '{protocol.name}'",
+                    member,
+                    code="E0308" if is_row_type(protocol.type) else None,
+                )
             attribute_type = self._substitute_type(attribute.type, bindings)
             if member.children:
                 member.metadata["receiver_type"] = attribute_type
@@ -302,7 +308,11 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
                 return node
             attribute = protocol.attributes.get(member_name)
             if attribute is None:
-                self._raise_error(f"Unknown member '{member_name}' on '{protocol.name}'", member)
+                self._raise_error(
+                    f"Unknown member '{member_name}' on '{protocol.name}'",
+                    member,
+                    code="E0308" if is_row_type(protocol.type) else None,
+                )
             attribute_type = self._substitute_type(attribute.type, bindings)
             if member.children:
                 member.metadata["receiver_type"] = attribute_type
@@ -522,16 +532,22 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
             return {}
         return dict(zip(class_symbol.type_parameters, receiver_type.arguments, strict=True))
 
+    def _mro_symbol(self, class_symbol: ClassSymbol, owner: str) -> Symbol | None:
+        # A class imported through its module is not in scope under its own name.
+        if owner == class_symbol.name:
+            return class_symbol
+        return class_symbol.base_symbols.get(owner) or self.current_scope.lookup(owner)
+
     def _method_owner(self, class_symbol: ClassSymbol, name: str) -> str | None:
         for owner in class_symbol.mro or (class_symbol.name,):
-            symbol = class_symbol.base_symbols.get(owner) or self.current_scope.lookup(owner)
+            symbol = self._mro_symbol(class_symbol, owner)
             if isinstance(symbol, ClassSymbol) and name in symbol.methods:
                 return owner
         return None
 
     def _virtual_method_root(self, class_symbol: ClassSymbol, name: str) -> str:
         for owner in reversed(class_symbol.mro or (class_symbol.name,)):
-            symbol = class_symbol.base_symbols.get(owner) or self.current_scope.lookup(owner)
+            symbol = self._mro_symbol(class_symbol, owner)
             if isinstance(symbol, ClassSymbol) and name in symbol.methods:
                 return owner
         return class_symbol.name

@@ -90,6 +90,11 @@ with `PipelineError`. Loops over collections, ranges, and strings remain valid.
 Any `try` expression in `finally` must be covered by an exhaustive catch inside
 cleanup.
 
+When a call at the end of a member chain, such as `box.items.append(perform
+Name.get())`, has an argument that performs, the argument runs before the chain
+is read, so a clause that reassigns `box.items` makes the call reach the new
+list.
+
 ## Surface ergonomics
 
 Destructuring, spreads, `?.`, and `??` from

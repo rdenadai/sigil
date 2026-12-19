@@ -20,6 +20,7 @@ from src.analyzer.types import (
     GenericType,
     MapType,
     OptionType,
+    ProtocolType,
     ResultType,
     STRING,
     RecordType,
@@ -35,9 +36,9 @@ if TYPE_CHECKING:
 def _owned_equality_type(kind: object) -> bool:
     """Report values whose equality operands are owned and released by the comparison itself."""
     # Collections compare by content; ``is`` keeps reference identity.
-    return isinstance(kind, (TupleType, RecordType, ClassType, OptionType, ArrayType, CollectionType, MapType)) or (
-        isinstance(kind, GenericType) and isinstance(kind.base, (RecordType, ClassType))
-    )
+    return isinstance(
+        kind, (TupleType, RecordType, ClassType, OptionType, ArrayType, CollectionType, MapType, ProtocolType)
+    ) or (isinstance(kind, GenericType) and isinstance(kind.base, (RecordType, ClassType, ProtocolType)))
 
 
 def emit_logical(codegen: CoreCodegenMixin, node: ASTNode) -> ir.Value:

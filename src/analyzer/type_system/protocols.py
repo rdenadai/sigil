@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from src.analyzer.schema import SemanticError
+from src.analyzer.type_system.rows import is_row_type
 from src.analyzer.symbols import ClassSymbol, ProtocolSymbol, RecordSymbol
 from src.analyzer.types import (
     ClassType,
@@ -94,6 +95,9 @@ class ProtocolConformanceMixin:
         *,
         error_code: str = "E0305",
     ) -> None:
+        if is_row_type(protocol_type):
+            self._validate_row_conformance(protocol_type, value_type, node)
+            return
         actual_type = value_type.base if isinstance(value_type, GenericType) else value_type
         if isinstance(actual_type, RecordType):
             self._validate_record_protocol_conformance(
