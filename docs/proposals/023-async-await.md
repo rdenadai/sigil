@@ -48,7 +48,10 @@ syntax error. Write a local `async fn` instead.
 annotated, stored in collections, returned, passed, and captured, but has no
 public constructor. Task values have no `==`, cannot be printed or
 interpolated, and are not hashable, so they cannot be map keys or set
-elements. `Task`, `IoError`, and `NetError` are type names, not keywords.
+elements. The ban follows a Task through record fields, collections and
+generic arguments. A record that holds a Task cannot be converted to a protocol
+or row value (`E0300`), because those values compare and hash the record they
+hold ([SEP-030](030-row-polymorphism.md)). `Task`, `IoError`, and `NetError` are type names, not keywords.
 `spawn(task)` and `cancel(task)` are ordinary lowercase global builtins, not
 keywords. `std.io` and `std.net` are explicitly imported standard modules
 (SEP-042, SEP-040).

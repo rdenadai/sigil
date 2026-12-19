@@ -65,8 +65,8 @@ type parameter, as in `[R: row]`. Elsewhere `row` is an ordinary identifier.
 Rows are valid in the type annotations of parameters, returns, locals,
 collection elements (`list`, `set`, map values, `array`), `Option`, tuple
 elements and `Callable` parameters and results. A row is not valid as a record,
-class or protocol field type, as a class or protocol base, or as the target of
-a type test.
+class or protocol field type, as a `Union` member (written or inferred), as a
+class or protocol base, or as the target of a type test.
 
 ### Row tails
 
@@ -138,7 +138,9 @@ a different row type; pass the record itself or use a row tail.
 ### Field access
 
 A row value exposes only its listed fields. Fields are read-only: assigning
-through a row is rejected, as records are immutable. Reading a field the row
+through a row is rejected, as records are immutable. A collection held in a
+row field is constant too, so `value.tags.append('x')` is rejected as it is on
+a record field. Reading a field the row
 does not list is an error, even when the underlying record has it.
 
 ### Equality and hashing
@@ -152,6 +154,11 @@ records are hashable. Floating-point fields follow IEEE comparison, as record
 
 The same rule applies to every protocol value that holds a record. A protocol
 value that holds a class compares by identity, like class `==`.
+
+Membership follows the same rule in every form. `value in items` and
+`items.contains(value)` accept a row or protocol value of the element type,
+or a record (or, for protocols, a class) that converts to it. The needle is
+converted as an assignment would convert it, so it must conform.
 
 This changes protocol values that hold records. Before, `==` on them failed to
 compile, and sets, map keys and `in` compared the boxes by identity. Now they
@@ -174,7 +181,7 @@ row tail to keep the caller's type.
 | `E0308` | A field read on a row value names a field the row does not list |
 | `E0310` | A record has a field that a closed row does not list |
 | `E0311` | Invalid row type: duplicate label, or a field type that uses a type parameter |
-| `E0312` | Row type in an unsupported position (record, class or protocol field) |
+| `E0312` | Row type in an unsupported position (record, class or protocol field, or `Union` member) |
 | `E0313` | Type test on a row value |
 | `E0314` | Invalid row tail: `R` is not a `row` parameter, is unused as a tail, or its uses list different fields |
 

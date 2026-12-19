@@ -10,12 +10,13 @@ from src.analyzer.types import (
     GenericType,
     JunctionType,
     OptionType,
+    ProtocolType,
     SemanticType,
     TypeParameterType,
     UnionType,
     UnknownType,
 )
-from src.parser.schema import ASTNode
+from src.parser.schema import ASTNode, ASTType
 from src.analyzer.type_system.rows import is_row_type
 
 
@@ -158,32 +159,62 @@ class UnionMemberMixin(AnalyzerBase):
                     return first, second
         return None
 
-    def _contained_related_union(
-        self, semantic_type: SemanticType
-    ) -> tuple[UnionType, SemanticType, SemanticType] | None:
-        cache = self.__dict__.setdefault("_related_union_cache", {})
+    def _contained_union(self, semantic_type: SemanticType, kind: str, find) -> tuple | None:
+        """Return ``(union, *find(union))`` for the first union in ``semantic_type`` that ``find`` flags."""
+        cache = self.__dict__.setdefault(f"_{kind}_union_cache", {})
         name = semantic_type.name
         if name in cache:
             return cache[name]
         found = None
-        if isinstance(semantic_type, UnionType) and (pair := self._related_class_members(semantic_type)) is not None:
-            found = (semantic_type, *pair)
+        if isinstance(semantic_type, UnionType) and (flagged := find(semantic_type)) is not None:
+            found = (semantic_type, *flagged)
         else:
             for child in _child_types(semantic_type):
-                if (found := self._contained_related_union(child)) is not None:
+                if (found := self._contained_union(child, kind, find)) is not None:
                     break
         cache[name] = found
         return found
 
+    def _first_report(self, kind: str, union: UnionType) -> bool:
+        reported = self.__dict__.setdefault(f"_reported_{kind}_unions", set())
+        if union.name in reported:
+            return False
+        reported.add(union.name)
+        return True
+
+    def _reject_protocol_union(self, semantic_type: SemanticType, node: ASTNode | None) -> None:
+        """Reject a union with a row (E0312) or protocol member, once per type; neither has a union payload."""
+        found = self._contained_union(semantic_type, "protocol", _protocol_member)
+        if found is None or not self._first_report("protocol", found[0]):
+            return
+        union, member = found
+        row = is_row_type(member)
+        help = "Use the record or class types themselves as union members"
+        # A literal that mixes protocol values and records infers the union; a declared element type avoids it.
+        collection = _LITERAL_COLLECTIONS.get(node.type) if node is not None else None
+        if collection is not None:
+            help = f"Annotate the {collection} as {collection}[{member}], or u{help[1:]}"
+        try:
+            self._raise_error(
+                f"{union} has {'row type' if row else 'protocol'} member {member}",
+                node,
+                TypeMismatchError,
+                code="E0312" if row else "E0300",
+                note=f"A union tags each member by its concrete type, and a {'row' if row else 'protocol'} value hides it",
+                help=help,
+            )
+        except SemanticError as error:
+            self.diagnostics.append(error)
+
     def _reject_related_union(self, semantic_type: SemanticType, node: ASTNode | None) -> None:
         """Reject a union with two class members related by inheritance (E0325), once per type."""
-        if "[" not in semantic_type.name or (found := self._contained_related_union(semantic_type)) is None:
+        if "[" not in semantic_type.name:
+            return
+        self._reject_protocol_union(semantic_type, node)
+        found = self._contained_union(semantic_type, "related", self._related_class_members)
+        if found is None or not self._first_report("related", found[0]):
             return
         union, first, second = found
-        reported = self.__dict__.setdefault("_reported_related_unions", set())
-        if union.name in reported:
-            return
-        reported.add(union.name)
         base, derived = (first, second) if self._is_assignable(first, second) else (second, first)
         try:
             self._raise_error(
@@ -207,6 +238,20 @@ class UnionMemberMixin(AnalyzerBase):
         recorded = super()._record_type(node, semantic_type)
         self._reject_related_union(semantic_type, node)
         return recorded
+
+
+_LITERAL_COLLECTIONS: dict[str, str] = {ASTType.LIST_LITERAL: "list", ASTType.SET_LITERAL: "set"}
+
+
+def _protocol_member(union: UnionType) -> tuple[SemanticType] | None:
+    for member in union.members:
+        if (
+            isinstance(member, ProtocolType)
+            or isinstance(member, GenericType)
+            and isinstance(member.base, ProtocolType)
+        ):
+            return (member,)
+    return None
 
 
 def _child_types(semantic_type: SemanticType) -> tuple[SemanticType, ...]:

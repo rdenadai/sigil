@@ -1,9 +1,10 @@
 """The `sigil` command: subcommands over the compiler pipeline and the test runner.
 
 `sigil <file.sl> [args...]` is short for `sigil run <file.sl> [args...]`, so a
-script can start with `#!/usr/bin/env sigil`. Compiler options go before the
-file; every argument after it goes to the program, with one leading `--`
-dropped.
+script can start with `#!/usr/bin/env sigil`. Any existing file that is not
+named like a subcommand runs the same way, so a script needs no `.sl`
+extension. Compiler options go before the file; every argument after it goes
+to the program, with one leading `--` dropped.
 """
 
 from __future__ import annotations
@@ -14,12 +15,13 @@ import sys
 from argparse import REMAINDER, ArgumentParser, Namespace
 from collections.abc import Iterator
 from contextlib import contextmanager
+from os.path import isfile
 from pathlib import Path
 from tempfile import mkdtemp
 
 from src.cli.toolchain import add_emit_argument, add_link_arguments, link_options
 
-COMMANDS = ("run", "build", "check", "test")
+COMMANDS = ("run", "build", "check", "test", "fmt")
 
 
 def _add_build_options(parser: ArgumentParser) -> None:
@@ -29,7 +31,7 @@ def _add_build_options(parser: ArgumentParser) -> None:
 
 
 def _parser() -> ArgumentParser:
-    parser = ArgumentParser(prog="sigil", description="Compile, run, check, and test Sigil programs.")
+    parser = ArgumentParser(prog="sigil", description="Compile, run, check, test, and format Sigil programs.")
     commands = parser.add_subparsers(dest="command", metavar="<command>", required=True)
 
     run = commands.add_parser("run", help="Compile a file and run it")
@@ -53,14 +55,26 @@ def _parser() -> ArgumentParser:
     test.add_argument("--filter", help="Run only the tests whose name contains this text")
     test.add_argument("--no-capture", action="store_true", help="Show the output of passing tests")
     test.add_argument("file", type=Path, help="Test file or directory")
+
+    fmt = commands.add_parser("fmt", help="Format source files in place")
+    mode = fmt.add_mutually_exclusive_group()
+    mode.add_argument("--check", action="store_true", help="List the files that would change; write nothing")
+    mode.add_argument("--diff", action="store_true", help="Print the changes as a unified diff; write nothing")
+    mode.add_argument("--stdin", action="store_true", help="Format standard input to standard output")
+    fmt.add_argument("--format", choices=["text", "json"], default="text", help="Error output format with --stdin")
+    fmt.add_argument("paths", nargs="*", type=Path, help="Files or directories (default: the current directory)")
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     arguments = sys.argv[1:] if argv is None else argv
-    if arguments and arguments[0] not in COMMANDS and arguments[0].lower().endswith(".sl"):
+    if arguments and arguments[0] not in COMMANDS and (arguments[0].lower().endswith(".sl") or isfile(arguments[0])):
         arguments = ["run", *arguments]
     args = _parser().parse_args(arguments)
+    if args.command == "fmt":
+        from src.formatter.command import run_fmt
+
+        return run_fmt(args.paths, check=args.check, diff=args.diff, stdin=args.stdin, output_format=args.format)
 
     from src import main as compiler
 
@@ -87,11 +101,13 @@ def main(argv: list[str] | None = None) -> int:
         link_search=getattr(args, "link_search", []),
         link_arg=getattr(args, "link_arg", []),
         emit=getattr(args, "emit", None),
+        # `sigil` runs scripts with any name; `sigilc` keeps requiring `.sl`.
+        any_extension=True,
     )
     if args.command == "check":
         return compiler.run_pipeline(pipeline)
     build_dir = compiler.build_dir_for(args.file, args.build_dir)
-    if not args.file.is_file() or build_dir.is_symlink():
+    if not args.file.is_file() or build_dir.is_symlink() or build_dir.exists() and not build_dir.is_dir():
         return compiler.run_pipeline(pipeline)  # It reports the problem.
     build_dir.mkdir(parents=True, exist_ok=True)
     lock = build_dir / f".{args.file.stem}.lock"
