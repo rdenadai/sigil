@@ -3,16 +3,20 @@
 Each source file compiles once, in test mode, into one native binary whose
 main runs the test selected by its first argument. The runner starts that
 binary once per test, so a trap or abort in one test cannot stop the others.
+With `--format=json`, stdout holds only one `sigilc.tests/1` envelope.
 """
 
 from __future__ import annotations
 
+import io
+import json
 import re
 import signal
 import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any, TextIO
 
 from src import diagnostics
 from src.analyzer.schema import SemanticError, TypeMismatchError
@@ -28,6 +32,7 @@ from src.parser.schema import ParserError
 # A top-level `test` followed by a string literal starts a test declaration.
 TEST_DECLARATION_LINE = re.compile(r"^test\s+'", re.MULTILINE)
 TEST_TIMEOUT = 60
+SCHEMA_VERSION = "sigilc.tests/1"
 
 
 @dataclass(slots=True)
@@ -35,15 +40,22 @@ class TestBinary:
     source: Path
     executable: Path
     names: list[str]
+    display: str
 
 
 @dataclass(slots=True)
-class Failure:
+class Outcome:
     name: str
-    source: Path
+    binary: TestBinary
+    # The process exit status, negative for a signal like subprocess; None when the test timed out.
+    exit: int | None
     stdout: str
     stderr: str
     status: str
+
+    @property
+    def passed(self) -> bool:
+        return self.exit == 0
 
 
 def discover(target: Path) -> list[Path]:
@@ -70,8 +82,19 @@ def _validate_source(path: Path) -> str | None:
     return None
 
 
-def _build(path: Path, base: Path, build_dir_arg: Path, *, optimize: bool, link: LinkOptions) -> TestBinary | None:
-    """Compile one file in test mode; print its diagnostics and return None when it does not compile."""
+def _build(
+    path: Path,
+    base: Path,
+    build_dir_arg: Path,
+    *,
+    optimize: bool,
+    link: LinkOptions,
+    found: list[dict[str, Any]] | None = None,
+) -> TestBinary | None:
+    """Compile one file in test mode; report its diagnostics and return None when it does not compile.
+
+    Diagnostics go to `found` as v1 diagnostic objects when it is given, and to stderr as text otherwise.
+    """
     from src import main
 
     display = display_path(path)
@@ -106,7 +129,10 @@ def _build(path: Path, base: Path, build_dir_arg: Path, *, optimize: bool, link:
     except* (SemanticError, TypeMismatchError, ParserError, SyntaxError) as group:
         errors.extend(group.exceptions)
     if errors:
-        sys.stderr.write(diagnostics.render_text(errors, file=display, source=source))
+        if found is not None:
+            found.extend(diagnostics.build_diagnostics(errors, display))
+        else:
+            sys.stderr.write(diagnostics.render_text(errors, file=display, source=source))
         return None
     names = [str(node.value) for node in analyses[graph.root_name]["body"] if node.type == ASTType.TEST_DECLARATION]
 
@@ -148,7 +174,7 @@ def _build(path: Path, base: Path, build_dir_arg: Path, *, optimize: bool, link:
     runtime_options = main.runtime_link_options(analyses, graph.root_name, test_mode=True)
     if not main.link_program(obj_path, executable, build_dir, link, **runtime_options):
         return None
-    return TestBinary(path, executable, names)
+    return TestBinary(path, executable, names, display)
 
 
 def _describe_status(returncode: int) -> str:
@@ -160,30 +186,54 @@ def _describe_status(returncode: int) -> str:
     return f"exit status {returncode}"
 
 
-def _run_one(binary: TestBinary, index: int, *, capture: bool) -> Failure | None:
+def _run_one(binary: TestBinary, index: int, *, capture: bool) -> Outcome:
     name = binary.names[index]
     try:
         result = subprocess.run(
-            [str(binary.executable), str(index)], capture_output=capture, text=True, timeout=TEST_TIMEOUT
+            [str(binary.executable), str(index)],
+            capture_output=capture,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=TEST_TIMEOUT,
         )
     except subprocess.TimeoutExpired as expired:
         stdout, stderr = (
             (output.decode(errors="replace") if isinstance(output, bytes) else output or "")
             for output in (expired.stdout, expired.stderr)
         )
-        return Failure(name, binary.source, stdout, stderr, f"timed out after {TEST_TIMEOUT}s")
-    if result.returncode == 0:
-        return None
-    return Failure(name, binary.source, result.stdout or "", result.stderr or "", _describe_status(result.returncode))
+        return Outcome(name, binary, None, stdout, stderr, f"timed out after {TEST_TIMEOUT}s")
+    status = _describe_status(result.returncode)
+    return Outcome(name, binary, result.returncode, result.stdout or "", result.stderr or "", status)
 
 
-def _report(failure: Failure) -> None:
-    print(f"\n---- {failure.name} ({failure.source}) ----")
+def _report(failure: Outcome, out: TextIO) -> None:
+    print(f"\n---- {failure.name} ({failure.binary.source}) ----", file=out)
     for label, text in (("stdout", failure.stdout), ("stderr", failure.stderr)):
         if text:
-            print(f"--- {label} ---")
-            print(text, end="" if text.endswith("\n") else "\n")
-    print(failure.status)
+            print(f"--- {label} ---", file=out)
+            print(text, end="" if text.endswith("\n") else "\n", file=out)
+    print(failure.status, file=out)
+
+
+def _emit_results(outcomes: list[Outcome], found: list[dict[str, Any]]) -> None:
+    """Write the `sigilc.tests/1` envelope: one result per test that ran, and the diagnostics of a compile error."""
+    results = [
+        {
+            "file": outcome.binary.display,
+            "name": outcome.name,
+            "status": "pass" if outcome.passed else "fail",
+            "exit": outcome.exit,
+            "stdout": outcome.stdout,
+            "stderr": outcome.stderr,
+            # How a failing test ended, in the words of the text report; the program's own stderr stays apart.
+            "message": None if outcome.passed else outcome.status,
+        }
+        for outcome in outcomes
+    ]
+    sys.stdout.write(json.dumps({"schema": SCHEMA_VERSION, "results": results, "diagnostics": found}, indent=2))
+    sys.stdout.write("\n")
+    sys.stdout.flush()
 
 
 def run_tests(
@@ -194,8 +244,57 @@ def run_tests(
     capture: bool,
     optimize: bool,
     link: LinkOptions = LinkOptions(),
+    fail_fast: bool = False,
+    json_output: bool = False,
 ) -> int:
-    """Compile every test file first, then run each selected test; return 0 only when all of them pass."""
+    """Compile every test file first, then run each selected test; return 0 only when all of them pass.
+
+    `fail_fast` stops after the first failing test. `json_output` writes the `sigilc.tests/1` envelope on stdout
+    instead of the text report; errors that are not diagnostics, such as a missing file, still go to stderr.
+    """
+    if json_output and not capture:
+        print("Error: --no-capture cannot be combined with --format=json", file=sys.stderr)
+        return 1
+    outcomes: list[Outcome] = []
+    found: list[dict[str, Any]] | None = [] if json_output else None
+    # The text report goes nowhere in JSON mode, so stdout holds only the envelope.
+    out: TextIO = io.StringIO() if json_output else sys.stdout
+    try:
+        status = _run_all(
+            target,
+            build_dir,
+            outcomes,
+            found,
+            out,
+            name_filter=name_filter,
+            capture=capture,
+            optimize=optimize,
+            link=link,
+            fail_fast=fail_fast,
+        )
+    except SystemExit as stopped:
+        # A failed opt, llc, or link reports on stderr and exits; JSON mode still owes its envelope.
+        if found is None:
+            raise
+        status = stopped.code if isinstance(stopped.code, int) else 1
+    if found is not None:
+        _emit_results(outcomes, found)
+    return status
+
+
+def _run_all(
+    target: Path,
+    build_dir: Path,
+    outcomes: list[Outcome],
+    found: list[dict[str, Any]] | None,
+    out: TextIO,
+    *,
+    name_filter: str | None,
+    capture: bool,
+    optimize: bool,
+    link: LinkOptions,
+    fail_fast: bool,
+) -> int:
     sources = discover(target)
     for source in sources:
         if (problem := _validate_source(source)) is not None:
@@ -204,27 +303,30 @@ def run_tests(
     base = target if target.is_dir() else target.parent
     binaries = []
     for source in sources:
-        binary = _build(source, base, build_dir, optimize=optimize, link=link)
+        binary = _build(source, base, build_dir, optimize=optimize, link=link, found=found)
         if binary is None:
             return 1
         binaries.append(binary)
-    passed = 0
-    failures: list[Failure] = []
+    stopped = False
     for binary in binaries:
+        if stopped:
+            break
         selected = [index for index, name in enumerate(binary.names) if name_filter is None or name_filter in name]
-        print(f"running {len(selected)} test{'' if len(selected) == 1 else 's'} from {binary.source}", flush=True)
+        count = f"{len(selected)} test{'' if len(selected) == 1 else 's'}"
+        print(f"running {count} from {binary.source}", file=out, flush=True)
         for index in selected:
-            failure = _run_one(binary, index, capture=capture)
-            print(f"test {binary.names[index]} ... {'ok' if failure is None else 'FAILED'}", flush=True)
-            if failure is None:
-                passed += 1
-            else:
-                failures.append(failure)
+            outcome = _run_one(binary, index, capture=capture)
+            outcomes.append(outcome)
+            print(f"test {outcome.name} ... {'ok' if outcome.passed else 'FAILED'}", file=out, flush=True)
+            stopped = fail_fast and not outcome.passed
+            if stopped:
+                break
+    failures = [outcome for outcome in outcomes if not outcome.passed]
     if failures:
-        print("\nfailures:")
+        print("\nfailures:", file=out)
         for failure in failures:
-            _report(failure)
-    print(f"\n{passed} passed, {len(failures)} failed")
+            _report(failure, out)
+    print(f"\n{len(outcomes) - len(failures)} passed, {len(failures)} failed", file=out)
     return 0 if not failures else 1
 
 

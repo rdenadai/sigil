@@ -3,12 +3,15 @@
 Coverage program: docs/examples/02-intermediate/20-tests.sl
 """
 
+import json
 import sys
+from pathlib import Path
 
 import pytest
 
 import src.main as main_module
 import src.test_runner as test_runner_module
+from src.cli.command import main as sigil
 from src.cli.project import display_path
 from src.test_runner import discover
 
@@ -33,7 +36,7 @@ def test_discover_returns_a_file_as_is(tmp_path) -> None:
     assert discover(program) == [program]
 
 
-@pytest.mark.parametrize("option", ["--check", "--run", "--format=json"])
+@pytest.mark.parametrize("option", ["--check", "--run"])
 def test_test_mode_rejects_other_modes(tmp_path, monkeypatch, capsys, option) -> None:
     program = tmp_path / "a_test.sl"
     program.write_text("test 'x':\n    assert true\n")
@@ -41,7 +44,7 @@ def test_test_mode_rejects_other_modes(tmp_path, monkeypatch, capsys, option) ->
     assert "--test cannot be combined" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("option", ["--filter=x", "--no-capture"])
+@pytest.mark.parametrize("option", ["--filter=x", "--no-capture", "--fail-fast"])
 def test_runner_options_require_test_mode(tmp_path, monkeypatch, capsys, option) -> None:
     program = tmp_path / "a.sl"
     program.write_text("fn main():\n    pass\n")
@@ -98,3 +101,142 @@ def test_compile_errors_name_the_file_by_its_path(tmp_path, monkeypatch, capsys)
     monkeypatch.chdir(tmp_path)
     assert run_main(monkeypatch, "tests", "--test") == 1
     assert "--> tests/bad_test.sl:2:5" in capsys.readouterr().err
+
+
+def fake_binaries(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *files: tuple[str, list[str]]) -> list[Path]:
+    """Stand in for compiled test binaries: a test whose name starts with `bad` exits 3 after writing output."""
+    sources = []
+    for name, tests in files:
+        source = tmp_path / name
+        source.write_text("".join(f"test '{test}':\n    assert true\n" for test in tests))
+        script = tmp_path / f"{source.stem}.bin"
+        failing = " ".join(str(index) for index, test in enumerate(tests) if test.startswith("bad"))
+        script.write_text(
+            f'#!/bin/sh\necho "out $1"\nfor bad in {failing}; do [ "$1" = "$bad" ] && echo "err $1" >&2 && exit 3; done\n'
+            "exit 0\n"
+        )
+        script.chmod(0o755)
+        sources.append(source)
+
+    def build(path: Path, *_: object, **__: object) -> test_runner_module.TestBinary:
+        tests = dict(files)[path.name]
+        return test_runner_module.TestBinary(path, tmp_path / f"{path.stem}.bin", tests, f"tests/{path.name}")
+
+    monkeypatch.setattr(test_runner_module, "_build", build)
+    return sources
+
+
+def test_fail_fast_stops_after_the_first_failure(tmp_path, monkeypatch, capsys) -> None:
+    fake_binaries(tmp_path, monkeypatch, ("a_test.sl", ["good", "bad one", "never"]), ("b_test.sl", ["later"]))
+    assert run_main(monkeypatch, str(tmp_path), "--test", "--fail-fast") == 1
+    out = capsys.readouterr().out
+    assert "test good ... ok\ntest bad one ... FAILED\n" in out
+    assert "never" not in out and "later" not in out
+    assert "--- stderr ---\nerr 1\nexit status 3" in out
+    assert out.endswith("\n1 passed, 1 failed\n")
+
+
+def test_fail_fast_runs_everything_when_all_pass(tmp_path, monkeypatch, capsys) -> None:
+    fake_binaries(tmp_path, monkeypatch, ("a_test.sl", ["one", "two"]), ("b_test.sl", ["three"]))
+    assert sigil(["test", str(tmp_path), "--fail-fast"]) == 0
+    assert capsys.readouterr().out.endswith("\n3 passed, 0 failed\n")
+
+
+def test_json_reports_every_test_that_ran(tmp_path, monkeypatch, capsys) -> None:
+    fake_binaries(tmp_path, monkeypatch, ("a_test.sl", ["good", "bad one"]))
+    assert run_main(monkeypatch, str(tmp_path / "a_test.sl"), "--test", "--format=json") == 1
+    envelope = json.loads(capsys.readouterr().out)
+    assert envelope == {
+        "schema": "sigilc.tests/1",
+        "results": [
+            {
+                "file": "tests/a_test.sl",
+                "name": "good",
+                "status": "pass",
+                "exit": 0,
+                "stdout": "out 0\n",
+                "stderr": "",
+                "message": None,
+            },
+            {
+                "file": "tests/a_test.sl",
+                "name": "bad one",
+                "status": "fail",
+                "exit": 3,
+                "stdout": "out 1\n",
+                "stderr": "err 1\n",
+                "message": "exit status 3",
+            },
+        ],
+        "diagnostics": [],
+    }
+
+
+def test_json_with_fail_fast_and_filter(tmp_path, monkeypatch, capsys) -> None:
+    fake_binaries(tmp_path, monkeypatch, ("a_test.sl", ["good", "bad one", "bad two"]))
+    assert sigil(["test", str(tmp_path), "--format=json", "--fail-fast", "--filter=bad"]) == 1
+    results = json.loads(capsys.readouterr().out)["results"]
+    assert [(result["name"], result["status"]) for result in results] == [("bad one", "fail")]
+
+
+def test_json_puts_compile_errors_in_diagnostics(tmp_path, monkeypatch, capsys) -> None:
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests/bad_test.sl").write_text("test 'wrong':\n    assert_eq(1, 'one')\n")
+    monkeypatch.chdir(tmp_path)
+    assert sigil(["test", "tests", "--format=json", "--build-dir", str(tmp_path / "build")]) == 1
+    captured = capsys.readouterr()
+    envelope = json.loads(captured.out)
+    assert envelope["schema"] == "sigilc.tests/1"
+    assert envelope["results"] == []
+    [diagnostic] = envelope["diagnostics"]
+    assert diagnostic["file"] == "tests/bad_test.sl"
+    assert (diagnostic["stage"], diagnostic["line"], diagnostic["column"]) == ("analyzer", 2, 5)
+    assert "Cannot compare int32 with string" in diagnostic["message"]
+    assert captured.err == ""
+    assert not (tmp_path / "build").exists()
+
+
+def test_json_keeps_other_errors_on_stderr(tmp_path, monkeypatch, capsys) -> None:
+    assert run_main(monkeypatch, str(tmp_path / "missing.sl"), "--test", "--format=json") == 1
+    captured = capsys.readouterr()
+    assert json.loads(captured.out) == {"schema": "sigilc.tests/1", "results": [], "diagnostics": []}
+    assert "No such file or directory" in captured.err
+
+
+def test_json_rejects_no_capture(tmp_path, monkeypatch, capsys) -> None:
+    assert run_main(monkeypatch, str(tmp_path), "--test", "--format=json", "--no-capture") == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "--no-capture cannot be combined with --format=json" in captured.err
+
+
+def test_json_still_writes_the_envelope_when_the_toolchain_exits(tmp_path, monkeypatch, capsys) -> None:
+    def fail_link(*_: object, **__: object) -> bool:
+        print("Error: link failed", file=sys.stderr)
+        raise SystemExit(1)
+
+    monkeypatch.setattr(main_module, "run_command", lambda *_, **__: None)
+    monkeypatch.setattr(main_module, "link_program", fail_link)
+    program = tmp_path / "a_test.sl"
+    program.write_text("test 'x':\n    assert true\n")
+    status = run_main(monkeypatch, str(program), "--test", "--format=json", "--build-dir", str(tmp_path / "build"))
+    assert status == 1
+    captured = capsys.readouterr()
+    assert json.loads(captured.out) == {"schema": "sigilc.tests/1", "results": [], "diagnostics": []}
+    assert "link failed" in captured.err
+
+
+@pytest.mark.parametrize("json_output", [False, True])
+def test_output_cut_inside_a_utf8_sequence_is_replaced(tmp_path, monkeypatch, capsys, json_output) -> None:
+    [source] = fake_binaries(tmp_path, monkeypatch, ("a_test.sl", ["trap"]))
+    # Multibyte output, then a trap before the sequence ends.
+    (tmp_path / "a_test.bin").write_text("#!/bin/sh\nprintf 'caf\\303'\nkill -ILL $$\n")
+    arguments = [str(source), "--test", *(["--format=json"] if json_output else [])]
+    assert run_main(monkeypatch, *arguments) == 1
+    out = capsys.readouterr().out
+    if json_output:
+        [result] = json.loads(out)["results"]
+        assert (result["stdout"], result["exit"]) == ("caf�", -4)
+    else:
+        assert "caf�" in out
+        assert "killed by signal SIGILL" in out
