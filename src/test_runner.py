@@ -25,6 +25,7 @@ from src.cli.toolchain import LinkOptions
 from src.lexer import Lexer
 from src.module_compiler import analyze_module_graph, compile_module_graph
 from src.module_graph import load_module_graph, read_module_bytes
+from src.packages import load_packages
 from src.parser import ASTType, Parser
 from src.parser.schema import ParserError
 
@@ -122,6 +123,7 @@ def _build(
             root=root,
             entry_filename=display,
             display=display_path,
+            packages=load_packages(source_path, project, source),
         )
         analyses = analyze_module_graph(graph)
     except* (SemanticError, TypeMismatchError, ParserError, SyntaxError) as group:

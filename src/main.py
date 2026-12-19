@@ -45,6 +45,7 @@ from src.cli.toolchain import (
 from src.lexer import Lexer
 from src.module_graph import load_module_graph, read_module_bytes
 from src.module_compiler import analyze_module_graph, c_exports, compile_module_graph
+from src.packages import load_packages
 from src.parser import Parser
 from src.parser.schema import ASTType, ParserError
 
@@ -509,6 +510,7 @@ def run_pipeline(args: Namespace) -> int:
                 root=project.root if project is not None else None,
                 entry_filename=filename,
                 display=display_path if named_from_cwd else None,
+                packages=load_packages(source_path, project, source_code),
             )
         except* (SemanticError, TypeMismatchError, ParserError, SyntaxError) as eg:
             errors.extend(eg.exceptions)
