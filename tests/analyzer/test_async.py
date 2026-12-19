@@ -509,6 +509,17 @@ def test_record_holding_a_task_cannot_become_a_protocol_or_row_value(body: str, 
     assert messages(plain.replace("item: fetch(2)", "item: 2")) == []
 
 
+def test_generic_record_holding_a_task_cannot_become_a_protocol_value() -> None:
+    source = PRELUDE + (
+        "protocol Named:\n    name: string\n\n"
+        "record Box[T]:\n    name: string\n    item: T\n\n"
+        "fn wrap[T](value: Box[T]) -> Named:\n    return value\n\n"
+        "async fn main() -> None:\n    let n = wrap(Box { name: 'a', item: fetch(1) })\n"
+    )
+    assert "Record 'Box[Task[int32]]' holds a Task, so it cannot become a value of protocol 'Named'" in messages(source)
+    assert messages(source.replace("item: fetch(1)", "item: 1")) == []
+
+
 def test_optional_task_is_tested_against_none_not_as_a_task() -> None:
     source = PRELUDE + "async fn main() -> None:\n    let o: Option[Task[int32]] = fetch(1)\n"
     assert messages(source + "    print(o is None)\n") == []

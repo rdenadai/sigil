@@ -48,6 +48,7 @@ STATEMENT_BLOCKS = frozenset(
 DISCARDED_TASK = "E0309"
 EXPRESSION_STATEMENT = "expression_statement"
 DEFERRED_TASK_COMPARISON = "deferred_task_comparison"
+DEFERRED_TASK_PROTOCOL_VALUE = "deferred_task_protocol_value"
 TASK_SOURCES = frozenset(
     {
         ASTType.CALL_EXPRESSION,
@@ -176,6 +177,10 @@ class TaskAnalyzerMixin:
                     self._reject_task_set_element(part.element, call)
                 elif isinstance(part, MapType) and self._holds_task(part.key):
                     self._raise_error(f"Map key type '{part.key}' is not hashable", call)
+        conversion = body_node.metadata.get(DEFERRED_TASK_PROTOCOL_VALUE)
+        if conversion is not None:
+            target, value = (self._substitute_type(part, bindings) for part in conversion)
+            self._reject_task_protocol_value(target, value, call)
         comparison = body_node.metadata.get(DEFERRED_TASK_COMPARISON)
         if comparison is not None:
             operator, left, right = comparison
@@ -186,6 +191,8 @@ class TaskAnalyzerMixin:
     def _reject_task_protocol_value(self: Any, target: SemanticType, value: SemanticType, node: ASTNode) -> None:
         """A protocol or row value compares and hashes a record by content, which a Task inside cannot support."""
         record = value.base if isinstance(value, GenericType) else value
+        if isinstance(record, RecordType) and _mentions_type_parameter(value) and node is not None:
+            node.metadata[DEFERRED_TASK_PROTOCOL_VALUE] = (target, value)
         if isinstance(record, RecordType) and self._holds_task(value):
             kind = "row type" if is_row_type(target) else "protocol"
             self._raise_error(
