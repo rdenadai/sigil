@@ -71,6 +71,12 @@ def find_project(target: Path) -> Project | None:
     return None
 
 
+def display_path(path: Path) -> str:
+    """Name a source by its path from the working directory, or by its absolute path outside it."""
+    absolute = path.absolute()
+    return absolute.relative_to(Path.cwd()).as_posix() if absolute.is_relative_to(Path.cwd()) else str(absolute)
+
+
 def _located(message: str, manifest: Path, line: int | None, column: int | None) -> ModuleGraphError:
     error = ModuleGraphError(message, str(manifest))
     error.line, error.column = line, column

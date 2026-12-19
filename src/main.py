@@ -29,7 +29,7 @@ from reprlib import Repr
 
 from src import diagnostics
 from src.analyzer.schema import SemanticError, TypeMismatchError
-from src.cli.project import find_project
+from src.cli.project import display_path, find_project
 from src.cli.toolchain import LinkOptions, add_link_arguments, libuv_flags, link_command, link_options
 from src.lexer import Lexer
 from src.module_graph import load_module_graph, read_module_bytes
@@ -318,11 +318,21 @@ def run_pipeline(args: Namespace) -> int:
     # envelope; the legacy code path prints to stderr and exits non-zero.
     errors: list[BaseException] = []
 
+    # A project names every file by its path from the working directory, like `sigil test`; a lone file keeps
+    # its bare name, which `sigilc --check --format=json` reports to the editor.
+    project = None
     try:
-        tokens = Lexer(filename=input_file.name, lines=source_code.splitlines()).tokenize()
-    except* SyntaxError as eg:
-        errors.extend(eg.exceptions)
-        tokens = []
+        project = find_project(source_path)
+    except SemanticError as error:
+        errors.append(error)
+    filename = display_path(input_file) if project is not None else input_file.name
+
+    tokens = []
+    if not errors:
+        try:
+            tokens = Lexer(filename=filename, lines=source_code.splitlines()).tokenize()
+        except* SyntaxError as eg:
+            errors.extend(eg.exceptions)
     if not args.check and not errors:
         if args.verbose:
             print("Tokens:")
@@ -348,9 +358,15 @@ def run_pipeline(args: Namespace) -> int:
     module_graph = None
     if not errors and ast is not None:
         try:
-            project = find_project(source_path)
-            root = project.root if project is not None else None
-            module_graph = load_module_graph(source_path, ast, MAX_INPUT_BYTES, entry_size=size, root=root)
+            module_graph = load_module_graph(
+                source_path,
+                ast,
+                MAX_INPUT_BYTES,
+                entry_size=size,
+                root=project.root if project is not None else None,
+                entry_filename=filename,
+                display=display_path if project is not None else None,
+            )
         except* (SemanticError, TypeMismatchError, ParserError, SyntaxError) as eg:
             errors.extend(eg.exceptions)
 
@@ -373,13 +389,13 @@ def run_pipeline(args: Namespace) -> int:
     if args.check:
         if args.format == "json":
             # The editor reads the result from the envelope, so a completed check exits 0.
-            diagnostics.emit(errors, file=input_file.name, out=sys.stdout)
+            diagnostics.emit(errors, file=filename, out=sys.stdout)
             return 0
-        sys.stderr.write(diagnostics.render_text(errors, file=input_file.name, source=source_code))
+        sys.stderr.write(diagnostics.render_text(errors, file=filename, source=source_code))
         return 1 if errors else 0
 
     if errors:
-        sys.stderr.write(diagnostics.render_text(errors, file=input_file.name, source=source_code))
+        sys.stderr.write(diagnostics.render_text(errors, file=filename, source=source_code))
         return 1
 
     if module_graph is None or module_analyses is None:

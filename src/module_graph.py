@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import stat
 from dataclasses import dataclass
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -205,10 +206,12 @@ def load_module_graph(
     entry_size: int | None = None,
     root: Path | None = None,
     entry_filename: str | None = None,
+    display: Callable[[Path], str] | None = None,
 ) -> ModuleGraph:
     """Load imports and return modules in dependency initialization order.
 
     Local imports resolve from `root`: the entry's folder by default, or the folder of a project's `sigil.toml`.
+    A local module is named by its path from `root`, or by `display(path)` when it is given.
     """
     max_bytes = min(max_bytes, MAX_MODULE_BYTES)
     max_graph_bytes = min(max_graph_bytes, MAX_MODULE_GRAPH_BYTES)
@@ -241,7 +244,9 @@ def load_module_graph(
 
     def relative_name(name: str, path: Path) -> str:
         relative = path.relative_to(source_root(name)).as_posix()
-        return f"<std>/{relative}" if name.startswith("std.") else relative
+        if name.startswith("std."):
+            return f"<std>/{relative}"
+        return display(path) if display is not None else relative
 
     def imports_in(ast: dict[str, Any], filename: str) -> tuple[str, ...]:
         dependencies: list[str] = []

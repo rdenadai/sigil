@@ -8,7 +8,8 @@ import sys
 import pytest
 
 import src.main as main_module
-from src.test_runner import _display, discover
+from src.cli.project import display_path
+from src.test_runner import discover
 
 
 def run_main(monkeypatch, *arguments: str) -> int:
@@ -72,8 +73,8 @@ def test_check_reports_errors_inside_tests(tmp_path, monkeypatch, capsys) -> Non
 
 def test_sources_are_named_from_the_working_directory(tmp_path, monkeypatch) -> None:
     monkeypatch.chdir(tmp_path)
-    assert _display(tmp_path / "tests/math_test.sl") == "tests/math_test.sl"
-    assert _display(tmp_path.parent / "other_test.sl") == str(tmp_path.parent / "other_test.sl")
+    assert display_path(tmp_path / "tests/math_test.sl") == "tests/math_test.sl"
+    assert display_path(tmp_path.parent / "other_test.sl") == str(tmp_path.parent / "other_test.sl")
 
 
 def test_compile_errors_name_the_file_by_its_path(tmp_path, monkeypatch, capsys) -> None:

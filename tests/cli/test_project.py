@@ -10,8 +10,12 @@ import pytest
 
 import src.main as main_module
 from src.cli import project as project_module
-from src.cli.project import Project, find_project, source_files
-from src.module_graph import ModuleGraphError
+from src.cli.project import Project, display_path, find_project, source_files
+from src.lexer import Lexer
+from src.module_compiler import analyze_module_graph, compile_module_graph
+from src.module_graph import ModuleGraphError, load_module_graph
+from src.parser import Parser
+from src.test_runner import run_tests
 
 MANIFEST = '[package]\nname = "demo"\nversion = "0.1.0"\n\n[dependencies]\njson = "0.5.1"\n'
 
@@ -93,7 +97,10 @@ def test_project_root_is_the_module_root(tmp_path: Path, capsys: pytest.CaptureF
     assert "module 'lib.util' not found" in str(diagnostics[0]["message"])
 
 
-def test_project_entry_declares_its_path(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_project_entry_declares_its_path(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
     entry = make_project(tmp_path)
     body = entry.read_text()
     entry.write_text(f"module app.start\n\n{body}")
@@ -102,7 +109,7 @@ def test_project_entry_declares_its_path(tmp_path: Path, capsys: pytest.CaptureF
     entry.write_text(f"module start\n\n{body}")
     diagnostics = check(entry, capsys)
     assert diagnostics[0]["message"] == "module declaration 'start' does not match path 'app.start'"
-    assert diagnostics[0]["file"] == "start.sl"
+    assert diagnostics[0]["file"] == "app/start.sl"
 
 
 def test_broken_manifest_is_a_check_diagnostic(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -146,3 +153,47 @@ def test_check_json_in_a_project_writes_nothing(tmp_path: Path, capsys: pytest.C
 
     assert check(entry, capsys) == []
     assert sorted(tmp_path.rglob("*")) == before
+
+
+def test_project_files_are_named_from_the_working_directory(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    entry = make_project(tmp_path / "proj")
+    (tmp_path / "proj/lib/util.sl").write_text("export fn double(value: int32) -> int32:\n    return 'x'\n")
+    (tmp_path / "proj/tests").mkdir()
+    (tmp_path / "proj/tests/util_test.sl").write_text("import lib.util as util\ntest 't':\n    assert_eq(1, 1)\n")
+
+    assert main_module.main([str(entry.relative_to(tmp_path)), "--check", "--format=json"]) == 0
+    envelope = json.loads(capsys.readouterr().out)
+    assert envelope["file"] == "proj/app/start.sl"
+    assert {diagnostic["file"] for diagnostic in envelope["diagnostics"]} == {"proj/lib/util.sl"}
+
+    assert run_tests(Path("proj/tests"), Path("build"), name_filter=None, capture=True, optimize=False) == 1
+    assert "--> proj/lib/util.sl:2:" in capsys.readouterr().err
+
+
+def test_project_assertions_name_modules_from_the_working_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    entry = make_project(tmp_path / "proj")
+    (tmp_path / "proj/lib/util.sl").write_text(
+        "export fn double(value: int32) -> int32:\n    assert value > 0\n    return value\n"
+    )
+    source = entry.read_text()
+    ast = Parser(Lexer(filename="proj/app/start.sl", lines=source.splitlines()).tokenize()).parse()
+    graph = load_module_graph(entry, ast, root=tmp_path / "proj", display=display_path)
+
+    assert "--> proj/lib/util.sl:2:5" in compile_module_graph(graph, analyze_module_graph(graph))
+
+
+def test_lone_file_check_keeps_bare_names(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    (tmp_path / "util.sl").write_text("export fn double(value: int32) -> int32:\n    return 'x'\n")
+    entry = tmp_path / "start.sl"
+    entry.write_text("import util\n\nfn main() -> int32:\n    return util.double(1)\n")
+
+    assert main_module.main([str(entry), "--check", "--format=json"]) == 0
+    envelope = json.loads(capsys.readouterr().out)
+    assert envelope["file"] == "start.sl"
+    assert {diagnostic["file"] for diagnostic in envelope["diagnostics"]} == {"util.sl"}
