@@ -248,18 +248,24 @@ def run_tests(
     found: list[dict[str, Any]] | None = [] if json_output else None
     # The text report goes nowhere in JSON mode, so stdout holds only the envelope.
     out: TextIO = io.StringIO() if json_output else sys.stdout
-    status = _run_all(
-        target,
-        build_dir,
-        outcomes,
-        found,
-        out,
-        name_filter=name_filter,
-        capture=capture,
-        optimize=optimize,
-        link=link,
-        fail_fast=fail_fast,
-    )
+    try:
+        status = _run_all(
+            target,
+            build_dir,
+            outcomes,
+            found,
+            out,
+            name_filter=name_filter,
+            capture=capture,
+            optimize=optimize,
+            link=link,
+            fail_fast=fail_fast,
+        )
+    except SystemExit as stopped:
+        # A failed opt, llc, or link reports on stderr and exits; JSON mode still owes its envelope.
+        if found is None:
+            raise
+        status = stopped.code if isinstance(stopped.code, int) else 1
     if found is not None:
         _emit_results(outcomes, found)
     return status

@@ -197,3 +197,19 @@ def test_json_rejects_no_capture(tmp_path, monkeypatch, capsys) -> None:
     captured = capsys.readouterr()
     assert captured.out == ""
     assert "--no-capture cannot be combined with --format=json" in captured.err
+
+
+def test_json_still_writes_the_envelope_when_the_toolchain_exits(tmp_path, monkeypatch, capsys) -> None:
+    def fail_link(*_: object, **__: object) -> bool:
+        print("Error: link failed", file=sys.stderr)
+        raise SystemExit(1)
+
+    monkeypatch.setattr(main_module, "run_command", lambda *_, **__: None)
+    monkeypatch.setattr(main_module, "link_program", fail_link)
+    program = tmp_path / "a_test.sl"
+    program.write_text("test 'x':\n    assert true\n")
+    status = run_main(monkeypatch, str(program), "--test", "--format=json", "--build-dir", str(tmp_path / "build"))
+    assert status == 1
+    captured = capsys.readouterr()
+    assert json.loads(captured.out) == {"schema": "sigilc.tests/1", "results": [], "diagnostics": []}
+    assert "link failed" in captured.err
