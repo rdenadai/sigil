@@ -309,12 +309,7 @@ class RecordCodegenMixin:
                     field_value = self._acquire_value(snapshot, field_types[field_name])  # type: ignore[attr-defined]
                     self._release_managed(snapshot, field_types[field_name])
                 if (
-                    field_node.type
-                    in {
-                        ASTType.IDENTIFIER,
-                        ASTType.CLASS_MEMBER_ACCESS,
-                        ASTType.ASSIGNMENT_EXPRESSION,
-                    }
+                    self._operand_is_borrowed(field_node)  # type: ignore[attr-defined]
                     and not copied_collection
                     and not retyped
                     and not field_node.metadata.get("owned_typeops_result")

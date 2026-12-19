@@ -779,3 +779,29 @@ fn main() -> None:
 
     assert result.returncode == 0, result.stderr
     assert result.stdout == "finally\ntrue\n"
+
+
+@E2E_SKIP
+def test_record_field_takes_over_a_junction_returned_by_a_method(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """record Holder:
+    names: any[string]
+
+class Source:
+    n: int32 = 1
+
+    pub fn names(self) -> any[string]:
+        return any(`a{self.n}`, 'z')
+
+fn show() -> None:
+    let source = Source()
+    let holder = Holder { names: source.names() }
+    print(holder.names)
+
+fn main() -> None:
+    show()
+    show()
+""",
+        "any('a1', 'z')\nany('a1', 'z')\n",
+    )
