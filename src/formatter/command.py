@@ -15,6 +15,7 @@ from src.cli.project import source_files
 from src.formatter.layout import FormatError, format_source
 from src.main import MAX_INPUT_BYTES
 from src.module_graph import read_module_bytes
+from src.parser import ParserError
 
 STDIN_NAME = "<stdin>"
 
@@ -46,20 +47,32 @@ def _targets(paths: list[Path]) -> list[Path]:
 
 
 def _format_stdin(output_format: str) -> int:
-    source = sys.stdin.read()
+    data = sys.stdin.buffer.read(MAX_INPUT_BYTES + 1)
+    source = None
+    errors: list[BaseException]
     try:
-        sys.stdout.write(format_source(source, STDIN_NAME))
+        if len(data) > MAX_INPUT_BYTES:
+            raise SyntaxError(f"standard input exceeds the {MAX_INPUT_BYTES}-byte size limit")
+        try:
+            source = data.decode("utf-8")
+        except UnicodeError as error:
+            raise SyntaxError(f"standard input is not valid UTF-8: {error}") from None
+        formatted = format_source(source, STDIN_NAME)
     except ExceptionGroup as group:
-        if output_format == "json":
-            # A client tells the envelope from formatted source by the exit status.
-            diagnostics.emit(list(group.exceptions), file=STDIN_NAME, out=sys.stdout)
-        else:
-            sys.stderr.write(diagnostics.render_text(list(group.exceptions), file=STDIN_NAME, source=source))
-        return 1
-    except FormatError as error:
-        print(f"Error: {error}", file=sys.stderr)
-        return 1
-    return 0
+        errors = list(group.exceptions)
+    except (SyntaxError, FormatError) as error:
+        errors = [error]
+    else:
+        sys.stdout.write(formatted)
+        return 0
+    if output_format == "json":
+        # A client tells the envelope from formatted source by the exit status. The envelope has no formatter
+        # stage, so a formatter failure is reported as a parser error.
+        reported = [ParserError(str(error)) if isinstance(error, FormatError) else error for error in errors]
+        diagnostics.emit(reported, file=STDIN_NAME, out=sys.stdout)
+    else:
+        sys.stderr.write(diagnostics.render_text(errors, file=STDIN_NAME, source=source))
+    return 1
 
 
 def _read(path: Path) -> str | None:

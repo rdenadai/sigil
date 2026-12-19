@@ -92,11 +92,13 @@ file, skipping hidden folders and symlinks. An explicit path must be a `.sl`
 regular file; symlinks are refused.
 
 `--stdin` reads standard input and writes the formatted source to standard
-output. It does not read or write any file. On a lexer or parser error it
-exits 1 and writes nothing to stdout; with `--format=json` it writes the
-`sigilc.diagnostics/1` envelope for file `<stdin>` to stdout instead, so a
-client tells the two results apart by the exit status. `--format=json` needs
-`--stdin`.
+output. It does not read or write any file. Input must be UTF-8 and at most
+the compiler's source size limit (10 MiB). On any error it exits 1 and writes
+nothing to stdout; with `--format=json` it writes the `sigilc.diagnostics/1`
+envelope for file `<stdin>` to stdout instead, so a client tells the two
+results apart by the exit status. Invalid UTF-8 and oversize input are
+`lexer` diagnostics. The envelope has no formatter stage, so a formatter
+internal error is a `parser` diagnostic. `--format=json` needs `--stdin`.
 
 Formatting opt-out regions use the existing comment syntax:
 

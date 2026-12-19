@@ -11,10 +11,16 @@ from pathlib import Path
 import pytest
 
 from src.cli import main as sigil
+from src.formatter import layout
 
 MESSY = "fn main() -> None:\n  let x:int32=1\n"
 CLEAN = "fn main() -> None:\n    let x: int32 = 1\n"
 BROKEN = "fn main(:\n"
+
+
+def feed(monkeypatch: pytest.MonkeyPatch, source: str | bytes) -> None:
+    data = source.encode("utf-8") if isinstance(source, str) else source
+    monkeypatch.setattr("sys.stdin", io.TextIOWrapper(io.BytesIO(data), encoding="utf-8"))
 
 
 def test_formats_files_in_place_and_leaves_clean_files_alone(tmp_path: Path) -> None:
@@ -145,7 +151,7 @@ def test_explicit_paths_that_are_not_source_files_are_errors(
 
 
 def test_stdin_writes_the_formatted_source(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
-    monkeypatch.setattr("sys.stdin", io.StringIO(MESSY))
+    feed(monkeypatch, MESSY)
 
     assert sigil(["fmt", "--stdin"]) == 0
     assert capsys.readouterr().out == CLEAN
@@ -154,7 +160,7 @@ def test_stdin_writes_the_formatted_source(monkeypatch: pytest.MonkeyPatch, caps
 def test_stdin_reports_parse_errors_as_text(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr("sys.stdin", io.StringIO(BROKEN))
+    feed(monkeypatch, BROKEN)
 
     assert sigil(["fmt", "--stdin"]) == 1
     captured = capsys.readouterr()
@@ -165,7 +171,7 @@ def test_stdin_reports_parse_errors_as_text(
 def test_stdin_reports_parse_errors_as_a_json_envelope(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr("sys.stdin", io.StringIO("let s = 'open\n"))
+    feed(monkeypatch, "let s = 'open\n")
 
     assert sigil(["fmt", "--stdin", "--format=json"]) == 1
     envelope = json.loads(capsys.readouterr().out)
@@ -173,6 +179,52 @@ def test_stdin_reports_parse_errors_as_a_json_envelope(
     assert envelope["file"] == "<stdin>"
     assert envelope["diagnostics"][0]["stage"] == "lexer"
     assert envelope["diagnostics"][0]["line"] == 1
+
+
+def json_errors(capsys: pytest.CaptureFixture[str]) -> list[dict[str, object]]:
+    envelope = json.loads(capsys.readouterr().out)
+    assert envelope["schema"] == "sigilc.diagnostics/1"
+    assert envelope["file"] == "<stdin>"
+    return envelope["diagnostics"]
+
+
+def test_stdin_that_is_not_utf8_is_an_error(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    feed(monkeypatch, b"let s = '\xff'\n")
+    assert sigil(["fmt", "--stdin"]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err.startswith("Error: standard input is not valid UTF-8")
+
+    feed(monkeypatch, b"let s = '\xff'\n")
+    assert sigil(["fmt", "--stdin", "--format=json"]) == 1
+    [error] = json_errors(capsys)
+    assert error["severity"] == "error"
+    assert str(error["message"]).startswith("standard input is not valid UTF-8")
+
+
+def test_stdin_over_the_size_limit_is_an_error(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr("src.formatter.command.MAX_INPUT_BYTES", 8)
+    feed(monkeypatch, "let x = 1\n")
+
+    assert sigil(["fmt", "--stdin", "--format=json"]) == 1
+    [error] = json_errors(capsys)
+    assert error["message"] == "standard input exceeds the 8-byte size limit"
+
+
+def test_stdin_formatter_failure_is_a_json_error(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(layout, "_code", lambda line, line_tokens: "let x = 2")
+    feed(monkeypatch, "let x = 1\n")
+
+    assert sigil(["fmt", "--stdin", "--format=json"]) == 1
+    [error] = json_errors(capsys)
+    assert error["stage"] == "parser"
+    assert "would change its tokens" in str(error["message"])
 
 
 @pytest.mark.parametrize(
