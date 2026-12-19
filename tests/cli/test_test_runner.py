@@ -147,7 +147,15 @@ def test_json_reports_every_test_that_ran(tmp_path, monkeypatch, capsys) -> None
     assert envelope == {
         "schema": "sigilc.tests/1",
         "results": [
-            {"file": "tests/a_test.sl", "name": "good", "status": "pass", "exit": 0, "stdout": "out 0\n", "stderr": ""},
+            {
+                "file": "tests/a_test.sl",
+                "name": "good",
+                "status": "pass",
+                "exit": 0,
+                "stdout": "out 0\n",
+                "stderr": "",
+                "message": None,
+            },
             {
                 "file": "tests/a_test.sl",
                 "name": "bad one",
@@ -155,6 +163,7 @@ def test_json_reports_every_test_that_ran(tmp_path, monkeypatch, capsys) -> None
                 "exit": 3,
                 "stdout": "out 1\n",
                 "stderr": "err 1\n",
+                "message": "exit status 3",
             },
         ],
         "diagnostics": [],

@@ -10,7 +10,8 @@ from pathlib import Path
 
 import pytest
 
-from tests.e2e.native_harness import E2E_SKIP, ROOT, compile_program
+from src import main, test_runner
+from tests.e2e.native_harness import E2E_SKIP, ROOT, _runtime_objects, compile_program
 
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
@@ -173,3 +174,32 @@ def test_same_file_names_in_two_folders_keep_their_own_binaries(tmp_path: Path) 
     assert "test from b ... FAILED\n" in result.stdout
     assert (tmp_path / "build/a/x_test.test").is_file()
     assert (tmp_path / "build/b/x_test.test").is_file()
+
+
+def test_json_exit_of_a_signal_and_a_timeout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys) -> None:
+    objects = _runtime_objects()
+    monkeypatch.setattr(
+        main, "runtime_inputs", lambda: [str((objects / source).with_suffix(".o")) for source in main.RUNTIME_SOURCES]
+    )
+    monkeypatch.setattr(test_runner, "TEST_TIMEOUT", 1)
+    program = tmp_path / "ends_test.sl"
+    program.write_text(
+        """fn divide(a: int32, b: int32) -> int32:
+    return a // b
+
+test 'traps':
+    print(divide(1, 0))
+
+test 'spins':
+    let count: int64 = 0
+    loop count >= 0:
+        count := count + 1
+"""
+    )
+    status = test_runner.run_tests(
+        program, tmp_path / "build", name_filter=None, capture=True, optimize=False, json_output=True
+    )
+    assert status == 1
+    traps, spins = json.loads(capsys.readouterr().out)["results"]
+    assert (traps["status"], traps["exit"], traps["message"]) == ("fail", -4, "killed by signal SIGILL")
+    assert (spins["status"], spins["exit"], spins["message"]) == ("fail", None, "timed out after 1s")

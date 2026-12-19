@@ -222,6 +222,8 @@ def _emit_results(outcomes: list[Outcome], found: list[dict[str, Any]]) -> None:
             "exit": outcome.exit,
             "stdout": outcome.stdout,
             "stderr": outcome.stderr,
+            # How a failing test ended, in the words of the text report; the program's own stderr stays apart.
+            "message": None if outcome.passed else outcome.status,
         }
         for outcome in outcomes
     ]
