@@ -5,11 +5,13 @@ Coverage program: docs/examples/02-intermediate/20-tests.sl
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
 
-from tests.e2e.native_harness import E2E_SKIP, ROOT, compile_program
+from src import main, test_runner
+from tests.e2e.native_harness import E2E_SKIP, ROOT, _runtime_objects, compile_program
 
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
@@ -89,6 +91,25 @@ def test_no_capture_shows_passing_output(tmp_path: Path) -> None:
     assert "hidden output\ntest passes quietly ... ok" in result.stdout
 
 
+def test_fail_fast_and_json_report_native_results(tmp_path: Path) -> None:
+    program = tmp_path / "mixed_test.sl"
+    program.write_text(MIXED)
+    result = run_tests(tmp_path, program, "--fail-fast", "--format=json")
+    assert result.returncode == 1, result.stderr
+    envelope = json.loads(result.stdout)
+    assert envelope["schema"] == "sigilc.tests/1"
+    assert envelope["diagnostics"] == []
+    first, failed = envelope["results"]
+    assert (first["name"], first["status"], first["exit"], first["stdout"]) == (
+        "passes quietly",
+        "pass",
+        0,
+        "hidden output\n",
+    )
+    assert (failed["name"], failed["status"], failed["exit"]) == ("fails with values", "fail", -6)
+    assert failed["stderr"].endswith("  left:  a1\n  right: a2\n")
+
+
 def test_directory_runs_test_files_and_files_with_tests(tmp_path: Path) -> None:
     project = tmp_path / "project"
     (project / "nested").mkdir(parents=True)
@@ -126,7 +147,7 @@ def test_example_tests_pass(tmp_path: Path) -> None:
     example = ROOT / "docs/examples/02-intermediate/20-tests.sl"
     result = run_tests(tmp_path, example)
     assert result.returncode == 0, result.stdout + result.stderr
-    assert result.stdout.endswith("\n3 passed, 0 failed\n")
+    assert result.stdout.endswith("\n4 passed, 0 failed\n")
 
 
 def test_project_tests_import_from_the_project_root(tmp_path: Path) -> None:
@@ -153,3 +174,32 @@ def test_same_file_names_in_two_folders_keep_their_own_binaries(tmp_path: Path) 
     assert "test from b ... FAILED\n" in result.stdout
     assert (tmp_path / "build/a/x_test.test").is_file()
     assert (tmp_path / "build/b/x_test.test").is_file()
+
+
+def test_json_exit_of_a_signal_and_a_timeout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys) -> None:
+    objects = _runtime_objects()
+    monkeypatch.setattr(
+        main, "runtime_inputs", lambda: [str((objects / source).with_suffix(".o")) for source in main.RUNTIME_SOURCES]
+    )
+    monkeypatch.setattr(test_runner, "TEST_TIMEOUT", 1)
+    program = tmp_path / "ends_test.sl"
+    program.write_text(
+        """fn divide(a: int32, b: int32) -> int32:
+    return a // b
+
+test 'traps':
+    print(divide(1, 0))
+
+test 'spins':
+    let count: int64 = 0
+    loop count >= 0:
+        count := count + 1
+"""
+    )
+    status = test_runner.run_tests(
+        program, tmp_path / "build", name_filter=None, capture=True, optimize=False, json_output=True
+    )
+    assert status == 1
+    traps, spins = json.loads(capsys.readouterr().out)["results"]
+    assert (traps["status"], traps["exit"], traps["message"]) == ("fail", -4, "killed by signal SIGILL")
+    assert (spins["status"], spins["exit"], spins["message"]) == ("fail", None, "timed out after 1s")

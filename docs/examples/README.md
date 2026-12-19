@@ -60,7 +60,7 @@ docs/examples/
 | `02-intermediate/17-managed-fields-and-main-status.sl` | Managed field destruction; `Option[T]` field default; `main() -> int32` | passing |
 | `02-intermediate/18-destructuring.sl` | Tuple, record, and class bindings; assignment and rest | passing |
 | [`02-intermediate/19-temperature-series.sl`](02-intermediate/19-temperature-series.sl) | Monitor stage 2: filter and collect readings with a pipe | passing |
-| `02-intermediate/20-tests.sl` | `test` blocks, `assert_eq`, `assert_ne`, and handlers as mocks; run with `--test` | passing |
+| `02-intermediate/20-tests.sl` | `test` blocks, `assert_eq`, `assert_ne`, `assert_matches`, and handlers as mocks; run with `--test` | passing |
 | `03-advanced/15-records.sl` | Records | passing |
 | `03-advanced/15b-generic-records-as-protocol-values.sl` | Generic records used as field-only protocol values | passing |
 | `03-advanced/15c-hashable-record-keys.sl` | Records as hashable map keys and deduplicated set values | passing |

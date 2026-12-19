@@ -54,6 +54,8 @@ def _parser() -> ArgumentParser:
     _add_build_options(test)
     test.add_argument("--filter", help="Run only the tests whose name contains this text")
     test.add_argument("--no-capture", action="store_true", help="Show the output of passing tests")
+    test.add_argument("--fail-fast", action="store_true", help="Stop after the first failing test")
+    test.add_argument("--format", choices=["text", "json"], default="text", help="Test result output format")
     test.add_argument("file", type=Path, help="Test file or directory")
 
     fmt = commands.add_parser("fmt", help="Format source files in place")
@@ -97,6 +99,8 @@ def main(argv: list[str] | None = None) -> int:
             capture=not args.no_capture,
             optimize=args.optimize,
             link=link_options(args),
+            fail_fast=args.fail_fast,
+            json_output=args.format == "json",
         )
     pipeline = Namespace(
         file=args.file,
