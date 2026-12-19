@@ -223,7 +223,8 @@ differs from the lock fails the command.
 
 The system `git` runs with a list of arguments, never through a shell, with
 `--` or `--end-of-options` before every URL and revision, with
-`GIT_TERMINAL_PROMPT=0`, and with the `ext` and `fd` transports turned off. A
+`GIT_TERMINAL_PROMPT=0`, with ssh in batch mode unless the user sets
+`GIT_SSH_COMMAND` or `GIT_SSH`, and with the `ext` and `fd` transports turned off. A
 git URL may use `https`, `http`, `ssh`, `git`, or `file`, the `user@host:path`
 form, or an absolute path. It may not start with `-`, contain `::` or spaces,
 or hold credentials. A `tag` or `rev` may not start with `-`. A path dependency

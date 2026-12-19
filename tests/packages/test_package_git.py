@@ -10,7 +10,7 @@ import pytest
 
 import src.main as main_module
 from src.cli.command import main as sigil
-from src.packages.git import tree_checksum
+from src.packages.git import git_environment, tree_checksum
 from src.packages.lock import parse_lock
 from tests.packages.conftest import GIT_SKIP, git, write_files
 
@@ -377,3 +377,10 @@ def test_git_package_cannot_use_local_git_dependencies(
     folder = app(tmp_path, f'bad = {{ git = "file://{bad}", rev = "HEAD" }}\n', "fn main() -> None:\n    print(1)\n")
     assert sigil(["fetch", str(folder)]) == 1
     assert "a git package cannot have the local git dependency 'mathx'" in capsys.readouterr().err
+
+
+def test_ssh_never_prompts_unless_the_user_configured_it() -> None:
+    assert git_environment({})["GIT_SSH_COMMAND"] == "ssh -o BatchMode=yes"
+    assert git_environment({})["GIT_TERMINAL_PROMPT"] == "0"
+    assert git_environment({"GIT_SSH_COMMAND": "ssh -i key"})["GIT_SSH_COMMAND"] == "ssh -i key"
+    assert "GIT_SSH_COMMAND" not in git_environment({"GIT_SSH": "/usr/bin/plink"})

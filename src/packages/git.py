@@ -13,7 +13,7 @@ import hashlib
 import os
 import shutil
 import subprocess
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 from tempfile import mkdtemp
@@ -67,6 +67,14 @@ def tree_checksum(directory: Path) -> str:
     return "sha256:" + digest.hexdigest()
 
 
+def git_environment(environment: Mapping[str, str]) -> dict[str, str]:
+    """The environment of git: it never prompts, and ssh fails instead of asking for a password or a host key."""
+    result = {**environment, "GIT_TERMINAL_PROMPT": "0"}
+    if "GIT_SSH_COMMAND" not in environment and "GIT_SSH" not in environment:
+        result["GIT_SSH_COMMAND"] = "ssh -o BatchMode=yes"
+    return result
+
+
 class GitFetcher:
     """Run `git` with list arguments, never through a shell, and with `--` before every URL."""
 
@@ -75,7 +83,6 @@ class GitFetcher:
         self._fetched: set[str] = set()
 
     def _git(self, *arguments: str, feed: bytes | None = None) -> bytes:
-        environment = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
         try:
             result = subprocess.run(
                 ["git", *_GIT_CONFIG, *arguments],
@@ -83,7 +90,7 @@ class GitFetcher:
                 input=feed,
                 check=False,
                 timeout=GIT_TIMEOUT,
-                env=environment,
+                env=git_environment(os.environ),
             )
         except FileNotFoundError:
             raise GitError("git is not installed") from None
