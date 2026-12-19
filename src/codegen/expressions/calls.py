@@ -210,6 +210,8 @@ class CallsCodegenMixin:
             )
             if native_intrinsic is not None:
                 result = emit_native_intrinsic(self._builder, native_intrinsic, arguments)
+            elif isinstance(symbol, FunctionSymbol) and symbol.c_function is not None and symbol.c_function.variadic:
+                result = self._emit_c_call(symbol, arguments, member.metadata["bound_argument_types"])  # type: ignore[attr-defined]
             else:
                 assert isinstance(function, ir.Function)
                 result = self._builder.call(function, [self._null_environment(), *arguments], name="module_call")

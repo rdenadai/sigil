@@ -180,6 +180,16 @@ def _validate_c_symbols(analyzers: list[tuple[str, SemanticAnalyzer, ModuleUnit]
         raise errors
 
 
+def c_exports(graph: ModuleGraph, analyses: dict[str, Any]) -> list[FunctionSymbol]:
+    """The `extern 'C'` exports of a program, module by module in initialization order."""
+    return [
+        symbol
+        for name in graph.initialization_order
+        for symbol in analyses[name]["symbols"].values()
+        if isinstance(symbol, FunctionSymbol) and symbol.c_function is not None and symbol.c_function.export
+    ]
+
+
 def compile_module_graph(graph: ModuleGraph, analyses: dict[str, Any], *, test_mode: bool = False) -> str:
     """Return the linked LLVM IR; in test mode the root module's main runs one of its tests."""
     from llvmlite import binding  # type: ignore[import-untyped]
@@ -187,12 +197,24 @@ def compile_module_graph(graph: ModuleGraph, analyses: dict[str, Any], *, test_m
     from src.codegen import CodeGenerator
 
     llvm_modules = []
+    exports = bool(c_exports(graph, analyses))
+    c_imports = {
+        symbol.codegen_name: symbol
+        for analysis in analyses.values()
+        for symbol in analysis["symbols"].values()
+        if isinstance(symbol, FunctionSymbol)
+        and symbol.codegen_name is not None
+        and symbol.c_function is not None
+        and not symbol.c_function.export
+    }
     for name in graph.initialization_order:
         generator = CodeGenerator(
             analyses[name],
             module_name=name,
             module_initializers=graph.initialization_order if name == graph.root_name else (),
             test_mode=test_mode and name == graph.root_name,
+            ffi_init=exports and name == graph.root_name,
+            c_imports=c_imports,
         )
         llvm_modules.append(binding.parse_assembly(generator.generate()))
     linked_module = llvm_modules[0]
@@ -201,4 +223,4 @@ def compile_module_graph(graph: ModuleGraph, analyses: dict[str, Any], *, test_m
     return str(linked_module)
 
 
-__all__ = ["analyze_module_graph", "compile_module_graph"]
+__all__ = ["analyze_module_graph", "c_exports", "compile_module_graph"]

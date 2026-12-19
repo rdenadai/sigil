@@ -55,6 +55,7 @@ RUNTIME_SOURCES = (
     "input.c",
     "cast.c",
     "strings.c",
+    "ffi.c",
 )
 
 

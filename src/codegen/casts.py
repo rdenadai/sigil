@@ -27,6 +27,7 @@ from src.analyzer.types import (
     INT32,
     INT64,
     STRING,
+    CStringType,
     SemanticType,
 )
 from src.parser.schema import ASTNode
@@ -326,6 +327,14 @@ class CastCodegenMixin:
         raise self._error(f"cannot cast {source.type} to bool")
 
     def _cast_to_string(self, source: ir.Value, node: ASTNode) -> ir.Value:
+        if isinstance(self._analysis["node_types"].get(id(node.children[0])), CStringType):  # type: ignore[attr-defined]
+            # Copies the C bytes into a new string; a null cstring traps.
+            runtime = self.module.globals.get("sigil_ffi_string") or ir.Function(  # type: ignore[attr-defined]
+                self.module,  # type: ignore[attr-defined]
+                ir.FunctionType(ir.IntType(8).as_pointer(), (ir.IntType(8).as_pointer(),)),
+                name="sigil_ffi_string",
+            )
+            return self._builder.call(runtime, (source,), name="cstring_as_string")  # type: ignore[attr-defined]
         if source.type == ir.IntType(8).as_pointer():
             return source
         if self._analysis["node_types"].get(id(node.children[0])) == CHAR:
