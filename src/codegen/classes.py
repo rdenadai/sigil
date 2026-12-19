@@ -19,6 +19,7 @@ from src.analyzer.types import (
     substitute_type,
 )
 from src.parser.schema import ASTNode, ASTType
+from src.codegen.ffi import compiler_c_function
 
 
 class ClassCodegenMixin:
@@ -1242,8 +1243,7 @@ class ClassCodegenMixin:
             name=f"{class_name}.new",
         )
         self._builder = ir.IRBuilder(factory.append_basic_block("entry"))
-        malloc_type = ir.FunctionType(ir.IntType(8).as_pointer(), (ir.IntType(64),))
-        malloc = self.module.globals.get("malloc") or ir.Function(self.module, malloc_type, name="malloc")
+        malloc = compiler_c_function(self.module, "malloc")
         class_size = self._builder.ptrtoint(
             self._builder.gep(ir.Constant(class_type.as_pointer(), None), [ir.Constant(ir.IntType(32), 1)]),
             ir.IntType(64),

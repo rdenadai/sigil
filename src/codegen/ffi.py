@@ -14,12 +14,24 @@ from typing import Any
 
 from llvmlite import ir  # type: ignore[import-untyped]
 
+from src.analyzer.c_symbols import COMPILER_C_FUNCTIONS
 from src.analyzer.symbols import FunctionSymbol, module_initializer_name
 from src.analyzer.types import BOOL, BYTE, INT8, NONE, STRING, FunctionType, SemanticType
 from src.parser.schema import ASTType
 
 _POINTER = ir.IntType(8).as_pointer()
 FFI_INIT = "sigil.ffi.init"
+_LLVM_TYPES = {"void": ir.VoidType(), "pointer": _POINTER, "i32": ir.IntType(32), "i64": ir.IntType(64)}
+
+
+def compiler_c_function(module: ir.Module, name: str) -> ir.Function:
+    """Declare a C library function that generated code calls, with the one signature in COMPILER_C_FUNCTIONS."""
+    function = module.globals.get(name)
+    if isinstance(function, ir.Function):
+        return function
+    parameters, returns = COMPILER_C_FUNCTIONS[name]
+    function_type = ir.FunctionType(_LLVM_TYPES[returns], [_LLVM_TYPES[parameter] for parameter in parameters])
+    return ir.Function(module, function_type, name=name)
 
 
 def _extension(semantic_type: SemanticType) -> str | None:
@@ -69,7 +81,7 @@ class ForeignFunctionCodegenMixin:
                 temporaries.append(value)
             values.append(value)
         result = self._builder.call(function, values, name="" if signature.returns == NONE else "c_call")
-        free = self._runtime_function("free", ir.VoidType(), _POINTER)
+        free = compiler_c_function(self.module, "free")
         for temporary in temporaries:
             self._builder.call(free, (temporary,))
         return result
@@ -151,4 +163,4 @@ class ForeignFunctionCodegenMixin:
         builder.ret_void()
 
 
-__all__ = ["FFI_INIT", "ForeignFunctionCodegenMixin"]
+__all__ = ["FFI_INIT", "ForeignFunctionCodegenMixin", "compiler_c_function"]

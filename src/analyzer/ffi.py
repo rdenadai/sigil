@@ -11,6 +11,7 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import Any
 
+from src.analyzer.c_symbols import COMPILER_C_FUNCTIONS
 from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.analyzer.symbols import CFunction, ClassSymbol, FunctionSymbol, RecordSymbol
 from src.analyzer.types import (
@@ -44,12 +45,6 @@ from src.parser.schema import ASTNode, ASTType
 C_SCALARS = (BOOL, BYTE, INT8, INT32, INT64, FLOAT32, FLOAT64)
 # Extra arguments of a variadic call, after the C default argument promotions.
 VARIADIC_TYPES = (INT32, INT64, FLOAT64, STRING)
-# C functions that generated code declares itself: an extern of one of them must declare the same LLVM function.
-RUNTIME_C_FUNCTIONS = {
-    "free": (("pointer",), "void"),
-    "malloc": (("i64",), "pointer"),
-    "strcmp": (("pointer", "pointer"), "i32"),
-}
 
 
 def is_c_value(semantic_type: SemanticType) -> bool:
@@ -175,7 +170,7 @@ class ForeignFunctionAnalyzerMixin:
             self._raise_error(f"C export '{declaration.name}' must be effect-pure", node, code="E0336")
         if not export and signature.effects - {"Blocking"}:
             self._raise_error(f"extern '{declaration.name}' can only declare the Blocking effect", node, code="E0336")
-        runtime = RUNTIME_C_FUNCTIONS.get(declaration.name)
+        runtime = COMPILER_C_FUNCTIONS.get(declaration.name)
         # An export with one of these names would replace the C function the runtime itself calls.
         if runtime is not None and (
             export

@@ -4,9 +4,13 @@ Coverage program: docs/examples/04-expert/28-c-ffi.sl
 """
 
 import re
+from pathlib import Path
 from textwrap import dedent
 
+import pytest
+
 from src.analyzer import SemanticAnalyzer
+from src.analyzer.c_symbols import COMPILER_C_FUNCTIONS
 from src.codegen import CodeGenerator
 from src.lexer import Lexer
 from src.parser import Parser
@@ -113,3 +117,44 @@ def test_export_wraps_the_sigil_function_and_runs_initializers_once() -> None:
     main = ir_text[ir_text.index('define i32 @"main"()') :]
     assert 'call void @"sigil.ffi.init"()' in main[: main.index("}")]
     assert '@"sigil.ffi.init.done" = internal global i1 0' in ir_text
+
+
+def test_import_of_a_compiler_c_function_shares_its_declaration() -> None:
+    ir_text = _generate(
+        """
+        extern 'C' fn putchar(c: int32) -> int32
+
+        fn main() -> int32:
+            putchar(65)
+            print((1, 2))
+            return 0
+        """
+    )
+    assert ir_text.count('declare i32 @"putchar"(i32') == 1
+
+
+def test_codegen_declares_c_library_functions_only_from_the_table() -> None:
+    # Any other C function that codegen declared by name could disagree with an extern of the same name.
+    codegen = Path(__file__).parents[2] / "src/codegen"
+    names = {
+        name
+        for path in codegen.rglob("*.py")
+        for name in re.findall(r'globals\.get\("([^"{]+)"\)', path.read_text())
+        if not name.startswith(("sigil", "llvm."))
+    }
+    assert names == set()
+    assert set(
+        re.findall(
+            r'compiler_c_function\(self\.module, "(\w+)"\)', "".join(path.read_text() for path in codegen.rglob("*.py"))
+        )
+    ) <= set(COMPILER_C_FUNCTIONS)
+
+
+@pytest.mark.parametrize("name", sorted(COMPILER_C_FUNCTIONS))
+def test_compiler_c_functions_have_llvm_signatures(name: str) -> None:
+    from llvmlite import ir
+
+    from src.codegen.ffi import compiler_c_function
+
+    module = ir.Module()
+    assert compiler_c_function(module, name) is compiler_c_function(module, name)
