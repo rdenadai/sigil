@@ -201,9 +201,12 @@ Tasks from progressing; this contract guarantees cooperative I/O for the
 ## Runtime model
 
 Tasks are stackful. Each Task owns one C stack (reserved with `mmap` plus a
-guard page, 1 MiB reserved and committed lazily, not configurable). The
-runtime in `src/runtime/` switches contexts on x86-64 SysV and aarch64;
-Windows Fibers come later. Context switches carry the ASan fiber annotations
+guard area, 1 MiB reserved and committed lazily, not configurable). Running
+past it prints `stack overflow in a Task or generator` and ends the process
+with the fault's signal. The report needs a `SIGSEGV`/`SIGBUS` handler, which
+the runtime installs with the first fiber and only where the program or its
+host left the default. The runtime in `src/runtime/` switches contexts on
+x86-64 SysV and aarch64; Windows Fibers come later. Context switches carry the ASan fiber annotations
 (`__sanitizer_start_switch_fiber` / `__sanitizer_finish_switch_fiber`).
 `await` is a runtime call. Existing CPS effect handling runs unchanged inside
 a Task. The Task ABI is internal and unstable: it is never exposed through

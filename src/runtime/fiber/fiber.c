@@ -1,6 +1,7 @@
 #define _DEFAULT_SOURCE
 #include "fiber.h"
 
+#include <signal.h>
 #include <stdlib.h>
 #include <sys/mman.h>
 #include <unistd.h>
@@ -31,6 +32,9 @@
 #endif
 
 #define SIGIL_FIBER_STACK_SIZE ((size_t)1 << 20)
+/* Unmapped space below the stack: a multiple of every page size, wide enough that a large frame cannot skip it. */
+#define SIGIL_FIBER_GUARD_SIZE ((size_t)1 << 16)
+#define SIGIL_SIGNAL_STACK_SIZE ((size_t)1 << 16)
 /* Finished stacks kept for reuse: mapping a fresh stack costs several system calls. */
 #define SIGIL_FIBER_STACK_CACHE 16
 
@@ -173,8 +177,50 @@ uint8_t sigil_fiber_is_finished(const sigil_fiber *fiber) {
     return fiber->state == FIBER_FINISHED;
 }
 
-static void *map_stack(size_t mapping_size, size_t page) {
+/* Explains a fault in the running fiber's guard, then lets the signal end the process as it would have. */
+static void report_fault(int signal_number, siginfo_t *info, void *context) {
+    (void)context;
+    static const char message[] = "stack overflow in a Task or generator\n";
+    const sigil_fiber *fiber = sigil_fiber_current();
+    uintptr_t address = (uintptr_t)info->si_addr;
+    if (fiber != NULL && address >= (uintptr_t)fiber->mapping && address < (uintptr_t)fiber->stack_bottom) {
+        ssize_t written = write(STDERR_FILENO, message, sizeof(message) - 1);
+        (void)written;
+    }
+    signal(signal_number, SIG_DFL);
+    raise(signal_number);
+}
+
+/* The handler needs a stack of its own, per thread. A handler that is already set, such as ASan's, stays. */
+static void install_fault_report(void) {
+    static _Thread_local uint8_t installed;
+    if (installed) return;
+    installed = 1;
+    stack_t stack;
+    if (sigaltstack(NULL, &stack) != 0) return;
+    if (stack.ss_flags & SS_DISABLE) {
+        void *memory = mmap(NULL, SIGIL_SIGNAL_STACK_SIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        if (memory == MAP_FAILED) return;
+        stack = (stack_t){.ss_sp = memory, .ss_size = SIGIL_SIGNAL_STACK_SIZE};
+        if (sigaltstack(&stack, NULL) != 0) return;
+    }
+    /* macOS reports a protected page as SIGBUS. */
+    static const int signals[] = {SIGSEGV, SIGBUS};
+    for (size_t index = 0; index < sizeof(signals) / sizeof(*signals); ++index) {
+        struct sigaction action;
+        if (sigaction(signals[index], NULL, &action) != 0 || (action.sa_flags & SA_SIGINFO) ||
+            action.sa_handler != SIG_DFL) {
+            continue;
+        }
+        action = (struct sigaction){.sa_sigaction = report_fault, .sa_flags = SA_SIGINFO | SA_ONSTACK};
+        sigemptyset(&action.sa_mask);
+        sigaction(signals[index], &action, NULL);
+    }
+}
+
+static void *map_stack(size_t mapping_size) {
     if (cached_stacks > 0) return stack_cache[--cached_stacks];
+    install_fault_report();
     int flags = MAP_PRIVATE | MAP_ANONYMOUS;
 #ifdef MAP_NORESERVE
     flags |= MAP_NORESERVE;
@@ -182,25 +228,24 @@ static void *map_stack(size_t mapping_size, size_t page) {
 #ifdef MAP_STACK
     flags |= MAP_STACK;
 #endif
-    /* Pages are committed on first touch; the lowest page stays unmapped as a guard. */
+    /* Pages are committed on first touch; the lowest ones stay unmapped as a guard. */
     void *mapping = mmap(NULL, mapping_size, PROT_READ | PROT_WRITE, flags, -1, 0);
     if (mapping == MAP_FAILED) abort();
-    if (mprotect(mapping, page, PROT_NONE) != 0) abort();
+    if (mprotect(mapping, SIGIL_FIBER_GUARD_SIZE, PROT_NONE) != 0) abort();
     return mapping;
 }
 
 sigil_fiber *sigil_fiber_new(sigil_fiber_entry entry, void *argument) {
     if (entry == NULL) abort();
-    size_t page = (size_t)sysconf(_SC_PAGESIZE);
-    size_t mapping_size = SIGIL_FIBER_STACK_SIZE + page;
+    size_t mapping_size = SIGIL_FIBER_STACK_SIZE + SIGIL_FIBER_GUARD_SIZE;
     sigil_fiber *fiber = calloc(1, sizeof(*fiber));
     if (fiber == NULL) abort();
-    void *mapping = map_stack(mapping_size, page);
+    void *mapping = map_stack(mapping_size);
     fiber->entry = entry;
     fiber->argument = argument;
     fiber->mapping = mapping;
     fiber->mapping_size = mapping_size;
-    fiber->stack_bottom = (char *)mapping + page;
+    fiber->stack_bottom = (char *)mapping + SIGIL_FIBER_GUARD_SIZE;
     fiber->stack_size = SIGIL_FIBER_STACK_SIZE;
     fiber->stack_pointer = initial_frame(fiber, (char *)mapping + mapping_size);
     fiber->state = FIBER_NEW;

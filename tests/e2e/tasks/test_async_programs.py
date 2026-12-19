@@ -377,3 +377,20 @@ def test_a_task_holds_a_generator_across_await_and_cancel(tmp_path: Path) -> Non
     )
     expected = "gen 3 cleanup\n3\ngen 4 cleanup\n6\ngen 2 cleanup\n[0, 1]\ngen 100 cleanup\n"
     run_with_asan(tmp_path, source, expected)
+
+
+@E2E_SKIP
+@pytest.mark.parametrize(
+    "body",
+    [
+        "async fn work() -> int32:\n    return deep(1)\nasync fn main() -> None:\n    print(await work())\n",
+        "fn work() -> Iterator[int32]:\n    yield deep(1)\n"
+        "fn main() -> Result[None, PipelineError]:\n    for value in work():\n        print(value)\n    return Ok(None)\n",
+    ],
+    ids=["task", "generator"],
+)
+def test_stack_overflow_is_explained_before_the_process_dies(tmp_path: Path, body: str) -> None:
+    result = run_program(tmp_path, "fn deep(n: int32) -> int32:\n    return 1 + deep(n + 1)\n" + body)
+
+    assert result.returncode != 0
+    assert "stack overflow in a Task or generator" in result.stderr
