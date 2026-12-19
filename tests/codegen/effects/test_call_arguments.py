@@ -47,6 +47,21 @@ def test_method_argument_with_nested_perform_lowers_to_continuations(statement: 
     assert "sigil__work.effect." in ir_text
 
 
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "let t: bool = c and (perform Name.get() == 'N' ? true : false)",
+        "let t: bool = c or (perform Name.get() == 'N' ? true : false)",
+        "xs.append(c ? 'a' : (perform Name.get() == 'N' ? 'b' : 'c'))",
+    ],
+)
+def test_ternary_with_performing_condition_in_a_branch_lowers_to_continuations(statement: str) -> None:
+    # Such a ternary may not run, so its condition is not bound before the statement.
+    ir_text = _generate(NAME + f"    {statement}\n")
+
+    assert "sigil__work.effect." in ir_text
+
+
 def test_method_template_argument_in_a_class_method_lowers_to_continuations() -> None:
     assert "Bag.add.effect." in _generate(NAME + "    xs.append('a')\n")
 

@@ -86,8 +86,7 @@ class SurfaceCPSCodegenMixin:
         for index, child in enumerate(node.children):
             if isinstance(child, ASTNode) and not self._cps_surface_inert(child):
                 self._cps_surface_node(child)
-                computation = node.type == ASTType.HANDLE_EXPRESSION and index == 0
-                node.children[index] = self._cps_surface_expression(child, computation=computation)
+                node.children[index] = self._cps_surface_expression(child, condition_first=_runs_first(node, index))
         bound = node.metadata.get("bound_arguments")
         if bound is not None:
             # A call emits its arguments from this list, so it must hold the rewritten arguments too.
@@ -106,13 +105,13 @@ class SurfaceCPSCodegenMixin:
         self._cps_surface_node(node)
         return self._cps_surface_expression(node)
 
-    def _cps_surface_expression(self, node, computation=False):
+    def _cps_surface_expression(self, node, condition_first=True):
         if node.type == ASTType.TERNARY_EXPRESSION and len(node.children) == 3:
             condition, taken, skipped = node.children
-            # A performing condition becomes a `match` subject, which the lowering binds before the match. A
-            # handled computation lowers such a ternary itself.
+            # A performing condition becomes a `match` subject, which the lowering binds before the match. That
+            # binding runs first, so a ternary that may not run, or that a handle computation lowers itself, stays.
             if not (self._handle_computation_is_pure(taken) and self._handle_computation_is_pure(skipped)) or not (
-                computation or self._handle_computation_is_pure(condition)
+                not condition_first or self._handle_computation_is_pure(condition)
             ):
                 return self._cps_surface_bool_match(node, condition, taken, skipped)
         if (
@@ -376,6 +375,18 @@ def _arguments(node):
         child.children[0] if child.type == ASTType.NAMED_ARGUMENT and child.children else child
         for child in node.children
     ]
+
+
+def _runs_first(node, index):
+    """Report whether child `index` of `node` may be bound before `node` runs: not a branch that may be skipped,
+    and not a handle computation, which the handle lowering evaluates itself."""
+    if node.type == ASTType.MATCH_ARM:
+        return False
+    if node.type == ASTType.HANDLE_EXPRESSION:
+        return index != 0
+    if node.type == ASTType.TERNARY_EXPRESSION:
+        return index == 0
+    return not (node.type == ASTType.LOGICAL_EXPRESSION and node.value in {TokenKeyword.AND, TokenKeyword.OR} and index)
 
 
 def _contains_handle(node):
