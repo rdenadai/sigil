@@ -7,11 +7,13 @@ When updating Node.js, take the per-architecture archive hashes from its
 official release's `SHASUMS256.txt`. For action updates, resolve the public
 release tag to a commit and check that Forgejo's action mirror has it.
 
-Pull requests run the fast tests and a native smoke selection: every
-`docs/examples` program through `python -m src.main` plus the effects and
-destructuring ownership checks under ASan. Pushes to `main`, the nightly
-schedule and manual runs take the whole native suite, so a native regression
-shows up on `main` within one run of the merge.
+Pull requests skip the native tests listed in `tests/main_only_tests.txt`
+(marker `main_only`), the slowest of the suite. Pushes to `main`, the nightly
+schedule and manual runs take every native test, so a regression in a skipped
+test shows up on `main` within one run of the merge. The native step prints
+every test slower than two seconds; refresh the list from a `main` run when
+the slowest tests change. Keep the tests the effects ASan check requires off
+the list.
 
 Fast and native tests write separate Python coverage data files. Coverage.py
 instruments spawned Python compiler processes, including those launched and

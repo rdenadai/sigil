@@ -9,14 +9,24 @@ from src.parser import ASTNode, ASTType, Parser
 
 
 NATIVE_TESTS = Path(__file__).parent / "tests/e2e"
+# Native tests too slow for every pull request; CI runs them on main. See .forgejo/ci/README.md.
+MAIN_ONLY_TESTS = Path(__file__).parent / "tests/main_only_tests.txt"
+
+
+def _main_only_tests() -> frozenset[str]:
+    lines = MAIN_ONLY_TESTS.read_text(encoding="utf-8").splitlines()
+    return frozenset(line.strip() for line in lines if line.strip() and not line.startswith("#"))
 
 
 @pytest.hookimpl(tryfirst=True)
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
-    """Mark every native test as ``e2e``, so that none of them runs with the fast tests."""
+    """Mark every native test as ``e2e``, so that none of them runs with the fast tests, and the slowest as ``main_only``."""
+    main_only = _main_only_tests()
     for item in items:
         if item.path.is_relative_to(NATIVE_TESTS):
             item.add_marker(pytest.mark.e2e)
+        if item.nodeid in main_only:
+            item.add_marker(pytest.mark.main_only)
 
 
 @pytest.fixture

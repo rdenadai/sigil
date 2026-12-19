@@ -36,4 +36,5 @@ markers = [
     "e2e: native compiler end-to-end tests",
     "performance: performance regression tests",
     "slow: larger performance regression tests",
+    "main_only: native tests too slow for pull requests, run by CI on main (tests/main_only_tests.txt)",
 ]
