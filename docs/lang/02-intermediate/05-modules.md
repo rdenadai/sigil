@@ -53,4 +53,7 @@ modules you import. `std` itself is not a module. See
 timers and line input to async code; see [Async and await](../04-expert/02-async.md).
 `std.net` remains unavailable.
 
+Modules of other packages are imported the same way, with the dependency name
+as the first part of the path. See [Packages](10-packages.md).
+
 [Previous: Classes](04-classes.md) | [Intermediate](README.md) | Next: [Decorators](06-decorators.md)

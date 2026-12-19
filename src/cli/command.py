@@ -20,8 +20,9 @@ from pathlib import Path
 from tempfile import mkdtemp
 
 from src.cli.toolchain import add_emit_argument, add_link_arguments, link_options
+from src.packages.commands import PACKAGE_COMMANDS, add_package_commands, prepare, run_package_command
 
-COMMANDS = ("run", "build", "check", "test", "fmt", "lint")
+COMMANDS = ("run", "build", "check", "test", "fmt", "lint", *PACKAGE_COMMANDS)
 
 
 def _add_build_options(parser: ArgumentParser) -> None:
@@ -54,6 +55,8 @@ def _parser() -> ArgumentParser:
     _add_build_options(test)
     test.add_argument("--filter", help="Run only the tests whose name contains this text")
     test.add_argument("--no-capture", action="store_true", help="Show the output of passing tests")
+    test.add_argument("--fail-fast", action="store_true", help="Stop after the first failing test")
+    test.add_argument("--format", choices=["text", "json"], default="text", help="Test result output format")
     test.add_argument("file", type=Path, help="Test file or directory")
 
     fmt = commands.add_parser("fmt", help="Format source files in place")
@@ -68,6 +71,7 @@ def _parser() -> ArgumentParser:
     lint.add_argument("--format", choices=["text", "json"], default="text", help="Diagnostic output format")
     lint.add_argument("--fix", action="store_true", help="Remove unused names from `from` imports")
     lint.add_argument("paths", nargs="*", type=Path, help="Files or directories (default: the current directory)")
+    add_package_commands(commands)
     return parser
 
 
@@ -87,6 +91,10 @@ def main(argv: list[str] | None = None) -> int:
 
     from src import main as compiler
 
+    if args.command in PACKAGE_COMMANDS:
+        return run_package_command(args)
+    if args.command != "check" and prepare(args.file) != 0:
+        return 1
     if args.command == "test":
         from src.test_runner import run_tests
 
@@ -97,6 +105,8 @@ def main(argv: list[str] | None = None) -> int:
             capture=not args.no_capture,
             optimize=args.optimize,
             link=link_options(args),
+            fail_fast=args.fail_fast,
+            json_output=args.format == "json",
         )
     pipeline = Namespace(
         file=args.file,

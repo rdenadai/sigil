@@ -212,6 +212,8 @@ def emit_named_call(
         return result
     if "assert_comparison" in node.metadata:
         return codegen._emit_assert_comparison(node)  # type: ignore[attr-defined]
+    if "assert_pattern" in node.metadata:
+        return codegen._emit_assert_matches(node)  # type: ignore[attr-defined]
     if node.value == "print" and codegen._is_builtin_call(node.value, node):
         return codegen._emit_builtin_print(node)
     if node.value == "input" and codegen._is_builtin_call(node.value, node):

@@ -10,9 +10,9 @@ Two non-codegen modes are also supported:
                   or invoke any LLVM tool. Safe to call on dirty or partial
                   sources. Exits 1 when it reports an error.
 
-  --format=json   Emit a machine-readable diagnostic envelope on stdout instead
-                  of human-readable text. Always used together with --check
-                  by the VS Code extension.
+  --format=json   Emit a machine-readable envelope on stdout instead of
+                  human-readable text: diagnostics with --check (always used
+                  by the VS Code extension), test results with --test.
 
   --test          Compile the tests of a file, or of every test file under a
                   directory, and run each test in its own process. See
@@ -45,6 +45,7 @@ from src.cli.toolchain import (
 from src.lexer import Lexer
 from src.module_graph import load_module_graph, read_module_bytes
 from src.module_compiler import analyze_module_graph, c_exports, compile_module_graph
+from src.packages import load_packages
 from src.parser import Parser
 from src.parser.schema import ASTType, ParserError
 
@@ -302,7 +303,7 @@ def build_parser() -> ArgumentParser:
         "--format",
         choices=["text", "json"],
         default="text",
-        help="Diagnostic output format. json requires --check.",
+        help="Output format. json requires --check or --test.",
     )
     parser.add_argument(
         "--verbose", action="store_true", help="Print tokens, AST, analyzer result, and LLVM IR to stdout"
@@ -313,6 +314,7 @@ def build_parser() -> ArgumentParser:
     )
     parser.add_argument("--filter", help="With --test, run only the tests whose name contains this text")
     parser.add_argument("--no-capture", action="store_true", help="With --test, show the output of passing tests")
+    parser.add_argument("--fail-fast", action="store_true", help="With --test, stop after the first failing test")
     add_link_arguments(parser)
     add_emit_argument(parser)
     return parser
@@ -339,8 +341,8 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
 
     if args.test:
-        if args.check or args.run or args.format == "json" or args.emit:
-            print("Error: --test cannot be combined with --check, --run, --emit, or --format=json", file=sys.stderr)
+        if args.check or args.run or args.emit:
+            print("Error: --test cannot be combined with --check, --run, --emit", file=sys.stderr)
             return 1
         from src.test_runner import run_tests
 
@@ -351,9 +353,11 @@ def main(argv: list[str] | None = None) -> int:
             capture=not args.no_capture,
             optimize=args.optimize,
             link=link_options(args),
+            fail_fast=args.fail_fast,
+            json_output=args.format == "json",
         )
-    if args.filter is not None or args.no_capture:
-        print("Error: --filter and --no-capture require --test", file=sys.stderr)
+    if args.filter is not None or args.no_capture or args.fail_fast:
+        print("Error: --filter, --no-capture, and --fail-fast require --test", file=sys.stderr)
         return 1
     if args.emit and args.check:
         print("Error: --emit cannot be combined with --check", file=sys.stderr)
@@ -366,7 +370,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     if args.format == "json" and not args.check:
-        print("Error: --format=json requires --check", file=sys.stderr)
+        print("Error: --format=json requires --check or --test", file=sys.stderr)
         return 1
     return run_pipeline(args)
 
@@ -510,6 +514,7 @@ def run_pipeline(args: Namespace) -> int:
                 root=project.root if project is not None else None,
                 entry_filename=filename,
                 display=display_path if named_from_cwd else None,
+                packages=load_packages(source_path, project, source_code),
             )
         except* (SemanticError, TypeMismatchError, ParserError, SyntaxError) as eg:
             errors.extend(eg.exceptions)

@@ -917,6 +917,13 @@ class ExpressionAnalyzerMixin(
         from src.analyzer.types import CollectionType
 
         left_type = self._node_type(left)
+        if "assert_pattern" in rhs.metadata or (
+            rhs.type == ASTType.IDENTIFIER
+            and rhs.value == "assert_matches"
+            and self.current_scope.lookup("assert_matches") is None
+        ):
+            # Its second argument is a pattern, which a pipe cannot supply.
+            self._raise_error("assert_matches cannot be a pipe stage", rhs)
         if isinstance(left_type, CollectionType) and rhs.type == ASTType.IDENTIFIER and rhs.value == "collect":
             self._raise_error("collection pipes must use to_list() instead of collect", rhs, TypeMismatchError)
         if isinstance(left_type, CollectionType) and rhs.type in {ASTType.IDENTIFIER, ASTType.CALL_EXPRESSION}:

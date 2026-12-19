@@ -206,6 +206,10 @@ resolves local imports from that folder, so `tests/util_test.sl` imports
 `lib.util` like `app/main.sl` does. Without `sigil.toml`, imports resolve from
 the folder of the file being compiled.
 
+`[dependencies]` in `sigil.toml` lists path and git packages. `sigil add`,
+`remove`, `fetch`, `update`, and `tree` manage them, and `sigil.lock` records
+the resolved versions. See [Packages](docs/lang/02-intermediate/10-packages.md).
+
 **`sigilc` equivalents:**
 
 ```sh

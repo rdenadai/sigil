@@ -68,6 +68,39 @@ class TestingCodegenMixin:
         self._release_expression_temporaries(temporaries)
         return ir.Constant(ir.IntType(8), 0)
 
+    def _emit_assert_matches(self: Any, node: ASTNode) -> ir.Value:
+        """Lower assert_matches: evaluate the value once, test the pattern, and report the value on failure."""
+        (value,), (kind,), temporaries = _emit_owned_operands(self, node)
+        matched = self._emit_match_pattern(node.metadata["assert_pattern"], value, kind)
+        fail_block = self._builder.function.append_basic_block("assert_matches_fail")
+        continue_block = self._builder.function.append_basic_block("assert_matches_continue")
+        self._builder.cbranch(matched, continue_block, fail_block)
+        self._builder.position_at_end(fail_block)
+        pointer = ir.IntType(8).as_pointer()
+        report = self._assert_runtime("sigil_assert_report", (pointer,))
+        self._builder.call(report, (self._assertion_message(node, "assert_matches"),))
+        label = self._assert_runtime("sigil_assert_label", (pointer,))
+        if is_printable(kind):
+            # The report reads the value through a hidden local, like assert_eq.
+            name = f".sigil.assert.{id(node)}"
+            slot = self._entry_alloca(value.type, name)
+            self._builder.store(value, slot)
+            self._locals[name] = slot
+            operand = ASTNode(ASTType.IDENTIFIER, name, token=node.children[0].token)
+            self._synthetic_node_types[self._keep_synthetic_node(operand)] = kind
+            tracked = list(self._expression_temporaries)
+            self._builder.call(label, (self._emit_string("  value:   "),))
+            self._emit_builtin_print(ASTNode(ASTType.CALL_EXPRESSION, "print", [operand], operand.token))
+            self._expression_temporaries = tracked
+            del self._locals[name]
+        if (pattern_text := node.metadata.get("pattern_text")) is not None:
+            self._builder.call(label, (self._emit_string(f"  pattern: {pattern_text}\n"),))
+        self._builder.call(self._assert_runtime("sigil_assert_abort", ()), ())
+        self._builder.unreachable()
+        self._builder.position_at_end(continue_block)
+        self._release_expression_temporaries(temporaries)
+        return ir.Constant(ir.IntType(8), 0)
+
     def _emit_test_main(self: Any, tests: list[ASTNode]) -> None:
         """Emit a main that runs module initialization, then the test whose index is the first argument."""
         int32 = ir.IntType(32)

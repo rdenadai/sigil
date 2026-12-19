@@ -7,16 +7,25 @@ import stat
 from dataclasses import dataclass
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from src.lexer import Lexer
 from src.parser import ASTNode, ASTType, Parser
 from src.analyzer.schema import SemanticError
 
+if TYPE_CHECKING:
+    from src.packages.model import Resolution
+
 MAX_MODULE_COUNT = 256
 MAX_MODULE_GRAPH_BYTES = 100 * 1024 * 1024
 MAX_MODULE_BYTES = 10 * 1024 * 1024
 ENTRY_MODULE_KEY = "$entry"
+# Package diagnostic codes (SEP-039), registered in SEP-034.
+LOCAL_SHADOW = "E0339"
+CONFLICT = "E0340"
+UNDECLARED = "E0341"
+NOT_FETCHED = "E0342"
+INVALID = "E0343"
 STD_MODULE_ROOT = Path(__file__).resolve().parent / "std"
 MODULE_INITIALIZER_STATEMENTS = {
     ASTType.ASSIGNMENT_EXPRESSION,
@@ -47,12 +56,23 @@ MODULE_INITIALIZER_STATEMENTS = {
 
 
 class ModuleGraphError(SemanticError):
-    def __init__(self, message: str, filename: str, node: ASTNode | None = None) -> None:
+    def __init__(
+        self,
+        message: str,
+        filename: str,
+        node: ASTNode | None = None,
+        *,
+        line: int | None = None,
+        code: str | None = None,
+        help: str | None = None,
+    ) -> None:
         token = node.token if node is not None else None
         super().__init__(
             message,
-            line=getattr(token, "line", None),
+            line=getattr(token, "line", line),
             column=getattr(token, "column", None),
+            code=code,
+            help=help,
         )
         self.filename = filename
 
@@ -208,11 +228,13 @@ def load_module_graph(
     root: Path | None = None,
     entry_filename: str | None = None,
     display: Callable[[Path], str] | None = None,
+    packages: Resolution | None = None,
 ) -> ModuleGraph:
     """Load imports and return modules in dependency initialization order.
 
     Local imports resolve from `root`: the entry's folder by default, or the folder of a project's `sigil.toml`.
     A local module is named by its path from `root`, or by `display(path)` when it is given.
+    The first part of an import that names one of `packages` resolves in that package's folder instead.
     """
     max_bytes = min(max_bytes, MAX_MODULE_BYTES)
     max_graph_bytes = min(max_graph_bytes, MAX_MODULE_GRAPH_BYTES)
@@ -240,14 +262,78 @@ def load_module_graph(
     if max_modules < 1:
         raise ModuleGraphError("module count exceeds the graph limit", entry_filename)
 
+    # The package of each module name met so far; None for the program's own modules and standard modules.
+    owners: dict[str, str | None] = {root_name: None}
+
+    def package_of(name: str) -> str | None:
+        return owners.get(name)
+
     def source_root(name: str) -> Path:
+        package = package_of(name)
+        if package is not None:
+            package_root = packages.packages[package].root if packages is not None else None
+            assert package_root is not None
+            return package_root
         return STD_MODULE_ROOT if name.startswith("std.") else root
 
     def relative_name(name: str, path: Path) -> str:
         relative = path.relative_to(source_root(name)).as_posix()
-        if name.startswith("std."):
-            return f"<std>/{relative}"
+        prefix = "std" if name.startswith("std.") else package_of(name)
+        if prefix is not None:
+            return f"<{prefix}>/{relative}"
         return display(path) if display is not None else relative
+
+    def check_package_import(module_name: str, importer: ModuleUnit, node: ASTNode | None) -> str | None:
+        """Apply the import rules of packages; return the package that holds `module_name`, or None."""
+        if packages is None:
+            return None
+        first = module_name.split(".")[0]
+        owner = package_of(importer.name)
+        if owner is not None:
+            if first != owner and first not in packages.packages[owner].dependencies:
+                raise ModuleGraphError(
+                    f"package '{owner}' cannot import '{module_name}': '{first}' is not one of its dependencies",
+                    importer.filename,
+                    node,
+                    code=UNDECLARED,
+                    help=f"a module of '{owner}' imports its own modules as '{owner}.<module>'",
+                )
+        elif first in packages.dependencies:
+            for local in (root / first, root / f"{first}.sl"):
+                # A path dependency may live in the folder of its own name; nothing else may take that name.
+                if os.path.lexists(local) and local.resolve() != packages.packages[first].root:
+                    raise ModuleGraphError(
+                        f"local '{local.relative_to(root).as_posix()}' has the name of the dependency '{first}'",
+                        importer.filename,
+                        node,
+                        code=LOCAL_SHADOW,
+                        help="rename the local module or the dependency key",
+                    )
+        elif first in packages.packages and not any(
+            os.path.lexists(local) for local in (root / first, root / f"{first}.sl")
+        ):
+            # A dependency of a dependency is not importable here, but a local module of that name still is.
+            raise ModuleGraphError(
+                f"'{first}' is not a dependency of this program",
+                importer.filename,
+                node,
+                code=UNDECLARED,
+                help=f"add '{first}' to [dependencies]",
+            )
+        else:
+            return None
+        package = packages.packages[first]
+        if package.root is None:
+            raise ModuleGraphError(
+                package.missing or f"package '{first}' is not available", importer.filename, node, code=NOT_FETCHED
+            )
+        if module_name == first:
+            raise ModuleGraphError(
+                f"'{first}' is a package, not a module; import one of its modules, such as '{first}.<module>'",
+                importer.filename,
+                node,
+            )
+        return first
 
     def imports_in(ast: dict[str, Any], filename: str) -> tuple[str, ...]:
         dependencies: list[str] = []
@@ -321,9 +407,19 @@ def load_module_graph(
             raise ModuleGraphError(
                 f"standard module '{importer.name}' cannot import local '{module_name}'", filename, node
             )
+        package = None if standard else check_package_import(module_name, importer, node)
+        # The analyzer finds modules by name, so one name cannot hold a local module and a package module.
+        if owners.setdefault(module_name, package) != package:
+            raise ModuleGraphError(
+                f"module '{module_name}' names both a local module and a module of package '{module_name.split('.')[0]}'",
+                filename,
+                node,
+                code=LOCAL_SHADOW,
+                help="rename the local module",
+            )
         module_root = source_root(module_name)
         parts = module_name.split(".")
-        if standard:
+        if standard or package is not None:
             parts = parts[1:]
         candidate = module_root.joinpath(*parts).with_suffix(".sl")
         try:
@@ -510,12 +606,17 @@ def attach_filename(error: BaseException, filename: str) -> None:
 
 
 __all__ = [
+    "CONFLICT",
+    "INVALID",
+    "LOCAL_SHADOW",
     "MAX_MODULE_BYTES",
     "MAX_MODULE_COUNT",
     "MAX_MODULE_GRAPH_BYTES",
     "ModuleGraph",
     "ModuleGraphError",
     "ModuleUnit",
+    "NOT_FETCHED",
+    "UNDECLARED",
     "attach_filename",
     "load_module_graph",
     "read_module_bytes",

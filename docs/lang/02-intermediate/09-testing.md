@@ -1,9 +1,10 @@
 # Testing
 
-**Status: partial.** Test declarations, `assert_eq`, `assert_ne`, and the
-`sigil test` runner work. Fixtures, snapshot tests, documentation tests,
-`assert_matches`, `--fail-fast`, JSON results, and coverage are not available
-yet. See [SEP-037](../../proposals/037-test-runner.md).
+**Status: implemented.** Test declarations, `assert_eq`, `assert_ne`,
+`assert_matches`, and the `sigil test` runner with `--fail-fast` and JSON
+results work. Test bodies that use `await` run once async code generation
+(SEP-023) lands. Fixtures, snapshot tests, documentation tests, and coverage
+are not available yet. See [SEP-037](../../proposals/037-test-runner.md).
 
 A test is a top-level `test` block with a string name. Tests live in any
 source file, next to the code they check, or in separate `*_test.sl` files:
@@ -54,6 +55,33 @@ assertion failed: assert_eq(label(1), 'n2')
 Each argument is evaluated once. A program can declare its own `assert_eq`
 or `assert_ne`, which then replaces the builtin.
 
+`assert_matches(value, pattern)` checks a value against a `match` pattern.
+The second argument is a pattern, not an expression, so any arm pattern
+works:
+
+```sigil
+test 'parse_digit returns a Result':
+    assert_matches(parse_digit('7'), Ok(7))
+    assert_matches(parse_digit('x'), Err(_))
+    assert_matches(tokens, ['let', ...rest])
+```
+
+The pattern takes no guard, and its bindings end with the call. It cannot
+perform an effect: bind an effectful result with `let` first. A pipe cannot
+end in `assert_matches`, because the pattern must be written in the call. On failure it
+prints the value in its `print` form, when `print` accepts the type, and the
+pattern as written:
+
+```text
+assertion failed: assert_matches(tokens, [_])
+  --> lexer_test.sl:4:5
+  value:   [a1, b]
+  pattern: [_]
+```
+
+Because its second argument is a pattern, `assert_matches` always means the
+builtin. Calling a program function with that name is an error.
+
 ## Mocking with handlers
 
 Install an effect handler inside a test to replace an effect, as you would
@@ -81,6 +109,8 @@ See [Effects](../04-expert/01-effects.md) for handlers.
 sigil test math_test.sl
 sigil test tests/ --filter add
 sigil test math_test.sl --no-capture
+sigil test tests/ --fail-fast
+sigil test tests/ --format=json
 ```
 
 `sigilc --test <file-or-directory>` and `python -m src.main --test` take the
@@ -112,10 +142,34 @@ killed by signal SIGABRT
 
 The output of a test is shown only when it fails, unless `--no-capture` is
 given. `--filter <text>` runs only the tests whose name contains the text.
-The exit status is 0 when every selected test passes and 1 otherwise. A
-compile error prints its usual diagnostics and exits with 1 before any test
-runs. `sigilc --test` cannot be combined with `--check`, `--run`, or
-`--format=json`.
+`--fail-fast` stops after the first failing test and still prints the
+failures and the summary. The exit status is 0 when every selected test
+passes and 1 otherwise. A compile error prints its usual diagnostics and
+exits with 1 before any test runs. `sigilc --test` cannot be combined with
+`--check` or `--run`.
+
+`--format=json` prints one JSON object on stdout instead of the text report:
+
+```json
+{
+  "schema": "sigilc.tests/1",
+  "results": [
+    {"file": "tests/math_test.sl", "name": "divides", "status": "fail",
+     "exit": -6, "stdout": "", "stderr": "assertion failed: ...",
+     "message": "killed by signal SIGABRT"}
+  ],
+  "diagnostics": []
+}
+```
+
+Each test that ran has one result. `status` is `pass` or `fail`. `exit` is the
+exit status, a negative signal number when a signal killed the test, and
+`null` after a timeout. `message` says how a failing test ended, such as
+`timed out after 60s`, and is `null` for a pass. Captured output is kept for
+every test. A compile error goes in `diagnostics`, in the same shape as
+`--check --format=json` diagnostics, and no test runs. Other errors, such as a
+missing file or a failed link, go to stderr, and stdout still holds an
+envelope with empty `results`. `--no-capture` cannot be combined with `--format=json`.
 
 A failed assertion and a compile error name the file, imported modules too, by its path from the
 working directory, or by its absolute path when the file is outside it. Each
@@ -134,4 +188,4 @@ name = "demo"
 Only the tests of the file being run execute. Tests in the modules it imports
 are checked but not run; run those files themselves, or their folder.
 
-[Previous: Standard math](08-standard-math.md) | [Intermediate](README.md) | Next: [Advanced](../03-advanced/README.md)
+[Previous: Standard math](08-standard-math.md) | [Intermediate](README.md) | Next: [Packages](10-packages.md)

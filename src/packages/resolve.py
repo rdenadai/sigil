@@ -1,0 +1,298 @@
+"""Resolve the dependencies of a project or script to one version of each package.
+
+Offline resolution (`fetcher` None) reads only manifests, the lock file, and the cache: `--check` and the
+compile step use it, and a package that is not there yet is reported when a module imports it. Online
+resolution prefers the locked versions, fetches what is missing, and gives the entries of a new lock file.
+"""
+
+from __future__ import annotations
+
+import os
+from collections import deque
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+
+from src.packages.git import GitError, GitFetcher, cached_tree
+from src.packages.lock import LockEntry
+from src.packages.manifest import PROJECT_FILE, read_manifest
+from src.module_graph import CONFLICT, INVALID, NOT_FETCHED
+from src.packages.model import Dependency, Manifest, Package, PackageError, Resolution
+from src.packages.version import Version, format_version, parse_version, tag_version
+
+FETCH_HINT = "run `sigil fetch`"
+REGISTRY_MISSING = 'registry dependencies are not supported yet; use { path = "..." } or { git = "..." }'
+MAX_RESTARTS = 32
+
+
+@dataclass(frozen=True, slots=True)
+class _Origin:
+    """Who declares a dependency: its manifest, and the folder of its relative paths (None in a git package)."""
+
+    display: str
+    folder: Path | None
+
+
+class _Restart(Exception):
+    def __init__(self, name: str, version: Version) -> None:
+        self.name = name
+        self.version = version
+
+
+def resolve(
+    base: Path,
+    manifest: Manifest,
+    lock: dict[str, LockEntry],
+    fetcher: GitFetcher | None = None,
+    warn: Callable[[str], None] = lambda message: None,
+) -> Resolution:
+    """Resolve `manifest`, whose relative paths and lock file belong to the folder `base`."""
+    pins: dict[str, Version] = {}
+    for _ in range(MAX_RESTARTS):
+        try:
+            return _Resolver(base, lock, fetcher, pins, warn).run(manifest)
+        except _Restart as restart:
+            pins[restart.name] = restart.version
+    raise PackageError("dependency resolution did not settle", manifest.display, code=CONFLICT)
+
+
+def lock_entries(resolution: Resolution) -> list[LockEntry]:
+    """The lock file of a resolution; registry packages, which are not supported yet, have no entry."""
+    return [
+        LockEntry(package.name, package.version, package.source, package.checksum)
+        for package in resolution.packages.values()
+        if package.source != "registry"
+    ]
+
+
+class _Resolver:
+    def __init__(
+        self,
+        base: Path,
+        lock: dict[str, LockEntry],
+        fetcher: GitFetcher | None,
+        pins: dict[str, Version],
+        warn: Callable[[str], None],
+    ) -> None:
+        self.base = base
+        self.lock = lock
+        self.fetcher = fetcher
+        self.pins = pins
+        self.warn = warn
+        self.packages: dict[str, Package] = {}
+        self.ranges: dict[str, list[Dependency]] = {}
+
+    def run(self, manifest: Manifest) -> Resolution:
+        root = _Origin(manifest.display, self.base)
+        queue = deque((dependency, root) for dependency in manifest.dependencies)
+        while queue:
+            dependency, origin = queue.popleft()
+            if origin.folder is None and dependency.git is not None and _is_local(dependency.git):
+                # A fetched package names nothing on the machine that fetched it, as with path dependencies.
+                raise self._fail(
+                    f"a git package cannot have the local git dependency '{dependency.name}'",
+                    dependency,
+                    origin,
+                    INVALID,
+                )
+            if dependency.git is not None and dependency.tag is None and dependency.rev is None:
+                self.ranges.setdefault(dependency.name, []).append(dependency)
+            existing = self.packages.get(dependency.name)
+            if existing is not None:
+                self._check_same(dependency, origin, existing)
+                continue
+            package, package_manifest, package_origin = self._select(dependency, origin)
+            self.packages[dependency.name] = package
+            if package_manifest is not None and package_origin is not None:
+                queue.extend((nested, package_origin) for nested in package_manifest.dependencies)
+        dependencies = tuple(dependency.name for dependency in manifest.dependencies)
+        return Resolution(dependencies, dict(sorted(self.packages.items())))
+
+    def _fail(self, message: str, dependency: Dependency, origin: _Origin, code: str) -> PackageError:
+        return PackageError(message, origin.display, line=dependency.line, code=code)
+
+    def _select(self, dependency: Dependency, origin: _Origin) -> tuple[Package, Manifest | None, _Origin | None]:
+        if dependency.path is not None:
+            return self._select_path(dependency, origin)
+        if dependency.git is not None:
+            return self._select_git(dependency, origin)
+        return Package(dependency.name, None, "registry", None, None, (), REGISTRY_MISSING), None, None
+
+    def _path_source(self, dependency: Dependency, origin: _Origin) -> tuple[str, Path]:
+        assert dependency.path is not None
+        if origin.folder is None:
+            raise self._fail(
+                f"a git package cannot have the path dependency '{dependency.name}'",
+                dependency,
+                origin,
+                INVALID,
+            )
+        lexical = Path(os.path.normpath(origin.folder / dependency.path))
+        real = lexical.resolve()
+        relative = Path(os.path.relpath(real, self.base)).as_posix()
+        if real != lexical:
+            self.warn(f"path dependency '{dependency.name}' follows a symlink to '{relative}'")
+        return f"path+{relative}", real
+
+    def _select_path(self, dependency: Dependency, origin: _Origin) -> tuple[Package, Manifest, _Origin]:
+        source, folder = self._path_source(dependency, origin)
+        display = os.path.relpath(folder / PROJECT_FILE, self.base)
+        if not folder.is_dir():
+            raise self._fail(
+                f"path dependency '{dependency.name}' not found at '{source[5:]}'", dependency, origin, INVALID
+            )
+        manifest = self._package_manifest(folder, display, dependency, origin)
+        package = Package(dependency.name, manifest.version, source, None, folder, _names(manifest))
+        return package, manifest, _Origin(display, folder)
+
+    def _package_manifest(self, folder: Path, display: str, dependency: Dependency, origin: _Origin) -> Manifest:
+        manifest = read_manifest(folder / PROJECT_FILE, display)
+        if manifest.name != dependency.name:
+            raise self._fail(
+                f"dependency '{dependency.name}' names the package '{manifest.name}'; the key must match",
+                dependency,
+                origin,
+                INVALID,
+            )
+        return manifest
+
+    def _select_git(self, dependency: Dependency, origin: _Origin) -> tuple[Package, Manifest | None, _Origin | None]:
+        locked = self._locked(dependency)
+        version: Version | None
+        if locked is not None:
+            commit, checksum = locked.commit, locked.checksum
+            version = parse_version(locked.version) if locked.version else None
+            assert commit is not None and checksum is not None
+            folder = cached_tree(checksum, self.fetcher.cache if self.fetcher else None)
+            if folder is None and self.fetcher is not None:
+                fetched, folder = self._materialize(dependency, origin, commit)
+                if fetched != checksum:
+                    raise self._fail(
+                        f"checksum of package '{dependency.name}' changed: sigil.lock has {checksum}, "
+                        f"the fetched files have {fetched}",
+                        dependency,
+                        origin,
+                        NOT_FETCHED,
+                    )
+        elif self.fetcher is None:
+            hint = f"package '{dependency.name}' has no matching lock entry; {FETCH_HINT}"
+            return Package(dependency.name, None, dependency.git_source, None, None, (), hint), None, None
+        else:
+            commit, version = self._choose_commit(dependency, origin)
+            checksum, folder = self._materialize(dependency, origin, commit)
+        source = f"{dependency.git_source}#{commit}"
+        if folder is None:
+            hint = f"package '{dependency.name}' is not fetched; {FETCH_HINT}"
+            text = format_version(version) if version else None
+            return Package(dependency.name, text, source, checksum, None, (), hint), None, None
+        display = f"<{dependency.name}>/{PROJECT_FILE}"
+        manifest = self._package_manifest(folder, display, dependency, origin)
+        if version is None and manifest.version is not None:
+            version = parse_version(manifest.version)
+        text = format_version(version) if version else manifest.version
+        package = Package(dependency.name, text, source, checksum, folder, _names(manifest))
+        return package, manifest, _Origin(display, None)
+
+    def _locked(self, dependency: Dependency) -> LockEntry | None:
+        """The lock entry that still satisfies `dependency`, unless resolution pinned another version."""
+        entry = self.lock.get(dependency.name)
+        if entry is None or entry.commit is None or entry.source.rpartition("#")[0] != dependency.git_source:
+            return None
+        version = parse_version(entry.version) if entry.version else None
+        if dependency.tag is None and dependency.rev is None:
+            assert dependency.version is not None
+            if version is None or version not in dependency.version:
+                return None
+        pin = self.pins.get(dependency.name)
+        return None if pin is not None and pin != version else entry
+
+    def _choose_commit(self, dependency: Dependency, origin: _Origin) -> tuple[str, Version | None]:
+        assert self.fetcher is not None and dependency.git is not None
+        try:
+            if dependency.tag is not None or dependency.rev is not None:
+                ref = dependency.tag if dependency.tag is not None else dependency.rev
+                assert ref is not None
+                if dependency.tag is not None:
+                    ref = f"refs/tags/{ref}"
+                return self.fetcher.commit(dependency.git, ref), tag_version(dependency.tag or "")
+            tags = self.fetcher.tags(dependency.git)
+        except (GitError, OSError) as error:
+            raise self._fail(
+                f"cannot fetch package '{dependency.name}': {error}", dependency, origin, NOT_FETCHED
+            ) from None
+        pin = self.pins.get(dependency.name)
+        assert dependency.version is not None
+        matching = [version for version in tags if version in dependency.version and pin in (None, version)]
+        if not matching:
+            raise self._fail(
+                f"no vX.Y.Z tag of '{dependency.git}' matches '{dependency.version.text}'",
+                dependency,
+                origin,
+                CONFLICT,
+            )
+        best = max(matching)
+        return tags[best][1], best
+
+    def _materialize(self, dependency: Dependency, origin: _Origin, commit: str) -> tuple[str, Path]:
+        assert self.fetcher is not None and dependency.git is not None
+        try:
+            return self.fetcher.materialize(dependency.git, commit)
+        except (GitError, OSError) as error:
+            raise self._fail(
+                f"cannot fetch package '{dependency.name}': {error}", dependency, origin, NOT_FETCHED
+            ) from None
+
+    def _check_same(self, dependency: Dependency, origin: _Origin, existing: Package) -> None:
+        """One version per package: a second requirement must accept the package already chosen."""
+        if dependency.path is not None:
+            wanted = self._path_source(dependency, origin)[0]
+            accepted = existing.source == wanted
+        elif dependency.git is None:
+            wanted = "a registry version"
+            accepted = existing.source == "registry"
+        elif dependency.tag is not None or dependency.rev is not None:
+            wanted = dependency.git_source
+            accepted = existing.source.rpartition("#")[0] == wanted
+        else:
+            assert dependency.version is not None
+            wanted = f"{dependency.git} {dependency.version.text}"
+            version = parse_version(existing.version) if existing.version else None
+            chosen_from = existing.source.rpartition("#")[0]
+            same_repository = chosen_from == dependency.git_source or chosen_from.startswith(
+                (f"{dependency.git_source}?tag=", f"{dependency.git_source}?rev=")
+            )
+            accepted = same_repository and version is not None and version in dependency.version
+            if not accepted and chosen_from == dependency.git_source:
+                self._restart_with_common_version(dependency)
+        if not accepted:
+            chosen = f"{existing.version} from {existing.source}" if existing.version else existing.source
+            raise self._fail(
+                f"version conflict for package '{dependency.name}': this requires {wanted}, "
+                f"but another requirement chose {chosen}",
+                dependency,
+                origin,
+                CONFLICT,
+            )
+
+    def _restart_with_common_version(self, dependency: Dependency) -> None:
+        """Online, look for a tag that every range of `dependency` accepts and start again with it."""
+        if self.fetcher is None or dependency.git is None:
+            return
+        try:
+            tags = self.fetcher.tags(dependency.git)
+        except (GitError, OSError):
+            return
+        ranges = [required.version for required in self.ranges.get(dependency.name, [])]
+        common = [
+            version for version in tags if all(required is not None and version in required for required in ranges)
+        ]
+        if common and self.pins.get(dependency.name) != max(common):
+            raise _Restart(dependency.name, max(common))
+
+
+def _is_local(url: str) -> bool:
+    return url.lower().startswith("file:") or Path(url).is_absolute()
+
+
+def _names(manifest: Manifest) -> tuple[str, ...]:
+    return tuple(dependency.name for dependency in manifest.dependencies)
