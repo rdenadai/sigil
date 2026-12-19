@@ -74,3 +74,46 @@ def test_codegen_verifies_generic_class_self_protocol_specialization() -> None:
     ir_text = CodeGenerator(analysis).generate()
 
     binding.parse_assembly(ir_text).verify()
+
+
+def test_class_methods_convert_classes_to_protocols() -> None:
+    # docs/examples/03-advanced/16-protocols.sl: a method returns a class instance as a protocol value.
+    source = dedent(
+        """
+        protocol Named:
+            fn name(self) -> string
+
+        class Tag[T]:
+            pub value: T
+
+            fn new(value: T):
+                self.value = value
+
+            pub fn name(self) -> string:
+                return 'tag'
+
+            pub fn named(self) -> Named:
+                return self
+
+        fn tag[T](value: T) -> Named:
+            return Tag[T](value)
+
+        class Factory:
+            pub items: list[Named] = []
+
+            pub fn make(self) -> Named:
+                self.items.append(Tag[int32](1))
+                return tag('x')
+
+        fn main() -> None:
+            print(Factory().make().name())
+            print(Tag[int32](2).named().name())
+        """
+    )
+    tokens = Lexer("protocol-methods.sl", source.splitlines()).tokenize()
+    analysis = SemanticAnalyzer(Parser(tokens).parse()).analyze()
+    llvm_module = binding.parse_assembly(CodeGenerator(analysis).generate())
+
+    llvm_module.verify()
+    witnesses = {value.name for value in llvm_module.global_variables if value.name.startswith("sigil.witness.")}
+    assert {name.split(".")[4] for name in witnesses} == {"int32", "string"}
