@@ -21,8 +21,15 @@ extern 'C' fn snprintf(buffer: ptr[byte], size: int64, format: string, ...) -> i
 extern 'C' fn malloc(size: int64) -> ptr[byte]
 extern 'C' fn free(pointer: ptr[byte]) -> None
 extern 'C' fn puts(text: ptr[byte]) -> int32
-extern 'C' fn getenv(name: string) -> ptr[byte]
-extern 'C' fn secure_getenv(name: string) -> cstring
+extern 'C' fn getenv(name: ptr[byte]) -> cstring
+
+# An import that returns a pointer cannot take a string, so the name goes in a C-owned buffer.
+fn env(name: string) -> cstring:
+    let buffer = malloc(64)
+    snprintf(buffer, 64, '%s', name)
+    let value = getenv(buffer)
+    free(buffer)
+    return value
 """
 
 
@@ -55,14 +62,14 @@ fn main() -> int32:
     puts(buffer)
     free(buffer)
     print(written)
-    print(getenv('SIGIL_FFI_SET').is_null())
-    print(getenv('SIGIL_FFI_UNSET').is_null())
-    let value = secure_getenv('SIGIL_FFI_SET')
+    print(env('SIGIL_FFI_SET').is_null())
+    print(env('SIGIL_FFI_UNSET').is_null())
+    let value = env('SIGIL_FFI_SET')
     if not value.is_null():
         print(string(value))
-    let first = getenv('SIGIL_FFI_SET')
-    print(first == getenv('SIGIL_FFI_SET'))
-    print(first != getenv('SIGIL_FFI_UNSET'))
+    let first = env('SIGIL_FFI_SET')
+    print(first == env('SIGIL_FFI_SET'))
+    print(first != env('SIGIL_FFI_UNSET'))
     return 0
 """,
         SIGIL_FFI_SET=b"ab\xe9",
@@ -75,15 +82,14 @@ def test_string_conversion_has_no_leaks(tmp_path: Path, monkeypatch: pytest.Monk
     monkeypatch.setenv("SIGIL_FFI_SET", "in hay")
     run_with_asan(
         tmp_path,
-        """extern 'C' fn strlen(text: string) -> int64
-extern 'C' fn getenv(name: string) -> cstring
-
+        LIBC
+        + """
 fn piece(index: int32) -> string:
     return `part {index}`
 
 fn main() -> int32:
     let total = strlen(`{piece(1)}{piece(2)}`) + strlen('static')
-    let found = getenv(`SIGIL_FFI_{'SET'}`)
+    let found = env(`SIGIL_FFI_{'SET'}`)
     print(string(found))
     for index in range(3):
         print(strlen(piece(index)))
@@ -98,13 +104,32 @@ fn main() -> int32:
     ("statement", "message"),
     [
         ("print(strlen('a\\0b'))", "string passed to C contains a NUL byte"),
-        ("print(string(secure_getenv('SIGIL_FFI_UNSET')))", "cannot convert a null cstring to string"),
+        ("print(string(env('SIGIL_FFI_UNSET')))", "cannot convert a null cstring to string"),
     ],
 )
 def test_boundary_conversions_trap(tmp_path: Path, statement: str, message: str) -> None:
     result = run(tmp_path, LIBC + f"\nfn main() -> int32:\n    {statement}\n    return 0\n")
     assert result.returncode != 0
     assert message in result.stderr
+
+
+def test_c_function_that_keeps_its_argument_gets_a_c_owned_buffer(tmp_path: Path) -> None:
+    # putenv keeps the pointer, so a temporary C string from a string argument would dangle.
+    result = run(
+        tmp_path,
+        LIBC
+        + """extern 'C' fn putenv(text: ptr[byte]) -> int32
+
+fn main() -> int32:
+    let setting = malloc(32)
+    snprintf(setting, 32, '%s=%d', 'SIGIL_FFI_KEPT', 42)
+    print(putenv(setting))
+    print(string(env('SIGIL_FFI_KEPT')))
+    return 0
+""",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "0\n42\n"
 
 
 def test_unused_import_needs_no_c_function(tmp_path: Path) -> None:

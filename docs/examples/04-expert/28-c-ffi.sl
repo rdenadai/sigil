@@ -5,8 +5,10 @@
 extern 'C' fn strlen(text: string) -> int64
 extern 'C' fn abs(value: int32) -> int32
 
-# A returned `cstring` is borrowed from C and may be null.
-extern 'C' fn getenv(name: string) -> cstring
+# A returned `cstring` is borrowed from C and may be null. An import that
+# returns a pointer cannot take a `string`: the pointer could point into the
+# temporary copy, which is freed when the call returns.
+extern 'C' fn getenv(name: ptr[byte]) -> cstring
 
 # `ptr[T]` is an opaque C pointer: pass it, compare it, check it for null.
 extern 'C' fn malloc(size: int64) -> ptr[byte]
@@ -22,6 +24,14 @@ extern 'C' fn snprintf(buffer: ptr[byte], size: int64, format: string, ...) -> i
 extern 'C' fn scaled_sum(left: int32, right: int32) -> int64:
     return int64(left + right) * 10
 
+# Copy a name into a buffer that C owns, look it up, then free the buffer.
+fn env(name: string) -> cstring:
+    let buffer = malloc(64)
+    snprintf(buffer, 64, '%s', name)
+    let value = getenv(buffer)
+    free(buffer)
+    return value
+
 fn main() -> int32:
     print(strlen('Sigil'))
     print(abs(-42))
@@ -34,8 +44,8 @@ fn main() -> int32:
     free(buffer)
     print(written)
 
-    print(getenv('SIGIL_EXAMPLE_UNSET').is_null())
-    let path = getenv('PATH')
+    print(env('SIGIL_EXAMPLE_UNSET').is_null())
+    let path = env('PATH')
     if not path.is_null():
         # string(...) copies the C bytes into a Sigil string.
         print(len(string(path)) > 0)

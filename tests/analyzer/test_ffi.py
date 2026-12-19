@@ -13,8 +13,9 @@ from conftest import find_all
 
 LIBC = """extern 'C' fn strlen(text: string) -> int64
 extern 'C' fn printf(format: string, ...) -> int32
-extern 'C' fn getenv(name: string) -> ptr[byte]
-extern 'C' fn secure_getenv(name: string) -> cstring
+extern 'C' fn getenv(name: cstring) -> ptr[byte]
+extern 'C' fn secure_getenv(name: cstring) -> cstring
+extern 'C' fn env_name() -> cstring
 """
 
 
@@ -56,7 +57,7 @@ def test_variadic_call_types_the_extra_arguments() -> None:
     ast, result = analyze(
         LIBC
         + "fn main() -> int32:\n"
-        + "    let home = getenv('HOME')\n"
+        + "    let home = getenv(env_name())\n"
         + "    return printf('%d %ld %f %s %p\\n', 1, int64(2), 1.5, 'x', home)\n"
     )
     call = next(node for node in find_all(ast, ASTType.CALL_EXPRESSION) if node.value == "printf")
@@ -74,9 +75,9 @@ def test_pointers_compare_null_check_and_convert() -> None:
     ast, result = analyze(
         LIBC
         + "fn main() -> int32:\n"
-        + "    let first = getenv('HOME')\n"
-        + "    let same: bool = first == getenv('HOME')\n"
-        + "    let text = secure_getenv('HOME')\n"
+        + "    let first = getenv(env_name())\n"
+        + "    let same: bool = first == getenv(env_name())\n"
+        + "    let text = secure_getenv(env_name())\n"
         + "    if not text.is_null():\n"
         + "        print(string(text))\n"
         + "    if first.is_null() or same:\n"
@@ -207,10 +208,10 @@ def test_variadic_extern_cannot_be_a_value() -> None:
 @pytest.mark.parametrize(
     "statement",
     [
-        "let items = [getenv('A')]",
+        "let items = [getenv(env_name())]",
         "let maybe: Option[ptr[byte]] = None",
-        "let pair = (getenv('A'), 1)",
-        "let names = {1: secure_getenv('A')}",
+        "let pair = (getenv(env_name()), 1)",
+        "let names = {1: secure_getenv(env_name())}",
     ],
 )
 def test_pointers_cannot_be_stored_in_containers(statement: str) -> None:
@@ -223,7 +224,7 @@ def test_pointers_cannot_be_fields() -> None:
 
 def test_cstring_cannot_be_printed_without_conversion() -> None:
     with pytest.raises(ExceptionGroup):
-        analyze(LIBC + "fn main() -> int32:\n    print(secure_getenv('A'))\n    return 0\n")
+        analyze(LIBC + "fn main() -> int32:\n    print(secure_getenv(env_name()))\n    return 0\n")
 
 
 def analyze_modules(tmp_path, library: str, entry_source: str):
@@ -270,3 +271,28 @@ def test_modules_may_repeat_an_identical_extern(tmp_path) -> None:
         "extern 'C' fn strlen(text: string) -> int64\n",
         "import clib\nextern 'C' fn strlen(text: string) -> int64\n\nfn main() -> int32:\n    return 0\n",
     )
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "extern 'C' fn strchr(text: string, c: int32) -> cstring\n",
+        "extern 'C' fn strstr(text: string, part: cstring) -> ptr[byte]\n",
+    ],
+)
+def test_import_cannot_return_a_pointer_into_its_string_argument(source: str) -> None:
+    assert_error(source, "E0333", "temporary C string freed after the call")
+    assert_error(source, "E0333", "Pass a C-owned buffer")
+
+
+def test_variadic_call_returning_a_pointer_takes_no_string() -> None:
+    source = (
+        "extern 'C' fn pick(count: int32, ...) -> cstring\n"
+        "fn main() -> int32:\n    let found = pick(1, 'text')\n    return 0\n"
+    )
+    assert_error(source, "E0334", "returns cstring")
+
+
+def test_import_that_keeps_its_string_argument_is_accepted() -> None:
+    # The compiler cannot see that putenv keeps the pointer; the pitfall is documented instead.
+    analyze("extern 'C' fn putenv(text: string) -> int32\nfn main() -> int32:\n    return putenv('A=1')\n")

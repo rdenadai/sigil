@@ -75,10 +75,11 @@ def test_variadic_call_passes_promoted_extra_arguments() -> None:
 def test_pointer_null_check_and_cstring_conversion() -> None:
     ir_text = _generate(
         """
-        extern 'C' fn getenv(name: string) -> cstring
+        extern 'C' fn getenv(name: cstring) -> cstring
+        extern 'C' fn env_name() -> cstring
 
         fn main() -> int32:
-            let value = getenv('HOME')
+            let value = getenv(env_name())
             if not value.is_null():
                 print(string(value))
             return 0

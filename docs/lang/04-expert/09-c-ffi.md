@@ -62,14 +62,25 @@ A `cstring` is a C string that Sigil borrows. It may be null. Copy it into a
 Sigil string with `string(...)`:
 
 ```sigil
-extern 'C' fn getenv(name: string) -> cstring
+extern 'C' fn malloc(size: int64) -> ptr[byte]
+extern 'C' fn free(memory: ptr[byte]) -> None
+extern 'C' fn snprintf(buffer: ptr[byte], size: int64, format: string, ...) -> int32
+extern 'C' fn getenv(name: ptr[byte]) -> cstring
 
 fn main() -> int32:
-    let path = getenv('PATH')
+    let name = malloc(16)
+    snprintf(name, 16, '%s', 'PATH')
+    let path = getenv(name)
+    free(name)
     if not path.is_null():
         print(len(string(path)) > 0)
     return 0
 ```
+
+A C function that returns a pointer cannot take a `string` argument.
+Functions such as `strchr` return a pointer into their argument, and the
+temporary copy of a `string` is freed when the call returns. Pass a buffer
+that C owns instead, as `getenv` does above.
 
 Invalid UTF-8 becomes the replacement character, as with `input()`.
 Converting a null `cstring` stops the program. Sigil never frees C memory:
@@ -77,6 +88,15 @@ call the C function that owns it.
 
 Keep C pointers in locals, globals, parameters, and closures. A list, map,
 `Option`, tuple, or record field cannot hold one.
+
+### Pitfalls
+
+The compiler cannot see what C does with a pointer after the call. A
+function that keeps its argument, such as `putenv`, must receive memory that
+C owns, like the `malloc` buffer above, and that memory must stay allocated.
+A `string` argument would dangle: its copy is freed when the call returns.
+A borrowed `cstring` can also change or be freed by later C calls, so copy it
+with `string(...)` while it is valid.
 
 ## Call a Variadic Function
 

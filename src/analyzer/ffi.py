@@ -161,6 +161,16 @@ class ForeignFunctionAnalyzerMixin:
                 code="E0333",
                 help="Return a C scalar, ptr[T], cstring or None; convert a cstring with string(...)",
             )
+        if not export and STRING in signature.parameters and is_c_pointer(signature.returns):
+            # The temporary C string is freed when the call returns, so a pointer into it would dangle.
+            self._raise_error(
+                f"extern '{declaration.name}' takes a string and returns {signature.returns}, "
+                "which may point into the temporary C string freed after the call",
+                node,
+                TypeMismatchError,
+                code="E0333",
+                help="Pass a C-owned buffer, a ptr[byte] or cstring that C allocated, instead of string",
+            )
         if export and signature.effects:
             self._raise_error(f"C export '{declaration.name}' must be effect-pure", node, code="E0336")
         if not export and signature.effects - {"Blocking"}:
@@ -206,6 +216,14 @@ class ForeignFunctionAnalyzerMixin:
                     TypeMismatchError,
                     code="E0334",
                     help="Pass int32, int64, float64, ptr[T], cstring or string; convert others, as in int32(value)",
+                )
+            if argument_type == STRING and is_c_pointer(signature.returns):
+                self._raise_error(
+                    f"A string argument cannot be passed to a variadic C call that returns {signature.returns}",
+                    argument,
+                    TypeMismatchError,
+                    code="E0334",
+                    help="The result may point into the temporary C string; pass a C-owned buffer instead",
                 )
             extras.append(argument_type)
         return replace(
