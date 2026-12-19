@@ -107,7 +107,7 @@ def _example_graph(path: Path):
     # A project example resolves imports from its sigil.toml folder and its path dependencies.
     project = find_project(path)
     root = project.root if project is not None else None
-    packages = load_packages(path.resolve(), root, path.read_text(encoding="utf-8"))
+    packages = load_packages(path.resolve(), project, path.read_text(encoding="utf-8"))
     return load_module_graph(path, _parse_example(path), root=root, packages=packages)
 
 

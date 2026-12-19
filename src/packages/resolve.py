@@ -15,7 +15,7 @@ from pathlib import Path
 
 from src.packages.git import GitError, GitFetcher, cached_tree
 from src.packages.lock import LockEntry
-from src.packages.manifest import MANIFEST_FILE, read_manifest
+from src.packages.manifest import PROJECT_FILE, read_manifest
 from src.packages.model import CONFLICT, INVALID, NOT_FETCHED, Dependency, Manifest, Package, PackageError, Resolution
 from src.packages.version import Version, format_version, parse_version, tag_version
 
@@ -127,7 +127,7 @@ class _Resolver:
 
     def _select_path(self, dependency: Dependency, origin: _Origin) -> tuple[Package, Manifest, _Origin]:
         source, folder = self._path_source(dependency, origin)
-        display = os.path.relpath(folder / MANIFEST_FILE, self.base)
+        display = os.path.relpath(folder / PROJECT_FILE, self.base)
         if not folder.is_dir():
             raise self._fail(
                 f"path dependency '{dependency.name}' not found at '{source[5:]}'", dependency, origin, INVALID
@@ -137,7 +137,7 @@ class _Resolver:
         return package, manifest, _Origin(display, folder)
 
     def _package_manifest(self, folder: Path, display: str, dependency: Dependency, origin: _Origin) -> Manifest:
-        manifest = read_manifest(folder / MANIFEST_FILE, display)
+        manifest = read_manifest(folder / PROJECT_FILE, display)
         if manifest.name != dependency.name:
             raise self._fail(
                 f"dependency '{dependency.name}' names the package '{manifest.name}'; the key must match",
@@ -176,7 +176,7 @@ class _Resolver:
             hint = f"package '{dependency.name}' is not fetched; {FETCH_HINT}"
             text = format_version(version) if version else None
             return Package(dependency.name, text, source, checksum, None, (), hint), None, None
-        display = f"<{dependency.name}>/{MANIFEST_FILE}"
+        display = f"<{dependency.name}>/{PROJECT_FILE}"
         manifest = self._package_manifest(folder, display, dependency, origin)
         if version is None and manifest.version is not None:
             version = parse_version(manifest.version)

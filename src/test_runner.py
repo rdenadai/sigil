@@ -104,7 +104,7 @@ def _build(path: Path, base: Path, build_dir_arg: Path, *, optimize: bool, link:
             entry_size=len(source_bytes),
             root=root,
             entry_filename=display,
-            packages=load_packages(source_path, root, source),
+            packages=load_packages(source_path, project, source),
         )
         analyses = analyze_module_graph(graph)
     except* (SemanticError, TypeMismatchError, ParserError, SyntaxError) as group:

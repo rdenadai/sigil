@@ -375,7 +375,7 @@ def run_pipeline(args: Namespace) -> int:
         try:
             project = find_project(source_path)
             root = project.root if project is not None else None
-            packages = load_packages(source_path, root, source_code)
+            packages = load_packages(source_path, project, source_code)
             module_graph = load_module_graph(
                 source_path, ast, MAX_INPUT_BYTES, entry_size=size, root=root, packages=packages
             )

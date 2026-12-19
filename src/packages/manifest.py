@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 from src.packages.model import Dependency, Manifest, PackageError
 from src.packages.version import VersionRange, parse_range
 
-MANIFEST_FILE = "sigil.toml"
+PROJECT_FILE = "sigil.toml"
 _IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _SECTION = re.compile(r"\s*\[\s*([^\]]*?)\s*\]\s*(#.*)?$")
 _KEY = re.compile(r"""\s*(["']?)([A-Za-z0-9_-]+)\1\s*=""")
@@ -24,7 +24,11 @@ SCRIPT_END = "# ///"
 
 
 def read_manifest(path: Path, display: str) -> Manifest:
-    """Read the manifest of a package folder; it must be a regular file, not a symlink."""
+    """Read the manifest of a path or git package; it must be a regular file, not a symlink.
+
+    Unlike project discovery, which skips a manifest that another user owns, a package folder named on purpose
+    is read whoever owns it.
+    """
     try:
         if not stat.S_ISREG(path.lstat().st_mode):
             raise PackageError(f"'{display}' is not a regular file", display)
@@ -41,7 +45,8 @@ def parse_manifest(text: str, display: str, *, script: bool = False, first_line:
     try:
         data = tomllib.loads(text)
     except tomllib.TOMLDecodeError as error:
-        raise PackageError(f"cannot read dependencies: {error}", display) from None
+        what = "script block" if script else "project file"
+        raise PackageError(f"cannot read {what}: {error}", display) from None
     name = version = None
     if not script:
         package = data.get("package")

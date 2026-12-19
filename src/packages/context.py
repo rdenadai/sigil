@@ -6,12 +6,16 @@ import sys
 from collections.abc import Collection
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from src.packages.git import GitFetcher
 from src.packages.lock import LOCK_FILE, read_lock, render_lock, write_lock
-from src.packages.manifest import MANIFEST_FILE, SCRIPT_START, parse_manifest, read_manifest, script_block
+from src.packages.manifest import SCRIPT_START, parse_manifest, script_block
 from src.packages.model import Manifest, PackageError, Resolution
 from src.packages.resolve import lock_entries, resolve
+
+if TYPE_CHECKING:
+    from src.cli.project import Project
 
 
 @dataclass(frozen=True, slots=True)
@@ -27,18 +31,18 @@ class DependencyContext:
         return self.lock_path.name
 
 
-def context_for(entry: Path, project_root: Path | None, source: str | None) -> DependencyContext | None:
+def context_for(entry: Path, project: Project | None, source: str | None) -> DependencyContext | None:
     """Return the dependency context of `entry`: its project, else a `# /// sigil` block in `source`, else None."""
     block = script_block(source, entry.name) if source is not None else None
-    if project_root is not None:
+    if project is not None:
         if block is not None:
             raise PackageError(
                 f"a file in a project cannot have a '{SCRIPT_START}' block; declare dependencies in sigil.toml",
                 entry.name,
                 line=block[1] - 1,
             )
-        manifest = read_manifest(project_root / MANIFEST_FILE, MANIFEST_FILE)
-        return DependencyContext(project_root, manifest, project_root / LOCK_FILE)
+        assert project.manifest is not None
+        return DependencyContext(project.root, project.manifest, project.root / LOCK_FILE)
     if block is None:
         return None
     text, first_line = block
@@ -47,9 +51,9 @@ def context_for(entry: Path, project_root: Path | None, source: str | None) -> D
     return DependencyContext(folder, manifest, folder / f"{entry.name}.lock")
 
 
-def load_packages(entry: Path, project_root: Path | None, source: str) -> Resolution | None:
+def load_packages(entry: Path, project: Project | None, source: str) -> Resolution | None:
     """Resolve the packages of `entry` from the lock file and the cache only: no network, no writes."""
-    context = context_for(entry, project_root, source)
+    context = context_for(entry, project, source)
     if context is None or not context.manifest.dependencies:
         return None
     lock = read_lock(context.lock_path, context.lock_display)

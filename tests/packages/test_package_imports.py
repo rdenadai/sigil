@@ -150,7 +150,7 @@ def test_dependency_key_must_match_package_name(tmp_path: Path, capsys: pytest.C
     [diagnostic] = check(entry, capsys)
     assert diagnostic["code"] == "E0343"
     assert diagnostic["message"] == "dependency 'hello' names the package 'greet'; the key must match"
-    assert (diagnostic["file"], diagnostic["line"]) == ("sigil.toml", 6)
+    assert (diagnostic["file"], diagnostic["line"]) == (str(tmp_path / "app/sigil.toml"), 6)
 
 
 def test_missing_path_dependency(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -203,3 +203,21 @@ def test_unparsable_git_url_is_a_diagnostic(tmp_path: Path, capsys: pytest.Captu
     [diagnostic] = check(entry, capsys)
     assert diagnostic["code"] == "E0343"
     assert diagnostic["message"] == "dependency 'greet': invalid git URL 'ssh://[-o]/r'"
+
+
+def test_project_manifest_is_read_once(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entry = project(tmp_path, 'greet = { path = "../greet" }\n', USE_GREET)
+    manifest = tmp_path / "app/sigil.toml"
+    reads: list[Path] = []
+    read_bytes = Path.read_bytes
+
+    def counting(path: Path) -> bytes:
+        if path == manifest:
+            reads.append(path)
+        return read_bytes(path)
+
+    monkeypatch.setattr(Path, "read_bytes", counting)
+    assert check(entry, capsys) == []
+    assert len(reads) == 1

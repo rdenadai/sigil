@@ -3,16 +3,13 @@
 from __future__ import annotations
 
 import os
-import re
 import stat
-import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from src.module_graph import ModuleGraphError
-
-PROJECT_FILE = "sigil.toml"
-_IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+from src.packages.manifest import PROJECT_FILE, parse_manifest
+from src.packages.model import Manifest
 
 
 @dataclass(frozen=True, slots=True)
@@ -20,12 +17,13 @@ class Project:
     root: Path
     name: str
     version: str | None
+    manifest: Manifest | None = field(default=None, compare=False, repr=False)
 
 
 def find_project(target: Path) -> Project | None:
     """Return the project of the nearest `sigil.toml` at or above `target`, or None outside a project.
 
-    Only `[package] name` and `version` are read; other sections are ignored. Like git's safe.directory, a
+    `[package]` and `[dependencies]` are read; other sections are ignored. Like git's safe.directory, a
     manifest that another user owns (say, one planted in a shared /tmp) or that cannot be read is skipped, so it
     can neither take over the module root nor fail every check.
     """
@@ -48,18 +46,12 @@ def find_project(target: Path) -> Project | None:
         except OSError:
             continue
         try:
-            package = tomllib.loads(contents.decode("utf-8")).get("package")
-        except (UnicodeError, tomllib.TOMLDecodeError) as error:
+            text = contents.decode("utf-8")
+        except UnicodeError as error:
             raise ModuleGraphError(f"cannot read project file: {error}", str(manifest)) from None
-        if not isinstance(package, dict):
-            package = {}
-        name = package.get("name")
-        if not isinstance(name, str) or not _IDENTIFIER.fullmatch(name):
-            raise ModuleGraphError("[package] name must be an identifier", str(manifest))
-        version = package.get("version")
-        if version is not None and not isinstance(version, str):
-            raise ModuleGraphError("[package] version must be a string", str(manifest))
-        return Project(folder.resolve(), name, version)
+        parsed = parse_manifest(text, str(manifest))
+        assert parsed.name is not None
+        return Project(folder.resolve(), parsed.name, parsed.version, parsed)
     return None
 
 

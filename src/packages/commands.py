@@ -13,7 +13,7 @@ from src.cli.project import find_project
 from src.module_graph import ModuleGraphError
 from src.packages.context import DependencyContext, context_for, sync
 from src.packages.lock import replace_text
-from src.packages.manifest import MANIFEST_FILE, edit_dependency, parse_manifest, toml_string
+from src.packages.manifest import PROJECT_FILE, edit_dependency, parse_manifest, toml_string
 from src.packages.model import Resolution
 
 PACKAGE_COMMANDS = ("fetch", "add", "remove", "update", "tree")
@@ -51,7 +51,7 @@ def run_package_command(args: Namespace) -> int:
             return _edit(args)
         context = _context(args.target)
         if context is None:
-            print(f"Error: no {MANIFEST_FILE} or '# /// sigil' script block at '{args.target}'", file=sys.stderr)
+            print(f"Error: no {PROJECT_FILE} or '# /// sigil' script block at '{args.target}'", file=sys.stderr)
             return 1
         refresh: Collection[str] | None = ()
         if args.command == "update":
@@ -82,7 +82,7 @@ def prepare(target: Path) -> int:
 def _context(target: Path) -> DependencyContext | None:
     project = find_project(target)
     if project is not None:
-        return context_for(target, project.root, None)
+        return context_for(target, project, None)
     if target.suffix.lower() == ".sl" and target.is_file() and not target.is_symlink():
         source = target.read_bytes().decode("utf-8", errors="replace")
         return context_for(target.absolute(), None, source)
@@ -92,9 +92,9 @@ def _context(target: Path) -> DependencyContext | None:
 def _edit(args: Namespace) -> int:
     project = find_project(Path.cwd())
     if project is None:
-        print(f"Error: no {MANIFEST_FILE} in this folder or above", file=sys.stderr)
+        print(f"Error: no {PROJECT_FILE} in this folder or above", file=sys.stderr)
         return 1
-    manifest_path = project.root / MANIFEST_FILE
+    manifest_path = project.root / PROJECT_FILE
     original = manifest_path.read_bytes().decode("utf-8")
     value = None if args.command == "remove" else _inline_table(args, project.root)
     try:
@@ -102,13 +102,13 @@ def _edit(args: Namespace) -> int:
     except ValueError as error:
         print(f"Error: {error}", file=sys.stderr)
         return 1
-    declared = {dependency.name for dependency in parse_manifest(edited, MANIFEST_FILE).dependencies}
+    declared = {dependency.name for dependency in parse_manifest(edited, PROJECT_FILE).dependencies}
     if (args.name in declared) != (value is not None):
-        print(f"Error: cannot edit {MANIFEST_FILE}; edit it by hand", file=sys.stderr)
+        print(f"Error: cannot edit {PROJECT_FILE}; edit it by hand", file=sys.stderr)
         return 1
     replace_text(manifest_path, edited)
     try:
-        context = context_for(manifest_path, project.root, None)
+        context = _context(manifest_path)
         assert context is not None
         sync(context)
     except BaseException:
