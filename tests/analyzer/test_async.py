@@ -520,6 +520,17 @@ def test_generic_record_holding_a_task_cannot_become_a_protocol_value() -> None:
     assert messages(source.replace("item: fetch(1)", "item: 1")) == []
 
 
+@pytest.mark.parametrize("arguments", ["Box { name: 'a', item: fetch(1) }, b", "b, Box { name: 'a', item: fetch(1) }"])
+def test_every_deferred_task_conversion_of_one_node_is_checked(arguments: str) -> None:
+    source = PRELUDE + (
+        "protocol Named:\n    name: string\n\n"
+        "record Box[T]:\n    name: string\n    item: T\n\n"
+        "fn both[T, U](x: Box[T], y: Box[U]) -> list[Named]:\n    return [x, y]\n\n"
+        f"async fn main() -> None:\n    let b = Box {{ name: 'b', item: 1 }}\n    let n = both({arguments})\n"
+    )
+    assert "Record 'Box[Task[int32]]' holds a Task, so it cannot become a value of protocol 'Named'" in messages(source)
+
+
 def test_optional_task_is_tested_against_none_not_as_a_task() -> None:
     source = PRELUDE + "async fn main() -> None:\n    let o: Option[Task[int32]] = fetch(1)\n"
     assert messages(source + "    print(o is None)\n") == []
