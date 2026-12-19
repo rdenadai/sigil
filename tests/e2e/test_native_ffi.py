@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -14,10 +15,16 @@ from pathlib import Path
 import pytest
 
 from src.analyzer.c_symbols import RUNTIME_C_SYMBOLS
-from src.main import async_runtime_inputs, runtime_inputs
+from src.cli.toolchain import archive_command
+from src.main import async_runtime_inputs, c_compiler, runtime_inputs
 from tests.e2e.native_harness import E2E_SKIP, compile_program, run_program, run_with_asan
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
+needs_ar = pytest.mark.skipif(shutil.which("ar") is None, reason="ar is not installed")
+# --emit=staticlib runs ar, libtool or lib.exe, whichever the toolchain uses.
+needs_archiver = pytest.mark.skipif(
+    shutil.which(archive_command(c_compiler(), [], "library")[0]) is None, reason="the archiver is not installed"
+)
 
 LIBC = """extern 'C' fn strlen(text: string) -> int64
 extern 'C' fn abs(value: int32) -> int32
@@ -161,6 +168,7 @@ def test_extern_from_another_module(tmp_path: Path) -> None:
     assert result.stdout == "7\n1 module\n2 import\n"
 
 
+@needs_ar
 def test_c_library_linked_with_link_flags(tmp_path: Path) -> None:
     library = tmp_path / "lib"
     library.mkdir()
@@ -227,6 +235,7 @@ int main(void) {
 """
 
 
+@needs_archiver
 def test_exports_link_into_a_c_program(tmp_path: Path) -> None:
     library = tmp_path / "mathlib.sl"
     library.write_text(EXPORTS)
@@ -251,6 +260,7 @@ def test_exports_link_into_a_c_program(tmp_path: Path) -> None:
     assert driver.stdout == "105\n1 0\n197.0\nhello from sigil\n"
 
 
+@needs_archiver
 def test_two_sigil_libraries_link_into_one_c_program(tmp_path: Path) -> None:
     # Both libraries define a helper, a global and the same module initializers; only exports stay external.
     build = tmp_path / "build"
