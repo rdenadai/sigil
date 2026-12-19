@@ -114,6 +114,10 @@ def _build(path: Path, base: Path, build_dir_arg: Path, *, optimize: bool, link:
     except (CodegenError, RuntimeError) as error:
         print(f"Error: LLVM code generation failed: {error}", file=sys.stderr)
         return None
+    except Exception as error:
+        # Any other exception is a compiler bug: report it as a diagnostic, not a traceback.
+        print(f"Error: internal compiler error in code generation: {error!r}", file=sys.stderr)
+        return None
     build_dir = build_dir_arg if build_dir_arg.is_absolute() else source_dir / build_dir_arg
     if build_dir.is_symlink():
         print(f"Error: refusing to operate on symlinked build dir '{build_dir}'.", file=sys.stderr)

@@ -739,6 +739,21 @@ def test_check_text_format_prints_errors_on_stderr(
     assert "Error: " in captured.err
 
 
+def test_internal_codegen_error_is_reported_without_traceback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def crash(*_: object) -> str:
+        raise AssertionError("void element")
+
+    monkeypatch.setattr(main_module, "compile_module_graph", crash)
+    source = write_program(tmp_path / "main.sl")
+
+    assert run_main(monkeypatch, str(source), "--build-dir", str(tmp_path / "build")) == 1
+    err = capsys.readouterr().err
+    assert "internal compiler error in code generation: AssertionError('void element')" in err
+    assert "Traceback" not in err
+
+
 def test_check_text_format_clean_program_is_quiet(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

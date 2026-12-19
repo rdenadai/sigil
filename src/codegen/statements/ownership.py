@@ -119,6 +119,9 @@ class OwnershipCodegenMixin:
         ]
 
     def _entry_alloca(self, llvm_type, name: str, *, zero_initialize: bool = True):
+        if isinstance(llvm_type, ir.VoidType):
+            # None values have no LLVM type; their slots hold the one-byte placeholder.
+            llvm_type = ir.IntType(8)
         current_block = self._builder.block
         entry = self._builder.function.entry_basic_block
         builder = ir.IRBuilder(entry)
