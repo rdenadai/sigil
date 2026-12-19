@@ -900,7 +900,7 @@ def test_module_link_error_is_reported_without_traceback(
     source = tmp_path / "main.sl"
     source.write_text("fn main() -> None:\n    return None\n", encoding="utf-8")
 
-    def fail_linking(*_: object) -> str:
+    def fail_linking(*_: object, **__: object) -> str:
         raise RuntimeError("invalid linked module")
 
     monkeypatch.setattr(main_module, "compile_module_graph", fail_linking)

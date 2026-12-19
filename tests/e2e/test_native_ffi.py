@@ -1,0 +1,338 @@
+"""C foreign function calls, C libraries, and Sigil exports linked into C programs.
+
+Coverage program: docs/examples/04-expert/28-c-ffi.sl
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from src.analyzer.c_symbols import RUNTIME_C_SYMBOLS
+from src.cli.toolchain import archive_command
+from src.main import async_runtime_inputs, c_compiler, event_loop_inputs, runtime_inputs
+from tests.e2e.native_harness import E2E_SKIP, compile_program, run_program, run_with_asan
+
+pytestmark = [pytest.mark.e2e, E2E_SKIP]
+needs_ar = pytest.mark.skipif(shutil.which("ar") is None, reason="ar is not installed")
+# --emit=staticlib runs ar, libtool or lib.exe, whichever the toolchain uses.
+needs_archiver = pytest.mark.skipif(
+    shutil.which(archive_command(c_compiler(), [], "library")[0]) is None, reason="the archiver is not installed"
+)
+
+LIBC = """extern 'C' fn strlen(text: string) -> int64
+extern 'C' fn abs(value: int32) -> int32
+extern 'C' fn snprintf(buffer: ptr[byte], size: int64, format: string, ...) -> int32
+extern 'C' fn malloc(size: int64) -> ptr[byte]
+extern 'C' fn free(pointer: ptr[byte]) -> None
+extern 'C' fn puts(text: ptr[byte]) -> int32
+extern 'C' fn getenv(name: ptr[byte]) -> cstring
+
+# An import that returns a pointer cannot take a string, so the name goes in a C-owned buffer.
+fn env(name: string) -> cstring:
+    let buffer = malloc(64)
+    snprintf(buffer, 64, '%s', name)
+    let value = getenv(buffer)
+    free(buffer)
+    return value
+"""
+
+
+def run(tmp_path: Path, source: str, **environment: bytes) -> subprocess.CompletedProcess[str]:
+    result = run_program(tmp_path, source, capture_native_output=True)
+    if result.returncode != 0 or not environment:
+        return result
+    return subprocess.run(
+        [str(tmp_path / "build/program")],
+        capture_output=True,
+        text=True,
+        env={**os.environb, **{name.encode(): value for name, value in environment.items()}},
+        check=False,
+        timeout=30,
+    )
+
+
+def test_libc_calls(tmp_path: Path) -> None:
+    result = run(
+        tmp_path,
+        LIBC
+        + """
+fn main() -> int32:
+    print(strlen('héllo'))
+    print(abs(-42))
+    let measure = strlen
+    print(measure('abc'))
+    let buffer = malloc(64)
+    let written = snprintf(buffer, 64, '%d|%ld|%.2f|%s|%s', -7, int64(5000000000), 1.5, 'text', 'é')
+    puts(buffer)
+    free(buffer)
+    print(written)
+    print(env('SIGIL_FFI_SET').is_null())
+    print(env('SIGIL_FFI_UNSET').is_null())
+    let value = env('SIGIL_FFI_SET')
+    if not value.is_null():
+        print(string(value))
+    let first = env('SIGIL_FFI_SET')
+    print(first == env('SIGIL_FFI_SET'))
+    print(first != env('SIGIL_FFI_UNSET'))
+    return 0
+""",
+        SIGIL_FFI_SET=b"ab\xe9",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "6\n42\n3\n-7|5000000000|1.50|text|é\n26\nfalse\ntrue\nab�\ntrue\ntrue\n"
+
+
+def test_string_conversion_has_no_leaks(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SIGIL_FFI_SET", "in hay")
+    run_with_asan(
+        tmp_path,
+        LIBC
+        + """
+fn piece(index: int32) -> string:
+    return `part {index}`
+
+fn main() -> int32:
+    let total = strlen(`{piece(1)}{piece(2)}`) + strlen('static')
+    let found = env(`SIGIL_FFI_{'SET'}`)
+    print(string(found))
+    for index in range(3):
+        print(strlen(piece(index)))
+    print(total)
+    return 0
+""",
+        "in hay\n6\n6\n6\n18\n",
+    )
+
+
+@pytest.mark.parametrize(
+    ("statement", "message"),
+    [
+        ("print(strlen('a\\0b'))", "string passed to C contains a NUL byte"),
+        ("print(string(env('SIGIL_FFI_UNSET')))", "cannot convert a null cstring to string"),
+    ],
+)
+def test_boundary_conversions_trap(tmp_path: Path, statement: str, message: str) -> None:
+    result = run(tmp_path, LIBC + f"\nfn main() -> int32:\n    {statement}\n    return 0\n")
+    assert result.returncode != 0
+    assert message in result.stderr
+
+
+def test_c_function_that_keeps_its_argument_gets_a_c_owned_buffer(tmp_path: Path) -> None:
+    # putenv keeps the pointer, so a temporary C string from a string argument would dangle.
+    result = run(
+        tmp_path,
+        LIBC
+        + """extern 'C' fn putenv(text: ptr[byte]) -> int32
+
+fn main() -> int32:
+    let setting = malloc(32)
+    snprintf(setting, 32, '%s=%d', 'SIGIL_FFI_KEPT', 42)
+    print(putenv(setting))
+    print(string(env('SIGIL_FFI_KEPT')))
+    return 0
+""",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "0\n42\n"
+
+
+def test_unused_import_needs_no_c_function(tmp_path: Path) -> None:
+    result = run(
+        tmp_path, "extern 'C' fn missing_c_function() -> int32\n\nfn main() -> int32:\n    print(1)\n    return 0\n"
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "1\n"
+
+
+def test_extern_from_another_module(tmp_path: Path) -> None:
+    (tmp_path / "clib.sl").write_text(
+        "module clib\nexport extern 'C' fn labs(value: int64) -> int64\n"
+        "export extern 'C' fn printf(format: string, ...) -> int32\n"
+    )
+    result = run(
+        tmp_path,
+        "import clib\nfrom clib import labs, printf\n\nfn main() -> int32:\n"
+        "    print(clib.labs(-3) + labs(-4))\n"
+        "    clib.printf('%d %s\\n', 1, 'module')\n"
+        "    printf('%d %s\\n', 2, 'import')\n"
+        "    return 0\n",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "7\n1 module\n2 import\n"
+
+
+@needs_ar
+def test_c_library_linked_with_link_flags(tmp_path: Path) -> None:
+    library = tmp_path / "lib"
+    library.mkdir()
+    (library / "counter.c").write_text(
+        "#include <stdint.h>\n#include <stdbool.h>\n"
+        "static int64_t total;\n"
+        "int64_t counter_add(int32_t value) { total += value; return total; }\n"
+        "bool counter_is_odd(int64_t value) { return value % 2 != 0; }\n"
+        "signed char counter_negate(signed char value) { return (signed char)-value; }\n"
+        "unsigned char counter_high(unsigned char value) { return (unsigned char)(value | 0x80); }\n"
+        "double counter_half(float value) { return value / 2.0; }\n"
+    )
+    subprocess.run(["cc", "-c", "counter.c", "-o", "counter.o"], cwd=library, check=True, timeout=60)
+    subprocess.run(["ar", "rcs", "libcounter.a", "counter.o"], cwd=library, check=True, timeout=60)
+    program = tmp_path / "program.sl"
+    program.write_text(
+        "extern 'C' fn counter_add(value: int32) -> int64\n"
+        "extern 'C' fn counter_is_odd(value: int64) -> bool\n"
+        "extern 'C' fn counter_negate(value: int8) -> int8\n"
+        "extern 'C' fn counter_high(value: byte) -> byte\n"
+        "extern 'C' fn counter_half(value: float32) -> float64\n\n"
+        "fn main() -> int32:\n"
+        "    counter_add(5)\n"
+        "    let total = counter_add(-2)\n"
+        "    print(total)\n"
+        "    print(counter_is_odd(total))\n"
+        "    print(counter_negate(int8(-100)))\n"
+        "    print(counter_high(byte(1)))\n"
+        "    print(counter_half(float32(3.0)))\n"
+        "    return 0\n"
+    )
+    result = compile_program(program, tmp_path / "build", "--link-lib=counter", f"--link-search={library}", "--run")
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "3\ntrue\n100\n129\n1.5\n"
+
+
+EXPORTS = """let offset: int32 = 100
+let label: string = 'sigil'
+
+extern 'C' fn add(left: int32, right: int32) -> int32:
+    return left + right + offset
+
+extern 'C' fn is_even(value: int64) -> bool:
+    return value % 2 == 0
+
+extern 'C' fn scale(value: float64, small: int8, wide: byte) -> float64:
+    return value * float64(small) + float64(wide)
+
+extern 'C' fn announce() -> None:
+    print(`hello from {label}`)
+"""
+
+DRIVER = """#include <stdio.h>
+#include "mathlib.h"
+
+int main(void) {
+    printf("%d\\n", add(2, 3));
+    printf("%d %d\\n", is_even(4), is_even(7));
+    printf("%.1f\\n", scale(1.5, -2, 200));
+    fflush(stdout);
+    announce();
+    return 0;
+}
+"""
+
+
+@needs_archiver
+def test_exports_link_into_a_c_program(tmp_path: Path) -> None:
+    library = tmp_path / "mathlib.sl"
+    library.write_text(EXPORTS)
+    build = tmp_path / "build"
+    result = compile_program(library, build, "--emit=staticlib", "--emit=header")
+    assert result.returncode == 0, result.stderr
+    header = (build / "mathlib.h").read_text()
+    assert "int32_t add(int32_t left, int32_t right);" in header
+    assert "bool is_even(int64_t value);" in header
+    assert "double scale(double value, int8_t small, uint8_t wide);" in header
+    assert "void announce(void);" in header
+    assert not (build / "mathlib").exists()
+    (tmp_path / "driver.c").write_text(DRIVER)
+    subprocess.run(
+        ["cc", f"-I{build}", "driver.c", str(build / "libmathlib.a"), "-lm", "-o", "driver"],
+        cwd=tmp_path,
+        check=True,
+        timeout=60,
+    )
+    driver = subprocess.run([str(tmp_path / "driver")], capture_output=True, text=True, check=False, timeout=30)
+    assert driver.returncode == 0, driver.stderr
+    assert driver.stdout == "105\n1 0\n197.0\nhello from sigil\n"
+
+
+@needs_archiver
+def test_two_sigil_libraries_link_into_one_c_program(tmp_path: Path) -> None:
+    # Both libraries define a helper, a global and the same module initializers; only exports stay external.
+    build = tmp_path / "build"
+    for name, operation in (("alpha", "+"), ("beta", "*")):
+        (tmp_path / f"{name}.sl").write_text(
+            f"let base: int32 = {len(name)}\n\n"
+            f"fn helper(value: int32) -> int32:\n    return value {operation} base\n\n"
+            f"extern 'C' fn {name}_apply(value: int32) -> int32:\n    return helper(value)\n"
+        )
+        result = compile_program(tmp_path / f"{name}.sl", build, "--emit=staticlib", "--emit=header")
+        assert result.returncode == 0, result.stderr
+    (tmp_path / "driver.c").write_text(
+        '#include <stdio.h>\n#include "alpha.h"\n#include "beta.h"\n'
+        'int main(void) { printf("%d %d\\n", alpha_apply(1), beta_apply(2)); return 0; }\n'
+    )
+    archives = [str(build / "libalpha.a"), str(build / "libbeta.a")]
+    linked = subprocess.run(
+        ["cc", f"-I{build}", "driver.c", *archives, "-lm", "-o", "driver"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert linked.returncode == 0, linked.stderr
+    driver = subprocess.run([str(tmp_path / "driver")], capture_output=True, text=True, check=False, timeout=30)
+    assert driver.stdout == "6 8\n"
+
+
+def test_header_compiles_as_strict_c(tmp_path: Path) -> None:
+    library = tmp_path / "words.sl"
+    library.write_text(
+        "extern 'C' fn scaled(long: int32, register: float32, default: bool, unsigned: ptr[ptr[int32]], "
+        "int32_t: cstring, small: int8, wide: byte) -> float64:\n    return 1.0\n\n"
+        "extern 'C' fn nothing() -> None:\n    return\n\n"
+        "extern 'C' fn echo(text: cstring) -> cstring:\n    return text\n"
+    )
+    build = tmp_path / "build"
+    result = compile_program(library, build, "--emit=header")
+    assert result.returncode == 0, result.stderr
+    (tmp_path / "use.c").write_text('#include "words.h"\nint main(void) { nothing(); return 0; }\n')
+    strict = ["-std=c11", "-Wall", "-Wextra", "-pedantic", "-Werror", "-fsyntax-only", f"-I{build}"]
+    compiled = subprocess.run(["cc", *strict, "use.c"], cwd=tmp_path, capture_output=True, text=True, timeout=60)
+    assert compiled.returncode == 0, compiled.stderr
+
+
+def test_exports_still_run_in_a_sigil_program(tmp_path: Path) -> None:
+    result = run(tmp_path, EXPORTS + "\nfn main() -> int32:\n    announce()\n    print(add(1, 1))\n    return 0\n")
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "hello from sigil\n102\n"
+
+
+def test_staticlib_rejects_main(tmp_path: Path) -> None:
+    program = tmp_path / "program.sl"
+    program.write_text("fn main() -> int32:\n    return 0\n")
+    result = compile_program(program, tmp_path / "build", "--emit=staticlib")
+    assert result.returncode == 1
+    assert "remove main" in result.stderr
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="symbol names differ on other platforms")
+def test_reserved_runtime_symbols_match_the_runtime(tmp_path: Path) -> None:
+    # Rebuild the runtime and list the C library symbols it needs; an export must not replace any of them.
+    sources = [*runtime_inputs(), *async_runtime_inputs(), *event_loop_inputs()]
+    compiled = subprocess.run(["cc", "-c", *sources], cwd=tmp_path, capture_output=True, text=True, timeout=120)
+    if compiled.returncode != 0:
+        pytest.skip(f"the async runtime needs libuv headers: {compiled.stderr[:200]}")
+    objects = sorted(str(path) for path in tmp_path.glob("*.o"))
+
+    def symbols(*flags: str) -> set[str]:
+        listing = subprocess.run(["nm", *flags, *objects], capture_output=True, text=True, check=True, timeout=60)
+        return {line.split()[-1] for line in listing.stdout.splitlines() if line.strip() and not line.endswith(":")}
+
+    undefined = symbols("-u") - symbols("--defined-only")
+    names = {re.sub(r"^__isoc\d+_", "", name) for name in undefined}
+    assert {name for name in names if not name.startswith("_")} == RUNTIME_C_SYMBOLS

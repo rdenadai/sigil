@@ -5,9 +5,10 @@ from __future__ import annotations
 from typing import Any
 
 from src.analyzer import SemanticAnalyzer
+from src.analyzer.ffi import c_symbol_conflicts
 from src.analyzer.schema import SemanticError, SemanticExceptionGroup, TypeMismatchError
 from src.analyzer.standard import standard_functions
-from src.analyzer.symbols import ClassSymbol, ModuleSymbol, RecordSymbol
+from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ModuleSymbol, RecordSymbol
 from src.analyzer.types import (
     ArrayType,
     ClassType,
@@ -58,6 +59,7 @@ def analyze_module_graph(graph: ModuleGraph) -> dict[str, Any]:
             numeric_literals=analyzer.exported_numeric_literals,
         )
     _validate_module_callable_defaults(analyzers)
+    _validate_c_symbols(analyzers)
     record_symbols = {
         symbol.codegen_name: symbol
         for analysis in analyses.values()
@@ -159,25 +161,76 @@ def _validate_module_callable_defaults(analyzers: list[tuple[str, SemanticAnalyz
         raise errors
 
 
-def compile_module_graph(graph: ModuleGraph, analyses: dict[str, Any], *, test_mode: bool = False) -> str:
-    """Return the linked LLVM IR; in test mode the root module's main runs one of its tests."""
+def _validate_c_symbols(analyzers: list[tuple[str, SemanticAnalyzer, ModuleUnit]]) -> None:
+    """Reject one C symbol declared differently by two modules; a module sees only its own declarations."""
+    owners: dict[int, ModuleUnit] = {}
+    symbols: list[FunctionSymbol] = []
+    for _, analyzer, unit in analyzers:
+        for symbol in analyzer.current_scope.symbols.values():
+            if isinstance(symbol, FunctionSymbol) and symbol.c_function is not None and id(symbol) not in owners:
+                owners[id(symbol)] = unit
+                symbols.append(symbol)
+    for symbol, message in c_symbol_conflicts(symbols):
+        token = symbol.declaration.token
+        errors = SemanticExceptionGroup(
+            "Semantic analysis errors occurred",
+            [SemanticError(message, line=token.line, column=token.column, code="E0335")],
+        )
+        attach_filename(errors, owners[id(symbol)].filename)
+        raise errors
+
+
+def c_exports(graph: ModuleGraph, analyses: dict[str, Any]) -> list[FunctionSymbol]:
+    """The `extern 'C'` exports of a program, module by module in initialization order."""
+    return [
+        symbol
+        for name in graph.initialization_order
+        for symbol in analyses[name]["symbols"].values()
+        if isinstance(symbol, FunctionSymbol) and symbol.c_function is not None and symbol.c_function.export
+    ]
+
+
+def compile_module_graph(
+    graph: ModuleGraph, analyses: dict[str, Any], *, test_mode: bool = False, library: bool = False
+) -> str:
+    """Return the linked LLVM IR; in test mode the root module's main runs one of its tests.
+
+    A library keeps only its C exports external, so two Sigil libraries link into one C program.
+    """
     from llvmlite import binding  # type: ignore[import-untyped]
 
     from src.codegen import CodeGenerator
 
     llvm_modules = []
+    exports = bool(c_exports(graph, analyses))
+    c_imports = {
+        symbol.codegen_name: symbol
+        for analysis in analyses.values()
+        for symbol in analysis["symbols"].values()
+        if isinstance(symbol, FunctionSymbol)
+        and symbol.codegen_name is not None
+        and symbol.c_function is not None
+        and not symbol.c_function.export
+    }
     for name in graph.initialization_order:
         generator = CodeGenerator(
             analyses[name],
             module_name=name,
             module_initializers=graph.initialization_order if name == graph.root_name else (),
             test_mode=test_mode and name == graph.root_name,
+            ffi_init=exports and name == graph.root_name,
+            c_imports=c_imports,
         )
         llvm_modules.append(binding.parse_assembly(generator.generate()))
     linked_module = llvm_modules[0]
     for dependency_module in llvm_modules[1:]:
         binding.link_modules(linked_module, dependency_module)
+    if library:
+        public = {symbol.c_function.symbol for symbol in c_exports(graph, analyses) if symbol.c_function is not None}
+        for value in [*linked_module.functions, *linked_module.global_variables]:
+            if not value.is_declaration and value.name not in public and not value.name.startswith("llvm."):
+                value.linkage = binding.Linkage.internal
     return str(linked_module)
 
 
-__all__ = ["analyze_module_graph", "compile_module_graph"]
+__all__ = ["analyze_module_graph", "c_exports", "compile_module_graph"]

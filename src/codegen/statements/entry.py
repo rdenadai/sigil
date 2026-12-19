@@ -5,6 +5,7 @@ from __future__ import annotations
 from llvmlite import ir
 
 from src.analyzer.symbols import module_initializer_name
+from src.codegen.ffi import FFI_INIT
 from src.analyzer.types import (
     ClassType,
     ResultType,
@@ -36,8 +37,8 @@ class EntryPointCodegenMixin:
         self._loop_targets = []
         self._is_constructor = False
         self._is_main = True
-        for module_name in self._module_initializers:
-            function_name = module_initializer_name(module_name)
+        # With C exports, the first export call or main runs the initializers; the other one skips them.
+        for function_name in [FFI_INIT] if self._ffi_init else map(module_initializer_name, self._module_initializers):
             initializer = self.module.globals.get(function_name)
             if not isinstance(initializer, ir.Function):
                 initializer = ir.Function(self.module, ir.FunctionType(ir.VoidType(), ()), name=function_name)

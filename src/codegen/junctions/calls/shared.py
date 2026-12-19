@@ -29,6 +29,7 @@ from src.analyzer.types import (
     TupleType,
 )
 from src.parser.schema import ASTNode, ASTType
+from src.codegen.ffi import compiler_c_function
 
 
 class JunctionCallSupportCodegenMixin:
@@ -110,9 +111,7 @@ class JunctionCallSupportCodegenMixin:
                 name=self._module_symbol_name(f".sigil.junction.tuple.print.{index}"),
             )
             builder = ir.IRBuilder(callback.append_basic_block("entry"))
-            putchar = self.module.globals.get("putchar") or ir.Function(
-                self.module, ir.FunctionType(ir.IntType(32), (ir.IntType(32),)), name="putchar"
-            )
+            putchar = compiler_c_function(self.module, "putchar")
             builder.call(putchar, (ir.Constant(ir.IntType(32), ord("(")),))
             tuple_value = builder.bitcast(callback.args[0], self._llvm_type(semantic_type).as_pointer())
             for member_index, printer in enumerate(printers):

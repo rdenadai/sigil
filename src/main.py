@@ -31,12 +31,22 @@ from reprlib import Repr
 from src import diagnostics
 from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.cli.project import display_path, find_project
-from src.cli.toolchain import LinkOptions, add_link_arguments, libuv_flags, link_command, link_options
+from src.cli.c_header import render_header
+from src.cli.toolchain import (
+    LinkOptions,
+    add_emit_argument,
+    add_link_arguments,
+    archive_command,
+    is_msvc,
+    libuv_flags,
+    link_command,
+    link_options,
+)
 from src.lexer import Lexer
 from src.module_graph import load_module_graph, read_module_bytes
-from src.module_compiler import analyze_module_graph, compile_module_graph
-from src.parser import ASTType, Parser
-from src.parser.schema import ParserError
+from src.module_compiler import analyze_module_graph, c_exports, compile_module_graph
+from src.parser import Parser
+from src.parser.schema import ASTType, ParserError
 
 # Maximum accepted input file size (10 MiB)
 MAX_INPUT_BYTES = 10 * 1024 * 1024
@@ -56,6 +66,7 @@ RUNTIME_SOURCES = (
     "input.c",
     "cast.c",
     "strings.c",
+    "ffi.c",
 )
 
 
@@ -179,24 +190,70 @@ def link_program(
     from src.runtime_build import cached_runtime_inputs
 
     compiler = c_compiler()
-    inputs = runtime_inputs()
-    cflags: list[str] = []
-    if async_runtime:
-        inputs += async_runtime_inputs()
-    if event_loop:
-        cflags, libuv = libuv_flags(compiler)
-        inputs += event_loop_inputs()
+    inputs, cflags, libuv = _runtime_sources(
+        compiler, async_runtime=async_runtime, event_loop=event_loop, generators=generators
+    )
+    if libuv is not None:
         link = link.extended(libuv)
-    if generators:
-        inputs += generator_runtime_inputs()
-    # Async Tasks and generators share the fiber runtime: link each source once.
-    inputs = list(dict.fromkeys(inputs))
     try:
         runtime_objects = cached_runtime_inputs(inputs, build_dir, compiler, run_command, cflags=cflags)
     except OSError as error:
         print(f"Error preparing C runtime: {error}", file=sys.stderr)
         return False
     run_command(link_command(compiler, [str(obj_path), *runtime_objects], str(exec_path), link, cflags=cflags))
+    return True
+
+
+def _runtime_sources(
+    compiler: str, *, async_runtime: bool, event_loop: bool, generators: bool
+) -> tuple[list[str], list[str], LinkOptions | None]:
+    """The C runtime inputs, their compile flags, and the libuv link options when the event loop needs them."""
+    inputs = runtime_inputs()
+    cflags: list[str] = []
+    libuv = None
+    if async_runtime:
+        inputs += async_runtime_inputs()
+    if event_loop:
+        cflags, libuv = libuv_flags(compiler)
+        inputs += event_loop_inputs()
+    if generators:
+        inputs += generator_runtime_inputs()
+    # Async Tasks and generators share the fiber runtime: link each source once.
+    return list(dict.fromkeys(inputs)), cflags, libuv
+
+
+def archive_library(
+    obj_path: Path,
+    library_path: Path,
+    build_dir: Path,
+    *,
+    async_runtime: bool = False,
+    event_loop: bool = False,
+    generators: bool = False,
+) -> bool:
+    """Pack the program object and the C runtime into a static library that a C program links.
+
+    The runtime flags match `link_program`. A library with the event loop holds the libuv wait backend but not
+    libuv itself: the C program links libuv.
+    """
+    from src.runtime_build import cached_runtime_inputs
+
+    compiler = c_compiler()
+    inputs, cflags, _ = _runtime_sources(
+        compiler, async_runtime=async_runtime, event_loop=event_loop, generators=generators
+    )
+    try:
+        runtime_objects = cached_runtime_inputs(inputs, build_dir, compiler, run_command, cflags=cflags)
+    except OSError as error:
+        print(f"Error preparing C runtime: {error}", file=sys.stderr)
+        return False
+    if is_msvc(compiler) and any(path.endswith(".c") for path in runtime_objects):
+        # cl.exe builds the runtime in each link; a library needs its objects.
+        run_command([compiler, "/nologo", "/c", *cflags, *runtime_objects, f"/Fo{build_dir}\\"])
+        runtime_objects = [str(build_dir / Path(path).with_suffix(".obj").name) for path in runtime_objects]
+    if library_path.exists():
+        library_path.unlink()
+    run_command(archive_command(compiler, [str(obj_path), *runtime_objects], str(library_path)))
     return True
 
 
@@ -253,6 +310,7 @@ def build_parser() -> ArgumentParser:
     parser.add_argument("--filter", help="With --test, run only the tests whose name contains this text")
     parser.add_argument("--no-capture", action="store_true", help="With --test, show the output of passing tests")
     add_link_arguments(parser)
+    add_emit_argument(parser)
     return parser
 
 
@@ -277,8 +335,8 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
 
     if args.test:
-        if args.check or args.run or args.format == "json":
-            print("Error: --test cannot be combined with --check, --run, or --format=json", file=sys.stderr)
+        if args.check or args.run or args.format == "json" or args.emit:
+            print("Error: --test cannot be combined with --check, --run, --emit, or --format=json", file=sys.stderr)
             return 1
         from src.test_runner import run_tests
 
@@ -292,6 +350,15 @@ def main(argv: list[str] | None = None) -> int:
         )
     if args.filter is not None or args.no_capture:
         print("Error: --filter and --no-capture require --test", file=sys.stderr)
+        return 1
+    if args.emit and args.check:
+        print("Error: --emit cannot be combined with --check", file=sys.stderr)
+        return 1
+    if args.emit and {"exe", "staticlib"} <= set(args.emit):
+        print("Error: --emit=exe and --emit=staticlib need separate builds", file=sys.stderr)
+        return 1
+    if args.run and args.emit and "exe" not in args.emit:
+        print("Error: --run requires --emit=exe", file=sys.stderr)
         return 1
 
     if args.format == "json" and not args.check:
@@ -345,6 +412,9 @@ def run_pipeline(args: Namespace) -> int:
     opt_ll_path = build_dir_path / f"{name}_opt.ll"
     obj_path = build_dir_path / f"{name}.o"
     exec_path = build_dir_path / name
+    header_path = build_dir_path / f"{name}.h"
+    library_path = build_dir_path / (f"{name}.lib" if is_msvc(c_compiler()) else f"lib{name}.a")
+    emit = set(getattr(args, "emit", None) or ["exe"])
 
     # --check mode does not touch the filesystem: no symlink probe, no
     # build-dir creation, no artifact cleanup, no artifact writes. The VS
@@ -367,7 +437,7 @@ def run_pipeline(args: Namespace) -> int:
             print(f"Error: refusing to operate on symlinked build dir '{build_dir}'.", file=sys.stderr)
             return 1
 
-        for artifact in (token_path, ast_path, ll_path, opt_ll_path, obj_path, exec_path):
+        for artifact in (token_path, ast_path, ll_path, opt_ll_path, obj_path, exec_path, header_path, library_path):
             # A script without `.sl` shares its name with its executable when built in its own folder.
             if artifact.parent.resolve() / artifact.name == source_path:
                 print(f"Error: build artifact '{artifact}' would overwrite the source file.", file=sys.stderr)
@@ -470,10 +540,18 @@ def run_pipeline(args: Namespace) -> int:
 
     if module_graph is None or module_analyses is None:
         raise RuntimeError("Module analysis is missing after successful semantic analysis")
+    if "header" in emit:
+        header_path.write_text(render_header(name, c_exports(module_graph, module_analyses)))
+        if emit == {"header"}:
+            return 0
+    root_body = module_analyses[module_graph.root_name]["body"]
+    if "staticlib" in emit and any(node.type == ASTType.MAIN_DECLARATION for node in root_body):
+        print(f"Error: --emit=staticlib builds a library for C; remove main from '{input_file}'.", file=sys.stderr)
+        return 1
     from src.codegen.base import CodegenError
 
     try:
-        llvm_ir = compile_module_graph(module_graph, module_analyses)
+        llvm_ir = compile_module_graph(module_graph, module_analyses, library="staticlib" in emit)
     except (CodegenError, RuntimeError) as error:
         print(f"Error: LLVM code generation failed: {error}", file=sys.stderr)
         return 1
@@ -499,9 +577,13 @@ def run_pipeline(args: Namespace) -> int:
         run_command(["opt", "-O3", "-S", str(ll_path), "-o", str(opt_ll_path)], timeout=120)
         output_ll = opt_ll_path
 
-    run_command(["llc", str(output_ll), "-filetype=obj", "-o", str(obj_path)], timeout=60)
+    # A static library is linked into programs that may be position independent.
+    relocation = ["-relocation-model=pic"] if "staticlib" in emit else []
+    run_command(["llc", str(output_ll), *relocation, "-filetype=obj", "-o", str(obj_path)], timeout=60)
     runtime_options = runtime_link_options(module_analyses, module_graph.root_name)
-    if not link_program(obj_path, exec_path, build_dir, link_options(args), **runtime_options):
+    if "staticlib" in emit and not archive_library(obj_path, library_path, build_dir, **runtime_options):
+        return 1
+    if "exe" in emit and not link_program(obj_path, exec_path, build_dir, link_options(args), **runtime_options):
         return 1
 
     if args.run:

@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 from llvmlite import ir
 
+from src.codegen.ffi import compiler_c_function
 from src.analyzer.symbols import ClassSymbol
 from src.analyzer.types import (
     ArrayType,
@@ -368,11 +369,7 @@ class HandleTypeOpsCodegenMixin:
         elif isinstance(semantic_type, (ClassType, GenericType)) and (
             isinstance(semantic_type, ClassType) or isinstance(semantic_type.base, ClassType)
         ):
-            malloc = self.module.globals.get("malloc") or ir.Function(
-                self.module,
-                ir.FunctionType(pointer, (ir.IntType(64),)),
-                name="malloc",
-            )
+            malloc = compiler_c_function(self.module, "malloc")
             freeze = self.module.globals.get("sigil_class_freeze") or ir.Function(
                 self.module, ir.FunctionType(ir.VoidType(), (pointer,)), name="sigil_class_freeze"
             )
@@ -431,9 +428,7 @@ class HandleTypeOpsCodegenMixin:
                 ready = copy.append_basic_block(f"class_snapshot_ready_{index}")
                 builder.cbranch(missing, failed_allocation, ready)
                 failure_builder = ir.IRBuilder(failed_allocation)
-                abort = self.module.globals.get("abort") or ir.Function(
-                    self.module, ir.FunctionType(ir.VoidType(), ()), name="abort"
-                )
+                abort = compiler_c_function(self.module, "abort")
                 failure_builder.call(abort, ())
                 failure_builder.unreachable()
                 builder.position_at_end(ready)
@@ -474,9 +469,7 @@ class HandleTypeOpsCodegenMixin:
                 cloned_values.append((clone_value, builder.block))
 
             builder.position_at_end(invalid_block)
-            abort = self.module.globals.get("abort") or ir.Function(
-                self.module, ir.FunctionType(ir.VoidType(), ()), name="abort"
-            )
+            abort = compiler_c_function(self.module, "abort")
             builder.call(abort, ())
             builder.unreachable()
             if candidates:

@@ -8,7 +8,7 @@ from copy import copy
 from llvmlite import binding, ir
 
 from src.analyzer.result import AnalysisResult
-from src.analyzer.symbols import ClassSymbol, ModuleSymbol, qualified_codegen_name
+from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ModuleSymbol, qualified_codegen_name
 from src.codegen.expressions.lowering.intrinsics import emit_native_function
 from src.analyzer.types import (
     BOOL,
@@ -42,6 +42,7 @@ from src.analyzer.types import (
     TypeParameterType,
     UnionType,
     UnknownType,
+    is_c_pointer,
 )
 from src.codegen.expressions.lowering.effects import handled_functions_first
 from src.parser.schema import ASTNode, ASTType
@@ -89,11 +90,15 @@ class CodegenBase:
         module_name: str | None = None,
         module_initializers: tuple[str, ...] = (),
         test_mode: bool = False,
+        ffi_init: bool = False,
+        c_imports: dict[str, FunctionSymbol] | None = None,
     ):
         """Initialize code generation from a successful analysis result.
 
         In test mode the module's tests become functions and main runs the test selected by its argument;
-        otherwise test declarations are left out.
+        otherwise test declarations are left out. With ``ffi_init`` the module defines the run-once initializer
+        that C exports call; the root module of a program with exports does. ``c_imports`` maps the wrapper name
+        of every C import of the program to its symbol; by default the module knows only its own imports.
         """
         if not isinstance(analysis, AnalysisResult):
             raise CodegenError("Codegen requires an AnalysisResult from semantic analysis")
@@ -114,6 +119,8 @@ class CodegenBase:
         self._module_name = module_name
         self._module_initializers = module_initializers
         self._test_mode = test_mode
+        self._ffi_init = ffi_init
+        self._c_imports = c_imports
         self._module_initializing = False
         self._synthetic_node_types: dict[int, object] = {}
         self._synthetic_nodes: list[ASTNode] = []
@@ -420,6 +427,8 @@ class CodegenBase:
             self._emit_test_main(tests)  # type: ignore[attr-defined]
         elif main is not None:
             self._emit_main(main)
+        self._emit_c_exports()  # type: ignore[attr-defined]
+        self._emit_c_import_wrappers()  # type: ignore[attr-defined]
         self._move_stack_slots_to_entry()
         return str(self.module)
 
@@ -685,7 +694,7 @@ class CodegenBase:
             return ir.IntType(64)
         if semantic_type == NONE:
             return ir.VoidType()
-        if semantic_type == STRING:
+        if semantic_type == STRING or is_c_pointer(semantic_type):
             return ir.IntType(8).as_pointer()
         if semantic_type == COMPLEX:
             return self._complex_type.as_pointer()

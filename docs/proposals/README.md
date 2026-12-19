@@ -94,7 +94,7 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [035](035-formatter.md) | Built-in Formatter | implemented | 2026-09-22 | 2026-12-18 | 2026-12-18 | |
 | [036](036-linter.md) | Built-in Linter | proposed | 2026-09-22 |  |  | |
 | [037](037-test-runner.md) | Built-in Test Runner | partial | 2026-09-22 | 2026-12-18 |  | |
-| [038](038-ffi.md) | Foreign Function Interface | proposed | 2026-09-22 |  |  | |
+| [038](038-ffi.md) | Foreign Function Interface | partial | 2026-09-22 | 2026-12-18 |  | |
 | [039](039-package-manager.md) | Package Manager and Single-File Scripts | proposed | 2026-09-22 |  |  | |
 | [040](040-concurrent-executor-and-async-io.md) | Concurrent Executor and Async I/O | partial | 2026-10-08 | 2026-12-18 |  | |
 | [041](041-generators-and-yield.md) | Generators and Yield | implemented | 2026-10-08 | 2026-12-18 | 2026-12-18 | |
@@ -102,6 +102,16 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [043](043-union-type-patterns.md) | Union Type Patterns | implemented | 2026-12-17 | 2026-12-17 | 2026-12-17 | |
 | [044](044-process.md) | Child Processes and Shared Buffers | accepted | 2026-12-18 | 2026-12-18 |  | |
 | [045](045-workers-and-isolates.md) | Workers and Isolates | accepted | 2026-12-18 | 2026-12-18 |  | |
+| [046](046-pure-functions.md) | Pure Functions | proposed | 2026-12-19 |  |  | |
+| [047](047-design-by-contract.md) | Design by Contract | proposed | 2026-12-19 |  |  | |
+| [048](048-refinement-types.md) | Refinement Types | proposed | 2026-12-19 |  |  | |
+| [049](049-sum-types.md) | Sum Types | proposed | 2026-12-19 |  |  | |
+| [050](050-gadts.md) | GADTs | proposed | 2026-12-19 |  |  | |
+| [051](051-compile-time-execution.md) | Compile-Time Execution | proposed | 2026-12-19 |  |  | |
+| [052](052-simd-vector-types.md) | SIMD and Vector Types | proposed | 2026-12-19 |  |  | |
+| [053](053-persistent-collections.md) | Persistent Collections | proposed | 2026-12-19 |  |  | |
+| [054](054-property-based-testing.md) | Property-Based Testing | proposed | 2026-12-19 |  |  | |
+| [055](055-static-verification.md) | Static Verification | proposed | 2026-12-19 |  |  | |
 
 ## Implementation order for effects and async
 
@@ -117,6 +127,28 @@ Proposal examples illustrate contracts and may be non-runnable. Runnable user
 examples belong in `docs/examples/` and are covered by
 `tests/test_examples.py`, including explicit strict xfails while features are
 unfinished.
+
+## Proposed evolution: correctness and performance
+
+SEP-046 to SEP-055 propose stronger static guarantees, in the spirit of
+Dafny, Liquid Haskell, and Lean, plus two performance and library additions.
+Each SEP is useful on its own; SEP-055 is an optional verification track
+that strengthens contracts and refinements when a solver can prove them.
+Recommended order:
+
+1. [046](046-pure-functions.md) pure functions. Termination (`decreases`)
+   arrives with SEP-055 and is not a prerequisite.
+2. [047](047-design-by-contract.md) contracts, with runtime checks; then
+   [055](055-static-verification.md), the optional verification track
+   (runtime mode first, then the SMT solver).
+3. [049](049-sum-types.md) sum types.
+4. [048](048-refinement-types.md) refinement types.
+5. [054](054-property-based-testing.md) property-based testing; it needs no
+   type-system change and may start early, in parallel.
+6. [051](051-compile-time-execution.md) compile-time execution.
+7. [050](050-gadts.md) GADTs, the most expensive analyzer work.
+8. [053](053-persistent-collections.md) persistent collections and
+   [052](052-simd-vector-types.md) SIMD, in parallel.
 
 ## See Also
 

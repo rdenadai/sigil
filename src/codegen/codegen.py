@@ -4,6 +4,7 @@ from src.codegen.base import CodegenBase, CodegenError
 from src.codegen.casts import CastCodegenMixin
 from src.codegen.classes import ClassCodegenMixin
 from src.codegen.decorators import DecoratorCodegenMixin
+from src.codegen.ffi import ForeignFunctionCodegenMixin
 from src.codegen.junctions import JunctionCallsCodegenMixin, JunctionCodegenMixin
 from src.codegen.records import RecordCodegenMixin
 from src.codegen.protocols import ProtocolCodegenMixin
@@ -31,6 +32,7 @@ class CodeGenerator(
     CastCodegenMixin,
     TestingCodegenMixin,
     TaskCodegenMixin,
+    ForeignFunctionCodegenMixin,
     CodegenBase,
 ):
     """Generate LLVM IR from analyzed Sigil AST data."""

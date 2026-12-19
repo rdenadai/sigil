@@ -27,6 +27,7 @@ from src.analyzer.types import (
     PrimitiveType,
     SemanticType,
     TypeParameterType,
+    is_c_pointer,
 )
 from src.parser.schema import ASTNode, ASTType
 
@@ -57,13 +58,15 @@ _STRING_METHODS = _methods(
 
 def has_builtin_methods(receiver: object) -> bool:
     """Report whether the compiler provides the methods of a type."""
-    return receiver == STRING or isinstance(receiver, (ArrayType, CollectionType, MapType))
+    return receiver == STRING or isinstance(receiver, (ArrayType, CollectionType, MapType)) or is_c_pointer(receiver)
 
 
 def builtin_methods(receiver: SemanticType) -> tuple[str, dict[str, FunctionType]] | None:
     """Return what to call a builtin receiver in errors and the signatures of its methods."""
     if receiver == STRING:
         return "string", _STRING_METHODS
+    if is_c_pointer(receiver):
+        return str(receiver), _methods("pointer", is_null=({}, BOOL))
     if isinstance(receiver, MapType):
         key, value = receiver.key, receiver.value
         return "map", _methods(
