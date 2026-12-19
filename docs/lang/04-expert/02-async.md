@@ -142,6 +142,10 @@ writes to be sent. After a close, every operation returns `Err` with code
 `closed`, and another `net.close` returns the result of the first. Cancelling a
 pending `net.close` closes the connection at once.
 
+After the first connection, a program no longer ends by itself when the reader
+of its output goes away, as in `program | head -1`: it ignores `SIGPIPE`, so
+that a peer that leaves is an `Err` and not the end of the program.
+
 `NetError` is a record with `code` and `message`. The codes are
 `invalid_argument`, `dns_failed`, `connection_refused`, `connection_reset`,
 `network_unreachable`, `timed_out`, `closed`, `backpressure`, and

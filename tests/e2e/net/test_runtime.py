@@ -23,7 +23,8 @@ SCENARIOS = r"""
 #include <sys/un.h>
 #include <unistd.h>
 
-/* Each answer is a list of IPv4 addresses; `-` stands for an address of an unusable family. */
+/* Each answer is a list of IPv4 addresses; `-` stands for an address of an unusable family, and a first `!` for
+ * a name that does not exist. */
 static const char *answers[8];
 static uint64_t lookup_ms;
 static int lookups_started, lookups_freed, listening_port;
@@ -36,6 +37,7 @@ int getaddrinfo(const char *host, const char *service, const struct addrinfo *hi
     usleep(lookup_ms * 1000);
     struct addrinfo **end = found;
     *found = NULL;
+    if (answers[0] != NULL && answers[0][0] == '!') return EAI_NONAME;
     for (size_t index = 0; answers[index] != NULL; ++index) {
         struct addrinfo *item = calloc(1, sizeof(*item) + sizeof(struct sockaddr_un));
         item->ai_addr = (struct sockaddr *)(item + 1);
@@ -60,11 +62,16 @@ void freeaddrinfo(struct addrinfo *found) {
     }
 }
 
-/* 127.0.0.9 stands for an address without a route. */
+static struct sockaddr_in full_queue;
+
+/* 127.0.0.9 stands for an address without a route, and 127.0.0.8 for a server that never answers. */
 int connect(int socket, const struct sockaddr *address, socklen_t length) {
     if (((const struct sockaddr_in *)address)->sin_addr.s_addr == inet_addr("127.0.0.9")) {
         errno = ENETUNREACH;
         return -1;
+    }
+    if (((const struct sockaddr_in *)address)->sin_addr.s_addr == inet_addr("127.0.0.8")) {
+        address = (const struct sockaddr *)&full_queue;
     }
     return (int)syscall(SYS_connect, socket, address, length);
 }
@@ -79,6 +86,18 @@ static void listen_here(void) {
     listening_port = ntohs(address.sin_port);
 }
 
+/* A full accept queue drops new connections, so they stay pending. */
+static void fill_queue(void) {
+    int listener = socket(AF_INET, SOCK_STREAM, 0);
+    full_queue = (struct sockaddr_in){.sin_family = AF_INET, .sin_addr.s_addr = inet_addr("127.0.0.1")};
+    socklen_t length = sizeof(full_queue);
+    assert(bind(listener, (struct sockaddr *)&full_queue, length) == 0 && listen(listener, 0) == 0);
+    assert(getsockname(listener, (struct sockaddr *)&full_queue, &length) == 0);
+    for (int client = 0; client < 4; ++client) {
+        connect(socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK, 0), (struct sockaddr *)&full_queue, length);
+    }
+}
+
 static sigil_task *connect_to_name(void) {
     sigil_string *host = text("name");
     sigil_task *task = sigil_net_connect(host, listening_port);
@@ -89,6 +108,9 @@ static sigil_task *connect_to_name(void) {
 static void note_error(const std_error *error) {
     char copy[160] = {0};
     memcpy(copy, sigil_string_bytes(error->message), (size_t)sigil_string_byte_length(error->message));
+    note(copy);
+    memset(copy, 0, sizeof(copy));
+    memcpy(copy, sigil_string_bytes(error->code), (size_t)sigil_string_byte_length(error->code));
     note(copy);
 }
 
@@ -144,6 +166,33 @@ static void *cancel_lookups_main(void *env) {
     return NULL;
 }
 
+static int open_sockets;
+
+static void count_open_socket(uv_handle_t *handle, void *unused) {
+    (void)unused;
+    if (uv_handle_get_type(handle) == UV_TCP && !uv_is_closing(handle)) ++open_sockets;
+}
+
+static int count_open_sockets(void) {
+    open_sockets = 0;
+    uv_walk(sigil_uv_loop(), count_open_socket, NULL);
+    return open_sockets;
+}
+
+static void *cancel_connect_main(void *env) {
+    (void)env;
+    fill_queue();
+    sigil_task *connecting = connect_to_name();
+    sigil_task_spawn(connecting);
+    while (count_open_sockets() == 0) pause_ms(1);
+    assert(sigil_task_status(connecting) == SIGIL_TASK_WAITING);
+    sigil_task_cancel(connecting);
+    assert(sigil_task_status(connecting) == SIGIL_TASK_CANCELLED);
+    note(count_open_sockets() == 0 ? "closed" : "open");
+    sigil_task_release(connecting);
+    return NULL;
+}
+
 static sigil_task *spawn_write(sigil_net_stream *stream, size_t chunks) {
     static const sigil_type_ops byte_ops = {.size = 1, .alignment = 1};
     uint8_t *zeros = allocate(chunks * CHUNK);
@@ -187,6 +236,7 @@ int main(int argc, char **argv) {
     if (strcmp(argv[1], "connect") == 0) return run_main(connect_main);
     if (strcmp(argv[1], "resolve") == 0) return run_main(resolve_main);
     if (strcmp(argv[1], "writes") == 0) return run_main(cancel_writes_main);
+    if (strcmp(argv[1], "cancel-connect") == 0) return run_main(cancel_connect_main);
     lookup_ms = 200;
     run_main(cancel_lookups_main);
     /* The exit waited for the workers and dropped what they found. */
@@ -209,12 +259,14 @@ def binary(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFact
     [
         ("connect", ["127.0.0.1"], "connected"),
         ("connect", ["127.0.0.2", "-", "127.0.0.9", "127.0.0.1"], "connected"),
-        ("connect", ["127.0.0.9", "127.0.0.2"], "connection refused"),
-        ("connect", ["127.0.0.2", "127.0.0.9"], "connection refused"),
-        ("connect", ["127.0.0.9", "127.0.0.9"], "network is unreachable"),
-        ("connect", ["-"], "no usable address"),
-        ("connect", [], "no usable address"),
-        ("resolve", ["-"], "no usable address"),
+        ("connect", ["127.0.0.9", "127.0.0.2"], "connection refused connection_refused"),
+        ("connect", ["127.0.0.2", "127.0.0.9"], "connection refused connection_refused"),
+        ("connect", ["127.0.0.9", "127.0.0.9"], "network is unreachable network_unreachable"),
+        ("connect", ["-"], "no usable address dns_failed"),
+        ("connect", [], "no usable address dns_failed"),
+        ("connect", ["!"], "unknown node or service dns_failed"),
+        ("resolve", ["-"], "no usable address dns_failed"),
+        ("resolve", ["!"], "unknown node or service dns_failed"),
     ],
 )
 def test_connect_tries_each_address_and_reports_the_best_refusal(
@@ -228,6 +280,11 @@ def test_connect_tries_each_address_and_reports_the_best_refusal(
 def test_a_cancelled_lookup_ends_at_once_and_its_worker_is_discarded(binary: Path) -> None:
     result = run_binary(binary, "cancel", "127.0.0.1")
     assert (result.returncode, result.stdout) == (0, "cancelled-at-once | done -1 env=0 results=0\n"), result.stderr
+
+
+def test_a_cancelled_connection_closes_its_socket_at_once(binary: Path) -> None:
+    result = run_binary(binary, "cancel-connect", "127.0.0.8")
+    assert (result.returncode, result.stdout) == (0, "closed | done -1 env=0 results=0\n"), result.stderr
 
 
 def test_a_cancelled_write_keeps_only_the_place_of_its_chunk_in_flight(binary: Path) -> None:

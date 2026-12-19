@@ -174,10 +174,14 @@ def test_a_cancelled_write_stops_and_the_next_one_follows(tmp_path: Path) -> Non
         "    let watching = spawn(watch('big', big))\n"
         "    let queued = spawn(net.write(s, io.encode_utf8('queued')))\n"
         "    let last = spawn(net.write(s, io.encode_utf8('last')))\n"
+        "    let tail = spawn(net.write(s, io.encode_utf8('tail')))\n"
         "    await pause(50)\n"
         "    cancel(queued)\n"
+        "    cancel(tail)\n"
+        "    let next = spawn(net.write(s, io.encode_utf8('next')))\n"
         "    cancel(big)\n"
         "    print(word(await last))\n"
+        "    print(word(await next))\n"
         # The abandoned snapshot no longer blocks an oversized write.
         "    print(word(await net.write(s, doubled('1', 21))))\n"
         # These writes were cancelled before the close, so it has nothing to report.
@@ -191,8 +195,8 @@ def test_a_cancelled_write_stops_and_the_next_one_follows(tmp_path: Path) -> Non
         return received.lstrip(b"0").rstrip(b"1") + str(received.count(b"1")).encode()
 
     with serve(handler, receive_buffer=4096) as server:
-        expected = "big cancelled\nok\nok\nok\n"
-        check(tmp_path, server, source, expected, results=[b"last" + str(2**21).encode()])
+        expected = "big cancelled\nok\nok\nok\nok\n"
+        check(tmp_path, server, source, expected, results=[b"lastnext" + str(2**21).encode()])
 
 
 def test_cancelling_main_releases_every_pending_operation(tmp_path: Path) -> None:

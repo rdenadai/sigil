@@ -33,12 +33,7 @@ def run_both(tmp_path: Path, source: str, expected: tuple[int, str, str]) -> Non
         assert (result.returncode, result.stdout, result.stderr) == expected
 
 
-def closed_port() -> int:
-    with socket.create_server(("127.0.0.1", 0)) as listener:
-        return listener.getsockname()[1]
-
-
-def test_invalid_arguments_and_names_that_do_not_resolve(tmp_path: Path) -> None:
+def test_invalid_arguments_and_numeric_addresses(tmp_path: Path) -> None:
     source = TRY + (
         "async fn main() -> None:\n"
         "    await attempt('', 80)\n"
@@ -50,36 +45,34 @@ def test_invalid_arguments_and_names_that_do_not_resolve(tmp_path: Path) -> None
         "    match await net.resolve(long):\n"
         "        Err(e) => print(e.code)\n"
         "        _ => print('resolved')\n"
-        "    await lookup('nowhere.invalid')\n"
-        "    await attempt('nowhere.invalid', 80)\n"
         "    await lookup('127.0.0.1')\n"
         "    await lookup('::1')\n"
     )
     name = "the host must be a name without NUL characters"
     port = "the port must be between 1 and 65535"
-    unknown = "unknown node or service"
     expected = (
         f"invalid_argument: connect '' port 80: {name}\n"
         + "".join(f"invalid_argument: connect '127.0.0.1' port {value}: {port}\n" for value in (0, -1, 65536))
         + f"invalid_argument: resolve '': {name}\n" * 2
         + "invalid_argument\n"
-        + f"dns_failed: resolve 'nowhere.invalid': {unknown}\n"
-        + f"dns_failed: connect 'nowhere.invalid' port 80: {unknown}\n"
         + "[127.0.0.1]\n[::1]\n"
     )
     run_both(tmp_path, source, (0, expected, ""))
 
 
 def test_a_refused_connection_ends_async_main(tmp_path: Path) -> None:
-    port = closed_port()
-    source = (
-        "async fn main() -> Result[None, NetError]:\n"
-        f"    let s = try await net.connect('127.0.0.1', {port})\n"
-        "    print('never')\n"
-        "    return Ok(None)\n"
-    )
-    error = f"net error [connection_refused]: connect '127.0.0.1' port {port}: connection refused\n"
-    run_both(tmp_path, source, (1, "", error))
+    with socket.socket() as taken:
+        # Bound without listening: the port refuses connections, and no other process can take it.
+        taken.bind(("127.0.0.1", 0))
+        port = taken.getsockname()[1]
+        source = (
+            "async fn main() -> Result[None, NetError]:\n"
+            f"    let s = try await net.connect('127.0.0.1', {port})\n"
+            "    print('never')\n"
+            "    return Ok(None)\n"
+        )
+        error = f"net error [connection_refused]: connect '127.0.0.1' port {port}: connection refused\n"
+        run_both(tmp_path, source, (1, "", error))
 
 
 def test_connect_resolves_a_host_name(tmp_path: Path) -> None:

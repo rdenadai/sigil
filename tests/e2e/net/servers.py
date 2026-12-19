@@ -48,13 +48,19 @@ class Server:
         self.port = listener.getsockname()[1]
         self.results: list[object] = []
         self.threads: list[threading.Thread] = []
+        self.marker: object = None
+        self.caught_up = threading.Event()
 
     def accept(self) -> None:
         while True:
             try:
-                connection, _ = self.listener.accept()
+                connection, address = self.listener.accept()
             except OSError:
                 return  # the listener closed
+            if address == self.marker:
+                connection.close()
+                self.caught_up.set()
+                continue
             thread = threading.Thread(target=self.handle, args=(connection,), daemon=True)
             self.threads.append(thread)
             thread.start()
@@ -68,6 +74,13 @@ class Server:
 
     def take_results(self) -> list[object]:
         """The results of every connection of the program that just ended."""
+        # Its last connections may still wait to be accepted. They come before one made now.
+        self.caught_up.clear()
+        with socket.socket() as marker:
+            marker.bind(("127.0.0.1", 0))
+            self.marker = marker.getsockname()
+            marker.connect(("127.0.0.1", self.port))
+            assert self.caught_up.wait(timeout=20), "the server does not accept connections"
         for thread in self.threads:
             thread.join(timeout=20)
             assert not thread.is_alive(), "the server still waits for the program"

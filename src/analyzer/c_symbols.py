@@ -32,8 +32,16 @@ RUNTIME_C_SYMBOLS = frozenset(
         "uv_timer_stop", "uv_update_time", "uv_walk", "uv_write",
     }
 )  # fmt: skip
+# What libuv calls for its loop, sockets and DNS lookups. An export in the program replaces it there too.
+LIBUV_C_SYMBOLS = frozenset(
+    {
+        "accept", "accept4", "bind", "connect", "epoll_create1", "epoll_ctl", "epoll_pwait", "eventfd", "fcntl",
+        "freeaddrinfo", "getaddrinfo", "getpeername", "getsockname", "getsockopt", "ioctl", "listen", "pipe2",
+        "readv", "recvmsg", "sendmsg", "setsockopt", "shutdown", "socket", "write", "writev",
+    }
+)  # fmt: skip
 # An export with one of these names would replace the C function the compiled program calls.
-RESERVED_C_SYMBOLS = RUNTIME_C_SYMBOLS | COMPILER_C_FUNCTIONS.keys()
+RESERVED_C_SYMBOLS = RUNTIME_C_SYMBOLS | LIBUV_C_SYMBOLS | COMPILER_C_FUNCTIONS.keys()
 
 # Words a generated C header cannot use as a name: C11 and C23 keywords, C++ keywords, and the names that
 # <stdbool.h> and <stdint.h> define for the types the header uses.
