@@ -3,6 +3,7 @@
 from llvmlite import ir
 
 from src.codegen.expressions.effects.worklist import CLONE, RELEASE
+from src.codegen.ffi import compiler_c_function
 
 COMPLETED, SUSPENDED, ABORTED, RESUMING = (ir.Constant(ir.IntType(8), tag) for tag in range(4))
 # Reported by a join function to the loop function that called it; see flow/loops/quiet.py.
@@ -273,10 +274,7 @@ class DispatchFrameCPSCodegenMixin:
         return self._builder.insert_value(result, self._builder.select(aborted, COMPLETED, tag), 0)
 
     def _cps_dispatch_strcmp(self):
-        pointer = ir.IntType(8).as_pointer()
-        return self.module.globals.get("strcmp") or ir.Function(
-            self.module, ir.FunctionType(ir.IntType(32), (pointer, pointer)), name="strcmp"
-        )
+        return compiler_c_function(self.module, "strcmp")
 
     def _emit_cps_dispatch_trap(self):
         trap = self.module.globals.get("llvm.trap") or ir.Function(

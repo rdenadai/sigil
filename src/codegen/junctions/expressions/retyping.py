@@ -31,6 +31,7 @@ from src.analyzer.types import (
 )
 from src.codegen.junctions.expressions.storage import JunctionStorageCodegenMixin
 from src.parser.schema import ASTNode, ASTType
+from src.codegen.ffi import compiler_c_function
 
 
 class JunctionRetypeCodegenMixin(JunctionStorageCodegenMixin):
@@ -729,18 +730,14 @@ class JunctionRetypeCodegenMixin(JunctionStorageCodegenMixin):
             )
             builder.call(retain, (builder.bitcast(source, pointer),))
         if target_type == COMPLEX:
-            malloc = self.module.globals.get("malloc") or ir.Function(
-                self.module, ir.FunctionType(pointer, (ir.IntType(64),)), name="malloc"
-            )
+            malloc = compiler_c_function(self.module, "malloc")
             allocation = builder.call(malloc, (ir.Constant(ir.IntType(64), 16),))
             missing = builder.icmp_unsigned("==", allocation, ir.Constant(pointer, None))
             failed = callback.append_basic_block("allocation_failed")
             ready = callback.append_basic_block("allocation_ready")
             builder.cbranch(missing, failed, ready)
             failure_builder = ir.IRBuilder(failed)
-            abort = self.module.globals.get("abort") or ir.Function(
-                self.module, ir.FunctionType(ir.VoidType(), ()), name="abort"
-            )
+            abort = compiler_c_function(self.module, "abort")
             failure_builder.call(abort, ())
             failure_builder.unreachable()
             builder.position_at_end(ready)

@@ -69,7 +69,8 @@ project first.
 3. [Advanced](03-advanced/README.md): model data with records, protocols,
    generics, and explicit success or failure values.
 4. [Expert](04-expert/README.md): run lazy pipelines and supported synchronous
-    handlers, or explore design previews for async, ownership, and macros.
+    handlers, call C functions, or explore design previews for async,
+    ownership, and macros.
 
 ## Runnable Programs
 

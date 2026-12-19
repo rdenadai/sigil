@@ -11,6 +11,7 @@ from src.codegen.expressions.effects.cps.managed import ManagedCPSCodegenMixin
 from src.codegen.expressions.effects.cps.none import NoneCPSCodegenMixin
 from src.codegen.expressions.effects.worklist import CLONE, RELEASE
 from src.parser.schema import ASTNode, ASTType
+from src.codegen.ffi import compiler_c_function
 
 
 class EffectStepCodegenMixin(
@@ -145,9 +146,7 @@ class EffectStepCodegenMixin(
         operation = self._builder.load(
             self._builder.gep(payload, (ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), 0)))
         )
-        strcmp = self.module.globals.get("strcmp") or ir.Function(
-            self.module, ir.FunctionType(ir.IntType(32), (pointer, pointer)), name="strcmp"
-        )
+        strcmp = compiler_c_function(self.module, "strcmp")
         expected = self._effect_operation_name(
             str(clause.metadata.get("resolved_effect", clause.value[0])), str(clause.value[1])
         )

@@ -189,6 +189,10 @@ The three flags repeat and apply only at the link step. Write `--link-arg=...`
 with `=` when the value starts with `-`. With cl.exe on Windows, libraries are
 passed as `name.lib` and folders as `/LIBPATH:`.
 
+**Export to C:** `--emit=header` and `--emit=staticlib` write a header and a
+static library for the `extern 'C'` exports of a file. `--emit` repeats; the
+default is `exe`. See [C foreign functions](docs/lang/04-expert/09-c-ffi.md).
+
 **Projects:** a folder with a `sigil.toml` file is a project:
 
 ```toml
