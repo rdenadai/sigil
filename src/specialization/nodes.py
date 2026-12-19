@@ -18,9 +18,10 @@ def walk_nodes(value: object):
                 expanded = current.metadata.get("expanded_expression")
                 if isinstance(expanded, ASTNode):
                     pending.append(expanded)
-            receiver = current.metadata.get("junction_receiver_expression")
-            if isinstance(receiver, ASTNode):
-                pending.append(receiver)
+            for key in ("junction_receiver_expression", "assert_pattern"):
+                receiver = current.metadata.get(key)
+                if isinstance(receiver, ASTNode):
+                    pending.append(receiver)
             pending.extend(reversed(current.children))
             if current.type in {ASTType.MATCH_EXPRESSION, ASTType.MATCH_STATEMENT} and isinstance(
                 current.value, ASTNode
@@ -42,7 +43,7 @@ def _walk_ast_nodes(ast: dict[str, Any]):
         if isinstance(node.value, ASTNode):
             pending.append(node.value)
         pending.extend(child for child in node.children if isinstance(child, ASTNode))
-        for key in ("junction_receiver_expression", "junction_callable_receiver_expression"):
+        for key in ("junction_receiver_expression", "junction_callable_receiver_expression", "assert_pattern"):
             receiver = node.metadata.get(key)
             if isinstance(receiver, ASTNode):
                 pending.append(receiver)

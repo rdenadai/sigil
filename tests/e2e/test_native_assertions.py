@@ -227,3 +227,31 @@ fn main() -> None:
     assert (
         result.stderr == "assertion failed: assert_matches(parse('x'), Ok(_))\n  --> program.sl:5:5\n  pattern: Ok(_)\n"
     )
+
+
+def test_assert_matches_pattern_reads_a_captured_local(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """fn main() -> None:
+    let n = 1
+    fn check(s: string) -> None:
+        assert_matches(s, `a{n}`)
+    check('a1')
+    print('ok')
+""",
+        "ok\n",
+    )
+
+
+def test_assert_matches_pattern_calls_a_generic_function(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """fn ident[T](value: T) -> T:
+    return value
+
+fn main() -> None:
+    assert_matches('a1', `a{ident(1)}`)
+    print('ok')
+""",
+        "ok\n",
+    )
