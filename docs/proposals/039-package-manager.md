@@ -59,7 +59,7 @@ sigil run <file.sl> [args...]     compile and run (implemented)
 sigil build <file.sl>             compile to a native executable (implemented)
 sigil check <file.sl>             stop after semantic analysis (implemented)
 sigil test <file-or-directory>    run tests, SEP-037 (implemented)
-sigil fmt [path]                  SEP-035
+sigil fmt [path]                  SEP-035 (implemented)
 sigil lint [path]                 SEP-036
 sigil new <name>
 sigil add <name> (--path DIR | --git URL [--tag T | --rev R | --version RANGE])
@@ -302,7 +302,7 @@ Partial. Implemented:
 
 Not implemented yet:
 
-- `sigil new`, `fmt` (SEP-035), and `lint` (SEP-036).
+- `sigil new` and `lint` (SEP-036).
 - A registry, its archive format, publishing, and workspaces.
 - An entry file without `main` that runs its top-level statements; today it
   passes `--check` and fails at link time.
