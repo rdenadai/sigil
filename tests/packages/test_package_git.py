@@ -237,6 +237,25 @@ def test_symlinked_path_dependency_is_noted_and_locked_at_its_target(
     assert check(folder / "main.sl", capsys) == []
 
 
+def test_update_of_an_unknown_package_is_an_error(tmp_path: Path, mathx: Path, capsys) -> None:
+    folder = app(tmp_path, f'mathx = {{ git = "file://{mathx}", version = "^1.0" }}\n')
+    assert sigil(["update", "--target", str(folder), "mathx"]) == 0
+    assert sigil(["update", "--target", str(folder), "nope"]) == 1
+    assert "'nope' is not a dependency" in capsys.readouterr().err
+
+
+def test_check_after_a_requirement_change_asks_for_a_fetch(tmp_path: Path, mathx: Path, capsys) -> None:
+    folder = app(tmp_path, f'mathx = {{ git = "file://{mathx}", version = "^1.0" }}\n')
+    assert sigil(["fetch", str(folder)]) == 0
+    (folder / "sigil.toml").write_text(
+        f'[package]\nname = "app"\n\n[dependencies]\nmathx = {{ git = "file://{mathx}", version = "^2.0" }}\n'
+    )
+    [diagnostic] = check(folder / "main.sl", capsys)
+    assert diagnostic["message"] == "package 'mathx' has no matching lock entry; run `sigil fetch`"
+    assert sigil(["fetch", str(folder)]) == 0
+    assert lock(folder)["mathx"][0] == "2.0.0"
+
+
 def test_symlink_out_of_a_package_is_not_extracted(tmp_path: Path, git_package, cache: Path, capsys) -> None:
     evil = git_package("evil", {})
     (evil / "escape").symlink_to("/etc/passwd")

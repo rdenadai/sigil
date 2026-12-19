@@ -56,6 +56,10 @@ def run_package_command(args: Namespace) -> int:
         if args.command == "update":
             refresh = args.packages or None
         resolution = sync(context, refresh=refresh)
+        unknown = sorted(set(refresh or ()) - set(resolution.packages))
+        if unknown:
+            print(f"Error: '{unknown[0]}' is not a dependency", file=sys.stderr)
+            return 1
         if args.command == "tree":
             print(_tree(context, resolution), end="")
     except ModuleGraphError as error:

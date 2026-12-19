@@ -166,7 +166,7 @@ class _Resolver:
                         NOT_FETCHED,
                     )
         elif self.fetcher is None:
-            hint = f"package '{dependency.name}' is not in the lock file; {FETCH_HINT}"
+            hint = f"package '{dependency.name}' has no matching lock entry; {FETCH_HINT}"
             return Package(dependency.name, None, dependency.git_source, None, None, (), hint), None, None
         else:
             commit, version = self._choose_commit(dependency, origin)

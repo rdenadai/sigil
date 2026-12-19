@@ -114,7 +114,7 @@ def test_unfetched_git_dependency_says_how_to_fetch(
     )
     [diagnostic] = check(entry, capsys)
     assert diagnostic["code"] == "E0342"
-    assert diagnostic["message"] == "package 'greet' is not in the lock file; run `sigil fetch`"
+    assert diagnostic["message"] == "package 'greet' has no matching lock entry; run `sigil fetch`"
     assert not cache.exists() and not (tmp_path / "app/sigil.lock").exists()
 
 
