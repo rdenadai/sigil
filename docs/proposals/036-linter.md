@@ -125,13 +125,16 @@ not checked, and neither are names declared with `export` or re-exported with
 `allow` drops a rule's findings. `warn` reports them as warnings. `deny`
 reports them as errors. `sigil lint` exits 0 when it reports only warnings and
 1 when it reports an error: a denied finding, a compiler error, a `[lint]`
-configuration error, or a path it cannot read. The exit status is the same with
-`--format=json`.
+configuration error, a path it cannot read, or an internal error. The exit
+status is the same with `--format=json`. An internal error, such as a compiler
+bug, prints `internal error while linting '<file>'` on stderr and the run goes
+on with the next file.
 
 A rule name that `[lint]` does not know, a key other than `allow`, `warn`, or
 `deny`, a value that is not a list of strings, and a rule listed at two levels
 are configuration errors. They point at the offending text in `sigil.toml`
-with code `lint-config`.
+with code `lint-config`, whether the settings are a `[lint]` table, an inline
+`lint = { ... }`, dotted `lint.deny` keys, or `[lint.deny]` subtables.
 
 ### Suppression
 
@@ -170,8 +173,9 @@ that wants them runs `sigil lint --format=json <file>`.
 `from x import a, b` that keeps at least one used name. It never removes a
 whole import, because import order is module initialization order. The fix
 deletes only each removed name, its `as` alias, and one separator; every other
-byte of the file stays the same. Before writing, it parses the result and
-checks that each `from` import lists exactly the names it kept. The new text
+byte of the file stays the same. Before writing, it parses the result, checks
+that each `from` import lists exactly the names it kept, and analyzes it again;
+if the fixed file would not compile, the file is not changed. The new text
 goes to a temporary file in the same folder, which is synced, given the
 original file mode, and renamed over the file. A read-only file is not
 changed. Fixed findings are not reported; the others are.
@@ -199,6 +203,9 @@ from util import double
   `sigil check` does on that file.
 - An import used only for its module initialization is reported as unused,
   since nothing reads it; suppress the finding to keep it.
+- `--fix` replaces the file with a new one, as `sigil fmt` does. The new file
+  keeps the mode but belongs to the user who runs the command, and a hard link
+  to the old file keeps the old text.
 
 ## Alternatives considered
 
