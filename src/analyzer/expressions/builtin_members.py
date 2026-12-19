@@ -22,9 +22,11 @@ from src.analyzer.types import (
     ClassType,
     CollectionType,
     FunctionType,
+    GenericType,
     MapType,
     OptionType,
     PrimitiveType,
+    RecordType,
     SemanticType,
     TypeParameterType,
     is_c_pointer,
@@ -155,10 +157,11 @@ class BuiltinMemberAnalyzerMixin:
         return node
 
     def _check_member_element(self: Any, method: str, element: SemanticType, node: ASTNode) -> None:
+        record = isinstance(element.base if isinstance(element, GenericType) else element, RecordType)
         supported = (
             element in SORTABLE_ELEMENTS
             if method == "list.sort"
-            else isinstance(element, (PrimitiveType, ClassType)) or is_protocol_value(element)
+            else isinstance(element, (PrimitiveType, ClassType)) or record or is_protocol_value(element)
         )
         if not supported:
             self._raise_error(f"{method} does not support element type {element}", node, TypeMismatchError)

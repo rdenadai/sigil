@@ -168,6 +168,12 @@ class AssignabilityMixin:
         # Before the union fan-out, so a union source is rejected as it is for a bare row.
         if isinstance(target, OptionType) and is_row_type(target.inner) and value != NONE:
             return self._is_assignable(target.inner, value, node)
+        if (
+            isinstance(target, OptionType)
+            and value != NONE
+            and isinstance(target.inner.base if isinstance(target.inner, GenericType) else target.inner, ProtocolType)
+        ):
+            return self._is_assignable(target.inner, value, node)
         if isinstance(value, UnionType):
             return all(self._is_assignable(target, member, node) for member in value.members)
         return can_assign(target, value)

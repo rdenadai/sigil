@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from src.analyzer.symbols import source_names
+
 
 class SemanticError(Exception):
     """Raised for any semantic analysis failure.
@@ -32,6 +34,7 @@ class SemanticError(Exception):
         end_line: int | None = None,
         end_column: int | None = None,
     ):
+        message = source_names(message)
         super().__init__(message)
         self.message = message
         self.line = line
@@ -39,8 +42,8 @@ class SemanticError(Exception):
         self.end_line = end_line
         self.end_column = end_column
         self.code = code
-        self.note = note
-        self.help = help
+        self.note = note and source_names(note)
+        self.help = help and source_names(help)
 
     def __str__(self) -> str:
         location = f" at line {self.line}, column {self.column}" if self.line and self.column else ""
