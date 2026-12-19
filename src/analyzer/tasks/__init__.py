@@ -190,7 +190,8 @@ class TaskAnalyzerMixin:
     def _reject_task_protocol_value(self: Any, target: SemanticType, value: SemanticType, node: ASTNode) -> None:
         """A protocol or row value compares and hashes a record by content, which a Task inside cannot support."""
         record = value.base if isinstance(value, GenericType) else value
-        if isinstance(record, RecordType) and _mentions_type_parameter(value) and node is not None:
+        # A bare `T: Named` can become a Task-holding record too, so any type parameter defers the check.
+        if _mentions_type_parameter(value) and node is not None:
             # One node can convert several values, such as the elements of a list literal.
             node.metadata.setdefault(DEFERRED_TASK_PROTOCOL_VALUE, []).append((target, value))
         if isinstance(record, RecordType) and self._holds_task(value):

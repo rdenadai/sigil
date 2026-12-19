@@ -44,6 +44,7 @@ class AssignabilityMixin:
             and isinstance(target.base, ProtocolType)
         ):
             if target == self._type_parameter_bound_type(value.name):
+                self._reject_task_protocol_value(target, value, node)
                 return True
         if (
             target == value

@@ -531,6 +531,24 @@ def test_every_deferred_task_conversion_of_one_node_is_checked(arguments: str) -
     assert "Record 'Box[Task[int32]]' holds a Task, so it cannot become a value of protocol 'Named'" in messages(source)
 
 
+@pytest.mark.parametrize(
+    ("helper", "target"),
+    [
+        ("fn wrap[T: Named](x: T) -> Named:\n    return x\n", "protocol 'Named'"),
+        ("fn wrap[Q: row](v: { name: string, ...Q }) -> { name: string, ... }:\n    return v\n", "row type"),
+    ],
+)
+def test_bounded_type_parameter_holding_a_task_cannot_become_a_protocol_value(helper: str, target: str) -> None:
+    source = PRELUDE + (
+        "protocol Named:\n    name: string\n\n"
+        "record Job:\n    name: string\n    task: Task[int32]\n\n"
+        + helper
+        + "\nasync fn main() -> None:\n    let n = wrap(Job { name: 'a', task: fetch(1) })\n"
+    )
+    assert f"Record 'Job' holds a Task, so it cannot become a value of {target}" in "\n".join(messages(source))
+    assert messages(source.replace("task: Task[int32]", "task: int32").replace("task: fetch(1)", "task: 1")) == []
+
+
 def test_optional_task_is_tested_against_none_not_as_a_task() -> None:
     source = PRELUDE + "async fn main() -> None:\n    let o: Option[Task[int32]] = fetch(1)\n"
     assert messages(source + "    print(o is None)\n") == []
