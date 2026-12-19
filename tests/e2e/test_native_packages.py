@@ -63,6 +63,8 @@ def test_sigil_run_fetches_a_git_dependency(tmp_path: Path) -> None:
         f'# /// sigil\n# [dependencies]\n# greet = {{ git = "file://{repository}", version = "^0.2" }}\n# ///\n'
         "import greet.words\n\nfn main() -> None:\n    print(greet.words.hello('git'))\n"
     )
+    # The shipped `sigil run` runs here, not the prebuilt compiler of the other tests: only `sigil` fetches,
+    # and the fetch must see this test's XDG_CACHE_HOME, which the long-lived compiler process does not.
     result = subprocess.run(
         [sys.executable, "-m", "src.cli", "run", str(script)],
         cwd=tmp_path,

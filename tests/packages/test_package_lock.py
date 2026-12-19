@@ -6,8 +6,11 @@ from pathlib import Path
 
 import pytest
 
+from src.cli.project import find_project
+from src.packages.context import context_for
 from src.packages.lock import LockEntry, parse_lock, read_lock, render_lock, write_lock
 from src.packages.model import PackageError
+from src.packages.resolve import lock_entries, resolve
 
 # docs/examples/02-intermediate/21-packages/main.sl: the committed sigil.lock is written by this emitter.
 COMMIT = "a" * 40
@@ -67,3 +70,11 @@ def test_symlinked_lock_is_refused(tmp_path: Path) -> None:
         read_lock(tmp_path / "sigil.lock", "sigil.lock")
     with pytest.raises(PackageError, match="symlinked"):
         write_lock(tmp_path / "sigil.lock", "x")
+
+
+def test_example_lock_is_what_sigil_writes() -> None:
+    example = Path(__file__).parents[2] / "docs/examples/02-intermediate/21-packages"
+    context = context_for(example / "main.sl", find_project(example), None)
+    assert context is not None
+    resolution = resolve(context.base, context.manifest, {})
+    assert (example / "sigil.lock").read_text() == render_lock(lock_entries(resolution))
