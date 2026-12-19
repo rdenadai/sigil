@@ -118,6 +118,19 @@ def test_broken_manifest_is_a_check_diagnostic(tmp_path: Path, capsys: pytest.Ca
     assert diagnostics[0]["file"] == str(tmp_path / "sigil.toml")
 
 
+def test_broken_manifest_keeps_the_entry_syntax_errors(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    entry = make_project(tmp_path)
+    (tmp_path / "sigil.toml").write_text("[package]\n")
+    entry.write_text("fn main() -> int32:\n    let x = \n")
+
+    diagnostics = check(entry, capsys)
+    assert [(item["message"], item["file"]) for item in diagnostics][0] == (
+        "[package] name must be an identifier",
+        str(tmp_path / "sigil.toml"),
+    )
+    assert [(item["stage"], item["file"], item["line"]) for item in diagnostics[1:]] == [("parser", "start.sl", 2)]
+
+
 def test_manifest_of_another_user_is_ignored(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     make_project(tmp_path)
     (tmp_path / "linked").mkdir()

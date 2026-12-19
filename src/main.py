@@ -330,19 +330,20 @@ def run_pipeline(args: Namespace) -> int:
     # `--check --format=json` envelope is the editor contract, spawned from any directory: it keeps the bare entry
     # name and module paths from the module root.
     project = None
+    # A broken sigil.toml still lets the file's own lexer and parser errors show; it only stops module loading.
+    project_error: SemanticError | None = None
     try:
         project = find_project(source_path)
     except SemanticError as error:
-        errors.append(error)
+        project_error = error
     named_from_cwd = project is not None and args.format != "json"
     filename = display_path(input_file) if named_from_cwd else input_file.name
 
-    tokens = []
-    if not errors:
-        try:
-            tokens = Lexer(filename=filename, lines=source_code.splitlines()).tokenize()
-        except* SyntaxError as eg:
-            errors.extend(eg.exceptions)
+    try:
+        tokens = Lexer(filename=filename, lines=source_code.splitlines()).tokenize()
+    except* SyntaxError as eg:
+        errors.extend(eg.exceptions)
+        tokens = []
     if not args.check and not errors:
         if args.verbose:
             print("Tokens:")
@@ -358,6 +359,8 @@ def run_pipeline(args: Namespace) -> int:
             ast = p.ast
         except* ParserError as eg:
             errors.extend(eg.exceptions)
+    if project_error is not None:
+        errors.insert(0, project_error)
     if not args.check and ast is not None and not errors:
         if args.verbose:
             print("\nAST:")
