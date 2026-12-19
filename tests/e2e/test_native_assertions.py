@@ -146,3 +146,84 @@ fn main() -> None:
     )
     assert result.returncode == -6
     assert result.stderr == "assertion failed: assert_eq(a, b)\n  --> program.sl:2:5\n  left:  x\n  right: y\n"
+
+
+def test_passing_assert_matches_releases_its_value(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """record Point:
+    x: int32
+    name: string
+
+class Box:
+    pub v: int32
+
+    fn new(v: int32):
+        self.v = v
+
+effect Log:
+    fn write(message: string) -> string:
+        ...
+
+fn parse(text: string) -> Result[string, string]:
+    if text == '':
+        return Err(`empty {text}`)
+    return Ok(`got {text}`)
+
+fn logged() -> int32 & {Log}:
+    assert_matches(perform Log.write('b'), 'b!')
+    return 1
+
+fn shape[T](items: list[T]) -> None:
+    assert_matches(items, [_, ...rest])
+
+fn main() -> None:
+    assert_matches(parse('1'), Ok('got 1'))
+    assert_matches(parse(''), Ok(_) or Err(_))
+    assert_matches(Point { x: 1, name: `n{2}` }, Point { x: 1, name: 'n2' })
+    assert_matches(Box(3), Box { v: 3 })
+    assert_matches([`a{1}`, 'b'], ['a1', ...rest])
+    let u: Union[int32, string] = `q{1}`
+    assert_matches(u, s: string)
+    let value: int32 = handle logged():
+        effect Log.write(message) => resume `{message}!`
+    shape([`s{1}`])
+    print(value)
+""",
+        "1\n",
+    )
+
+
+def test_failed_assert_matches_reports_the_value_and_the_pattern(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn main() -> None:
+    print('before')
+    assert_matches([`a{1}`, 'b'], [_])
+    print('after')
+""",
+        capture_native_output=True,
+    )
+    assert result.returncode == -6
+    assert result.stdout == "before\n"
+    assert result.stderr == (
+        "assertion failed: assert_matches([`a{1}`, 'b'], [_])\n  --> program.sl:3:5\n"
+        "  value:   [a1, b]\n  pattern: [_]\n"
+    )
+
+
+def test_failed_assert_matches_on_a_value_print_rejects_shows_the_pattern(tmp_path: Path) -> None:
+    result = run_program(
+        tmp_path,
+        """fn parse(text: string) -> Result[int32, string]:
+    return Err(`bad {text}`)
+
+fn main() -> None:
+    assert_matches(parse('x'), Ok(_))
+""",
+        capture_native_output=True,
+    )
+    assert result.returncode == -6
+    assert (
+        result.stderr == "assertion failed: assert_matches(parse('x'), Ok(_))\n  --> program.sl:5:5\n  pattern: Ok(_)\n"
+    )
