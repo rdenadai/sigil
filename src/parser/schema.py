@@ -45,7 +45,7 @@ class ParserError(Exception):
     def __str__(self) -> str:
         location = f" at line {self.line}, column {self.column}" if self.line and self.column else ""
         type_info = f" [Type: {self.type}]" if self.type else ""
-        value_info = f" [Value: {self.value}]" if self.value is not None else ""
+        value_info = f" [Value: {self.value}]" if self.value is not None and str(self.value).strip() else ""
         return f"ParserError: {self.message}{type_info}{value_info}{location}"
 
 

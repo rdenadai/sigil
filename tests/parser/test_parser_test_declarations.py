@@ -79,7 +79,7 @@ def test_assert_matches_accepts_every_match_pattern(parse, call: str, pattern: A
     [
         ("assert_matches(x)", "assert_matches expects a value and a pattern"),
         ("assert_matches(x, y if y)", "assert_matches takes no match guard"),
-        ("assert_matches(x, 1, 2)", "Expected one of"),
+        ("assert_matches(x, 1, 2)", "Expected ')' but got"),
     ],
 )
 def test_assert_matches_rejects_other_shapes(parse, call: str, message: str) -> None:
