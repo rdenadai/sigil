@@ -41,6 +41,11 @@ def test_bad_keys_shapes_and_conflicts_are_errors() -> None:
     assert [error.line for error in errors] == [5, 6, 8]
 
 
+def test_a_lint_key_that_is_not_a_table_points_at_the_key() -> None:
+    _, [error] = parse_config("lint = 3\n" + MANIFEST, "sigil.toml")
+    assert (str(error), error.line, error.column) == ("[lint] must be a table", 1, 1)
+
+
 def test_a_manifest_without_a_lint_table_keeps_the_defaults() -> None:
     config, errors = parse_config(MANIFEST, "sigil.toml")
     assert (config, errors) == (LintConfig(), [])

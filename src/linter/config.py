@@ -23,12 +23,10 @@ class LintConfig:
 
 def parse_config(text: str, manifest: str) -> tuple[LintConfig, list[LintDiagnostic]]:
     """Read the `[lint]` table of a manifest; every problem is an error that points into the manifest."""
-    try:
-        table = tomllib.loads(text).get("lint", {})
-    except tomllib.TOMLDecodeError as error:
-        return LintConfig(), [_config_error(f"cannot read project file: {error}", text, manifest, None)]
+    # find_project() has already rejected a manifest that is not valid TOML.
+    table = tomllib.loads(text).get("lint", {})
     if not isinstance(table, dict):
-        return LintConfig(), [_config_error("[lint] must be a table", text, manifest, None)]
+        return LintConfig(), [_config_error("[lint] must be a table", text, manifest, "lint")]
     errors = []
     levels: dict[str, str] = {}
     for key, names in table.items():
@@ -80,6 +78,11 @@ def _position(text: str, needle: str | None, key: str | None) -> tuple[int | Non
             column = line.find(candidate)
             if column >= 0:
                 return number, column + 1, column + 1 + len(candidate)
+    if header is None and needle is not None:
+        # `lint = 3` outside any table.
+        for number, line in enumerate(text.splitlines(), 1):
+            if found := re.match(rf"\s*{re.escape(needle)}\s*=", line):
+                return number, found.start() + 1, found.end()
     return header or (None, None, None)
 
 
