@@ -130,7 +130,7 @@ class SurfaceCPSCodegenMixin:
 
     def _cps_surface_expression(self, node, condition_first=True):
         if node.type == ASTType.PIPE_EXPRESSION and not self._handle_computation_is_pure(node):
-            return self._cps_expand_pipe(node)
+            return self._cps_surface_pipe(node)
         if node.type == ASTType.TERNARY_EXPRESSION and len(node.children) == 3:
             condition, taken, skipped = node.children
             # A performing condition becomes a `match` subject, which the lowering binds before the match. That
@@ -151,6 +151,18 @@ class SurfaceCPSCodegenMixin:
                 return self._cps_surface_bool_match(node, left, right, self._cps_surface_bool(node, "false"))
             return self._cps_surface_bool_match(node, left, self._cps_surface_bool(node, "true"), right)
         return node
+
+    def _cps_surface_pipe(self, node):
+        """Lower a pipe to its call or placeholder expression, whose copied nodes need lasting types."""
+        lowered = self._cps_expand_pipe(node)
+        pending = [lowered]
+        while pending:
+            current = pending.pop()
+            kind = self._node_semantic_type(current)
+            if kind is not None and id(current) not in self._analysis["node_types"]:
+                self._cps_surface_type(current, kind)
+            pending.extend(child for child in current.children if isinstance(child, ASTNode))
+        return lowered
 
     def _cps_surface_bool_match(self, node, condition, taken, skipped):
         kind = self._node_semantic_type(node)

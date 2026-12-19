@@ -54,6 +54,7 @@ def run_body(tmp_path: Path, body: str, expected: str) -> None:
         ("-((perform Ask.get(1)) * 2)", "1\n-2\n"),
         ("(perform Ask.get(1)) * 2 + (perform Ask.get(2)) * 3", "1\n2\n8\n"),
         ("[perform Ask.get(3)] |> len()", "3\n1\n"),
+        ("1 + (perform Ask.get(3) |> _ * 2)", "3\n7\n"),
     ],
 )
 def test_a_performing_operand_below_another_operator(tmp_path: Path, expression: str, expected: str) -> None:
