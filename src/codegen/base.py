@@ -37,6 +37,7 @@ from src.analyzer.types import (
     RangeType,
     ResultType,
     SemanticType,
+    TaskType,
     TupleType,
     TypeParameterType,
     UnionType,
@@ -48,10 +49,6 @@ from src.parser.schema import ASTNode, ASTType
 from src.codegen.union_typeops import union_member_inline
 from src.specialization.discovery import SpecializationDiscovery, class_symbol_by_name, iter_class_symbols
 from src.specialization.nodes import walk_nodes
-
-
-# Stable until async lowering lands (SEP-023); `--check` still accepts async programs.
-ASYNC_CODEGEN_MISSING = "async code generation is not implemented yet (SEP-023)"
 
 
 class CodegenError(Exception):
@@ -168,6 +165,10 @@ class CodegenBase:
         self._constructor_inline_exit = None
         self._method_owner_index: int | None = None
         self._lambda_counter = 0
+        # True while emitting the body of an async function, where a Task may suspend.
+        self._in_task_body = False
+        # Join scopes of the `handle` expressions being emitted, with the function that opened each.
+        self._task_scopes: list[tuple[ir.Function, ir.Value]] = []
         self._extra_generic_specializations: dict[str, dict[tuple[object, ...], FunctionType]] = {
             name: dict(specializations)
             for name, specializations in analysis.get("module_generic_specializations", {}).items()
@@ -208,8 +209,6 @@ class CodegenBase:
 
     def generate(self) -> str:
         """Return LLVM IR after validating semantic metadata."""
-        if self._analysis.get("uses_async"):
-            raise CodegenError(ASYNC_CODEGEN_MISSING)
         for symbol in self._analysis.get("native_functions", ()):
             emit_native_function(self, symbol)
         body = []
@@ -710,7 +709,7 @@ class CodegenBase:
             return self._complex_type.as_pointer()
         if isinstance(semantic_type, RangeType):
             return (self._range64_type if semantic_type.element == INT64 else self._range_type).as_pointer()
-        if isinstance(semantic_type, IteratorType):
+        if isinstance(semantic_type, (IteratorType, TaskType)):
             return ir.IntType(8).as_pointer()
         if isinstance(semantic_type, ProtocolType) or (
             isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, ProtocolType)

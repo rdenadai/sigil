@@ -17,15 +17,25 @@ from src.parser.schema import ASTNode, ASTType
 
 
 class LambdasCodegenMixin:
+    _in_task_body: bool
+
     def _emit_local_function(
-        self, node: ASTNode, signature: FunctionType | None = None, function_name: str | None = None
+        self,
+        node: ASTNode,
+        signature: FunctionType | None = None,
+        function_name: str | None = None,
+        *,
+        task_factory: ir.Function | None = None,
     ) -> ir.Value:
+        """Emit a local function closure; with `task_factory`, the body of that async local function."""
         declaration = node.value
         signature = self._substitute_type(
             signature or self._analysis["node_types"].get(id(node)), self._type_substitutions
         )
         if not isinstance(signature, FunctionType):
             raise self._error(f"Function '{declaration.name}' is missing a callable signature")
+        if declaration.is_async and task_factory is None:
+            return self._emit_async_local_function(node, signature, function_name)  # type: ignore[attr-defined]
         parameter_names = {parameter.name for parameter in declaration.params}
         body_nodes = list(self._nodes(node.children))
         captures = {
@@ -145,6 +155,7 @@ class LambdasCodegenMixin:
             getattr(self, "_expression_temporaries", []),
         )
         saved_handler = getattr(self, "_active_try_handler", None)
+        saved_task_body = self._in_task_body
         saved_pending_finally = getattr(self, "_pending_finally_values", [])
         saved_guard_snapshot = getattr(self, "_active_match_guard_snapshot", None)
         self._builder = ir.IRBuilder(function.append_basic_block("entry"))
@@ -170,9 +181,11 @@ class LambdasCodegenMixin:
                 )
                 for index, (capture, capture_type) in enumerate(zip(capture_names, capture_types, strict=True))
             }
+        # A recursive call to an async local function makes a new Task through its factory.
         self._recursive_functions = {
-            declaration.name: (public, function.args[0], signature),
+            declaration.name: (task_factory or public, function.args[0], signature),
         }
+        self._in_task_body = task_factory is not None
         offset = 1
         for parameter, argument, parameter_type in zip(
             declaration.params, function.args[offset:], signature.parameters, strict=True
@@ -243,6 +256,7 @@ class LambdasCodegenMixin:
             self._expression_temporaries,
         ) = saved
         setattr(self, "_active_try_handler", saved_handler)
+        self._in_task_body = saved_task_body
         setattr(self, "_pending_finally_values", saved_pending_finally)
         setattr(self, "_active_match_guard_snapshot", saved_guard_snapshot)
         closure_type = self._callable_value_type(signature)
@@ -359,6 +373,7 @@ class LambdasCodegenMixin:
         saved_current_return_type = getattr(self, "_current_return_type", None)
         saved_lambda_parameters = getattr(self, "_active_lambda_parameters", [])
         saved_handler = getattr(self, "_active_try_handler", None)
+        saved_task_body = self._in_task_body
         saved_guard_snapshot = getattr(self, "_active_match_guard_snapshot", None)
         saved_pending_finally = getattr(self, "_pending_finally_values", [])
         saved_expression_temporaries = getattr(self, "_expression_temporaries", [])
@@ -370,6 +385,7 @@ class LambdasCodegenMixin:
         self._class_locals, self._option_locals, self._closure_locals = [], [], {}
         self._current_return_type = signature.returns
         self._active_lambda_parameters = []
+        self._in_task_body = False
         setattr(self, "_active_try_handler", None)
         setattr(self, "_active_match_guard_snapshot", None)
         setattr(self, "_pending_finally_values", [])
@@ -506,6 +522,7 @@ class LambdasCodegenMixin:
         self._current_return_type = saved_current_return_type
         self._active_lambda_parameters = saved_lambda_parameters
         setattr(self, "_active_try_handler", saved_handler)
+        self._in_task_body = saved_task_body
         setattr(self, "_active_match_guard_snapshot", saved_guard_snapshot)
         setattr(self, "_pending_finally_values", saved_pending_finally)
         self._expression_temporaries = saved_expression_temporaries

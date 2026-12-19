@@ -44,6 +44,9 @@ def compile_in_child(arguments: list[str], *streams: str) -> None:
 if __name__ == "__main__":
     objects = Path(sys.argv[1])
     main.runtime_inputs = lambda: [str((objects / source).with_suffix(".o")) for source in main.RUNTIME_SOURCES]
+    main.async_runtime_inputs = lambda: [
+        str((objects / Path(source).name).with_suffix(".o")) for source in main.ASYNC_RUNTIME_SOURCES
+    ]
     main.generator_runtime_inputs = lambda: [
         str((objects / Path(source).name).with_suffix(".o")) for source in main.GENERATOR_RUNTIME_SOURCES
     ]

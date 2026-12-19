@@ -141,6 +141,43 @@ def test_spawn_only_lexically_inside_async_fn(body: str) -> None:
     assert "spawn is only valid inside async fn" in messages(PRELUDE + body)
 
 
+ASK = (
+    "effect Ask:\n    fn get() -> int32:\n        ...\n\nfn need() -> int32 & {Ask}:\n    return perform Ask.get()\n\n"
+)
+
+
+def test_await_is_rejected_inside_a_handle_expression() -> None:
+    source = (
+        ASK
+        + PRELUDE
+        + "async fn main() -> None:\n"
+        + "    let t = spawn(fetch(1))\n"
+        + "    let a: int32 = handle need() + (await t):\n"
+        + "        effect Ask.get() => resume 1\n"
+        + "    let b: int32 = handle need():\n"
+        + "        effect Ask.get() => resume await t\n"
+        + "    print(a + b)\n"
+    )
+    assert messages(source).count("await is not allowed inside a handle expression") == 2
+
+
+def test_await_is_allowed_around_a_handle_and_in_functions_it_declares() -> None:
+    source = (
+        ASK
+        + PRELUDE
+        + "async fn main() -> None:\n"
+        + "    let v = await fetch(1)\n"
+        + "    let a: int32 = handle need():\n"
+        + "        effect Ask.get():\n"
+        + "            async fn later() -> int32:\n"
+        + "                return await fetch(2)\n"
+        + "            let _ = spawn(later())\n"
+        + "            return resume v\n"
+        + "    print(a + await fetch(3))\n"
+    )
+    assert messages(source) == []
+
+
 def test_spawn_is_allowed_in_finally_and_cancel_anywhere() -> None:
     source = PRELUDE + (
         "fn stop(t: Task[int32]) -> None:\n    cancel(t)\n\n"

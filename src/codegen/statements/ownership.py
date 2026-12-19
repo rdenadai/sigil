@@ -21,6 +21,7 @@ from src.analyzer.types import (
     TupleType,
     UnionType,
     IteratorType,
+    TaskType,
 )
 from src.parser.schema import ASTNode
 from src.codegen.union_typeops import union_inline_index, union_member_inline
@@ -367,6 +368,9 @@ class OwnershipCodegenMixin:
         elif isinstance(semantic_type, IteratorType):
             name = f"sigil_iterator_{operation}"
             function_type = ir.FunctionType(ir.VoidType(), (ir.IntType(8).as_pointer(),))
+        elif isinstance(semantic_type, TaskType):
+            name = f"sigil_task_{operation}"
+            function_type = ir.FunctionType(ir.VoidType(), (ir.IntType(8).as_pointer(),))
         elif isinstance(semantic_type, RangeType):
             name = f"sigil_range_{operation}"
             function_type = ir.FunctionType(ir.VoidType(), (ir.IntType(8).as_pointer(),))
@@ -479,7 +483,7 @@ class OwnershipCodegenMixin:
                     builder.extract_value(value, index, name="tuple_element_to_retain"), element_type, builder
                 )
             return
-        if isinstance(semantic_type, IteratorType):
+        if isinstance(semantic_type, (IteratorType, TaskType)):
             runtime = self._managed_runtime(semantic_type, "retain")
             builder.call(runtime, (value,))
             return
@@ -568,7 +572,7 @@ class OwnershipCodegenMixin:
                     self._builder.extract_value(value, index, name="tuple_element_to_release"), element_type
                 )
             return
-        if isinstance(semantic_type, IteratorType):
+        if isinstance(semantic_type, (IteratorType, TaskType)):
             runtime = self._managed_runtime(semantic_type, "release")
             self._builder.call(runtime, (value,))
             return
@@ -684,7 +688,7 @@ class OwnershipCodegenMixin:
             self._option_locals.append((slot, semantic_type))
         elif isinstance(semantic_type, TupleType) and semantic_type.variadic:
             self._option_locals.append((slot, semantic_type))
-        elif isinstance(semantic_type, (IteratorType, RangeType)):
+        elif isinstance(semantic_type, (IteratorType, RangeType, TaskType)):
             self._option_locals.append((slot, semantic_type))
         elif isinstance(semantic_type, TupleType) and self._managed_value_needs_traversal(semantic_type):
             self._option_locals.append((slot, semantic_type))

@@ -142,6 +142,8 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
         self._uses_generators = False
         # One entry per function, lambda, or test body: True while it is async.
         self._async_contexts: list[bool] = []
+        # Handle expressions around the current point of the innermost function body.
+        self._handle_depth = 0
         self._uses_async = False
         self._pending_callable_default_checks: list[tuple[ASTNode, VariableSymbol]] = []
         self._queued_callable_default_checks: set[int] = set()

@@ -1,7 +1,6 @@
 """Build and run C programs against the fiber and Task runtime."""
 
 import os
-import shutil
 import subprocess
 import sys
 from functools import lru_cache
@@ -9,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.e2e.native_harness import ROOT
+from tests.e2e.native_harness import ROOT, pkg_config_libuv
 
 RUNTIME = ROOT / "src/runtime"
 FIBER = RUNTIME / "fiber/fiber.c"
@@ -28,15 +27,6 @@ def _asan_available() -> bool:
     return Path(found.stdout.strip()).is_file()
 
 
-@lru_cache(maxsize=1)
-def libuv_flags() -> tuple[str, ...] | None:
-    """Compiler and linker flags for libuv from pkg-config, or None when it is unavailable."""
-    if shutil.which("pkg-config") is None:
-        return None
-    found = subprocess.run(["pkg-config", "--cflags", "--libs", "libuv"], capture_output=True, text=True, check=False)
-    return tuple(found.stdout.split()) if found.returncode == 0 else None
-
-
 def build_c(
     directory: Path, source: str, sources: list[Path], *, asan: bool, libuv: bool = False, optimize: bool = False
 ) -> Path:
@@ -45,7 +35,7 @@ def build_c(
         pytest.skip("AddressSanitizer runtime is unavailable")
     flags: tuple[str, ...] = ()
     if libuv:
-        found = libuv_flags()
+        found = pkg_config_libuv()
         if found is None:
             pytest.skip("libuv is not available through pkg-config")
         flags = found

@@ -95,7 +95,7 @@ class CoreCodegenMixin:
         if node.type == ASTType.PERFORM_EXPRESSION and getattr(self, "_active_effect_handler", None) is not None:
             return self._emit_deep_perform(node, self._active_effect_handler)
         if node.type == ASTType.HANDLE_EXPRESSION:
-            return emit_handle(self, node, expected_type)
+            return self._emit_task_scope(node, lambda: emit_handle(self, node, expected_type))  # type: ignore[attr-defined]
         if "cps_option_part" in node.metadata:
             # A clause reads whether its option local is present, or its payload; the node is never in source.
             option = self._builder.load(self._locals[str(node.value)])  # type: ignore[attr-defined]
@@ -251,6 +251,8 @@ class CoreCodegenMixin:
             return ir.Constant(llvm_type, [ir.Constant(ir.IntType(1), 0), payload])
         if node.type == ASTType.IDENTIFIER:
             return emit_identifier(self, node, semantic_type)
+        if node.type == ASTType.CALL_EXPRESSION and "task_builtin" in node.metadata:
+            return self._emit_task_builtin(node)  # type: ignore[attr-defined]
         if node.type == ASTType.CALL_EXPRESSION:
             return emit_named_call(self, node, expected_type, semantic_type, llvm_type)
         if node.type == ASTType.LAMBDA_EXPRESSION:
@@ -268,6 +270,8 @@ class CoreCodegenMixin:
             return self._emit_safe_member(node, semantic_type)  # type: ignore[attr-defined]
         if node.type == ASTType.TRY_EXPRESSION:
             return self._emit_try_expression(node, semantic_type)
+        if node.type == ASTType.AWAIT_EXPRESSION:
+            return self._emit_await(node)  # type: ignore[attr-defined]
         if node.type == ASTType.CLASS_MEMBER_ACCESS:
             return self._emit_member_access(node)
         if node.type == ASTType.ASSIGNMENT_EXPRESSION:
