@@ -1,0 +1,237 @@
+"""Git dependencies: `sigil fetch`, `add`, `remove`, `update`, and `tree` with local repositories and a private cache."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+
+import src.main as main_module
+from src.cli.command import main as sigil
+from src.packages.git import tree_checksum
+from src.packages.lock import parse_lock
+from tests.packages.conftest import GIT_SKIP, git, write_files
+
+pytestmark = GIT_SKIP
+
+MATH_V1 = {
+    "ops.sl": "import mathx.inner\n\nexport fn triple(x: int32) -> int32:\n    return mathx.inner.add(x, x * 2)\n"
+}
+INNER = {"inner.sl": "export fn add(a: int32, b: int32) -> int32:\n    return a + b\n"}
+USE_MATH = "import mathx.ops\n\nfn main() -> None:\n    print(mathx.ops.triple(5))\n"
+
+
+@pytest.fixture
+def mathx(git_package: Callable[..., Path]) -> Path:
+    git_package("mathx", {**MATH_V1, **INNER}, tag="v1.0.0", version="1.0.0")
+    git_package("mathx", {"extra.sl": ""}, tag="v1.2.0", version="1.2.0")
+    return git_package("mathx", {"next.sl": ""}, tag="v2.0.0", version="2.0.0")
+
+
+def app(tmp_path: Path, dependencies: str, main: str = USE_MATH) -> Path:
+    manifest = f'[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\n{dependencies}'
+    return write_files(tmp_path / "app", {"sigil.toml": manifest, "main.sl": main})
+
+
+def lock(folder: Path) -> dict[str, tuple[str | None, str]]:
+    entries = parse_lock((folder / "sigil.lock").read_text(), "sigil.lock")
+    return {name: (entry.version, entry.source.split("#")[0]) for name, entry in entries.items()}
+
+
+def check(entry: Path, capsys: pytest.CaptureFixture[str]) -> list[dict[str, object]]:
+    capsys.readouterr()
+    assert main_module.main([str(entry), "--check", "--format=json"]) == 0
+    return json.loads(capsys.readouterr().out)["diagnostics"]
+
+
+def test_fetch_picks_the_highest_matching_tag_and_locks_it(
+    tmp_path: Path, mathx: Path, cache: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    folder = app(tmp_path, f'mathx = {{ git = "file://{mathx}", version = "^1.0" }}\n')
+    assert sigil(["fetch", str(folder)]) == 0
+    assert lock(folder) == {"mathx": ("1.2.0", f"git+file://{mathx}")}
+    [tree] = list((cache / "src").iterdir())
+    assert "sha256:" + tree.name == parse_lock((folder / "sigil.lock").read_text(), "")["mathx"].checksum
+    assert sorted(path.name for path in tree.iterdir()) == ["extra.sl", "inner.sl", "ops.sl", "sigil.toml"]
+    assert check(folder / "main.sl", capsys) == []
+
+
+def test_lock_is_deterministic_and_kept_until_update(
+    tmp_path: Path, mathx: Path, git_package: Callable[..., Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    folder = app(tmp_path, f'mathx = {{ git = "file://{mathx}", version = "^1.0" }}\n')
+    assert sigil(["fetch", str(folder)]) == 0
+    first = (folder / "sigil.lock").read_bytes()
+    git_package("mathx", {"later.sl": ""}, tag="v1.3.0", version="1.3.0")
+    assert sigil(["fetch", str(folder)]) == 0
+    assert (folder / "sigil.lock").read_bytes() == first
+    assert sigil(["update", "--target", str(folder)]) == 0
+    assert lock(folder)["mathx"][0] == "1.3.0"
+    assert "Updated sigil.lock" in capsys.readouterr().err
+
+
+def test_tag_and_rev_dependencies(tmp_path: Path, mathx: Path) -> None:
+    commit = git(mathx, "rev-parse", "v1.0.0")
+    folder = app(
+        tmp_path,
+        f'mathx = {{ git = "file://{mathx}", tag = "v1.0.0" }}\n',
+    )
+    assert sigil(["fetch", str(folder)]) == 0
+    assert lock(folder) == {"mathx": ("1.0.0", f"git+file://{mathx}?tag=v1.0.0")}
+    assert (folder / "sigil.lock").read_text().count(commit) == 1
+    (folder / "sigil.toml").write_text(
+        f'[package]\nname = "app"\n\n[dependencies]\nmathx = {{ git = "file://{mathx}", rev = "{commit[:10]}" }}\n'
+    )
+    assert sigil(["fetch", str(folder)]) == 0
+    assert lock(folder) == {"mathx": ("1.0.0", f"git+file://{mathx}?rev={commit[:10]}")}
+
+
+def test_changed_checksum_fails_instead_of_updating(tmp_path: Path, mathx: Path, cache: Path, capsys) -> None:
+    folder = app(tmp_path, f'mathx = {{ git = "file://{mathx}", version = "^1.0" }}\n')
+    assert sigil(["fetch", str(folder)]) == 0
+    lock_path = folder / "sigil.lock"
+    text = lock_path.read_text()
+    real = parse_lock(text, "")["mathx"].checksum
+    assert real is not None
+    lock_path.write_text(text.replace(real, "sha256:" + "0" * 64))
+    capsys.readouterr()
+    assert sigil(["fetch", str(folder)]) == 1
+    assert "checksum of package 'mathx' changed" in capsys.readouterr().err
+    assert "0" * 64 in lock_path.read_text()
+
+
+def test_versions_shared_by_two_requirements(
+    tmp_path: Path, mathx: Path, git_package: Callable[..., Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The first requirement alone picks 1.2.0; the second rules it out, so resolution settles on 1.0.0.
+    wrap = git_package(
+        "wrap",
+        {
+            "sigil.toml": f'[package]\nname = "wrap"\n\n[dependencies]\nmathx = {{ git = "file://{mathx}", version = "<1.2" }}\n'
+        },
+        tag="v0.1.0",
+    )
+    folder = app(
+        tmp_path,
+        f'mathx = {{ git = "file://{mathx}", version = "^1.0" }}\nwrap = {{ git = "file://{wrap}" }}\n',
+    )
+    assert sigil(["fetch", str(folder)]) == 0
+    assert lock(folder)["mathx"][0] == "1.0.0"
+    assert sigil(["tree", str(folder)]) == 0
+    mathx_source = f"git+file://{mathx}#{git(mathx, 'rev-parse', 'v1.0.0')}"
+    wrap_source = f"git+file://{wrap}#{git(wrap, 'rev-parse', 'v0.1.0')}"
+    assert capsys.readouterr().out == (
+        f"app 0.1.0\n  mathx 1.0.0 ({mathx_source})\n  wrap 0.1.0 ({wrap_source})\n    mathx 1.0.0 ({mathx_source})\n"
+    )
+
+
+def test_unsatisfiable_versions_conflict(tmp_path: Path, mathx: Path, git_package, capsys) -> None:
+    wrap = git_package(
+        "wrap",
+        {
+            "sigil.toml": f'[package]\nname = "wrap"\n\n[dependencies]\nmathx = {{ git = "file://{mathx}", version = "^2.0" }}\n'
+        },
+        tag="v0.1.0",
+    )
+    folder = app(
+        tmp_path, f'mathx = {{ git = "file://{mathx}", version = "^1.0" }}\nwrap = {{ git = "file://{wrap}" }}\n'
+    )
+    assert sigil(["fetch", str(folder)]) == 1
+    error = capsys.readouterr().err
+    assert "error[E0340]: version conflict for package 'mathx'" in error
+    assert "<wrap>/sigil.toml:5" in error
+    assert not (folder / "sigil.lock").exists()
+
+
+def test_git_package_cannot_use_path_dependencies(tmp_path: Path, git_package, capsys) -> None:
+    bad = git_package("bad", {"sigil.toml": '[package]\nname = "bad"\n\n[dependencies]\nx = { path = "/etc" }\n'})
+    folder = app(tmp_path, f'bad = {{ git = "file://{bad}", rev = "HEAD" }}\n', "fn main() -> None:\n    print(1)\n")
+    assert sigil(["fetch", str(folder)]) == 1
+    assert "a git package cannot have the path dependency 'x'" in capsys.readouterr().err
+
+
+def test_no_matching_tag(tmp_path: Path, mathx: Path, capsys) -> None:
+    folder = app(tmp_path, f'mathx = {{ git = "file://{mathx}", version = "^3.0" }}\n')
+    assert sigil(["fetch", str(folder)]) == 1
+    assert "no vX.Y.Z tag" in capsys.readouterr().err
+
+
+def test_check_reports_a_locked_package_missing_from_the_cache(
+    tmp_path: Path, mathx: Path, cache: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    folder = app(tmp_path, f'mathx = {{ git = "file://{mathx}", version = "^1.0" }}\n')
+    assert sigil(["fetch", str(folder)]) == 0
+    for tree in (cache / "src").iterdir():
+        tree.rename(cache / tree.name)
+    [diagnostic] = check(folder / "main.sl", capsys)
+    assert diagnostic["code"] == "E0342"
+    assert diagnostic["message"] == "package 'mathx' is not fetched; run `sigil fetch`"
+    assert not any((cache / "src").iterdir())
+
+
+def test_add_and_remove_edit_the_manifest(
+    tmp_path: Path, mathx: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    folder = app(tmp_path, "", "fn main() -> None:\n    print(1)\n")
+    write_files(tmp_path, {"greet/sigil.toml": '[package]\nname = "greet"\n'})
+    (folder / "sub").mkdir()
+    monkeypatch.chdir(folder / "sub")
+    assert sigil(["add", "mathx", "--git", f"file://{mathx}", "--version", "^1.0"]) == 0
+    assert sigil(["add", "greet", "--path", "../../greet"]) == 0
+    manifest = (folder / "sigil.toml").read_text()
+    assert f'mathx = {{ git = "file://{mathx}", version = "^1.0" }}\n' in manifest
+    assert 'greet = { path = "../greet" }\n' in manifest
+    assert lock(folder) == {"greet": (None, "path+../greet"), "mathx": ("1.2.0", f"git+file://{mathx}")}
+    assert sigil(["remove", "mathx"]) == 0
+    assert "mathx" not in (folder / "sigil.toml").read_text()
+    assert lock(folder) == {"greet": (None, "path+../greet")}
+    capsys.readouterr()
+    assert sigil(["add", "nope", "--git", f"file://{tmp_path}/missing"]) == 1
+    assert "cannot fetch package 'nope'" in capsys.readouterr().err
+    assert "nope" not in (folder / "sigil.toml").read_text()
+
+
+def test_option_like_sources_never_reach_git(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys) -> None:
+    marker = tmp_path / "pwned"
+    folder = app(tmp_path, f'x = {{ git = "--upload-pack=touch {marker}" }}\n')
+    assert sigil(["fetch", str(folder)]) == 1
+    assert "invalid git URL" in capsys.readouterr().err
+    monkeypatch.chdir(folder)
+    assert sigil(["add", "y", "--git", f"--upload-pack=touch {marker}"]) == 1
+    assert not marker.exists()
+
+
+def test_tree_checksum_ignores_git_metadata_and_order(tmp_path: Path, mathx: Path) -> None:
+    copy = write_files(tmp_path / "copy", {})
+    for path in sorted(mathx.rglob("*"), reverse=True):
+        relative = path.relative_to(mathx)
+        if relative.parts[0] != ".git" and path.is_file():
+            write_files(copy, {str(relative): path.read_text()})
+    assert tree_checksum(mathx) == tree_checksum(copy)
+    (copy / "next.sl").write_text("changed")
+    assert tree_checksum(mathx) != tree_checksum(copy)
+
+
+def test_script_lock_sits_next_to_the_script(tmp_path: Path, mathx: Path, capsys) -> None:
+    script = tmp_path / "tool.sl"
+    script.write_text(
+        f'# /// sigil\n# [dependencies]\n# mathx = {{ git = "file://{mathx}", version = "^1.0" }}\n# ///\n' + USE_MATH
+    )
+    assert sigil(["fetch", str(script)]) == 0
+    assert (tmp_path / "tool.sl.lock").is_file()
+    assert check(script, capsys) == []
+
+
+def test_symlinked_path_dependency_is_noted_and_locked_at_its_target(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    folder = app(tmp_path, 'greet = { path = "vendor/greet" }\n', "fn main() -> None:\n    print(1)\n")
+    write_files(tmp_path, {"greet/sigil.toml": '[package]\nname = "greet"\n'})
+    (folder / "vendor").mkdir()
+    (folder / "vendor/greet").symlink_to(tmp_path / "greet")
+    assert sigil(["fetch", str(folder)]) == 0
+    assert "warning: path dependency 'greet' follows a symlink to '../greet'" in capsys.readouterr().err
+    assert 'source = "path+../greet"' in (tmp_path / "app/sigil.lock").read_text()
+    assert check(folder / "main.sl", capsys) == []

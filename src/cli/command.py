@@ -18,8 +18,9 @@ from pathlib import Path
 from tempfile import mkdtemp
 
 from src.cli.toolchain import add_link_arguments, link_options
+from src.packages.commands import PACKAGE_COMMANDS, add_package_commands, prepare, run_package_command
 
-COMMANDS = ("run", "build", "check", "test")
+COMMANDS = ("run", "build", "check", "test", *PACKAGE_COMMANDS)
 
 
 def _add_build_options(parser: ArgumentParser) -> None:
@@ -52,6 +53,7 @@ def _parser() -> ArgumentParser:
     test.add_argument("--filter", help="Run only the tests whose name contains this text")
     test.add_argument("--no-capture", action="store_true", help="Show the output of passing tests")
     test.add_argument("file", type=Path, help="Test file or directory")
+    add_package_commands(commands)
     return parser
 
 
@@ -63,6 +65,10 @@ def main(argv: list[str] | None = None) -> int:
 
     from src import main as compiler
 
+    if args.command in PACKAGE_COMMANDS:
+        return run_package_command(args)
+    if args.command != "check" and prepare(args.file) != 0:
+        return 1
     if args.command == "test":
         from src.test_runner import run_tests
 

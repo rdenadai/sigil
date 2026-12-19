@@ -1,0 +1,151 @@
+"""The package subcommands of `sigil`: `fetch`, `add`, `remove`, `update`, and `tree`."""
+
+from __future__ import annotations
+
+import os
+import sys
+from argparse import ArgumentParser, Namespace, _SubParsersAction
+from collections.abc import Collection
+from pathlib import Path
+
+from src import diagnostics
+from src.cli.project import find_project
+from src.module_graph import ModuleGraphError
+from src.packages.context import DependencyContext, context_for, sync
+from src.packages.manifest import MANIFEST_FILE, edit_dependency, parse_manifest, toml_string
+from src.packages.model import Resolution
+
+PACKAGE_COMMANDS = ("fetch", "add", "remove", "update", "tree")
+
+
+def add_package_commands(commands: _SubParsersAction[ArgumentParser]) -> None:
+    target_help = "Project folder or script (default: the current folder)"
+    fetch = commands.add_parser("fetch", help="Fetch the locked dependencies; resolve the ones not locked yet")
+    fetch.add_argument("target", nargs="?", type=Path, default=Path("."), help=target_help)
+
+    add = commands.add_parser("add", help="Add a dependency to sigil.toml and fetch it")
+    add.add_argument("name", help="Dependency key; it must match the package name")
+    source = add.add_mutually_exclusive_group(required=True)
+    source.add_argument("--path", help="Folder of a local package")
+    source.add_argument("--git", help="URL of a git repository")
+    reference = add.add_mutually_exclusive_group()
+    reference.add_argument("--tag", help="With --git, use this tag")
+    reference.add_argument("--rev", help="With --git, use this revision")
+    reference.add_argument("--version", help="With --git, a version range matched against vX.Y.Z tags")
+
+    remove = commands.add_parser("remove", help="Remove a dependency from sigil.toml")
+    remove.add_argument("name", help="Dependency key")
+
+    update = commands.add_parser("update", help="Resolve dependencies again, ignoring the locked versions")
+    update.add_argument("packages", nargs="*", help="Update only these packages")
+    update.add_argument("--target", type=Path, default=Path("."), help=target_help)
+
+    tree = commands.add_parser("tree", help="Print the dependency tree")
+    tree.add_argument("target", nargs="?", type=Path, default=Path("."), help=target_help)
+
+
+def run_package_command(args: Namespace) -> int:
+    try:
+        if args.command in {"add", "remove"}:
+            return _edit(args)
+        context = _context(args.target)
+        if context is None:
+            print(f"Error: no {MANIFEST_FILE} or '# /// sigil' script block at '{args.target}'", file=sys.stderr)
+            return 1
+        refresh: Collection[str] | None = ()
+        if args.command == "update":
+            refresh = args.packages or None
+        resolution = sync(context, refresh=refresh)
+        if args.command == "tree":
+            print(_tree(context, resolution), end="")
+    except ModuleGraphError as error:
+        _report(error)
+        return 1
+    return 0
+
+
+def prepare(target: Path) -> int:
+    """Before `build`, `run`, or `test`: fetch what the lock names and lock what is new. Return 1 on errors."""
+    try:
+        context = _context(target)
+        if context is not None and (context.manifest.dependencies or context.lock_path.exists()):
+            sync(context)
+    except ModuleGraphError as error:
+        _report(error)
+        return 1
+    return 0
+
+
+def _context(target: Path) -> DependencyContext | None:
+    project = find_project(target)
+    if project is not None:
+        return context_for(target, project.root, None)
+    if target.suffix.lower() == ".sl" and target.is_file() and not target.is_symlink():
+        source = target.read_bytes().decode("utf-8", errors="replace")
+        return context_for(target.absolute(), None, source)
+    return None
+
+
+def _edit(args: Namespace) -> int:
+    project = find_project(Path.cwd())
+    if project is None:
+        print(f"Error: no {MANIFEST_FILE} in this folder or above", file=sys.stderr)
+        return 1
+    manifest_path = project.root / MANIFEST_FILE
+    original = manifest_path.read_text(encoding="utf-8")
+    value = None if args.command == "remove" else _inline_table(args, project.root)
+    try:
+        edited = edit_dependency(original, args.name, value)
+    except ValueError as error:
+        print(f"Error: {error}", file=sys.stderr)
+        return 1
+    declared = {dependency.name for dependency in parse_manifest(edited, MANIFEST_FILE).dependencies}
+    if (args.name in declared) != (value is not None):
+        print(f"Error: cannot edit {MANIFEST_FILE}; edit it by hand", file=sys.stderr)
+        return 1
+    manifest_path.write_text(edited, encoding="utf-8")
+    try:
+        context = context_for(manifest_path, project.root, None)
+        assert context is not None
+        sync(context)
+    except ModuleGraphError:
+        manifest_path.write_text(original, encoding="utf-8")  # A dependency that cannot resolve is not added.
+        raise
+    return 0
+
+
+def _inline_table(args: Namespace, root: Path) -> str:
+    if args.path is not None:
+        if args.tag or args.rev or args.version:
+            raise SystemExit("Error: --tag, --rev, and --version need --git")
+        # The command line path starts from the working folder, the manifest's from the project folder.
+        path = Path(os.path.relpath(Path.cwd() / args.path, root)).as_posix()
+        return f"{{ path = {toml_string(path)} }}"
+    fields = [f"git = {toml_string(args.git)}"]
+    for key in ("tag", "rev", "version"):
+        if getattr(args, key) is not None:
+            fields.append(f"{key} = {toml_string(getattr(args, key))}")
+    return "{ " + ", ".join(fields) + " }"
+
+
+def _tree(context: DependencyContext, resolution: Resolution) -> str:
+    manifest = context.manifest
+    lines = [" ".join(part for part in (manifest.name or manifest.display, manifest.version) if part)]
+    shown: set[str] = set()
+
+    def walk(names: Collection[str], depth: int) -> None:
+        for name in names:
+            package = resolution.packages[name]
+            label = " ".join(part for part in (name, package.version, f"({package.source})") if part)
+            repeated = name in shown
+            lines.append("  " * depth + label + (" (*)" if repeated and package.dependencies else ""))
+            if not repeated:
+                shown.add(name)
+                walk(package.dependencies, depth + 1)
+
+    walk(resolution.dependencies, 1)
+    return "\n".join(lines) + "\n"
+
+
+def _report(error: ModuleGraphError) -> None:
+    sys.stderr.write(diagnostics.render_text([error], file=error.filename))
