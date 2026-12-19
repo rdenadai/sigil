@@ -408,7 +408,8 @@ def run_pipeline(args: Namespace) -> int:
         output_ll = opt_ll_path
 
     run_command(["llc", str(output_ll), "-filetype=obj", "-o", str(obj_path)], timeout=60)
-    if not link_program(obj_path, exec_path, build_dir, link_options(args)):
+    uses_async = any(module.get("uses_async") for module in module_analyses.values())
+    if not link_program(obj_path, exec_path, build_dir, link_options(args), async_runtime=uses_async):
         return 1
 
     if args.run:

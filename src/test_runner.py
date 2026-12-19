@@ -138,7 +138,8 @@ def _build(path: Path, base: Path, build_dir_arg: Path, *, optimize: bool, link:
         main.run_command(["opt", "-O3", "-S", str(ll_path), "-o", str(opt_path)], timeout=120)
         ll_path = opt_path
     main.run_command(["llc", str(ll_path), "-filetype=obj", "-o", str(obj_path)], timeout=60)
-    if not main.link_program(obj_path, executable, build_dir, link):
+    uses_async = any(module.get("uses_async") for module in analyses.values())
+    if not main.link_program(obj_path, executable, build_dir, link, async_runtime=uses_async):
         return None
     return TestBinary(path, executable, names)
 

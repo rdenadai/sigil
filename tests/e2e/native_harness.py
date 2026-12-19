@@ -13,7 +13,8 @@ from pathlib import Path
 
 import pytest
 
-from src.main import RUNTIME_SOURCES, runtime_inputs
+from src.cli.toolchain import libuv_flags
+from src.main import ASYNC_RUNTIME_SOURCES, RUNTIME_SOURCES, async_runtime_inputs, runtime_inputs
 
 
 ROOT = Path(__file__).parents[2]
@@ -52,7 +53,23 @@ def _runtime_objects(*flags: str) -> Path:
     directory = Path(tempfile.mkdtemp(prefix="sigil-runtime-"))
     atexit.register(shutil.rmtree, directory, ignore_errors=True)
     subprocess.run(["cc", *flags, "-c", *runtime_inputs()], cwd=directory, check=True, timeout=120)
+    # Async programs also link the Task runtime; its objects keep their base names.
+    cflags, _ = libuv_flags("cc")
+    subprocess.run(["cc", *flags, *cflags, "-c", *async_runtime_inputs()], cwd=directory, check=True, timeout=120)
     return directory
+
+
+def _async_link_inputs(runtime: Path, program: Path) -> list[str]:
+    """The Task runtime objects and libuv, when the program uses async code."""
+    if "@sigil_task_" not in program.read_text():
+        return []
+    _, libuv = libuv_flags("cc")
+    return [
+        *(str((runtime / Path(source).name).with_suffix(".o")) for source in ASYNC_RUNTIME_SOURCES),
+        *libuv.args,
+        *(f"-L{folder}" for folder in libuv.search),
+        *(f"-l{library}" for library in libuv.libs),
+    ]
 
 
 @lru_cache(maxsize=1)
@@ -175,6 +192,7 @@ def run_with_asan(tmp_path: Path, source: str, expected: str, *, input_data: str
             *ASAN_FLAGS,
             str(instrumented_object),
             *(str((runtime / source).with_suffix(".o")) for source in RUNTIME_SOURCES),
+            *_async_link_inputs(runtime, tmp_path / "build/program.ll"),
             "-no-pie",
             "-lm",
             "-o",
