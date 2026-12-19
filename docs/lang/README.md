@@ -46,6 +46,9 @@ flags, and `sigil.toml` projects.
 `sigil fmt` rewrites files in the one canonical style; see
 [Formatting Source Code](formatting.md).
 
+`sigil lint` reports unused names, unreachable code, shadowed variables, and
+duplicate `match` arms; see [Linting Source Code](linting.md).
+
 ## Build a Small Project
 
 Follow the [temperature monitor tutorial](temperature-monitor.md) to turn one

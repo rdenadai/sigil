@@ -198,3 +198,25 @@ def test_emit_flattens_exception_group() -> None:
     payload = json.loads(out.getvalue())
     msgs = [d["message"] for d in payload["diagnostics"]]
     assert msgs == ["first", "second"]
+
+
+def test_an_error_can_name_its_stage_severity_and_rule() -> None:
+    exc = SemanticError("unused variable `x`", line=2, column=9, end_line=2, end_column=10, code="L0001")
+    exc.stage = "lint"  # type: ignore[attr-defined]
+    exc.severity = "warning"  # type: ignore[attr-defined]
+    exc.rule = "unused-variable"  # type: ignore[attr-defined]
+
+    diag = diagnostics.build_diagnostic(exc, default_file="main.sl")
+    rendered = diagnostics.render_text([exc], file="main.sl", source="fn main() -> None:\n    let x = 1\n")
+
+    assert (diag["stage"], diag["severity"], diag["code"], diag["rule"]) == (
+        "lint",
+        "warning",
+        "L0001",
+        "unused-variable",
+    )
+    assert rendered.startswith("warning[L0001]: unused variable `x`\n  --> main.sl:2:9\n")
+
+
+def test_rule_key_is_absent_when_unset() -> None:
+    assert "rule" not in diagnostics.build_diagnostic(SemanticError("bad"), default_file="bad.sl")
