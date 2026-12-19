@@ -9,8 +9,9 @@ superseded-by:
 # Standard Library Modules
 
 > **Status:** implemented. The compiler resolves `std.math` and ships every
-> constant, helper, and native function in the tables below. `std.io` and
-> `std.net` belong to SEP-040.
+> constant, helper, and native function in the tables below. `std.io` also
+> ships, without its file functions. Its contract, and `std.net`, belong to
+> SEP-040.
 
 ## Motivation
 
@@ -94,7 +95,7 @@ is not searched because 'std' is reserved
 For any other unknown name, the error lists the modules that exist:
 
 ```text
-Error: SemanticError: unknown standard module 'std.maths'; available: std.math
+Error: SemanticError: unknown standard module 'std.maths'; available: std.io, std.math
 ```
 
 `std` is reserved only as the first part of a module path. `app.std.tools`,
@@ -165,6 +166,8 @@ The rules are:
   exception: `std.worker` natives take type parameters, and their lowering
   receives the type-ops descriptor of each type argument
   ([SEP-045](045-workers-and-isolates.md)).
+- A C function that returns a list gets the type-ops descriptor of the elements
+  as an extra last argument.
 - The C symbol is never visible to the program. A user function named `atan2`
   must not collide with it when the program links.
 
@@ -383,6 +386,10 @@ SEP-040 owns these modules. This SEP gives them:
 - a `.sl` file each, with the plain records `IoError` and `NetError`;
 - native functions whose table entries return `Task` values and carry no
   effect set: awaiting one needs no handler (SEP-040).
+
+`std.io` ships with `sleep`, `read_line`, `decode_utf8`, `encode_utf8`, and
+`IoError`. A native that waits returns a Task made in C, and importing its
+module links libuv (SEP-040).
 
 They also need SEP-023 tasks and the native executor. `std.math` needs neither,
 so it can land first and test the import mechanism on its own.

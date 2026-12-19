@@ -108,7 +108,7 @@ operands suspend. A handler clause can destructure the value of `resume`. See
 the [SEP-033 effect integration notes](../../proposals/033-surface-ergonomics.md#effect-integration)
 for related limits and
 [operators](../01-basics/05-operators.md). The examples here are synchronous;
-the proposed `std.io` module is specified by
+the `std.io` module is specified by
 [SEP-040](../../proposals/040-concurrent-executor-and-async-io.md).
 
 [Expert](README.md) | Next: [Async](02-async.md)
