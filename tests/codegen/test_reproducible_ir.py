@@ -28,16 +28,12 @@ from pathlib import Path
 
 padding = [object() for _ in range(int(sys.argv[1]))]
 
-from src.lexer.lexer import Lexer
 from src.module_compiler import analyze_module_graph, compile_module_graph
-from src.module_graph import load_module_graph
-from src.parser.parser import Parser
+from tests.test_examples import _example_graph
 
 irs = {}
 for name in sys.argv[2:]:
-    path = Path(name)
-    ast = Parser(Lexer(filename=name, lines=path.read_text().splitlines()).tokenize()).parse()
-    graph = load_module_graph(path, ast)
+    graph = _example_graph(Path(name))
     irs[name] = compile_module_graph(graph, analyze_module_graph(graph))
 print(json.dumps(irs))
 """
