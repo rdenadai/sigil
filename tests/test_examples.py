@@ -31,7 +31,7 @@ RESERVED_FEATURES: dict[str, set[str]] = {
 
 # Map example paths to reasons for known gaps after parsing.
 SEMANTIC_FAILURES: dict[str, str] = {
-    "04-expert/21-async-await.sl": "std.io is not available until its natives land (SEP-040)",
+    "04-expert/21-async-await.sl": "std.io is not available until its natives land",
 }
 
 # Each reason quotes the CodegenError message the example must stop with.
