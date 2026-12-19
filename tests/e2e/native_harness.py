@@ -99,12 +99,13 @@ def _event_loop_objects(*flags: str) -> list[str]:
 
 
 def _async_link_inputs(program: Path, *flags: str) -> list[str]:
-    """The Task runtime objects when the program uses async code, plus libuv when it runs a root Task or uses std.io.
+    """The Task runtime objects when the program uses async code, plus libuv when it runs a root Task or uses std.io
+    or std.net.
 
     A root Task comes from `async main` or an async test. These are the programs `sigilc` links with libuv.
     """
     ir_text = program.read_text()
-    uses_io = "@sigil_io_" in ir_text
+    uses_io = "@sigil_io_" in ir_text or "@sigil_net_" in ir_text
     if "@sigil_task_" not in ir_text and not uses_io:
         return []
     runtime = _runtime_objects(*flags)
@@ -257,6 +258,16 @@ def asan_binary(tmp_path: Path, program_ll: Path) -> Path:
     )
     assert linked.returncode == 0, linked.stderr
     return output
+
+
+def binaries(tmp_path: Path, source: str) -> list[Path]:
+    """Build a program as `sigilc` does, and again under AddressSanitizer."""
+    require_asan()
+    program = tmp_path / "program.sl"
+    program.write_text(source)
+    result = compile_program(program, tmp_path / "build")
+    assert result.returncode == 0, result.stderr
+    return [tmp_path / "build/program", asan_binary(tmp_path, tmp_path / "build/program.ll")]
 
 
 def run_with_asan(

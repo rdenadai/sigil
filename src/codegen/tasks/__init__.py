@@ -16,13 +16,15 @@ from typing import Any
 
 from llvmlite import ir  # type: ignore[import-untyped]
 
-from src.analyzer.standard import IO_ERROR
+from src.analyzer.standard import IO_ERROR, NET_ERROR
 from src.analyzer.symbols import module_initializer_name
 from src.analyzer.types import INT32, NONE, FunctionType, ResultType, SemanticType, TaskType
 from src.codegen.tasks.frames import POINTER, TaskFrameCodegenMixin
 from src.parser.schema import ASTNode, ASTType
 
 UNIT = ir.Constant(ir.IntType(8), 0)
+# The error records of `async main`, with the word that names them on stderr.
+STD_ERRORS: dict[SemanticType, str] = {IO_ERROR: "io", NET_ERROR: "net"}
 
 
 class TaskCodegenMixin(TaskFrameCodegenMixin):
@@ -109,9 +111,7 @@ class TaskCodegenMixin(TaskFrameCodegenMixin):
         symbol = self._analysis["symbols"]["main"]
         # The analyzer types every main as its process status; the body returns what main declares.
         result_type = node.metadata["declared_return_type"]
-        std_error = "io" if isinstance(result_type, ResultType) and result_type.error == IO_ERROR else None
-        if isinstance(result_type, ResultType) and std_error is None and result_type.error.name != "PipelineError":
-            raise self._error(f"async main cannot return {result_type} until std.net exists")
+        std_error = STD_ERRORS.get(result_type.error) if isinstance(result_type, ResultType) else None
         body_name = "sigil.main.async"
         self._emit_function(node, replace(symbol.type, returns=result_type), body_name, task_body=True)
         body = self.module.globals[body_name]

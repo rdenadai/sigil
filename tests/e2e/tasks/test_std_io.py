@@ -13,9 +13,8 @@ import pytest
 
 from tests.e2e.native_harness import (
     E2E_SKIP,
-    asan_binary,
+    binaries,
     compile_program,
-    require_asan,
     run_asan_binary,
     run_with_asan,
 )
@@ -41,16 +40,6 @@ BLOCKED_READER = (
     "    print('done')\n"
     "    return Ok(None)\n"
 )
-
-
-def binaries(tmp_path: Path, source: str) -> list[Path]:
-    """Build a program as `sigilc` does, and again under AddressSanitizer."""
-    require_asan()
-    program = tmp_path / "program.sl"
-    program.write_text(source)
-    result = compile_program(program, tmp_path / "build")
-    assert result.returncode == 0, result.stderr
-    return [tmp_path / "build/program", asan_binary(tmp_path, tmp_path / "build/program.ll")]
 
 
 def test_overlapping_sleeps_take_as_long_as_one(tmp_path: Path) -> None:

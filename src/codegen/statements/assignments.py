@@ -12,6 +12,7 @@ from src.analyzer.types import (
     CollectionType,
     FunctionType,
     GenericType,
+    HandleType,
     IteratorType,
     JunctionType,
     MapType,
@@ -20,7 +21,6 @@ from src.analyzer.types import (
     RecordType,
     ResultType,
     STRING,
-    TaskType,
     TupleType,
     UnionType,
 )
@@ -233,7 +233,7 @@ class AssignmentsCodegenMixin:
                     GenericType,
                     TupleType,
                     IteratorType,
-                    TaskType,
+                    HandleType,
                     FunctionType,
                 ),
             )

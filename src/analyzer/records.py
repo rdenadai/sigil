@@ -224,6 +224,7 @@ class RecordAnalyzerMixin:
     def _visit_RecordLiteral(self, node: ASTNode) -> ASTNode:
         record = self.current_scope.lookup(str(node.value))
         if not isinstance(record, RecordSymbol):
+            self._reject_handle_type_value(record, node)  # type: ignore[attr-defined]
             self._raise_error(f"Unknown record '{node.value}'", node)
         explicit_nodes = node.metadata.get("type_arguments", ())
         if explicit_nodes and len(explicit_nodes) != len(record.type_parameters):

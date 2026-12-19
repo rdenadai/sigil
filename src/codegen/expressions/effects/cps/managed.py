@@ -20,6 +20,7 @@ from src.analyzer.types import (
     CollectionType,
     FunctionType,
     GenericType,
+    HandleType,
     IteratorType,
     JunctionType,
     MapType,
@@ -28,7 +29,6 @@ from src.analyzer.types import (
     RangeType,
     RecordType,
     ResultType,
-    TaskType,
     TupleType,
     UnionType,
 )
@@ -275,7 +275,7 @@ class ManagedCPSCodegenMixin:
                     MapType,
                     ProtocolType,
                     RangeType,
-                    TaskType,
+                    HandleType,
                 ),
             )
             and self._managed_runtime(semantic_type, "retain") is not None
