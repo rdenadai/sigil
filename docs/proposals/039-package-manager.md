@@ -107,7 +107,9 @@ block in a file that belongs to a project.
 
 Dependencies use semantic versions. The resolver accepts exact versions
 (`1.2.0`) and the ranges `^1.2.0`, `~1.2.0`, `>=1.0,<2.0`, `=1.2.0`, and `*`;
-a range may omit trailing parts (`^1.2`). A git version range matches the
+a range may omit trailing parts (`^1.2`). As in cargo, a partial version
+stands for every version it names: `>1.2` means `>=1.3.0` and `<=1.2` means
+`<1.3.0`. A git version range matches the
 repository's `vX.Y.Z` tags, and the highest match wins. Pre-release tags never
 match. It records the selected version, source, and checksum in the lock file.
 A locked build must not silently change resolved versions. Resolution is

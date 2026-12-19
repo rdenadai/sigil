@@ -70,6 +70,14 @@ def _bounds(comparison: str, given: list[int]) -> list[tuple[str, Version]]:
             position = len(given) - 1
         if comparison == "=" and len(given) == 3:
             return [("=", low)]
-        high = [*low[:position], low[position] + 1, 0, 0][:3]
-        return [(">=", low), ("<", (high[0], high[1], high[2]))]
+        return [(">=", low), ("<", _next(low, position))]
+    if comparison in {">", "<="} and len(given) < 3:
+        # As in cargo, a partial version is the whole range it names: >1.2 is >=1.3.0, <=1.2 is <1.3.0.
+        return [(">=" if comparison == ">" else "<", _next(low, len(given) - 1))]
     return [(comparison, low)]
+
+
+def _next(version: Version, position: int) -> Version:
+    """The first version after every version that agrees with `version` up to `position`."""
+    high = [*version[:position], version[position] + 1, 0, 0][:3]
+    return (high[0], high[1], high[2])
