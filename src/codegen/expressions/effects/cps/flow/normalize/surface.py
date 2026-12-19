@@ -28,6 +28,7 @@ _EAGER = {
     ASTType.UNARY_EXPRESSION,
     ASTType.TUPLE_LITERAL,
     ASTType.LIST_LITERAL,
+    ASTType.RECORD_LITERAL,
     ASTType.CALL_EXPRESSION,
 }
 # Nodes that may perform or hold code that performs. A subtree without them has nothing to rewrite. The check
@@ -47,7 +48,14 @@ _ACTIVE = {
     ASTType.CUSTOM_NUMERIC_LITERAL,
 }
 _ARMS = {ASTType.IF_STATEMENT, ASTType.ELSE_IF_STATEMENT, ASTType.ELSE_STATEMENT}
-_BLOCKS = {ASTType.FUNCTION_DECLARATION, ASTType.CLASS_METHOD, ASTType.LOOP_STATEMENT, ASTType.HANDLER_CLAUSE, *_ARMS}
+_BLOCKS = {
+    ASTType.FUNCTION_DECLARATION,
+    ASTType.CLASS_METHOD,
+    ASTType.LOOP_STATEMENT,
+    ASTType.HANDLER_CLAUSE,
+    ASTType.CATCH_CLAUSE,
+    *_ARMS,
+}
 _TEMPLATE_STATEMENTS = {
     ASTType.VARIABLE_DECLARATION,
     ASTType.CONSTANT_DECLARATION,
@@ -82,6 +90,12 @@ class SurfaceCPSCodegenMixin:
             node.children[start:] = [
                 rewritten for statement in node.children[start:] for rewritten in self._cps_surface_statement(statement)
             ]
+        if node.type == ASTType.TRY_STATEMENT:
+            # The protected statements are the value of the node, not children.
+            node.value[:] = [item for statement in node.value for item in self._cps_surface_statement(statement)]
+            for statement in node.value:
+                if not self._cps_surface_inert(statement):
+                    self._cps_surface_node(statement)
         arguments = _arguments(node)
         for index, child in enumerate(node.children):
             if isinstance(child, ASTNode) and not self._cps_surface_inert(child):
@@ -106,6 +120,8 @@ class SurfaceCPSCodegenMixin:
         return self._cps_surface_expression(node)
 
     def _cps_surface_expression(self, node, condition_first=True):
+        if node.type == ASTType.PIPE_EXPRESSION and not self._handle_computation_is_pure(node):
+            return self._cps_expand_pipe(node)
         if node.type == ASTType.TERNARY_EXPRESSION and len(node.children) == 3:
             condition, taken, skipped = node.children
             # A performing condition becomes a `match` subject, which the lowering binds before the match. That
@@ -165,6 +181,9 @@ class SurfaceCPSCodegenMixin:
             arm = statement.children[0]
             arm.value = self._cps_surface_leading(self._cps_surface_tree(arm.value), prefix)
             arm.value = self._cps_surface_spill_handles(arm.value, prefix) or arm.value
+        elif statement.type == ASTType.ASSERT_STATEMENT:
+            condition = self._cps_surface_tree(statement.children[0])
+            statement.children[0] = self._cps_surface_spill_handles(condition, prefix) or condition
         elif statement.type in _TEMPLATE_STATEMENTS - {ASTType.CALL_EXPRESSION}:
             start = 1 if statement.type == ASTType.ASSIGNMENT_EXPRESSION else 0
             if len(statement.children) > start:
@@ -302,19 +321,26 @@ class SurfaceCPSCodegenMixin:
         if (
             node.type not in _EAGER
             and not (node.type == ASTType.LOGICAL_EXPRESSION and node.value not in {TokenKeyword.AND, TokenKeyword.OR})
-            or any(child.type in {ASTType.NAMED_ARGUMENT, ASTType.SPREAD_EXPRESSION} for child in node.children)
+            or any(child.type == ASTType.SPREAD_EXPRESSION for child in node.children)
+            or node.type == ASTType.CALL_EXPRESSION
+            and any(child.type == ASTType.NAMED_ARGUMENT for child in node.children)
             or any(node.metadata.get("bound_argument_defaults", ()))
         ):
             return None
         last = max(index for index, child in enumerate(node.children) if self._cps_surface_spills(child))
         children = []
         for index, child in enumerate(node.children):
+            field = child if child.type in {ASTType.RECORD_FIELD, ASTType.NAMED_ARGUMENT} else None
+            if field is not None:
+                child = field.children[0]
             if index < last and child.type not in _LITERALS:
                 child = self._cps_surface_bind(child, prefix)
             elif index == last:
                 child = self._cps_surface_spill_handles(child, prefix)
                 if child is None:
                     return None
+            if field is not None:
+                child = ASTNode(field.type, field.value, [child], field.token, dict(field.metadata))
             children.append(child)
         rebuilt = ASTNode(node.type, node.value, children, node.token, dict(node.metadata))
         self._analysis["node_types"][self._keep_synthetic_node(rebuilt)] = self._node_semantic_type(node)
@@ -417,6 +443,7 @@ def _contains(node, types, skip=frozenset()):
             return True
         if current.type in skip:
             continue
-        nested = current.value if isinstance(current.value, ASTNode) else None
-        pending.extend(child for child in (nested, *current.children) if isinstance(child, ASTNode))
+        # A `try` keeps its protected statements in its value.
+        nested = current.value if isinstance(current.value, list) else (current.value,)
+        pending.extend(child for child in (*nested, *current.children) if isinstance(child, ASTNode))
     return False

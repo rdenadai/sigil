@@ -53,7 +53,25 @@ def run_body(tmp_path: Path, body: str, expected: str) -> None:
         ("not ((perform Ask.get(1)) > 3)", "1\ntrue\n"),
         ("-((perform Ask.get(1)) * 2)", "1\n-2\n"),
         ("(perform Ask.get(1)) * 2 + (perform Ask.get(2)) * 3", "1\n2\n8\n"),
+        ("[perform Ask.get(3)] |> len()", "3\n1\n"),
     ],
 )
 def test_a_performing_operand_below_another_operator(tmp_path: Path, expression: str, expected: str) -> None:
     run_body(tmp_path, f"print({expression})", expected)
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        (
+            "try:\n    let value = try failing()\ncatch Err(error):\n    print(`{error}{1 + perform Ask.get(3)}`)",
+            "3\nfailed4\n",
+        ),
+        ("try:\n    print(`{1 + perform Ask.get(1)}{2}`)\nfinally:\n    size(1)", "1\n22\n"),
+        ("assert len(`{perform Ask.get(1)}`) == 1\nprint('ok')", "1\nok\n"),
+        ("let note = Note { text: `a{perform Ask.get(1)}`, size: 2 }\nprint(note.text)", "1\na1\n"),
+    ],
+    ids=["catch", "protected", "assert", "record"],
+)
+def test_a_performing_template_inside_a_statement(tmp_path: Path, body: str, expected: str) -> None:
+    run_body(tmp_path, body, expected)
