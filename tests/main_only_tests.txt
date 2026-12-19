@@ -1,3 +1,0 @@
-# Native tests that CI skips on pull requests and runs on main, the nightly
-# schedule and manual runs. One pytest node id per line, taken from the
-# slowest entries that the native step prints with --durations.

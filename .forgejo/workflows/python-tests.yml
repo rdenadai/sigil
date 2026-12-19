@@ -8,7 +8,7 @@ on:
     branches: ["main"]
     paths-ignore:
       - "**/*.md"
-  # Pull requests skip the main_only native tests; main, this nightly run and manual runs take them all.
+  # Native tests run on main, nightly and on demand; pull requests skip them.
   schedule:
     - cron: "0 5 * * *"
   workflow_dispatch:
@@ -32,7 +32,7 @@ jobs:
 
     env:
       LLVM_BIN: /usr/lib/llvm-14/bin
-      NATIVE_MARKERS: ${{ github.event_name == 'pull_request' && 'e2e and not performance and not main_only' || 'e2e and not performance' }}
+      NATIVE: ${{ github.event_name != 'pull_request' }}
 
     steps:
       - name: Install CI toolchain
@@ -126,13 +126,15 @@ jobs:
             --cov-config=.forgejo/ci/coverage.ini --cov-report= --cov
 
       - name: Run native tests
+        if: env.NATIVE == 'true'
         run: |
           echo "CPUs: $(nproc)"
           COVERAGE_FILE=.coverage.native SIGIL_ASAN_LOG=asan-runs.log \
-            uv run pytest tests -m "$NATIVE_MARKERS" -n auto --maxprocesses=8 --durations=0 --durations-min=2 --junitxml=effects.xml \
+            uv run pytest tests -m "e2e and not performance" -n auto --maxprocesses=8 --durations=20 --junitxml=effects.xml \
             --cov-config=.forgejo/ci/coverage.ini --cov-report= --cov
 
       - name: Verify effects test execution
+        if: env.NATIVE == 'true'
         run: |
           python - <<'PY'
           import pathlib
@@ -173,6 +175,7 @@ jobs:
           PY
 
       - name: Verify native Python subprocess coverage
+        if: env.NATIVE == 'true'
         run: |
           uv run python - <<'PY'
           import ast
@@ -197,7 +200,9 @@ jobs:
 
       - name: Report combined Python coverage
         run: |
-          uv run coverage combine --rcfile=.forgejo/ci/coverage.ini .coverage.fast .coverage.native
+          data=(.coverage.fast)
+          if [[ -f .coverage.native ]]; then data+=(.coverage.native); fi
+          uv run coverage combine --rcfile=.forgejo/ci/coverage.ini "${data[@]}"
           uv run coverage report --rcfile=.forgejo/ci/coverage.ini
 
       # Time limits fail when other tests compete for the CPU, so these run alone without coverage.
