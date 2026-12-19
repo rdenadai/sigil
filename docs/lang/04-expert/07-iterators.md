@@ -56,9 +56,8 @@ The next pull reports a `PipelineError` through `next`, `for`, or a terminal
 such as `to_list()`. In the example above, `try` unwraps the collected list or
 returns that error.
 
-Future `yield` functions will return this same `Iterator[T]`, as proposed by
-[SEP-041](../../proposals/041-generators-and-yield.md); generator syntax is
-not implemented.
+A function that contains `yield` returns this same `Iterator[T]`; see
+[Generators](08-generators.md).
 
 See the [temperature series](../temperature-monitor.md#2-filter-a-series)
 for a pipeline that uses `filter` to keep only the matching values.

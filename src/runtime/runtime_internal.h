@@ -305,6 +305,12 @@ void sigil_range_release(void *value);
 uint8_t sigil_iterator_next(void *value, void *output);
 void sigil_iterator_retain(void *value);
 void sigil_iterator_release(void *value);
+/* An iterator over a source that produces its own values, such as a generator.
+ * pull returns 0 at the end, 1 with a value in output, or 2 with a pipeline error
+ * code in *error_code; the iterator keeps the error. release frees the source. */
+typedef uint8_t (*sigil_iterator_pull)(void *source, void *output, uint8_t *error_code);
+void *sigil_pull_iterator_new(void *source, const sigil_type_ops *ops, sigil_iterator_pull pull,
+                              void (*release)(void *source));
 
 sigil_set *sigil_set_new(const sigil_type_ops *ops, const void *values, uint64_t length);
 sigil_set *sigil_set_copy_frozen(const sigil_set *source);
@@ -373,6 +379,7 @@ uint8_t sigil_array_content_equals(const sigil_array *left, const sigil_array *r
 uint64_t sigil_array_hash(const sigil_array *array);
 uint8_t sigil_array_freeze(sigil_array *array);
 const sigil_pipeline_error_value *sigil_pipeline_error(const void *iterator);
+uint8_t sigil_pipeline_error_code(const sigil_pipeline_error_value *error);
 void sigil_pipeline_error_report(void *error);
 void *sigil_string_iterator_new(sigil_string *string, const sigil_type_ops *ops);
 void *sigil_map_iterator_new(sigil_map *map, const sigil_type_ops *ops, uint64_t key_offset, uint64_t value_offset);

@@ -153,6 +153,8 @@ class ASTType(StrEnum):
     CLASS_MEMBER_ACCESS = "ClassMemberAccess"
     LAMBDA_EXPRESSION = "LambdaExpression"
     RETURN_STATEMENT = "ReturnStatement"
+    YIELD_STATEMENT = "YieldStatement"
+    YIELD_FROM_STATEMENT = "YieldFromStatement"
     BREAK_STATEMENT = "BreakStatement"
     ASSERT_STATEMENT = "AssertStatement"
     TEST_DECLARATION = "TestDeclaration"
