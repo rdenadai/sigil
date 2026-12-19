@@ -176,7 +176,8 @@ class AssignmentsCodegenMixin:
         declaration = node.value
         declared_type = self._substitute_type(self._analysis["node_types"][id(node)], self._type_substitutions)
         length = len(node.children[0].children) if node.children[0].type == ASTType.ARRAY_LITERAL else None
-        if declared_type == NONE:
+        # A name check: this runs for every declaration, and type equality costs a call.
+        if declared_type.name == NONE.name:
             self._emit_none_declaration(node)
             return
         if self._module_initializing:
@@ -490,7 +491,7 @@ class AssignmentsCodegenMixin:
             value = self._emit_compound_assignment_value(operator, current, node.children[1], target_type)
         else:
             value = self._emit_expression(node.children[1], target_type)
-        if target_type == NONE:
+        if target_type is not None and target_type.name == NONE.name:
             # A None slot holds the i8 placeholder, whatever the right side lowered to.
             self._builder.store(ir.Constant(ir.IntType(8), 0), slot)
             return value
@@ -548,7 +549,7 @@ class AssignmentsCodegenMixin:
             value = self._emit_compound_assignment_value(operator, current, node.children[1], target_type)
         else:
             value = self._emit_expression(node.children[1], target_type)
-        if target_type == NONE:
+        if target_type.name == NONE.name:
             self._builder.store(ir.Constant(ir.IntType(8), 0), slot)
             return value
         retyped = False
