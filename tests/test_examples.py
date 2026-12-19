@@ -10,15 +10,21 @@ import pytest
 from llvmlite import binding
 
 from src.analyzer.schema import SemanticError
+from src.cli.project import find_project
 from src.codegen.base import ASYNC_CODEGEN_MISSING, CodegenError
 from src.lexer.lexer import Lexer
 from src.module_compiler import analyze_module_graph, compile_module_graph
 from src.module_graph import load_module_graph
+from src.packages import load_packages
 from src.parser.parser import Parser
 from src.parser.schema import ParserError
 
 EXAMPLES_DIR = Path("docs/examples")
-MODULE_SUPPORT_FILES = {"02-intermediate/app/math.sl"}
+MODULE_SUPPORT_FILES = {
+    "02-intermediate/app/math.sl",
+    "02-intermediate/21-packages/vendor/text/banner.sl",
+    "02-intermediate/21-packages/vendor/text/frame.sl",
+}
 
 # Map example paths to the reserved tokens currently rejected by the parser.
 RESERVED_FEATURES: dict[str, set[str]] = {
@@ -98,7 +104,11 @@ def _parse_example(path: Path, reserved_tokens: set[str] | None = None):
 
 
 def _example_graph(path: Path):
-    return load_module_graph(path, _parse_example(path))
+    # A project example resolves imports from its sigil.toml folder and its path dependencies.
+    project = find_project(path)
+    root = project.root if project is not None else None
+    packages = load_packages(path.resolve(), root, path.read_text(encoding="utf-8"))
+    return load_module_graph(path, _parse_example(path), root=root, packages=packages)
 
 
 @pytest.mark.parametrize("path", _example_cases(stage="parse"))
