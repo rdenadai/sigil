@@ -54,6 +54,10 @@ def test_no_manifest_means_no_project(tmp_path: Path) -> None:
     [
         ("[package\n", "cannot read project file: Expected ']' at the end of a table declaration", (1, 9)),
         ("[package]\nname = \n", "cannot read project file: Invalid value", (2, 8)),
+        ('[package]\nname = "x"\nversion = ', "cannot read project file: Invalid value", (3, 11)),
+        ("a = [1,\n", "cannot read project file: Invalid value", (2, 1)),
+        ('[ package ]\nname = "my-app"\n', "[package] name must be an identifier", (2, 1)),
+        ('[package] # app\nversion = "1"\nname = 3\n', "[package] name must be an identifier", (3, 1)),
         ("[dependencies]\n", "[package] name must be an identifier", (None, None)),
         ('[package]\nversion = "1"\n  name = "my-app"\n', "[package] name must be an identifier", (3, 3)),
         ('[other]\nname = "x"\n[package]\nname = 3\n', "[package] name must be an identifier", (4, 1)),

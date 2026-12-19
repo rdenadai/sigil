@@ -13,7 +13,9 @@ from src.module_graph import ModuleGraphError
 
 PROJECT_FILE = "sigil.toml"
 _IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
-_TOML_POSITION = re.compile(r" \(at line (?P<line>\d+), column (?P<column>\d+)\)$")
+_TOML_POSITION = re.compile(r" \((?:at line (?P<line>\d+), column (?P<column>\d+)|at end of document)\)$")
+# `[package]`, `[ package ]`, or `[package] # comment`; the group is the table name.
+_TABLE_HEADER = re.compile(r"\[\s*([^\[\]]*?)\s*\]\s*(?:#.*)?$")
 
 
 @dataclass(frozen=True, slots=True)
@@ -54,10 +56,7 @@ def find_project(target: Path) -> Project | None:
         except UnicodeError as error:
             raise ModuleGraphError(f"cannot read project file: {error}", str(manifest)) from None
         except tomllib.TOMLDecodeError as error:
-            # Python 3.13 reports the position only inside the message; 3.14 adds lineno and colno.
-            found = _TOML_POSITION.search(str(error))
-            message = str(error)[: found.start()] if found else str(error)
-            line, column = (int(found["line"]), int(found["column"])) if found else (None, None)
+            message, line, column = _toml_error(str(error), text)
             raise _located(f"cannot read project file: {message}", manifest, line, column) from None
         if not isinstance(package, dict):
             package = {}
@@ -88,14 +87,26 @@ def _located(message: str, manifest: Path, line: int | None, column: int | None)
     return error
 
 
+def _toml_error(error: str, text: str) -> tuple[str, int | None, int | None]:
+    """Split a tomllib message from its position; Python 3.13 reports it only inside the message."""
+    found = _TOML_POSITION.search(error)
+    if found is None:
+        return error, None, None
+    if found["line"] is None:
+        # The end of the document, counted the way tomllib counts positions.
+        return error[: found.start()], text.count("\n") + 1, len(text) - text.rfind("\n")
+    return error[: found.start()], int(found["line"]), int(found["column"])
+
+
 def _package_key(text: str, key: str) -> tuple[int | None, int | None]:
     """Return where `key = ...` is written under `[package]`, or no location when it is absent or written inline."""
     section = None
     for number, line in enumerate(text.splitlines(), 1):
         stripped = line.strip()
         if stripped.startswith("["):
-            section = stripped
-        elif section == "[package]" and re.match(rf"{key}\s*=", stripped):
+            header = _TABLE_HEADER.match(stripped)
+            section = header.group(1) if header else None
+        elif section == "package" and re.match(rf"{key}\s*=", stripped):
             return number, line.index(key) + 1
     return None, None
 
