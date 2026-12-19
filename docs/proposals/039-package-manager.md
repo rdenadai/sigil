@@ -210,9 +210,13 @@ the cache.
 
 Fetched packages live in `$XDG_CACHE_HOME/sigil`, or `~/.cache/sigil` when the
 variable is unset: `git/<hash of the URL>` holds a bare mirror of each
-repository, and `src/<checksum>` the files of one commit, extracted from `git
-archive` with the tarfile `data` filter into `tmp/` and renamed into place.
-A fetched tree whose checksum differs from the lock fails the command.
+repository, and `src/<checksum>` the files of one commit, written into `tmp/`
+and renamed into place. The files are the bytes the commit stores, read with
+`git ls-tree` and `git cat-file`: no `.gitattributes` conversion, `export-subst`,
+or filter runs, so the checksum does not depend on the machine or on later
+tags. A path with `.`, `..`, or `.git` parts, a path under a symlink, and a
+symlink that leaves the package are refused. A fetched tree whose checksum
+differs from the lock fails the command.
 
 The system `git` runs with a list of arguments, never through a shell, with
 `--` or `--end-of-options` before every URL and revision, with

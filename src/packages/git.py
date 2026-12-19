@@ -1,18 +1,18 @@
 """Fetch git packages with the system `git` into the content-addressed cache at `$XDG_CACHE_HOME/sigil`.
 
 Layout: `git/<sha256 of the URL>` holds a bare mirror of each repository, `src/<checksum>` the files of one
-commit, and `tmp/` the trees being extracted. A tree moves into `src/` in one rename, so a folder there is
+commit, and `tmp/` the trees being written. Files are written as the commit stores them, from `ls-tree` and
+`cat-file`: `git archive` or a checkout would apply `.gitattributes` and the user's git config (line endings,
+`export-subst`, smudge filters), so the checksum would change with the machine. A tree moves into `src/` in one rename, so a folder there is
 always complete. Nothing in this module runs during `--check`; it only reads `src/` through `cached_tree`.
 """
 
 from __future__ import annotations
 
 import hashlib
-import io
 import os
 import shutil
 import subprocess
-import tarfile
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -74,12 +74,13 @@ class GitFetcher:
         self.cache = cache or cache_root()
         self._fetched: set[str] = set()
 
-    def _git(self, *arguments: str) -> bytes:
+    def _git(self, *arguments: str, feed: bytes | None = None) -> bytes:
         environment = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
         try:
             result = subprocess.run(
                 ["git", *_GIT_CONFIG, *arguments],
                 capture_output=True,
+                input=feed,
                 check=False,
                 timeout=GIT_TIMEOUT,
                 env=environment,
@@ -161,17 +162,12 @@ class GitFetcher:
                 self._rev_parse(mirror, commit)
             except GitError:
                 self._update(url, mirror)
-            archive = self._git("--git-dir", str(mirror), "archive", "--format=tar", "--end-of-options", commit)
+            files = self._files(mirror, commit)
         staging_root = self.cache / "tmp"
         staging_root.mkdir(parents=True, exist_ok=True)
         staging = Path(mkdtemp(dir=staging_root))
         try:
-            try:
-                with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
-                    # The data filter refuses absolute names, `..`, and links that leave the folder.
-                    tar.extractall(staging, filter="data")
-            except tarfile.TarError as error:
-                raise GitError(f"refusing to extract commit {commit[:12]}: {error}") from None
+            _write_tree(staging, files)
             checksum = tree_checksum(staging)
             target = self.cache / "src" / checksum.removeprefix("sha256:")
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -183,3 +179,47 @@ class GitFetcher:
         finally:
             shutil.rmtree(staging, ignore_errors=True)
         return checksum, target.resolve()
+
+    def _files(self, mirror: Path, commit: str) -> list[tuple[str, str, bytes]]:
+        """Return the mode, path, and stored bytes of every file of `commit`; submodules are left out."""
+        listing = self._git("--git-dir", str(mirror), "ls-tree", "-r", "-z", "--full-tree", "--end-of-options", commit)
+        entries: list[tuple[str, str, str]] = []
+        for record in filter(None, listing.split(b"\0")):
+            header, _, raw_path = record.partition(b"\t")
+            mode, kind, blob = header.decode().split(" ")
+            if kind == "blob":
+                entries.append((mode, os.fsdecode(raw_path), blob))
+        batch = self._git(
+            "--git-dir", str(mirror), "cat-file", "--batch", feed="".join(f"{blob}\n" for *_, blob in entries).encode()
+        )
+        files: list[tuple[str, str, bytes]] = []
+        position = 0
+        for mode, path, _ in entries:
+            end = batch.index(b"\n", position)
+            size = int(batch[position:end].split(b" ")[2])
+            files.append((mode, path, batch[end + 1 : end + 1 + size]))
+            position = end + 2 + size
+        return files
+
+
+def _write_tree(folder: Path, files: list[tuple[str, str, bytes]]) -> None:
+    """Write files under `folder`, refusing any path or symlink that would reach outside it."""
+    links: set[str] = set()
+    for mode, path, content in files:
+        parts = path.split("/")
+        inside_link = any("/".join(parts[:index]) in links for index in range(1, len(parts)))
+        if inside_link or any(part in {"", ".", ".."} or part.lower() == ".git" for part in parts):
+            raise GitError(f"refusing to write '{path}'")
+        target = folder.joinpath(*parts)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if mode == "120000":
+            link = os.fsdecode(content)
+            reached = os.path.normpath(os.path.join(os.path.dirname(path), link))
+            if os.path.isabs(link) or reached == ".." or reached.startswith("../"):
+                raise GitError(f"refusing to write '{path}': its link '{link}' leaves the package")
+            os.symlink(link, target)
+            links.add(path)
+        else:
+            target.write_bytes(content)
+            if mode == "100755":
+                target.chmod(0o755)

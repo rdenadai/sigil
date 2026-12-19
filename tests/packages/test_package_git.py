@@ -273,3 +273,48 @@ def test_registry_only_dependencies_get_no_lock(tmp_path: Path, capsys) -> None:
     assert sigil(["fetch", str(folder)]) == 0
     assert "registry dependencies are not supported yet" in capsys.readouterr().err
     assert not (folder / "sigil.lock").exists()
+
+
+def git_config(monkeypatch: pytest.MonkeyPatch, **settings: str) -> None:
+    """Give every git command these settings, as a user's global config would."""
+    monkeypatch.setenv("GIT_CONFIG_COUNT", str(len(settings)))
+    for index, (key, value) in enumerate(settings.items()):
+        monkeypatch.setenv(f"GIT_CONFIG_KEY_{index}", key.replace("__", "."))
+        monkeypatch.setenv(f"GIT_CONFIG_VALUE_{index}", value)
+
+
+def fetch_raw(tmp_path: Path, raw: Path, cache: Path) -> Path:
+    folder = app(tmp_path, f'raw = {{ git = "file://{raw}" }}\n', "fn main() -> None:\n    print(1)\n")
+    assert sigil(["fetch", str(folder)]) == 0
+    [tree] = list((cache / "src").iterdir())
+    return tree
+
+
+def test_line_endings_do_not_follow_the_user_config(
+    tmp_path: Path, git_package: Callable[..., Path], cache: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    git_config(monkeypatch, core__eol="crlf")
+    raw = git_package("raw", {".gitattributes": "* text=auto\n", "lines.txt": "a\nb\n"}, tag="v1.0.0")
+    tree = fetch_raw(tmp_path, raw, cache)
+    assert (tree / "lines.txt").read_bytes() == b"a\nb\n"
+
+
+def test_export_subst_is_not_expanded(
+    tmp_path: Path, git_package: Callable[..., Path], cache: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Expanded, `%(describe)` would change whenever the repository gets a new tag.
+    files = {".gitattributes": "version.txt export-subst\n", "version.txt": "$Format:%(describe)$ $Format:%H$\n"}
+    tree = fetch_raw(tmp_path, git_package("raw", files, tag="v1.0.0"), cache)
+    assert (tree / "version.txt").read_text() == "$Format:%(describe)$ $Format:%H$\n"
+
+
+def test_smudge_filters_do_not_run(
+    tmp_path: Path, git_package: Callable[..., Path], cache: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    marker = tmp_path / "smudged"
+    files = {".gitattributes": "*.txt filter=spy\n", "data.txt": "stored\n"}
+    raw = git_package("raw", files, tag="v1.0.0")
+    git_config(monkeypatch, filter__spy__smudge=f"touch {marker}; cat", filter__spy__required="true")
+    tree = fetch_raw(tmp_path, raw, cache)
+    assert (tree / "data.txt").read_text() == "stored\n"
+    assert not marker.exists()
