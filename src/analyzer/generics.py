@@ -301,8 +301,16 @@ class GenericAnalyzerMixin:
         if not explicit_nodes:
             inferred.update(selected)
         bindings.update({name: bindings.get(name, value) for name, value in inferred.items()})
+        # A written type argument may name a type parameter of the enclosing top-level generic function,
+        # such as `Counter[T]()`. Methods and local functions are not specialized per call, so they cannot.
+        generic_body = bool(explicit_nodes) and not self._class_stack and len(self._type_parameters) == 1  # type: ignore[attr-defined]
         for name in type_parameters:
-            if name not in bindings or isinstance(bindings[name], (TypeParameterType, UnknownType)):
+            bound = bindings.get(name)
+            if (
+                bound is None
+                or isinstance(bound, UnknownType)
+                or (not generic_body and self._contains_type_parameter(bound))  # type: ignore[attr-defined]
+            ):
                 self._raise_error(f"Could not infer type parameter '{name}'", node)
         self._validate_type_parameter_bounds(symbol, bindings, node)
         resolved = tuple(bindings[name] for name in type_parameters)

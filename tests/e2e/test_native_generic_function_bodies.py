@@ -62,3 +62,70 @@ fn main() -> None:
         _ => print('failed')
 """
     run_with_asan(tmp_path, source, "[a, b]\n")
+
+
+def test_generic_body_constructs_the_class_for_its_type_argument(tmp_path):
+    run_with_asan(
+        tmp_path,
+        """class Counter[T]:
+    pub count: int32 = 0
+    pub items: list[T] = []
+
+    fn add(self, item: T) -> None:
+        self.items.append(item)
+        self.count := self.count + 1
+
+class Holder[T]:
+    pub value: T
+
+    fn new(value: T):
+        self.value = value
+
+fn make[T](x: T, y: T) -> int32:
+    let c = Counter[T]()
+    c.add(x)
+    c.add(y)
+    return c.count + len(c.items)
+
+fn wrap[T](x: T) -> Holder[T]:
+    return Holder[T](x)
+
+fn main() -> None:
+    print(make(3, 4))
+    print(make('a', `b{1}`))
+    print(wrap(`h{2}`).value)
+""",
+        "4\n4\nh2\n",
+    )
+
+
+def test_generic_body_constructs_a_class_of_a_nested_generic(tmp_path):
+    run_with_asan(
+        tmp_path,
+        """class Counter[T]:
+    pub count: int32 = 0
+    pub items: list[T] = []
+
+    fn add(self, item: T) -> None:
+        self.items.append(item)
+        self.count := self.count + 1
+
+class Pair[A, B]:
+    pub a: A
+    pub b: B
+
+    fn new(a: A, b: B):
+        self.a = a
+        self.b = b
+
+fn pr[T, U](x: T, y: U) -> int32:
+    let p = Pair[U, T](y, x)
+    let c = Counter[Pair[U, T]]()
+    c.add(p)
+    return c.count + len(c.items)
+
+fn main() -> None:
+    print(pr(1, `a{2}`))
+""",
+        "2\n",
+    )

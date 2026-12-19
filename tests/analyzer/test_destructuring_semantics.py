@@ -710,13 +710,19 @@ def test_tuple_numeric_literals_reject_out_of_range_values(parse, binding):
     assert any("out of range" in str(error) for error in exc.value.exceptions)
 
 
-@pytest.mark.parametrize(
-    "binding", ["let (value) = nothing()", "let (value, other) = (nothing(), 1)", "let (value, other) = (None, 1)"]
-)
-def test_none_producing_call_rejected_before_binding(parse, binding):
-    ast = parse(f"fn nothing() -> None:\n    return None\nfn main() -> None:\n    {binding}\n")
+def test_none_producing_call_rejected_before_binding(parse):
+    ast = parse("fn nothing() -> None:\n    return None\nfn main() -> None:\n    let (value) = nothing()\n")
     with pytest.raises(ExceptionGroup):
         SemanticAnalyzer(ast).analyze()
+
+
+@pytest.mark.parametrize("binding", ["let (value, other) = (nothing(), 1)", "let (value, other) = (None, 1)"])
+def test_none_tuple_element_binds_none(parse, binding):
+    ast = parse(
+        "fn nothing() -> None:\n    return None\nfn take(value: None) -> int32:\n    return 1\n"
+        f"fn main() -> None:\n    {binding}\n    print(take(value) + other)\n"
+    )
+    SemanticAnalyzer(ast).analyze()
 
 
 @pytest.mark.parametrize(

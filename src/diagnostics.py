@@ -8,7 +8,7 @@ tooling (VS Code, etc.). The envelope is a single JSON object on stdout:
         "file": "src/main.py",
         "diagnostics": [
             {
-                "stage": "lexer" | "parser" | "analyzer",
+                "stage": "lexer" | "parser" | "analyzer" | "lint",
                 "severity": "error" | "warning",
                 "code": "E0300" | "type-mismatch" | null,
                 "message": "Unterminated string literal",
@@ -17,14 +17,17 @@ tooling (VS Code, etc.). The envelope is a single JSON object on stdout:
                 "endLine": null,
                 "endColumn": null,
                 "note": null,
-                "help": null
+                "help": null,
+                "rule": "unused-variable"
             }
         ]
     }
 
 The schema version lets clients reject unknown versions without parsing.
 ``note`` and ``help`` are optional v1 additions: clients must tolerate keys
-they do not know, and a missing key means null.
+they do not know, and a missing key means null. ``sigil lint`` adds the
+``lint`` stage and the optional ``rule`` key, the rule's kebab-case name; it
+sets the envelope ``file`` to null when it lints several paths.
 """
 
 from __future__ import annotations
@@ -93,11 +96,12 @@ def _optional_text(exc: BaseException, name: str) -> str | None:
     return value if isinstance(value, str) and value else None
 
 
-def build_diagnostic(exc: BaseException, default_file: str) -> dict[str, Any]:
+def build_diagnostic(exc: BaseException, default_file: str | None) -> dict[str, Any]:
     line = exc.lineno if isinstance(exc, SyntaxError) else getattr(exc, "line", None)
     column = exc.offset if isinstance(exc, SyntaxError) else getattr(exc, "column", None)
     file = getattr(exc, "filename", None) or default_file
     stage, code = _stage_and_code(exc)
+    stage = getattr(exc, "stage", None) or stage
     code = getattr(exc, "code", None) or code
 
     if line is None and stage == "lexer":
@@ -108,11 +112,11 @@ def build_diagnostic(exc: BaseException, default_file: str) -> dict[str, Any]:
         if file == default_file and msg_file is not None:
             file = msg_file
 
-    severity = "error"
+    severity = getattr(exc, "severity", None) or "error"
     if isinstance(exc, Warning):
         severity = "warning"
 
-    return {
+    diagnostic = {
         "stage": stage,
         "severity": severity,
         "code": code,
@@ -125,6 +129,10 @@ def build_diagnostic(exc: BaseException, default_file: str) -> dict[str, Any]:
         "note": _optional_text(exc, "note"),
         "help": _optional_text(exc, "help"),
     }
+    rule = getattr(exc, "rule", None)
+    if rule:
+        diagnostic["rule"] = rule
+    return diagnostic
 
 
 def build_diagnostics(exceptions: list[BaseException], file: str) -> list[dict[str, Any]]:
@@ -149,7 +157,7 @@ def render_text(exceptions: list[BaseException], file: str, source: str | None =
                 message = diagnostic["message"] if located_lexer_error else str(exc)
                 rendered.append(f"Error: {message}")
             else:
-                rendered.append(f"error[{code}]: {diagnostic['message']}")
+                rendered.append(f"{diagnostic['severity']}[{code}]: {diagnostic['message']}")
             if diagnostic_file != file or (line is not None and (not uncoded or located_lexer_error)):
                 location = diagnostic_file
                 if line is not None:
@@ -183,7 +191,7 @@ def render_text(exceptions: list[BaseException], file: str, source: str | None =
 
 def emit(
     exceptions: list[BaseException],
-    file: str,
+    file: str | None,
     out: TextIO | None = None,
 ) -> None:
     """Serialize exceptions as the diagnostic envelope and write it to ``out``.

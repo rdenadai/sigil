@@ -92,7 +92,7 @@ The page title is the H1; do not duplicate it in frontmatter.
 | [033](033-surface-ergonomics.md) | Surface Ergonomics | implemented | 2026-09-22 | 2026-11-04 | 2026-12-17 | |
 | [034](034-structured-diagnostics.md) | Structured Type Diagnostics | implemented | 2026-09-22 | 2026-09-23 | 2026-12-17 | |
 | [035](035-formatter.md) | Built-in Formatter | implemented | 2026-09-22 | 2026-12-18 | 2026-12-18 | |
-| [036](036-linter.md) | Built-in Linter | proposed | 2026-09-22 |  |  | |
+| [036](036-linter.md) | Built-in Linter | implemented | 2026-09-22 | 2026-12-18 | 2026-12-18 | |
 | [037](037-test-runner.md) | Built-in Test Runner | implemented | 2026-09-22 | 2026-12-18 | 2026-12-18 | |
 | [038](038-ffi.md) | Foreign Function Interface | partial | 2026-09-22 | 2026-12-18 |  | |
 | [039](039-package-manager.md) | Package Manager and Single-File Scripts | proposed | 2026-09-22 |  |  | |

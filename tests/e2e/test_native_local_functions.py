@@ -211,3 +211,25 @@ def test_native_local_function_narrows_captured_option_and_union(tmp_path: Path)
         """,
         "7\n-2\nm2\nint\n",
     )
+
+
+def test_native_none_lambda_releases_the_value_it_drops(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """fn label(n: int32) -> string:
+    return `n{n}`
+
+fn main() -> None:
+    let s = label(7)
+    let items = [1, 2]
+    let f = lambda -> None => label(1)
+    let g = lambda -> None => s
+    let k = lambda x: list[int32] -> None => x
+    f()
+    g()
+    k(items)
+    print(s)
+    print(items)
+""",
+        "n7\n[1, 2]\n",
+    )

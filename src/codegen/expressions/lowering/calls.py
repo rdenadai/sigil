@@ -56,7 +56,8 @@ def emit_pipe(codegen: CoreCodegenMixin, node: ASTNode, expected_type: object | 
 def _module_global_slot(codegen: CoreCodegenMixin, symbol: Symbol, name: str) -> ir.GlobalVariable:
     slot = codegen.module.globals.get(name)
     if not isinstance(slot, ir.GlobalVariable):
-        slot = ir.GlobalVariable(codegen.module, codegen._llvm_type(symbol.type), name=name)
+        llvm_type = codegen._result_payload_llvm_type(symbol.type)  # type: ignore[attr-defined]
+        slot = ir.GlobalVariable(codegen.module, llvm_type, name=name)
     return slot
 
 
@@ -110,7 +111,8 @@ def emit_identifier(codegen: CoreCodegenMixin, node: ASTNode, semantic_type: obj
     resolved_type_arguments = node.metadata.get("resolved_type_arguments")
     if resolved_type_arguments:
         resolved_type_arguments = tuple(
-            codegen._substitute_type(argument, codegen._type_substitutions) for argument in resolved_type_arguments
+            codegen._substitute_type(argument, codegen._type_substitutions)  # type: ignore[attr-defined]
+            for argument in resolved_type_arguments
         )
         function_name = codegen._specialized_function_name(function_name, resolved_type_arguments)
     function = codegen.module.globals.get(function_name)
@@ -250,7 +252,11 @@ def emit_named_call(
     constructor_name = node.metadata.get("codegen_name", str(node.value))
     resolved_type_arguments = node.metadata.get("resolved_type_arguments")
     if resolved_type_arguments:
-        constructor_name = codegen._specialized_class_name(constructor_name, tuple(resolved_type_arguments))
+        class_arguments = tuple(
+            codegen._substitute_type(argument, codegen._type_substitutions)  # type: ignore[attr-defined]
+            for argument in resolved_type_arguments
+        )
+        constructor_name = codegen._specialized_class_name(constructor_name, class_arguments)
     if constructor_name in codegen._class_types:
         constructor = codegen.module.globals.get(f"{constructor_name}.new")
         if isinstance(constructor, ir.Function):
@@ -297,7 +303,8 @@ def emit_named_call(
     resolved_type_arguments = node.metadata.get("resolved_type_arguments")
     if resolved_type_arguments:
         resolved_type_arguments = tuple(
-            codegen._substitute_type(argument, codegen._type_substitutions) for argument in resolved_type_arguments
+            codegen._substitute_type(argument, codegen._type_substitutions)  # type: ignore[attr-defined]
+            for argument in resolved_type_arguments
         )
         function_name = codegen._specialized_function_name(function_name, resolved_type_arguments)
     function = codegen.module.globals.get(function_name)

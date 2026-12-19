@@ -74,6 +74,10 @@ class StatementParserMixin(DeclarationStatementParserMixin, ExternParserMixin, M
                     else TokenAnnotationTypes.OBJECT
                 )
                 type_name = declared_type.value if declared_type.value not in COLLECTION_ANNOTATIONS else None
+            elif next_t is not None and next_t.type == TokenLiteral.NONE:
+                # Keep an explicit `None` annotation apart from an inferred binding, which reads `None` as Option.
+                declared_type = self._parse_type()  # type: ignore[attr-defined]
+                attr_type = TokenAnnotationTypes.NONE
             else:
                 attr_type, type_name = self._define_attribute_type()
 

@@ -117,3 +117,31 @@ def test_err_constructor_requires_one_argument(expression: str) -> None:
         )
 
     assert "expects one argument" in str(error.value)
+
+
+def test_result_patterns_select_the_result_member_of_an_option() -> None:
+    # Coverage program: docs/examples/03-advanced/15f-union-patterns.sl
+    analyze(
+        """
+        fn show(value: Option[Result[int32, string]]) -> int32:
+            return match value:
+                None => 0
+                Ok(number) => number
+                Err(text) => len(text)
+                _ => -1
+        """
+    )
+
+
+def test_result_pattern_on_an_option_without_result_is_rejected() -> None:
+    with pytest.raises(ExceptionGroup) as error:
+        analyze(
+            """
+            fn show(value: Option[int32]) -> int32:
+                return match value:
+                    Ok(number) => number
+                    _ => 0
+            """
+        )
+
+    assert "a Result pattern matches no member of Option[int32]" in str(error.value.exceptions[0])

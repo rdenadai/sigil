@@ -441,3 +441,49 @@ fn main() -> None:
 )
 def test_generic_specializations_box_records_and_borrow_classes(tmp_path: Path, calls: str, expected: str) -> None:
     run_with_asan(tmp_path, f"{_SPECIALIZED_BOXING}{calls}    print(user.name)\n", f"{expected}x\n")
+
+
+def test_record_and_class_values_convert_to_optional_protocols(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """protocol Named:
+    fn name(self) -> string:
+        ...
+
+class Person:
+    pub label: string
+
+    fn new(label: string):
+        self.label = label
+
+    fn name(self) -> string:
+        return self.label
+
+record Tag:
+    label: string
+
+protocol Labeled:
+    label: string
+
+fn show(value: Option[Named]) -> string:
+    return match value:
+        None => 'none'
+        n: Named => n.name()
+
+fn show_tag(value: Option[Labeled]) -> string:
+    return match value:
+        None => 'none'
+        t: Labeled => t.label
+
+fn main() -> None:
+    let p: Option[Named] = Person('direct')
+    print(show(p))
+    print(show(Person('arg')))
+    print(show_tag(Tag { label: `arg {1}` }))
+    let q: Option[Labeled] = None
+    print(show_tag(q))
+    q := Tag { label: `later {2}` }
+    print(show_tag(q))
+""",
+        "direct\narg\narg 1\nnone\nlater 2\n",
+    )

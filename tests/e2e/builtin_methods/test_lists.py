@@ -251,3 +251,30 @@ def test_changes_invalidate_iterators(tmp_path, line: str) -> None:
 
     assert result.returncode != 0
     assert "source_mutated" in result.stderr
+
+
+def test_contains_compares_record_elements_by_content(tmp_path) -> None:
+    run_asan(
+        tmp_path,
+        """record Point:
+    x: int32
+    name: string
+
+record Box[T]:
+    value: T
+
+fn has[T](items: list[T], item: T) -> bool:
+    return items.contains(item)
+
+fn main() -> None:
+    let items: list[Point] = [Point { x: 1, name: `a{1}` }]
+    print(items.contains(Point { x: 1, name: 'a1' }))
+    print(items.contains(Point { x: 1, name: 'b' }))
+    let boxes: list[Box[string]] = [Box { value: 'q' }]
+    print(boxes.contains(Box { value: 'q' }))
+    let fixed: array[Point, 1] = ![Point { x: 2, name: 'z' }]
+    print(fixed.contains(Point { x: 2, name: 'z' }))
+    print(has(items, Point { x: 1, name: 'a1' }))
+""",
+        "true\nfalse\ntrue\ntrue\ntrue\n",
+    )

@@ -15,6 +15,7 @@ from src.analyzer.types import (
     IteratorType,
     JunctionType,
     MapType,
+    NONE,
     OptionType,
     RecordType,
     ResultType,
@@ -158,11 +159,27 @@ class AssignmentsCodegenMixin:
             self._release_typeops_value(self._builder.load(field_pointer), semantic_type)
         self._builder.store(value, field_pointer)
 
+    def _emit_none_declaration(self, node):
+        """Run a None initializer for its effects; the binding holds the i8 placeholder a None literal lowers to."""
+        name = node.value.name
+        self._emit_expression(node.children[0], NONE)
+        if self._module_initializing:
+            slot = self.module.globals[self._analysis["symbols"][name].codegen_name]
+        else:
+            slot = self._entry_alloca(ir.IntType(8), name)
+            self._locals[name] = slot
+            self._local_semantic_types[name] = NONE
+        self._builder.store(ir.Constant(ir.IntType(8), 0), slot)
+
     def _emit_declaration(self, node):
         """Emit LLVM for a local declaration."""
         declaration = node.value
         declared_type = self._substitute_type(self._analysis["node_types"][id(node)], self._type_substitutions)
         length = len(node.children[0].children) if node.children[0].type == ASTType.ARRAY_LITERAL else None
+        # A name check: this runs for every declaration, and type equality costs a call.
+        if declared_type.name == NONE.name:
+            self._emit_none_declaration(node)
+            return
         if self._module_initializing:
             symbol = self._analysis["symbols"].get(declaration.name)
             codegen_name = getattr(symbol, "codegen_name", None)
@@ -462,7 +479,7 @@ class AssignmentsCodegenMixin:
             slot = self.module.globals.get(target.metadata["codegen_name"])
             if not isinstance(slot, ir.GlobalVariable):
                 slot = ir.GlobalVariable(
-                    self.module, self._llvm_type(target_type), name=target.metadata["codegen_name"]
+                    self.module, self._result_payload_llvm_type(target_type), name=target.metadata["codegen_name"]
                 )
         if slot is None:
             raise self._error(f"Cannot assign unresolved identifier '{target.value}'")
@@ -474,6 +491,10 @@ class AssignmentsCodegenMixin:
             value = self._emit_compound_assignment_value(operator, current, node.children[1], target_type)
         else:
             value = self._emit_expression(node.children[1], target_type)
+        if target_type is not None and target_type.name == NONE.name:
+            # A None slot holds the i8 placeholder, whatever the right side lowered to.
+            self._builder.store(ir.Constant(ir.IntType(8), 0), slot)
+            return value
         retyped = False
         source_type = self._node_semantic_type(node.children[1])
         if (
@@ -521,13 +542,16 @@ class AssignmentsCodegenMixin:
         target_type = self._analysis["node_types"][id(target)]
         slot = self.module.globals.get(codegen_name)
         if not isinstance(slot, ir.GlobalVariable):
-            slot = ir.GlobalVariable(self.module, self._llvm_type(target_type), name=codegen_name)
+            slot = ir.GlobalVariable(self.module, self._result_payload_llvm_type(target_type), name=codegen_name)
         operator = node.token.value if node.token is not None else "="
         if operator not in {"=", ":="}:
             current = self._builder.load(slot, name="current_value")
             value = self._emit_compound_assignment_value(operator, current, node.children[1], target_type)
         else:
             value = self._emit_expression(node.children[1], target_type)
+        if target_type.name == NONE.name:
+            self._builder.store(ir.Constant(ir.IntType(8), 0), slot)
+            return value
         retyped = False
         if operator in {"=", ":="}:
             value, retyped = self._retype_junction_value(node.children[1], value, target_type)

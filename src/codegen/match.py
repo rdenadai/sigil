@@ -13,6 +13,7 @@ from src.analyzer.types import (
     INT8,
     INT32,
     INT64,
+    NONE,
     RecordType,
     CollectionType,
     OptionType,
@@ -50,6 +51,9 @@ class MatchCodegenMixin(ListPatternCodegenMixin):
 
     def _prepare_match_subject(self, node, subject_type):
         subject = self._emit_expression(node, subject_type)
+        if subject_type.name == NONE.name and isinstance(subject.type, ir.VoidType):
+            # A call that returns None yields no value; match its i8 placeholder instead.
+            subject = ir.Constant(ir.IntType(8), 0)
         subject_owners = getattr(self, "_pending_tuple_owners", {}).pop(id(node), [])
         for _, owner, owner_type in subject_owners:
             self._track_expression_temporary(owner, owner_type)  # type: ignore[attr-defined]
