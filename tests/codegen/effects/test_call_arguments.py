@@ -49,3 +49,18 @@ def test_method_argument_with_nested_perform_lowers_to_continuations(statement: 
 
 def test_method_template_argument_in_a_class_method_lowers_to_continuations() -> None:
     assert "Bag.add.effect." in _generate(NAME + "    xs.append('a')\n")
+
+
+@pytest.mark.parametrize(
+    ("declaration", "statement"),
+    [
+        ("let g: map[string, list[string]] = {'k': []}", "g.get('k', []).append(perform Name.get())"),
+        ("let b = Bag()", "b.me().items.append(perform Name.get())"),
+        ("let rows: list[list[string]] = [[]]", "rows.get(0).append(perform Name.get())"),
+    ],
+)
+def test_member_chain_through_a_call_with_performed_argument_lowers(declaration: str, statement: str) -> None:
+    source = NAME + f"    {declaration}\n    {statement}\n"
+    source = source.replace("class Bag:\n", "class Bag:\n    fn me(self) -> Bag:\n        return self\n")
+
+    assert "sigil__work.effect." in _generate(source)

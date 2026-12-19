@@ -93,7 +93,8 @@ cleanup.
 When a call at the end of a member chain, such as `box.items.append(perform
 Name.get())`, has an argument that performs, the argument runs before the chain
 is read, so a clause that reassigns `box.items` makes the call reach the new
-list.
+list. A chain that starts with a call, such as `box.me().items.append(perform
+Name.get())`, runs that call once, also after the argument.
 
 ## Surface ergonomics
 

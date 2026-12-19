@@ -216,3 +216,38 @@ fn main() -> None:
 """,
         "[100, 3]\n",
     )
+
+
+def test_chain_through_a_call_runs_the_call_once_after_the_argument(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """effect Name:
+    fn get() -> string:
+        ...
+
+class Box:
+    pub items: list[string] = []
+    fn me(self) -> Box:
+        print('me')
+        return self
+
+fn work(b: Box) -> None & {Name}:
+    b.me().items.append(perform Name.get())
+    b.me().items.insert(0, `<{perform Name.get()}>`)
+    let m: map[string, list[string]] = {'k': []}
+    m.get('k', []).append(perform Name.get())
+    let rows: list[list[string]] = [[]]
+    rows.get(0).append(perform Name.get())
+    print(m)
+    print(rows)
+
+fn main() -> None:
+    let b = Box()
+    handle work(b):
+        effect Name.get():
+            print('get')
+            return resume 'N'
+    print(b.items)
+""",
+        "get\nme\nget\nme\nget\nget\n{k: [N]}\n[[N]]\n[<N>, N]\n",
+    )
