@@ -117,7 +117,13 @@ static void *busy_main(void *env) {
 int main(int argc, char **argv) {
     assert(argc == 2);
     if (strcmp(argv[1], "overlap") == 0) return run_main(overlap_main);
-    if (strcmp(argv[1], "cancel") == 0) return run_main(cancel_main);
+    if (strcmp(argv[1], "cancel") == 0) {
+        double started = now_ms();
+        int status = run_main(cancel_main);
+        /* The sleep that only the cancelled sleeper awaited must not hold the executor. */
+        assert(now_ms() - started < 5000);
+        return status;
+    }
     if (strcmp(argv[1], "busy") == 0) return run_main(busy_main);
     if (strcmp(argv[1], "zero") == 0) {
         run_main(zero_main);

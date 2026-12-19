@@ -11,6 +11,8 @@ struct sigil_task {
     uint8_t cancel_requested;
     /* An await or join returned 1, so the body is unwinding and its result is discarded. */
     uint8_t cancel_delivered;
+    /* Started by a spawn, which promises that the operation runs even when the handle is dropped. */
+    uint8_t spawned;
     sigil_task_body body;
     sigil_task_native_start start;
     sigil_task_native_cancel stop;
@@ -105,7 +107,16 @@ void sigil_task_retain(sigil_task *task) {
 }
 
 void sigil_task_release(sigil_task *task) {
-    if (task == NULL || --task->refcount != 0) return;
+    if (task == NULL) return;
+    if (--task->refcount != 0) {
+        /* Only the executor still holds a native wait that a cancelled await started. Nobody can see it
+         * finish, and left alone it would delay the exit or take the input meant for another reader. */
+        uint8_t pending = task->state == SIGIL_TASK_READY || task->state == SIGIL_TASK_WAITING;
+        if (task->refcount == 1 && task->start != NULL && !task->spawned && pending && task->waiters_head == NULL) {
+            sigil_task_cancel(task);
+        }
+        return;
+    }
     /* Started Tasks hold a reference until they finish, so this one is cold or finished. */
     release_env(task);
     if (task->result != NULL && task->release_result != NULL) task->release_result(task->result);
@@ -250,6 +261,7 @@ static uint8_t deliver_cancel(sigil_task *task) {
 }
 
 void sigil_task_spawn(sigil_task *task) {
+    task->spawned = 1;
     if (task->state == SIGIL_TASK_COLD) start(task);
 }
 
