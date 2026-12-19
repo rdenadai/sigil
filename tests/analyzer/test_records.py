@@ -3,7 +3,7 @@ from textwrap import dedent
 import pytest
 
 from src.analyzer import SemanticAnalyzer
-from src.analyzer.types import GenericType, INT32, STRING
+from src.analyzer.types import GenericType, INT32, INT64, STRING
 from src.lexer import Lexer
 from src.parser import Parser
 
@@ -60,6 +60,35 @@ def test_record_literal_infers_generic_arguments_from_fields() -> None:
 
     literal = result["body"][1].children[0].children[0]
     assert literal.metadata["resolved_type_arguments"] == (INT32,)
+
+
+@pytest.mark.parametrize(
+    "binding",
+    [
+        "let pair = Pair[int64] { tag: 't', first: 1, second: 2 }",
+        "let pair: Pair[int64] = Pair { tag: 't', first: 1, second: 2 }",
+    ],
+)
+def test_record_literal_explicit_type_arguments_win_over_literals(binding: str) -> None:
+    result = analyze(f"""
+        record Pair[T]:
+            tag: string
+            first: T
+            second: T
+
+        fn main() -> None:
+            {binding}
+    """)
+
+    literal = result["body"][1].children[0].children[0]
+    assert literal.metadata["resolved_type_arguments"] == (INT64,)
+
+
+def test_record_literal_explicit_type_arguments_still_check_fields() -> None:
+    rejects(
+        "record Pair[T]:\n    first: T\n\nfn main() -> None:\n    let pair = Pair[int64] { first: 'x' }",
+        "Cannot assign string to int64",
+    )
 
 
 def test_record_literal_uses_default_fields() -> None:
