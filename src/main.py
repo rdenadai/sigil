@@ -326,14 +326,16 @@ def run_pipeline(args: Namespace) -> int:
     # envelope; the legacy code path prints to stderr and exits non-zero.
     errors: list[BaseException] = []
 
-    # A project names every file by its path from the working directory, like `sigil test`; a lone file keeps
-    # its bare name, which `sigilc --check --format=json` reports to the editor.
+    # Text output in a project names every file by its path from the working directory, like `sigil test`. The
+    # `--check --format=json` envelope is the editor contract, spawned from any directory: it keeps the bare entry
+    # name and module paths from the module root.
     project = None
     try:
         project = find_project(source_path)
     except SemanticError as error:
         errors.append(error)
-    filename = display_path(input_file) if project is not None else input_file.name
+    named_from_cwd = project is not None and args.format != "json"
+    filename = display_path(input_file) if named_from_cwd else input_file.name
 
     tokens = []
     if not errors:
@@ -373,7 +375,7 @@ def run_pipeline(args: Namespace) -> int:
                 entry_size=size,
                 root=project.root if project is not None else None,
                 entry_filename=filename,
-                display=display_path if project is not None else None,
+                display=display_path if named_from_cwd else None,
             )
         except* (SemanticError, TypeMismatchError, ParserError, SyntaxError) as eg:
             errors.extend(eg.exceptions)

@@ -73,8 +73,13 @@ def find_project(target: Path) -> Project | None:
 
 def display_path(path: Path) -> str:
     """Name a source by its path from the working directory, or by its absolute path outside it."""
-    absolute = path.absolute()
-    return absolute.relative_to(Path.cwd()).as_posix() if absolute.is_relative_to(Path.cwd()) else str(absolute)
+    try:
+        cwd = Path.cwd()
+    except FileNotFoundError:
+        # The working directory was deleted; only an absolute path still names the file.
+        return str(path)
+    absolute = cwd / path
+    return absolute.relative_to(cwd).as_posix() if absolute.is_relative_to(cwd) else str(absolute)
 
 
 def _located(message: str, manifest: Path, line: int | None, column: int | None) -> ModuleGraphError:

@@ -86,8 +86,10 @@ dependencies first, then registry, git sources, and workspaces.
 In project mode the module root is the directory holding `sigil.toml`: local
 imports of every file in the project, test files included, resolve from it,
 and an entry file declares its path from it, like an imported module.
-Diagnostics, assertion locations and the JSON envelope name every project file
-by its path from the working directory, or by its absolute path outside it.
+Text diagnostics, assertion locations and `sigil test` name every project file
+by its path from the working directory, or by its absolute path outside it. The
+`--check --format=json` envelope keeps the names that SEP-034 defines, whatever
+the working directory.
 Without `sigil.toml`, imports resolve from the folder of the compiled file.
 Folder commands (`test`, `fmt`, `lint`) share one discovery rule: every `*.sl`
 file, skipping hidden folders and symlinks.

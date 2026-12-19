@@ -97,10 +97,7 @@ def test_project_root_is_the_module_root(tmp_path: Path, capsys: pytest.CaptureF
     assert "module 'lib.util' not found" in str(diagnostics[0]["message"])
 
 
-def test_project_entry_declares_its_path(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.chdir(tmp_path)
+def test_project_entry_declares_its_path(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     entry = make_project(tmp_path)
     body = entry.read_text()
     entry.write_text(f"module app.start\n\n{body}")
@@ -109,7 +106,7 @@ def test_project_entry_declares_its_path(
     entry.write_text(f"module start\n\n{body}")
     diagnostics = check(entry, capsys)
     assert diagnostics[0]["message"] == "module declaration 'start' does not match path 'app.start'"
-    assert diagnostics[0]["file"] == "app/start.sl"
+    assert diagnostics[0]["file"] == "start.sl"
 
 
 def test_broken_manifest_is_a_check_diagnostic(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -164,10 +161,8 @@ def test_project_files_are_named_from_the_working_directory(
     (tmp_path / "proj/tests").mkdir()
     (tmp_path / "proj/tests/util_test.sl").write_text("import lib.util as util\ntest 't':\n    assert_eq(1, 1)\n")
 
-    assert main_module.main([str(entry.relative_to(tmp_path)), "--check", "--format=json"]) == 0
-    envelope = json.loads(capsys.readouterr().out)
-    assert envelope["file"] == "proj/app/start.sl"
-    assert {diagnostic["file"] for diagnostic in envelope["diagnostics"]} == {"proj/lib/util.sl"}
+    assert main_module.main([str(entry.relative_to(tmp_path)), "--check"]) == 1
+    assert "--> proj/lib/util.sl:2:" in capsys.readouterr().err
 
     assert run_tests(Path("proj/tests"), Path("build"), name_filter=None, capture=True, optimize=False) == 1
     assert "--> proj/lib/util.sl:2:" in capsys.readouterr().err
@@ -197,3 +192,28 @@ def test_lone_file_check_keeps_bare_names(tmp_path: Path, capsys: pytest.Capture
     envelope = json.loads(capsys.readouterr().out)
     assert envelope["file"] == "start.sl"
     assert {diagnostic["file"] for diagnostic in envelope["diagnostics"]} == {"util.sl"}
+
+
+@pytest.mark.parametrize("cwd", ["project", "root", "outside"])
+def test_check_json_envelope_does_not_depend_on_the_working_directory(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, cwd: str
+) -> None:
+    entry = make_project(tmp_path / "proj")
+    (tmp_path / "proj/lib/util.sl").write_text("export fn double(value: int32) -> int32:\n    return 'x'\n")
+    (tmp_path / "outside").mkdir()
+    monkeypatch.chdir({"project": tmp_path / "proj", "root": "/", "outside": tmp_path / "outside"}[cwd])
+
+    # The editor spawns `sigilc --check --format=json` from any directory and gets the same envelope.
+    assert main_module.main([str(entry), "--check", "--format=json"]) == 0
+    envelope = json.loads(capsys.readouterr().out)
+    assert envelope["file"] == "start.sl"
+    assert {diagnostic["file"] for diagnostic in envelope["diagnostics"]} == {"lib/util.sl"}
+
+
+def test_display_path_survives_a_deleted_working_directory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    gone = tmp_path / "gone"
+    gone.mkdir()
+    monkeypatch.chdir(gone)
+    gone.rmdir()
+
+    assert display_path(tmp_path / "app/start.sl") == str(tmp_path / "app/start.sl")

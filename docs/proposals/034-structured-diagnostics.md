@@ -48,11 +48,13 @@ Machine-readable output continues to use `sigilc.diagnostics/1`, defined by
 | `note` | note text, or null |
 | `help` | help text, or null |
 
-The envelope's `file` and each diagnostic's `file` name files the same way.
-For a lone file, the entry is its bare name and an imported module is its path
-from the entry's folder. In a project (a `sigil.toml` above the file), every
-file is named by its path from the working directory, or by its absolute path
-outside it, as `sigil test` names them. Standard modules are `<std>/...`.
+The envelope's `file` is the entry's bare name, and a diagnostic's `file` is
+that name for the entry and the module's path from the module root for an
+imported module: the entry's folder, or the folder of `sigil.toml` in a project.
+Standard modules are `<std>/...`. The envelope does not depend on the working
+directory, because the editor runs `sigilc --check --format=json` from any
+folder. Text output in a project and `sigil test` name files by their path from
+the working directory instead.
 
 `note` and `help` were added to v1 as optional fields, and `endLine` and
 `endColumn` now carry values where they used to be always null. These are
