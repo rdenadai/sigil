@@ -6,8 +6,9 @@
 /* Result boxes that the natives of std.io, std.net and std.fs return.
  *
  * A native that waits returns a cold Task whose result is a box the awaiting code
- * copies. One of std.fs writes the Result through its last argument. Both have the layout the compiler gives to the Sigil types: a Result is
- * {ok, success, error} and a record is its fields in order. */
+ * copies. One of std.fs writes the Result through its last argument. Both have the
+ * layout the compiler gives to the Sigil types: a Result is {ok, success, error}
+ * and a record is its fields in order. */
 
 /* IoError and NetError */
 typedef struct {

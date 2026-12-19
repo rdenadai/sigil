@@ -213,7 +213,8 @@ export record FileInfo:
   directory is success. Without it, an existing path is `already_exists`.
 - `remove_dir` without `recursive` fails with `not_empty`. With it, links are
   removed and never followed, also when another process changes the tree
-  meanwhile. An empty path and the root directory are `invalid_argument`.
+  meanwhile. An empty path, the root directory, and a path that ends in `.` or
+  `..` are `invalid_argument` then.
 - `walk` does not enter directories through links.
 - `glob` knows `*`, `?`, `[abc]` and `**` (any number of directories). `*`
   does not match a name that starts with `.`. No match is an empty list.
@@ -336,8 +337,9 @@ async `main`.
   splits the file in one pass.
 - Descriptors are opened with `O_CLOEXEC`. Interrupted calls are retried, and
   short writes are continued.
-- `remove_dir(recursive=true)` uses `openat`, `fstatat` and `unlinkat` with
-  `O_NOFOLLOW`.
+- `remove_dir(recursive=true)` uses `openat` with `O_NOFOLLOW` and
+  `unlinkat`. It keeps one descriptor open per level, so a tree deeper than the
+  limit of the process fails with `io_failure`.
 - Importing `std.io` links libuv today. `std.fs` imports `std.io` for
   `IoError`, so the rule becomes: libuv is linked when a module **uses** a
   native that waits, not when it imports `std.io`. The compiler drops the

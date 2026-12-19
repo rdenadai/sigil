@@ -400,6 +400,8 @@ void sigil_fs_make_all_dirs(const sigil_string *path, none_result *result) {
         *end = '\0';
         error = ensure_dir(name);
         *end = separator;
+        /* A file in the middle of the path, as the system says it for one directory. */
+        if (error == EEXIST && end[strspn(end, "/")] != '\0') error = ENOTDIR;
     }
     free(name);
     finish(result, error, "make_dir", path);
@@ -442,6 +444,8 @@ static int remove_entry(int parent, const char *name) {
         return unlinkat(parent, name, AT_REMOVEDIR) == 0 || errno == ENOENT ? 0 : errno;
     }
     if (errno == ENOENT) return 0;
+    /* An empty directory can go even when it cannot be read. */
+    if (errno == EACCES) return unlinkat(parent, name, AT_REMOVEDIR) == 0 ? 0 : EACCES;
     if (errno != ENOTDIR && errno != ELOOP) return errno;
     return unlinkat(parent, name, 0) == 0 || errno == ENOENT ? 0 : errno;
 }
