@@ -21,6 +21,7 @@ from src.analyzer.types import (
     TypeParameterType,
     UnknownType,
 )
+from src.analyzer.type_system.rows import is_row_type
 from src.parser.schema import ASTFunctionDeclaration, ASTNode, ASTType
 
 TASK_BUILTINS = frozenset({"spawn", "cancel"})
@@ -47,6 +48,7 @@ STATEMENT_BLOCKS = frozenset(
 DISCARDED_TASK = "E0309"
 EXPRESSION_STATEMENT = "expression_statement"
 DEFERRED_TASK_COMPARISON = "deferred_task_comparison"
+DEFERRED_TASK_PROTOCOL_VALUE = "deferred_task_protocol_value"
 TASK_SOURCES = frozenset(
     {
         ASTType.CALL_EXPRESSION,
@@ -175,11 +177,32 @@ class TaskAnalyzerMixin:
                     self._reject_task_set_element(part.element, call)
                 elif isinstance(part, MapType) and self._holds_task(part.key):
                     self._raise_error(f"Map key type '{part.key}' is not hashable", call)
+        for conversion in body_node.metadata.get(DEFERRED_TASK_PROTOCOL_VALUE, ()):
+            target, value = (self._substitute_type(part, bindings) for part in conversion)
+            self._reject_task_protocol_value(target, value, call)
         comparison = body_node.metadata.get(DEFERRED_TASK_COMPARISON)
         if comparison is not None:
             operator, left, right = comparison
             self._check_task_comparison(
                 operator, self._substitute_type(left, bindings), self._substitute_type(right, bindings), call
+            )
+
+    def _reject_task_protocol_value(self: Any, target: SemanticType, value: SemanticType, node: ASTNode) -> None:
+        """A protocol or row value compares and hashes a record by content, which a Task inside cannot support."""
+        record = value.base if isinstance(value, GenericType) else value
+        # A bare `T: Named` can become a Task-holding record too, so any type parameter defers the check.
+        if _mentions_type_parameter(value) and node is not None:
+            # One node can convert several values, such as the elements of a list literal.
+            node.metadata.setdefault(DEFERRED_TASK_PROTOCOL_VALUE, []).append((target, value))
+        if isinstance(record, RecordType) and self._holds_task(value):
+            kind = "row type" if is_row_type(target) else "protocol"
+            self._raise_error(
+                f"Record '{value}' holds a Task, so it cannot become a value of {kind} '{target}'",
+                node,
+                TypeMismatchError,
+                code="E0300",
+                note="Protocol and row values compare and hash the record they hold, and Task values have no ==",
+                help="Keep the record type, or keep the Task outside the record",
             )
 
     def _reject_task_set_element(self: Any, element: SemanticType, node: ASTNode) -> None:

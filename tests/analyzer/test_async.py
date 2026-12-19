@@ -520,6 +520,72 @@ def test_task_bans_reach_records_and_membership(body: str, message: str) -> None
     assert message in messages(source)
 
 
+@pytest.mark.parametrize(
+    ("body", "target"),
+    [
+        ("    let r: { name: string, ... } = a\n", "row type '{name: string, ...}'"),
+        ("    let n: Named = a\n", "protocol 'Named'"),
+        ("    let ns: list[Named] = [a]\n", "protocol 'Named'"),
+        ("    let o: Option[Job] = a\n    let n: Option[Named] = o\n", "protocol 'Named'"),
+        ("    print(show(a))\n", "row type '{name: string, ...}'"),
+        ("    let b = Box { name: 'b', item: fetch(2) }\n    let n: Named = b\n", "protocol 'Named'"),
+    ],
+)
+def test_record_holding_a_task_cannot_become_a_protocol_or_row_value(body: str, target: str) -> None:
+    source = PRELUDE + (
+        "protocol Named:\n    name: string\n\n"
+        "record Job:\n    name: string\n    tasks: list[Task[int32]]\n\n"
+        "record Box[T]:\n    name: string\n    item: T\n\n"
+        "fn show(v: { name: string, ... }) -> string:\n    return v.name\n\n"
+        "async fn main() -> None:\n    let a = Job { name: 'a', tasks: [fetch(1)] }\n" + body
+    )
+    found = messages(source)
+    assert any("holds a Task, so it cannot become a value of " + target in message for message in found), found
+    # Without the Task, the same conversion is allowed.
+    plain = source.replace("tasks: list[Task[int32]]", "tasks: list[int32]").replace("[fetch(1)]", "[1]")
+    assert messages(plain.replace("item: fetch(2)", "item: 2")) == []
+
+
+def test_generic_record_holding_a_task_cannot_become_a_protocol_value() -> None:
+    source = PRELUDE + (
+        "protocol Named:\n    name: string\n\n"
+        "record Box[T]:\n    name: string\n    item: T\n\n"
+        "fn wrap[T](value: Box[T]) -> Named:\n    return value\n\n"
+        "async fn main() -> None:\n    let n = wrap(Box { name: 'a', item: fetch(1) })\n"
+    )
+    assert "Record 'Box[Task[int32]]' holds a Task, so it cannot become a value of protocol 'Named'" in messages(source)
+    assert messages(source.replace("item: fetch(1)", "item: 1")) == []
+
+
+@pytest.mark.parametrize("arguments", ["Box { name: 'a', item: fetch(1) }, b", "b, Box { name: 'a', item: fetch(1) }"])
+def test_every_deferred_task_conversion_of_one_node_is_checked(arguments: str) -> None:
+    source = PRELUDE + (
+        "protocol Named:\n    name: string\n\n"
+        "record Box[T]:\n    name: string\n    item: T\n\n"
+        "fn both[T, U](x: Box[T], y: Box[U]) -> list[Named]:\n    return [x, y]\n\n"
+        f"async fn main() -> None:\n    let b = Box {{ name: 'b', item: 1 }}\n    let n = both({arguments})\n"
+    )
+    assert "Record 'Box[Task[int32]]' holds a Task, so it cannot become a value of protocol 'Named'" in messages(source)
+
+
+@pytest.mark.parametrize(
+    ("helper", "target"),
+    [
+        ("fn wrap[T: Named](x: T) -> Named:\n    return x\n", "protocol 'Named'"),
+        ("fn wrap[Q: row](v: { name: string, ...Q }) -> { name: string, ... }:\n    return v\n", "row type"),
+    ],
+)
+def test_bounded_type_parameter_holding_a_task_cannot_become_a_protocol_value(helper: str, target: str) -> None:
+    source = PRELUDE + (
+        "protocol Named:\n    name: string\n\n"
+        "record Job:\n    name: string\n    task: Task[int32]\n\n"
+        + helper
+        + "\nasync fn main() -> None:\n    let n = wrap(Job { name: 'a', task: fetch(1) })\n"
+    )
+    assert f"Record 'Job' holds a Task, so it cannot become a value of {target}" in "\n".join(messages(source))
+    assert messages(source.replace("task: Task[int32]", "task: int32").replace("task: fetch(1)", "task: 1")) == []
+
+
 def test_optional_task_is_tested_against_none_not_as_a_task() -> None:
     source = PRELUDE + "async fn main() -> None:\n    let o: Option[Task[int32]] = fetch(1)\n"
     assert messages(source + "    print(o is None)\n") == []

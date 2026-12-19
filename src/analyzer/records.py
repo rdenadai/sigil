@@ -33,6 +33,7 @@ from src.analyzer.types import (
     UnionType,
     UnknownType,
 )
+from src.analyzer.tasks import _mentions_type_parameter
 from src.lexer.token import TokenAnnotationTypes
 from src.parser.schema import ASTNode, ASTType
 
@@ -238,9 +239,17 @@ class RecordAnalyzerMixin:
             if explicit_nodes
             else {}
         )
+        # Explicit type arguments win: field values only infer the remaining parameters.
+        fixed = dict(bindings)
         expected = self._expected_expression_type
         if not explicit_nodes and isinstance(expected, GenericType) and expected.base == record.type:
             bindings.update(dict(zip(record.type_parameters, expected.arguments, strict=True)))
+            # A concrete expected argument wins too; one that names a type parameter is only a hint.
+            fixed.update(
+                (name, argument)
+                for name, argument in zip(record.type_parameters, expected.arguments, strict=True)
+                if not _mentions_type_parameter(argument)
+            )
         seen: set[str] = set()
         has_spread = any(field.type == ASTType.SPREAD_EXPRESSION for field in node.children)
         supplied = {str(field.value): field for field in node.children if field.type != ASTType.SPREAD_EXPRESSION}
@@ -289,7 +298,12 @@ class RecordAnalyzerMixin:
                     help="Use one of the record's declared fields",
                 )
             value = self._visit_expecting(field_node.children[0], self._substitute_type(field.type, bindings))
-            self._infer_type_arguments(field.type, self._node_type(value), bindings, field_node)
+            self._infer_type_arguments(
+                self._substitute_type(field.type, fixed),  # type: ignore[attr-defined]
+                self._node_type(value),
+                bindings,
+                field_node,
+            )
             self._validate_record_storage(self._substitute_type(field.type, bindings), field_node)
         for name, field in record.fields.items():
             if name not in supplied and not has_spread:

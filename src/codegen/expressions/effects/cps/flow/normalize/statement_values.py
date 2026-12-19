@@ -604,6 +604,9 @@ class StatementValueCPSCodegenMixin(OperandCPSCodegenMixin):
             return None
         prefixes, performed, suffix = operands
         direct = self._cps_normalized_prefix(performed)
+        # A method call such as `self.one()` holds its arguments in the call below the member access.
+        method = performed.type == ASTType.CLASS_MEMBER_ACCESS and performed.children
+        arguments = performed.children[0].children if method else performed.children
         if (
             not self._cps_supported_operation_result(self._node_semantic_type(performed))
             or not direct
@@ -612,7 +615,7 @@ class StatementValueCPSCodegenMixin(OperandCPSCodegenMixin):
             or any(not self._handle_computation_is_pure(argument) for argument in suffix)
             or direct
             and not self._cps_embedded_conditional(performed)
-            and any(not self._handle_computation_is_pure(argument) for argument in performed.children)
+            and any(not self._handle_computation_is_pure(argument) for argument in arguments)
         ):
             return None
         bindings = []

@@ -235,9 +235,43 @@ class ClassCPSCodegenMixin(ConstructorCPSCodegenMixin):
             self._builder = saved_builder
         return adapter
 
+    def _emit_static_effect_entry(self, node, function, signature):
+        """Lower a static effectful method, whose parameters start the LLVM arguments: no receiver, no environment."""
+        return self._emit_scalar_expression_entry(
+            node, function, signature, argument_offset=0
+        ) or self._emit_linear_cps_entry(node, function, signature, argument_offset=0)
+
+    def _cps_member_receiver_type(self, member):
+        """Read the receiver type the analyzer recorded, for a local receiver the frame does not track yet."""
+        receiver_type = member.metadata.get("receiver_type")
+        if receiver_type is not None and self._type_substitutions:
+            receiver_type = self._substitute_type(receiver_type, self._type_substitutions)
+        return receiver_type
+
+    def _cps_module_static_call(self, node):
+        """Return the call of a `module.Class.method(...)` access, or None for any other node."""
+        if node.type != ASTType.CLASS_MEMBER_ACCESS or not node.metadata.get("module_class_static_call"):
+            return None
+        access = node
+        while access.children and access.children[0].type == ASTType.CLASS_MEMBER_ACCESS:
+            access = access.children[0]
+        call = access.children[0] if access.children else None
+        return call if call is not None and call.type == ASTType.CALL_EXPRESSION else None
+
     def _runtime_cps_method_signature(self, node):
         if node.type == ASTType.CALL_EXPRESSION:
             return self._runtime_cps_constructor_signature(node)
+        static_call = self._cps_module_static_call(node)
+        if static_call is not None:
+            owner = node.metadata["module_class_static_symbol"]
+            owner_name = node.metadata.get("module_class_static_owner")
+            if owner.name != owner_name:
+                owner = owner.base_symbols.get(owner_name) or owner
+            method = owner.methods.get(str(static_call.value))
+            signature = static_call.metadata.get("specialized_signature") or getattr(method, "type", None)
+            if not isinstance(signature, FunctionType) or not signature.effects - {"Blocking"}:
+                return None
+            return signature if all(self._handle_computation_is_pure(item) for item in static_call.children) else None
         member = node.children[0] if node.children else None
         if member is None or member.type != ASTType.CALL_EXPRESSION:
             return None
@@ -251,6 +285,7 @@ class ClassCPSCodegenMixin(ConstructorCPSCodegenMixin):
         receiver_type = (
             (getattr(self, "_local_semantic_types", None) or {}).get(str(node.value))
             or node.metadata.get("receiver_type")
+            or self._cps_member_receiver_type(member)
             or getattr(receiver, "type", None)
         )
         protocol_type = receiver_type.base if isinstance(receiver_type, GenericType) else receiver_type

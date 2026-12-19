@@ -226,6 +226,20 @@ def test_module_graph_rejects_case_aliases_of_same_file_on_case_insensitive_fs(t
         load_module_graph(entry, parse(entry, source))
 
 
+@pytest.mark.parametrize("direct", [True, False])
+def test_module_graph_names_the_entry_file_when_it_is_imported(tmp_path: Path, direct: bool) -> None:
+    entry = tmp_path / "app.sl"
+    source = "import app\n" if direct else "import helper\n"
+    entry.write_text(source)
+    (tmp_path / "helper.sl").write_text("import app\n")
+
+    with pytest.raises(SemanticError) as error:
+        load_module_graph(entry, parse(entry, source))
+
+    assert "module path 'app' refers to the entry module 'app.sl', which cannot be imported" in str(error.value)
+    assert "$entry" not in str(error.value)
+
+
 def test_module_graph_rejects_identity_that_disagrees_with_path(tmp_path: Path) -> None:
     (tmp_path / "math.sl").write_text("module geometry\n")
     entry = tmp_path / "main.sl"
