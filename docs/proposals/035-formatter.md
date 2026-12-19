@@ -89,7 +89,10 @@ formatted, and the command exits 1. Misused options exit 2.
 
 Folders are searched with the shared discovery helper (SEP-039): every `*.sl`
 file, skipping hidden folders and symlinks. An explicit path must be a `.sl`
-regular file; symlinks are refused.
+regular file or a folder, and is refused when it is itself a symlink. Only
+the final component is checked, as `sigilc` and `sigil test` do: a path
+through a symlinked parent folder, such as a project under a symlinked home
+or macOS's `/tmp`, is formatted.
 
 `--stdin` reads standard input and writes the formatted source to standard
 output. It does not read or write any file. Input must be UTF-8 and at most

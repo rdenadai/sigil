@@ -176,6 +176,19 @@ def test_explicit_paths_that_are_not_source_files_are_errors(
     assert text.read_text() == MESSY
 
 
+def test_a_symlinked_directory_argument_is_refused_as_a_symlink(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "real").mkdir()
+    (tmp_path / "real" / "main.sl").write_text(MESSY)
+    link = tmp_path / "linkdir"
+    link.symlink_to(tmp_path / "real")
+
+    assert sigil(["fmt", str(link)]) == 1
+    assert capsys.readouterr().err == f"Error: refusing to follow symlink '{link}'.\n"
+    assert (tmp_path / "real" / "main.sl").read_text() == MESSY
+
+
 def test_stdin_writes_the_formatted_source(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     feed(monkeypatch, MESSY)
 

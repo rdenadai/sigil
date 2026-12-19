@@ -79,10 +79,10 @@ def _format_stdin(output_format: str) -> int:
 def _read(path: Path) -> str | None:
     """The file's source, or None after reporting why it cannot be formatted."""
     problem = None
-    if path.suffix.lower() != ".sl":
-        problem = f"'{path}' is not a .sl file."
-    elif path.is_symlink():
+    if path.is_symlink():
         problem = f"refusing to follow symlink '{path}'."
+    elif path.suffix.lower() != ".sl":
+        problem = f"'{path}' is not a .sl file."
     elif not path.is_file():
         problem = f"File '{path}' not found." if not path.exists() else f"'{path}' is not a regular file."
     if problem is None:
