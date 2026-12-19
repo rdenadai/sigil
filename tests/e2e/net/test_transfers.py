@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.e2e.native_harness import E2E_SKIP, binaries, run_asan_binary
+from tests.e2e.native_harness import E2E_SKIP, ROOT, binaries, run_asan_binary
 from tests.e2e.net.servers import DOUBLED, IMPORTS, MAIN, check, echo, receive_all, reset, serve
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
@@ -285,3 +285,23 @@ def test_waiting_for_the_peer_uses_no_cpu(tmp_path: Path) -> None:
     assert elapsed >= 1.4
     # Polling in a loop would use the whole wait.
     assert after.ru_utime + after.ru_stime - before.ru_utime - before.ru_stime < 0.7
+
+
+def test_the_example_of_the_user_guide_runs(tmp_path: Path) -> None:
+    guide = (ROOT / "docs/lang/04-expert/02-async.md").read_text()
+    [example] = [block for block in guide.split("```sigil\n")[1:] if "import std.net" in block]
+    program = example.split("```")[0].replace("'example.com', 80", "'127.0.0.1', PORT")
+
+    def handler(connection: socket.socket) -> bytes:
+        request = b""
+        while not request.endswith(b"\r\n\r\n"):
+            request += connection.recv(100)
+        connection.sendall(b"HTTP/1.0 200 OK\r\n\r\n" + b"x" * 10_000)
+        return request
+
+    with serve(handler) as server:
+        for binary in binaries(tmp_path, program.replace("PORT", str(server.port))):
+            result = run_asan_binary(binary)
+            assert (result.returncode, result.stderr) == (0, ""), result.stderr
+            assert result.stdout.split() == ["HTTP/1.0", "200", "OK", "x" * 10_000]
+            assert server.take_results() == [b"GET / HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n"]
