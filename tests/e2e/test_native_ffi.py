@@ -251,6 +251,34 @@ def test_exports_link_into_a_c_program(tmp_path: Path) -> None:
     assert driver.stdout == "105\n1 0\n197.0\nhello from sigil\n"
 
 
+def test_two_sigil_libraries_link_into_one_c_program(tmp_path: Path) -> None:
+    # Both libraries define a helper, a global and the same module initializers; only exports stay external.
+    build = tmp_path / "build"
+    for name, operation in (("alpha", "+"), ("beta", "*")):
+        (tmp_path / f"{name}.sl").write_text(
+            f"let base: int32 = {len(name)}\n\n"
+            f"fn helper(value: int32) -> int32:\n    return value {operation} base\n\n"
+            f"extern 'C' fn {name}_apply(value: int32) -> int32:\n    return helper(value)\n"
+        )
+        result = compile_program(tmp_path / f"{name}.sl", build, "--emit=staticlib", "--emit=header")
+        assert result.returncode == 0, result.stderr
+    (tmp_path / "driver.c").write_text(
+        '#include <stdio.h>\n#include "alpha.h"\n#include "beta.h"\n'
+        'int main(void) { printf("%d %d\\n", alpha_apply(1), beta_apply(2)); return 0; }\n'
+    )
+    archives = [str(build / "libalpha.a"), str(build / "libbeta.a")]
+    linked = subprocess.run(
+        ["cc", f"-I{build}", "driver.c", *archives, "-lm", "-o", "driver"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert linked.returncode == 0, linked.stderr
+    driver = subprocess.run([str(tmp_path / "driver")], capture_output=True, text=True, check=False, timeout=30)
+    assert driver.stdout == "6 8\n"
+
+
 def test_header_compiles_as_strict_c(tmp_path: Path) -> None:
     library = tmp_path / "words.sl"
     library.write_text(

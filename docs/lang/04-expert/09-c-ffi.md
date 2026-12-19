@@ -158,7 +158,8 @@ cc -Ibuild main.c build/libmathlib.a -lm -o main
 
 `build/mathlib.h` declares `int32_t add(int32_t left, int32_t right);`. The
 first call into the library sets the module's globals, such as `offset`. A
-library cannot define `main`.
+library cannot define `main`. A C program can link several Sigil libraries
+built by the same compiler version; only their exports are visible to it.
 
 An export cannot use the name of a C library function that Sigil itself
 calls, such as `printf`, `putchar` or `strlen`, because it would replace that

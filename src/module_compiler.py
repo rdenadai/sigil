@@ -190,8 +190,13 @@ def c_exports(graph: ModuleGraph, analyses: dict[str, Any]) -> list[FunctionSymb
     ]
 
 
-def compile_module_graph(graph: ModuleGraph, analyses: dict[str, Any], *, test_mode: bool = False) -> str:
-    """Return the linked LLVM IR; in test mode the root module's main runs one of its tests."""
+def compile_module_graph(
+    graph: ModuleGraph, analyses: dict[str, Any], *, test_mode: bool = False, library: bool = False
+) -> str:
+    """Return the linked LLVM IR; in test mode the root module's main runs one of its tests.
+
+    A library keeps only its C exports external, so two Sigil libraries link into one C program.
+    """
     from llvmlite import binding  # type: ignore[import-untyped]
 
     from src.codegen import CodeGenerator
@@ -220,6 +225,11 @@ def compile_module_graph(graph: ModuleGraph, analyses: dict[str, Any], *, test_m
     linked_module = llvm_modules[0]
     for dependency_module in llvm_modules[1:]:
         binding.link_modules(linked_module, dependency_module)
+    if library:
+        public = {symbol.c_function.symbol for symbol in c_exports(graph, analyses) if symbol.c_function is not None}
+        for value in [*linked_module.functions, *linked_module.global_variables]:
+            if not value.is_declaration and value.name not in public and not value.name.startswith("llvm."):
+                value.linkage = binding.Linkage.internal
     return str(linked_module)
 
 

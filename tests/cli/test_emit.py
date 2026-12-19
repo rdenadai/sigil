@@ -5,6 +5,7 @@ Coverage program: docs/examples/04-expert/28-c-ffi.sl
 
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -77,6 +78,10 @@ def test_staticlib_archives_a_pic_object_with_the_runtime(tmp_path: Path, monkey
     assert calls[0][:2] == ["llc", str(build / "mathlib.ll")] and "-relocation-model=pic" in calls[0]
     assert calls[1] == ["ar", "rcs", str(build / "libmathlib.a"), str(build / "mathlib.o"), "prebuilt.o"]
     assert len(calls) == 2
+    ir_text = (build / "mathlib.ll").read_text()
+    assert re.search(r'define i32 @"?add"?\(', ir_text)
+    assert re.search(r'define internal i32 @"?sigil__add"?\(', ir_text)
+    assert re.search(r'define internal void @"?sigil\.ffi\.init"?\(', ir_text)
 
 
 def test_default_build_is_unchanged(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

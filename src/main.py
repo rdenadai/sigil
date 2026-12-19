@@ -436,7 +436,7 @@ def run_pipeline(args: Namespace) -> int:
     from src.codegen.base import CodegenError
 
     try:
-        llvm_ir = compile_module_graph(module_graph, module_analyses)
+        llvm_ir = compile_module_graph(module_graph, module_analyses, library="staticlib" in emit)
     except (CodegenError, RuntimeError) as error:
         print(f"Error: LLVM code generation failed: {error}", file=sys.stderr)
         return 1
