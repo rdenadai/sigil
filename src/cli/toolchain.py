@@ -39,6 +39,20 @@ def add_link_arguments(parser: ArgumentParser) -> None:
     )
 
 
+EMIT_KINDS = ("exe", "staticlib", "header")
+
+
+def add_emit_argument(parser: ArgumentParser) -> None:
+    """Add the repeatable `--emit`; without it a build writes the executable only."""
+    parser.add_argument(
+        "--emit",
+        action="append",
+        choices=EMIT_KINDS,
+        default=None,
+        help="Output to write: exe (default), staticlib (lib<name>.a with the runtime), or header (<name>.h)",
+    )
+
+
 def is_msvc(compiler: str) -> bool:
     return Path(compiler).name.lower() in {"cl", "cl.exe"}
 
@@ -65,6 +79,15 @@ def link_command(
     if platform.startswith("linux"):
         command += ["-no-pie", "-lm"]
     return [*command, "-o", output]
+
+
+def archive_command(compiler: str, objects: Sequence[str], output: str, *, platform: str = sys.platform) -> list[str]:
+    """Return the command that packs objects into a static library: lib.exe with cl.exe, libtool on macOS, else ar."""
+    if is_msvc(compiler):
+        return ["lib.exe", "/nologo", f"/OUT:{output}", *objects]
+    if platform.startswith("darwin"):
+        return ["libtool", "-static", "-o", output, *objects]
+    return ["ar", "rcs", output, *objects]
 
 
 def libuv_flags(

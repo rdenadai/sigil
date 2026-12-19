@@ -185,6 +185,7 @@ class MemberExpressionAnalyzerMixin(BuiltinMemberAnalyzerMixin):
                 target.metadata["specialized_signature"] = result_type
             self._record_type(member, result_type)
         else:
+            self._reject_variadic_c_value(symbol, member)  # type: ignore[attr-defined]
             result_type = symbol.type
         self._record_type(node, result_type)
         if not isinstance(symbol, ModuleSymbol):
