@@ -102,6 +102,7 @@ class GenericAnalyzerMixin:
                 self._bound_protocol(bound, node, symbol)
 
     def _validate_type_parameter_bounds(self, symbol: object, bindings: dict[str, SemanticType], node: ASTNode) -> None:
+        self._reject_c_pointer_type_arguments(symbol, bindings, node)  # type: ignore[attr-defined]
         self._validate_type_parameter_bound_names(symbol, node)
         for name, bound in zip(
             getattr(symbol, "type_parameters", ()), getattr(symbol, "type_parameter_bounds", ()), strict=False

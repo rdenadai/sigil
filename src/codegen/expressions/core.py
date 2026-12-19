@@ -6,6 +6,7 @@ import ast
 
 from llvmlite import ir
 
+from src.codegen.ffi import compiler_c_function
 from src.analyzer.types import (
     ArrayType,
     BYTE,
@@ -715,8 +716,7 @@ class CoreCodegenMixin:
         self, class_name: str, llvm_type: ir.Type, substitutions: dict[str, SemanticType] | None = None
     ) -> ir.Value:
         """Allocate and initialize an empty class instance."""
-        malloc_type = ir.FunctionType(ir.IntType(8).as_pointer(), (ir.IntType(64),))
-        malloc = self.module.globals.get("malloc") or ir.Function(self.module, malloc_type, name="malloc")
+        malloc = compiler_c_function(self.module, "malloc")
         class_size = self._builder.ptrtoint(
             self._builder.gep(ir.Constant(llvm_type, None), [ir.Constant(ir.IntType(32), 1)]), ir.IntType(64)
         )

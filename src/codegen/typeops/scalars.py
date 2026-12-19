@@ -18,6 +18,7 @@ from src.analyzer.types import (
     UnionType,
 )
 from src.parser.schema import ASTNode
+from src.codegen.ffi import compiler_c_function
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -126,18 +127,14 @@ class ScalarTypeOpsCodegenMixin:
         builder.store(ir.Constant(value_type, None), destination)
         builder.ret_void()
         builder.position_at_end(allocate_block)
-        malloc = self.module.globals.get("malloc") or ir.Function(
-            self.module, ir.FunctionType(pointer, (ir.IntType(64),)), name="malloc"
-        )
+        malloc = compiler_c_function(self.module, "malloc")
         allocation = builder.call(malloc, (ir.Constant(ir.IntType(64), 16),), name="complex_copy_allocation")
         allocation_failed = builder.icmp_unsigned("==", allocation, ir.Constant(pointer, None))
         failure_block = copy.append_basic_block("allocation_failure")
         success_block = copy.append_basic_block("allocation_succeeded")
         builder.cbranch(allocation_failed, failure_block, success_block)
         failure_builder = ir.IRBuilder(failure_block)
-        abort = self.module.globals.get("abort") or ir.Function(
-            self.module, ir.FunctionType(ir.VoidType(), ()), name="abort"
-        )
+        abort = compiler_c_function(self.module, "abort")
         failure_builder.call(abort, ())
         failure_builder.unreachable()
         builder.position_at_end(success_block)
@@ -151,9 +148,7 @@ class ScalarTypeOpsCodegenMixin:
         release = self._new_type_ops_function(f".sigil.typeops.{COMPLEX}.release", ir.VoidType(), (pointer,))
         builder = ir.IRBuilder(release.append_basic_block("entry"))
         complex_pointer = builder.load(builder.bitcast(release.args[0], value_type.as_pointer()))
-        free = self.module.globals.get("free") or ir.Function(
-            self.module, ir.FunctionType(ir.VoidType(), (pointer,)), name="free"
-        )
+        free = compiler_c_function(self.module, "free")
         builder.call(free, (builder.bitcast(complex_pointer, pointer),))
         builder.ret_void()
         freeze = self._new_type_ops_function(f".sigil.typeops.{COMPLEX}.freeze", ir.IntType(1), (pointer,))

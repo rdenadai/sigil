@@ -195,6 +195,9 @@ class CallableAnalyzerMixin:
             if node.value == "input" and arguments:
                 self._raise_error("input expects 0 arguments", node, code="E0306")
         else:
+            c_function = getattr(symbol, "c_function", None)
+            if c_function is not None and c_function.variadic:
+                signature = self._variadic_call_signature(node, signature)  # type: ignore[attr-defined]
             arguments = self._visit_call_arguments(node, self._explicit_signature(node, signature, symbol))
         if is_builtin_call and node.value in {"Ok", "Err"} and len(arguments) != 1:
             self._raise_error(f"{node.value} expects one argument", node, code="E0306")

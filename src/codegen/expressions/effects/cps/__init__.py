@@ -8,6 +8,7 @@ from src.analyzer.symbols import EffectSymbol
 from src.analyzer.types import INT32
 from src.codegen.expressions.effects.worklist import CLONE, RELEASE
 from src.parser.schema import ASTFunctionDeclaration, ASTNode, ASTType, ASTTypeValue
+from src.codegen.ffi import compiler_c_function
 
 from .arguments import CPSArgumentBindingsMixin
 from .classes import ClassCPSCodegenMixin
@@ -103,9 +104,7 @@ class RuntimeCPSCodegenMixin(
             frame = self._builder.bitcast(request, ir.LiteralStructType((pointer, pointer)).as_pointer())
             zero = ir.Constant(integer, 0)
             actual = self._builder.load(self._builder.gep(frame, (zero, zero)))
-            strcmp = self.module.globals.get("strcmp") or ir.Function(
-                self.module, ir.FunctionType(integer, (pointer, pointer)), name="strcmp"
-            )
+            strcmp = compiler_c_function(self.module, "strcmp")
             for (effect, operation), (parameters, operation_type) in layouts.items():
                 matched = dispatcher.append_basic_block("operation_matched")
                 following = dispatcher.append_basic_block("operation_next")

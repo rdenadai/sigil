@@ -367,6 +367,8 @@ def emit_named_call(
         builder = codegen._builder
         if native_intrinsic is not None:
             result = emit_native_intrinsic(builder, native_intrinsic, arguments)
+        elif symbol.c_function is not None and symbol.c_function.variadic:
+            result = codegen._emit_c_call(symbol, arguments, node.metadata["bound_argument_types"])  # type: ignore[attr-defined]
         else:
             result = builder.call(function, [codegen._null_environment(), *arguments], name="call")
         codegen._release_call_temporaries(temporaries)
