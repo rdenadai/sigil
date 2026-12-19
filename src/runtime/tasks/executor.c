@@ -13,6 +13,7 @@ struct sigil_task {
     uint8_t cancel_delivered;
     /* Started by a spawn, which promises that the operation runs even when the handle is dropped. */
     uint8_t spawned;
+    uint8_t eager;
     sigil_task_body body;
     sigil_task_native_start start;
     sigil_task_native_cancel stop;
@@ -98,6 +99,10 @@ sigil_task *sigil_task_new_native(sigil_task_native_start start, sigil_task_nati
     return task;
 }
 
+void sigil_task_set_eager(sigil_task *task) {
+    task->eager = 1;
+}
+
 static void release_env(sigil_task *task) {
     void *env = task->env;
     task->env = NULL;
@@ -147,6 +152,12 @@ static sigil_task_scope *current_scope(void) {
     return task->scope != NULL ? task->scope : task->owner;
 }
 
+static void start_native(sigil_task *task) {
+    task->state = SIGIL_TASK_WAITING;
+    ++executor.native_pending;
+    task->start(task, task->env);
+}
+
 static void start(sigil_task *task) {
     if (!executor.active) die("spawn requires an active async executor");
     sigil_task_scope *scope = current_scope();
@@ -156,7 +167,11 @@ static void start(sigil_task *task) {
     scope->members = task;
     ++scope->live;
     ++task->refcount; /* held by the executor until the Task finishes */
-    make_ready(task);
+    if (task->eager && !scope->cancelling) {
+        start_native(task);
+    } else {
+        make_ready(task);
+    }
     /* A member spawning while it unwinds must not keep a cancelling join waiting. */
     if (scope->cancelling) sigil_task_cancel(task);
 }
@@ -230,9 +245,7 @@ static void run(sigil_task *task) {
             finish(task, SIGIL_TASK_CANCELLED);
             return;
         }
-        task->state = SIGIL_TASK_WAITING;
-        ++executor.native_pending;
-        task->start(task, task->env);
+        start_native(task);
         return;
     }
     if (task->fiber == NULL) {
@@ -285,6 +298,11 @@ uint8_t sigil_task_await(sigil_task *task, void **result) {
             task->waiters_head = self;
         }
         task->waiters_tail = self;
+        sigil_fiber_suspend();
+    } else if (task->eager) {
+        /* It may have finished inside the start above. Suspend anyway, so a loop that retries such an
+         * operation lets other Tasks and the event loop run. */
+        make_ready(self);
         sigil_fiber_suspend();
     }
     uint8_t cancelled = self->cancel_requested || task->state == SIGIL_TASK_CANCELLED;

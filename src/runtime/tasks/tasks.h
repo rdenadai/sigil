@@ -42,6 +42,9 @@ sigil_task *sigil_task_new(sigil_task_body body, void *env, sigil_task_release_f
                            sigil_task_release_fn release_result);
 sigil_task *sigil_task_new_native(sigil_task_native_start start, sigil_task_native_cancel cancel, void *env,
                                   sigil_task_release_fn release_env, sigil_task_release_fn release_result);
+/* Call the start of a cold native Task inside its spawn or first await, on the caller's fiber, instead
+ * of from the ready queue. The operation then takes effect before the caller's next statement. */
+void sigil_task_set_eager(sigil_task *task);
 void sigil_task_retain(sigil_task *task);
 /* Dropping the last handle of a pending native Task that was awaited but never spawned cancels it. */
 void sigil_task_release(sigil_task *task);
@@ -80,6 +83,8 @@ void sigil_task_set_wait_backend(void (*poll)(uint8_t block), void (*shutdown)(v
 
 /* libuv backend (uv_backend.c, linked only into async programs). */
 struct uv_loop_s *sigil_uv_loop(void);
+/* `close_handles` runs when every Task has finished. It closes the handles that the program still holds. */
+void sigil_uv_before_close(void (*close_handles)(void));
 /* A cold native Task that completes with `result` after `milliseconds`. The Task never releases
  * `result`, so it must be static or NULL. The std layer validates the duration: values near
  * UINT64_MAX sleep almost forever. */

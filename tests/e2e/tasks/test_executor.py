@@ -279,6 +279,91 @@ static void *stop_completes_main(void *env) {
     return NULL;
 }
 
+static sigil_task *event;
+
+static void wait_for_event(sigil_task *started, void *env) {
+    (void)started;
+    (void)env;
+}
+
+/* The event arrives at the first poll. */
+static void poll_event(uint8_t block) {
+    (void)block;
+    if (sigil_task_status(event) == SIGIL_TASK_WAITING) sigil_task_complete(event, NULL);
+}
+
+/* An operation that finishes inside its start callback. */
+static void finish_at_once(sigil_task *started, void *env) {
+    if (env != NULL) note(((job *)env)->name);
+    sigil_task_complete(started, NULL);
+}
+
+static void never_stopped(void *env) {
+    (void)env;
+    assert(0);
+}
+
+static sigil_task *eager_task(job *env) {
+    sigil_task *created = sigil_task_new_native(finish_at_once, never_stopped, env, release_env, NULL);
+    sigil_task_set_eager(created);
+    return created;
+}
+
+static void *eager_main(void *env) {
+    (void)env;
+    static job other = {"other", 1}, first = {"first", 0}, second = {"second", 0};
+    sigil_task *ready = task(named, &other);
+    sigil_task_spawn(ready);
+    sigil_task *spawned = eager_task(&first), *awaited = eager_task(&second);
+    note("cold");
+    sigil_task_spawn(spawned);
+    note("spawned");
+    void *result;
+    /* Both have an outcome already, but the caller still gives the ready Task its turn. */
+    assert(sigil_task_await(awaited, &result) == 0);
+    assert(sigil_task_await(spawned, &result) == 0);
+    sigil_task_release(spawned);
+    sigil_task_release(awaited);
+    sigil_task_release(ready);
+    sigil_task_set_wait_backend(poll_event, NULL);
+    event = sigil_task_new_native(wait_for_event, never_stopped, NULL, NULL, NULL);
+    sigil_task_spawn(event);
+    int attempts = 0;
+    while (sigil_task_status(event) != SIGIL_TASK_DONE && ++attempts < 1000) {
+        sigil_task *retry = eager_task(NULL);
+        assert(sigil_task_await(retry, &result) == 0);
+        sigil_task_release(retry);
+    }
+    /* A loop of such operations does not starve the event loop. */
+    note(attempts < 1000 ? "polled" : "starved");
+    sigil_task_release(event);
+    return NULL;
+}
+
+static void *late_eager(void *env) {
+    (void)env;
+    static job late = {"late", 0};
+    while (yield_now() == 0) {}
+    sigil_task *operation = eager_task(&late);
+    sigil_task_spawn(operation);
+    sigil_task_release(operation);
+    return NULL;
+}
+
+static void *late_eager_main(void *env) {
+    (void)env;
+    sigil_task *child = sigil_task_new(late_eager, NULL, NULL, NULL);
+    sigil_task_spawn(child);
+    sigil_task_release(child);
+    assert(yield_now() == 0);
+    sigil_task *gone = sigil_task_new(noop, NULL, NULL, NULL);
+    sigil_task_cancel(gone);
+    void *result;
+    assert(sigil_task_await(gone, &result) == 1);
+    sigil_task_release(gone);
+    return NULL;
+}
+
 static void *root_join_main(void *env) {
     (void)env;
     static job child = {"child", 3};
@@ -343,6 +428,8 @@ int main(int argc, char **argv) {
     if (strcmp(name, "late_spawn") == 0) return run_main(late_spawn_main);
     if (strcmp(name, "late_spawn_cancelled") == 0) return run_main(late_spawn_cancelled_main);
     if (strcmp(name, "borrowed") == 0) return run_main(borrowed_main);
+    if (strcmp(name, "eager") == 0) return run_main(eager_main);
+    if (strcmp(name, "late_eager") == 0) return run_main(late_eager_main);
     if (strcmp(name, "stop_completes") == 0) return run_main(stop_completes_main);
     if (strcmp(name, "deadlock") == 0) return run_main(deadlock_main);
     if (strcmp(name, "spawn_outside") == 0) {
@@ -429,3 +516,15 @@ def test_native_stop_that_completes_its_task_traps(executor_binary: Path) -> Non
     result = run_binary(executor_binary, "stop_completes")
     assert result.returncode != 0
     assert "task finished twice" in result.stderr
+
+
+def test_eager_native_tasks_start_inside_the_spawn_or_the_await(executor_binary: Path) -> None:
+    result = run_binary(executor_binary, "eager")
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "cold first spawned second other polled | done -1 env=3 results=1\n"
+
+
+def test_a_cancelled_scope_does_not_start_an_eager_task(executor_binary: Path) -> None:
+    result = run_binary(executor_binary, "late_eager")
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "| cancelled -1 env=1 results=0\n"
