@@ -156,6 +156,18 @@ bin/sigil test <file-or-folder>
 
 See [Testing](docs/lang/02-intermediate/09-testing.md).
 
+**Format source files:**
+
+```sh
+bin/sigil fmt [file-or-folder...]
+bin/sigil fmt --check <file-or-folder>
+bin/sigil fmt --diff <file-or-folder>
+bin/sigil fmt --stdin < file.sl
+```
+
+`--check` and `--diff` write nothing and exit 1 when a file would change. See
+[Formatting Source Code](docs/lang/formatting.md).
+
 **Link C libraries:**
 
 ```sh
