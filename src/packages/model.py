@@ -10,10 +10,19 @@ from src.packages.version import VersionRange
 
 
 class PackageError(ModuleGraphError):
-    """A problem with a manifest, the lock file, or a dependency; it carries a diagnostic code."""
+    """A problem with a manifest, the lock file, or a dependency; most carry a diagnostic code."""
 
-    def __init__(self, message: str, filename: str, *, line: int | None = None, code: str = INVALID) -> None:
+    def __init__(
+        self,
+        message: str,
+        filename: str,
+        *,
+        line: int | None = None,
+        column: int | None = None,
+        code: str | None = INVALID,
+    ) -> None:
         super().__init__(message, filename, line=line, code=code)
+        self.column = column
 
 
 @dataclass(frozen=True, slots=True)

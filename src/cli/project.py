@@ -55,6 +55,17 @@ def find_project(target: Path) -> Project | None:
     return None
 
 
+def display_path(path: Path) -> str:
+    """Name a source by its path from the working directory, or by its absolute path outside it."""
+    try:
+        cwd = Path.cwd()
+    except FileNotFoundError:
+        # The working directory was deleted; only an absolute path still names the file.
+        return str(path)
+    absolute = cwd / path
+    return absolute.relative_to(cwd).as_posix() if absolute.is_relative_to(cwd) else str(absolute)
+
+
 def source_files(directory: Path) -> list[Path]:
     """Return every `*.sl` file under `directory` in path order, skipping hidden entries and symlinks."""
     found = []

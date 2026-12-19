@@ -117,7 +117,7 @@ compile error prints its usual diagnostics and exits with 1 before any test
 runs. `sigilc --test` cannot be combined with `--check`, `--run`, or
 `--format=json`.
 
-A failed assertion and a compile error name the file by its path from the
+A failed assertion and a compile error name the file, imported modules too, by its path from the
 working directory, or by its absolute path when the file is outside it. Each
 source folder gets its own subfolder in an absolute `--build-dir`, so files
 with the same name in two folders do not share a binary. `--link-lib`,

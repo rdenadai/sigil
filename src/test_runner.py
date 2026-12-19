@@ -16,7 +16,7 @@ from pathlib import Path
 
 from src import diagnostics
 from src.analyzer.schema import SemanticError, TypeMismatchError
-from src.cli.project import find_project, source_files
+from src.cli.project import display_path, find_project, source_files
 from src.cli.toolchain import LinkOptions
 from src.lexer import Lexer
 from src.module_compiler import analyze_module_graph, compile_module_graph
@@ -58,10 +58,11 @@ def discover(target: Path) -> list[Path]:
 
 
 def _validate_source(path: Path) -> str | None:
+    # A missing directory reaches here as itself, so check existence before the extension.
+    if not path.exists():
+        return f"No such file or directory: '{path}'."
     if path.suffix.lower() != ".sl":
         return "Input file must have a .sl extension."
-    if not path.exists():
-        return f"File '{path}' not found."
     if path.is_symlink():
         return f"refusing to follow symlink '{path}'."
     if not path.is_file():
@@ -69,17 +70,11 @@ def _validate_source(path: Path) -> str | None:
     return None
 
 
-def _display(path: Path) -> str:
-    """Name a source by its path from the working directory, or by its absolute path outside it."""
-    absolute = path.absolute()
-    return absolute.relative_to(Path.cwd()).as_posix() if absolute.is_relative_to(Path.cwd()) else str(absolute)
-
-
 def _build(path: Path, base: Path, build_dir_arg: Path, *, optimize: bool, link: LinkOptions) -> TestBinary | None:
     """Compile one file in test mode; print its diagnostics and return None when it does not compile."""
     from src import main
 
-    display = _display(path)
+    display = display_path(path)
     source_dir = path.parent.resolve()
     source_path = source_dir / path.name
     try:
@@ -104,6 +99,7 @@ def _build(path: Path, base: Path, build_dir_arg: Path, *, optimize: bool, link:
             entry_size=len(source_bytes),
             root=root,
             entry_filename=display,
+            display=display_path,
             packages=load_packages(source_path, project, source),
         )
         analyses = analyze_module_graph(graph)

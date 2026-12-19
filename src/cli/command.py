@@ -1,9 +1,10 @@
 """The `sigil` command: subcommands over the compiler pipeline and the test runner.
 
 `sigil <file.sl> [args...]` is short for `sigil run <file.sl> [args...]`, so a
-script can start with `#!/usr/bin/env sigil`. Compiler options go before the
-file; every argument after it goes to the program, with one leading `--`
-dropped.
+script can start with `#!/usr/bin/env sigil`. Any existing file that is not
+named like a subcommand runs the same way, so a script needs no `.sl`
+extension. Compiler options go before the file; every argument after it goes
+to the program, with one leading `--` dropped.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ import sys
 from argparse import REMAINDER, ArgumentParser, Namespace
 from collections.abc import Iterator
 from contextlib import contextmanager
+from os.path import isfile
 from pathlib import Path
 from tempfile import mkdtemp
 
@@ -59,7 +61,7 @@ def _parser() -> ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     arguments = sys.argv[1:] if argv is None else argv
-    if arguments and arguments[0] not in COMMANDS and arguments[0].lower().endswith(".sl"):
+    if arguments and arguments[0] not in COMMANDS and (arguments[0].lower().endswith(".sl") or isfile(arguments[0])):
         arguments = ["run", *arguments]
     args = _parser().parse_args(arguments)
 
@@ -91,11 +93,13 @@ def main(argv: list[str] | None = None) -> int:
         link_lib=getattr(args, "link_lib", []),
         link_search=getattr(args, "link_search", []),
         link_arg=getattr(args, "link_arg", []),
+        # `sigil` runs scripts with any name; `sigilc` keeps requiring `.sl`.
+        any_extension=True,
     )
     if args.command == "check":
         return compiler.run_pipeline(pipeline)
     build_dir = compiler.build_dir_for(args.file, args.build_dir)
-    if not args.file.is_file() or build_dir.is_symlink():
+    if not args.file.is_file() or build_dir.is_symlink() or build_dir.exists() and not build_dir.is_dir():
         return compiler.run_pipeline(pipeline)  # It reports the problem.
     build_dir.mkdir(parents=True, exist_ok=True)
     lock = build_dir / f".{args.file.stem}.lock"

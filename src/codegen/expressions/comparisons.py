@@ -6,7 +6,11 @@ from typing import TYPE_CHECKING, cast
 
 from llvmlite import ir  # type: ignore[import-untyped]
 
-from src.analyzer.expressions.comparisons import MEMBERSHIP_OPERATORS, membership_targets
+from src.analyzer.expressions.comparisons import (
+    MEMBERSHIP_OPERATORS,
+    membership_targets,
+    protocol_membership_element,
+)
 from src.analyzer.types import BOOL, BYTE, COMPLEX, NONE, STRING, OptionType, SemanticType, UnionType
 from src.parser.schema import ASTNode
 
@@ -15,7 +19,11 @@ if TYPE_CHECKING:
 
 
 def emit_membership_or_identity(codegen: CodeGenerator, node: ASTNode, operator: str) -> ir.Value:
-    values, types, temporaries = _emit_owned_operands(codegen, node)
+    needle = None
+    if operator in MEMBERSHIP_OPERATORS:
+        item_type, container_type = (_operand_type(codegen, child) for child in node.children)
+        needle = protocol_membership_element(item_type, container_type)
+    values, types, temporaries = _emit_owned_operands(codegen, node, needle)
     left, right = values
     left_type, right_type = types
     if operator in MEMBERSHIP_OPERATORS:
@@ -36,18 +44,27 @@ def emit_owned_equality(codegen: CodeGenerator, node: ASTNode, operator: str) ->
     return codegen._builder.not_(result, name="not_equal") if operator == "!=" else result
 
 
+def _operand_type(codegen: CodeGenerator, child: ASTNode) -> SemanticType:
+    return cast(SemanticType, codegen._substitute_type(codegen._node_semantic_type(child), codegen._type_substitutions))
+
+
 def _emit_owned_operands(
-    codegen: CodeGenerator, node: ASTNode
+    codegen: CodeGenerator, node: ASTNode, needle: SemanticType | None = None
 ) -> tuple[list[ir.Value], list[SemanticType], list[tuple[ir.Value, SemanticType]]]:
-    """Emit both operands, each holding a reference of its own that the caller releases."""
+    """Emit both operands, each holding a reference of its own that the caller releases.
+
+    A ``needle`` type boxes the first operand into that protocol value, as `contains` boxes its argument.
+    """
     temporaries = []
     types = []
     values = []
-    for child in node.children:
-        kind = cast(
-            SemanticType, codegen._substitute_type(codegen._node_semantic_type(child), codegen._type_substitutions)
-        )
-        value = codegen._emit_expression(child)
+    for index, child in enumerate(node.children):
+        if index == 0 and needle is not None:
+            kind = needle
+            value = codegen._emit_expression(child, needle)
+        else:
+            kind = _operand_type(codegen, child)
+            value = codegen._emit_expression(child)
         if (
             codegen._managed_runtime(kind, "release") is not None
             or codegen._managed_value_needs_traversal(kind)

@@ -19,7 +19,7 @@ _KEY = re.compile(r"""\s*(["']?)([A-Za-z0-9_-]+)\1\s*=""")
 _SCP_URL = re.compile(r"[A-Za-z0-9._][A-Za-z0-9._-]*@[A-Za-z0-9][A-Za-z0-9.-]*:[^-].*")
 _URL_SCHEMES = {"https", "http", "ssh", "git", "file"}
 _DEPENDENCY_KEYS = {"path", "git", "tag", "rev", "version"}
-_TOML_POSITION = re.compile(r" \(at line (\d+), column \d+\)$")
+_TOML_POSITION = re.compile(r" \((?:at line (?P<line>\d+), column (?P<column>\d+)|at end of document)\)$")
 SCRIPT_START = "# /// sigil"
 SCRIPT_END = "# ///"
 
@@ -46,22 +46,23 @@ def parse_manifest(text: str, display: str, *, script: bool = False, first_line:
     try:
         data = tomllib.loads(text)
     except tomllib.TOMLDecodeError as error:
-        # The position tomllib reports counts lines of `text`; the diagnostic counts lines of the file.
-        message, position = str(error), _TOML_POSITION.search(str(error))
-        line = None if position is None else int(position[1]) + first_line - 1
-        message = message if position is None else message[: position.start()]
+        message, line, column = _toml_error(str(error), text)
+        # tomllib counts lines of `text`; the diagnostic counts lines of the file.
+        line = None if line is None else line + first_line - 1
         what = "script block" if script else "project file"
-        raise PackageError(f"cannot read {what}: {message}", display, line=line) from None
+        raise PackageError(f"cannot read {what}: {message}", display, line=line, column=column, code=None) from None
     name = version = None
     if not script:
         package = data.get("package")
         package = package if isinstance(package, dict) else {}
         name = package.get("name")
         if not isinstance(name, str) or not _IDENTIFIER.fullmatch(name):
-            raise PackageError("[package] name must be an identifier", display)
+            line, column = _package_key(text, "name")
+            raise PackageError("[package] name must be an identifier", display, line=line, column=column, code=None)
         version = package.get("version")
         if version is not None and not isinstance(version, str):
-            raise PackageError("[package] version must be a string", display)
+            line, column = _package_key(text, "version")
+            raise PackageError("[package] version must be a string", display, line=line, column=column, code=None)
     table = data.get("dependencies", {})
     if not isinstance(table, dict):
         raise PackageError("[dependencies] must be a table", display)
@@ -71,6 +72,30 @@ def parse_manifest(text: str, display: str, *, script: bool = False, first_line:
         for key, value in sorted(table.items())
     )
     return Manifest(name, version, dependencies, display)
+
+
+def _toml_error(error: str, text: str) -> tuple[str, int | None, int | None]:
+    """Split a tomllib message from its position; Python 3.13 reports it only inside the message."""
+    found = _TOML_POSITION.search(error)
+    if found is None:
+        return error, None, None
+    if found["line"] is None:
+        # The end of the document, counted the way tomllib counts positions.
+        return error[: found.start()], text.count("\n") + 1, len(text) - text.rfind("\n")
+    return error[: found.start()], int(found["line"]), int(found["column"])
+
+
+def _package_key(text: str, key: str) -> tuple[int | None, int | None]:
+    """Return where `key = ...` is written under `[package]`, or no location when it is absent or written inline."""
+    section = None
+    for number, line in enumerate(text.splitlines(), 1):
+        stripped = line.strip()
+        if stripped.startswith("["):
+            header = _SECTION.match(stripped)
+            section = header[1] if header else None
+        elif section == "package" and re.match(rf"{key}\s*=", stripped):
+            return number, line.index(key) + 1
+    return None, None
 
 
 def _dependency(name: str, value: object, display: str, line: int | None) -> Dependency:

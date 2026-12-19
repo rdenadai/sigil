@@ -40,14 +40,17 @@ Like git's `safe.directory`, the walk skips a `sigil.toml` that another user
 owns (POSIX) or that cannot be read, and keeps going up. A file planted in a
 shared folder such as `/tmp` therefore never becomes the module root, and an
 unreadable one never fails every check. A malformed `sigil.toml` that the user
-owns is an error. `[package] name` must be an identifier. There is no `edition`
+owns is an error. `[package] name` must be an identifier. A project file error
+names `sigil.toml` and carries the line and column of the TOML syntax error or
+of the offending `[package]` key; it has no error code. There is no `edition`
 field. Resolved versions and checksums are stored in a generated `sigil.lock`
 next to `sigil.toml`.
 
 A dependency key is an identifier other than `std`, and it must equal the
 `[package] name` of the package it names. A dependency is a table with exactly
 one of `path` and `git`. A git dependency takes at most one of `tag`, `rev`,
-and `version`; without one, any `vX.Y.Z` tag matches. Unknown keys are errors.
+and `version`; without one, any `vX.Y.Z` tag matches. Unknown keys are errors
+(E0343, at the line of the key).
 
 One `sigil` command holds every tool:
 
@@ -76,7 +79,12 @@ from the working folder and writes it relative to the project.
 `sigil <file.sl>` is short for `sigil run <file.sl>`. `sigilc <file.sl>
 [--run|--check|--test|...]` keeps its flags: it is the VS Code extension
 contract. Both commands are installed through `[project.scripts]` in
-`pyproject.toml`. An unknown subcommand is an error.
+`pyproject.toml`. An unknown subcommand is an error. A first argument that is
+an existing file and not a subcommand name also runs as `sigil run`, so a
+shebang script needs no `.sl` extension; a file named like a subcommand
+(`run`, `test`) must be written as `./run`. `sigil` refuses to build such a
+script into its own folder, where the executable would replace the source.
+`sigilc` still requires the `.sl` extension.
 
 Scripts may use a shebang and receive arguments after `--`:
 
@@ -118,7 +126,11 @@ staged as path and git dependencies first, then a registry and workspaces.
 
 In project mode the module root is the directory holding `sigil.toml`: local
 imports of every file in the project, test files included, resolve from it,
-and an entry file is named by its path from it, like an imported module.
+and an entry file declares its path from it, like an imported module.
+Text diagnostics, assertion locations and `sigil test` name every project file
+by its path from the working directory, or by its absolute path outside it. The
+`--check --format=json` envelope keeps the names that SEP-034 defines, whatever
+the working directory.
 Without `sigil.toml`, imports resolve from the folder of the compiled file.
 Folder commands (`test`, `fmt`, `lint`) share one discovery rule: every `*.sl`
 file, skipping hidden folders and symlinks.

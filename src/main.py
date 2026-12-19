@@ -30,7 +30,7 @@ from reprlib import Repr
 
 from src import diagnostics
 from src.analyzer.schema import SemanticError, TypeMismatchError
-from src.cli.project import find_project
+from src.cli.project import display_path, find_project
 from src.cli.toolchain import LinkOptions, add_link_arguments, libuv_flags, link_command, link_options
 from src.lexer import Lexer
 from src.module_graph import load_module_graph, read_module_bytes
@@ -276,7 +276,7 @@ def build_dir_for(input_file: Path, build_dir_arg: Path) -> Path:
 def run_pipeline(args: Namespace) -> int:
     """Compile `args.file`; with `args.run`, run it and return its exit status."""
     input_file: Path = args.file
-    if input_file.suffix.lower() != ".sl":
+    if input_file.suffix.lower() != ".sl" and not getattr(args, "any_extension", False):
         print("Error: Input file must have a .sl extension.", file=sys.stderr)
         return 1
 
@@ -324,6 +324,10 @@ def run_pipeline(args: Namespace) -> int:
         if build_dir_path.is_symlink():
             print(f"Error: refusing to operate on symlinked build dir '{build_dir_path}'.", file=sys.stderr)
             return 1
+        # A script named `build`, or a file of that name beside it, takes the default build folder's place.
+        if build_dir_path.exists() and not build_dir_path.is_dir():
+            print(f"Error: build dir '{build_dir_path}' is not a directory; pass --build-dir", file=sys.stderr)
+            return 1
 
         build_dir = build_dir_path.resolve(strict=False)
         build_dir.mkdir(parents=True, exist_ok=True)
@@ -332,6 +336,10 @@ def run_pipeline(args: Namespace) -> int:
             return 1
 
         for artifact in (token_path, ast_path, ll_path, opt_ll_path, obj_path, exec_path):
+            # A script without `.sl` shares its name with its executable when built in its own folder.
+            if artifact.parent.resolve() / artifact.name == source_path:
+                print(f"Error: build artifact '{artifact}' would overwrite the source file.", file=sys.stderr)
+                return 1
             if artifact.is_symlink():
                 print(f"Error: refusing to overwrite symlinked artifact '{artifact}'.", file=sys.stderr)
                 return 1
@@ -343,8 +351,21 @@ def run_pipeline(args: Namespace) -> int:
     # envelope; the legacy code path prints to stderr and exits non-zero.
     errors: list[BaseException] = []
 
+    # Text output in a project names every file by its path from the working directory, like `sigil test`. The
+    # `--check --format=json` envelope is the editor contract, spawned from any directory: it keeps the bare entry
+    # name and module paths from the module root.
+    project = None
+    # A broken sigil.toml still lets the file's own lexer and parser errors show; it only stops module loading.
+    project_error: SemanticError | None = None
     try:
-        tokens = Lexer(filename=input_file.name, lines=source_code.splitlines()).tokenize()
+        project = find_project(source_path)
+    except SemanticError as error:
+        project_error = error
+    named_from_cwd = project is not None and args.format != "json"
+    filename = display_path(input_file) if named_from_cwd else input_file.name
+
+    try:
+        tokens = Lexer(filename=filename, lines=source_code.splitlines()).tokenize()
     except* SyntaxError as eg:
         errors.extend(eg.exceptions)
         tokens = []
@@ -363,6 +384,8 @@ def run_pipeline(args: Namespace) -> int:
             ast = p.ast
         except* ParserError as eg:
             errors.extend(eg.exceptions)
+    if project_error is not None:
+        errors.insert(0, project_error)
     if not args.check and ast is not None and not errors:
         if args.verbose:
             print("\nAST:")
@@ -373,11 +396,15 @@ def run_pipeline(args: Namespace) -> int:
     module_graph = None
     if not errors and ast is not None:
         try:
-            project = find_project(source_path)
-            root = project.root if project is not None else None
-            packages = load_packages(source_path, project, source_code)
             module_graph = load_module_graph(
-                source_path, ast, MAX_INPUT_BYTES, entry_size=size, root=root, packages=packages
+                source_path,
+                ast,
+                MAX_INPUT_BYTES,
+                entry_size=size,
+                root=project.root if project is not None else None,
+                entry_filename=filename,
+                display=display_path if named_from_cwd else None,
+                packages=load_packages(source_path, project, source_code),
             )
         except* (SemanticError, TypeMismatchError, ParserError, SyntaxError) as eg:
             errors.extend(eg.exceptions)
@@ -401,13 +428,13 @@ def run_pipeline(args: Namespace) -> int:
     if args.check:
         if args.format == "json":
             # The editor reads the result from the envelope, so a completed check exits 0.
-            diagnostics.emit(errors, file=input_file.name, out=sys.stdout)
+            diagnostics.emit(errors, file=filename, out=sys.stdout)
             return 0
-        sys.stderr.write(diagnostics.render_text(errors, file=input_file.name, source=source_code))
+        sys.stderr.write(diagnostics.render_text(errors, file=filename, source=source_code))
         return 1 if errors else 0
 
     if errors:
-        sys.stderr.write(diagnostics.render_text(errors, file=input_file.name, source=source_code))
+        sys.stderr.write(diagnostics.render_text(errors, file=filename, source=source_code))
         return 1
 
     if module_graph is None or module_analyses is None:
