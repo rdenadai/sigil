@@ -6,11 +6,18 @@ from src.analyzer.base import AnalyzerBase
 from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.analyzer.types import (
     NONE,
+    ArrayType,
     ClassType,
+    ClassValueType,
+    FunctionType,
     GenericType,
+    IteratorType,
     JunctionType,
     OptionType,
+    PointerType,
     ProtocolType,
+    RangeType,
+    ResultType,
     SemanticType,
     TypeParameterType,
     UnionType,
@@ -183,17 +190,31 @@ class UnionMemberMixin(AnalyzerBase):
         return True
 
     def _reject_protocol_union(self, semantic_type: SemanticType, node: ASTNode | None) -> None:
-        """Reject a union with a row (E0312) or protocol member, once per type; neither has a union payload."""
+        """Reject a union with a row (E0312), protocol or other member that has no union payload, once per type."""
         found = self._contained_union(semantic_type, "protocol", _protocol_member)
-        if found is None or not self._first_report("protocol", found[0]):
+        if found is None:
             return
         union, member = found
+        # `[None, f]` passes through a union with None on its way to a declared `list[Option[...]]`.
+        # Left undeclared, the None member is the error that gets reported.
+        if isinstance(member, _NO_UNION_PAYLOAD) and NONE in union.members:
+            return
+        if not self._first_report("protocol", union):
+            return
+        if isinstance(member, _NO_UNION_PAYLOAD):
+            self._report_unsupported_member(union, member, node)
+            return
         row = is_row_type(member)
         help = "Use the record or class types themselves as union members"
         # A literal that mixes protocol values and records infers the union; a declared element type avoids it.
         collection = _LITERAL_COLLECTIONS.get(node.type) if node is not None else None
         if collection is not None:
-            help = f"Annotate the {collection} as {collection}[{member}], or u{help[1:]}"
+            misfit = next((other for other in union.members if not self._conforms(member, other, node)), None)
+            help = (
+                f"Annotate the {collection} as {collection}[{member}], or u{help[1:]}"
+                if misfit is None
+                else f"{misfit} does not satisfy {member}, so leave it out of the {collection}, or u{help[1:]}"
+            )
         try:
             self._raise_error(
                 f"{union} has {'row type' if row else 'protocol'} member {member}",
@@ -205,6 +226,25 @@ class UnionMemberMixin(AnalyzerBase):
             )
         except SemanticError as error:
             self.diagnostics.append(error)
+
+    def _report_unsupported_member(self, union: UnionType, member: SemanticType, node: ASTNode | None) -> None:
+        try:
+            self._raise_error(
+                f"{union} cannot hold a member of type {member}",
+                node,
+                TypeMismatchError,
+                code="E0300",
+                note="A union holds scalars, strings, collections, maps, tuples, records, classes, Option values and Tasks",
+                help=f"Keep the value of type {member} in its own variable, field or collection",
+            )
+        except SemanticError as error:
+            self.diagnostics.append(error)
+
+    def _conforms(self, protocol: SemanticType, value: SemanticType, node: ASTNode | None) -> bool:
+        try:
+            return self._is_assignable(protocol, value, node)
+        except SemanticError:
+            return False
 
     def _reject_related_union(self, semantic_type: SemanticType, node: ASTNode | None) -> None:
         """Reject a union with two class members related by inheritance (E0325), once per type."""
@@ -242,11 +282,22 @@ class UnionMemberMixin(AnalyzerBase):
 
 _LITERAL_COLLECTIONS: dict[str, str] = {ASTType.LIST_LITERAL: "list", ASTType.SET_LITERAL: "set"}
 
+_NO_UNION_PAYLOAD = (
+    ArrayType,
+    ClassValueType,
+    FunctionType,
+    IteratorType,
+    JunctionType,
+    PointerType,
+    RangeType,
+    ResultType,
+)
+
 
 def _protocol_member(union: UnionType) -> tuple[SemanticType] | None:
     for member in union.members:
         if (
-            isinstance(member, ProtocolType)
+            isinstance(member, (ProtocolType, *_NO_UNION_PAYLOAD))
             or isinstance(member, GenericType)
             and isinstance(member.base, ProtocolType)
         ):

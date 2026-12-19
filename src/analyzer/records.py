@@ -156,7 +156,7 @@ class RecordAnalyzerMixin:
                     self._expected_expression_type = field_type
                     self._declare_wide_literal(default, field_type)
                     try:
-                        value, initializer_effects = self._capture_initializer_effects(default)
+                        value, initializer_effects = self._capture_initializer_effects(default, field_type)
                     finally:
                         self._expected_expression_type = previous_expected
                     self._contextualize_literal(value, field_type)  # type: ignore[attr-defined]

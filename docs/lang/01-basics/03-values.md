@@ -38,7 +38,8 @@ lose information. See
   starts an `Option`. This is a behavior change: `let v = nothing()` followed
   by `v := 5` was accepted before, because `v` was an `Option`. It is now
   rejected, because `v` has type `None`. Write `let v: Option[int32] = None`
-  for a value that is filled in later.
+  for a value that is filled in later. `let v = None` with no later
+  assignment has no type to compile and is rejected.
 - A number widens without a cast where a wider type is declared, such as an
   `int32` variable assigned to an `int64` or `float64` binding. Use an explicit
   [cast](09-casts.md) for every narrower conversion.

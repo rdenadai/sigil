@@ -379,6 +379,36 @@ def test_a_task_holds_a_generator_across_await_and_cancel(tmp_path: Path) -> Non
     run_with_asan(tmp_path, source, expected)
 
 
+@E2E_SKIP
+@pytest.mark.parametrize(
+    "body",
+    [
+        "async fn work() -> int32:\n    return deep(1)\nasync fn main() -> None:\n    print(await work())\n",
+        "fn work() -> Iterator[int32]:\n    yield deep(1)\n"
+        "fn main() -> Result[None, PipelineError]:\n    for value in work():\n        print(value)\n    return Ok(None)\n",
+    ],
+    ids=["task", "generator"],
+)
+def test_stack_overflow_is_explained_before_the_process_dies(tmp_path: Path, body: str) -> None:
+    result = run_program(tmp_path, "fn deep(n: int32) -> int32:\n    return 1 + deep(n + 1)\n" + body)
+
+    assert result.returncode != 0
+    assert "stack overflow in a Task or generator" in result.stderr
+
+
+def test_a_template_interpolation_awaits(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """async fn name(value: int32) -> string:
+    return `n{value}`
+
+async fn main() -> None:
+    print(`{await name(1)}{await name(2)}!`)
+""",
+        "n1n2!\n",
+    )
+
+
 def test_a_union_holds_a_task(tmp_path: Path) -> None:
     source = """async fn one() -> int32:
     return 1

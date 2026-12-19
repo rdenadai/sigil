@@ -31,6 +31,13 @@ class OperandCPSCodegenMixin(StatementCPSCodegenMixin):
             or self._cps_effectful_call(node) is not None
         )
 
+    def _cps_direct_operand(self, operand):
+        """Whether one binding holds the operand; `perform E.op() * 2` in `1 + perform E.op() * 2` needs its own."""
+        return self._cps_normalized_prefix(operand) and not (
+            operand.type in {ASTType.BINARY_EXPRESSION, ASTType.LOGICAL_EXPRESSION}
+            and self._cps_normalized_operands(operand) is not None
+        )
+
     def _cps_normalize_call_statement(self, statement, position):
         """Bind the arguments of a call statement up to its last impure one, such as `values.append(perform E.op())`.
 

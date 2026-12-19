@@ -326,6 +326,7 @@ class CodegenBase:
                 self._decorated_function_signatures[function_name] = symbol.type
                 self._decorated_function_source_names[function_name] = declaration.name
         self._emit_record_protocol_witnesses()
+        self._declare_protocol_witnesses()  # type: ignore[attr-defined]
         for node in self._ast.get("body", []):
             if node.type == ASTType.CLASS_DECLARATION:
                 symbol = self._analysis["symbols"].get(node.value)

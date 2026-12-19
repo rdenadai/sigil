@@ -16,7 +16,6 @@ from src.analyzer.types import (
     TypeParameterType,
 )
 from src.parser.schema import ASTNode, ASTType
-from src.specialization.types import type_arguments_key
 from src.codegen.ffi import compiler_c_function
 
 
@@ -26,6 +25,7 @@ class ProtocolCodegenMixin:
         self._protocol_witness_types: dict[str, ir.IdentifiedStructType] = {}
         self._protocol_slots: dict[str, dict[str, int]] = {}
         self._protocol_witness_globals: dict[tuple[str, str, str], ir.GlobalVariable] = {}
+        self._class_witnesses: list[tuple[str, ClassSymbol, ProtocolSymbol, SemanticType, ir.GlobalVariable]] = []
         byte_pointer = ir.IntType(8).as_pointer()
         for symbol in self._analysis["symbols"].values():
             if not isinstance(symbol, ProtocolSymbol):
@@ -146,7 +146,8 @@ class ProtocolCodegenMixin:
         builder.ret(function.args[0])
         return function
 
-    def _emit_protocol_witnesses(self) -> None:
+    def _declare_protocol_witnesses(self) -> None:
+        """Declare every class witness before class bodies, which may convert a class to a protocol."""
         declared_symbols = {
             id(symbol)
             for node in self._ast.get("body", [])
@@ -171,18 +172,9 @@ class ProtocolCodegenMixin:
             if not isinstance(class_symbol, ClassSymbol):
                 continue
             class_name = class_symbol.codegen_name or source_class_name
-            class_specializations = [()]
-            if class_symbol.type_parameters:
-                class_specializations = sorted(
-                    {
-                        tuple(call.metadata["resolved_type_arguments"])
-                        for call in self._nodes(self._ast)
-                        if call.type == ASTType.CALL_EXPRESSION
-                        and call.value == source_class_name
-                        and "resolved_type_arguments" in call.metadata
-                    },
-                    key=type_arguments_key,
-                )
+            class_specializations = (
+                self._class_specializations(source_class_name) if class_symbol.type_parameters else [()]  # type: ignore[attr-defined]
+            )
             classes.append((source_class_name, class_symbol, class_name, class_specializations))
         for source_class_name, class_symbol, class_name, class_specializations in classes:
             for type_arguments in class_specializations:
@@ -218,52 +210,33 @@ class ProtocolCodegenMixin:
                     global_value.linkage = "internal"
                     global_value.initializer = ir.Constant(witness_type, None)
                     self._protocol_witness_globals[(protocol_name, specialized_class_name, instance_key)] = global_value
-                    values: list[ir.Value] = []
-                    for method_name, method in protocol.methods.items():
-                        values.append(
-                            self._protocol_method_adapter(
-                                specialized_class_name,
-                                class_symbol,
-                                protocol,
-                                method_name,
-                                method,
-                                implementation_type,
-                            )
-                        )
-                    for field_name, field in protocol.attributes.items():
-                        values.append(
-                            self._emit_protocol_field_adapter(
-                                specialized_class_name,
-                                class_symbol,
-                                protocol,
-                                field_name,
-                                field.type,
-                                False,
-                                implementation_type,
-                            )
-                        )
-                        values.append(
-                            self._emit_protocol_field_adapter(
-                                specialized_class_name,
-                                class_symbol,
-                                protocol,
-                                field_name,
-                                field.type,
-                                True,
-                                implementation_type,
-                            )
-                        )
-                    values.append(ir.Constant(ir.IntType(8).as_pointer(), None))
-                    values.append(
-                        self._emit_class_protocol_equal(specialized_class_name).bitcast(ir.IntType(8).as_pointer())  # type: ignore[attr-defined]
+                    self._class_witnesses.append(
+                        (specialized_class_name, class_symbol, protocol, implementation_type, global_value)
                     )
-                    values.append(
-                        self._emit_class_protocol_snapshot(specialized_class_name).bitcast(ir.IntType(8).as_pointer())
+
+    def _emit_protocol_witnesses(self) -> None:
+        for class_name, class_symbol, protocol, implementation_type, global_value in self._class_witnesses:
+            values: list[ir.Value] = []
+            for method_name, method in protocol.methods.items():
+                values.append(
+                    self._protocol_method_adapter(
+                        class_name, class_symbol, protocol, method_name, method, implementation_type
                     )
+                )
+            for field_name, field in protocol.attributes.items():
+                for write in (False, True):
                     values.append(
-                        self._emit_protocol_identity(specialized_class_name).bitcast(ir.IntType(8).as_pointer())
+                        self._emit_protocol_field_adapter(
+                            class_name, class_symbol, protocol, field_name, field.type, write, implementation_type
+                        )
                     )
-                    global_value.initializer = ir.Constant(witness_type, values)
+            values.append(ir.Constant(ir.IntType(8).as_pointer(), None))
+            values.append(
+                self._emit_class_protocol_equal(class_name).bitcast(ir.IntType(8).as_pointer())  # type: ignore[attr-defined]
+            )
+            values.append(self._emit_class_protocol_snapshot(class_name).bitcast(ir.IntType(8).as_pointer()))
+            values.append(self._emit_protocol_identity(class_name).bitcast(ir.IntType(8).as_pointer()))
+            global_value.initializer = ir.Constant(global_value.value_type, values)
 
     def _emit_record_protocol_witnesses(self) -> None:
         for record_name, symbol in self._analysis["symbols"].items():

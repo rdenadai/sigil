@@ -13,7 +13,6 @@ from llvmlite import binding
 from src.analyzer import SemanticAnalyzer
 from src.analyzer.types import INT32, FunctionType
 from src.codegen import CodeGenerator
-from src.codegen.base import CodegenError
 from src.codegen.classes import ClassCodegenMixin
 from src.codegen.expressions.effects.cps.clauses.flow import ClauseFlowCPSCodegenMixin
 from src.lexer import Lexer
@@ -398,8 +397,8 @@ fn main() -> None:
     binding.parse_assembly(CodeGenerator(analysis).generate()).verify()
 
 
-def test_effect_operation_union_with_callable_member_is_gated() -> None:
-    # docs/examples/04-expert/20-effects.sl: an operation layout without value operations is rejected.
+def test_effect_operation_union_with_callable_member_is_rejected() -> None:
+    # docs/examples/04-expert/20-effects.sl
     source = """effect Choice:
     fn pick() -> Union[int32, Callable[int32, int32]]:
         ...
@@ -412,9 +411,9 @@ fn main() -> None:
     print('safe')
 """
     ast = Parser(Lexer("effects.sl", source.splitlines()).tokenize()).parse()
-    analysis = SemanticAnalyzer(ast).analyze()
-    with pytest.raises(CodegenError, match="Continuation lowering is required"):
-        CodeGenerator(analysis).generate()
+    with pytest.raises(ExceptionGroup) as raised:
+        SemanticAnalyzer(ast).analyze()
+    assert "cannot hold a member of type" in str(raised.value.exceptions[0])
 
 
 def test_generic_effectful_function_specialization_compiles() -> None:

@@ -291,6 +291,10 @@ Union members follow these rules:
   `E0300` and a row member is error `E0312`
   ([SEP-030](030-row-polymorphism.md)). Their values hide the concrete type
   that the tag records.
+- A union stores scalars, strings, lists, sets, maps, tuples, records, classes,
+  `Option` values, `Task` and `TcpStream`. A callable, `Iterator`, `Result`,
+  range, array, junction or pointer member is error `E0300`, whether written or inferred, as
+  in `[1, lambda x: int32 -> int32 => x]`.
 
 A type pattern or type test is resolved against the **subject member set**:
 

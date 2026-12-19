@@ -438,6 +438,9 @@ def match_string_interpolation_internals(lexeme: str) -> list[tuple[str, int, bo
     escapes are invalid (rejected by the outer matcher before reaching
     here). The interpolation body itself is returned with
     ``is_raw_string=False`` for the caller to tokenize recursively.
+
+    An empty raw segment separates adjacent interpolations, so that the
+    parser does not read ``{a}{-b}`` as ``a - b``.
     """
     segments: list[tuple[str, int, bool]] = []
     i, L = 0, len(lexeme)
@@ -470,6 +473,8 @@ def match_string_interpolation_internals(lexeme: str) -> list[tuple[str, int, bo
             i += 2
             continue
         if ch == "{":
+            if segments and not raw_buf:
+                segments.append(("", i, True))
             flush_raw(i)
             depth = 1
             block_start = i + 1

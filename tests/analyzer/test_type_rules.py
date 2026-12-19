@@ -583,11 +583,19 @@ fn main() -> None:
     (
         ("c is Counter", "requires a union or Option subject"),
         ("p is Point", "requires a union or Option subject"),
-        ("Counter is not c", "cannot test a value against a type"),
+        ("Counter is not c", "'Counter' names a type, not a value"),
     ),
 )
 def test_identity_with_a_type_operand_is_a_type_test(comparison: str, text: str) -> None:
     rejects(TYPE_OPERANDS.format(comparison=comparison), text)
+
+
+@pytest.mark.parametrize("value", ["Counter", "[Point]", "read(Counter)", "Counter == Counter", "c.count + Point"])
+def test_a_type_name_is_not_a_value(value: str) -> None:
+    rejects(
+        "fn read(value: Counter) -> int32:\n    return value.count\n" + TYPE_OPERANDS.format(comparison=value),
+        "names a type, not a value",
+    )
 
 
 def test_identity_with_a_member_type_tests_the_union() -> None:

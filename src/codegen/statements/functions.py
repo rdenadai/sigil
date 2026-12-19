@@ -22,6 +22,7 @@ from src.analyzer.types import (
 )
 from src.analyzer.generators import GENERATOR_BODY_RESULT
 from src.codegen.statements.generators import ENVIRONMENT
+from src.codegen.statements.ownership import DISCARDED_EXPRESSIONS
 from src.parser.schema import ASTNode, ASTType
 
 
@@ -308,29 +309,8 @@ class FunctionsCodegenMixin:
             elif statement.type == ASTType.RESUME_EXPRESSION and getattr(self, "_active_cps_resume", None) is not None:
                 value = self._active_cps_resume(statement.children[0])
                 self._release_managed(value, self._node_semantic_type(statement))
-            elif statement.type in {
-                ASTType.UNARY_EXPRESSION,
-                ASTType.TERNARY_EXPRESSION,
-                ASTType.TRY_EXPRESSION,
-                ASTType.AWAIT_EXPRESSION,
-                ASTType.HANDLE_EXPRESSION,
-                ASTType.COALESCE_EXPRESSION,
-                ASTType.SAFE_MEMBER_EXPRESSION,
-            }:
-                value = self._emit_expression(statement)
-                semantic_type = self._analysis["node_types"].get(id(statement))
-                if statement.metadata.get("owned_typeops_result"):
-                    self._release_expression_temporary(value, semantic_type)
-                else:
-                    self._release_managed(value, semantic_type)
-            elif statement.type == ASTType.CLASS_MEMBER_ACCESS:
-                value = self._emit_expression(statement)
-                if self._junction_member_expression_owned(statement) or self._member_access_returns_call(statement):
-                    semantic_type = self._analysis["node_types"].get(id(statement))
-                    if statement.metadata.get("owned_typeops_result"):
-                        self._release_expression_temporary(value, semantic_type)
-                    else:
-                        self._release_managed(value, semantic_type)
+            elif statement.type in DISCARDED_EXPRESSIONS:
+                self._emit_discarded_expression(statement)  # type: ignore[attr-defined]
             elif statement.type == ASTType.ASSERT_STATEMENT:
                 self._emit_assert(statement)
             elif statement.type == ASTType.YIELD_STATEMENT:

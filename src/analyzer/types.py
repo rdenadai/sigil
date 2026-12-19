@@ -533,6 +533,9 @@ def can_assign(target: SemanticType, value: SemanticType) -> bool:
     if isinstance(target, RangeType) and isinstance(value, RangeType):
         return can_assign(target.element, value.element)
     if isinstance(target, OptionType):
+        if isinstance(value, UnionType) and NONE in value.members:
+            # Only a literal mixes None with values; its elements convert one by one.
+            return all(can_assign(target, member) for member in value.members)
         return can_assign(target.inner, value)
     if isinstance(target, UnionType) and isinstance(value, UnionType):
         return all(can_assign(target, member) for member in value.members)

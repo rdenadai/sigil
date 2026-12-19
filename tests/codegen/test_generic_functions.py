@@ -1,3 +1,4 @@
+from pathlib import Path
 from textwrap import dedent
 
 from llvmlite import binding
@@ -5,6 +6,8 @@ from llvmlite import binding
 from src.analyzer import SemanticAnalyzer
 from src.codegen import CodeGenerator
 from src.lexer import Lexer
+from src.module_compiler import analyze_module_graph, compile_module_graph
+from src.module_graph import load_module_graph
 from src.parser import Parser
 
 
@@ -130,3 +133,42 @@ def test_generic_body_constructs_one_class_layout_per_specialization() -> None:
 
     binding.parse_assembly(ir_text).verify()
     assert "Counter.T" not in ir_text
+
+
+def test_generic_class_method_calls_define_the_generic_functions_they_use(tmp_path: Path) -> None:
+    # docs/examples/03-advanced/20-generics.sl: a method passes the class type parameter to a generic function.
+    source = tmp_path / "main.sl"
+    source.write_text("""fn pair[A, B](left: A, right: B) -> tuple[A, B]:
+    return (left, right)
+
+fn tagged[T](value: T) -> tuple[T, int32]:
+    return pair(value, 1)
+
+class Box[T]:
+    value: T
+
+    fn new(value: T):
+        self.value = value
+
+    fn get(self) -> tuple[T, int32]:
+        return tagged(self.value)
+
+    fn join[U](self, other: U) -> tuple[T, U]:
+        return pair(self.value, other)
+
+fn main() -> None:
+    print(Box[int32](4).get())
+    print(Box[string]('x').join(true))
+""")
+    ast = Parser(Lexer(source.name, source.read_text().splitlines()).tokenize()).parse()
+    graph = load_module_graph(source, ast)
+    llvm_module = binding.parse_assembly(compile_module_graph(graph, analyze_module_graph(graph)))
+    llvm_module.verify()
+    defined = {function.name for function in llvm_module.functions if not function.is_declaration}
+    assert {
+        "sigil__tagged.int32",
+        "sigil__tagged.string",
+        "sigil__pair.int32.int32",
+        "sigil__pair.string.int32",
+        "sigil__pair.string.bool",
+    } <= defined

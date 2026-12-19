@@ -242,8 +242,19 @@ class ExpressionAnalyzerMixin(
             return node
         if node.metadata.get("type_arguments"):
             self._raise_error("Type arguments require a function", node)
-        if getattr(symbol, "codegen_name", None) is not None:
+        if not isinstance(symbol, VariableSymbol):
             self._reject_handle_type_value(symbol, node)  # type: ignore[attr-defined]
+            construction = {ClassSymbol: "(...)", RecordSymbol: " { ... }"}.get(type(symbol))
+            self._raise_error(
+                f"'{node.value}' names a type, not a value",
+                node,
+                TypeMismatchError,
+                code="E0300",
+                help=f"Write `{node.value}{construction}` for a value, or `value is {node.value}` to test one"
+                if construction
+                else None,
+            )
+        if getattr(symbol, "codegen_name", None) is not None:
             node.metadata["codegen_name"] = symbol.codegen_name
             if getattr(self, "_literal_expansion_stack", ()) and not node.metadata.get("local_function"):
                 node.metadata["numeric_literal_source_binding"] = True
@@ -281,23 +292,6 @@ class ExpressionAnalyzerMixin(
         self._record_type(node, result_type)
         self._record_type(result, result_type)
         return result
-
-    def _rejects_type_identity(self, operator: str, operands: tuple[ASTNode, ASTNode], node: ASTNode) -> bool:
-        """Reject ``is`` with a type operand, which would otherwise read the type name as a value."""
-        if operator not in IDENTITY_OPERATORS or not any(
-            isinstance(operand.metadata.get("resolved_symbol"), (ClassSymbol, ProtocolSymbol, RecordSymbol))
-            for operand in operands
-        ):
-            return False
-        self._raise_error(
-            f"'{operator}' cannot test a value against a type",
-            node,
-            TypeMismatchError,
-            code="E0300",
-            help="Write the value on the left, as in `value is Type`",
-        )
-        self._record_type(node, BOOL)
-        return True
 
     def _validate_literal_divisor(self, operator: str, divisor: ASTNode, node: ASTNode) -> None:
         if operator not in {"/", "//", "%"}:
@@ -608,7 +602,7 @@ class ExpressionAnalyzerMixin(
                     assigned_type = self._compound_assignment_type(
                         assignment_operator, attribute_type, right_type, node
                     )
-                    if not can_assign(attribute_type, assigned_type):
+                    if not self._is_assignable(attribute_type, assigned_type, node):
                         self._raise_error(
                             f"Cannot assign {right_type} to {attribute_type}",
                             node,
@@ -645,6 +639,7 @@ class ExpressionAnalyzerMixin(
         if isinstance(symbol.type, OptionType) and isinstance(symbol.type.inner, UnknownType):
             original_type = symbol.type
             symbol.type = OptionType(right_type)
+            self.open_option_declarations.pop(id(symbol), None)
             for node_id in self._option_inference_nodes.pop(id(symbol), ()):
                 if self.node_types.get(node_id) is original_type:
                     self.node_types[node_id] = symbol.type

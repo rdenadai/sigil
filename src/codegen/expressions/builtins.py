@@ -131,12 +131,7 @@ class BuiltinsCodegenMixin(CollectionPrintingCodegenMixin, NumericBuiltinsCodege
                 ),
                 name="range_iterator",
             )
-            if source_node.type not in {
-                ASTType.RANGE_EXPRESSION,
-                ASTType.IDENTIFIER,
-                ASTType.CLASS_MEMBER_ACCESS,
-                ASTType.ASSIGNMENT_EXPRESSION,
-            }:
+            if source_node.type != ASTType.RANGE_EXPRESSION and not self._operand_is_borrowed(source_node):  # type: ignore[attr-defined]
                 self._release_expression_temporary(source_value, source_type)  # type: ignore[attr-defined]
             return result
         if valid_map:
@@ -432,11 +427,7 @@ class BuiltinsCodegenMixin(CollectionPrintingCodegenMixin, NumericBuiltinsCodege
     def _emit_adapter_source(self, source_node: ASTNode) -> tuple[ir.Value, IteratorType, bool]:
         source_type = self._analysis["node_types"].get(id(source_node))
         if isinstance(source_type, IteratorType):
-            owns_source = source_node.type not in {
-                ASTType.IDENTIFIER,
-                ASTType.CLASS_MEMBER_ACCESS,
-                ASTType.ASSIGNMENT_EXPRESSION,
-            }
+            owns_source = not self._operand_is_borrowed(source_node)  # type: ignore[attr-defined]
             return self._emit_expression(source_node, source_type), source_type, owns_source
         if isinstance(source_type, TupleType):
             element_type = source_type.elements[0]

@@ -280,3 +280,36 @@ fn main() -> Result[None, PipelineError]:
 """,
         "released\n1\n5\n",
     )
+
+
+@E2E_SKIP
+def test_pipeline_sources_returned_by_methods_are_released(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """class Source:
+    n: int32 = 1
+
+    fn each(self) -> Iterator[string]:
+        yield `a{self.n}`
+        yield `b{self.n}`
+
+    fn cursor(self) -> Iterator[int32]:
+        return iter([self.n, 2])
+
+    fn span(self) -> range[int32]:
+        return 0..self.n
+
+fn main() -> Result[None, PipelineError]:
+    let source = Source()
+    print(try to_list(source.each()))
+    print(try source.each() |> take(1) |> to_list())
+    print(try source.each() |> transform(lambda s: string -> string => `{s}!`) |> to_list())
+    print(try to_list(source.cursor()))
+    print(try to_list(iter(source.span())))
+    let kept = source.each()
+    print(try kept |> take(1) |> to_list())
+    print(try to_list(kept))
+    return Ok(None)
+""",
+        "[a1, b1]\n[a1]\n[a1!, b1!]\n[1, 2]\n[0]\n[a1]\n[b1]\n",
+    )

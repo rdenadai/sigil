@@ -291,7 +291,10 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
         synthetic_none = value is not None and value.type == ASTType.NONE_LITERAL and value.token is None
         value_type = self._node_type(value) if value is not None else NONE
         expected_type = attr_type.inner if isinstance(attr_type, OptionType) and not synthetic_none else attr_type
-        if value is not None and not synthetic_none:
+        if value is not None and value.type == ASTType.NONE_LITERAL and isinstance(attr_type, OptionType):
+            self._record_type(value, attr_type)
+            value_type = expected_type = attr_type
+        elif value is not None and not synthetic_none:
             self._contextualize_literal(value, expected_type)  # type: ignore[attr-defined]
             value_type = self._node_type(value)
         if value is not None and not synthetic_none and not self._is_assignable(expected_type, value_type, node):

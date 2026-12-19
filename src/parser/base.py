@@ -20,6 +20,38 @@ from src.lexer import (
 from src.parser.schema import ASTNode, ASTType, ParserError
 
 
+_TOKEN_NAMES: dict[str, str] = {
+    TokenIdentifier.IDENTIFIER: "a name",
+    TokenIndentation.NEWLINE: "a new line",
+    TokenIndentation.INDENT: "an indented block",
+    TokenIndentation.DEDENT: "the end of the block",
+    TokenIndentation.EOF: "the end of the file",
+    TokenKeyword.FN: "'fn'",
+    TokenLiteral.ELLIPSIS: "'...'",
+    TokenLiteral.STRING: "a string",
+}
+
+
+def _describe_expected(expected: set[Any]) -> str:
+    """Name the expected tokens as they are written in a program, in a stable order."""
+    if TokenAnnotationTypes.INT32 in expected:
+        return "a type"
+    if TokenIdentifier.IDENTIFIER in expected:
+        expected = expected - {TokenIdentifier.PLACEHOLDER}
+    names = sorted(
+        _TOKEN_NAMES.get(kind)
+        or (f"'{kind.lower()}'" if isinstance(kind, TokenKeyword) else f"'{kind}'" if len(kind) < 4 else str(kind))
+        for kind in expected
+    )
+    return names[0] if len(names) == 1 else f"one of {', '.join(names)}"
+
+
+def _describe_token(token: Token | None) -> str:
+    if token is None:
+        return _TOKEN_NAMES[TokenIndentation.EOF]
+    return _TOKEN_NAMES[token.type] if token.type in set(TokenIndentation) else f"'{token.value}'"
+
+
 class ParserBase:
     """Token cursor, layout helpers, and statement-level recovery.
 
@@ -150,7 +182,7 @@ class ParserBase:
             self._advance()
             return token
         raise ParserError(
-            f"Expected one of {expected_types} but got {token.type if token else 'EOF'}",
+            f"Expected {_describe_expected(expected_types)} but got {_describe_token(token)}",
             token.type if token else None,
             token.value if token else None,
             token.line if token else None,

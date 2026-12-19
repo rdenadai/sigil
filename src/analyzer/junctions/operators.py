@@ -65,8 +65,6 @@ class JunctionOperatorAnalyzerMixin:
         operator = node.value.value if isinstance(node.value, (TokenOperator, TokenKeyword)) else str(node.value)
         operator = operator.lower()
         self._validate_literal_divisor(operator, right, node)  # type: ignore[attr-defined]
-        if self._rejects_type_identity(operator, (left, right), node):  # type: ignore[attr-defined]
-            return node
         result_type = self._distribute_binary_type(operator.lower(), left_type, right_type, node)
         if node.type == ASTType.LOGICAL_EXPRESSION:
             # Keep the parsed operands: a pipe analyzes its left side again as a call argument.

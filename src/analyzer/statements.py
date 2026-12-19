@@ -115,7 +115,9 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             # Only a None literal starts an Option whose payload a later assignment infers.
             declared = (
                 OptionType(UnknownType("none initializer"))
-                if value_type == self._annotation_type(TokenAnnotationTypes.NONE) and value.type == ASTType.NONE_LITERAL
+                if value_type == self._annotation_type(TokenAnnotationTypes.NONE)
+                and value.type == ASTType.NONE_LITERAL
+                and name != "_"
                 else value_type
             )
         if isinstance(declared, PrimitiveType) and declared == "Callable":
@@ -216,6 +218,9 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
         callable_target = value.metadata.get("resolved_symbol") if value.type == ASTType.IDENTIFIER else None
         if isinstance(callable_target, VariableSymbol) and not callable_target.is_mutable:
             callable_target = callable_target.callable_target
+        if name == "_":
+            # A discard binds no name, so it can repeat; it keeps its value under a name that no source can write.
+            name = node.value.name = f"_.{node.token.line}.{node.token.column}"
         symbol = VariableSymbol(
             name=name,
             type=declared,
@@ -239,6 +244,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             if value.type == ASTType.NONE_LITERAL:
                 owned_nodes.add(id(value))
             self._option_inference_nodes[id(symbol)] = owned_nodes
+            self.open_option_declarations[id(symbol)] = node
         self._convert_storage(value, declared)
 
     def _validate_literal_range(

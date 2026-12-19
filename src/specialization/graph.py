@@ -731,11 +731,7 @@ def propagate_module_specializations(graph: ModuleGraph, analyses: dict[str, Any
                                 if not nested_arguments or nested_signature is None or target is None:
                                     continue
                                 callee_module, callee_name, callee = target
-                                if (
-                                    callee_module == module_name
-                                    or not isinstance(callee, FunctionSymbol)
-                                    or not callee.type_parameters
-                                ):
+                                if not isinstance(callee, FunctionSymbol) or not callee.type_parameters:
                                     continue
                                 concrete_arguments = tuple(
                                     substitute_type(argument, substitutions) for argument in nested_arguments

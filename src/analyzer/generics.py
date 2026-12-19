@@ -7,6 +7,7 @@ from typing import overload
 from src.analyzer.schema import SemanticError, TypeMismatchError
 from src.analyzer.symbols import ClassSymbol, ProtocolSymbol
 from src.analyzer.types import (
+    NONE,
     AssociatedType,
     ArrayType,
     ClassType,
@@ -231,8 +232,20 @@ class GenericAnalyzerMixin:
             for parameter, argument in zip(parameters, argument_nodes, strict=True):
                 if argument is not None and not (argument.type == ASTType.JUNCTION_LITERAL and not argument.children):
                     self._infer_type_arguments(parameter, self._node_type(argument), inferred, node)
-            if self._expected_expression_type is not None:
-                self._infer_type_arguments(signature.returns, self._expected_expression_type, inferred, node)
+            # An argument such as `[]` takes the parameter's own type, so it decides nothing. None also fits
+            # any Option, so the expected type decides.
+            open_names = [
+                name
+                for name in type_parameters
+                if isinstance(inferred.get(name), TypeParameterType | None)
+                or inferred[name] == NONE
+                or self._contains_unknown(inferred[name])  # type: ignore[attr-defined]
+            ]
+            if open_names and self._expected_expression_type is not None:
+                # The arguments decide first: the result may still convert to the expected type.
+                wanted: dict[str, SemanticType] = {}
+                self._infer_type_arguments(signature.returns, self._expected_expression_type, wanted, node)
+                inferred.update({name: wanted[name] for name in open_names if name in wanted})
         bindings.update({name: bindings.get(name, value) for name, value in inferred.items()})
         for name in type_parameters:
             if name not in bindings or isinstance(bindings[name], UnknownType):
@@ -496,7 +509,8 @@ class GenericAnalyzerMixin:
                         if child.type == ASTType.SPREAD_EXPRESSION
                         else self._node_type(child)
                         for child in item.children
-                    )
+                    ),
+                    declared=True,
                 )
                 element_type = self._declared_protocol_element(element_type, expected.element, item)  # type: ignore[attr-defined]
                 kind = (
@@ -518,9 +532,9 @@ class GenericAnalyzerMixin:
                 self._record_type(
                     item,
                     MapType(
-                        self._common_elements(tuple(self._node_type(key) for key in keys)),
+                        self._common_elements(tuple(self._node_type(key) for key in keys), declared=True),
                         self._declared_protocol_element(  # type: ignore[attr-defined]
-                            self._common_elements(tuple(self._node_type(value) for value in entries)),
+                            self._common_elements(tuple(self._node_type(value) for value in entries), declared=True),
                             expected.value,
                             item,
                         ),
@@ -553,13 +567,7 @@ class GenericAnalyzerMixin:
             return
         wrapper = ASTNode(type=ASTType.TUPLE_LITERAL, children=[value], token=value.token)
         spread = ASTNode(type=ASTType.SPREAD_EXPRESSION, children=[wrapper], token=value.token)
-        previous = self._expected_expression_type
-        # A declared element type lets None join the other elements as an Option.
-        self._expected_expression_type = expected
-        try:
-            self._contextualize_spread_literals(spread, (expected,), 0)
-        finally:
-            self._expected_expression_type = previous
+        self._contextualize_spread_literals(spread, (expected,), 0)
 
     def _contextualize_integer_literal(self, item, expected):
         while isinstance(expected, OptionType):

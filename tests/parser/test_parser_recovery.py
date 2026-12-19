@@ -145,7 +145,7 @@ def test_function_without_indented_body_keeps_next_function() -> None:
 
     assert group is not None
     assert len(group.exceptions) == 1
-    assert "INDENT" in str(group.exceptions[0])
+    assert "an indented block" in str(group.exceptions[0])
     assert [node.value.name for node in parser.ast["body"]] == ["sibling"]
 
 
@@ -158,7 +158,7 @@ def test_nested_block_without_indent_keeps_sibling_statements(header: str) -> No
 
     assert group is not None
     assert len(group.exceptions) == 1
-    assert "INDENT" in str(group.exceptions[0])
+    assert "an indented block" in str(group.exceptions[0])
     main, sibling = parser.ast["body"]
     assert sibling.value.name == "sibling"
     assert [node.type for node in main.children] == [ASTType.CALL_EXPRESSION, ASTType.VARIABLE_DECLARATION]
@@ -169,7 +169,24 @@ def test_nested_block_without_indent_preserves_enclosing_dedent() -> None:
 
     assert group is not None
     assert len(group.exceptions) == 1
-    assert "INDENT" in str(group.exceptions[0])
+    assert "an indented block" in str(group.exceptions[0])
     main, sibling = parser.ast["body"]
     assert main.children == []
     assert sibling.value.name == "sibling"
+
+
+@pytest.mark.parametrize(
+    ("source", "message"),
+    [
+        ("fn all() -> None:\n    return", "Expected a name but got 'all'"),
+        ("let x: list[] = 3", "Expected a type but got ']'"),
+        ("fn f() -> int32\n    return 1", "Expected ':' but got a new line"),
+        ("effect E:\n    let x = 3", "Expected 'fn' but got 'let'"),
+        ("fn main() -> None:\nprint(1)", "Expected an indented block but got 'print'"),
+    ],
+)
+def test_unexpected_tokens_are_named_as_written(source: str, message: str) -> None:
+    parser = Parser(Lexer("tokens.sl", source.splitlines()).tokenize())
+    with pytest.raises(ExceptionGroup) as raised:
+        parser.parse()
+    assert raised.value.exceptions[0].message == message

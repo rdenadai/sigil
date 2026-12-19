@@ -44,6 +44,7 @@ def analyze_module_graph(graph: ModuleGraph) -> dict[str, Any]:
         except* (SemanticError, TypeMismatchError) as errors:
             attach_filename(errors, unit.filename)
             raise
+        _validate_open_options(analyzer, unit)
         if native_functions:
             analysis["native_functions"] = native_functions
         analyzers.append((name, analyzer, unit))
@@ -158,6 +159,24 @@ def _validate_module_callable_defaults(analyzers: list[tuple[str, SemanticAnalyz
         if not analyzer.diagnostics:
             continue
         errors = SemanticExceptionGroup("Semantic analysis errors occurred", list(analyzer.diagnostics))
+        attach_filename(errors, unit.filename)
+        raise errors
+
+
+def _validate_open_options(analyzer: SemanticAnalyzer, unit: ModuleUnit) -> None:
+    """Reject a binding that only ever holds an untyped None: it has no type to compile."""
+    found = [
+        TypeMismatchError(
+            f"Cannot infer the type of '{node.value.name}' from None",
+            line=node.token.line,
+            column=node.token.column,
+            code="E0300",
+            help=f"Declare it, as in `{node.value.name}: Option[int32] = None`, or assign it a value later",
+        )
+        for node in analyzer.open_option_declarations.values()
+    ]
+    if found:
+        errors = SemanticExceptionGroup("Semantic analysis errors occurred", found)
         attach_filename(errors, unit.filename)
         raise errors
 

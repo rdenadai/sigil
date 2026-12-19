@@ -1295,9 +1295,14 @@ def test_generic_class_bound_is_checked_in_annotation() -> None:
 
 
 @pytest.mark.parametrize(
-    ("literal", "annotation"), [("[n, Pet { name: 'b' }]", "list"), ("{n, Pet { name: 'b' }}", "set")]
+    ("literal", "advice"),
+    [
+        ("[n, Pet { name: 'b' }]", "Annotate the list as list[Named]"),
+        ("{n, Pet { name: 'b' }}", "Annotate the set as set[Named]"),
+        ("[n, Pet { name: 'b' }, 1]", "int32 does not satisfy Named, so leave it out of the list"),
+    ],
 )
-def test_protocol_union_from_a_literal_suggests_the_element_type(literal: str, annotation: str) -> None:
+def test_protocol_union_from_a_literal_suggests_what_can_compile(literal: str, advice: str) -> None:
     source = (
         "protocol Named:\n    name: string\n\nrecord Pet:\n    name: string\n\n"
         f"fn main() -> None:\n    let n: Named = Pet {{ name: 'a' }}\n    let xs = {literal}\n"
@@ -1305,8 +1310,7 @@ def test_protocol_union_from_a_literal_suggests_the_element_type(literal: str, a
     with pytest.raises(ExceptionGroup) as error:
         analyze(source)
     assert [item.help for item in error.value.exceptions] == [
-        f"Annotate the {annotation} as {annotation}[Named], "
-        "or use the record or class types themselves as union members"
+        f"{advice}, or use the record or class types themselves as union members"
     ]
 
 
@@ -1360,3 +1364,38 @@ def test_protocol_and_row_membership_forms_agree(line: str) -> None:
 )
 def test_protocol_membership_needle_must_conform(line: str, message: str) -> None:
     rejects(MEMBERSHIP_HEADER + "    " + line + "\n", message)
+
+
+@pytest.mark.parametrize(
+    ("requirement", "member", "kind"),
+    [
+        ("shape: Shape", "pub shape: Square = Square()", "field 'shape'"),
+        ("fn get(self) -> Shape:\n        ...", "pub fn get(self) -> Square:\n        return Square()", "method 'get'"),
+        (
+            "fn get(self, shape: Shape) -> int32:\n        ...",
+            "pub fn get(self, shape: Square) -> int32:\n        return 1",
+            "method 'get'",
+        ),
+    ],
+)
+def test_a_class_does_not_stand_for_a_protocol_inside_a_member(requirement: str, member: str, kind: str) -> None:
+    rejects(
+        f"""protocol Shape:
+    fn sides(self) -> int32:
+        ...
+
+protocol Holder:
+    {requirement}
+
+class Square:
+    pub fn sides(self) -> int32:
+        return 4
+
+class Box:
+    {member}
+
+fn main() -> None:
+    let holder: Holder = Box()
+""",
+        f"Protocol 'Holder' {kind} has incompatible",
+    )

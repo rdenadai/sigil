@@ -333,3 +333,29 @@ def test_parser_unterminated_string_interpolation_raises(
     with pytest.raises(ExceptionGroup) as excinfo:
         parse("fn main() -> None:\n    let s: string = `This is an unclosed string with {identifier\n")
     assert any("Unterminated string interpolation" in str(e) for e in excinfo.value.exceptions)
+
+
+@pytest.mark.parametrize(
+    ("template", "kinds"),
+    [
+        ("`{a}{-b}`", [ASTType.IDENTIFIER, ASTType.UNARY_EXPRESSION]),
+        ("`{a}{(b)}`", [ASTType.IDENTIFIER, ASTType.IDENTIFIER]),
+        ("`{a}{[b]}`", [ASTType.IDENTIFIER, ASTType.LIST_LITERAL]),
+        ("`{'a'}{'b' == a}`", [ASTType.STRING_LITERAL, ASTType.LOGICAL_EXPRESSION]),
+        ("`{not a} {try f()}`", [ASTType.UNARY_EXPRESSION, ASTType.STRING_LITERAL, ASTType.TRY_EXPRESSION]),
+        ("`{int64(a)}`", [ASTType.CAST_EXPRESSION]),
+        ("``", [ASTType.STRING_LITERAL]),
+    ],
+)
+def test_template_interpolations_are_separate_expressions(parse, template: str, kinds: list[ASTType]) -> None:
+    # docs/examples/01-basics/05-strings-and-interpolation.sl: an interpolation holds any expression.
+    program = parse(f"fn main() -> None:\n    print({template})")
+    node = find_first(program, ASTType.STRING_TEMPLATE)
+    assert node is not None
+    assert [child.type for child in node.children] == kinds
+
+
+def test_template_interpolation_holds_one_expression(parse) -> None:
+    with pytest.raises(ExceptionGroup) as raised:
+        parse("fn main() -> None:\n    print(`{a b}`)")
+    assert "Unexpected token in string template" in str(raised.value.exceptions[0])

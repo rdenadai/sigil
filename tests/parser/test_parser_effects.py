@@ -74,7 +74,7 @@ def test_effect_operation_requires_explicit_return(parse: Callable[[str], dict[s
     fn write(text: string):
         ...
 """)
-    assert any("ARROW" in str(item) for item in error.value.exceptions)
+    assert any("Expected '->'" in str(item) for item in error.value.exceptions)
 
 
 @pytest.mark.parametrize("marker", ["...", "pass"])

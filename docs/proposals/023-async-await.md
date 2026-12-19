@@ -118,8 +118,8 @@ block); a synchronous helper cannot spawn. `spawn` inside `finally` is allowed.
 A cold Task discarded as an expression statement is error `E0309`: calling an
 async function only to drop its Task never runs the body, which is almost
 always a mistake. `await` it, `spawn` it, or discard it explicitly with
-`let _ = f()`. A `spawn(...)` statement is not a discard: the Task is already
-scheduled.
+`let _ = f()`. `let _` binds no name, so it can repeat in one scope. A
+`spawn(...)` statement is not a discard: the Task is already scheduled.
 
 Arguments, including defaults for omitted parameters, are evaluated when the
 async function is called, before the cold Task is created. A default's effects
@@ -203,9 +203,12 @@ Tasks from progressing; this contract guarantees cooperative I/O for the
 ## Runtime model
 
 Tasks are stackful. Each Task owns one C stack (reserved with `mmap` plus a
-guard page, 1 MiB reserved and committed lazily, not configurable). The
-runtime in `src/runtime/` switches contexts on x86-64 SysV and aarch64;
-Windows Fibers come later. Context switches carry the ASan fiber annotations
+guard area, 1 MiB reserved and committed lazily, not configurable). Running
+past it prints `stack overflow in a Task or generator` and ends the process
+with the fault's signal. The report needs a `SIGSEGV`/`SIGBUS` handler, which
+the runtime installs with the first fiber and only where the program or its
+host left the default. The runtime in `src/runtime/` switches contexts on
+x86-64 SysV and aarch64; Windows Fibers come later. Context switches carry the ASan fiber annotations
 (`__sanitizer_start_switch_fiber` / `__sanitizer_finish_switch_fiber`).
 `await` is a runtime call. Existing CPS effect handling runs unchanged inside
 a Task. The Task ABI is internal and unstable: it is never exposed through
@@ -238,8 +241,6 @@ end to end.
 Not implemented yet:
 
 - Windows: the context switch exists for x86-64 SysV and aarch64 only.
-- A string template cannot contain `await`; the parser rejects the token
-  inside `{...}`. Bind the awaited value to a local first.
 
 `yield` is specified separately by SEP-041.
 

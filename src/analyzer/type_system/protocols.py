@@ -17,6 +17,7 @@ from src.analyzer.types import (
     SemanticType,
     TypeParameterType,
     can_assign,
+    UnknownType,
 )
 from src.parser.schema import ASTNode
 
@@ -95,6 +96,9 @@ class ProtocolConformanceMixin:
         *,
         error_code: str = "E0305",
     ) -> None:
+        if isinstance(value_type, UnknownType):
+            # The value already has an error of its own.
+            return
         if is_row_type(protocol_type):
             self._validate_row_conformance(protocol_type, value_type, node)
             return
@@ -264,7 +268,10 @@ class ProtocolConformanceMixin:
             )
             if not self._protocol_types_match(field.type, actual_type, concrete_bindings):
                 self._raise_error(
-                    f"Protocol '{protocol_type.name}' field '{name}' has incompatible type", node, code=error_code
+                    f"Protocol '{protocol_type.name}' field '{name}' has incompatible type",
+                    node,
+                    code=error_code,
+                    note=f"The protocol declares {field.type} and '{class_symbol.name}' has {actual_type}",
                 )
             if field.is_mutable and not actual.is_mutable:
                 self._raise_error(
@@ -423,6 +430,9 @@ class ProtocolConformanceMixin:
         if isinstance(expected, ProtocolType) or (
             isinstance(expected, GenericType) and isinstance(expected.base, ProtocolType)
         ):
+            # A witness hands the member over as it is, so a class cannot stand for the protocol value here.
+            if not isinstance(actual.base if isinstance(actual, GenericType) else actual, ProtocolType):
+                return False
             try:
                 return self._is_assignable(expected, actual)
             except SemanticError:
