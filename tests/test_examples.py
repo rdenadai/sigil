@@ -10,7 +10,7 @@ import pytest
 from llvmlite import binding
 
 from src.analyzer.schema import SemanticError
-from src.codegen.base import ASYNC_CODEGEN_MISSING, CodegenError
+from src.codegen.base import CodegenError
 from src.lexer.lexer import Lexer
 from src.module_compiler import analyze_module_graph, compile_module_graph
 from src.module_graph import load_module_graph
@@ -31,13 +31,11 @@ RESERVED_FEATURES: dict[str, set[str]] = {
 
 # Map example paths to reasons for known gaps after parsing.
 SEMANTIC_FAILURES: dict[str, str] = {
-    "04-expert/21-async-await.sl": "std.io is not available until the async runtime lands",
+    "04-expert/21-async-await.sl": "std.io is not available until its natives land (SEP-040)",
 }
 
 # Each reason quotes the CodegenError message the example must stop with.
-CODEGEN_FAILURES: dict[str, str] = {
-    "04-expert/21a-async-tasks.sl": ASYNC_CODEGEN_MISSING,
-}
+CODEGEN_FAILURES: dict[str, str] = {}
 
 
 class _ExpectedExampleFailure(Exception):

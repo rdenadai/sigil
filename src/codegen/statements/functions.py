@@ -48,14 +48,17 @@ class FunctionsCodegenMixin:
     def _restore_local_scope(self, saved_scope) -> None:
         self._locals, self._local_semantic_types, self._generic_local_slots = saved_scope
 
-    def _emit_function(self, node, signature=None, function_name=None, type_substitutions=None):
-        """Emit LLVM for a top-level function."""
+    def _emit_function(self, node, signature=None, function_name=None, type_substitutions=None, *, task_body=False):
+        """Emit LLVM for a top-level function; `task_body` emits the body that an async function's Task runs."""
         declaration = node.value
         symbol = self._analysis["symbols"].get(declaration.name)
         if not symbol or not isinstance(symbol.type, FunctionType):
             raise self._error(f"Missing signature for function '{declaration.name}'")
         signature = signature or symbol.type
         function_name = function_name or getattr(symbol, "codegen_name", None) or declaration.name
+        if declaration.is_async and not task_body:
+            self._emit_async_function(node, signature, function_name, type_substitutions)
+            return
         function_type = self._callable_function_type(signature)
         function = self.module.globals.get(function_name)
         if not isinstance(function, ir.Function):
@@ -91,11 +94,14 @@ class FunctionsCodegenMixin:
             self._track_managed_local(slot, parameter_type)
         previous_substitutions = self._type_substitutions
         self._type_substitutions = type_substitutions or {}
+        previous_task_body = self._in_task_body
+        self._in_task_body = task_body
         try:
             emitted_return = self._emit_function_block(node.children, declaration.name)
         finally:
             self._type_substitutions = previous_substitutions
             self._current_effect_signature = previous_effect_signature
+            self._in_task_body = previous_task_body
         if not emitted_return:
             if signature.returns != NONE:
                 raise self._error(f"Function '{declaration.name}' has no supported return")
@@ -260,6 +266,7 @@ class FunctionsCodegenMixin:
                 ASTType.UNARY_EXPRESSION,
                 ASTType.TERNARY_EXPRESSION,
                 ASTType.TRY_EXPRESSION,
+                ASTType.AWAIT_EXPRESSION,
                 ASTType.HANDLE_EXPRESSION,
                 ASTType.COALESCE_EXPRESSION,
                 ASTType.SAFE_MEMBER_EXPRESSION,

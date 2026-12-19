@@ -66,6 +66,7 @@ class ResultCodegenMixin:
         self._drain_expression_temporaries()
         self._release_active_lambda_parameters()
         self._release_superseded_finally_values(handler)  # type: ignore[attr-defined]
+        self._close_task_scopes()  # type: ignore[attr-defined]
         if handler is not None and handler.get("dispatch") is not None:
             error_value = self._coerce_option_payload(error_value, handler["error_type"], source_type=source_type.error)
             self._unwind_to_handler(handler)  # type: ignore[attr-defined]

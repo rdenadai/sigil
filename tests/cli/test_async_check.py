@@ -1,4 +1,4 @@
-"""`sigilc --check` accepts async programs before async code generation exists.
+"""`sigilc --check` accepts async programs, and compiling one links the async runtime.
 
 Coverage program: docs/examples/04-expert/21a-async-tasks.sl.
 """
@@ -71,13 +71,55 @@ def test_check_accepts_imported_async_functions(tmp_path: Path, monkeypatch: pyt
     assert run_main(monkeypatch, str(source), "--check") == 0
 
 
-def test_compiling_async_code_fails_with_a_stable_error(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    source = tmp_path / "tasks.sl"
-    source.write_text(VALID)
-
-    assert run_main(monkeypatch, str(source), "--build-dir", str(tmp_path / "build")) == 1
-    assert capsys.readouterr().err == (
-        "Error: LLVM code generation failed: async code generation is not implemented yet (SEP-023)\n"
+def record_links(monkeypatch: pytest.MonkeyPatch) -> list[bool]:
+    """Skip llc and the link step; return the async_runtime flag of each link."""
+    links: list[bool] = []
+    monkeypatch.setattr(main_module, "run_command", lambda *args, **kwargs: None)
+    monkeypatch.setattr(
+        main_module, "link_program", lambda *args, async_runtime=False: links.append(async_runtime) or True
     )
+    return links
+
+
+@pytest.mark.parametrize(("source", "linked"), [(VALID, True), ("fn main() -> None:\n    print(1)\n", False)])
+def test_compiling_links_the_async_runtime_only_for_async_code(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, source: str, linked: bool
+) -> None:
+    program = tmp_path / "tasks.sl"
+    program.write_text(source)
+    links = record_links(monkeypatch)
+
+    assert run_main(monkeypatch, str(program), "--build-dir", str(tmp_path / "build")) == 0
+    assert links == [linked]
+
+
+def test_an_imported_async_module_links_the_async_runtime(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (tmp_path / "lib.sl").write_text("export async fn fetch(id: int32) -> int32:\n    return id\n")
+    program = tmp_path / "main.sl"
+    program.write_text("from lib import fetch\n\nfn main() -> None:\n    let _ = fetch(1)\n")
+    links = record_links(monkeypatch)
+
+    assert run_main(monkeypatch, str(program), "--build-dir", str(tmp_path / "build")) == 0
+    assert links == [True]
+
+
+def test_the_test_runner_links_the_async_runtime_for_async_tests(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from src import test_runner
+    from src.cli.toolchain import LinkOptions
+
+    program = tmp_path / "tasks_test.sl"
+    program.write_text(PRELUDE_TEST)
+    links = record_links(monkeypatch)
+
+    assert test_runner._build(program, tmp_path, tmp_path / "build", optimize=False, link=LinkOptions()) is not None
+    assert links == [True]
+
+
+PRELUDE_TEST = """async fn square(value: int32) -> int32:
+    return value * value
+
+test 'awaits':
+    assert (await square(3)) == 9
+"""

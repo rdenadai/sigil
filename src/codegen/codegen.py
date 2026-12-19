@@ -13,6 +13,7 @@ from src.codegen.typeops import TypeOpsCodegenMixin
 from src.codegen.union_patterns import UnionPatternCodegenMixin
 from src.codegen.expressions import ExpressionCodegenMixin
 from src.codegen.statements import StatementCodegenMixin
+from src.codegen.tasks import TaskCodegenMixin
 
 
 class CodeGenerator(
@@ -29,6 +30,7 @@ class CodeGenerator(
     TypeOpsCodegenMixin,
     CastCodegenMixin,
     TestingCodegenMixin,
+    TaskCodegenMixin,
     CodegenBase,
 ):
     """Generate LLVM IR from analyzed Sigil AST data."""

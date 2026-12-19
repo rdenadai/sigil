@@ -516,6 +516,8 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             if not is_pipeline_result and return_type not in {NONE, INT32}:
                 self._raise_error(self._main_return_error(node), node)  # type: ignore[attr-defined]
             self._main_returns_status = return_type == INT32 or is_pipeline_result
+            # Code generation runs the body of `async main` as a Task that returns this type.
+            node.metadata["declared_return_type"] = return_type
             if not is_pipeline_result:
                 return_type = INT32
         elif self._class_stack and node.value.name == "new":
