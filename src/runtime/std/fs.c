@@ -5,6 +5,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <signal.h>
 #include <stdio.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -185,7 +186,7 @@ void sigil_fs_read_lines(const sigil_string *path, const sigil_type_ops *string_
         const uint8_t *feed = memchr(line, '\n', file.length - start);
         size_t length = feed != NULL ? (size_t)(feed - line) : file.length - start;
         size_t next = start + length + 1;
-        if (length > 0 && line[length - 1] == '\r') --length;
+        if (feed != NULL && length > 0 && line[length - 1] == '\r') --length;
         uint64_t bad_offset;
         sigil_string *decoded = sigil_string_from_utf8(line, length, &bad_offset);
         if (decoded == NULL) {
@@ -202,6 +203,14 @@ void sigil_fs_read_lines(const sigil_string *path, const sigil_type_ops *string_
 
 /* Writing */
 
+/* Let a write to a pipe that nobody reads any more return an error instead of ending the program. */
+static void expect_broken_pipe(int descriptor) {
+    struct stat details;
+    struct sigaction action;
+    if (fstat(descriptor, &details) != 0 || !S_ISFIFO(details.st_mode)) return;
+    if (sigaction(SIGPIPE, NULL, &action) == 0 && action.sa_handler == SIG_DFL) signal(SIGPIPE, SIG_IGN);
+}
+
 static int write_contents(const sigil_string *path, int flags, const uint8_t *bytes, size_t length) {
     char *name = system_path(path);
     if (name == NULL) return EINVAL;
@@ -209,6 +218,7 @@ static int write_contents(const sigil_string *path, int flags, const uint8_t *by
     int error = descriptor < 0 ? errno : 0;
     free(name);
     if (error != 0) return error;
+    expect_broken_pipe(descriptor);
     while (length > 0) {
         ssize_t count = write(descriptor, bytes, length < 1 << 30 ? length : 1 << 30);
         if (count >= 0) {
@@ -280,6 +290,7 @@ void sigil_fs_open_file(const sigil_string *path, int32_t how, file_result *resu
         result->error = sigil_file_system_error(error, chosen->operation, path);
         return;
     }
+    if (chosen->access & FILE_WRITES) expect_broken_pipe(descriptor);
     /* Report the position where an append will write. A pipe has none. */
     if (chosen->flags & O_APPEND) fseeko(stream, 0, SEEK_END);
     result->ok = 1;

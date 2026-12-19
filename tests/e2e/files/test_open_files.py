@@ -6,13 +6,17 @@ Coverage program: docs/examples/02-intermediate/22b-open-files.sl.
 from __future__ import annotations
 
 import os
+import pty
+import subprocess
 import sys
+import threading
+import tty
 from pathlib import Path
 
 import pytest
 
-from tests.e2e.files.programs import run
-from tests.e2e.native_harness import E2E_SKIP
+from tests.e2e.files.programs import HEADER, run
+from tests.e2e.native_harness import E2E_SKIP, binaries
 
 pytestmark = [pytest.mark.e2e, E2E_SKIP]
 
@@ -391,3 +395,84 @@ def test_opened_descriptors_are_not_inherited(tmp_path: Path) -> None:
     )
     [flags] = [line.split()[1] for line in out.splitlines() if line.startswith("flags:")]
     assert int(flags, 8) & os.O_CLOEXEC
+
+
+@pytest.mark.skipif(not Path("/dev/full").exists(), reason="requires /dev/full")
+def test_close_reports_a_write_that_failed_before_a_read(tmp_path: Path) -> None:
+    out, _ = run(
+        tmp_path,
+        "let file = try fs.edit('/dev/full')\nsay(file.write('abc'))\nsay(file.read(1))\nsay(file.close())",
+        functions=FUNCTIONS,
+    )
+    full = "no_space: {} '/dev/full': No space left on device"
+    assert out.splitlines() == ["ok", full.format("read"), full.format("close")]
+
+
+@pytest.mark.skipif(not Path("/dev/full").exists(), reason="requires /dev/full")
+def test_a_dropped_standard_stream_keeps_its_buffer_and_its_errors(tmp_path: Path) -> None:
+    source = (
+        f"{HEADER}fn main() -> Result[None, IoError]:\n    try io.stdout().write('x')\n    return io.stdout().flush()\n"
+    )
+    for binary in binaries(tmp_path, source):
+        with open("/dev/full", "w") as full:
+            result = subprocess.run([str(binary)], stdout=full, stderr=subprocess.PIPE, text=True, timeout=30)
+        assert result.returncode == 1
+        assert result.stderr == "io error [no_space]: flush '<stdout>': No space left on device\n"
+
+
+def test_a_terminal_is_written_and_read_in_turn(tmp_path: Path) -> None:
+    ends: list[int] = []
+
+    def setup(box: Path) -> None:
+        ends[:] = pty.openpty()
+        tty.setraw(ends[1])
+        (box / "tty").symlink_to(os.ttyname(ends[1]))
+        os.write(ends[0], b"ana\nbia\n")
+
+    def check(box: Path) -> None:
+        assert os.read(ends[0], 100) == b"name? next? "
+        for end in ends:
+            os.close(end)
+
+    out, _ = run(
+        tmp_path,
+        "let file = try fs.edit(`{box}/tty`)\n"
+        "for question in ['name? ', 'next? ']:\n    try file.write(question)\n    try file.flush()\n"
+        "    print((try file.read_line()) ?? 'none')",
+        setup=setup,
+        check=check,
+    )
+    assert out == "ana\nbia\n"
+
+
+def test_a_failure_inside_a_line_is_not_a_line(tmp_path: Path) -> None:
+    source = (
+        f"{HEADER}{FUNCTIONS}fn main() -> None:\n    let input = io.stdin()\n"
+        "    say(input.read_line())\n    say(input.read_line())\n"
+    )
+    for binary in binaries(tmp_path, source):
+        master, slave = pty.openpty()
+        tty.setraw(slave)
+        with subprocess.Popen([str(binary)], stdin=slave, stdout=subprocess.PIPE, text=True) as process:
+            os.close(slave)
+            os.write(master, b"full\nabc")
+            assert process.stdout is not None
+            threading.Timer(0.5, os.close, [master]).start()
+            out, _ = process.communicate(timeout=30)
+        assert out == "ok\nio_failure: read_line '<stdin>': Input/output error\n"
+
+
+def test_a_pipe_without_a_reader_is_an_error(tmp_path: Path) -> None:
+    def setup(box: Path) -> None:
+        os.mkfifo(box / "pipe")
+        threading.Thread(target=lambda: (box / "pipe").open("rb").close()).start()
+
+    out, _ = run(
+        tmp_path,
+        "let file = try fs.create(`{box}/pipe`)\nlet failed = false\nloop not failed:\n"
+        "    match file.write_line('text'):\n"
+        "        Err(error) => print(`{error.code}: {error.message}`)\n        _ => None\n"
+        "    match file.flush():\n        Err(error) => failed := true\n        _ => None",
+        setup=setup,
+    )
+    assert out in ("", "io_failure: write_line 'BOX/pipe': Broken pipe\n")

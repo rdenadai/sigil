@@ -3,6 +3,7 @@
 #include "files.h"
 
 #include <errno.h>
+#include <fcntl.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -71,6 +72,7 @@ struct sigil_file {
     uint64_t refcount;
     sigil_string *name; /* NULL for bytes in memory */
     FILE *stream;       /* NULL for bytes in memory and once closed */
+    FILE *output;       /* where writes go: `stream`, or a second one on the same pipe or terminal */
     uint8_t access;
     uint8_t standard; /* closing it leaves the stream open for the rest of the program */
     uint8_t closed;
@@ -113,8 +115,18 @@ sigil_file *sigil_file_new(FILE *stream, const sigil_string *name, uint8_t acces
     file->refcount = 1;
     file->name = (sigil_string *)name;
     sigil_string_retain(file->name);
-    file->stream = stream;
+    file->stream = file->output = stream;
     file->access = access;
+    /* A C stream that reads and writes needs a position, so without one each way gets its own. */
+    if (stream != NULL && access == (FILE_READS | FILE_WRITES) && fseeko(stream, 0, SEEK_CUR) != 0) {
+        int descriptor = fcntl(fileno(stream), F_DUPFD_CLOEXEC, 0);
+        FILE *output = descriptor >= 0 ? fdopen(descriptor, "w") : NULL;
+        if (output != NULL) {
+            file->output = output;
+        } else if (descriptor >= 0) {
+            close(descriptor);
+        }
+    }
     return file;
 }
 
@@ -130,15 +142,14 @@ sigil_file *sigil_file_standard(int32_t descriptor) {
 
 /* Close the stream once. Returns an errno value or 0. */
 static int close_stream(sigil_file *file) {
-    if (!file->closed) {
-        file->closed = 1;
-        if (file->stream != NULL) {
-            errno = 0;
-            int status = !file->standard ? fclose(file->stream) : file->access & FILE_WRITES ? fflush(file->stream) : 0;
-            if (status != 0 && file->failure == 0) file->failure = errno != 0 ? errno : EIO;
-            file->stream = NULL;
-        }
-    }
+    if (file->closed) return file->failure;
+    file->closed = 1;
+    if (file->stream == NULL) return 0;
+    errno = 0;
+    int status = !file->standard ? fclose(file->output) : file->access & FILE_WRITES ? fflush(file->output) : 0;
+    if (status != 0 && file->failure == 0) file->failure = errno != 0 ? errno : EIO;
+    if (file->output != file->stream) fclose(file->stream);
+    file->stream = file->output = NULL;
     return file->failure;
 }
 
@@ -148,7 +159,8 @@ void sigil_file_retain(sigil_file *file) {
 
 void sigil_file_release(sigil_file *file) {
     if (file == NULL || --file->refcount != 0) return;
-    close_stream(file);
+    /* A standard stream keeps its buffer, which other handles and `print` use, until the program ends. */
+    if (!file->standard) close_stream(file);
     sigil_string_release(file->name);
     free(file->bytes);
     free(file);
@@ -158,12 +170,33 @@ void sigil_file_release(sigil_file *file) {
 
 enum { WRONG_WAY = -1, CLOSED = -2 };
 
+/* Remember the first failed write for close. Returns its errno value. */
+static int write_failed(sigil_file *file) {
+    int error = errno != 0 ? errno : EIO;
+    clearerr(file->output);
+    if (file->failure == 0 && error != EINTR) file->failure = error;
+    return error;
+}
+
+/* Hand the buffered writes to the system. Returns an errno value, CLOSED, or 0. */
+static int flush_writes(sigil_file *file) {
+    if (file->closed) return CLOSED;
+    if (file->stream == NULL || !(file->access & FILE_WRITES) || file->last == FILE_READS) return 0;
+    errno = 0;
+    if (fflush(file->output) == 0) return 0;
+    return write_failed(file);
+}
+
 /* Make the file ready to read or to write. Returns an errno value, WRONG_WAY, CLOSED, or 0. */
 static int prepare(sigil_file *file, uint8_t use) {
     if (file->closed) return CLOSED;
     if (!(file->access & use)) return WRONG_WAY;
     if (file->stream == NULL) return 0;
-    if (file->last != 0 && file->last != use && fseeko(file->stream, 0, SEEK_CUR) != 0) return errno;
+    if (file->last != 0 && file->last != use) {
+        int error = flush_writes(file);
+        if (error != 0) return error;
+        if (file->output == file->stream && fseeko(file->stream, 0, SEEK_CUR) != 0) return errno;
+    }
     file->last = use;
     return 0;
 }
@@ -308,11 +341,15 @@ static int next_line(sigil_file *file, sigil_string **line, uint64_t *bad_offset
     } else {
         size_t capacity = 0;
         if (feof(file->stream) && ftello(file->stream) >= 0) clearerr(file->stream);
-        errno = 0;
-        ssize_t count = getdelim(&owned, &capacity, '\n', file->stream);
-        if (count < 0) {
+        ssize_t count;
+        do {
+            errno = 0;
+            count = getdelim(&owned, &capacity, '\n', file->stream);
+            /* A failure can come after a part of the line. */
             error = ferror(file->stream) ? (errno != 0 ? errno : EIO) : 0;
             if (error != 0) clearerr(file->stream);
+        } while (count < 0 && error == EINTR);
+        if (count < 0 || error != 0) {
             free(owned);
             return error;
         }
@@ -384,15 +421,12 @@ static int write_all(sigil_file *file, const uint8_t *bytes, size_t length) {
     }
     while (length > 0) {
         errno = 0;
-        size_t count = fwrite(bytes, 1, length, file->stream);
+        size_t count = fwrite(bytes, 1, length, file->output);
         bytes += count;
         length -= count;
         if (length == 0) break;
-        error = errno != 0 ? errno : EIO;
-        clearerr(file->stream);
-        if (error == EINTR) continue;
-        if (file->failure == 0) file->failure = error;
-        return error;
+        error = write_failed(file);
+        if (error != EINTR) return error;
     }
     return 0;
 }
@@ -412,25 +446,17 @@ void sigil_file_write_bytes(sigil_file *file, const sigil_list *data, none_resul
     finish(result, file, write_all(file, data->data, (size_t)data->length), "write_bytes");
 }
 
-/* Hand the buffered writes to the system. Returns an errno value, CLOSED, or 0. */
-static int flush_writes(sigil_file *file) {
-    if (file->closed) return CLOSED;
-    if (file->stream == NULL || !(file->access & FILE_WRITES) || file->last == FILE_READS) return 0;
-    errno = 0;
-    if (fflush(file->stream) == 0) return 0;
-    int error = errno != 0 ? errno : EIO;
-    clearerr(file->stream);
-    if (file->failure == 0) file->failure = error;
-    return error;
-}
-
 void sigil_file_flush(sigil_file *file, none_result *result) {
     finish(result, file, flush_writes(file), "flush");
 }
 
 void sigil_file_sync(sigil_file *file, none_result *result) {
     int error = flush_writes(file);
-    if (error == 0 && fsync(fileno(file->stream)) != 0) error = errno;
+    if (error == 0 && fsync(fileno(file->stream)) != 0) {
+        error = errno;
+        /* EINVAL says that a pipe or a terminal has nothing to sync. */
+        if (error != EINVAL && file->failure == 0) file->failure = error;
+    }
     finish(result, file, error, "sync");
 }
 
