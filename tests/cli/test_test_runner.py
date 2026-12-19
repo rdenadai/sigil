@@ -213,3 +213,19 @@ def test_json_still_writes_the_envelope_when_the_toolchain_exits(tmp_path, monke
     captured = capsys.readouterr()
     assert json.loads(captured.out) == {"schema": "sigilc.tests/1", "results": [], "diagnostics": []}
     assert "link failed" in captured.err
+
+
+@pytest.mark.parametrize("json_output", [False, True])
+def test_output_cut_inside_a_utf8_sequence_is_replaced(tmp_path, monkeypatch, capsys, json_output) -> None:
+    [source] = fake_binaries(tmp_path, monkeypatch, ("a_test.sl", ["trap"]))
+    # Multibyte output, then a trap before the sequence ends.
+    (tmp_path / "a_test.bin").write_text("#!/bin/sh\nprintf 'caf\\303'\nkill -ILL $$\n")
+    arguments = [str(source), "--test", *(["--format=json"] if json_output else [])]
+    assert run_main(monkeypatch, *arguments) == 1
+    out = capsys.readouterr().out
+    if json_output:
+        [result] = json.loads(out)["results"]
+        assert (result["stdout"], result["exit"]) == ("caf�", -4)
+    else:
+        assert "caf�" in out
+        assert "killed by signal SIGILL" in out

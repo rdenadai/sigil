@@ -186,7 +186,12 @@ def _run_one(binary: TestBinary, index: int, *, capture: bool) -> Outcome:
     name = binary.names[index]
     try:
         result = subprocess.run(
-            [str(binary.executable), str(index)], capture_output=capture, text=True, timeout=TEST_TIMEOUT
+            [str(binary.executable), str(index)],
+            capture_output=capture,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=TEST_TIMEOUT,
         )
     except subprocess.TimeoutExpired as expired:
         stdout, stderr = (
