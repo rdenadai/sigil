@@ -29,8 +29,8 @@ class ConstructorCPSCodegenMixin:
                 result = ASTNode(member.type, member.value, children, member.token, dict(member.metadata))
                 semantic_type = self._node_semantic_type(member)
                 if semantic_type is not None:
-                    self._synthetic_node_types[id(result)] = semantic_type
-                    self._analysis["node_types"][id(result)] = semantic_type
+                    self._synthetic_node_types[self._keep_synthetic_node(result)] = semantic_type
+                    self._analysis["node_types"][self._keep_synthetic_node(result)] = semantic_type
                 return result
 
             children = [rename_member(child) for child in node.children]
@@ -39,8 +39,8 @@ class ConstructorCPSCodegenMixin:
             result = ASTNode(node.type, value, children, node.token, dict(node.metadata))
             semantic_type = self._node_semantic_type(node)
             if semantic_type is not None:
-                self._synthetic_node_types[id(result)] = semantic_type
-                self._analysis["node_types"][id(result)] = semantic_type
+                self._synthetic_node_types[self._keep_synthetic_node(result)] = semantic_type
+                self._analysis["node_types"][self._keep_synthetic_node(result)] = semantic_type
             return result
         if node.type == ASTType.IDENTIFIER or (
             node.type == ASTType.CALL_EXPRESSION and isinstance(node.metadata.get("resolved_symbol"), VariableSymbol)
@@ -74,8 +74,8 @@ class ConstructorCPSCodegenMixin:
         result = ASTNode(node.type, value, children, node.token, metadata)
         semantic_type = self._node_semantic_type(node)
         if semantic_type is not None:
-            self._synthetic_node_types[id(result)] = semantic_type
-            self._analysis["node_types"][id(result)] = semantic_type
+            self._synthetic_node_types[self._keep_synthetic_node(result)] = semantic_type
+            self._analysis["node_types"][self._keep_synthetic_node(result)] = semantic_type
         return result
 
     def _constructor_effects(self, symbol):
@@ -170,8 +170,8 @@ class ConstructorCPSCodegenMixin:
                 identifier = ASTNode(ASTType.IDENTIFIER, name, token=argument.token)
                 binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [argument])
                 for item in (identifier, binding):
-                    self._synthetic_node_types[id(item)] = kind
-                    self._analysis["node_types"][id(item)] = kind
+                    self._synthetic_node_types[self._keep_synthetic_node(item)] = kind
+                    self._analysis["node_types"][self._keep_synthetic_node(item)] = kind
                 pooled_bindings.append(binding)
                 pooled[str(supplied.value)] = identifier
         parent_constructor = None
@@ -241,8 +241,8 @@ class ConstructorCPSCodegenMixin:
                                 ASTType.VARIABLE_DECLARATION, ASTDeclaration(local_name, None), [argument]
                             )
                             for item in (identifier, binding):
-                                self._synthetic_node_types[id(item)] = kind
-                                self._analysis["node_types"][id(item)] = kind
+                                self._synthetic_node_types[self._keep_synthetic_node(item)] = kind
+                                self._analysis["node_types"][self._keep_synthetic_node(item)] = kind
                             parent_super_bindings.append(binding)
                             staged_parent_arguments[names[position]] = identifier
                     parent_arguments.update(staged_parent_arguments)
@@ -313,8 +313,8 @@ class ConstructorCPSCodegenMixin:
                     argument = self._rename_parent_parameter(argument, later_renamed)
                     local_name = f".sigil.constructor.{owner_index}.{parameter}"
                     binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(local_name, None), [argument])
-                    self._synthetic_node_types[id(binding)] = parameter_type
-                    self._analysis["node_types"][id(binding)] = parameter_type
+                    self._synthetic_node_types[self._keep_synthetic_node(binding)] = parameter_type
+                    self._analysis["node_types"][self._keep_synthetic_node(binding)] = parameter_type
                     later_bindings.append(binding)
                     later_renamed[parameter] = local_name
                 if any(
@@ -345,8 +345,8 @@ class ConstructorCPSCodegenMixin:
                         identifier = ASTNode(ASTType.IDENTIFIER, local_name, token=argument.token)
                         binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(local_name, None), [argument])
                         for item in (identifier, binding):
-                            self._synthetic_node_types[id(item)] = kind
-                            self._analysis["node_types"][id(item)] = kind
+                            self._synthetic_node_types[self._keep_synthetic_node(item)] = kind
+                            self._analysis["node_types"][self._keep_synthetic_node(item)] = kind
                         later_bindings.append(binding)
                         later_super_arguments[names[position]] = identifier
                 later_groups.append(
@@ -413,8 +413,8 @@ class ConstructorCPSCodegenMixin:
                     local_name = f".sigil.constructor.parent.{name}"
                     renamed[name] = local_name
                     binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(local_name, None), [argument])
-                    self._synthetic_node_types[id(binding)] = parameter_type
-                    self._analysis["node_types"][id(binding)] = parameter_type
+                    self._synthetic_node_types[self._keep_synthetic_node(binding)] = parameter_type
+                    self._analysis["node_types"][self._keep_synthetic_node(binding)] = parameter_type
                     parent_bindings.append(binding)
                 parent_statements.extend(constructor.declaration.children)
             elif explicit_super is None and any(
@@ -425,8 +425,8 @@ class ConstructorCPSCodegenMixin:
                 return False
         receiver_type = ClassType(layout_name)
         returned = ASTNode(ASTType.IDENTIFIER, "self", token=node.token)
-        self._synthetic_node_types[id(returned)] = receiver_type
-        self._analysis["node_types"][id(returned)] = receiver_type
+        self._synthetic_node_types[self._keep_synthetic_node(returned)] = receiver_type
+        self._analysis["node_types"][self._keep_synthetic_node(returned)] = receiver_type
         assignments = []
         for field_name, default in self._class_defaults.get(layout_name, {}).items():
             if (
@@ -437,8 +437,8 @@ class ConstructorCPSCodegenMixin:
                 return False
             target = ASTNode(ASTType.CLASS_MEMBER_ACCESS, "self", [ASTNode(ASTType.IDENTIFIER, field_name)])
             field_type = self._class_field_types[layout_name][field_name]
-            self._synthetic_node_types[id(target)] = field_type
-            self._analysis["node_types"][id(target)] = field_type
+            self._synthetic_node_types[self._keep_synthetic_node(target)] = field_type
+            self._analysis["node_types"][self._keep_synthetic_node(target)] = field_type
             assignments.append(ASTNode(ASTType.ASSIGNMENT_EXPRESSION, children=[target, default]))
         statements = []
         inlined_parent = bool(parent_statements)
@@ -467,8 +467,8 @@ class ConstructorCPSCodegenMixin:
                 identifier = ASTNode(ASTType.IDENTIFIER, local_name, token=argument.token)
                 binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(local_name, None), [argument])
                 for item in (identifier, binding):
-                    self._synthetic_node_types[id(item)] = kind
-                    self._analysis["node_types"][id(item)] = kind
+                    self._synthetic_node_types[self._keep_synthetic_node(item)] = kind
+                    self._analysis["node_types"][self._keep_synthetic_node(item)] = kind
                 parent_super_bindings.append(binding)
                 staged_parent_arguments[names[position]] = identifier
         if renamed:
@@ -541,8 +541,8 @@ class ConstructorCPSCodegenMixin:
                         original.type, original.value, list(original.children), original.token, dict(original.metadata)
                     )
                     field_type = self._class_field_types[layout_name][str(target.children[0].value)]
-                    self._synthetic_node_types[id(target)] = field_type
-                    self._analysis["node_types"][id(target)] = field_type
+                    self._synthetic_node_types[self._keep_synthetic_node(target)] = field_type
+                    self._analysis["node_types"][self._keep_synthetic_node(target)] = field_type
                     statement = ASTNode(
                         statement.type, statement.value, [target, statement.children[1]], statement.token
                     )
@@ -558,8 +558,8 @@ class ConstructorCPSCodegenMixin:
                 result = ASTNode(ASTType.IDENTIFIER, name, token=performed.token)
                 binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [performed])
                 for item in (result, binding):
-                    self._synthetic_node_types[id(item)] = result_type
-                    self._analysis["node_types"][id(item)] = result_type
+                    self._synthetic_node_types[self._keep_synthetic_node(item)] = result_type
+                    self._analysis["node_types"][self._keep_synthetic_node(item)] = result_type
                 return [binding, ASTNode(statement.type, statement.value, [target, result], statement.token)]
             return [statement]
 
@@ -721,8 +721,8 @@ class ConstructorCPSCodegenMixin:
                 result = ASTNode(ASTType.IDENTIFIER, name, token=argument.token)
                 binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [argument])
                 for item in (result, binding):
-                    self._synthetic_node_types[id(item)] = result_type
-                    self._analysis["node_types"][id(item)] = result_type
+                    self._synthetic_node_types[self._keep_synthetic_node(item)] = result_type
+                    self._analysis["node_types"][self._keep_synthetic_node(item)] = result_type
                 super_bindings.append(binding)
                 bound[index] = result
                 if index in staged_defaults:
@@ -739,8 +739,8 @@ class ConstructorCPSCodegenMixin:
                     "bound_argument_names": names,
                 },
             )
-            self._synthetic_node_types[id(inherited)] = NONE
-            self._analysis["node_types"][id(inherited)] = NONE
+            self._synthetic_node_types[self._keep_synthetic_node(inherited)] = NONE
+            self._analysis["node_types"][self._keep_synthetic_node(inherited)] = NONE
             statements[insertion_position:insertion_position] = [*super_bindings, inherited]
         self._constructor_executed = ({0, 1} if inlined_parent else {0}) | inlined_owners
         self._constructor_initialized_fields = set(self._class_defaults.get(layout_name, {}))

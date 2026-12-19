@@ -186,8 +186,8 @@ class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPS
         taken = ASTNode(ASTType.IF_STATEMENT, identifier, loop.children, loop.token)
         skipped = ASTNode(ASTType.ELSE_STATEMENT, children=[ASTNode(ASTType.BREAK_STATEMENT)])
         branch = ASTNode(ASTType.CONDITIONAL_STATEMENT, children=[taken, skipped])
-        self._synthetic_node_types[id(binding)] = BOOL
-        self._synthetic_node_types[id(identifier)] = BOOL
+        self._synthetic_node_types[self._keep_synthetic_node(binding)] = BOOL
+        self._synthetic_node_types[self._keep_synthetic_node(identifier)] = BOOL
         return ASTNode(ASTType.LOOP_STATEMENT, children=[binding, branch], token=loop.token)
 
     def _emit_cps_sequence(
@@ -229,8 +229,8 @@ class SequenceCPSCodegenMixin(CallCPSCodegenMixin, LoopCPSCodegenMixin, MatchCPS
                     statement.type, statement.value, [reference], statement.token, dict(statement.metadata)
                 )
                 for node in (reference, publish):
-                    self._synthetic_node_types[id(node)] = kind
-                    self._analysis["node_types"][id(node)] = kind
+                    self._synthetic_node_types[self._keep_synthetic_node(node)] = kind
+                    self._analysis["node_types"][self._keep_synthetic_node(node)] = kind
                 self._emit_cps_match_statement(
                     self._cps_match_binding_statement(statement, result_name),
                     [publish, *statements[index + 1 :]],

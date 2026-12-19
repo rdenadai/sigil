@@ -1147,11 +1147,11 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
         self._enter_scope()
         self._loop_depth += 1
         for iterator, binding_type in zip(iterators, bindings if len(iterators) == 2 else (bindings[0],), strict=False):
+            self._record_type(iterator, binding_type)
             if iterator.value != "_":
                 self.current_scope.define(
                     iterator.value, VariableSymbol(iterator.value, binding_type, is_mutable=True, is_initialized=True)
                 )
-                self._record_type(iterator, binding_type)
         for child in node.children[iterable_index + 1 :]:
             self._safe_visit(child)
         self._loop_depth -= 1

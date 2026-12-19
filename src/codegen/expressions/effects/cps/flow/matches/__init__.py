@@ -17,8 +17,8 @@ class MatchCPSCodegenMixin:
             statement.type, statement.value, list(statement.children), statement.token, dict(statement.metadata)
         )
         kind = self._node_semantic_type(statement)
-        self._synthetic_node_types[id(copy)] = kind
-        self._analysis["node_types"][id(copy)] = kind
+        self._synthetic_node_types[self._keep_synthetic_node(copy)] = kind
+        self._analysis["node_types"][self._keep_synthetic_node(copy)] = kind
         statements = self._cps_surface_statement(copy)
         if len(statements) == 1:
             return self._cps_normalize_statement(statement, position)
@@ -36,8 +36,8 @@ class MatchCPSCodegenMixin:
         name = f".sigil.effect.match.discard.{position}"
         binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [result], result.token)
         kind = self._node_semantic_type(result)
-        self._synthetic_node_types[id(binding)] = kind
-        self._analysis["node_types"][id(binding)] = kind
+        self._synthetic_node_types[self._keep_synthetic_node(binding)] = kind
+        self._analysis["node_types"][self._keep_synthetic_node(binding)] = kind
         return self._cps_match_arm_statements(binding, position)
 
     def _cps_match_binding_statement(self, statement, name):
@@ -46,8 +46,8 @@ class MatchCPSCodegenMixin:
         arms = []
         for index, arm in enumerate(expression.children):
             identifier = ASTNode(ASTType.IDENTIFIER, name, token=arm.token)
-            self._synthetic_node_types[id(identifier)] = kind
-            self._analysis["node_types"][id(identifier)] = kind
+            self._synthetic_node_types[self._keep_synthetic_node(identifier)] = kind
+            self._analysis["node_types"][self._keep_synthetic_node(identifier)] = kind
             assignment = ASTNode(ASTType.ASSIGNMENT_EXPRESSION, children=[identifier, arm.children[-1]])
             guarded = len(arm.children) == 3
             body = self._cps_match_arm_statements(assignment, f"{name}.arm.{index}") or [assignment]
@@ -58,8 +58,8 @@ class MatchCPSCodegenMixin:
                     ASTType.VARIABLE_DECLARATION, ASTDeclaration(temporary, None), [arm.children[-1]], arm.token
                 )
                 for item in (reference, binding):
-                    self._synthetic_node_types[id(item)] = kind
-                    self._analysis["node_types"][id(item)] = kind
+                    self._synthetic_node_types[self._keep_synthetic_node(item)] = kind
+                    self._analysis["node_types"][self._keep_synthetic_node(item)] = kind
                 body = [
                     *(self._cps_normalize_statement(binding, temporary) or [binding]),
                     ASTNode(ASTType.ASSIGNMENT_EXPRESSION, children=[identifier, reference]),
@@ -159,10 +159,10 @@ class MatchCPSCodegenMixin:
         identifier = ASTNode(ASTType.IDENTIFIER, name, token=guard.token)
         binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, "bool"), [guard], guard.token)
         remaining = ASTNode(ASTType.MATCH_EXPRESSION, node.value, node.children[index + 1 :], node.token)
-        self._synthetic_node_types[id(identifier)] = BOOL
-        self._synthetic_node_types[id(binding)] = BOOL
-        self._synthetic_node_types[id(remaining)] = self._node_semantic_type(node)
-        self._analysis["node_types"][id(remaining)] = self._node_semantic_type(node)
+        self._synthetic_node_types[self._keep_synthetic_node(identifier)] = BOOL
+        self._synthetic_node_types[self._keep_synthetic_node(binding)] = BOOL
+        self._synthetic_node_types[self._keep_synthetic_node(remaining)] = self._node_semantic_type(node)
+        self._analysis["node_types"][self._keep_synthetic_node(remaining)] = self._node_semantic_type(node)
         chosen = ASTNode(ASTType.RETURN_STATEMENT, children=[arm.children[-1]], token=arm.token)
         position = f"match.arm.{node.token.line if node.token else 0}.{node.token.column if node.token else 0}.{index}"
         chosen_body = self._cps_match_arm_statements(chosen, position) or [chosen]
@@ -198,8 +198,8 @@ class MatchCPSCodegenMixin:
         identifier = ASTNode(ASTType.IDENTIFIER, name, token=guard.token)
         binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, "bool"), [guard], guard.token)
         remaining = ASTNode(ASTType.MATCH_STATEMENT, node.value, node.children[index + 1 :], node.token)
-        self._synthetic_node_types[id(identifier)] = BOOL
-        self._synthetic_node_types[id(binding)] = BOOL
+        self._synthetic_node_types[self._keep_synthetic_node(identifier)] = BOOL
+        self._synthetic_node_types[self._keep_synthetic_node(binding)] = BOOL
         if arm.metadata.get("cps_guarded"):
             body = arm.children[2:]
         else:
@@ -321,8 +321,8 @@ class MatchCPSCodegenMixin:
             identifier = ASTNode(ASTType.IDENTIFIER, name, token=node.value.token)
             binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [node.value])
             for item in (identifier, binding):
-                self._synthetic_node_types[id(item)] = subject_type
-                self._analysis["node_types"][id(item)] = subject_type
+                self._synthetic_node_types[self._keep_synthetic_node(item)] = subject_type
+                self._analysis["node_types"][self._keep_synthetic_node(item)] = subject_type
             matched = ASTNode(ASTType.MATCH_STATEMENT, identifier, node.children, node.token)
             self._emit_cps_sequence(
                 [binding, matched, *suffix],
@@ -554,10 +554,10 @@ class MatchCPSCodegenMixin:
             binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [node.value])
             matched = ASTNode(ASTType.MATCH_EXPRESSION, identifier, node.children, node.token)
             for item in (identifier, binding):
-                self._synthetic_node_types[id(item)] = subject_type
-                self._analysis["node_types"][id(item)] = subject_type
-            self._synthetic_node_types[id(matched)] = self._node_semantic_type(node)
-            self._analysis["node_types"][id(matched)] = self._node_semantic_type(node)
+                self._synthetic_node_types[self._keep_synthetic_node(item)] = subject_type
+                self._analysis["node_types"][self._keep_synthetic_node(item)] = subject_type
+            self._synthetic_node_types[self._keep_synthetic_node(matched)] = self._node_semantic_type(node)
+            self._analysis["node_types"][self._keep_synthetic_node(matched)] = self._node_semantic_type(node)
             returned = ASTNode(ASTType.RETURN_STATEMENT, children=[matched], token=node.token)
             self._emit_cps_sequence([binding, returned], function, cleanup=cleanup, parent_frame=parent_frame)
             return
@@ -567,9 +567,9 @@ class MatchCPSCodegenMixin:
             identifier = ASTNode(ASTType.IDENTIFIER, name, token=node.value.token)
             binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [node.value])
             matched = ASTNode(ASTType.MATCH_EXPRESSION, identifier, node.children, node.token)
-            self._synthetic_node_types[id(identifier)] = subject_type
-            self._synthetic_node_types[id(binding)] = subject_type
-            self._synthetic_node_types[id(matched)] = self._node_semantic_type(node)
+            self._synthetic_node_types[self._keep_synthetic_node(identifier)] = subject_type
+            self._synthetic_node_types[self._keep_synthetic_node(binding)] = subject_type
+            self._synthetic_node_types[self._keep_synthetic_node(matched)] = self._node_semantic_type(node)
             returned = ASTNode(ASTType.RETURN_STATEMENT, children=[matched], token=node.token)
             self._emit_cps_sequence([binding, returned], function, cleanup=cleanup, parent_frame=parent_frame)
             return
@@ -591,8 +591,8 @@ class MatchCPSCodegenMixin:
                         self._local_semantic_types[alias] = self._local_semantic_types[name]
                         aliases[name] = alias
                 remaining = ASTNode(ASTType.MATCH_EXPRESSION, node.value, node.children[index + 1 :], node.token)
-                self._synthetic_node_types[id(remaining)] = self._node_semantic_type(node)
-                self._analysis["node_types"][id(remaining)] = self._node_semantic_type(node)
+                self._synthetic_node_types[self._keep_synthetic_node(remaining)] = self._node_semantic_type(node)
+                self._analysis["node_types"][self._keep_synthetic_node(remaining)] = self._node_semantic_type(node)
                 returned = ASTNode(ASTType.RETURN_STATEMENT, children=[remaining], token=arm.token)
                 function_tail, names = self._emit_cps_conditional_tail(
                     [returned], function, None, cleanup, parent_frame, None, None

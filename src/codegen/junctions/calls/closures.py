@@ -17,7 +17,7 @@ class JunctionClosureCallsCodegenMixin(JunctionCallSupportCodegenMixin):
         signature = node.metadata["junction_callable_signature"]
         receiver_node = ASTNode(type=ASTType.IDENTIFIER, value=node.value, token=node.token)
         receiver_node.metadata["resolved_symbol"] = symbol
-        self._analysis["node_types"][id(receiver_node)] = receiver_type
+        self._analysis["node_types"][self._keep_synthetic_node(receiver_node)] = receiver_type  # type: ignore[attr-defined]
         try:
             receiver = self._emit_expression(receiver_node, receiver_type)
         finally:
@@ -206,7 +206,7 @@ class JunctionClosureCallsCodegenMixin(JunctionCallSupportCodegenMixin):
             self._builder = ir.IRBuilder(callback.append_basic_block("entry"))
             self._locals = {}
             self._local_semantic_types = {}
-            self._analysis["node_types"][id(synthetic)] = result_type
+            self._analysis["node_types"][self._keep_synthetic_node(synthetic)] = result_type  # type: ignore[attr-defined]
             temporary_receiver = None
             for i, (name, semantic_type) in enumerate(
                 [
@@ -232,7 +232,7 @@ class JunctionClosureCallsCodegenMixin(JunctionCallSupportCodegenMixin):
                 self._locals[name] = self._builder.bitcast(address, self._llvm_type(semantic_type).as_pointer())
                 self._local_semantic_types[name] = semantic_type
                 if i:
-                    self._analysis["node_types"][id(arguments[i - 1])] = semantic_type
+                    self._analysis["node_types"][self._keep_synthetic_node(arguments[i - 1])] = semantic_type  # type: ignore[attr-defined]
             value = self._emit_junction_callable_call(synthetic)
             if temporary_receiver is not None:
                 self._release_managed(temporary_receiver, receiver_type)

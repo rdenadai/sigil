@@ -88,10 +88,10 @@ class ClausePerformCPSCodegenMixin:
         identifier = ASTNode(ASTType.IDENTIFIER, name, token=argument.token)
         lowered = ASTNode(resume.type, resume.value, [identifier], resume.token, dict(resume.metadata))
         declaration = ASTNode(item.type, item.value, [lowered], item.token, dict(item.metadata))
-        self._synthetic_node_types[id(binding)] = kind
-        self._synthetic_node_types[id(identifier)] = kind
-        self._synthetic_node_types[id(lowered)] = self._node_semantic_type(resume)
-        self._synthetic_node_types[id(declaration)] = self._node_semantic_type(item)
+        self._synthetic_node_types[self._keep_synthetic_node(binding)] = kind
+        self._synthetic_node_types[self._keep_synthetic_node(identifier)] = kind
+        self._synthetic_node_types[self._keep_synthetic_node(lowered)] = self._node_semantic_type(resume)
+        self._synthetic_node_types[self._keep_synthetic_node(declaration)] = self._node_semantic_type(item)
         return [*self._cps_normalize_block([binding], str(position))[0], declaration]
 
     def _cps_clause_normalize_terminal_binding(self, item):
@@ -105,8 +105,8 @@ class ClausePerformCPSCodegenMixin:
                     expression.type, expression.value, children, expression.token, dict(expression.metadata)
                 )
                 kind = self._node_semantic_type(expression)
-                self._synthetic_node_types[id(lowered)] = kind
-                self._analysis["node_types"][id(lowered)] = kind
+                self._synthetic_node_types[self._keep_synthetic_node(lowered)] = kind
+                self._analysis["node_types"][self._keep_synthetic_node(lowered)] = kind
                 expression = lowered
             return self._emit_effectful_terminal_call(expression) or expression
 
@@ -114,7 +114,7 @@ class ClausePerformCPSCodegenMixin:
         if terminal is item.children[0]:
             return item
         declaration = ASTNode(item.type, item.value, [terminal], item.token, dict(item.metadata))
-        self._synthetic_node_types[id(declaration)] = self._node_semantic_type(item)
+        self._synthetic_node_types[self._keep_synthetic_node(declaration)] = self._node_semantic_type(item)
         return declaration
 
     def _cps_clause_statements(self, clause):
@@ -122,7 +122,7 @@ class ClausePerformCPSCodegenMixin:
             for node in self._nodes(clause.children):
                 if node.type == ASTType.RETURN_STATEMENT and not node.children:
                     node.children.append(ASTNode(ASTType.NONE_LITERAL, token=node.token))
-                    self._synthetic_node_types[id(node.children[0])] = NONE
+                    self._synthetic_node_types[self._keep_synthetic_node(node.children[0])] = NONE
             statements = []
             for position, item in enumerate(self._cps_clause_value_matches(clause.children)):
                 item = self._cps_clause_normalize_terminal_binding(item)
@@ -184,8 +184,8 @@ class ClausePerformCPSCodegenMixin:
                     name = f".sigil.effect.clause.subject.{len(self.module.globals)}"
                     binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [subject])
                     identifier = ASTNode(ASTType.IDENTIFIER, name, token=subject.token)
-                    self._synthetic_node_types[id(binding)] = kind
-                    self._synthetic_node_types[id(identifier)] = kind
+                    self._synthetic_node_types[self._keep_synthetic_node(binding)] = kind
+                    self._synthetic_node_types[self._keep_synthetic_node(identifier)] = kind
                     prefix = self._cps_normalize_block([binding])[0]
                     matched = ASTNode(ASTType.MATCH_STATEMENT, identifier, statement.children, statement.token)
                     statements = [*statements[:position], *prefix, matched, *statements[position + 1 :]]
@@ -197,8 +197,8 @@ class ClausePerformCPSCodegenMixin:
                     name = f".sigil.effect.clause.condition.{len(self.module.globals)}"
                     binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [condition])
                     identifier = ASTNode(ASTType.IDENTIFIER, name, token=condition.token)
-                    self._synthetic_node_types[id(binding)] = BOOL
-                    self._synthetic_node_types[id(identifier)] = BOOL
+                    self._synthetic_node_types[self._keep_synthetic_node(binding)] = BOOL
+                    self._synthetic_node_types[self._keep_synthetic_node(identifier)] = BOOL
                     first = statement.children[0]
                     taken = ASTNode(first.type, identifier, first.children, first.token, dict(first.metadata))
                     conditional = ASTNode(ASTType.CONDITIONAL_STATEMENT, children=[taken, *statement.children[1:]])
@@ -225,8 +225,8 @@ class ClausePerformCPSCodegenMixin:
         name = f".sigil.effect.clause.argument.{len(self.module.globals)}.{position}"
         binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [argument], argument.token)
         identifier = ASTNode(ASTType.IDENTIFIER, name, token=argument.token)
-        self._synthetic_node_types[id(binding)] = kind
-        self._synthetic_node_types[id(identifier)] = kind
+        self._synthetic_node_types[self._keep_synthetic_node(binding)] = kind
+        self._synthetic_node_types[self._keep_synthetic_node(identifier)] = kind
         prefix = self._cps_normalize_block([binding], f"argument.{position}")[0]
         lowered = ASTNode(action.type, children=[identifier], token=action.token)
         returned = (
@@ -248,7 +248,7 @@ class ClausePerformCPSCodegenMixin:
     def _cps_clause_discarded_perform_node(self, statement):
         name = f".sigil.effect.clause.discarded.{len(self.module.globals)}"
         binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [statement], statement.token)
-        self._synthetic_node_types[id(binding)] = self._node_semantic_type(statement)
+        self._synthetic_node_types[self._keep_synthetic_node(binding)] = self._node_semantic_type(statement)
         return binding
 
     def _cps_clause_return_perform_supported(self, statement, result_type):
@@ -268,8 +268,8 @@ class ClausePerformCPSCodegenMixin:
         name = f".sigil.effect.clause.return.{len(self.module.globals)}"
         binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [performed], statement.token)
         identifier = ASTNode(ASTType.IDENTIFIER, name, token=statement.token)
-        self._synthetic_node_types[id(binding)] = kind
-        self._synthetic_node_types[id(identifier)] = kind
+        self._synthetic_node_types[self._keep_synthetic_node(binding)] = kind
+        self._synthetic_node_types[self._keep_synthetic_node(identifier)] = kind
         return binding, ASTNode(ASTType.RETURN_STATEMENT, children=[identifier], token=statement.token)
 
     def _cps_clause_perform_binding_supported(self, statement):
@@ -314,7 +314,7 @@ class ClausePerformCPSCodegenMixin:
         if performed.type in {ASTType.COALESCE_EXPRESSION, ASTType.SAFE_MEMBER_EXPRESSION}:
             performed = self._cps_clause_guard_safe_call(performed)
             statement = ASTNode(statement.type, statement.value, [performed], statement.token, dict(statement.metadata))
-            self._synthetic_node_types[id(statement)] = self._node_semantic_type(performed)
+            self._synthetic_node_types[self._keep_synthetic_node(statement)] = self._node_semantic_type(performed)
         if performed.type in {ASTType.CALL_EXPRESSION, ASTType.CLASS_MEMBER_ACCESS}:
             return self._emit_cps_clause_call_stage(
                 statement,

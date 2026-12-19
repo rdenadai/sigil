@@ -95,8 +95,8 @@ class WrapperCPSCodegenMixin(StatementCPSCodegenMixin):
         accumulator_name = f"{prefix}.accumulator"
 
         def typed(value, kind):
-            self._synthetic_node_types[id(value)] = kind
-            self._analysis["node_types"][id(value)] = kind
+            self._synthetic_node_types[self._keep_synthetic_node(value)] = kind
+            self._analysis["node_types"][self._keep_synthetic_node(value)] = kind
             return value
 
         def identifier(name, kind):
@@ -187,8 +187,8 @@ class WrapperCPSCodegenMixin(StatementCPSCodegenMixin):
             return None
         result_type = self._node_semantic_type(node)
         handled = ASTNode(ASTType.HANDLE_EXPRESSION, children=[call, *node.children[1:]])
-        self._synthetic_node_types[id(handled)] = result_type
-        self._analysis["node_types"][id(handled)] = result_type
+        self._synthetic_node_types[self._keep_synthetic_node(handled)] = result_type
+        self._analysis["node_types"][self._keep_synthetic_node(handled)] = result_type
         return self._emit_runtime_effect_handle(handled)
 
     def _emit_composed_handle(self, node):
@@ -199,8 +199,8 @@ class WrapperCPSCodegenMixin(StatementCPSCodegenMixin):
                 expanded = ASTNode(
                     ASTType.HANDLE_EXPRESSION, children=[computation, *node.children[1:]], token=node.token
                 )
-                self._synthetic_node_types[id(expanded)] = self._node_semantic_type(node)
-                self._analysis["node_types"][id(expanded)] = self._node_semantic_type(node)
+                self._synthetic_node_types[self._keep_synthetic_node(expanded)] = self._node_semantic_type(node)
+                self._analysis["node_types"][self._keep_synthetic_node(expanded)] = self._node_semantic_type(node)
                 node = expanded
             staged = self._emit_cps_method_argument_handle(node)
             if staged is not None:
@@ -240,8 +240,8 @@ class WrapperCPSCodegenMixin(StatementCPSCodegenMixin):
         if result_type == NONE:
             # A call returning None runs as a statement, as it would in a function body.
             none = ASTNode(ASTType.NONE_LITERAL)
-            self._synthetic_node_types[id(none)] = NONE
-            self._analysis["node_types"][id(none)] = NONE
+            self._synthetic_node_types[self._keep_synthetic_node(none)] = NONE
+            self._analysis["node_types"][self._keep_synthetic_node(none)] = NONE
             body = [computation, ASTNode(ASTType.RETURN_STATEMENT, children=[none])]
         source = ASTNode(
             ASTType.FUNCTION_DECLARATION,
@@ -255,17 +255,17 @@ class WrapperCPSCodegenMixin(StatementCPSCodegenMixin):
         arguments = []
         for capture, kind in captures:
             argument = ASTNode(ASTType.IDENTIFIER, capture)
-            self._synthetic_node_types[id(argument)] = kind
-            self._analysis["node_types"][id(argument)] = kind
+            self._synthetic_node_types[self._keep_synthetic_node(argument)] = kind
+            self._analysis["node_types"][self._keep_synthetic_node(argument)] = kind
             arguments.append(argument)
         call = ASTNode(
             ASTType.CALL_EXPRESSION, name, arguments, metadata={"resolved_symbol": FunctionSymbol(name, signature)}
         )
-        self._synthetic_node_types[id(call)] = result_type
-        self._analysis["node_types"][id(call)] = result_type
+        self._synthetic_node_types[self._keep_synthetic_node(call)] = result_type
+        self._analysis["node_types"][self._keep_synthetic_node(call)] = result_type
         handled = ASTNode(ASTType.HANDLE_EXPRESSION, children=[call, *node.children[1:]], token=node.token)
-        self._synthetic_node_types[id(handled)] = self._node_semantic_type(node)
-        self._analysis["node_types"][id(handled)] = self._node_semantic_type(node)
+        self._synthetic_node_types[self._keep_synthetic_node(handled)] = self._node_semantic_type(node)
+        self._analysis["node_types"][self._keep_synthetic_node(handled)] = self._node_semantic_type(node)
         return self._emit_runtime_effect_handle(handled)
 
     def _cps_pure_record_literal(self, record):
@@ -316,8 +316,8 @@ class WrapperCPSCodegenMixin(StatementCPSCodegenMixin):
         for field_name, field_type in fields.items():
             expression = expressions[field_name]
             if self._node_semantic_type(expression) is None:
-                self._synthetic_node_types[id(expression)] = field_type
-                self._analysis["node_types"][id(expression)] = field_type
+                self._synthetic_node_types[self._keep_synthetic_node(expression)] = field_type
+                self._analysis["node_types"][self._keep_synthetic_node(expression)] = field_type
             if expression.type == ASTType.RECORD_LITERAL:
                 nested = self._emit_effectful_record_call(expression)
                 if nested is not None:
@@ -330,8 +330,8 @@ class WrapperCPSCodegenMixin(StatementCPSCodegenMixin):
                         expression.token,
                         {**expression.metadata, "cps_pure_record": True},
                     )
-                    self._synthetic_node_types[id(pure)] = field_type
-                    self._analysis["node_types"][id(pure)] = field_type
+                    self._synthetic_node_types[self._keep_synthetic_node(pure)] = field_type
+                    self._analysis["node_types"][self._keep_synthetic_node(pure)] = field_type
                     expressions[field_name] = pure
         if not any(
             expression.type == ASTType.PERFORM_EXPRESSION or self._cps_effectful_call(expression) is not None
@@ -352,14 +352,14 @@ class WrapperCPSCodegenMixin(StatementCPSCodegenMixin):
         for index, (field_name, expression) in enumerate(expressions.items()):
             field_type = fields[field_name]
             if self._node_semantic_type(expression) is None:
-                self._synthetic_node_types[id(expression)] = field_type
-                self._analysis["node_types"][id(expression)] = field_type
+                self._synthetic_node_types[self._keep_synthetic_node(expression)] = field_type
+                self._analysis["node_types"][self._keep_synthetic_node(expression)] = field_type
             binding_name = f"{name}.field.{index}"
             identifier = ASTNode(ASTType.IDENTIFIER, binding_name, token=expression.token)
             binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(binding_name, None), [expression])
             for item in (identifier, binding):
-                self._synthetic_node_types[id(item)] = field_type
-                self._analysis["node_types"][id(item)] = field_type
+                self._synthetic_node_types[self._keep_synthetic_node(item)] = field_type
+                self._analysis["node_types"][self._keep_synthetic_node(item)] = field_type
             bindings.append(binding)
             explicit.append(ASTNode(ASTType.RECORD_FIELD, field_name, [identifier]))
             if expression.type == ASTType.PERFORM_EXPRESSION:
@@ -367,8 +367,8 @@ class WrapperCPSCodegenMixin(StatementCPSCodegenMixin):
             elif (effectful := self._cps_effectful_call(expression)) is not None:
                 effects.update(effectful.effects)
         returned = ASTNode(ASTType.RECORD_LITERAL, record.value, explicit, record.token, {"cps_pure_record": True})
-        self._synthetic_node_types[id(returned)] = record_type
-        self._analysis["node_types"][id(returned)] = record_type
+        self._synthetic_node_types[self._keep_synthetic_node(returned)] = record_type
+        self._analysis["node_types"][self._keep_synthetic_node(returned)] = record_type
         signature = FunctionType(
             name,
             tuple(kind for _, kind in captures),
@@ -389,14 +389,14 @@ class WrapperCPSCodegenMixin(StatementCPSCodegenMixin):
         for capture, kind in captures:
             symbol = capture_symbols.get(capture) or VariableSymbol(capture, kind)
             argument = ASTNode(ASTType.IDENTIFIER, capture, metadata={"resolved_symbol": symbol})
-            self._synthetic_node_types[id(argument)] = kind
-            self._analysis["node_types"][id(argument)] = kind
+            self._synthetic_node_types[self._keep_synthetic_node(argument)] = kind
+            self._analysis["node_types"][self._keep_synthetic_node(argument)] = kind
             arguments.append(argument)
         call = ASTNode(
             ASTType.CALL_EXPRESSION, name, arguments, metadata={"resolved_symbol": FunctionSymbol(name, signature)}
         )
-        self._synthetic_node_types[id(call)] = record_type
-        self._analysis["node_types"][id(call)] = record_type
+        self._synthetic_node_types[self._keep_synthetic_node(call)] = record_type
+        self._analysis["node_types"][self._keep_synthetic_node(call)] = record_type
         return call
 
     def _emit_effectful_template_call(self, template):
@@ -425,8 +425,8 @@ class WrapperCPSCodegenMixin(StatementCPSCodegenMixin):
             return None
         name = f".sigil.effect.template.{len(self.module.globals)}"
         rendered = ASTNode(ASTType.STRING_TEMPLATE, template.value, list(template.children), template.token)
-        self._synthetic_node_types[id(rendered)] = STRING
-        self._analysis["node_types"][id(rendered)] = STRING
+        self._synthetic_node_types[self._keep_synthetic_node(rendered)] = STRING
+        self._analysis["node_types"][self._keep_synthetic_node(rendered)] = STRING
         bindings = []
         parameters = []
         parameter_types = []
@@ -442,8 +442,8 @@ class WrapperCPSCodegenMixin(StatementCPSCodegenMixin):
                     piece = ASTNode(ASTType.IDENTIFIER, piece_name)
                     binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(piece_name, None), [child])
                     for item in (piece, binding):
-                        self._synthetic_node_types[id(item)] = piece_type
-                        self._analysis["node_types"][id(item)] = piece_type
+                        self._synthetic_node_types[self._keep_synthetic_node(item)] = piece_type
+                        self._analysis["node_types"][self._keep_synthetic_node(item)] = piece_type
                     rendered.children[index] = piece
                     bindings.append(binding)
                 continue
@@ -457,8 +457,8 @@ class WrapperCPSCodegenMixin(StatementCPSCodegenMixin):
             binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(result_name, None), [member])
             rendered.children[index] = piece
             for item in (member, piece, binding):
-                self._synthetic_node_types[id(item)] = STRING
-                self._analysis["node_types"][id(item)] = STRING
+                self._synthetic_node_types[self._keep_synthetic_node(item)] = STRING
+                self._analysis["node_types"][self._keep_synthetic_node(item)] = STRING
             bindings.append(binding)
             parameters.append(ASTTypeValue(receiver_name, None))
             parameter_types.append(receiver_type)
@@ -485,8 +485,8 @@ class WrapperCPSCodegenMixin(StatementCPSCodegenMixin):
             [receiver for _, receiver, _, _, _ in selected],
             metadata={"resolved_symbol": FunctionSymbol(name, wrapper_signature)},
         )
-        self._synthetic_node_types[id(call)] = STRING
-        self._analysis["node_types"][id(call)] = STRING
+        self._synthetic_node_types[self._keep_synthetic_node(call)] = STRING
+        self._analysis["node_types"][self._keep_synthetic_node(call)] = STRING
         return call
 
     def _emit_effectful_literal_handle(self, node):
@@ -498,8 +498,8 @@ class WrapperCPSCodegenMixin(StatementCPSCodegenMixin):
         if call is None:
             return None
         handled = ASTNode(ASTType.HANDLE_EXPRESSION, children=[call, *node.children[1:]], token=node.token)
-        self._synthetic_node_types[id(handled)] = self._node_semantic_type(node)
-        self._analysis["node_types"][id(handled)] = self._node_semantic_type(node)
+        self._synthetic_node_types[self._keep_synthetic_node(handled)] = self._node_semantic_type(node)
+        self._analysis["node_types"][self._keep_synthetic_node(handled)] = self._node_semantic_type(node)
         return self._emit_runtime_effect_handle(handled)
 
     def _rewrite_omitted_default_calls(self, node):
@@ -562,8 +562,8 @@ class WrapperCPSCodegenMixin(StatementCPSCodegenMixin):
         rewritten = ASTNode(node.type, value, children, node.token, metadata)
         semantic_type = self._node_semantic_type(node)
         if semantic_type is not None:
-            self._synthetic_node_types[id(rewritten)] = semantic_type
-            self._analysis["node_types"][id(rewritten)] = semantic_type
+            self._synthetic_node_types[self._keep_synthetic_node(rewritten)] = semantic_type
+            self._analysis["node_types"][self._keep_synthetic_node(rewritten)] = semantic_type
         return rewritten
 
     def _emit_omitted_default_call(self, call):
@@ -609,14 +609,14 @@ class WrapperCPSCodegenMixin(StatementCPSCodegenMixin):
             if omitted[index]:
                 argument = self._rename_parent_parameter(argument, renamed)
             if self._node_semantic_type(argument) is None:
-                self._synthetic_node_types[id(argument)] = parameter_type
-                self._analysis["node_types"][id(argument)] = parameter_type
+                self._synthetic_node_types[self._keep_synthetic_node(argument)] = parameter_type
+                self._analysis["node_types"][self._keep_synthetic_node(argument)] = parameter_type
             argument_name = f"{name}.argument.{index}"
             identifier = ASTNode(ASTType.IDENTIFIER, argument_name, token=argument.token)
             binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(argument_name, None), [argument])
             for item in (identifier, binding):
-                self._synthetic_node_types[id(item)] = parameter_type
-                self._analysis["node_types"][id(item)] = parameter_type
+                self._synthetic_node_types[self._keep_synthetic_node(item)] = parameter_type
+                self._analysis["node_types"][self._keep_synthetic_node(item)] = parameter_type
             bindings.append(binding)
             identifiers[index] = identifier
             if index < len(signature.parameter_names):
@@ -633,8 +633,8 @@ class WrapperCPSCodegenMixin(StatementCPSCodegenMixin):
                 "bound_argument_source_indices": list(range(len(identifiers))),
             },
         )
-        self._synthetic_node_types[id(rebound)] = signature.returns
-        self._analysis["node_types"][id(rebound)] = signature.returns
+        self._synthetic_node_types[self._keep_synthetic_node(rebound)] = signature.returns
+        self._analysis["node_types"][self._keep_synthetic_node(rebound)] = signature.returns
         wrapper_signature = FunctionType(
             name,
             tuple(kind for _, kind in captures),
@@ -654,8 +654,8 @@ class WrapperCPSCodegenMixin(StatementCPSCodegenMixin):
         capture_nodes = []
         for capture, kind in captures:
             identifier = ASTNode(ASTType.IDENTIFIER, capture)
-            self._synthetic_node_types[id(identifier)] = kind
-            self._analysis["node_types"][id(identifier)] = kind
+            self._synthetic_node_types[self._keep_synthetic_node(identifier)] = kind
+            self._analysis["node_types"][self._keep_synthetic_node(identifier)] = kind
             capture_nodes.append(identifier)
         wrapper = ASTNode(
             ASTType.CALL_EXPRESSION,
@@ -663,8 +663,8 @@ class WrapperCPSCodegenMixin(StatementCPSCodegenMixin):
             capture_nodes,
             metadata={"resolved_symbol": FunctionSymbol(name, wrapper_signature)},
         )
-        self._synthetic_node_types[id(wrapper)] = signature.returns
-        self._analysis["node_types"][id(wrapper)] = signature.returns
+        self._synthetic_node_types[self._keep_synthetic_node(wrapper)] = signature.returns
+        self._analysis["node_types"][self._keep_synthetic_node(wrapper)] = signature.returns
         return wrapper
 
     def _emit_omitted_default_handle(self, node):
@@ -672,6 +672,6 @@ class WrapperCPSCodegenMixin(StatementCPSCodegenMixin):
         if wrapper is None:
             return None
         handled = ASTNode(ASTType.HANDLE_EXPRESSION, children=[wrapper, *node.children[1:]], token=node.token)
-        self._synthetic_node_types[id(handled)] = self._node_semantic_type(node)
-        self._analysis["node_types"][id(handled)] = self._node_semantic_type(node)
+        self._synthetic_node_types[self._keep_synthetic_node(handled)] = self._node_semantic_type(node)
+        self._analysis["node_types"][self._keep_synthetic_node(handled)] = self._node_semantic_type(node)
         return self._emit_runtime_effect_handle(handled)
