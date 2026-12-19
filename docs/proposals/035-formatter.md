@@ -137,6 +137,10 @@ cat file.sl | sigil fmt --stdin
 - Windows line endings become `\n`.
 - `assert` and `assert_eq` failure messages quote the source text, so a
   reformatted condition is quoted with the new spacing.
+- The safety check compares comments by text and order, not by the line or
+  level they sit on. A comment-only line can move to another indentation
+  level, which matters once a comment applies to the next line, such as the
+  next-line suppression comments that SEP-036 plans.
 
 ## Alternatives considered
 
