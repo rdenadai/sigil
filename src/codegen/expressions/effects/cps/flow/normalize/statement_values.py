@@ -603,7 +603,7 @@ class StatementValueCPSCodegenMixin(OperandCPSCodegenMixin):
         if operands is None:
             return None
         prefixes, performed, suffix = operands
-        direct = self._cps_normalized_prefix(performed)
+        direct = self._cps_direct_operand(performed)
         # A method call such as `self.one()` holds its arguments in the call below the member access.
         method = performed.type == ASTType.CLASS_MEMBER_ACCESS and performed.children
         arguments = performed.children[0].children if method else performed.children
