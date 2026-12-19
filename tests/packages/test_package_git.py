@@ -31,6 +31,12 @@ def mathx(git_package: Callable[..., Path]) -> Path:
     return git_package("mathx", {"next.sl": ""}, tag="v2.0.0", version="2.0.0")
 
 
+def remote(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str) -> str:
+    """A remote URL for a test repository: git packages may not name local repositories."""
+    git_config(monkeypatch, {f"url.file://{tmp_path}/repos/.insteadOf": "https://example.invalid/"})
+    return f"https://example.invalid/{name}"
+
+
 def app(tmp_path: Path, dependencies: str, main: str = USE_MATH) -> Path:
     manifest = f'[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\n{dependencies}'
     return write_files(tmp_path / "app", {"sigil.toml": manifest, "main.sl": main})
@@ -104,41 +110,41 @@ def test_changed_checksum_fails_instead_of_updating(tmp_path: Path, mathx: Path,
 
 
 def test_versions_shared_by_two_requirements(
-    tmp_path: Path, mathx: Path, git_package: Callable[..., Path], capsys: pytest.CaptureFixture[str]
+    tmp_path: Path,
+    mathx: Path,
+    git_package: Callable[..., Path],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
+    url = remote(tmp_path, monkeypatch, "mathx")
     # The first requirement alone picks 1.2.0; the second rules it out, so resolution settles on 1.0.0.
     wrap = git_package(
         "wrap",
-        {
-            "sigil.toml": f'[package]\nname = "wrap"\n\n[dependencies]\nmathx = {{ git = "file://{mathx}", version = "<1.2" }}\n'
-        },
+        {"sigil.toml": f'[package]\nname = "wrap"\n\n[dependencies]\nmathx = {{ git = "{url}", version = "<1.2" }}\n'},
         tag="v0.1.0",
     )
     folder = app(
         tmp_path,
-        f'mathx = {{ git = "file://{mathx}", version = "^1.0" }}\nwrap = {{ git = "file://{wrap}" }}\n',
+        f'mathx = {{ git = "{url}", version = "^1.0" }}\nwrap = {{ git = "file://{wrap}" }}\n',
     )
     assert sigil(["fetch", str(folder)]) == 0
     assert lock(folder)["mathx"][0] == "1.0.0"
     assert sigil(["tree", str(folder)]) == 0
-    mathx_source = f"git+file://{mathx}#{git(mathx, 'rev-parse', 'v1.0.0')}"
+    mathx_source = f"git+{url}#{git(mathx, 'rev-parse', 'v1.0.0')}"
     wrap_source = f"git+file://{wrap}#{git(wrap, 'rev-parse', 'v0.1.0')}"
     assert capsys.readouterr().out == (
         f"app 0.1.0\n  mathx 1.0.0 ({mathx_source})\n  wrap 0.1.0 ({wrap_source})\n    mathx 1.0.0 ({mathx_source})\n"
     )
 
 
-def test_unsatisfiable_versions_conflict(tmp_path: Path, mathx: Path, git_package, capsys) -> None:
+def test_unsatisfiable_versions_conflict(tmp_path: Path, mathx: Path, git_package, monkeypatch, capsys) -> None:
+    url = remote(tmp_path, monkeypatch, "mathx")
     wrap = git_package(
         "wrap",
-        {
-            "sigil.toml": f'[package]\nname = "wrap"\n\n[dependencies]\nmathx = {{ git = "file://{mathx}", version = "^2.0" }}\n'
-        },
+        {"sigil.toml": f'[package]\nname = "wrap"\n\n[dependencies]\nmathx = {{ git = "{url}", version = "^2.0" }}\n'},
         tag="v0.1.0",
     )
-    folder = app(
-        tmp_path, f'mathx = {{ git = "file://{mathx}", version = "^1.0" }}\nwrap = {{ git = "file://{wrap}" }}\n'
-    )
+    folder = app(tmp_path, f'mathx = {{ git = "{url}", version = "^1.0" }}\nwrap = {{ git = "file://{wrap}" }}\n')
     assert sigil(["fetch", str(folder)]) == 1
     error = capsys.readouterr().err
     assert "error[E0340]: version conflict for package 'mathx'" in error
@@ -276,11 +282,11 @@ def test_registry_only_dependencies_get_no_lock(tmp_path: Path, capsys) -> None:
     assert not (folder / "sigil.lock").exists()
 
 
-def git_config(monkeypatch: pytest.MonkeyPatch, **settings: str) -> None:
+def git_config(monkeypatch: pytest.MonkeyPatch, settings: dict[str, str]) -> None:
     """Give every git command these settings, as a user's global config would."""
     monkeypatch.setenv("GIT_CONFIG_COUNT", str(len(settings)))
     for index, (key, value) in enumerate(settings.items()):
-        monkeypatch.setenv(f"GIT_CONFIG_KEY_{index}", key.replace("__", "."))
+        monkeypatch.setenv(f"GIT_CONFIG_KEY_{index}", key)
         monkeypatch.setenv(f"GIT_CONFIG_VALUE_{index}", value)
 
 
@@ -294,7 +300,7 @@ def fetch_raw(tmp_path: Path, raw: Path, cache: Path) -> Path:
 def test_line_endings_do_not_follow_the_user_config(
     tmp_path: Path, git_package: Callable[..., Path], cache: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    git_config(monkeypatch, core__eol="crlf")
+    git_config(monkeypatch, {"core.eol": "crlf"})
     raw = git_package("raw", {".gitattributes": "* text=auto\n", "lines.txt": "a\nb\n"}, tag="v1.0.0")
     tree = fetch_raw(tmp_path, raw, cache)
     assert (tree / "lines.txt").read_bytes() == b"a\nb\n"
@@ -315,7 +321,7 @@ def test_smudge_filters_do_not_run(
     marker = tmp_path / "smudged"
     files = {".gitattributes": "*.txt filter=spy\n", "data.txt": "stored\n"}
     raw = git_package("raw", files, tag="v1.0.0")
-    git_config(monkeypatch, filter__spy__smudge=f"touch {marker}; cat", filter__spy__required="true")
+    git_config(monkeypatch, {"filter.spy.smudge": f"touch {marker}; cat", "filter.spy.required": "true"})
     tree = fetch_raw(tmp_path, raw, cache)
     assert (tree / "data.txt").read_text() == "stored\n"
     assert not marker.exists()
@@ -360,3 +366,14 @@ def test_fetch_reports_an_unwritable_lock_without_a_traceback(tmp_path: Path, mo
     assert sigil(["fetch", str(folder)]) == 1
     assert "Error: read-only" in capsys.readouterr().err
     assert sorted(path.name for path in folder.iterdir()) == ["main.sl", "sigil.toml"]
+
+
+@pytest.mark.parametrize("scheme", ["file://", ""])
+def test_git_package_cannot_use_local_git_dependencies(
+    tmp_path: Path, mathx: Path, git_package: Callable[..., Path], scheme: str, capsys
+) -> None:
+    manifest = f'[package]\nname = "bad"\n\n[dependencies]\nmathx = {{ git = "{scheme}{mathx}" }}\n'
+    bad = git_package("bad", {"sigil.toml": manifest})
+    folder = app(tmp_path, f'bad = {{ git = "file://{bad}", rev = "HEAD" }}\n', "fn main() -> None:\n    print(1)\n")
+    assert sigil(["fetch", str(folder)]) == 1
+    assert "a git package cannot have the local git dependency 'mathx'" in capsys.readouterr().err

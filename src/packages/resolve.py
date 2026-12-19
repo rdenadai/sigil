@@ -87,6 +87,14 @@ class _Resolver:
         queue = deque((dependency, root) for dependency in manifest.dependencies)
         while queue:
             dependency, origin = queue.popleft()
+            if origin.folder is None and dependency.git is not None and _is_local(dependency.git):
+                # A fetched package names nothing on the machine that fetched it, as with path dependencies.
+                raise self._fail(
+                    f"a git package cannot have the local git dependency '{dependency.name}'",
+                    dependency,
+                    origin,
+                    INVALID,
+                )
             if dependency.git is not None and dependency.tag is None and dependency.rev is None:
                 self.ranges.setdefault(dependency.name, []).append(dependency)
             existing = self.packages.get(dependency.name)
@@ -280,6 +288,10 @@ class _Resolver:
         ]
         if common and self.pins.get(dependency.name) != max(common):
             raise _Restart(dependency.name, max(common))
+
+
+def _is_local(url: str) -> bool:
+    return url.lower().startswith("file:") or Path(url).is_absolute()
 
 
 def _names(manifest: Manifest) -> tuple[str, ...]:

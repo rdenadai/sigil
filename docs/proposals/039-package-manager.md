@@ -162,7 +162,8 @@ alone is an error, as `import std` is.
 
 One version of each package per program. Resolution walks dependencies breadth
 first. Path dependencies resolve relative to the manifest that declares them; a
-git package cannot declare path dependencies. A second requirement for a
+git package cannot declare path dependencies, nor git dependencies with a
+`file:` URL or an absolute path. A second requirement for a
 package must accept the package already chosen: the same folder for a path,
 the same URL and `tag` or `rev` for a pinned git source, a version in its range
 for a git range. When two git ranges disagree, the resolver retries with the
