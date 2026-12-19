@@ -2,9 +2,9 @@
 
 import pytest
 
-from conftest import find_first
+from conftest import find_all, find_first
 from src.analyzer import SemanticAnalyzer
-from src.analyzer.types import FLOAT64, INT64
+from src.analyzer.types import FLOAT32, FLOAT64, INT64
 from src.parser import ASTType
 
 
@@ -43,3 +43,42 @@ def test_literal_operand_takes_the_other_operand_type(parse, declaration, expres
 )
 def test_literal_operand_keeps_the_declaration_rules(parse, body, message):
     assert any(message in error for error in _errors(parse, body))
+
+
+@pytest.mark.parametrize(
+    ("declaration", "expected"),
+    [
+        ("let x: float64 = -0.1", FLOAT64),
+        ("let x: float64 = 1.5 * 2.0", FLOAT64),
+        ("let x: float64 = (0.1 + 0.2) / -3.0", FLOAT64),
+        ("let x: Option[float64] = -0.1", FLOAT64),
+        ("let x: float32 = -0.1", FLOAT32),
+        ("let x = -0.1", FLOAT32),
+    ],
+)
+def test_float_literals_take_the_declared_float_type(parse, declaration, expected):
+    ast = parse(f"fn main() -> None:\n    {declaration}\n")
+    node_types = SemanticAnalyzer(ast).analyze()["node_types"]
+    literals = find_all(ast, ASTType.FLOAT_LITERAL)
+    assert literals
+    assert all(node_types[id(literal)] == expected for literal in literals)
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "let x: float64 = a * (1.0 / 3.0)",
+        "let x: float64 = 2.0 * 3.0 * a",
+        "let x: float64 = (a + 0.1) * (0.2 - 0.1)",
+        "let x: float64 = 0.0\n    x := a * (2.0 + 1.0)",
+        "print(scale(a))",
+        "print(pick[float32](a * (1.0 - 0.5)))",
+    ],
+)
+def test_mixed_float_arithmetic_keeps_the_operand_type(parse, statement):
+    source = (
+        "fn scale(a: float32) -> float64:\n    return a * (1.0 - 0.5)\n"
+        "fn pick[T](v: T) -> T:\n    return v\n"
+        f"fn main() -> None:\n    let a: float32 = 1.5\n    {statement}\n"
+    )
+    SemanticAnalyzer(parse(source)).analyze()

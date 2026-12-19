@@ -149,6 +149,8 @@ this SEP.
 - `try:` is a statement and must be followed by an indented block.
 - `try expression` is an expression and does not use a colon.
 - A catch pattern is optional; `catch as name` is also allowed by the grammar.
+- Outside a handler clause, a `catch` in a function that does not return
+  `Result` is rejected (E0300): nothing in its `try` block can fail.
 - A `finally` clause follows all catch clauses.
 
 ## See also

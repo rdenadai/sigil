@@ -168,6 +168,17 @@ bin/sigil fmt --stdin < file.sl
 `--check` and `--diff` write nothing and exit 1 when a file would change. See
 [Formatting Source Code](docs/lang/formatting.md).
 
+**Lint source files:**
+
+```sh
+bin/sigil lint [file-or-folder...]
+bin/sigil lint --fix <file-or-folder>
+bin/sigil lint --format=json <file.sl>
+```
+
+Warnings exit 0; a rule set to `deny` in the `[lint]` table of `sigil.toml`
+exits 1. See [Linting Source Code](docs/lang/linting.md).
+
 **Link C libraries:**
 
 ```sh

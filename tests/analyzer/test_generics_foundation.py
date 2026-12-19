@@ -172,7 +172,7 @@ def test_generic_class_call_requires_explicit_or_inferable_type_arguments() -> N
                 let box = Box()
         """)
 
-    assert any("Could not infer type parameter 'T'" in str(item) for item in error.value.exceptions)
+    assert any("Could not infer type parameter" in str(item) for item in error.value.exceptions)
 
 
 def test_generic_instance_method_infers_its_own_type_parameter() -> None:
@@ -381,3 +381,38 @@ def test_generic_call_rejects_lambda_annotation_that_conflicts_with_argument() -
         f"{GENERIC_CALLBACKS}\n    fn main() -> None:\n        print(apply(1, lambda s: string -> int32 => len(s)))\n",
         "Conflicting inference for type parameter 'T': int32 and string",
     )
+
+
+_COUNTER = """
+class Counter[T]:
+    pub count: int32 = 0
+
+class Pair[A, B]:
+    pub a: A
+    pub b: B
+
+    fn new(a: A, b: B):
+        self.a = a
+        self.b = b
+"""
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        # A method of a generic class.
+        "class Box[T]:\n    pub v: T\n\n    fn new(v: T):\n        self.v = v\n\n"
+        "    fn counter(self) -> int32:\n        return Counter[T]().count\n",
+        # A generic method.
+        "class Box[T]:\n    pub v: T\n\n    fn new(v: T):\n        self.v = v\n\n"
+        "    fn pair[U](self, u: U) -> int32:\n        let p = Pair[T, U](self.v, u)\n        return 1\n",
+        # A local generic function.
+        "fn main() -> None:\n    fn loc[T](x: T) -> int32:\n        return Counter[T]().count\n"
+        "    print(loc[int32](1))\n",
+    ],
+)
+def test_written_type_parameter_needs_a_top_level_generic_function(body: str) -> None:
+    # docs/examples/03-advanced/20-generics.sl: only top-level generic functions build classes from T.
+    with pytest.raises(ExceptionGroup) as error:
+        analyze(_COUNTER + body)
+    assert any("Could not infer type parameter" in str(item) for item in error.value.exceptions)

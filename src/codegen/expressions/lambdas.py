@@ -70,7 +70,9 @@ class LambdasCodegenMixin:
         ]
         environment_type = self.module.context.get_identified_type(f"sigil.env.{name}")
         if environment_type.is_opaque:
-            environment_type.set_body(*[self._llvm_type(capture_type) for capture_type in capture_types])
+            environment_type.set_body(
+                *[self._result_payload_llvm_type(capture_type) for capture_type in capture_types]  # type: ignore[attr-defined]
+            )
         environment = None
         if capture_names:
             destructor = self._emit_closure_destructor(name, environment_type, capture_types)
@@ -288,7 +290,9 @@ class LambdasCodegenMixin:
         ]
         environment_type = self.module.context.get_identified_type(f"sigil.env.{name}")
         if environment_type.is_opaque:
-            environment_type.set_body(*[self._llvm_type(capture_type) for capture_type in capture_types])
+            environment_type.set_body(
+                *[self._result_payload_llvm_type(capture_type) for capture_type in capture_types]  # type: ignore[attr-defined]
+            )
         environment_pointer_type = environment_type.as_pointer()
         environment = None
         if capture_names:
@@ -457,6 +461,12 @@ class LambdasCodegenMixin:
             }
             value = self._emit_expression(body, signature.returns if literal else None)
             self._forget_expression_temporary(value)
+            discarded = isinstance(function.function_type.return_type, ir.VoidType)
+            if discarded and not isinstance(value.type, ir.VoidType):
+                # A `-> None` body is evaluated for its effects only: release the value it drops.
+                body_type = self._node_semantic_type(body)  # type: ignore[attr-defined]
+                owned = self._own_expression_result(body, value, body_type)  # type: ignore[attr-defined]
+                self._release_expression_temporary(owned, body_type)  # type: ignore[attr-defined]
             value = self._widen_scalar(body, value, signature.returns)
             if body.type == ASTType.TRY_EXPRESSION and isinstance(signature.returns, ResultType):
                 source_type = self._analysis["node_types"].get(id(body))
@@ -479,7 +489,10 @@ class LambdasCodegenMixin:
                         ir.Constant(outcome_type, None), ir.Constant(ir.IntType(8), 0), 0
                     )
                     value = self._builder.insert_value(outcome, value, 1)
-            self._builder.ret(value)
+            if discarded:
+                self._builder.ret_void()
+            else:
+                self._builder.ret(value)
         self._builder = saved_builder
         self._locals = saved_locals
         self._local_semantic_types = saved_types

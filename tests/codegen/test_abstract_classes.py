@@ -147,3 +147,31 @@ fn pick(shape: Shape) -> int32:
 """)
 
     binding.parse_assembly(ir_text).verify()
+
+
+def test_protocol_witness_of_abstract_class_dispatches_through_vtable() -> None:
+    """Coverage program: docs/examples/02-intermediate/11b-abstract-classes.sl."""
+    ir_text = _generate("""protocol Source:
+    fn fetch(self) -> int32:
+        ...
+
+abstract class Base:
+    fn fetch(self) -> int32:
+        pass
+
+class Concrete(Base):
+    override fn fetch(self) -> int32:
+        return 7
+
+fn use(s: Source) -> int32:
+    return s.fetch()
+
+fn main() -> None:
+    let b: Base = Concrete()
+    print(use(b))
+""")
+
+    binding.parse_assembly(ir_text).verify()
+    adapter = ir_text.split('define i32 @"sigil.protocol.Source.Base.fetch"', 1)[1].split("}", 1)[0]
+    assert "sigil_vtable_lookup" in adapter
+    assert '@"Base.fetch"' not in adapter

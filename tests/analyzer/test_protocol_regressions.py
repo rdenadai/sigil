@@ -147,3 +147,52 @@ def test_literal_of_different_classes_checks_each_against_protocol(value: str, m
 
     with pytest.RaisesGroup(pytest.RaisesExc(SemanticError, check=lambda error: error.message == message)):
         SemanticAnalyzer(ast).analyze()
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "let value: Option[Labeled] = Tag { label: 'a' }",
+        "show(Tag { label: 'a' })",
+        "let value: Option[Labeled] = None\n            value := Tag { label: 'a' }",
+    ],
+)
+def test_record_converts_to_an_optional_protocol(statement: str) -> None:
+    # Coverage program: docs/examples/03-advanced/15b-generic-records-as-protocol-values.sl
+    ast = parse_source(
+        f"""
+        protocol Labeled:
+            label: string
+
+        record Tag:
+            label: string
+
+        fn show(value: Option[Labeled]) -> None:
+            return None
+
+        fn main() -> None:
+            {statement}
+        """
+    )
+
+    SemanticAnalyzer(ast).analyze()
+
+
+def test_optional_protocol_still_checks_conformance() -> None:
+    ast = parse_source(
+        """
+        protocol Labeled:
+            label: string
+
+        record Point:
+            x: int32
+
+        fn main() -> None:
+            let value: Option[Labeled] = Point { x: 1 }
+        """
+    )
+
+    with pytest.raises(ExceptionGroup) as error:
+        SemanticAnalyzer(ast).analyze()
+
+    assert "Protocol 'Labeled' requires field 'label'" in str(error.value.exceptions[0])

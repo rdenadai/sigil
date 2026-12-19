@@ -22,7 +22,7 @@ from tempfile import mkdtemp
 from src.cli.toolchain import add_emit_argument, add_link_arguments, link_options
 from src.packages.commands import PACKAGE_COMMANDS, add_package_commands, prepare, run_package_command
 
-COMMANDS = ("run", "build", "check", "test", "fmt", *PACKAGE_COMMANDS)
+COMMANDS = ("run", "build", "check", "test", "fmt", "lint", *PACKAGE_COMMANDS)
 
 
 def _add_build_options(parser: ArgumentParser) -> None:
@@ -32,7 +32,7 @@ def _add_build_options(parser: ArgumentParser) -> None:
 
 
 def _parser() -> ArgumentParser:
-    parser = ArgumentParser(prog="sigil", description="Compile, run, check, test, and format Sigil programs.")
+    parser = ArgumentParser(prog="sigil", description="Compile, run, check, test, format, and lint Sigil programs.")
     commands = parser.add_subparsers(dest="command", metavar="<command>", required=True)
 
     run = commands.add_parser("run", help="Compile a file and run it")
@@ -64,6 +64,11 @@ def _parser() -> ArgumentParser:
     mode.add_argument("--stdin", action="store_true", help="Format standard input to standard output")
     fmt.add_argument("--format", choices=["text", "json"], default="text", help="Error output format with --stdin")
     fmt.add_argument("paths", nargs="*", type=Path, help="Files or directories (default: the current directory)")
+
+    lint = commands.add_parser("lint", help="Report lint findings in files and directories")
+    lint.add_argument("--format", choices=["text", "json"], default="text", help="Diagnostic output format")
+    lint.add_argument("--fix", action="store_true", help="Remove unused names from `from` imports")
+    lint.add_argument("paths", nargs="*", type=Path, help="Files or directories (default: the current directory)")
     add_package_commands(commands)
     return parser
 
@@ -77,6 +82,10 @@ def main(argv: list[str] | None = None) -> int:
         from src.formatter.command import run_fmt
 
         return run_fmt(args.paths, check=args.check, diff=args.diff, stdin=args.stdin, output_format=args.format)
+    if args.command == "lint":
+        from src.linter import run_lint
+
+        return run_lint(args.paths, output_format=args.format, fix=args.fix)
 
     from src import main as compiler
 

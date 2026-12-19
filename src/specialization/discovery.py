@@ -68,6 +68,7 @@ class SpecializationDiscovery:
         self._decorator_chains = decorator_chains
         self._extra_generic_specializations = extra_functions
         self._extra_class_specializations = extra_classes
+        self.generic_body_classes: set[str] = set()
 
     def class_specializations(self, class_name: str) -> list[tuple[SemanticType, ...]]:
         """Collect generic class arguments from calls, annotations, and bases."""
@@ -82,7 +83,12 @@ class SpecializationDiscovery:
                 call.value == class_name or call.metadata.get("codegen_name") == codegen_name
             ):
                 arguments = call.metadata.get("resolved_type_arguments")
-                if arguments:
+                if not arguments:
+                    continue
+                if any(self._contains_unresolved_type(argument) for argument in arguments):
+                    # A call in a generic body names its own type parameters; each body specialization adds a layout.
+                    self.generic_body_classes.add(class_name)
+                else:
                     specializations.add(tuple(arguments))
         nodes = list(walk_nodes(self._ast))
         for decorators in self._decorator_chains.values():
@@ -95,7 +101,7 @@ class SpecializationDiscovery:
             if isinstance(semantic_type, GenericType) and isinstance(semantic_type.base, ClassType):
                 if semantic_type.base.name in {class_name, codegen_name}:
                     arguments = tuple(semantic_type.arguments)
-                    if not any(isinstance(argument, TypeParameterType) for argument in arguments):
+                    if not any(self._contains_unresolved_type(argument) for argument in arguments):
                         specializations.add(arguments)
         for symbol in self._analysis["symbols"].values():
             owner_name = getattr(symbol, "name", "")
@@ -110,7 +116,7 @@ class SpecializationDiscovery:
                 for concrete_owner_arguments in owner_arguments:
                     bindings = dict(zip(getattr(symbol, "type_parameters", ()), concrete_owner_arguments))
                     arguments = tuple(substitute_type(argument, bindings) for argument in base_type.arguments)
-                    if not any(isinstance(argument, TypeParameterType) for argument in arguments):
+                    if not any(self._contains_unresolved_type(argument) for argument in arguments):
                         specializations.add(arguments)
         return sorted(specializations, key=type_arguments_key)
 
@@ -246,6 +252,10 @@ class SpecializationDiscovery:
                 nested_name = str(call.value)
                 local_symbol = self._analysis["symbols"].get(nested_name)
                 if call.metadata.get("codegen_name") != getattr(local_symbol, "codegen_name", None):
+                    continue
+                if isinstance(local_symbol, ClassSymbol):
+                    # `Counter[T]()` in a generic body constructs one class layout per specialization.
+                    self._extra_class_specializations.setdefault(nested_name, set()).add(concrete_arguments)
                     continue
                 nested_specializations = all_specializations.setdefault(nested_name, {})
                 if concrete_arguments not in nested_specializations:

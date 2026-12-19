@@ -1,5 +1,7 @@
 from textwrap import dedent
 
+import pytest
+
 from src.analyzer import SemanticAnalyzer
 from src.lexer import Lexer
 from src.parser import Parser
@@ -73,3 +75,25 @@ def test_try_statement_binds_error_and_analyzes_finally() -> None:
     result = SemanticAnalyzer(ast).analyze()
 
     assert result["body"]
+
+
+@pytest.mark.parametrize(("returns", "fallback"), [("int32", "return -1"), ("None", "return None")])
+@pytest.mark.parametrize("pattern", ["e", "_", "Err(e)"])
+def test_catch_outside_a_result_function_is_rejected(returns: str, fallback: str, pattern: str) -> None:
+    # Coverage program: docs/examples/03-advanced/17-result-and-try.sl
+    source = dedent(
+        f"""
+        fn value(q: int32) -> {returns}:
+            try:
+                print(q)
+            catch {pattern}:
+                {fallback}
+            {fallback}
+        """
+    )
+    ast = Parser(Lexer("catch.sl", source.splitlines()).tokenize()).parse()
+
+    with pytest.raises(ExceptionGroup) as error:
+        SemanticAnalyzer(ast).analyze()
+
+    assert "catch requires the enclosing function to return Result" in str(error.value.exceptions[0])

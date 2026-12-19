@@ -37,11 +37,21 @@ from src.analyzer.types import (
 )
 from src.analyzer.schema import TypeMismatchError
 from src.analyzer.unary_ternary import signed_integer_literal
+from src.lexer.token import TokenOperator
 from src.parser.schema import ASTNode, ASTType
 
 
 _SCALARS = {BYTE, INT8, INT32, INT64, FLOAT32, FLOAT64}
 _NUMBER_LITERALS = {ASTType.INTEGER_LITERAL, ASTType.FLOAT_LITERAL}
+_ARITHMETIC = {
+    TokenOperator.PLUS,
+    TokenOperator.MINUS,
+    TokenOperator.MULTIPLY,
+    TokenOperator.DIVIDE,
+    TokenOperator.FLOOR_DIV,
+    TokenOperator.MOD,
+    TokenOperator.POWER,
+}
 # Integers that the floating type cannot all represent, so two of them can become one value.
 _INEXACT = {FLOAT32: {INT32, INT64}, FLOAT64: {INT64}, COMPLEX: {INT64}}
 COLLECTION_LITERALS = {
@@ -190,11 +200,24 @@ def merges_keys(target: SemanticType, source: SemanticType) -> bool:
     return bool(pairs) and has_keys and _merges_values(*pairs[0]) or any(merges_keys(*pair) for pair in pairs)
 
 
+def _literal_only(node: ASTNode) -> bool:
+    """Tell whether arithmetic is made only of signed numeric literals, so no operand gives it a type."""
+    while node.type == ASTType.UNARY_EXPRESSION:
+        node = node.children[0]
+    if node.type == ASTType.BINARY_EXPRESSION:
+        return node.value in _ARITHMETIC and all(_literal_only(child) for child in node.children)
+    return node.type in _NUMBER_LITERALS
+
+
 class ConversionAnalyzerMixin(AnalyzerBase):
     """Rewrites expressions whose storage does not match their declared type."""
 
     def _declare_wide_literal(self, node: ASTNode, kind: SemanticType | None) -> None:
-        """Let an integer literal take the floating type its value is declared with."""
+        """Let a numeric literal take the floating type its value is declared with.
+
+        Arithmetic made only of literals passes the type to its operands. Mixed arithmetic
+        does not: its literals take the type of the operand they meet.
+        """
         while isinstance(kind, OptionType):
             kind = kind.inner
         if node.type in {ASTType.NAMED_ARGUMENT, ASTType.SPREAD_EXPRESSION}:
@@ -205,6 +228,9 @@ class ConversionAnalyzerMixin(AnalyzerBase):
         elif node.type in COLLECTION_LITERALS:
             for element, element_type in _literal_elements(node, kind):
                 self._declare_wide_literal(element, element_type)
+        elif kind in {FLOAT32, FLOAT64} and node.type == ASTType.BINARY_EXPRESSION and _literal_only(node):
+            for operand in node.children:
+                self._declare_wide_literal(operand, kind)
         elif kind in {FLOAT32, FLOAT64}:
             while node.type == ASTType.UNARY_EXPRESSION:
                 node.metadata["declared_literal_type"] = kind

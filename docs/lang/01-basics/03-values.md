@@ -32,13 +32,23 @@ lose information. See
 
 - `byte` is an unsigned 8-bit value and traps when converted outside `0..255`.
 - `None` is an optional value; annotate it as `Option[T]` when the type cannot
-  be inferred.
+  be inferred. A binding annotated `None`, such as `let done: None = print(1)`,
+  holds the `None` value itself. Tuples, globals, and closures can hold it too.
+  `let done = print(1)` infers the same `None` type; only a bare `None` literal
+  starts an `Option`. This is a behavior change: `let v = nothing()` followed
+  by `v := 5` was accepted before, because `v` was an `Option`. It is now
+  rejected, because `v` has type `None`. Write `let v: Option[int32] = None`
+  for a value that is filled in later.
 - A number widens without a cast where a wider type is declared, such as an
   `int32` variable assigned to an `int64` or `float64` binding. Use an explicit
   [cast](09-casts.md) for every narrower conversion.
 - A numeric literal next to an operator takes the other operand's type when it
   fits, so `count + 1` stays `int64` for an `int64` count. See
   [operators](05-operators.md).
+- A floating literal takes the declared floating type, so `let x: float64 =
+  -0.1` and `let y: float64 = 0.1 * 3.0` keep `float64` precision. This holds
+  for a sign and for arithmetic made only of literals. Without a declared type,
+  a floating literal is `float32`.
 - An integer literal also takes a narrower declared type when it fits, so
   `tiny(-128)` works for an `int8` parameter. This holds for arguments,
   returned values, defaults, fields, and collection elements. `byte` takes only
