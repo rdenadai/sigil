@@ -108,3 +108,48 @@ def test_option_compound_assignment_validates_payload(parse, target: str, value:
         with pytest.raises(ExceptionGroup) as error:
             analyzer.analyze()
         assert any("between int32 and string" in str(item) for item in error.value.exceptions)
+
+
+@pytest.mark.parametrize(
+    "imports",
+    ["import shapes", "import shapes as s", "from shapes import Square", "from shapes import Square as Box"],
+)
+def test_method_of_imported_class_records_its_owner(tmp_path, imports: str) -> None:
+    # docs/examples/03-advanced/12-modules-and-imports.sl: methods of imported classes.
+    from src.module_compiler import analyze_module_graph
+    from src.module_graph import load_module_graph
+    from src.parser import ASTType
+
+    (tmp_path / "shapes.sl").write_text(
+        dedent(
+            """
+            module shapes
+            export class Shape:
+                pub fn area(self) -> int32:
+                    return 1
+
+            export class Square(Shape):
+                pub fn side(self) -> int32:
+                    return 2
+            """
+        ).lstrip()
+    )
+    constructor = {"import shapes": "shapes.Square()", "import shapes as s": "s.Square()"}.get(imports)
+    entry = tmp_path / "main.sl"
+    entry.write_text(
+        f"""{imports}
+
+fn main() -> None:
+    let square = {constructor or imports.split()[-1] + "()"}
+    print(square.side() + square.area())
+"""
+    )
+    ast = Parser(Lexer("main.sl", entry.read_text().splitlines()).tokenize()).parse()
+    analyze_module_graph(load_module_graph(entry, ast))
+    pending, owners = [ast["body"][-1]], {}
+    while pending:
+        node = pending.pop()
+        if node.type == ASTType.CALL_EXPRESSION and "receiver_class" in node.metadata:
+            owners[node.value] = node.metadata["resolved_method_owner"]
+        pending.extend(child for child in node.children if child is not None)
+    assert owners == {"side": "Square", "area": "Shape"}

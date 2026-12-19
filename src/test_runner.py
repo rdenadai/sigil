@@ -16,6 +16,8 @@ from pathlib import Path
 
 from src import diagnostics
 from src.analyzer.schema import SemanticError, TypeMismatchError
+from src.cli.project import find_project, source_files
+from src.cli.toolchain import LinkOptions
 from src.lexer import Lexer
 from src.module_compiler import analyze_module_graph, compile_module_graph
 from src.module_graph import load_module_graph, read_module_bytes
@@ -47,14 +49,11 @@ def discover(target: Path) -> list[Path]:
     """Return the file itself, or every `*_test.sl` file and every file with a test declaration under a directory."""
     if not target.is_dir() or target.is_symlink():
         return [target]
-    found = []
-    for path in sorted(target.rglob("*.sl")):
-        relative = path.relative_to(target)
-        if path.is_symlink() or not path.is_file() or any(part.startswith(".") for part in relative.parts):
-            continue
-        if path.name.endswith("_test.sl") or TEST_DECLARATION_LINE.search(path.read_bytes().decode("utf-8", "replace")):
-            found.append(path)
-    return found
+    return [
+        path
+        for path in source_files(target)
+        if path.name.endswith("_test.sl") or TEST_DECLARATION_LINE.search(path.read_bytes().decode("utf-8", "replace"))
+    ]
 
 
 def _validate_source(path: Path) -> str | None:
@@ -69,10 +68,17 @@ def _validate_source(path: Path) -> str | None:
     return None
 
 
-def _build(path: Path, build_dir_arg: Path, *, optimize: bool) -> TestBinary | None:
+def _display(path: Path) -> str:
+    """Name a source by its path from the working directory, or by its absolute path outside it."""
+    absolute = path.absolute()
+    return absolute.relative_to(Path.cwd()).as_posix() if absolute.is_relative_to(Path.cwd()) else str(absolute)
+
+
+def _build(path: Path, base: Path, build_dir_arg: Path, *, optimize: bool, link: LinkOptions) -> TestBinary | None:
     """Compile one file in test mode; print its diagnostics and return None when it does not compile."""
     from src import main
 
+    display = _display(path)
     source_dir = path.parent.resolve()
     source_path = source_dir / path.name
     try:
@@ -87,18 +93,21 @@ def _build(path: Path, build_dir_arg: Path, *, optimize: bool) -> TestBinary | N
     errors: list[BaseException] = []
     try:
         lines = source.splitlines()
-        ast = Parser(Lexer(filename=path.name, lines=lines).tokenize(), lines).parse()
-        graph = load_module_graph(source_path, ast, main.MAX_INPUT_BYTES, entry_size=len(source_bytes))
+        ast = Parser(Lexer(filename=display, lines=lines).tokenize(), lines).parse()
+        project = find_project(source_path)
+        root = project.root if project is not None else None
+        graph = load_module_graph(
+            source_path, ast, main.MAX_INPUT_BYTES, entry_size=len(source_bytes), root=root, entry_filename=display
+        )
         analyses = analyze_module_graph(graph)
     except* (SemanticError, TypeMismatchError, ParserError, SyntaxError) as group:
         errors.extend(group.exceptions)
     if errors:
-        sys.stderr.write(diagnostics.render_text(errors, file=path.name, source=source))
+        sys.stderr.write(diagnostics.render_text(errors, file=display, source=source))
         return None
     names = [str(node.value) for node in analyses[graph.root_name]["body"] if node.type == ASTType.TEST_DECLARATION]
 
     from src.codegen.base import CodegenError
-    from src.runtime_build import cached_runtime_inputs
 
     try:
         llvm_ir = compile_module_graph(graph, analyses, test_mode=True)
@@ -110,9 +119,14 @@ def _build(path: Path, build_dir_arg: Path, *, optimize: bool) -> TestBinary | N
         print(f"Error: refusing to operate on symlinked build dir '{build_dir}'.", file=sys.stderr)
         return None
     build_dir = build_dir.resolve(strict=False)
-    build_dir.mkdir(parents=True, exist_ok=True)
+    # Every source shares an absolute build folder, so each source folder gets its own subfolder there.
+    artifact_dir = build_dir / path.parent.relative_to(base) if build_dir_arg.is_absolute() else build_dir
+    artifact_dir.mkdir(parents=True, exist_ok=True)
+    if artifact_dir.resolve() != artifact_dir:
+        print(f"Error: refusing to operate on symlinked build dir '{artifact_dir}'.", file=sys.stderr)
+        return None
     stem = f"{path.stem}.test"
-    artifacts = [build_dir / f"{stem}{suffix}" for suffix in (".ll", "_opt.ll", ".o", "")]
+    artifacts = [artifact_dir / f"{stem}{suffix}" for suffix in (".ll", "_opt.ll", ".o", "")]
     for artifact in artifacts:
         if artifact.is_symlink():
             print(f"Error: refusing to overwrite symlinked artifact '{artifact}'.", file=sys.stderr)
@@ -124,18 +138,9 @@ def _build(path: Path, build_dir_arg: Path, *, optimize: bool) -> TestBinary | N
         main.run_command(["opt", "-O3", "-S", str(ll_path), "-o", str(opt_path)], timeout=120)
         ll_path = opt_path
     main.run_command(["llc", str(ll_path), "-filetype=obj", "-o", str(obj_path)], timeout=60)
-    compiler = main.c_compiler()
-    try:
-        runtime_objects = cached_runtime_inputs(
-            main.program_runtime_inputs(analyses), build_dir, compiler, main.run_command
-        )
-    except OSError as error:
-        print(f"Error preparing C runtime: {error}", file=sys.stderr)
+    uses_generators = any(module.get("uses_generators") for module in analyses.values())
+    if not main.link_program(obj_path, executable, build_dir, link, generators=uses_generators):
         return None
-    link = [compiler, str(obj_path), *runtime_objects]
-    if sys.platform.startswith("linux"):
-        link.extend(["-no-pie", "-lm"])
-    main.run_command([*link, "-o", str(executable)], timeout=60)
     return TestBinary(path, executable, names)
 
 
@@ -174,16 +179,25 @@ def _report(failure: Failure) -> None:
     print(failure.status)
 
 
-def run_tests(target: Path, build_dir: Path, *, name_filter: str | None, capture: bool, optimize: bool) -> int:
+def run_tests(
+    target: Path,
+    build_dir: Path,
+    *,
+    name_filter: str | None,
+    capture: bool,
+    optimize: bool,
+    link: LinkOptions = LinkOptions(),
+) -> int:
     """Compile every test file first, then run each selected test; return 0 only when all of them pass."""
     sources = discover(target)
     for source in sources:
         if (problem := _validate_source(source)) is not None:
             print(f"Error: {problem}", file=sys.stderr)
             return 1
+    base = target if target.is_dir() else target.parent
     binaries = []
     for source in sources:
-        binary = _build(source, build_dir, optimize=optimize)
+        binary = _build(source, base, build_dir, optimize=optimize, link=link)
         if binary is None:
             return 1
         binaries.append(binary)

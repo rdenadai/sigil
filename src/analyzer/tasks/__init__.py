@@ -1,0 +1,342 @@
+"""Semantic rules for async functions, `await`, `spawn`, `cancel`, and `Task[T]`."""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Iterator
+from dataclasses import fields
+from typing import Any
+
+from src.analyzer.schema import TypeMismatchError
+from src.analyzer.symbols import FunctionSymbol, RecordSymbol, qualified_codegen_name
+from src.analyzer.types import (
+    NONE,
+    CollectionType,
+    FunctionType,
+    GenericType,
+    MapType,
+    RecordType,
+    ResultType,
+    SemanticType,
+    TaskType,
+    TypeParameterType,
+    UnknownType,
+)
+from src.parser.schema import ASTFunctionDeclaration, ASTNode, ASTType
+
+TASK_BUILTINS = frozenset({"spawn", "cancel"})
+# `async main` may also fail with these records, matched by std module identity, never by bare name.
+ASYNC_MAIN_ERRORS = (
+    RecordType(qualified_codegen_name("std.io", "IoError")),
+    RecordType(qualified_codegen_name("std.net", "NetError")),
+)
+# Nodes whose children are a statement list.
+STATEMENT_BLOCKS = frozenset(
+    {
+        ASTType.FUNCTION_DECLARATION,
+        ASTType.MAIN_DECLARATION,
+        ASTType.CLASS_METHOD,
+        ASTType.IF_STATEMENT,
+        ASTType.ELSE_IF_STATEMENT,
+        ASTType.ELSE_STATEMENT,
+        ASTType.LOOP_STATEMENT,
+        ASTType.CATCH_CLAUSE,
+        ASTType.FINALLY_CLAUSE,
+        ASTType.HANDLER_CLAUSE,
+    }
+)
+DISCARDED_TASK = "E0309"
+EXPRESSION_STATEMENT = "expression_statement"
+DEFERRED_TASK_COMPARISON = "deferred_task_comparison"
+TASK_SOURCES = frozenset(
+    {
+        ASTType.CALL_EXPRESSION,
+        ASTType.CLASS_MEMBER_ACCESS,
+        ASTType.AWAIT_EXPRESSION,
+        ASTType.TERNARY_EXPRESSION,
+        ASTType.MATCH_EXPRESSION,
+        ASTType.HANDLE_EXPRESSION,
+        ASTType.PIPE_EXPRESSION,
+        ASTType.COALESCE_EXPRESSION,
+    }
+)
+
+
+class TaskAnalyzerMixin:
+    def analyze(self: Any) -> Any:
+        _tag_expression_statements(self._ast.get("body", []))
+        return super().analyze()  # type: ignore[misc]
+
+    def visit(self: Any, node: ASTNode) -> Any:
+        result = super().visit(node)  # type: ignore[misc]
+        if isinstance(self.node_types.get(id(node)), TaskType) and _discards_task(node):
+            self._raise_error(
+                "Task is discarded without running",
+                node,
+                code=DISCARDED_TASK,
+                note="Calling an async function creates a cold Task; its body runs only when awaited or spawned",
+                help="await it, spawn it, or discard it explicitly with 'let _ = ...'",
+            )
+        return result
+
+    def _in_async_context(self: Any) -> bool:
+        return bool(self._async_contexts) and self._async_contexts[-1]
+
+    def _task_returns(self: Any, declaration: ASTFunctionDeclaration, returns: SemanticType) -> SemanticType:
+        """Return the type a call produces: an async fn returning `T` gives a cold `Task[T]`."""
+        if not declaration.is_async:
+            return returns
+        self._uses_async = True
+        return TaskType(returns)
+
+    def _task_type_from_ast(self: Any, arguments: tuple[SemanticType, ...], node: ASTNode) -> TaskType:
+        self._uses_async = True
+        if len(arguments) != 1:
+            self._raise_error(f"Task expects 1 type argument, got {len(arguments)}", node)
+        if node.metadata.get("effects"):
+            self._raise_error(
+                "Task types cannot carry effects",
+                node,
+                help="Handle the effects inside the async function body",
+            )
+        return TaskType(arguments[0])
+
+    def _validate_async_declaration(self: Any, declaration: ASTFunctionDeclaration, node: ASTNode) -> None:
+        if not declaration.is_async:
+            return
+        self._uses_async = True
+        if declaration.effects:
+            self._raise_error(
+                "async functions cannot declare effects",
+                node,
+                help="Handle the effects inside the async function body",
+            )
+        if self._class_stack and declaration.name == "new":
+            self._raise_error("Constructor 'new' cannot be async", node)
+
+    def _is_async_main_result(self: Any, node: ASTNode, return_type: SemanticType) -> bool:
+        return (
+            node.value.is_async
+            and isinstance(return_type, ResultType)
+            and return_type.success == NONE
+            and return_type.error in ASYNC_MAIN_ERRORS
+        )
+
+    @staticmethod
+    def _main_return_error(node: ASTNode) -> str:
+        if node.value.is_async:
+            return (
+                "async main must return None, int32, Result[None, PipelineError], "
+                "Result[None, IoError], or Result[None, NetError]"
+            )
+        return "main must return None, int32, or Result[None, PipelineError]"
+
+    def _holds_task(self: Any, semantic_type: SemanticType, seen: frozenset[str] = frozenset()) -> bool:
+        """True when a value of this type holds a Task, directly or through record fields."""
+        if isinstance(semantic_type, TaskType):
+            return True
+        if isinstance(semantic_type, FunctionType) or semantic_type.name in seen:
+            return False
+        seen = seen | {semantic_type.name}
+        parts = [*_type_parts(semantic_type), *self._record_field_types(semantic_type)]
+        return any(self._holds_task(part, seen) for part in parts)
+
+    def _record_field_types(self: Any, semantic_type: SemanticType) -> list[SemanticType]:
+        record_type = semantic_type.base if isinstance(semantic_type, GenericType) else semantic_type
+        if not isinstance(record_type, RecordType):
+            return []
+        symbol = self.current_scope.lookup(record_type.name) or self._lookup_symbol_by_codegen_name(record_type.name)
+        if not isinstance(symbol, RecordSymbol):
+            return []
+        bindings = (
+            dict(zip(symbol.type_parameters, semantic_type.arguments, strict=True))
+            if isinstance(semantic_type, GenericType)
+            else {}
+        )
+        return [self._substitute_type(field.type, bindings) for field in symbol.fields.values()]
+
+    def _check_task_comparison(
+        self: Any, operator: str, left: SemanticType, right: SemanticType, node: ASTNode
+    ) -> None:
+        # Comparing an Option with None tests presence, not the Task itself.
+        if operator in {"==", "!="} and NONE in (left, right):
+            return
+        if self._holds_task(left) or self._holds_task(right):
+            self._raise_error("Task values have no ==", node, TypeMismatchError, code="E0300")
+        if _mentions_type_parameter(left) or _mentions_type_parameter(right):
+            node.metadata[DEFERRED_TASK_COMPARISON] = (operator, left, right)
+
+    def _check_specialized_task_rules(
+        self: Any, body_node: ASTNode, body_type: SemanticType | None, bindings: dict[str, SemanticType], call: ASTNode
+    ) -> None:
+        """Repeat the Task bans of a generic body once its type parameters are known."""
+        if body_type is not None:
+            for part in _all_parts(self._substitute_type(body_type, bindings)):
+                if isinstance(part, CollectionType) and part.name.startswith("set["):
+                    self._reject_task_set_element(part.element, call)
+                elif isinstance(part, MapType) and self._holds_task(part.key):
+                    self._raise_error(f"Map key type '{part.key}' is not hashable", call)
+        comparison = body_node.metadata.get(DEFERRED_TASK_COMPARISON)
+        if comparison is not None:
+            operator, left, right = comparison
+            self._check_task_comparison(
+                operator, self._substitute_type(left, bindings), self._substitute_type(right, bindings), call
+            )
+
+    def _reject_task_set_element(self: Any, element: SemanticType, node: ASTNode) -> None:
+        if self._holds_task(element):
+            self._raise_error(f"Set element type '{element}' is not hashable", node)
+
+    def _check_blocking_in_async(self: Any, node: ASTNode) -> None:
+        if self._in_async_context():
+            self._raise_error(
+                "Blocking call in async fn would stop every Task",
+                node,
+                help="Use std.io.read_line() instead of input()",
+            )
+
+    def _visit_AwaitExpression(self: Any, node: ASTNode) -> ASTNode:
+        self._uses_async = True
+        if not self._in_async_context():
+            self._raise_error("await is only valid inside async fn", node)
+        if self._in_finally:
+            self._raise_error("await is not allowed inside finally", node)
+        value = self._visit_expecting(node.children[0], None)
+        value_type = self._node_type(value)
+        if isinstance(value_type, UnknownType):
+            self._record_type(node, value_type)
+            return node
+        if not isinstance(value_type, TaskType):
+            self._raise_error(f"await expects a Task, got {value_type}", node, TypeMismatchError, code="E0300")
+        self._record_type(node, value_type.result)
+        return node
+
+    def _visit_CallExpression(self: Any, node: ASTNode) -> ASTNode:
+        name = str(node.value)
+        symbol = self.current_scope.lookup(name) if name in TASK_BUILTINS else None
+        if not (isinstance(symbol, FunctionSymbol) and symbol.is_builtin):
+            return super()._visit_CallExpression(node)  # type: ignore[misc]
+        self._uses_async = True
+        node.metadata["resolved_symbol"] = symbol
+        node.metadata["is_builtin_call"] = True
+        node.metadata["task_builtin"] = name
+        if len(node.children) != 1 or node.children[0].type in {ASTType.NAMED_ARGUMENT, ASTType.SPREAD_EXPRESSION}:
+            self._raise_error(f"{name} expects one positional Task argument", node, code="E0306")
+        if name == "spawn" and not self._in_async_context():
+            self._raise_error(
+                "spawn is only valid inside async fn",
+                node,
+                help="Spawn from an async function, or await the Task there",
+            )
+        task = self._safe_visit(node.children[0])
+        task_type = self._node_type(task)
+        if isinstance(task_type, UnknownType):
+            self._record_type(node, task_type)
+            return node
+        if not isinstance(task_type, TaskType):
+            self._raise_error(f"{name} expects a Task, got {task_type}", node, TypeMismatchError, code="E0307")
+        self._record_type(node, task_type if name == "spawn" else NONE)
+        return node
+
+    def _mark_async_test(self: Any, function: ASTNode) -> None:
+        """A test body that awaits or calls builtin `spawn` runs under the executor, like async main."""
+        spawn = self.current_scope.lookup("spawn")
+        builtin_spawn = isinstance(spawn, FunctionSymbol) and spawn.is_builtin
+        if any(
+            node.type == ASTType.AWAIT_EXPRESSION
+            or builtin_spawn
+            and node.type == ASTType.CALL_EXPRESSION
+            and node.value == "spawn"
+            for node in _lexical_nodes(function.children)
+        ):
+            function.value.is_async = True
+
+
+def _discards_task(node: ASTNode) -> bool:
+    # Only an expression that makes a Task can discard a cold one; a spawned Task already runs.
+    return node.metadata.get(EXPRESSION_STATEMENT, False) and node.type in TASK_SOURCES and not _spawned(node)
+
+
+def _spawned(node: ASTNode) -> bool:
+    """True when every value the expression can produce comes from builtin spawn."""
+    if node.type == ASTType.TERNARY_EXPRESSION:
+        return all(_spawned(branch) for branch in node.children[1:])
+    if node.type == ASTType.MATCH_EXPRESSION:
+        return all(_spawned(arm.children[-1]) for arm in node.children if arm.type == ASTType.MATCH_ARM)
+    return node.metadata.get("task_builtin") == "spawn"
+
+
+def _statement_lists(node: ASTNode) -> Iterator[list[Any]]:
+    if node.type in STATEMENT_BLOCKS:
+        yield node.children
+    elif node.type == ASTType.FOR_STATEMENT:
+        yield node.children[len(node.value) + 1 :]
+    elif node.type == ASTType.TRY_STATEMENT:
+        yield node.value
+    elif node.type == ASTType.MATCH_STATEMENT:
+        yield [arm.children[-1] for arm in node.children if arm.type == ASTType.MATCH_ARM]
+
+
+def _tag_expression_statements(body: list[Any]) -> None:
+    """Mark every statement of every block, so the analyzer knows which values are dropped."""
+    pending: list[Any] = [*body]
+    for statement in body:
+        if isinstance(statement, ASTNode):
+            statement.metadata[EXPRESSION_STATEMENT] = True
+    while pending:
+        node = pending.pop()
+        if not isinstance(node, ASTNode):
+            continue
+        for statements in _statement_lists(node):
+            for statement in statements:
+                if isinstance(statement, ASTNode):
+                    statement.metadata[EXPRESSION_STATEMENT] = True
+        pending.extend(node.children)
+        if isinstance(node.value, ASTNode):
+            pending.append(node.value)
+        elif isinstance(node.value, list):
+            pending.extend(node.value)
+
+
+def _all_parts(semantic_type: SemanticType) -> Iterator[SemanticType]:
+    yield semantic_type
+    if not isinstance(semantic_type, FunctionType):
+        for part in _type_parts(semantic_type):
+            yield from _all_parts(part)
+
+
+def _mentions_type_parameter(semantic_type: SemanticType) -> bool:
+    return any(isinstance(part, TypeParameterType) for part in _all_parts(semantic_type))
+
+
+def _type_parts(semantic_type: SemanticType) -> Iterator[SemanticType]:
+    for field in fields(semantic_type):
+        value = getattr(semantic_type, field.name)
+        for item in value if isinstance(value, tuple) else (value,):
+            if isinstance(item, SemanticType):
+                yield item
+
+
+def _lexical_nodes(nodes: Iterable[Any]) -> Iterator[ASTNode]:
+    """Yield the nodes of a body, without entering nested functions or lambdas, nor method calls."""
+    pending = list(nodes)
+    while pending:
+        node = pending.pop()
+        if not isinstance(node, ASTNode) or node.type in {ASTType.FUNCTION_DECLARATION, ASTType.LAMBDA_EXPRESSION}:
+            continue
+        if node.type == ASTType.CLASS_MEMBER_ACCESS:
+            # `obj.spawn()` names a method, not the builtin: keep only its arguments.
+            pending.extend(
+                argument
+                for member in node.children
+                for argument in (member.children if member.type == ASTType.CALL_EXPRESSION else (member,))
+            )
+            continue
+        yield node
+        pending.extend(node.children)
+        if isinstance(node.value, ASTNode):
+            pending.append(node.value)
+        elif isinstance(node.value, list):
+            pending.extend(node.value)
+
+
+__all__ = ["ASYNC_MAIN_ERRORS", "TASK_BUILTINS", "TaskAnalyzerMixin"]

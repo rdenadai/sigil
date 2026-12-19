@@ -14,6 +14,7 @@ from src.analyzer.types import (
     FunctionType,
     GenericType,
     IteratorType,
+    TaskType,
     JunctionType,
     MapType,
     NONE,
@@ -173,7 +174,7 @@ class AssignabilityMixin:
             for member in semantic_type.members:
                 self._validate_hashable_key(member, node)
             return
-        if isinstance(semantic_type, (CollectionType, MapType, IteratorType)):
+        if isinstance(semantic_type, (CollectionType, MapType, IteratorType, TaskType)):
             self._raise_error(f"Map key type '{semantic_type}' is not hashable", node)
         if isinstance(semantic_type, ArrayType):
             self._validate_hashable_key(semantic_type.element, node)

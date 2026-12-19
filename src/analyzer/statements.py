@@ -362,6 +362,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             return float("-inf" if integer < 0 else "inf")
 
     def _visit_FunctionDeclaration(self, node: ASTNode) -> None:
+        self._validate_async_declaration(node.value, node)  # type: ignore[attr-defined]
         if self._function_return_types:
             self._register_local_function(node)
         previous_finally = self._in_finally
@@ -377,6 +378,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
     def _visit_MainDeclaration(self, node: ASTNode) -> None:
         if self._function_return_types:
             self._raise_error("Nested main declarations are not allowed", node)
+        self._validate_async_declaration(node.value, node)  # type: ignore[attr-defined]
         if self._canonical_effects(node.value.effects) - {"Blocking"}:
             self._raise_error("User effects cannot escape the program entry point", node)
         self._visit_function_body(node)
@@ -402,6 +404,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             )
         finally:
             self._pop_type_parameters()
+        returns = self._task_returns(node.value, returns)  # type: ignore[attr-defined]
         symbol = FunctionSymbol(
             name,
             FunctionType(
@@ -424,6 +427,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
         writes: dict[int, tuple[VariableSymbol, int | None]] = {}
         self._function_integer_snapshot = (self.current_scope, writes)
         self._function_body_stack.append(node)
+        self._async_contexts.append(node.value.is_async)
         # An error in the header leaves the body's scope and stacks pushed; later declarations must not see them.
         saved_state = (
             self.current_scope,
@@ -461,6 +465,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
             raise
         finally:
             self._function_body_stack.pop()
+            self._async_contexts.pop()
             self._function_integer_snapshot = previous_snapshot
             # A nested body restores its own writes without adding them to the parent's snapshot.
             for symbol, value in writes.values():
@@ -506,9 +511,9 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                 and return_type.success == NONE
                 and isinstance(return_type.error, ClassType)
                 and return_type.error.name == "PipelineError"
-            )
+            ) or self._is_async_main_result(node, return_type)  # type: ignore[attr-defined]
             if not is_pipeline_result and return_type not in {NONE, INT32}:
-                self._raise_error("main must return None, int32, or Result[None, PipelineError]", node)
+                self._raise_error(self._main_return_error(node), node)  # type: ignore[attr-defined]
             self._main_returns_status = return_type == INT32 or is_pipeline_result
             if not is_pipeline_result:
                 return_type = INT32

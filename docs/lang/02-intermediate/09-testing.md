@@ -1,7 +1,7 @@
 # Testing
 
 **Status: partial.** Test declarations, `assert_eq`, `assert_ne`, and the
-`--test` runner work. Fixtures, snapshot tests, documentation tests,
+`sigil test` runner work. Fixtures, snapshot tests, documentation tests,
 `assert_matches`, `--fail-fast`, JSON results, and coverage are not available
 yet. See [SEP-037](../../proposals/037-test-runner.md).
 
@@ -19,7 +19,7 @@ test 'add sums two numbers':
 ```
 
 Run [`20-tests.sl`](../../examples/02-intermediate/20-tests.sl) with
-`--test` for a complete program.
+`sigil test` for a complete program.
 
 ## Test declarations
 
@@ -78,14 +78,17 @@ See [Effects](../04-expert/01-effects.md) for handlers.
 ## Running tests
 
 ```sh
-python -m src.main --test math_test.sl
-python -m src.main --test tests/ --filter add
-python -m src.main --test math_test.sl --no-capture
+sigil test math_test.sl
+sigil test tests/ --filter add
+sigil test math_test.sl --no-capture
 ```
 
-`--test` takes a file or a directory. A directory runs every `*_test.sl`
+`sigilc --test <file-or-directory>` and `python -m src.main --test` take the
+same options.
+
+`sigil test` takes a file or a directory. A directory runs every `*_test.sl`
 file and every `.sl` file with a top-level `test` line, in path order, and
-skips hidden folders. Each file compiles once, without its `main`, so a file
+skips hidden folders and symlinks. Each file compiles once, without its `main`, so a file
 without `main` works. The runner then starts the program once per test, so a
 trap or abort in one test does not stop the others.
 
@@ -111,8 +114,22 @@ The output of a test is shown only when it fails, unless `--no-capture` is
 given. `--filter <text>` runs only the tests whose name contains the text.
 The exit status is 0 when every selected test passes and 1 otherwise. A
 compile error prints its usual diagnostics and exits with 1 before any test
-runs. `--test` cannot be combined with `--check`, `--run`, or
+runs. `sigilc --test` cannot be combined with `--check`, `--run`, or
 `--format=json`.
+
+A failed assertion and a compile error name the file by its path from the
+working directory, or by its absolute path when the file is outside it. Each
+source folder gets its own subfolder in an absolute `--build-dir`, so files
+with the same name in two folders do not share a binary. `--link-lib`,
+`--link-search`, and `--link-arg` link C libraries into the test programs.
+
+In a project, the folder that holds `sigil.toml` is the module root for test
+files too, so `tests/util_test.sl` imports `lib.util` from the project root:
+
+```toml
+[package]
+name = "demo"
+```
 
 Only the tests of the file being run execute. Tests in the modules it imports
 are checked but not run; run those files themselves, or their folder.

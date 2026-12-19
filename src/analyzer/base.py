@@ -138,6 +138,9 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
         # Per function or lambda body: its generator element type, None, or a lambda marker.
         self._yield_contexts: list[Any] = []
         self._uses_generators = False
+        # One entry per function, lambda, or test body: True while it is async.
+        self._async_contexts: list[bool] = []
+        self._uses_async = False
         self._pending_callable_default_checks: list[tuple[ASTNode, VariableSymbol]] = []
         self._queued_callable_default_checks: set[int] = set()
         self._reported_callable_default_checks: set[int] = set()
@@ -325,6 +328,7 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
                     element = self._substitute_type(element, body_bindings)  # type: ignore[attr-defined]
                     if not isinstance(element, TypeParameterType):
                         self._check_member_element(method, element, call_node)  # type: ignore[attr-defined]
+                self._check_specialized_task_rules(body_node, body_type, body_bindings, call_node)  # type: ignore[attr-defined]
                 print_type = body_node.metadata.get("deferred_print_argument_type")
                 if print_type is not None:
                     self._validate_print_argument_type(self._substitute_type(print_type, body_bindings), call_node)  # type: ignore[attr-defined]
@@ -528,6 +532,7 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
             diagnostics=self.diagnostics,
         )
         result["uses_generators"] = self._uses_generators
+        result["uses_async"] = self._uses_async
         return result
 
     def analyze(self) -> AnalysisResult:

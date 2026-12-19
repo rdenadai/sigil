@@ -93,7 +93,10 @@ class DeclarationStatementParserMixin(ParserBase):
             is_pub = bool(self._accept({TokenKeyword.PUB}))
             is_const = bool(self._accept({TokenKeyword.CONST}))
 
-            if (token_n := self._current_token()) and token_n.type in {TokenKeyword.FN, TokenKeyword.FUNCTION}:
+            token_n = self._current_token()
+            if token_n and token_n.type == TokenKeyword.ASYNC:
+                token_n = self._next_token()
+            if token_n and token_n.type in {TokenKeyword.FN, TokenKeyword.FUNCTION}:
                 func = self._function_statement(allow_self=not is_static)
                 members.append(
                     ASTNode(
@@ -142,6 +145,7 @@ class DeclarationStatementParserMixin(ParserBase):
 
     def _protocol_method_signature(self) -> ASTNode:
         """Parse a bodyless protocol method signature."""
+        is_async = bool(self._accept({TokenKeyword.ASYNC}))
         token_f = self._match({TokenKeyword.FN, TokenKeyword.FUNCTION})
         name = self._match({TokenIdentifier.IDENTIFIER, TokenIdentifier.PLACEHOLDER})
         self._match({TokenDelimiter.LPAREN})
@@ -178,6 +182,7 @@ class DeclarationStatementParserMixin(ParserBase):
                     return_type_name=return_type_name,
                     return_type_node=return_type_node,
                     effects=effects,
+                    is_async=is_async,
                 )
             ),
             token=token_f,
@@ -218,7 +223,7 @@ class DeclarationStatementParserMixin(ParserBase):
             if token.type == TokenIndentation.NEWLINE:
                 self._advance()
                 continue
-            if token.type in {TokenKeyword.FN, TokenKeyword.FUNCTION}:
+            if token.type in {TokenKeyword.FN, TokenKeyword.FUNCTION, TokenKeyword.ASYNC}:
                 members.append(self._protocol_method_signature())
             elif token.type == TokenKeyword.TYPE:
                 self._advance()

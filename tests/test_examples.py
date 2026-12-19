@@ -10,7 +10,7 @@ import pytest
 from llvmlite import binding
 
 from src.analyzer.schema import SemanticError
-from src.codegen.base import CodegenError
+from src.codegen.base import ASYNC_CODEGEN_MISSING, CodegenError
 from src.lexer.lexer import Lexer
 from src.module_compiler import analyze_module_graph, compile_module_graph
 from src.module_graph import load_module_graph
@@ -22,7 +22,6 @@ MODULE_SUPPORT_FILES = {"02-intermediate/app/math.sl"}
 
 # Map example paths to the reserved tokens currently rejected by the parser.
 RESERVED_FEATURES: dict[str, set[str]] = {
-    "04-expert/21-async-await.sl": {"ASYNC", "AWAIT"},
     "04-expert/22-regions-and-defer.sl": {"REGION", "DEFER", "ERRDEFER"},
     "04-expert/23-linear-types.sl": {"LINEAR"},
     "04-expert/24-hot-reload.sl": {"LIVE", "RELOADABLE"},
@@ -30,9 +29,14 @@ RESERVED_FEATURES: dict[str, set[str]] = {
 }
 
 # Map example paths to reasons for known gaps after parsing.
-SEMANTIC_FAILURES: dict[str, str] = {}
+SEMANTIC_FAILURES: dict[str, str] = {
+    "04-expert/21-async-await.sl": "std.io is not available until the async runtime lands",
+}
 
-CODEGEN_FAILURES: dict[str, str] = {}
+# Each reason quotes the CodegenError message the example must stop with.
+CODEGEN_FAILURES: dict[str, str] = {
+    "04-expert/21a-async-tasks.sl": ASYNC_CODEGEN_MISSING,
+}
 
 
 class _ExpectedExampleFailure(Exception):
@@ -104,9 +108,8 @@ def test_example_parses(path: Path) -> None:
 
 @pytest.mark.parametrize("path", _example_cases(stage="semantic"))
 def test_example_analyzes(path: Path) -> None:
-    graph = _example_graph(path)
     try:
-        analyze_module_graph(graph)
+        analyze_module_graph(_example_graph(path))
     except (SemanticError, ExceptionGroup) as errors:
         if path.relative_to(EXAMPLES_DIR).as_posix() in SEMANTIC_FAILURES and (
             isinstance(errors, SemanticError) or errors.split(SemanticError)[1] is None
@@ -122,14 +125,15 @@ def test_example_compiles_to_verified_llvm(path: Path) -> None:
     try:
         llvm_ir = compile_module_graph(graph, analyses)
     except CodegenError as error:
-        if path.relative_to(EXAMPLES_DIR).as_posix() in CODEGEN_FAILURES:
+        expected = CODEGEN_FAILURES.get(path.relative_to(EXAMPLES_DIR).as_posix())
+        if expected is not None and expected in str(error):
             raise _ExpectedExampleFailure from error
         raise
     binding.parse_assembly(llvm_ir).verify()
 
 
 def test_example_failure_marks_are_scoped_to_pipeline_stage(monkeypatch: pytest.MonkeyPatch) -> None:
-    reserved = "04-expert/21-async-await.sl"
+    reserved = "04-expert/23-linear-types.sl"
     semantic_gap = "01-basics/02-variables.sl"
     codegen_gap = "02-intermediate/08-collections.sl"
     monkeypatch.setitem(SEMANTIC_FAILURES, semantic_gap, "test semantic gap")
