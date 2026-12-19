@@ -5,6 +5,7 @@ Coverage program: docs/examples/02-intermediate/20-tests.sl
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -89,6 +90,25 @@ def test_no_capture_shows_passing_output(tmp_path: Path) -> None:
     assert "hidden output\ntest passes quietly ... ok" in result.stdout
 
 
+def test_fail_fast_and_json_report_native_results(tmp_path: Path) -> None:
+    program = tmp_path / "mixed_test.sl"
+    program.write_text(MIXED)
+    result = run_tests(tmp_path, program, "--fail-fast", "--format=json")
+    assert result.returncode == 1, result.stderr
+    envelope = json.loads(result.stdout)
+    assert envelope["schema"] == "sigilc.tests/1"
+    assert envelope["diagnostics"] == []
+    first, failed = envelope["results"]
+    assert (first["name"], first["status"], first["exit"], first["stdout"]) == (
+        "passes quietly",
+        "pass",
+        0,
+        "hidden output\n",
+    )
+    assert (failed["name"], failed["status"], failed["exit"]) == ("fails with values", "fail", -6)
+    assert failed["stderr"].endswith("  left:  a1\n  right: a2\n")
+
+
 def test_directory_runs_test_files_and_files_with_tests(tmp_path: Path) -> None:
     project = tmp_path / "project"
     (project / "nested").mkdir(parents=True)
@@ -126,7 +146,7 @@ def test_example_tests_pass(tmp_path: Path) -> None:
     example = ROOT / "docs/examples/02-intermediate/20-tests.sl"
     result = run_tests(tmp_path, example)
     assert result.returncode == 0, result.stdout + result.stderr
-    assert result.stdout.endswith("\n3 passed, 0 failed\n")
+    assert result.stdout.endswith("\n4 passed, 0 failed\n")
 
 
 def test_project_tests_import_from_the_project_root(tmp_path: Path) -> None:
