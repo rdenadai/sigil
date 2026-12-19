@@ -85,7 +85,7 @@ class ClauseLoopBodyCPSCodegenMixin(ClauseLoopSupportCPSCodegenMixin):
                         child.token,
                         dict(child.metadata),
                     )
-                    self._synthetic_node_types[id(binding)] = self._node_semantic_type(child)
+                    self._synthetic_node_types[self._keep_synthetic_node(binding)] = self._node_semantic_type(child)
                     remaining = self._cps_rename_scope(remaining, name, renamed)
                     child, name = binding, renamed
                 kind = self._node_semantic_type(child)

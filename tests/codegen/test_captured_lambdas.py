@@ -1,6 +1,7 @@
 from textwrap import dedent
 
 import pytest
+from llvmlite import binding
 
 from src.analyzer import SemanticAnalyzer
 from src.codegen import CodeGenerator
@@ -97,6 +98,38 @@ def test_codegen_nested_lambda_captures_outer_capture() -> None:
     assert 'define {i32 (i8*, i32)*, i8*} @"lambda.0"' in ir_text
     assert 'define i32 @"lambda.1"' in ir_text
     assert 'getelementptr %"sigil.env.lambda.0"' in ir_text
+
+
+def test_codegen_narrows_captured_names_in_local_functions() -> None:
+    """A local function reads a captured Option or union narrowed by `is` (docs/examples/03-advanced/15f-union-patterns.sl)."""
+    source = dedent(
+        """
+        fn main() -> None:
+            let label: Option[string] = `first-{1}`
+            let mixed: Union[int32, string] = `m{2}`
+            fn lens() -> int64:
+                if label is string:
+                    return len(label)
+                return -1
+            fn which() -> string:
+                if mixed is string:
+                    return mixed
+                return 'int'
+            fn outer() -> int64:
+                fn inner() -> int64:
+                    if label is string:
+                        return len(label)
+                    return 0
+                return inner()
+            print(lens())
+            print(which())
+            print(outer())
+        """
+    )
+    tokens = Lexer("captured_narrowing.sl", source.splitlines()).tokenize()
+    analysis = SemanticAnalyzer(Parser(tokens).parse()).analyze()
+
+    binding.parse_assembly(CodeGenerator(analysis).generate()).verify()
 
 
 def test_analyzer_rejects_lambda_capturing_class_receiver() -> None:

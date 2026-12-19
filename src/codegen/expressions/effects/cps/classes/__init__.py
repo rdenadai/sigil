@@ -70,8 +70,8 @@ class ClassCPSCodegenMixin(ConstructorCPSCodegenMixin):
             identifier = ASTNode(ASTType.IDENTIFIER, binding_name, token=argument.token)
             binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(binding_name, None), [argument])
             for item in (identifier, binding):
-                self._synthetic_node_types[id(item)] = kind
-                self._analysis["node_types"][id(item)] = kind
+                self._synthetic_node_types[self._keep_synthetic_node(item)] = kind
+                self._analysis["node_types"][self._keep_synthetic_node(item)] = kind
             if self._cps_normalized_prefix(argument):
                 bindings.append(binding)
             else:
@@ -108,11 +108,11 @@ class ClassCPSCodegenMixin(ConstructorCPSCodegenMixin):
                 "bound_argument_source_indices": list(range(len(identifiers))),
             },
         )
-        self._synthetic_node_types[id(rebound)] = result_type
-        self._analysis["node_types"][id(rebound)] = result_type
+        self._synthetic_node_types[self._keep_synthetic_node(rebound)] = result_type
+        self._analysis["node_types"][self._keep_synthetic_node(rebound)] = result_type
         expression = ASTNode(ASTType.CLASS_MEMBER_ACCESS, access.value, [rebound], access.token, dict(access.metadata))
-        self._synthetic_node_types[id(expression)] = result_type
-        self._analysis["node_types"][id(expression)] = result_type
+        self._synthetic_node_types[self._keep_synthetic_node(expression)] = result_type
+        self._analysis["node_types"][self._keep_synthetic_node(expression)] = result_type
         signature = FunctionType(
             name,
             tuple(kind for _, kind in captures),
@@ -134,17 +134,17 @@ class ClassCPSCodegenMixin(ConstructorCPSCodegenMixin):
         arguments = []
         for capture, kind in captures:
             argument = ASTNode(ASTType.IDENTIFIER, capture)
-            self._synthetic_node_types[id(argument)] = kind
-            self._analysis["node_types"][id(argument)] = kind
+            self._synthetic_node_types[self._keep_synthetic_node(argument)] = kind
+            self._analysis["node_types"][self._keep_synthetic_node(argument)] = kind
             arguments.append(argument)
         call = ASTNode(
             ASTType.CALL_EXPRESSION, name, arguments, metadata={"resolved_symbol": FunctionSymbol(name, signature)}
         )
-        self._synthetic_node_types[id(call)] = result_type
-        self._analysis["node_types"][id(call)] = result_type
+        self._synthetic_node_types[self._keep_synthetic_node(call)] = result_type
+        self._analysis["node_types"][self._keep_synthetic_node(call)] = result_type
         handled = ASTNode(ASTType.HANDLE_EXPRESSION, children=[call, *node.children[1:]], token=node.token)
-        self._synthetic_node_types[id(handled)] = self._node_semantic_type(node)
-        self._analysis["node_types"][id(handled)] = self._node_semantic_type(node)
+        self._synthetic_node_types[self._keep_synthetic_node(handled)] = self._node_semantic_type(node)
+        self._analysis["node_types"][self._keep_synthetic_node(handled)] = self._node_semantic_type(node)
         return self._emit_runtime_effect_handle(handled)
 
     def _cps_pure_class_constructor(self, node):

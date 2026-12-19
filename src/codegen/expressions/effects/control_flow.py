@@ -316,7 +316,7 @@ class EffectConditionalCodegenMixin:
             ],
             token=conditional.token,
         )
-        self._synthetic_node_types[id(expression)] = result_type
+        self._synthetic_node_types[self._keep_synthetic_node(expression)] = result_type  # type: ignore[attr-defined]
         return expression
 
     def _emit_conditional_branch(self, node: ASTNode, source: ASTNode, branch: ASTNode):
@@ -367,7 +367,7 @@ class EffectConditionalCodegenMixin:
             children=[condition, branches[0].children[0].children[0], branches[1].children[0].children[0]],
             token=branches[0].token,
         )
-        self._synthetic_node_types[id(expression)] = result_type
+        self._synthetic_node_types[self._keep_synthetic_node(expression)] = result_type  # type: ignore[attr-defined]
         return expression
 
     def _emit_conditional_effect_handle(self, node: ASTNode, source: ASTNode):
