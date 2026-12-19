@@ -10,6 +10,10 @@ from src.linter.rules import LEVELS, RULES, LintDiagnostic
 
 CONFIG_CODE = "lint-config"
 _SECTION = re.compile(r"\s*\[\s*([^\]]*?)\s*\]")
+# `lint = ...` or `lint.<key> = ...` outside any table; group 1 is the key, empty for `lint =`.
+_LINT_KEY = re.compile(r"\s*lint(?:\.([\w-]+))?\s*=")
+_KEY = re.compile(r"\s*([\w-]+)\s*=")
+_ANY_KEY = re.compile(r"\s*[\w.\"'-]+\s*=")
 _SUPPRESSION = re.compile(r"#\s*sigil-lint:\s*allow\(([^)]*)\)")
 
 
@@ -48,41 +52,61 @@ def parse_config(text: str, manifest: str) -> tuple[LintConfig, list[LintDiagnos
     return LintConfig(levels), errors
 
 
-def _config_error(message: str, text: str, manifest: str, needle: str | None, key: str | None = None):
+def _config_error(message: str, text: str, manifest: str, needle: str, key: str | None = None):
     line, column, end = _position(text, needle, key)
     error = LintDiagnostic(message, None, line, column, end, filename=manifest, severity="error")
     error.code = CONFIG_CODE
     return error
 
 
-def _position(text: str, needle: str | None, key: str | None) -> tuple[int | None, int | None, int | None]:
-    """Find `needle` in the `[lint]` table, quoted and after `key =` when `key` is given; tomllib has no positions.
+def _position(text: str, needle: str, key: str | None) -> tuple[int | None, int | None, int | None]:
+    """Locate `needle` in the lint configuration; tomllib reports no positions.
 
-    Falls back to the table header.
+    With `key`, `needle` is a rule name searched in quotes inside that key's list. Without it, `needle` is a key or
+    `lint` itself. The configuration may be a `[lint]` table, `[lint.<key>]` subtables, dotted `lint.<key> = ...`
+    keys, or an inline `lint = { ... }`. Falls back to the first lint table header.
     """
-    section = None
     header = None
-    in_key = key is None
-    candidates = [f'"{needle}"', f"'{needle}'"] if key is not None else [needle] if needle else []
+    root = True  # Before the first table header, where dotted `lint.<key>` keys live.
+    in_lint = False
+    current = None  # The key whose value the line continues.
     for number, line in enumerate(text.splitlines(), 1):
+        start = None  # Where on this line the searched key's value may begin.
         if heading := _SECTION.match(line):
+            root = False
             section = heading.group(1)
-            if section == "lint":
+            in_lint = section == "lint" or section.startswith("lint.")
+            current = section[len("lint.") :] if section.startswith("lint.") else None
+            if in_lint and header is None:
                 header = number, len(line) - len(line.lstrip()) + 1, len(line.rstrip()) + 1
+            if in_lint and key is None and current == needle:
+                column = line.index(needle, line.index("lint."))
+                return number, column + 1, column + 1 + len(needle)
             continue
-        if section != "lint":
+        pattern = _LINT_KEY if root else _KEY if in_lint else None
+        if pattern is not None and (found := pattern.match(line)):
+            in_lint = True
+            current = found.group(1)
+            if key is None and needle == (current or "lint"):
+                column = found.start(1) if current else line.index("lint")
+                return number, column + 1, column + 1 + len(needle)
+            if current is not None and current == key:
+                start = found.end()
+            elif current is None and (inline := re.search(rf"\b{re.escape(key or needle)}\s*=", line)):
+                # A key of an inline `lint = { ... }`.
+                if key is None:
+                    return number, inline.start() + 1, inline.start() + 1 + len(needle)
+                start = inline.end()
+        elif root and _ANY_KEY.match(line):
+            in_lint = False
+        elif in_lint and current == key:
+            start = 0
+        if key is None or start is None:
             continue
-        if key is not None and re.match(rf"\s*{re.escape(key)}\s*=", line):
-            in_key = True
-        for candidate in candidates if in_key else ():
-            column = line.find(candidate)
+        for candidate in (f'"{needle}"', f"'{needle}'"):
+            column = line.find(candidate, start)
             if column >= 0:
                 return number, column + 1, column + 1 + len(candidate)
-    if header is None and needle is not None:
-        # `lint = 3` outside any table.
-        for number, line in enumerate(text.splitlines(), 1):
-            if found := re.match(rf"\s*{re.escape(needle)}\s*=", line):
-                return number, found.start() + 1, found.end()
     return header or (None, None, None)
 
 

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from src.linter import lint_source
 from src.linter.config import LintConfig, parse_config, suppressions
 
@@ -44,6 +46,38 @@ def test_bad_keys_shapes_and_conflicts_are_errors() -> None:
 def test_a_lint_key_that_is_not_a_table_points_at_the_key() -> None:
     _, [error] = parse_config("lint = 3\n" + MANIFEST, "sigil.toml")
     assert (str(error), error.line, error.column) == ("[lint] must be a table", 1, 1)
+
+
+@pytest.mark.parametrize(
+    ("lint", "position"),
+    [
+        ('lint = { deny = ["unused-thing"] }\n', (1, 18)),
+        ('lint.deny = ["unused-thing"]\n', (1, 14)),
+        ('lint.deny = [\n    "unused-variable",\n    "unused-thing",\n]\n', (3, 5)),
+    ],
+)
+def test_unknown_rule_in_inline_and_dotted_tables_is_located(lint: str, position: tuple[int, int]) -> None:
+    _, [error] = parse_config(lint + MANIFEST, "sigil.toml")
+    assert (str(error), error.line, error.column) == ("unknown lint rule 'unused-thing'", *position)
+
+
+def test_an_unknown_key_of_an_inline_lint_table_is_located() -> None:
+    _, [error] = parse_config("lint = { ignore = [] }\n" + MANIFEST, "sigil.toml")
+    assert (error.line, error.column, error.end_column) == (1, 10, 16)
+
+
+def test_a_lint_subtable_is_located_at_its_header() -> None:
+    _, [error] = parse_config(MANIFEST + '[lint.deny]\nrules = ["unused-variable"]\n', "sigil.toml")
+    assert (str(error), error.line, error.column) == ("[lint] deny must be a list of rule names", 4, 7)
+
+
+def test_a_rule_name_is_not_located_in_a_later_key() -> None:
+    text = MANIFEST + '[lint]\nwarn = ["unused-variable"]\nallow = ["unused-thing"]\ndeny = ["unused-thing"]\n'
+    _, errors = parse_config(text, "sigil.toml")
+    assert [(str(error), error.line) for error in errors] == [
+        ("unknown lint rule 'unused-thing'", 6),
+        ("unknown lint rule 'unused-thing'", 7),
+    ]
 
 
 def test_a_manifest_without_a_lint_table_keeps_the_defaults() -> None:
