@@ -605,11 +605,8 @@ class StatementValueCPSCodegenMixin(OperandCPSCodegenMixin):
         prefixes, performed, suffix = operands
         direct = self._cps_normalized_prefix(performed)
         # A method call such as `self.one()` holds its arguments in the call below the member access.
-        arguments = (
-            performed.children[0].children
-            if performed.type == ASTType.CLASS_MEMBER_ACCESS and performed.children
-            else performed.children
-        )
+        method = performed.type == ASTType.CLASS_MEMBER_ACCESS and performed.children
+        arguments = performed.children[0].children if method else performed.children
         if (
             not self._cps_supported_operation_result(self._node_semantic_type(performed))
             or not direct
