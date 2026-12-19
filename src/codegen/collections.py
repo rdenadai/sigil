@@ -62,11 +62,30 @@ class CollectionCodegenMixin:
             name="string_value",
         )
 
+    def _emit_literal_element(self, node: ASTNode, kind: object) -> ir.Value:
+        """Emit an element of a collection literal, tracking an owned one until the container takes it.
+
+        A later element may leave the expression early through `try` or a cancelled `await`, and that
+        path releases only tracked temporaries.
+        """
+        value = self._emit_expression(node, kind)
+        if (
+            not self._junction_expression_is_borrowed(node)  # type: ignore[attr-defined]
+            and not node.metadata.get("owned_typeops_result")
+            and not self._type_ops_contains_complex(kind)  # type: ignore[attr-defined]
+            and (
+                self._managed_runtime(kind, "release") is not None  # type: ignore[attr-defined]
+                or self._managed_value_needs_traversal(kind)  # type: ignore[attr-defined]
+            )
+        ):
+            self._track_expression_temporary(value, kind)  # type: ignore[attr-defined]
+        return value
+
     def _emit_list(self, node: ASTNode, element: object) -> ir.Value:
         if any(child.type == ASTType.SPREAD_EXPRESSION for child in node.children):
             return self._emit_spread_list(node, element)
         element_type = self._collection_element_llvm_type(element)
-        values = [self._emit_expression(child, element) for child in node.children]
+        values = [self._emit_literal_element(child, element) for child in node.children]
         values = [
             self._builder.zext(value, element_type, name="bool_value") if element == BOOL else value for value in values
         ]
@@ -99,6 +118,7 @@ class CollectionCodegenMixin:
                 if child.metadata.get("owned_typeops_result"):
                     self._release_expression_temporary(value, element)  # type: ignore[attr-defined]
                 else:
+                    self._forget_expression_temporary(value)  # type: ignore[attr-defined]
                     self._release_managed(value, element)
         return result
 
@@ -234,7 +254,7 @@ class CollectionCodegenMixin:
 
     def _emit_array(self, node: ASTNode, element: object) -> ir.Value:
         element_type = self._collection_element_llvm_type(element)
-        values = [self._emit_expression(child, element) for child in node.children]
+        values = [self._emit_literal_element(child, element) for child in node.children]
         values = [
             self._builder.zext(value, element_type, name="bool_value") if element == BOOL else value for value in values
         ]
@@ -269,6 +289,7 @@ class CollectionCodegenMixin:
                 if child.metadata.get("owned_typeops_result"):
                     self._release_expression_temporary(value, element)  # type: ignore[attr-defined]
                 else:
+                    self._forget_expression_temporary(value)  # type: ignore[attr-defined]
                     self._release_managed(value, element)
         return result
 
@@ -277,7 +298,7 @@ class CollectionCodegenMixin:
         values = []
         snapshots = []
         for child in node.children:
-            value = self._emit_expression(child, element)
+            value = self._emit_literal_element(child, element)
             if self._type_ops_contains_complex(element):  # type: ignore[attr-defined]
                 snapshot = self._acquire_value(value, element)  # type: ignore[attr-defined]
                 self._track_expression_temporary(snapshot, element)  # type: ignore[attr-defined]
@@ -325,6 +346,7 @@ class CollectionCodegenMixin:
                 if child.metadata.get("owned_typeops_result"):
                     self._release_expression_temporary(value, element)  # type: ignore[attr-defined]
                 else:
+                    self._forget_expression_temporary(value)  # type: ignore[attr-defined]
                     self._release_managed(value, element)
         return result
 
@@ -353,7 +375,7 @@ class CollectionCodegenMixin:
 
     def _emit_set(self, node: ASTNode, element: object) -> ir.Value:
         element_type = self._collection_element_llvm_type(element)
-        values = [self._emit_expression(child, element) for child in node.children]
+        values = [self._emit_literal_element(child, element) for child in node.children]
         values = [
             self._builder.zext(value, element_type, name="bool_value") if element == BOOL else value for value in values
         ]
@@ -386,6 +408,7 @@ class CollectionCodegenMixin:
                 if child.metadata.get("owned_typeops_result"):
                     self._release_expression_temporary(value, element)  # type: ignore[attr-defined]
                 else:
+                    self._forget_expression_temporary(value)  # type: ignore[attr-defined]
                     self._release_managed(value, element)
         return result
 
@@ -398,8 +421,8 @@ class CollectionCodegenMixin:
         owned_values = []
         for index, (key, value) in enumerate(entries):
             position = [ir.Constant(ir.IntType(32), 0), ir.Constant(ir.IntType(32), index)]
-            key_value = self._emit_expression(key, key_type)
-            value_value = self._emit_expression(value, value_type)
+            key_value = self._emit_literal_element(key, key_type)
+            value_value = self._emit_literal_element(value, value_type)
             if key_type == BOOL:
                 key_value = self._builder.zext(key_value, key_llvm, name="bool_key")
             if value_type == BOOL:
@@ -447,11 +470,13 @@ class CollectionCodegenMixin:
                 if key.metadata.get("owned_typeops_result"):
                     self._release_expression_temporary(key_value, key_type)  # type: ignore[attr-defined]
                 else:
+                    self._forget_expression_temporary(key_value)  # type: ignore[attr-defined]
                     self._release_managed(key_value, key_type)
             if not self._junction_expression_is_borrowed(value):
                 if value.metadata.get("owned_typeops_result"):
                     self._release_expression_temporary(value_value, value_type)  # type: ignore[attr-defined]
                 else:
+                    self._forget_expression_temporary(value_value)  # type: ignore[attr-defined]
                     self._release_managed(value_value, value_type)
         return result
 
