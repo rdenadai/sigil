@@ -351,3 +351,29 @@ def test_deep_synchronous_recursion_fits_on_a_task_stack(tmp_path: Path) -> None
     )
     run_with_asan(tmp_path, source, "5000\n")
 
+
+def test_a_task_holds_a_generator_across_await_and_cancel(tmp_path: Path) -> None:
+    # Coverage programs: docs/examples/04-expert/21a-async-tasks.sl and 21b-generators.sl.
+    # `yield` is rejected inside an async fn (E0326); a Task may still consume a generator.
+    source = TICK + (
+        "fn count(n: int32) -> Iterator[int32]:\n"
+        "    try:\n        for i in 0..n:\n            yield i\n"
+        "    finally:\n        print(`gen {n} cleanup`)\n\n"
+        "async fn sum_slowly(n: int32) -> Result[int32, PipelineError]:\n"
+        "    let total = 0\n"
+        "    for v in count(n):\n        await tick()\n        total += v\n"
+        "    return Ok(total)\n\n"
+        "async fn main() -> Result[None, PipelineError]:\n"
+        "    let a = spawn(sum_slowly(3))\n"
+        "    let b = spawn(sum_slowly(4))\n"
+        "    print(try await a)\n"
+        "    print(try await b)\n"
+        "    let c = spawn(sum_slowly(100))\n"
+        "    await tick()\n"
+        "    await tick()\n"
+        "    cancel(c)\n"
+        "    print(try to_list(count(2)))\n"
+        "    return Ok(None)\n"
+    )
+    expected = "gen 3 cleanup\n3\ngen 4 cleanup\n6\ngen 2 cleanup\n[0, 1]\ngen 100 cleanup\n"
+    run_with_asan(tmp_path, source, expected)
