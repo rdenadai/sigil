@@ -261,6 +261,9 @@ class User:
 fn pet(name: string) -> Pet:
     return Pet { name: name, tags: [name] }
 
+fn has[T: Named](x: T, items: list[Named]) -> bool:
+    return x in items
+
 fn main() -> None:
     let p = pet('a')
     let user = User()
@@ -286,6 +289,8 @@ fn main() -> None:
         if pet(name) in ss:
             hits += 1
     print(hits)
+    print(has(pet('a'), ns))
+    print(has(User(), ns))
 """,
-        "true\ntrue\ntrue\ntrue\ntrue\nfalse\nfalse\ntrue\nfalse\ntrue\nfalse\n2\n",
+        "true\ntrue\ntrue\ntrue\ntrue\nfalse\nfalse\ntrue\nfalse\ntrue\nfalse\n2\ntrue\nfalse\n",
     )

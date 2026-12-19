@@ -23,6 +23,7 @@ from src.analyzer.types import (
     RangeType,
     RecordType,
     SemanticType,
+    TypeParameterType,
     UnionType,
     can_assign,
 )
@@ -74,12 +75,20 @@ def membership_targets(item: SemanticType, container: SemanticType) -> tuple[tup
     )
 
 
-def protocol_membership_element(item: SemanticType, container: SemanticType) -> SemanticType | None:
-    """Return the protocol element type a record or class needle converts to, as `contains` converts its argument."""
-    base = item.base if isinstance(item, GenericType) else item
-    if not isinstance(base, (RecordType, ClassType)) or membership_targets(item, container):
+def protocol_membership_element(
+    item: SemanticType, container: SemanticType, bound: SemanticType | None = None
+) -> SemanticType | None:
+    """Return the protocol element type a needle converts to, as `contains` converts its argument.
+
+    The needle is a record or class, or a type parameter whose ``bound`` is the element protocol.
+    """
+    if membership_targets(item, container):
         return None
-    return next((element for _, element in _membership_candidates(container) if is_protocol_value(element)), None)
+    candidates = [element for _, element in _membership_candidates(container) if is_protocol_value(element)]
+    if isinstance(item, TypeParameterType):
+        return next((element for element in candidates if element == bound), None)
+    base = item.base if isinstance(item, GenericType) else item
+    return candidates[0] if candidates and isinstance(base, (RecordType, ClassType)) else None
 
 
 def is_protocol_value(semantic_type: SemanticType) -> bool:

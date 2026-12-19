@@ -372,7 +372,8 @@ class ExpressionAnalyzerMixin(
         if operator in MEMBERSHIP_OPERATORS:
             self._check_task_comparison(operator, left, right, node)  # type: ignore[attr-defined]
             if not membership_targets(left, right):
-                needle = protocol_membership_element(left, right)
+                bound = self._type_parameter_bound_type(left.name) if isinstance(left, TypeParameterType) else None
+                needle = protocol_membership_element(left, right, bound)
                 if needle is None:
                     self._raise_error(
                         f"Cannot check membership of {left} in {right}", node, TypeMismatchError, code="E0300"

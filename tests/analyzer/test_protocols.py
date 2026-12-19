@@ -1325,6 +1325,7 @@ fn main() -> None:
         "print(Pet { name: 'a' } not in ns)",
         "print(Pet { name: 'a' } in rs)",
         "print(User() in ns)",
+        "print(1)\n\nfn g[T: Named](x: T, ns: list[Named]) -> bool:\n    return x in ns and ns.contains(x)",
     ],
 )
 def test_protocol_and_row_membership_forms_agree(line: str) -> None:
@@ -1338,6 +1339,7 @@ def test_protocol_and_row_membership_forms_agree(line: str) -> None:
         ("print(Rock { weight: 1 } in ss)", "Protocol 'Named' requires field 'name'"),
         ("print(User() in rs)", "it is a class"),
         ("print(1 in ns)", "Cannot check membership of int32 in list[Named]"),
+        ("print(1)\n\nfn g[T](x: T, ns: list[Named]) -> bool:\n    return x in ns", "Cannot check membership of T"),
     ],
 )
 def test_protocol_membership_needle_must_conform(line: str, message: str) -> None:
