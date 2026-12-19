@@ -98,6 +98,9 @@ own function with either name.
 `assert_matches(value, pattern)` evaluates the value once and tests it
 against the pattern like one arm of a `match`. Every pattern form is
 accepted. There is no guard, and the pattern's bindings end with the call.
+A pattern cannot perform an effect, because effect lowering rewrites only the
+value; bind an effectful result with `let` first. `assert_matches` cannot be a
+pipe stage, since a pipe supplies only the first argument.
 The pattern must fit the value's type, as in a `match`. Because the parser
 reads the second argument as a pattern, a call to `assert_matches` always
 means the builtin; calling a program function of that name is an error. On
@@ -127,7 +130,7 @@ no test runs.
   "schema": "sigilc.tests/1",
   "results": [
     {"file": "tests/math_test.sl", "name": "adds", "status": "pass",
-     "exit": 0, "stdout": "", "stderr": ""}
+     "exit": 0, "stdout": "", "stderr": "", "message": null}
   ],
   "diagnostics": []
 }
@@ -136,11 +139,15 @@ no test runs.
 `results` holds one object per test that ran, in run order. `status` is
 `pass` or `fail`. `exit` is the process exit status, a negative signal number
 when a signal killed the test, and `null` when it timed out. `stdout` and
-`stderr` hold the captured output of every test, passing or not. `file` is the
-path from the working directory. A compile error fills `diagnostics` with
-`sigilc.diagnostics/1` diagnostic objects, and `results` stays empty. Errors
-that are not diagnostics, such as a missing file or a failed link, still go to
-stderr. The exit status follows the text report. JSON output always captures
+`stderr` hold the captured output of every test, passing or not. `message`
+says how a failing test ended, in the words of the text report, such as
+`killed by signal SIGABRT` or `timed out after 60s`; it is `null` for a pass.
+It is a field of its own so that a test's stderr holds only what the program
+wrote. `file` is the path from the working directory. A compile error fills
+`diagnostics` with `sigilc.diagnostics/1` diagnostic objects, and `results`
+stays empty. Errors that are not diagnostics, such as a missing file, a code
+generation error, or a failed `opt`, `llc`, or link, go to stderr; the
+envelope is still written, with empty `results` and `diagnostics`. The exit status follows the text report. JSON output always captures
 test output, so `--no-capture` with `--format=json` is rejected. The
 `sigilc.diagnostics/1` envelope of `--check` does not change.
 

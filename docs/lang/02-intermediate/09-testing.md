@@ -66,7 +66,9 @@ test 'parse_digit returns a Result':
     assert_matches(tokens, ['let', ...rest])
 ```
 
-The pattern takes no guard, and its bindings end with the call. On failure it
+The pattern takes no guard, and its bindings end with the call. It cannot
+perform an effect: bind an effectful result with `let` first. A pipe cannot
+end in `assert_matches`, because the pattern must be written in the call. On failure it
 prints the value in its `print` form, when `print` accepts the type, and the
 pattern as written:
 
@@ -153,7 +155,8 @@ exits with 1 before any test runs. `sigilc --test` cannot be combined with
   "schema": "sigilc.tests/1",
   "results": [
     {"file": "tests/math_test.sl", "name": "divides", "status": "fail",
-     "exit": -6, "stdout": "", "stderr": "assertion failed: ..."}
+     "exit": -6, "stdout": "", "stderr": "assertion failed: ...",
+     "message": "killed by signal SIGABRT"}
   ],
   "diagnostics": []
 }
@@ -161,10 +164,12 @@ exits with 1 before any test runs. `sigilc --test` cannot be combined with
 
 Each test that ran has one result. `status` is `pass` or `fail`. `exit` is the
 exit status, a negative signal number when a signal killed the test, and
-`null` after a timeout. Captured output is kept for every test. A compile
-error goes in `diagnostics`, in the same shape as `--check --format=json`
-diagnostics, and no test runs. Other errors, such as a missing file, go to
-stderr. `--no-capture` cannot be combined with `--format=json`.
+`null` after a timeout. `message` says how a failing test ended, such as
+`timed out after 60s`, and is `null` for a pass. Captured output is kept for
+every test. A compile error goes in `diagnostics`, in the same shape as
+`--check --format=json` diagnostics, and no test runs. Other errors, such as a
+missing file or a failed link, go to stderr, and stdout still holds an
+envelope with empty `results`. `--no-capture` cannot be combined with `--format=json`.
 
 A failed assertion and a compile error name the file by its path from the
 working directory, or by its absolute path when the file is outside it. Each
