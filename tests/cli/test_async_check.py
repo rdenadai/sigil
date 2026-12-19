@@ -71,20 +71,26 @@ def test_check_accepts_imported_async_functions(tmp_path: Path, monkeypatch: pyt
     assert run_main(monkeypatch, str(source), "--check") == 0
 
 
-def record_links(monkeypatch: pytest.MonkeyPatch) -> list[tuple[bool, bool]]:
-    """Skip llc and the link step; return the async_runtime and event_loop flags of each link."""
-    links: list[tuple[bool, bool]] = []
+def record_links(monkeypatch: pytest.MonkeyPatch, *, generators: bool = False) -> list[tuple[bool, ...]]:
+    """Skip llc and the link step; return the async_runtime and event_loop flags of each link.
+
+    With `generators`, each entry also holds the generators flag.
+    """
+    links: list[tuple[bool, ...]] = []
+
+    def link_program(*args, async_runtime=False, event_loop=False, **kwargs) -> bool:
+        flags = (async_runtime, event_loop, kwargs.get("generators", False))
+        links.append(flags if generators else flags[:2])
+        return True
+
     monkeypatch.setattr(main_module, "run_command", lambda *args, **kwargs: None)
-    monkeypatch.setattr(
-        main_module,
-        "link_program",
-        lambda *args, async_runtime=False, event_loop=False: links.append((async_runtime, event_loop)) or True,
-    )
+    monkeypatch.setattr(main_module, "link_program", link_program)
     return links
 
 
 SYNC_MAIN = "fn main() -> None:\n    print(1)\n"
 COLD_TASK = "async fn fetch(id: int32) -> int32:\n    return id\n\nfn main() -> None:\n    cancel(fetch(1))\n"
+COUNTER = "fn count(n: int32) -> Iterator[int32]:\n    for i in 0..n:\n        yield i\n\n"
 
 
 @pytest.mark.parametrize(
@@ -132,4 +138,28 @@ def test_the_test_runner_links_libuv_only_for_async_tests(
     links = record_links(monkeypatch)
 
     assert test_runner._build(program, tmp_path, tmp_path / "build", optimize=False, link=LinkOptions()) is not None
+    assert links == [linked]
+
+
+@pytest.mark.parametrize(
+    ("source", "linked"),
+    [
+        (
+            COUNTER
+            + "fn main() -> Result[None, PipelineError]:\n    print(try to_list(count(2)))\n    return Ok(None)\n",
+            (False, False, True),
+        ),
+        (COUNTER + VALID, (True, True, True)),
+    ],
+    ids=["generators-only", "async-and-generators"],
+)
+def test_generators_link_without_the_executor(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, source: str, linked: tuple[bool, bool, bool]
+) -> None:
+    # Coverage program: docs/examples/04-expert/21b-generators.sl.
+    program = tmp_path / "mixed.sl"
+    program.write_text(source)
+    links = record_links(monkeypatch, generators=True)
+
+    assert run_main(monkeypatch, str(program), "--build-dir", str(tmp_path / "build")) == 0
     assert links == [linked]

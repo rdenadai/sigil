@@ -445,9 +445,11 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
         saved_return_types = self._function_return_types.copy()
         saved_type_parameters = self._type_parameters.copy()
         saved_inferred_effects = self._inferred_effects.copy()
+        saved_yield_contexts = self._yield_contexts.copy()
         try:
             self._analyze_function_body(node)
         except Exception:
+            self._yield_contexts = saved_yield_contexts
             (
                 self.current_scope,
                 self._current_effects,
@@ -540,6 +542,7 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
                 self._raise_error("Constructor 'new' must return its class type", node)
         if node.value.return_type_name and node.value.return_type_node is None:
             return_type = self._validate_named_type(node.value.return_type_name, node)
+        return_type = self._enter_generator_body(node, return_type)  # type: ignore[attr-defined]
         self._function_return_types.append(return_type)
         if self._class_stack and node.value.name == "new":
             self._constructor_initialized_fields = {
@@ -658,9 +661,11 @@ class StatementAnalyzerMixin(ClassStatementAnalyzerMixin):
         for child in node.children:
             self._safe_visit(child)
         implicit_return = node.type == ASTType.MAIN_DECLARATION or (self._class_stack and node.value.name == "new")
+        implicit_return = implicit_return or "generator_element" in node.metadata
         if return_type != NONE and not implicit_return and not self._block_guarantees_return(node.children):
             self._raise_error(f"Function '{node.value.name}' must return {return_type} on all paths", node)
         inferred = self._inferred_effects.pop()
+        self._leave_generator_body(node, inferred)  # type: ignore[attr-defined]
         self._apply_inferred_effects(node, previous_scope, inferred, tuple(default_effects))
         self._function_return_types.pop()
         if self._class_stack and node.value.name == "new":

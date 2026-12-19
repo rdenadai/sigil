@@ -188,15 +188,6 @@ def test_effect_handler_resume_and_abort(parse: Callable[[str], dict[str, Any]])
     assert [clause.children[-1].children[0].value for clause in clauses] == ["fallback", "error"]
 
 
-@future("docs/examples/04-expert/21b-generators.sl: yield and yield from")
-def test_generator_yield_and_delegation(parse: Callable[[str], dict[str, Any]]) -> None:
-    ast = parse(
-        "fn counter(start: int32) -> Iterator[int32]:\n    yield start\n    yield from [start + 1, start + 2]\n"
-    )
-    assert find_first(ast, "YieldStatement") is not None
-    delegation = find_first(ast, "YieldFromStatement")
-    assert delegation is not None
-    assert delegation.children[0].type == ASTType.LIST_LITERAL
 
 
 @future("docs/examples/04-expert/22-regions-and-defer.sl: region allocation and cleanup")

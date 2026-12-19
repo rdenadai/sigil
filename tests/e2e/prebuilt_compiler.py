@@ -47,6 +47,9 @@ if __name__ == "__main__":
     main.async_runtime_inputs = lambda: [
         str((objects / Path(source).name).with_suffix(".o")) for source in main.ASYNC_RUNTIME_SOURCES
     ]
+    main.generator_runtime_inputs = lambda: [
+        str((objects / Path(source).name).with_suffix(".o")) for source in main.GENERATOR_RUNTIME_SOURCES
+    ]
     gc.freeze()
     for request in sys.stdin:
         child = os.fork()

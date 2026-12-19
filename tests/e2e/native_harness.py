@@ -17,11 +17,18 @@ from src.cli.toolchain import libuv_flags
 from src.main import (
     ASYNC_RUNTIME_SOURCES,
     EVENT_LOOP_SOURCES,
+    GENERATOR_RUNTIME_SOURCES,
     RUNTIME_SOURCES,
     async_runtime_inputs,
     event_loop_inputs,
+    generator_runtime_inputs,
     runtime_inputs,
 )
+
+# Async Tasks and generators share the fiber runtime: build and link each source once.
+NATIVE_RUNTIME_SOURCES = tuple(dict.fromkeys((*RUNTIME_SOURCES, *GENERATOR_RUNTIME_SOURCES)))
+# The Task executor objects an async program adds to them.
+TASK_RUNTIME_SOURCES = tuple(source for source in ASYNC_RUNTIME_SOURCES if source not in NATIVE_RUNTIME_SOURCES)
 
 
 ROOT = Path(__file__).parents[2]
@@ -61,9 +68,9 @@ def _runtime_objects(*flags: str) -> Path:
     """
     directory = Path(tempfile.mkdtemp(prefix="sigil-runtime-"))
     atexit.register(shutil.rmtree, directory, ignore_errors=True)
-    subprocess.run(["cc", *flags, "-c", *runtime_inputs()], cwd=directory, check=True, timeout=120)
-    # Async programs also link the Task runtime; its objects keep their base names.
-    subprocess.run(["cc", *flags, "-c", *async_runtime_inputs()], cwd=directory, check=True, timeout=120)
+    # Generators and async programs also link fiber objects; they keep their base names.
+    sources = list(dict.fromkeys([*runtime_inputs(), *generator_runtime_inputs(), *async_runtime_inputs()]))
+    subprocess.run(["cc", *flags, "-c", *sources], cwd=directory, check=True, timeout=120)
     return directory
 
 
@@ -100,7 +107,7 @@ def _async_link_inputs(program: Path, *flags: str) -> list[str]:
     if "@sigil_task_" not in ir_text:
         return []
     runtime = _runtime_objects(*flags)
-    objects = [str((runtime / Path(source).name).with_suffix(".o")) for source in ASYNC_RUNTIME_SOURCES]
+    objects = [str((runtime / Path(source).name).with_suffix(".o")) for source in TASK_RUNTIME_SOURCES]
     if "@sigil_task_run_main" not in ir_text:
         return objects
     _, libuv = libuv_flags("cc")
@@ -234,7 +241,7 @@ def asan_binary(tmp_path: Path, program_ll: Path) -> Path:
             "cc",
             *ASAN_FLAGS,
             str(instrumented_object),
-            *(str((runtime / source).with_suffix(".o")) for source in RUNTIME_SOURCES),
+            *(str((runtime / Path(source).name).with_suffix(".o")) for source in NATIVE_RUNTIME_SOURCES),
             *_async_link_inputs(program_ll, *ASAN_FLAGS),
             "-no-pie",
             "-lm",

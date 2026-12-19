@@ -137,6 +137,9 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
         self._collecting_initializer_effects = False
         self._in_finally = False
         self._finally_catch_depth = 0
+        # Per function or lambda body: its generator element type, None, or a lambda marker.
+        self._yield_contexts: list[Any] = []
+        self._uses_generators = False
         # One entry per function, lambda, or test body: True while it is async.
         self._async_contexts: list[bool] = []
         # Handle expressions around the current point of the innermost function body.
@@ -538,6 +541,7 @@ class AnalyzerBase(TypeResolutionMixin, AssignabilityMixin, ProtocolConformanceM
             scopes=self.scopes,
             diagnostics=self.diagnostics,
         )
+        result["uses_generators"] = self._uses_generators
         result["uses_async"] = self._uses_async
         return result
 

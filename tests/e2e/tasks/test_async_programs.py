@@ -350,3 +350,4 @@ def test_deep_synchronous_recursion_fits_on_a_task_stack(tmp_path: Path) -> None
         "async fn main() -> None:\n    let t = spawn(deep(5000))\n    print(await t)\n"
     )
     run_with_asan(tmp_path, source, "5000\n")
+
