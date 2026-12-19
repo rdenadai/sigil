@@ -67,13 +67,18 @@ def errors(body: str, generic: str = "values.len()") -> str:
         ("flags.sort()", "list.sort does not support element type bool"),
         ("entries.sort()", "list.sort does not support element type Entry"),
         ("nested.sort()", "list.sort does not support element type list"),
-        ("entries.contains(entries.get(0))", "list.contains does not support element type Entry"),
         ("nested.contains([1])", "list.contains does not support element type list"),
         ("numbers.missing()", "Unknown collection member 'missing'"),
     ],
 )
 def test_invalid_list_calls_are_rejected(body: str, message: str) -> None:
     assert message in errors(body)
+
+
+@pytest.mark.parametrize("body", ["entries.contains(Entry { count: 1 })", "any_order(entries)"])
+def test_list_contains_accepts_record_elements(body: str) -> None:
+    # Coverage program: docs/examples/02-intermediate/08e-list-methods.sl
+    analyze(body, generic="values.contains(values.get(0))")
 
 
 @pytest.mark.parametrize(
