@@ -73,3 +73,19 @@ fn work() -> int64 & {Log}:
     return 0
 """
         )
+
+
+def test_effectful_method_at_the_end_of_a_field_chain_lowers_its_caller() -> None:
+    ir_text = _generate(
+        COUNTER
+        + """
+class Shelf:
+    pub counter: Counter[string] = Counter[string]()
+
+fn work(s: Shelf) -> int64 & {Log}:
+    s.counter.push('a')
+    return 0
+"""
+    )
+
+    assert "sigil__work.effect." in ir_text

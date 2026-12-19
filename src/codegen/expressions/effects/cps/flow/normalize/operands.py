@@ -55,7 +55,7 @@ class OperandCPSCodegenMixin(StatementCPSCodegenMixin):
             index for index, argument in enumerate(call.children) if not self._handle_computation_is_pure(argument)
         ]
         if not impure:
-            return None
+            return self._cps_stage_field_receiver(chain, call, position)
         stages, arguments = [], []
         for index, argument in enumerate(call.children):
             if index > impure[-1] or argument.type in {ASTType.INTEGER_LITERAL, ASTType.BOOLEAN_LITERAL}:
@@ -104,6 +104,46 @@ class OperandCPSCodegenMixin(StatementCPSCodegenMixin):
             self._synthetic_node_types[self._keep_synthetic_node(node)] = self._node_semantic_type(source)
             self._analysis["node_types"][self._keep_synthetic_node(node)] = self._node_semantic_type(source)
         return [*stages, rebuilt]
+
+    def _cps_stage_field_receiver(self, chain, call, position):
+        """Bind the field chain an effectful method call ends, such as `shelf.bag.add('x')`, to a local first.
+
+        The lowering resolves an effectful method on a local receiver; the field reads run before the call, as
+        they do without effects.
+        """
+        receiver_type = call.metadata.get("receiver_type")
+        if (
+            len(chain) < 2
+            or receiver_type is None
+            or any(
+                key in access.metadata
+                for access in chain
+                for key in ("junction_receiver_expression", "module_value_access", "module_member_call")
+            )
+            or not self._analyzed_member_effects(chain[-1])
+        ):
+            return None
+        if self._type_substitutions:
+            receiver_type = self._substitute_type(receiver_type, self._type_substitutions)
+        last = chain[-1]
+        metadata = {
+            key: value for key, value in last.metadata.items() if key not in {"receiver_type", "receiver_symbol"}
+        }
+        prefix = ASTNode(last.type, last.value, [], last.token, metadata)
+        typed = [prefix]
+        for access in reversed(chain[:-1]):
+            prefix = ASTNode(access.type, access.value, [prefix], access.token, dict(access.metadata))
+            typed.append(prefix)
+        name = f".sigil.effect.receiver.{position}"
+        binding = ASTNode(ASTType.VARIABLE_DECLARATION, ASTDeclaration(name, None), [prefix], prefix.token)
+        typed.append(binding)
+        for node in typed:
+            self._synthetic_node_types[self._keep_synthetic_node(node)] = receiver_type
+            self._analysis["node_types"][self._keep_synthetic_node(node)] = receiver_type
+        member = ASTNode(ASTType.CLASS_MEMBER_ACCESS, name, [call], chain[0].token)
+        self._synthetic_node_types[self._keep_synthetic_node(member)] = self._node_semantic_type(chain[0])
+        self._analysis["node_types"][self._keep_synthetic_node(member)] = self._node_semantic_type(chain[0])
+        return [binding, member]
 
     def _cps_stage_receiver(self, receiver, position):
         """Bind the receiver expression of a member chain to the local the rebuilt chain reads."""

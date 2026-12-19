@@ -134,3 +134,41 @@ fn main() -> None:
 """,
         "[N]\n",
     )
+
+
+def test_effectful_method_at_the_end_of_a_field_chain_runs(tmp_path: Path) -> None:
+    run_with_asan(
+        tmp_path,
+        """effect Name:
+    fn get() -> string:
+        ...
+
+class Bag:
+    pub items: list[string] = []
+    pub fn add(self, v: string) -> None & {Name}:
+        self.items.append(`{v}:{perform Name.get()}`)
+
+class Shelf:
+    pub bag: Bag = Bag()
+
+class Room:
+    pub shelf: Shelf = Shelf()
+
+fn work(r: Room) -> int64 & {Name}:
+    r.shelf.bag.add('x')
+    for i in 0..2:
+        r.shelf.bag.add(`l{i}`)
+    return len(r.shelf.bag.items)
+
+fn main() -> None:
+    let r = Room()
+    let k: int32 = 0
+    let n: int64 = handle work(r):
+        effect Name.get():
+            k += 1
+            return resume `n{k}`
+    print(n)
+    print(r.shelf.bag.items)
+""",
+        "3\n[x:n1, l0:n2, l1:n3]\n",
+    )
