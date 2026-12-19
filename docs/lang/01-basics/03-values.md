@@ -35,7 +35,10 @@ lose information. See
   be inferred. A binding annotated `None`, such as `let done: None = print(1)`,
   holds the `None` value itself. Tuples, globals, and closures can hold it too.
   `let done = print(1)` infers the same `None` type; only a bare `None` literal
-  starts an `Option`.
+  starts an `Option`. This is a behavior change: `let v = nothing()` followed
+  by `v := 5` was accepted before, because `v` was an `Option`. It is now
+  rejected, because `v` has type `None`. Write `let v: Option[int32] = None`
+  for a value that is filled in later.
 - A number widens without a cast where a wider type is declared, such as an
   `int32` variable assigned to an `int64` or `float64` binding. Use an explicit
   [cast](09-casts.md) for every narrower conversion.
