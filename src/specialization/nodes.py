@@ -18,10 +18,11 @@ def walk_nodes(value: object):
                 expanded = current.metadata.get("expanded_expression")
                 if isinstance(expanded, ASTNode):
                     pending.append(expanded)
-            for key in ("junction_receiver_expression", "assert_pattern"):
-                receiver = current.metadata.get(key)
-                if isinstance(receiver, ASTNode):
-                    pending.append(receiver)
+            receiver = current.metadata.get("junction_receiver_expression")
+            if isinstance(receiver, ASTNode):
+                pending.append(receiver)
+            if "assert_pattern" in current.metadata:  # a membership test, not a call: this runs for every node
+                pending.append(current.metadata["assert_pattern"])
             pending.extend(reversed(current.children))
             if current.type in {ASTType.MATCH_EXPRESSION, ASTType.MATCH_STATEMENT} and isinstance(
                 current.value, ASTNode
@@ -43,10 +44,12 @@ def _walk_ast_nodes(ast: dict[str, Any]):
         if isinstance(node.value, ASTNode):
             pending.append(node.value)
         pending.extend(child for child in node.children if isinstance(child, ASTNode))
-        for key in ("junction_receiver_expression", "junction_callable_receiver_expression", "assert_pattern"):
+        for key in ("junction_receiver_expression", "junction_callable_receiver_expression"):
             receiver = node.metadata.get(key)
             if isinstance(receiver, ASTNode):
                 pending.append(receiver)
+        if "assert_pattern" in node.metadata:
+            pending.append(node.metadata["assert_pattern"])
         if node.type == ASTType.CUSTOM_NUMERIC_LITERAL:
             expanded = node.metadata.get("expanded_expression")
             if isinstance(expanded, ASTNode):
