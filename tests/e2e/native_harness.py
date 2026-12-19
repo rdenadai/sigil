@@ -222,15 +222,25 @@ def asan_binary(tmp_path: Path, program_ll: Path) -> Path:
     return output
 
 
-def run_with_asan(tmp_path: Path, source: str, expected: str, *, input_data: str | None = None) -> None:
+def run_with_asan(
+    tmp_path: Path,
+    source: str,
+    expected: str,
+    *,
+    input_data: str | None = None,
+    exit_code: int = 0,
+    optimize: bool = False,
+) -> None:
+    """Run a program natively, then instrumented with ASan; `optimize` instruments the -O3 IR."""
     require_asan()
-    result = run_program(tmp_path, source, capture_native_output=True, input_data=input_data)
+    result = run_program(tmp_path, source, capture_native_output=True, input_data=input_data, optimize=optimize)
     assert (tmp_path / "build/program.o").is_file(), result.stderr
-    assert result.returncode == 0, result.stderr
+    assert result.returncode == exit_code, result.stderr
     assert result.stdout == expected, (result.stdout, expected)
 
+    program_ll = tmp_path / "build" / ("program_opt.ll" if optimize else "program.ll")
     checked = subprocess.run(
-        [str(asan_binary(tmp_path, tmp_path / "build/program.ll"))],
+        [str(asan_binary(tmp_path, program_ll))],
         cwd=ROOT,
         env={**os.environ, "ASAN_OPTIONS": "detect_leaks=1:halt_on_error=1"},
         input=input_data if input_data is not None else "",
@@ -239,7 +249,7 @@ def run_with_asan(tmp_path: Path, source: str, expected: str, *, input_data: str
         check=False,
         timeout=30,
     )
-    assert checked.returncode == 0, checked.stderr
+    assert checked.returncode == exit_code, checked.stderr
     assert checked.stdout == expected, (checked.stdout, expected)
     _record_asan_run()
 

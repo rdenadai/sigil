@@ -329,3 +329,49 @@ def test_a_synchronous_main_uses_tasks_without_libuv(tmp_path: Path) -> None:
     linked = subprocess.run(["ldd", str(tmp_path / "build/program")], capture_output=True, text=True, check=False)
     assert linked.returncode == 0, linked.stderr
     assert "libuv" not in linked.stdout
+
+
+def test_a_cancelled_main_unwinds_without_leaks(tmp_path: Path) -> None:
+    source = TICK + (
+        "async fn victim() -> string:\n    await tick()\n    await tick()\n    return `v{1}`\n\n"
+        "async fn bystander(name: string) -> string:\n"
+        "    try:\n        for i in 0..10:\n            await tick()\n        return name\n"
+        "    finally:\n        print(`bystander {name} finally`)\n\n"
+        "async fn killer(target: Task[string]) -> None:\n    cancel(target)\n\n"
+        "async fn main() -> int32:\n"
+        "    let items: list[string] = [`held{1}`, `x{2}`]\n"
+        "    let b = spawn(bystander(`b{1}`))\n"
+        "    let v = spawn(victim())\n"
+        "    let _ = spawn(killer(v))\n"
+        "    try:\n        print(await v)\n        return 0\n"
+        "    finally:\n        print(`main finally {len(items)}`)\n"
+    )
+    run_with_asan(tmp_path, source, "main finally 2\nbystander b1 finally\n", exit_code=1)
+
+
+def test_an_async_program_is_clean_under_asan_at_o3(tmp_path: Path) -> None:
+    source = TICK + (
+        "record Point:\n    x: int32\n    label: string\n\n"
+        "async fn point(label: string) -> Point:\n    await tick()\n    return Point { x: 1, label: label }\n\n"
+        "async fn worker(name: string) -> string:\n"
+        "    let held: list[string] = [name, `{name}!`]\n"
+        "    try:\n        await tick()\n        await tick()\n        return `{name} {len(held)}`\n"
+        "    finally:\n        print(`cleanup {name}`)\n\n"
+        "async fn main() -> None:\n"
+        "    let a = spawn(worker('a'))\n"
+        "    let b = spawn(worker('b'))\n"
+        "    await tick()\n"
+        "    cancel(b)\n"
+        "    print(await a)\n"
+        "    print((await point('p')).label)\n"
+    )
+    run_with_asan(tmp_path, source, "cleanup b\ncleanup a\na 2\np\n", optimize=True)
+
+
+def test_deep_synchronous_recursion_fits_on_a_task_stack(tmp_path: Path) -> None:
+    source = (
+        "fn depth(n: int32) -> int32:\n    if n == 0:\n        return 0\n    return 1 + depth(n - 1)\n\n"
+        "async fn deep(n: int32) -> int32:\n    return depth(n)\n\n"
+        "async fn main() -> None:\n    let t = spawn(deep(5000))\n    print(await t)\n"
+    )
+    run_with_asan(tmp_path, source, "5000\n")
