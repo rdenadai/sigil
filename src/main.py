@@ -200,7 +200,7 @@ def link_program(
     """Link a program object with the C runtime; print the problem and return False when the runtime is not ready.
 
     `async_runtime` adds the fiber and Task executor sources; `event_loop` also adds the libuv wait backend and
-    libuv; `files` adds the natives of std.fs; `generators` adds the generator runtime. Other programs link as
+    libuv; `files`, like `event_loop`, adds the natives of std.fs; `generators` adds the generator runtime. Other programs link as
     before.
     """
     from src.runtime_build import cached_runtime_inputs
@@ -232,7 +232,8 @@ def _runtime_sources(
     if event_loop:
         cflags, libuv = libuv_flags(compiler)
         inputs += event_loop_inputs()
-    if files:
+    # The async natives of std.io share the errors and the copying of files.
+    if files or event_loop:
         inputs += file_runtime_inputs()
     if generators:
         inputs += generator_runtime_inputs()

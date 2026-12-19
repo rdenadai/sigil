@@ -75,7 +75,7 @@ def test_async_code_cannot_use_files(tmp_path: Path, body: str) -> None:
         analyze(tmp_path, source)
     [error] = caught.value.exceptions
     assert "Blocking call in async fn" in str(error)
-    assert "std.fs is synchronous only" in error.help
+    assert "Await io.read_line(), io.read_file() or io.write_file()" in error.help
 
 
 def test_a_native_result_comes_back_through_a_pointer_outside_loops(tmp_path: Path) -> None:

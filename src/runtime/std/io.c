@@ -1,11 +1,14 @@
 #define _DEFAULT_SOURCE
+#include "../lists_internal.h"
 #include "../tasks/tasks.h"
-#include "results.h"
+#include "files.h"
 
 #include <errno.h>
+#include <fcntl.h>
 #include <poll.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <uv.h>
 
@@ -260,4 +263,166 @@ static void release_line_result(void *value) {
 sigil_task *sigil_io_read_line(void) {
     return sigil_task_new_native(start_read_line, cancel_read_line, allocate(sizeof(line_reader)), free,
                                  release_line_result);
+}
+
+/* read_file and write_file
+ *
+ * A libuv worker opens the file and moves the bytes. It sees only copies, never a
+ * Sigil value. Opening must not wait, since a worker that waits for the other end
+ * of a pipe would hold the program forever, so it opens without blocking and then
+ * accepts nothing but a regular file. */
+
+/* Result[list[byte], IoError] */
+typedef struct {
+    uint8_t ok;
+    sigil_list *bytes;
+    std_error error;
+} bytes_result;
+
+typedef struct {
+    sigil_task *task; /* NULL once cancelled */
+    sigil_string *path;
+    sigil_list *data;               /* NULL for read_file */
+    const sigil_type_ops *byte_ops; /* NULL for write_file */
+    uint8_t busy;                   /* the worker or its callback will still use the fields below */
+    uv_work_t work;
+    char *name;
+    sigil_file_contents contents;
+    int error;
+    atomic_bool stop;
+} transfer;
+
+static void free_transfer(transfer *file) {
+    free(file->name);
+    free(file->contents.bytes);
+    free(file);
+}
+
+static void release_transfer(void *env) {
+    transfer *file = env;
+    sigil_string_release(file->path);
+    sigil_list_release(file->data);
+    if (!file->busy) free_transfer(file);
+}
+
+static int open_regular(const char *name, int flags, int *descriptor) {
+    do {
+        *descriptor = open(name, flags | O_NONBLOCK | O_NOCTTY | O_CLOEXEC, 0666);
+    } while (*descriptor < 0 && errno == EINTR);
+    /* The answers for a pipe that nobody reads, and for a socket. */
+    if (*descriptor < 0) return errno == ENXIO || errno == EOPNOTSUPP ? EINVAL : errno;
+    struct stat details;
+    if (fstat(*descriptor, &details) != 0) return errno;
+    if (!S_ISREG(details.st_mode)) return S_ISDIR(details.st_mode) ? EISDIR : EINVAL;
+    int status = fcntl(*descriptor, F_GETFL);
+    return status < 0 || fcntl(*descriptor, F_SETFL, status & ~O_NONBLOCK) != 0 ? errno : 0;
+}
+
+static void run_transfer(uv_work_t *work) {
+    transfer *file = work->data;
+    uint8_t reads = file->byte_ops != NULL;
+    int descriptor;
+    /* Empty the file only once it is known to be one. */
+    int error = open_regular(file->name, reads ? O_RDONLY : O_WRONLY | O_CREAT, &descriptor);
+    if (error == 0 && reads) error = sigil_file_read_rest(descriptor, &file->stop, &file->contents);
+    if (error == 0 && !reads) {
+        error = ftruncate(descriptor, 0) != 0
+            ? errno
+            : sigil_file_write_all(descriptor, &file->stop, file->contents.bytes, file->contents.length);
+    }
+    /* Some file systems report a full disk only here. After EINTR the descriptor is closed too. */
+    if (descriptor >= 0 && close(descriptor) != 0 && error == 0 && errno != EINTR) error = errno;
+    file->error = error;
+}
+
+static void complete_transfer(transfer *file) {
+    if (file->byte_ops != NULL) {
+        bytes_result *result = allocate(sizeof(*result));
+        result->ok = file->error == 0;
+        if (result->ok) {
+            result->bytes = sigil_list_new(file->byte_ops, file->contents.bytes, file->contents.length);
+            if (result->bytes == NULL) sigil_abort_oom();
+        } else {
+            result->error = sigil_file_system_error(file->error, "read_file", file->path);
+        }
+        sigil_task_complete(file->task, result);
+    } else {
+        none_result *result = allocate(sizeof(*result));
+        result->ok = file->error == 0;
+        if (!result->ok) result->error = sigil_file_system_error(file->error, "write_file", file->path);
+        sigil_task_complete(file->task, result);
+    }
+}
+
+static void transferred(uv_work_t *work, int status) {
+    (void)status; /* only a cancelled transfer has one */
+    transfer *file = work->data;
+    file->busy = 0;
+    if (file->task == NULL) {
+        free_transfer(file);
+    } else {
+        complete_transfer(file);
+    }
+}
+
+static void start_transfer(sigil_task *task, void *env) {
+    transfer *file = env;
+    file->task = task;
+    size_t length = (size_t)sigil_string_byte_length(file->path);
+    const uint8_t *path = sigil_string_bytes(file->path);
+    if (length == 0 || memchr(path, '\0', length) != NULL) {
+        file->error = EINVAL;
+        complete_transfer(file);
+        return;
+    }
+    file->name = allocate(length + 1);
+    memcpy(file->name, path, length);
+    if (file->data != NULL && file->data->length > 0) {
+        file->contents.length = (size_t)file->data->length;
+        file->contents.bytes = malloc(file->contents.length);
+        if (file->contents.bytes == NULL) sigil_abort_oom();
+        memcpy(file->contents.bytes, file->data->data, file->contents.length);
+    }
+    file->work.data = file;
+    file->busy = 1;
+    if (uv_queue_work(sigil_uv_loop(), &file->work, run_transfer, transferred) != 0) abort();
+}
+
+static void stop_transfer(void *env) {
+    transfer *file = env;
+    file->task = NULL;
+    /* A worker that has begun stops at its next step. Its callback runs in either case. */
+    atomic_store_explicit(&file->stop, 1, memory_order_relaxed);
+    uv_cancel((uv_req_t *)&file->work);
+}
+
+static void release_bytes_result(void *value) {
+    bytes_result *result = value;
+    sigil_list_release(result->bytes);
+    release_error(&result->error);
+    free(result);
+}
+
+static transfer *new_transfer(const sigil_string *path) {
+    transfer *file = allocate(sizeof(*file));
+    file->path = (sigil_string *)path;
+    sigil_string_retain(file->path);
+    return file;
+}
+
+sigil_task *sigil_io_read_file(const sigil_string *path, const sigil_type_ops *byte_ops) {
+    transfer *file = new_transfer(path);
+    file->byte_ops = byte_ops;
+    return sigil_task_new_native(start_transfer, stop_transfer, file, release_transfer, release_bytes_result);
+}
+
+sigil_task *sigil_io_write_file(const sigil_string *path, sigil_list *data) {
+    transfer *file = new_transfer(path);
+    file->data = data;
+    sigil_list_retain(data);
+    sigil_task *task =
+        sigil_task_new_native(start_transfer, stop_transfer, file, release_transfer, release_none_result);
+    /* Later changes to `data` must not reach the copy. */
+    sigil_task_set_eager(task);
+    return task;
 }
