@@ -2,12 +2,7 @@
 
 from __future__ import annotations
 
-import errno
-import os
 import re
-import stat
-import tempfile
-from pathlib import Path
 
 from src.lexer import Lexer
 from src.linter.rules import UNUSED_IMPORT, LintDiagnostic
@@ -105,21 +100,3 @@ def _from_imports(source: str) -> dict[int, list[str]] | None:
         for node in parser.ast["body"]
         if isinstance(node, ASTNode) and node.type == ASTType.IMPORT_STATEMENT and node.children
     }
-
-
-def write_atomically(path: Path, text: str) -> None:
-    """Write `text` to a new file next to `path`, sync it, keep the mode, and rename it over `path`."""
-    if not os.access(path, os.W_OK):
-        # The rename would succeed in a writable folder; a read-only file says not to change it.
-        raise PermissionError(errno.EACCES, "Permission denied")
-    descriptor, temporary = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
-    try:
-        with os.fdopen(descriptor, "wb") as file:
-            file.write(text.encode("utf-8"))
-            file.flush()
-            os.fsync(file.fileno())
-        os.chmod(temporary, stat.S_IMODE(os.stat(path).st_mode))
-        os.replace(temporary, path)
-    except BaseException:
-        Path(temporary).unlink(missing_ok=True)
-        raise
