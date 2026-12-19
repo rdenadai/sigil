@@ -55,6 +55,8 @@ static struct {
     sigil_task_scope root;
     /* Started native operations: the backend will wake their Tasks. */
     uint64_t native_pending;
+    /* Cancelled Tasks in the ready queue. */
+    uint64_t cancelled_ready;
     void (*poll)(uint8_t block);
     void (*shutdown)(void);
 } executor;
@@ -129,6 +131,7 @@ uint8_t sigil_task_status(const sigil_task *task) {
 
 static void make_ready(sigil_task *task) {
     task->state = SIGIL_TASK_READY;
+    if (task->cancel_requested) ++executor.cancelled_ready;
     task->ready_next = NULL;
     if (executor.ready_tail == NULL) {
         executor.ready_head = task;
@@ -221,6 +224,7 @@ static void task_entry(void *argument) {
 }
 
 static void run(sigil_task *task) {
+    if (task->cancel_requested) --executor.cancelled_ready;
     if (task->start != NULL) {
         if (task->cancel_requested) {
             finish(task, SIGIL_TASK_CANCELLED);
@@ -299,6 +303,7 @@ void sigil_task_cancel(sigil_task *task) {
         return;
     }
     task->cancel_requested = 1;
+    if (task->state == SIGIL_TASK_READY) ++executor.cancelled_ready;
     if (task->state != SIGIL_TASK_WAITING) return; /* delivered when it next suspends or resumes */
     if (task->start != NULL) {
         --executor.native_pending;
@@ -397,6 +402,9 @@ uint8_t sigil_task_run_main(sigil_task *main, void **result) {
             continue;
         }
         if (executor.root.live == 0) break;
+        /* Unwinding stops the native waits a cancelled Task started. Polling first could hand them
+         * something, such as an input line, that nobody would receive. */
+        if (executor.cancelled_ready > 0) continue;
         if (executor.native_pending > 0) {
             if (executor.poll == NULL) die("native task without a wait backend");
             executor.poll(executor.ready_head == NULL);

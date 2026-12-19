@@ -237,6 +237,8 @@ static void update_request(void) {
         if (input.wake == NULL) {
             input.wake = allocate(sizeof(*input.wake));
             if (uv_async_init(sigil_uv_loop(), input.wake, input_arrived) != 0) abort();
+            /* A read that a cancelled reader left behind may have returned with nobody to wake. */
+            if (input.state == ARRIVED) uv_async_send(input.wake);
         }
         if (input.state == IDLE) {
             input.state = REQUESTED;

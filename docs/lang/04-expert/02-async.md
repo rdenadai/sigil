@@ -71,7 +71,9 @@ Both countdowns wait at once, so the program takes 300 ms, not 500.
 and `io.sleep(0)` lets the other ready Tasks run first. Tasks that call
 `io.read_line` at the same time get one line each, in order. `cancel` stops a
 wait, and an input line that a cancelled Task was waiting for goes to the next
-reader. Use either `input()` or `io.read_line()` in a program, not both.
+reader. A line that `io.read_line` had already delivered when the Task was
+cancelled is lost with it. Use either `input()` or `io.read_line()` in a
+program, not both.
 
 `io.encode_utf8(text)` returns the bytes of a string as `list[byte]`, and
 `io.decode_utf8(data)` turns bytes into a string, with `U+FFFD` in place of

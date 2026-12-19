@@ -4,6 +4,7 @@ Coverage program: docs/examples/04-expert/21-async-await.sl.
 """
 
 import os
+import resource
 import subprocess
 import time
 from pathlib import Path
@@ -232,13 +233,17 @@ def test_read_line_waits_on_a_nonblocking_descriptor(tmp_path: Path) -> None:
     for binary in binaries(tmp_path, source):
         read_end, write_end = os.pipe()
         os.set_blocking(read_end, False)
+        before = resource.getrusage(resource.RUSAGE_CHILDREN)
         with subprocess.Popen([binary], stdin=read_end, stdout=subprocess.PIPE) as process:
             os.close(read_end)
-            time.sleep(0.2)
+            time.sleep(1)
             os.write(write_end, b"late\n")
             os.close(write_end)
             output, _ = process.communicate(timeout=30)
         assert (process.returncode, output) == (0, b"only: late 4 2\n")
+        after = resource.getrusage(resource.RUSAGE_CHILDREN)
+        # Retrying the read in a loop would use the whole second.
+        assert after.ru_utime + after.ru_stime - before.ru_utime - before.ru_stime < 0.5
 
 
 def test_a_failed_read_is_an_error_for_one_reader(tmp_path: Path) -> None:
