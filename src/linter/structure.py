@@ -63,7 +63,7 @@ def _unreachable(sequence: list[Any], source_lines: list[str]) -> list[LintDiagn
         following = sequence[index + 1]
         if not isinstance(following, ASTNode) or following.type in CLAUSE_TYPES:
             return []
-        line = _first_line(following)
+        line, _ = _start(following)
         if line is None:
             return []
         text = source_lines[line - 1] if line <= len(source_lines) else ""
@@ -82,9 +82,14 @@ def _unreachable(sequence: list[Any], source_lines: list[str]) -> list[LintDiagn
     return []
 
 
-def _first_line(node: ASTNode) -> int | None:
-    lines = [current.token.line for current in _nodes(node) if current.token is not None and current.token.line]
-    return min(lines, default=None)
+def _start(node: ASTNode) -> tuple[int | None, int | None]:
+    """The position of the first token of a node; a node's own token is not always its first one."""
+    positions = [
+        (current.token.line, current.token.column or 1)
+        for current in _nodes(node)
+        if current.token is not None and current.token.line
+    ]
+    return min(positions, default=(None, None))
 
 
 def _nodes(node: ASTNode) -> Iterator[ASTNode]:
@@ -109,13 +114,13 @@ def _duplicate_arms(match: ASTNode) -> list[LintDiagnostic]:
         alternatives = [_shape(alternative) for alternative in _alternatives(pattern)]
         earlier = [covered[shape] for shape in alternatives if shape in covered]
         if alternatives and len(earlier) == len(alternatives) and CATCH_ALL not in alternatives:
-            token = pattern.token if isinstance(pattern, ASTNode) else None
+            line, column = _start(pattern)
             findings.append(
                 LintDiagnostic(
                     "match arm duplicates an earlier arm and can never match",
                     DUPLICATE_MATCH_ARM,
-                    token.line if token else None,
-                    token.column if token else None,
+                    line,
+                    column,
                     note=f"the arm on line {earlier[0]} matches the same values first" if earlier[0] else None,
                 )
             )

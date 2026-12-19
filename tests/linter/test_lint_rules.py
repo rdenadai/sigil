@@ -230,6 +230,22 @@ def test_duplicate_match_arms(tmp_path: Path) -> None:
     assert lint(tmp_path, source) == [("duplicate-match-arm", 4), ("duplicate-match-arm", 13)]
 
 
+def test_duplicate_arm_points_at_the_start_of_its_pattern(tmp_path: Path) -> None:
+    path = tmp_path / "main.sl"
+    source = (
+        "fn pick(value: int32) -> int32:\n"
+        "    return match value:\n"
+        "        0..=5 => 1\n"
+        "        0..=5 if value > 2 => 2\n"
+        "        _ => 0\n\n"
+        "fn main() -> None:\n"
+        "    print(pick(1))\n"
+    )
+    path.write_text(source)
+    [finding] = lint_source(source, "main.sl", path, LintConfig())
+    assert (finding.line, finding.column, finding.note) == (4, 9, "the arm on line 3 matches the same values first")  # type: ignore[attr-defined]
+
+
 def test_a_file_that_does_not_compile_gets_no_lint_findings(tmp_path: Path) -> None:
     path = tmp_path / "main.sl"
     source = "fn main() -> None:\n    let unused = missing\n"
