@@ -218,3 +218,15 @@ def test_assert_matches_pattern_cannot_perform_an_effect(pattern: str) -> None:
         """
     )
     assert any("An assert_matches pattern cannot perform an effect" in item for item in found)
+
+
+@pytest.mark.parametrize("stage", ["assert_matches(_, Ok(_))", "assert_matches"])
+def test_assert_matches_cannot_be_a_pipe_stage(stage: str) -> None:
+    found = errors(
+        f"""
+        fn main():
+            let value: Result[int32, string] = Ok(1)
+            value |> {stage}
+        """
+    )
+    assert any("assert_matches cannot be a pipe stage" in item for item in found)
