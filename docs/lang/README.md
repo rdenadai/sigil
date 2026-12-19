@@ -43,6 +43,9 @@ extension. `sigilc <file.sl> --run` and
 `python -m src.main` still work; see the root README for every flag, link
 flags, and `sigil.toml` projects.
 
+`sigil fmt` rewrites files in the one canonical style; see
+[Formatting Source Code](formatting.md).
+
 `sigil lint` reports unused names, unreachable code, shadowed variables, and
 duplicate `match` arms; see [Linting Source Code](linting.md).
 

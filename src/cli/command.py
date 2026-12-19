@@ -21,7 +21,7 @@ from tempfile import mkdtemp
 
 from src.cli.toolchain import add_link_arguments, link_options
 
-COMMANDS = ("run", "build", "check", "test", "lint")
+COMMANDS = ("run", "build", "check", "test", "fmt", "lint")
 
 
 def _add_build_options(parser: ArgumentParser) -> None:
@@ -31,7 +31,7 @@ def _add_build_options(parser: ArgumentParser) -> None:
 
 
 def _parser() -> ArgumentParser:
-    parser = ArgumentParser(prog="sigil", description="Compile, run, check, and test Sigil programs.")
+    parser = ArgumentParser(prog="sigil", description="Compile, run, check, test, format, and lint Sigil programs.")
     commands = parser.add_subparsers(dest="command", metavar="<command>", required=True)
 
     run = commands.add_parser("run", help="Compile a file and run it")
@@ -55,6 +55,14 @@ def _parser() -> ArgumentParser:
     test.add_argument("--no-capture", action="store_true", help="Show the output of passing tests")
     test.add_argument("file", type=Path, help="Test file or directory")
 
+    fmt = commands.add_parser("fmt", help="Format source files in place")
+    mode = fmt.add_mutually_exclusive_group()
+    mode.add_argument("--check", action="store_true", help="List the files that would change; write nothing")
+    mode.add_argument("--diff", action="store_true", help="Print the changes as a unified diff; write nothing")
+    mode.add_argument("--stdin", action="store_true", help="Format standard input to standard output")
+    fmt.add_argument("--format", choices=["text", "json"], default="text", help="Error output format with --stdin")
+    fmt.add_argument("paths", nargs="*", type=Path, help="Files or directories (default: the current directory)")
+
     lint = commands.add_parser("lint", help="Report lint findings in files and directories")
     lint.add_argument("--format", choices=["text", "json"], default="text", help="Diagnostic output format")
     lint.add_argument("--fix", action="store_true", help="Remove unused names from `from` imports")
@@ -67,6 +75,10 @@ def main(argv: list[str] | None = None) -> int:
     if arguments and arguments[0] not in COMMANDS and (arguments[0].lower().endswith(".sl") or isfile(arguments[0])):
         arguments = ["run", *arguments]
     args = _parser().parse_args(arguments)
+    if args.command == "fmt":
+        from src.formatter.command import run_fmt
+
+        return run_fmt(args.paths, check=args.check, diff=args.diff, stdin=args.stdin, output_format=args.format)
     if args.command == "lint":
         from src.linter import run_lint
 
