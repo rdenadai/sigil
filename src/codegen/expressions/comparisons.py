@@ -65,7 +65,7 @@ def _emit_owned_operands(
         else:
             kind = _operand_type(codegen, child)
             value = codegen._emit_expression(child)
-        if isinstance(value.type, ir.VoidType):
+        if kind.name == NONE.name and isinstance(value.type, ir.VoidType):
             # A call that returns None yields no value; compare its i8 placeholder instead.
             value = ir.Constant(ir.IntType(8), 0)
         if (
