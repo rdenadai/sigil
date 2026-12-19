@@ -19,7 +19,10 @@ class ControlFlowCodegenMixin(OwnershipCodegenMixin):
         snapshot = self._cleanup_snapshot()
         self._push_for_scope_snapshot(snapshot)
         previous_locals, previous_semantic_types = self._locals.copy(), self._local_semantic_types.copy()
-        if isinstance(iterable_type, RangeType):
+        if node.metadata.get("generator_cursor"):
+            cursor = self._generator_cursor(iterable_node, iterable_type.element)  # type: ignore[attr-defined]
+            terminated = self._emit_for_iterator(iterators, cursor, node, iterable_index, function_name, is_main)
+        elif isinstance(iterable_type, RangeType):
             terminated = self._emit_for_range(iterators, iterable_node, node, iterable_index, function_name, is_main)
         elif isinstance(iterable_type, ArrayType):
             terminated = self._emit_for_array(iterators, iterable_node, node, iterable_index, function_name, is_main)
@@ -146,10 +149,11 @@ class ControlFlowCodegenMixin(OwnershipCodegenMixin):
         body_snapshot = self._cleanup_snapshot()
         if index_slot is not None:
             index_name = iterators[0].value
-            binding_slot = self._entry_alloca(ir.IntType(64), index_name)
-            self._builder.store(self._builder.load(index_slot), binding_slot)
+            index, index_type = self._iterator_loop_index(node, self._builder.load(index_slot))  # type: ignore[attr-defined]
+            binding_slot = self._entry_alloca(index.type, index_name)
+            self._builder.store(index, binding_slot)
             self._locals[index_name] = binding_slot
-            self._local_semantic_types[index_name] = INT64
+            self._local_semantic_types[index_name] = index_type
         value_name = iterators[-1].value
         value_slot = self._entry_alloca(element_llvm, value_name)
         self._builder.store(self._builder.load(output), value_slot)

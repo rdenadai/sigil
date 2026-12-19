@@ -460,6 +460,8 @@ class ClassStatementAnalyzerMixin(AnalyzerBase):
         )
         if not symbol.is_abstract:
             self._visit_function_body(method_node)
+            if "generator_element" in method_node.metadata:
+                node.metadata["generator_element"] = method_node.metadata["generator_element"]
             if (
                 function.name != "new"
                 and inherited_method is not None

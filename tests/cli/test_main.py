@@ -773,3 +773,29 @@ def test_runtime_sources_list_every_runtime_file() -> None:
     files = {path.name for path in (Path(main_module.__file__).parent / "runtime").glob("*.c")}
 
     assert set(main_module.RUNTIME_SOURCES) == files
+
+
+@pytest.mark.parametrize(
+    ("body", "linked"),
+    [
+        ("fn main() -> None:\n    print(1)\n", False),
+        (
+            "fn one() -> Iterator[int32]:\n    yield 1\n\n"
+            "fn main() -> Result[None, PipelineError]:\n    for value in one():\n        print(value)\n"
+            "    return Ok(None)\n",
+            True,
+        ),
+    ],
+)
+def test_generator_runtime_links_only_into_programs_with_generators(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, body: str, linked: bool
+) -> None:
+    # Programs from docs/examples/04-expert/21b-generators.sl need the fiber runtime.
+    calls: list[list[str]] = []
+    patch_toolchain(monkeypatch, calls)
+    monkeypatch.setattr(main_module, "generator_runtime_inputs", lambda: ["generator.o"])
+    program = tmp_path / "program.sl"
+    program.write_text(body)
+
+    assert run_main(monkeypatch, str(program), "--build-dir", str(tmp_path / "build")) == 0
+    assert ("generator.o" in calls[-1]) is linked
