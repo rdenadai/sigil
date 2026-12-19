@@ -207,7 +207,7 @@ class _Resolver:
                     ref = f"refs/tags/{ref}"
                 return self.fetcher.commit(dependency.git, ref), tag_version(dependency.tag or "")
             tags = self.fetcher.tags(dependency.git)
-        except GitError as error:
+        except (GitError, OSError) as error:
             raise self._fail(
                 f"cannot fetch package '{dependency.name}': {error}", dependency, origin, NOT_FETCHED
             ) from None
@@ -271,7 +271,7 @@ class _Resolver:
             return
         try:
             tags = self.fetcher.tags(dependency.git)
-        except GitError:
+        except (GitError, OSError):
             return
         ranges = [required.version for required in self.ranges.get(dependency.name, [])]
         common = [

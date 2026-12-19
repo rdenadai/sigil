@@ -12,6 +12,7 @@ from src import diagnostics
 from src.cli.project import find_project
 from src.module_graph import ModuleGraphError
 from src.packages.context import DependencyContext, context_for, sync
+from src.packages.lock import replace_text
 from src.packages.manifest import MANIFEST_FILE, edit_dependency, parse_manifest, toml_string
 from src.packages.model import Resolution
 
@@ -62,9 +63,8 @@ def run_package_command(args: Namespace) -> int:
             return 1
         if args.command == "tree":
             print(_tree(context, resolution), end="")
-    except ModuleGraphError as error:
-        _report(error)
-        return 1
+    except (ModuleGraphError, OSError, KeyboardInterrupt) as error:
+        return _report(error)
     return 0
 
 
@@ -74,9 +74,8 @@ def prepare(target: Path) -> int:
         context = _context(target)
         if context is not None and (context.manifest.dependencies or context.lock_path.exists()):
             sync(context)
-    except ModuleGraphError as error:
-        _report(error)
-        return 1
+    except (ModuleGraphError, OSError, KeyboardInterrupt) as error:
+        return _report(error)
     return 0
 
 
@@ -96,7 +95,7 @@ def _edit(args: Namespace) -> int:
         print(f"Error: no {MANIFEST_FILE} in this folder or above", file=sys.stderr)
         return 1
     manifest_path = project.root / MANIFEST_FILE
-    original = manifest_path.read_text(encoding="utf-8")
+    original = manifest_path.read_bytes().decode("utf-8")
     value = None if args.command == "remove" else _inline_table(args, project.root)
     try:
         edited = edit_dependency(original, args.name, value)
@@ -107,13 +106,13 @@ def _edit(args: Namespace) -> int:
     if (args.name in declared) != (value is not None):
         print(f"Error: cannot edit {MANIFEST_FILE}; edit it by hand", file=sys.stderr)
         return 1
-    manifest_path.write_text(edited, encoding="utf-8")
+    replace_text(manifest_path, edited)
     try:
         context = context_for(manifest_path, project.root, None)
         assert context is not None
         sync(context)
-    except ModuleGraphError:
-        manifest_path.write_text(original, encoding="utf-8")  # A dependency that cannot resolve is not added.
+    except BaseException:
+        replace_text(manifest_path, original)  # A dependency that cannot resolve, or an interrupted add, is undone.
         raise
     return 0
 
@@ -151,5 +150,13 @@ def _tree(context: DependencyContext, resolution: Resolution) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _report(error: ModuleGraphError) -> None:
-    sys.stderr.write(diagnostics.render_text([error], file=error.filename))
+def _report(error: BaseException) -> int:
+    """Print an error without a traceback; return the exit status."""
+    if isinstance(error, KeyboardInterrupt):
+        print("Interrupted", file=sys.stderr)
+        return 130
+    if isinstance(error, ModuleGraphError):
+        sys.stderr.write(diagnostics.render_text([error], file=error.filename))
+    else:
+        print(f"Error: {error}", file=sys.stderr)
+    return 1

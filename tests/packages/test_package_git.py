@@ -318,3 +318,44 @@ def test_smudge_filters_do_not_run(
     tree = fetch_raw(tmp_path, raw, cache)
     assert (tree / "data.txt").read_text() == "stored\n"
     assert not marker.exists()
+
+
+def test_add_is_undone_when_the_cache_fails(
+    tmp_path: Path, mathx: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    folder = app(tmp_path, "", "fn main() -> None:\n    print(1)\n")
+    before = (folder / "sigil.toml").read_bytes()
+    (tmp_path / "not-a-folder").write_text("")
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "not-a-folder"))
+    monkeypatch.chdir(folder)
+    assert sigil(["add", "mathx", "--git", f"file://{mathx}"]) == 1
+    error = capsys.readouterr().err
+    assert "error[E0342]: cannot fetch package 'mathx'" in error and "Traceback" not in error
+    assert (folder / "sigil.toml").read_bytes() == before
+    assert sorted(path.name for path in folder.iterdir()) == ["main.sl", "sigil.toml"]
+
+
+def test_interrupted_add_is_undone(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys) -> None:
+    folder = app(tmp_path, "", "fn main() -> None:\n    print(1)\n")
+    before = (folder / "sigil.toml").read_bytes()
+
+    def interrupt(*args: object, **kwargs: object) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr("src.packages.commands.sync", interrupt)
+    monkeypatch.chdir(folder)
+    assert sigil(["add", "x", "--path", "."]) == 130
+    assert (folder / "sigil.toml").read_bytes() == before
+
+
+def test_fetch_reports_an_unwritable_lock_without_a_traceback(tmp_path: Path, monkeypatch, capsys) -> None:
+    write_files(tmp_path, {"greet/sigil.toml": '[package]\nname = "greet"\n'})
+    folder = app(tmp_path, 'greet = { path = "../greet" }\n', "fn main() -> None:\n    print(1)\n")
+
+    def fail(*args: object) -> None:
+        raise PermissionError("read-only")
+
+    monkeypatch.setattr("src.packages.lock.os.replace", fail)
+    assert sigil(["fetch", str(folder)]) == 1
+    assert "Error: read-only" in capsys.readouterr().err
+    assert sorted(path.name for path in folder.iterdir()) == ["main.sl", "sigil.toml"]
