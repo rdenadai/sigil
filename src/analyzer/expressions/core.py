@@ -192,6 +192,7 @@ class ExpressionAnalyzerMixin(
             self._raise_error(f"Undefined variable '{node.value}'", node)
         node.metadata["resolved_symbol"] = symbol
         if isinstance(symbol, FunctionSymbol):
+            self._reject_variadic_c_value(symbol, node)  # type: ignore[attr-defined]
             if symbol.codegen_name is not None:
                 node.metadata["codegen_name"] = symbol.codegen_name
             if isinstance(symbol.declaration, ASTNode):

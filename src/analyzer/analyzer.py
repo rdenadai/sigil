@@ -12,6 +12,7 @@ from src.analyzer.patterns import PatternAnalyzerMixin
 from src.analyzer.records import RecordAnalyzerMixin
 from src.analyzer.expressions import ExpressionAnalyzerMixin
 from src.analyzer.effects import EffectsAnalyzerMixin
+from src.analyzer.ffi import ForeignFunctionAnalyzerMixin
 from src.analyzer.generics import GenericAnalyzerMixin
 from src.analyzer.junctions import JunctionAnalyzerMixin
 from src.analyzer.schema import SemanticError
@@ -58,6 +59,7 @@ from src.analyzer.unions import UnionAnalyzerMixin
 
 DEFINITIONS = {
     ASTType.FUNCTION_DECLARATION,
+    ASTType.EXTERN_DECLARATION,
     ASTType.MAIN_DECLARATION,
     ASTType.CLASS_DECLARATION,
     ASTType.RECORD_DECLARATION,
@@ -79,6 +81,7 @@ class SemanticAnalyzer(
     DestructuringAnalyzerMixin,
     JunctionAnalyzerMixin,
     EffectsAnalyzerMixin,
+    ForeignFunctionAnalyzerMixin,
     DecoratorAnalyzerMixin,
     CollectionAnalyzerMixin,
     ConversionAnalyzerMixin,
@@ -200,9 +203,9 @@ class SemanticAnalyzer(
 
     def _predeclare_functions(self) -> None:
         """Register top-level function signatures before analysis."""
-        for node in self._ast.get("body", []):
-            node = self._decorated_declaration(node)
-            if node.type not in {ASTType.FUNCTION_DECLARATION, ASTType.MAIN_DECLARATION}:
+        for original in self._ast.get("body", []):
+            node = self._decorated_declaration(original)
+            if node.type not in {ASTType.FUNCTION_DECLARATION, ASTType.MAIN_DECLARATION, ASTType.EXTERN_DECLARATION}:
                 continue
             self._signature_constants = {
                 **self._top_level_compile_time_values,
@@ -250,6 +253,8 @@ class SemanticAnalyzer(
                 function_symbol.codegen_name = "main"
             else:
                 function_symbol.codegen_name = linkable_codegen_name(self._module_namespace, name)
+            if "extern_abi" in node.metadata:
+                self._declare_c_function(node, function_symbol, decorated=original is not node)
             self.current_scope.define(name, function_symbol)
         for node in self._ast.get("body", []):
             node = self._decorated_declaration(node)
@@ -535,6 +540,7 @@ class SemanticAnalyzer(
                 self._record_implicit_protocol_implementations(node, class_symbol)
         self._validate_effect_mro_contracts()
         self._validate_abstract_classes()
+        self._validate_c_boundary()
         pending_nodes = list(self._ast.get("body", []))
         while pending_nodes:
             node = pending_nodes.pop()
@@ -951,7 +957,7 @@ class SemanticAnalyzer(
         self._signature_constants = constants
         for node in body:
             declaration = self._decorated_declaration(node)
-            if declaration.type in {ASTType.FUNCTION_DECLARATION, ASTType.MAIN_DECLARATION}:
+            if declaration.type in {ASTType.FUNCTION_DECLARATION, ASTType.MAIN_DECLARATION, ASTType.EXTERN_DECLARATION}:
                 annotations = [parameter.declared_type for parameter in declaration.value.params]
                 annotations.append(declaration.value.return_type_node)
                 self._signature_compile_time_values[id(declaration)] = {

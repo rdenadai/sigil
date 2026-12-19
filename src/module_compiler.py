@@ -5,9 +5,10 @@ from __future__ import annotations
 from typing import Any
 
 from src.analyzer import SemanticAnalyzer
+from src.analyzer.ffi import c_symbol_conflicts
 from src.analyzer.schema import SemanticError, SemanticExceptionGroup, TypeMismatchError
 from src.analyzer.standard import standard_functions
-from src.analyzer.symbols import ClassSymbol, ModuleSymbol, RecordSymbol
+from src.analyzer.symbols import ClassSymbol, FunctionSymbol, ModuleSymbol, RecordSymbol
 from src.analyzer.types import (
     ArrayType,
     ClassType,
@@ -58,6 +59,7 @@ def analyze_module_graph(graph: ModuleGraph) -> dict[str, Any]:
             numeric_literals=analyzer.exported_numeric_literals,
         )
     _validate_module_callable_defaults(analyzers)
+    _validate_c_symbols(analyzers)
     record_symbols = {
         symbol.codegen_name: symbol
         for analysis in analyses.values()
@@ -156,6 +158,25 @@ def _validate_module_callable_defaults(analyzers: list[tuple[str, SemanticAnalyz
             continue
         errors = SemanticExceptionGroup("Semantic analysis errors occurred", list(analyzer.diagnostics))
         attach_filename(errors, unit.filename)
+        raise errors
+
+
+def _validate_c_symbols(analyzers: list[tuple[str, SemanticAnalyzer, ModuleUnit]]) -> None:
+    """Reject one C symbol declared differently by two modules; a module sees only its own declarations."""
+    owners: dict[int, ModuleUnit] = {}
+    symbols: list[FunctionSymbol] = []
+    for _, analyzer, unit in analyzers:
+        for symbol in analyzer.current_scope.symbols.values():
+            if isinstance(symbol, FunctionSymbol) and symbol.c_function is not None and id(symbol) not in owners:
+                owners[id(symbol)] = unit
+                symbols.append(symbol)
+    for symbol, message in c_symbol_conflicts(symbols):
+        token = symbol.declaration.token
+        errors = SemanticExceptionGroup(
+            "Semantic analysis errors occurred",
+            [SemanticError(message, line=token.line, column=token.column, code="E0335")],
+        )
+        attach_filename(errors, owners[id(symbol)].filename)
         raise errors
 
 

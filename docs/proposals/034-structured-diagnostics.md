@@ -93,6 +93,13 @@ type-oriented codes are:
 | `E0329` | Type is not sendable between workers ([SEP-045](045-workers-and-isolates.md)) |
 | `E0330` | Worker entry is not a top-level function with one parameter ([SEP-045](045-workers-and-isolates.md)) |
 | `E0331` | Worker entry has a user effect ([SEP-045](045-workers-and-isolates.md)) |
+| `E0332` | Invalid `extern 'C'` declaration form ([SEP-038](038-ffi.md)) |
+| `E0333` | Type cannot cross the C boundary ([SEP-038](038-ffi.md)) |
+| `E0334` | Invalid argument of a variadic C call ([SEP-038](038-ffi.md)) |
+| `E0335` | C symbol declared with conflicting signatures ([SEP-038](038-ffi.md)) |
+| `E0336` | Effects on an extern or C export ([SEP-038](038-ffi.md)) |
+| `E0337` | Variadic extern used as a value ([SEP-038](038-ffi.md)) |
+| `E0338` | C pointer stored in a collection, field, or other value ([SEP-038](038-ffi.md)) |
 
 The first mention of a type is fully printed. Repeated long types may be
 abbreviated. Human-readable notes point to declaration sites when available,

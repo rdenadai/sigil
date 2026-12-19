@@ -1,0 +1,271 @@
+"""C foreign function interface rules, for docs/examples/04-expert/28-c-ffi.sl."""
+
+from textwrap import dedent
+
+import pytest
+
+from src.analyzer import SemanticAnalyzer
+from src.analyzer.symbols import CFunction
+from src.analyzer.types import BOOL, CSTRING, INT64, STRING, PointerType, BYTE
+from src.lexer import Lexer
+from src.parser import ASTType, Parser
+from conftest import find_all
+
+LIBC = """extern 'C' fn strlen(text: string) -> int64
+extern 'C' fn printf(format: string, ...) -> int32
+extern 'C' fn getenv(name: string) -> ptr[byte]
+extern 'C' fn secure_getenv(name: string) -> cstring
+"""
+
+
+def analyze(source: str):
+    ast = Parser(Lexer("ffi.sl", dedent(source).splitlines()).tokenize()).parse()
+    return ast, SemanticAnalyzer(ast).analyze()
+
+
+def errors(source: str) -> list:
+    with pytest.raises(ExceptionGroup) as error:
+        analyze(source)
+    return list(error.value.exceptions)
+
+
+def assert_error(source: str, code: str, text: str) -> None:
+    found = [(item.code, f"{item} {item.note} {item.help}") for item in errors(source)]
+    assert any(item_code == code and text in detail for item_code, detail in found), found
+
+
+def test_extern_declares_a_function_with_its_c_symbol() -> None:
+    _, result = analyze(LIBC + "fn main() -> int32:\n    return int32(strlen('abc'))\n")
+    strlen = result["symbols"]["strlen"]
+    assert strlen.c_function == CFunction("strlen")
+    assert strlen.codegen_name == "sigil__strlen"
+    assert strlen.type.parameters == (STRING,) and strlen.type.returns == INT64
+    assert result["symbols"]["printf"].c_function == CFunction("printf", variadic=True)
+    assert result["symbols"]["getenv"].type.returns == PointerType(BYTE)
+    assert result["symbols"]["secure_getenv"].type.returns == CSTRING
+
+
+def test_export_keeps_its_internal_name_and_marks_the_c_symbol() -> None:
+    _, result = analyze("extern 'C' fn add(a: int32, b: int32) -> int32:\n    return a + b\n")
+    add = result["symbols"]["add"]
+    assert add.c_function == CFunction("add", export=True)
+    assert add.codegen_name == "sigil__add"
+
+
+def test_variadic_call_types_the_extra_arguments() -> None:
+    ast, result = analyze(
+        LIBC
+        + "fn main() -> int32:\n"
+        + "    let home = getenv('HOME')\n"
+        + "    return printf('%d %ld %f %s %p\\n', 1, int64(2), 1.5, 'x', home)\n"
+    )
+    call = next(node for node in find_all(ast, ASTType.CALL_EXPRESSION) if node.value == "printf")
+    assert [str(kind) for kind in call.metadata["bound_argument_types"]] == [
+        "string",
+        "int32",
+        "int64",
+        "float64",
+        "string",
+        "ptr[byte]",
+    ]
+
+
+def test_pointers_compare_null_check_and_convert() -> None:
+    ast, result = analyze(
+        LIBC
+        + "fn main() -> int32:\n"
+        + "    let first = getenv('HOME')\n"
+        + "    let same: bool = first == getenv('HOME')\n"
+        + "    let text = secure_getenv('HOME')\n"
+        + "    if not text.is_null():\n"
+        + "        print(string(text))\n"
+        + "    if first.is_null() or same:\n"
+        + "        return 0\n"
+        + "    return 1\n"
+    )
+    members = [node for node in find_all(ast, ASTType.CLASS_MEMBER_ACCESS)]
+    assert all(result["node_types"][id(node)] == BOOL for node in members)
+
+
+def test_extern_is_an_ordinary_name_elsewhere() -> None:
+    analyze("fn main() -> int32:\n    let extern = 2\n    return extern\n")
+
+
+def test_user_types_named_ptr_and_cstring_win() -> None:
+    analyze(
+        "record cstring:\n    value: int32\n\nfn main() -> int32:\n    let c = cstring { value: 1 }\n    return c.value\n"
+    )
+
+
+def test_extern_is_importable_as_a_function_value() -> None:
+    analyze(LIBC + "fn main() -> int32:\n    let measure = strlen\n    return int32(measure('ab'))\n")
+
+
+@pytest.mark.parametrize(
+    ("source", "text"),
+    [
+        ("extern 'Rust' fn f() -> int32\n", "Unsupported ABI 'Rust'"),
+        ("extern 'C' fn sigil_list_new() -> int32\n", "reserved"),
+        ("extern 'C' fn main() -> int32:\n    return 0\n", "reserved"),
+        ("extern 'C' fn pick[T](value: int32) -> int32\n", "cannot be generic"),
+        ("async extern 'C' fn f() -> int32\n", ""),
+        ("extern 'C' async fn f() -> int32\n", "cannot be async"),
+        ("@trace\nextern 'C' fn f() -> int32:\n    return 1\n", "cannot be decorated"),
+        ("extern 'C' fn f(value: int32 = 1) -> int32\n", "default arguments"),
+        ("extern 'C' fn f(value: int32, ...) -> int32:\n    return value\n", "cannot be variadic"),
+    ],
+)
+def test_invalid_c_declarations_are_rejected(source: str, text: str) -> None:
+    if source.startswith("async extern"):
+        with pytest.raises(ExceptionGroup):
+            analyze(source)
+        return
+    if source.startswith("extern 'C' async"):
+        with pytest.raises(ExceptionGroup):
+            analyze(source)
+        return
+    if source.startswith("@trace"):
+        source = "fn trace(f: Callable[int32]) -> Callable[int32]:\n    return f\n\n" + source
+    assert_error(source, "E0332", text)
+
+
+@pytest.mark.parametrize(
+    ("source", "text"),
+    [
+        ("extern 'C' fn f(values: list[int32]) -> int32\n", "Parameter 'values' of type list[int32]"),
+        ("extern 'C' fn f() -> string\n", "Return type string"),
+        ("extern 'C' fn f(c: char) -> int32\n", "Parameter 'c' of type char"),
+        ("extern 'C' fn f(text: string) -> int32:\n    return 0\n", "Parameter 'text' of type string"),
+        ("record P:\n    x: int32\n\nextern 'C' fn f(p: P) -> int32\n", "Parameter 'p' of type P"),
+        ("extern 'C' fn f(callback: Callable[int32, int32]) -> int32\n", "cannot cross the C boundary"),
+        ("extern 'C' fn f(p: ptr) -> int32\n", "Parameter 'p' of type ptr"),
+        ("fn f() -> int32:\n    let p: ptr = 1\n    return 0\n", "ptr requires a target type"),
+    ],
+)
+def test_managed_values_cannot_cross_the_boundary(source: str, text: str) -> None:
+    assert_error(source, "E0333", text)
+
+
+@pytest.mark.parametrize(
+    ("argument", "text"),
+    [
+        ("byte(1)", "type byte"),
+        ("true", "type bool"),
+        ("float32(1.5)", "type float32"),
+        ("[1]", "type list[int32]"),
+        ("format=1", "positional arguments only"),
+    ],
+)
+def test_variadic_arguments_are_limited(argument: str, text: str) -> None:
+    assert_error(LIBC + f"fn main() -> int32:\n    return printf('%d', {argument})\n", "E0334", text)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "extern 'C' fn malloc(size: int32) -> ptr[byte]\n",
+        "extern 'C' fn free(pointer: ptr[byte]) -> int32\n",
+        "extern 'C' fn strcmp(left: string, right: string) -> int64\n",
+    ],
+)
+def test_runtime_c_functions_must_keep_their_signature(source: str) -> None:
+    assert_error(source, "E0335", "conflicts with the declaration the compiler uses")
+
+
+def test_runtime_c_functions_with_the_same_signature_are_accepted() -> None:
+    analyze(
+        "extern 'C' fn malloc(size: int64) -> ptr[byte]\n"
+        "extern 'C' fn free(pointer: ptr[byte]) -> None\n"
+        "extern 'C' fn strcmp(left: string, right: cstring) -> int32\n"
+    )
+
+
+def test_extern_may_only_declare_blocking() -> None:
+    analyze("extern 'C' fn sleep(seconds: int32) -> int32 & {Blocking}\n")
+    assert_error(
+        "effect Log:\n    fn log(text: string) -> None:\n        ...\n\nextern 'C' fn f() -> int32 & {Log}\n",
+        "E0336",
+        "only declare the Blocking effect",
+    )
+
+
+def test_exports_must_be_effect_pure() -> None:
+    assert_error("extern 'C' fn f() -> int32 & {Blocking}:\n    return 1\n", "E0336", "must be effect-pure")
+    assert_error(
+        "extern 'C' fn sleep(seconds: int32) -> int32 & {Blocking}\n\n"
+        "extern 'C' fn nap() -> int32:\n    return sleep(1)\n",
+        "E0336",
+        "has Blocking",
+    )
+
+
+def test_variadic_extern_cannot_be_a_value() -> None:
+    assert_error(LIBC + "fn main() -> int32:\n    let p = printf\n    return 0\n", "E0337", "called directly")
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "let items = [getenv('A')]",
+        "let maybe: Option[ptr[byte]] = None",
+        "let pair = (getenv('A'), 1)",
+        "let names = {1: secure_getenv('A')}",
+    ],
+)
+def test_pointers_cannot_be_stored_in_containers(statement: str) -> None:
+    assert_error(LIBC + f"fn main() -> int32:\n    {statement}\n    return 0\n", "E0338", "stores a C pointer")
+
+
+def test_pointers_cannot_be_fields() -> None:
+    assert_error("record Wrapper:\n    raw: ptr[byte]\n", "E0338", "Field 'raw' of 'Wrapper'")
+
+
+def test_cstring_cannot_be_printed_without_conversion() -> None:
+    with pytest.raises(ExceptionGroup):
+        analyze(LIBC + "fn main() -> int32:\n    print(secure_getenv('A'))\n    return 0\n")
+
+
+def analyze_modules(tmp_path, library: str, entry_source: str):
+    from src.module_compiler import analyze_module_graph
+    from src.module_graph import load_module_graph
+
+    (tmp_path / "clib.sl").write_text("module clib\n" + library)
+    entry = tmp_path / "main.sl"
+    entry.write_text(entry_source)
+    ast = Parser(Lexer("main.sl", entry_source.splitlines()).tokenize()).parse()
+    return analyze_module_graph(load_module_graph(entry, ast))
+
+
+def test_module_exports_an_extern(tmp_path) -> None:
+    analyses = analyze_modules(
+        tmp_path,
+        "export extern 'C' fn strlen(text: string) -> int64\n",
+        "from clib import strlen\nimport clib\n\nfn main() -> int32:\n    return int32(strlen('a') + clib.strlen('b'))\n",
+    )
+    assert analyses["clib"]["symbols"]["strlen"].c_function == CFunction("strlen")
+
+
+@pytest.mark.parametrize(
+    ("library", "entry"),
+    [
+        ("extern 'C' fn strlen(text: string) -> int64\n", "extern 'C' fn strlen(text: string) -> int32\n"),
+        ("extern 'C' fn strlen(text: string) -> int64\n", "extern 'C' fn strlen(text: cstring) -> int64\n"),
+        (
+            "extern 'C' fn add(a: int32) -> int32:\n    return a\n",
+            "extern 'C' fn add(a: int32) -> int32:\n    return a\n",
+        ),
+    ],
+)
+def test_modules_must_agree_on_a_c_symbol(tmp_path, library: str, entry: str) -> None:
+    with pytest.raises(ExceptionGroup) as error:
+        analyze_modules(tmp_path, library, "import clib\n" + entry + "\nfn main() -> int32:\n    return 0\n")
+    assert [item.code for item in error.value.exceptions] == ["E0335"]
+    assert getattr(error.value.exceptions[0], "filename", None) in {"main.sl", "clib.sl"}
+
+
+def test_modules_may_repeat_an_identical_extern(tmp_path) -> None:
+    analyze_modules(
+        tmp_path,
+        "extern 'C' fn strlen(text: string) -> int64\n",
+        "import clib\nextern 'C' fn strlen(text: string) -> int64\n\nfn main() -> int32:\n    return 0\n",
+    )
